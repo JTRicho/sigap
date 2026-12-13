@@ -65,6 +65,8 @@ function useInvalidateQueue() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ['queue', 'board'] }),
       queryClient.invalidateQueries({ queryKey: queueKeys.openEncounters }),
+      // « Déjà payé » à la caisse : la facture a pu être annulée ou créée entre-temps.
+      queryClient.invalidateQueries({ queryKey: ['billing', 'encounter'] }),
     ])
 }
 
