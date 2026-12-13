@@ -113,6 +113,8 @@ export function useSaveAnesthesiaRecord(id: string) {
   return useMutation({
     mutationFn: (v: { expectedUpdatedAt: string; input: service.AnesthesiaInput }) =>
       service.saveAnesthesiaRecord(id, v.expectedUpdatedAt, v.input),
+    // Une relecture déjà partie ne doit pas remettre l'ancienne version dans le cache.
+    onMutate: () => queryClient.cancelQueries({ queryKey: surgeryKeys.detail(id) }),
     onSuccess: (saved) => queryClient.setQueryData<SurgeryDetail | null>(surgeryKeys.detail(id),
       (old) => old && { ...old, anesthesiaRecord: saved }),
   })
@@ -129,6 +131,7 @@ export function useSaveOperativeReport(id: string) {
   return useMutation({
     mutationFn: (v: { expectedUpdatedAt: string | null; input: service.ReportInput }) =>
       service.saveOperativeReport(id, v.expectedUpdatedAt, v.input),
+    onMutate: () => queryClient.cancelQueries({ queryKey: surgeryKeys.detail(id) }),
     onSuccess: (saved) => queryClient.setQueryData<SurgeryDetail | null>(surgeryKeys.detail(id),
       (old) => old && { ...old, operativeReport: saved }),
   })
