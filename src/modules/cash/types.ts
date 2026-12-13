@@ -18,6 +18,9 @@ export interface SessionPayment {
   paid_at: string
   /** Qui a encaissé (on n'annule pas son propre encaissement). */
   received_by: string
+  /** Paiement annulé : motif et responsable. */
+  cancel_reason: string | null
+  cancelled_by_name: string | null
   method_name: string
   method_type: string
   patient_name: string

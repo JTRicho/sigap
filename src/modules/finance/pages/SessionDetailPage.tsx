@@ -9,9 +9,12 @@ import { formatFcfa, parseAmount } from '@/modules/cash/components/money'
 import { useSessionPayments } from '@/modules/cash/hooks/useCash'
 import type { SessionPayment } from '@/modules/cash/types'
 import { DifferenceText } from '../components/DifferenceText'
+import { Notice } from '../components/Notice'
 import { FinanceTabs } from '../components/FinanceTabs'
 import { useCancelInvoice, useForceCloseSession, useSession, useValidateSession } from '../hooks/useFinance'
 import type { SessionSummary } from '../types'
+
+type NoticeState = { text: string; tone: 'info' | 'error' } | null
 
 const STATUS_LABELS: Record<string, string> = { OPEN: 'Ouverte', CLOSED: 'Clôturée, à valider', VALIDATED: 'Validée' }
 
@@ -28,7 +31,13 @@ function CancelRow({ payment, onDone, onBack }: { payment: SessionPayment; onDon
     setLocalError(null)
     cancel
       .mutateAsync({ invoiceId: payment.invoice_id, reason })
-      .then(() => onDone(`Facture ${payment.invoice_number} annulée. Rendez ${formatFcfa(payment.amount)} au patient.`))
+      .then(() =>
+        onDone(
+          payment.method_type === 'CASH'
+            ? `Facture ${payment.invoice_number} annulée. Rendez ${formatFcfa(payment.amount)} en espèces au patient, pris dans le tiroir de cette caisse.`
+            : `Facture ${payment.invoice_number} annulée. Remboursez ${formatFcfa(payment.amount)} au patient par ${payment.method_name} (hors tiroir).`,
+        ),
+      )
       .catch(() => undefined) // le refus s'affiche via cancel.error
   }
 
@@ -38,15 +47,16 @@ function CancelRow({ payment, onDone, onBack }: { payment: SessionPayment; onDon
         <form onSubmit={submit} className="max-w-lg space-y-2" noValidate>
           <p className="text-sm text-slate-800">
             Annuler la facture <span className="font-mono">{payment.invoice_number}</span> de {payment.patient_name} ({formatFcfa(payment.amount)}) ?
-            Le paiement sera annulé aussi : la somme doit être rendue au patient. Rien n’est effacé, l’annulation reste visible.
+            Le paiement sera annulé aussi : la somme doit être rendue au patient
+            {payment.method_type === 'CASH' ? ' en espèces' : ` par ${payment.method_name}`}. Rien n’est effacé, l’annulation reste visible.
           </p>
-          <TextField label="Motif de l’annulation" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+          <TextField label="Motif de l’annulation" autoFocus value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
           {(localError ?? cancel.error?.message) && (
             <p role="alert" className="text-sm text-red-800">{localError ?? cancel.error?.message}</p>
           )}
           <div className="flex gap-2">
             <Button type="submit" variant="module" disabled={cancel.isPending}>Confirmer l’annulation</Button>
-            <Button variant="outline" onClick={onBack}>Retour</Button>
+            <Button variant="outline" onClick={onBack} aria-label="Ne pas annuler cette facture">Retour</Button>
           </div>
         </form>
       </td>
@@ -54,12 +64,15 @@ function CancelRow({ payment, onDone, onBack }: { payment: SessionPayment; onDon
   )
 }
 
-function PaymentsTable({ session, onNotice }: { session: SessionSummary; onNotice: (text: string) => void }) {
+function PaymentsTable({ session, payments, onNotice }: {
+  session: SessionSummary
+  payments: ReturnType<typeof useSessionPayments>
+  onNotice: (text: string) => void
+}) {
   const { user } = useAuth()
   const canCancelInvoice = useCan('billing.cancel')
   const canCancelPayment = useCan('payment.cancel')
   const canCancel = canCancelInvoice && canCancelPayment
-  const payments = useSessionPayments(session.id)
   const [cancelling, setCancelling] = useState<string | null>(null)
   const list = payments.data ?? []
 
@@ -84,10 +97,17 @@ function PaymentsTable({ session, onNotice }: { session: SessionSummary; onNotic
           return [
             <tr key={p.id} className={p.status === 'CANCELLED' ? 'text-slate-500' : ''}>
               <td className="py-1.5 pr-3">{formatDayTime(p.paid_at)}</td>
-              <td className="py-1.5 pr-3">{p.patient_name}</td>
+              <td className="py-1.5 pr-3">
+                {p.patient_name}
+                {p.status === 'CANCELLED' && (
+                  <span className="block text-xs">
+                    Annulé{p.cancelled_by_name ? ` par ${p.cancelled_by_name}` : ''}{p.cancel_reason ? ` : ${p.cancel_reason}` : ''}
+                  </span>
+                )}
+              </td>
               <td className="py-1.5 pr-3">{p.method_name}</td>
               <td className="py-1.5 pr-3 text-right font-mono">
-                {p.status === 'CANCELLED' ? <><s>{formatFcfa(p.amount)}</s> annulé</> : formatFcfa(p.amount)}
+                {p.status === 'CANCELLED' ? <><s>{formatFcfa(p.amount)}</s> <span className="font-sans">annulé</span></> : formatFcfa(p.amount)}
               </td>
               <td className="py-1.5 pr-3">
                 {p.invoice_id && (
@@ -124,7 +144,12 @@ function PaymentsTable({ session, onNotice }: { session: SessionSummary; onNotic
 }
 
 /** Clôture d'office de la session d'un caissier absent : comptage du tiroir et motif. */
-function ForceCloseForm({ session, expected, onNotice }: { session: SessionSummary; expected: number | null; onNotice: (text: string) => void }) {
+function ForceCloseForm({ session, expected, onNotice, onRefresh }: {
+  session: SessionSummary
+  expected: number | null
+  onNotice: (notice: NoticeState) => void
+  onRefresh: () => void
+}) {
   const close = useForceCloseSession()
   const [open, setOpen] = useState(false)
   const [countedText, setCountedText] = useState('')
@@ -140,35 +165,45 @@ function ForceCloseForm({ session, expected, onNotice }: { session: SessionSumma
     setLocalError(null)
     close
       .mutateAsync({ sessionId: session.id, countedCash: counted, reason })
-      .then(() => { setOpen(false); onNotice('Session clôturée. Un autre responsable devra la valider, puisque vous l’avez clôturée vous-même.') })
-      .catch(() => undefined)
+      .then((closed) => {
+        setOpen(false)
+        onNotice({
+          tone: 'info',
+          text: `Session clôturée (espèces attendues enregistrées : ${formatFcfa(closed.expected_cash)}). Un autre responsable devra la valider, puisque vous l’avez clôturée vous-même.`,
+        })
+      })
+      // La session a pu changer entre-temps (le caissier l'a clôturée) : l'écran se recharge,
+      // le message reste affiché en haut de page.
+      .catch((err: Error) => onNotice({ tone: 'error', text: err.message }))
   }
 
   if (!open) {
     return (
       <div className="space-y-2">
         <p className="text-sm text-slate-700">Si le caissier est absent et n’a pas clôturé sa session, vous pouvez la clôturer à sa place après avoir compté le tiroir.</p>
-        <Button variant="outline" onClick={() => setOpen(true)}>Clôturer à la place du caissier</Button>
+        <Button variant="outline" onClick={() => { onRefresh(); setOpen(true) }}>Clôturer à la place du caissier</Button>
       </div>
     )
   }
   return (
     <form onSubmit={submit} className="max-w-md space-y-3" noValidate>
-      <TextField label="Espèces comptées dans le tiroir (FCFA)" inputMode="numeric" autoComplete="off" value={countedText} onChange={(e) => setCountedText(e.target.value)} />
+      <p className="text-sm text-slate-700">
+        Espèces attendues à cet instant : <span className="font-semibold">{expected === null ? '…' : formatFcfa(expected)}</span>.
+        La base recalcule le chiffre exact au moment de la clôture.
+      </p>
+      <TextField label="Espèces comptées dans le tiroir (FCFA)" autoFocus inputMode="numeric" autoComplete="off" value={countedText} onChange={(e) => setCountedText(e.target.value)} />
       <p aria-live="polite" className="min-h-5 text-sm">{difference !== null && <DifferenceText value={difference} />}</p>
       <TextField label="Motif (ex. caissier malade)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-      {(localError ?? close.error?.message) && (
-        <p role="alert" className="text-sm text-red-800">{localError ?? close.error?.message}</p>
-      )}
+      {localError && <p role="alert" className="text-sm text-red-800">{localError}</p>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={close.isPending}>Confirmer la clôture</Button>
-        <Button variant="outline" onClick={() => { setOpen(false); close.reset() }}>Retour</Button>
+        <Button variant="outline" onClick={() => { setOpen(false); close.reset() }} aria-label="Ne pas clôturer la session">Retour</Button>
       </div>
     </form>
   )
 }
 
-function ValidateForm({ session, onNotice }: { session: SessionSummary; onNotice: (text: string) => void }) {
+function ValidateForm({ session, onNotice }: { session: SessionSummary; onNotice: (notice: NoticeState) => void }) {
   const validate = useValidateSession()
   const [notes, setNotes] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
@@ -180,8 +215,8 @@ function ValidateForm({ session, onNotice }: { session: SessionSummary; onNotice
     setLocalError(null)
     validate
       .mutateAsync({ sessionId: session.id, notes })
-      .then(() => onNotice('Clôture validée.'))
-      .catch(() => undefined)
+      .then(() => onNotice({ tone: 'info', text: 'Clôture validée.' }))
+      .catch((err: Error) => onNotice({ tone: 'error', text: err.message }))
   }
 
   return (
@@ -195,30 +230,76 @@ function ValidateForm({ session, onNotice }: { session: SessionSummary; onNotice
         maxLength={500}
         onChange={(e) => setNotes(e.target.value)}
       />
-      {(localError ?? validate.error?.message) && (
-        <p role="alert" className="text-sm text-red-800">{localError ?? validate.error?.message}</p>
-      )}
+      {localError && <p role="alert" className="text-sm text-red-800">{localError}</p>}
       <Button type="submit" variant="module" disabled={validate.isPending}>Valider la clôture</Button>
     </form>
+  )
+}
+
+/** Totaux par mode de paiement (pour rapprocher avec les relevés MTN, Moov, carte). */
+function MethodTotals({ list }: { list: SessionPayment[] }) {
+  const rows = new Map<string, { count: number; amount: number }>()
+  let cancelled = 0
+  let cancelledCount = 0
+  for (const p of list) {
+    if (p.status === 'CANCELLED') {
+      cancelled += p.amount
+      cancelledCount += 1
+      continue
+    }
+    const row = rows.get(p.method_name) ?? { count: 0, amount: 0 }
+    row.count += 1
+    row.amount += p.amount
+    rows.set(p.method_name, row)
+  }
+  const total = [...rows.values()].reduce((sum, r) => sum + r.amount, 0)
+  if (list.length === 0) return null
+  return (
+    <table className="w-full max-w-md text-left text-sm">
+      <caption className="mb-1 text-left font-semibold text-(--mod)">Totaux par mode de paiement</caption>
+      <tbody className="divide-y divide-slate-100">
+        {[...rows.entries()].map(([name, r]) => (
+          <tr key={name}>
+            <th scope="row" className="py-1 pr-3 font-normal">{name}</th>
+            <td className="py-1 pr-3 text-right">{r.count} paiement{r.count > 1 ? 's' : ''}</td>
+            <td className="py-1 text-right font-mono">{formatFcfa(r.amount)}</td>
+          </tr>
+        ))}
+        <tr className="font-semibold">
+          <th scope="row" className="py-1 pr-3">Total encaissé</th>
+          <td />
+          <td className="py-1 text-right font-mono">{formatFcfa(total)}</td>
+        </tr>
+        {cancelledCount > 0 && (
+          <tr className="text-slate-600">
+            <th scope="row" className="py-1 pr-3 font-normal">Annulés (non comptés)</th>
+            <td className="py-1 pr-3 text-right">{cancelledCount}</td>
+            <td className="py-1 text-right font-mono">{formatFcfa(cancelled)}</td>
+          </tr>
+        )}
+      </tbody>
+    </table>
   )
 }
 
 function SessionView({ session }: { session: SessionSummary }) {
   const { user } = useAuth()
   const canControl = useCan('cash.validate_session')
-  const payments = useSessionPayments(session.id)
-  const [notice, setNotice] = useState<string | null>(null)
+  // Session ouverte : le caissier encaisse peut-être encore, on suit ses encaissements.
+  const payments = useSessionPayments(session.id, session.status === 'OPEN' ? 30_000 : false)
+  const [notice, setNotice] = useState<NoticeState>(null)
 
   const completed = (payments.data ?? []).filter((p) => p.status === 'COMPLETED')
   const cashIn = completed.filter((p) => p.method_type === 'CASH').reduce((s, p) => s + p.amount, 0)
   const otherIn = completed.filter((p) => p.method_type !== 'CASH').reduce((s, p) => s + p.amount, 0)
   // Session ouverte : espèces attendues calculées à l'écran ; clôturée : chiffre figé par la base.
-  const expected = session.status === 'OPEN' ? (payments.data ? session.opening_float + cashIn : null) : session.expected_cash
+  const isOpen = session.status === 'OPEN'
+  const expected = isOpen ? (payments.data ? session.opening_float + cashIn : null) : session.expected_cash
   const isOwn = session.cashier_id === user?.userId
 
   const tiles = [
     { label: 'Fond de caisse', value: formatFcfa(session.opening_float) },
-    { label: 'Espèces attendues', value: expected === null ? '…' : formatFcfa(expected) },
+    { label: isOpen ? 'Espèces attendues (provisoire)' : 'Espèces attendues', value: expected === null ? '…' : formatFcfa(expected) },
     { label: 'Mobile money et carte', value: payments.data ? formatFcfa(otherIn) : '…' },
     { label: 'Espèces comptées', value: session.counted_cash === null ? '—' : formatFcfa(session.counted_cash) },
   ]
@@ -249,31 +330,32 @@ function SessionView({ session }: { session: SessionSummary }) {
         {tiles.map((t) => (
           <div key={t.label} className="rounded-sm border border-slate-200 p-3">
             <dt className="text-sm text-slate-600">{t.label}</dt>
-            <dd className="text-xl font-semibold text-slate-900">{t.value}</dd>
+            <dd className="whitespace-nowrap text-lg font-semibold text-slate-900">{t.value}</dd>
           </div>
         ))}
         <div className="rounded-sm border border-slate-200 p-3">
           <dt className="text-sm text-slate-600">Écart</dt>
-          <dd className="text-xl"><DifferenceText value={session.status === 'OPEN' ? null : session.cash_difference} /></dd>
+          <dd className="whitespace-nowrap text-lg"><DifferenceText value={isOpen ? null : session.cash_difference} /></dd>
         </div>
       </dl>
 
-      {notice && <p role="status" className="rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">{notice}</p>}
+      <Notice text={notice?.text ?? null} tone={notice?.tone} />
 
-      <section aria-labelledby="encaissements">
-        <h2 id="encaissements" className="mb-2 font-semibold text-(--mod)">Encaissements</h2>
-        <PaymentsTable session={session} onNotice={setNotice} />
+      <section aria-labelledby="encaissements" className="space-y-4">
+        <h2 id="encaissements" className="font-semibold text-(--mod)">Encaissements</h2>
+        <PaymentsTable session={session} payments={payments} onNotice={(text) => setNotice({ tone: 'info', text })} />
+        <MethodTotals list={payments.data ?? []} />
       </section>
 
       {canControl && session.status !== 'VALIDATED' && (
         <section aria-labelledby="controle" className="border-t border-slate-200 pt-4">
           <h2 id="controle" className="mb-2 font-semibold text-(--mod)">
-            {session.status === 'OPEN' ? 'Caissier absent' : 'Contrôle de la clôture'}
+            {isOpen ? 'Clôturer à la place du caissier' : 'Contrôle de la clôture'}
           </h2>
           {isOwn ? (
             <p className="text-sm text-slate-700">C’est votre propre session : un autre responsable doit la contrôler.</p>
-          ) : session.status === 'OPEN' ? (
-            <ForceCloseForm session={session} expected={expected} onNotice={setNotice} />
+          ) : isOpen ? (
+            <ForceCloseForm session={session} expected={expected} onNotice={setNotice} onRefresh={() => void payments.refetch()} />
           ) : session.closed_by === user?.userId ? (
             <p className="text-sm text-slate-700">Vous avez clôturé cette session vous-même : un autre responsable doit la valider.</p>
           ) : (

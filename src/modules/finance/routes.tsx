@@ -1,8 +1,8 @@
 import type { RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { CatalogPage } from './pages/CatalogPage'
+import { FinanceIndex } from './pages/FinanceIndex'
 import { SessionDetailPage } from './pages/SessionDetailPage'
-import { SessionsPage } from './pages/SessionsPage'
 
 /** Routes du module Finances (sous /finances) : contrôle de la caisse et catalogue des prix. */
 export const financeRoutes: RouteObject = {
@@ -10,11 +10,7 @@ export const financeRoutes: RouteObject = {
   children: [
     {
       index: true,
-      element: (
-        <RequirePermission anyOf={['cash.validate_session']} what="le contrôle des sessions de caisse">
-          <SessionsPage />
-        </RequirePermission>
-      ),
+      element: <FinanceIndex />,
     },
     {
       path: 'sessions/:sessionId',

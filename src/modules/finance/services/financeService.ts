@@ -28,19 +28,25 @@ function toSummary(row: SessionRow): SessionSummary {
 }
 
 /**
- * Sessions à suivre : toutes celles ouvertes ou à valider, et les validées des 30 derniers jours.
+ * Sessions à suivre : toutes celles ouvertes ou à valider (sans limite, aucune ne doit disparaître),
+ * puis les validées des 30 derniers jours (les 100 plus récentes).
  * La base ne montre que les sessions que l'utilisateur a le droit de contrôler.
  */
 export async function listSessions(): Promise<SessionSummary[]> {
   const since = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()
-  const { data, error } = await getSupabase()
-    .from('cash_sessions')
-    .select(SESSION_SELECT)
-    .or(`status.in.(OPEN,CLOSED),validated_at.gte.${since}`)
-    .order('opened_at', { ascending: false })
-    .limit(200)
-  if (error) throw toServiceError(error)
-  return (data as unknown as SessionRow[]).map(toSummary)
+  const [pending, validated] = await Promise.all([
+    getSupabase().from('cash_sessions').select(SESSION_SELECT)
+      .in('status', ['OPEN', 'CLOSED'])
+      .order('opened_at', { ascending: true }),
+    getSupabase().from('cash_sessions').select(SESSION_SELECT)
+      .eq('status', 'VALIDATED')
+      .gte('validated_at', since)
+      .order('validated_at', { ascending: false })
+      .limit(100),
+  ])
+  if (pending.error) throw toServiceError(pending.error)
+  if (validated.error) throw toServiceError(validated.error)
+  return [...(pending.data as unknown as SessionRow[]), ...(validated.data as unknown as SessionRow[])].map(toSummary)
 }
 
 export async function getSession(sessionId: string): Promise<SessionSummary | null> {

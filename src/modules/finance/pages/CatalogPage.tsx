@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
@@ -6,6 +7,7 @@ import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '@/modules/cash/components/money'
 import type { CatalogItem } from '@/modules/cash/types'
 import { FinanceTabs } from '../components/FinanceTabs'
+import { Notice } from '../components/Notice'
 import { useFullCatalog, useSaveCatalogItem } from '../hooks/useFinance'
 import { CATALOG_CATEGORIES, categoryLabel } from '../types'
 
@@ -26,6 +28,11 @@ function CatalogForm({ item, onDone, onCancel }: { item: CatalogItem | null; onD
   const [rateText, setRateText] = useState(item ? String(item.tax_rate).replace('.', ',') : '0')
   const [isActive, setIsActive] = useState(item?.is_active ?? true)
   const [localError, setLocalError] = useState<string | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  // Le formulaire s'ouvre en haut de la liste : on l'amène à l'écran.
+  useEffect(() => {
+    formRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -33,6 +40,7 @@ function CatalogForm({ item, onDone, onCancel }: { item: CatalogItem | null; onD
     const taxRate = parseRate(rateText)
     if (!code.trim()) return setLocalError('Indiquez le code de l’acte (ex. CONS-GEN).')
     if (!name.trim()) return setLocalError('Indiquez le libellé de l’acte.')
+    if (!category) return setLocalError('Choisissez la catégorie.')
     if (unitPrice === null) return setLocalError('Indiquez le prix en FCFA (chiffres seulement).')
     if (taxRate === null) return setLocalError('Indiquez le taux de taxe en % (0 s’il n’y en a pas).')
     setLocalError(null)
@@ -47,15 +55,26 @@ function CatalogForm({ item, onDone, onCancel }: { item: CatalogItem | null; onD
         isActive,
         expectedUpdatedAt: item?.updated_at,
       })
-      .then((saved) => onDone(item ? `« ${saved.name} » enregistré.` : `« ${saved.name} » ajouté au catalogue.`))
-      .catch(() => undefined)
+      .then((saved) =>
+        onDone(
+          `${item ? `« ${saved.name} » enregistré.` : `« ${saved.name} » ajouté au catalogue.`}` +
+            (saved.unit_price === 0 ? ' Attention : son prix est 0 FCFA (acte gratuit).' : ''),
+        ),
+      )
+      .catch(() => undefined) // le refus s'affiche sous le formulaire
   }
 
+  // Modifié par quelqu'un d'autre : la version à jour est rechargée (prop item), la saisie est gardée.
+  const conflict = save.error instanceof ServiceError && save.error.code === '40001'
+  const serverError = conflict && item
+    ? `Cet acte vient d’être modifié par quelqu’un d’autre (prix actuel : ${formatFcfa(item.unit_price)}, ${item.is_active ? 'proposé' : 'retiré'}). Vérifiez, puis cliquez à nouveau sur « Enregistrer » pour appliquer vos valeurs.`
+    : save.error?.message
+
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-sm border border-slate-200 p-4" noValidate>
+    <form ref={formRef} onSubmit={submit} className="space-y-3 rounded-sm border border-slate-200 p-4" noValidate>
       <h2 className="font-semibold text-(--mod)">{item ? `Modifier « ${item.name} »` : 'Nouvel acte'}</h2>
       <div className="grid gap-3 md:grid-cols-[10rem_1fr_14rem]">
-        <TextField label="Code" value={code} maxLength={30} autoComplete="off" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+        <TextField label="Code" autoFocus value={code} maxLength={30} autoComplete="off" onChange={(e) => setCode(e.target.value.toUpperCase())} />
         <TextField label="Libellé" value={name} maxLength={150} autoComplete="off" onChange={(e) => setName(e.target.value)} />
         <SelectField label="Catégorie" value={category} onChange={(e) => setCategory(e.target.value)} options={CATALOG_CATEGORIES} placeholder="— choisir —" />
       </div>
@@ -64,16 +83,19 @@ function CatalogForm({ item, onDone, onCancel }: { item: CatalogItem | null; onD
         <TextField label="Taxe (%)" inputMode="decimal" autoComplete="off" value={rateText} onChange={(e) => setRateText(e.target.value)} />
         <label className="flex min-h-9 items-center gap-2 text-sm text-slate-800">
           <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="size-4 accent-(--mod)" />
-          Proposé à la caisse
+          Proposé à la caisse (décochez pour retirer l’acte)
         </label>
       </div>
-      {item && <p className="text-xs text-slate-600">Le nouveau prix s’applique aux prochaines factures. Les factures déjà émises gardent leur prix.</p>}
-      {(localError ?? save.error?.message) && (
-        <p role="alert" className="text-sm text-red-800">{localError ?? save.error?.message}</p>
+      <p className="text-xs text-slate-600">
+        {item ? 'Le nouveau prix s’applique aux prochaines factures. Les factures déjà émises gardent leur prix. ' : ''}
+        Un prix de 0 FCFA rend l’acte gratuit.
+      </p>
+      {(localError ?? serverError) && (
+        <p role="alert" className="text-sm text-red-800">{localError ?? serverError}</p>
       )}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>Enregistrer</Button>
-        <Button variant="outline" onClick={onCancel}>Annuler</Button>
+        <Button variant="outline" onClick={onCancel}>Fermer sans enregistrer</Button>
       </div>
     </form>
   )
@@ -85,7 +107,7 @@ export function CatalogPage() {
   // null : pas de formulaire ; 'new' : nouvel acte ; sinon l'acte modifié.
   const [editing, setEditing] = useState<CatalogItem | 'new' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  // L'acte modifié est relu dans la liste à jour (après un refus 40001, on repart de la bonne version).
+  // L'acte modifié est relu dans la liste à jour : après un refus 40001, le prochain essai part de la bonne version.
   const current = editing && editing !== 'new' ? (data?.find((c) => c.id === editing.id) ?? editing) : null
 
   return (
@@ -97,10 +119,10 @@ export function CatalogPage() {
             <Button variant="module" className="ml-auto" onClick={() => { setNotice(null); setEditing('new') }}>Ajouter un acte</Button>
           )}
         </div>
-        {notice && <p role="status" className="rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">{notice}</p>}
+        <Notice text={notice} />
         {editing !== null && (
           <CatalogForm
-            key={editing === 'new' ? 'new' : `${current?.id}-${current?.updated_at}`}
+            key={editing === 'new' ? 'new' : current?.id}
             item={editing === 'new' ? null : current}
             onCancel={() => setEditing(null)}
             onDone={(text) => { setEditing(null); setNotice(text) }}

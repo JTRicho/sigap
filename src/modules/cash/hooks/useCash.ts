@@ -28,11 +28,13 @@ export function useRegisters(facilityId: string, enabled = true) {
   })
 }
 
-export function useSessionPayments(sessionId: string) {
+/** refetchInterval : pour suivre une session encore ouverte depuis un autre poste. */
+export function useSessionPayments(sessionId: string, refetchInterval: number | false = false) {
   return useQuery({
     queryKey: cashKeys.sessionPayments(sessionId),
     queryFn: () => service.listSessionPayments(sessionId),
     enabled: sessionId !== '',
+    refetchInterval,
   })
 }
 

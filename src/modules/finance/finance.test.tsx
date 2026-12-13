@@ -71,10 +71,10 @@ const OPEN = session({})
 
 const PAYMENTS: SessionPayment[] = [
   { id: 'y1', payment_number: 'PAY-2026-000004', amount: 5000, status: 'COMPLETED', paid_at: '2026-12-13T08:00:00Z',
-    received_by: 'u-caisse', method_name: 'Espèces', method_type: 'CASH', patient_name: 'HOUNKPÈ Afi', invoice_id: 'i4',
+    received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null, method_name: 'Espèces', method_type: 'CASH', patient_name: 'HOUNKPÈ Afi', invoice_id: 'i4',
     invoice_number: 'FAC-2026-000004' },
   { id: 'y2', payment_number: 'PAY-2026-000005', amount: 3000, status: 'COMPLETED', paid_at: '2026-12-13T08:10:00Z',
-    received_by: 'u-caisse', method_name: 'MTN Mobile Money', method_type: 'MOBILE_MONEY', patient_name: 'ADJOVI Paul',
+    received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null, method_name: 'MTN Mobile Money', method_type: 'MOBILE_MONEY', patient_name: 'ADJOVI Paul',
     invoice_id: 'i5', invoice_number: 'FAC-2026-000005' },
 ]
 
@@ -166,7 +166,18 @@ describe('session ouverte', () => {
     await userEvent.type(screen.getByLabelText('Motif de l’annulation'), 'Facturé deux fois')
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer l’annulation' }))
     await waitFor(() => expect(service.cancelInvoice).toHaveBeenCalledWith('i4', 'Facturé deux fois'))
-    expect(await screen.findByText(/FAC-2026-000004 annulée\. Rendez 5 000 FCFA au patient\./)).toBeInTheDocument()
+    expect(await screen.findByText(/FAC-2026-000004 annulée\. Rendez 5 000 FCFA en espèces au patient, pris dans le tiroir/)).toBeInTheDocument()
+  })
+
+  it('mobile money : le remboursement se fait hors tiroir', async () => {
+    loginAs(DF)
+    service.getSession.mockResolvedValue(OPEN)
+    service.cancelInvoice.mockResolvedValue({} as never)
+    renderAt('/finances/sessions/s1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler la facture FAC-2026-000005' }))
+    await userEvent.type(screen.getByLabelText('Motif de l’annulation'), 'Erreur')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmer l’annulation' }))
+    expect(await screen.findByText(/Remboursez 3 000 FCFA au patient par MTN Mobile Money \(hors tiroir\)/)).toBeInTheDocument()
   })
 
   it('montre le refus de la base', async () => {
@@ -196,7 +207,8 @@ describe('session ouverte', () => {
     service.forceCloseSession.mockResolvedValue({ ...OPEN, status: 'CLOSED' })
     renderAt('/finances/sessions/s1')
     // Fond 10 000 + espèces 5 000 (le mobile money ne va pas dans le tiroir)
-    expect(await screen.findByText('15 000 FCFA')).toBeInTheDocument()
+    const tile = (await screen.findByText('Espèces attendues (provisoire)')).parentElement!
+    await waitFor(() => expect(tile).toHaveTextContent('15 000 FCFA'))
     await userEvent.click(screen.getByRole('button', { name: 'Clôturer à la place du caissier' }))
     await userEvent.type(screen.getByLabelText('Espèces comptées dans le tiroir (FCFA)'), '14 500')
     expect(screen.getByText('Manque 500 FCFA')).toBeInTheDocument()
@@ -205,6 +217,58 @@ describe('session ouverte', () => {
     await userEvent.type(screen.getByLabelText('Motif (ex. caissier malade)'), 'Malade')
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer la clôture' }))
     await waitFor(() => expect(service.forceCloseSession).toHaveBeenCalledWith('s1', 14500, 'Malade'))
+  })
+})
+
+describe('détails', () => {
+  it('un paiement annulé ne compte pas dans les espèces attendues, avec son motif', async () => {
+    loginAs(DF)
+    service.getSession.mockResolvedValue(OPEN)
+    cash.listSessionPayments.mockResolvedValue([
+      PAYMENTS[0],
+      { ...PAYMENTS[0], id: 'y3', status: 'CANCELLED', amount: 2000, invoice_number: 'FAC-2026-000006', invoice_id: 'i6',
+        cancel_reason: 'Doublon', cancelled_by_name: 'Paul Finances' },
+    ])
+    renderAt('/finances/sessions/s1')
+    const tile = (await screen.findByText('Espèces attendues (provisoire)')).parentElement!
+    await waitFor(() => expect(tile).toHaveTextContent('15 000 FCFA'))
+    expect(screen.getByText('Annulé par Paul Finances : Doublon')).toBeInTheDocument()
+    const totals = screen.getByRole('table', { name: 'Totaux par mode de paiement' })
+    expect(within(totals).getByRole('row', { name: /Annulés \(non comptés\)/ })).toHaveTextContent('2 000 FCFA')
+    expect(within(totals).getByRole('row', { name: /Total encaissé/ })).toHaveTextContent('5 000 FCFA')
+  })
+
+  it('sa propre session ouverte : pas de clôture forcée', async () => {
+    loginAs(DF)
+    service.getSession.mockResolvedValue({ ...OPEN, cashier_id: 'u-df' })
+    renderAt('/finances/sessions/s1')
+    expect(await screen.findByText(/C’est votre propre session/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clôturer à la place du caissier' })).not.toBeInTheDocument()
+  })
+
+  it('session sans encaissement', async () => {
+    loginAs(DF)
+    service.getSession.mockResolvedValue(OPEN)
+    cash.listSessionPayments.mockResolvedValue([])
+    renderAt('/finances/sessions/s1')
+    expect(await screen.findByText('Aucun encaissement dans cette session.')).toBeInTheDocument()
+  })
+
+  it('une clôture faite par soi-même n’est pas comptée « à valider »', async () => {
+    loginAs(DF)
+    service.listSessions.mockResolvedValue([{ ...CLOSED, closed_by: 'u-df' }])
+    renderAt('/finances')
+    expect(await screen.findByText(/clôturée par vous/)).toBeInTheDocument()
+    const heading = screen.getByRole('heading', { name: /Clôtures à valider/ })
+    expect(heading).toHaveTextContent(/^Clôtures à valider\s*$/)
+    expect(screen.getByRole('link', { name: /^Voir la session/ })).toBeInTheDocument()
+  })
+
+  it('un rôle qui ne gère que les prix arrive sur le catalogue', async () => {
+    loginAs({ ...DF, permissions: ['billing.manage_prices'] })
+    service.listFullCatalog.mockResolvedValue([])
+    renderAt('/finances')
+    expect(await screen.findByRole('button', { name: 'Ajouter un acte' })).toBeInTheDocument()
   })
 })
 
@@ -244,5 +308,48 @@ describe('catalogue des prix', () => {
       id: undefined, code: 'ECG', unitPrice: 8000, expectedUpdatedAt: undefined,
     })))
     expect(await screen.findByRole('alert')).toHaveTextContent('Le code ECG est déjà utilisé.')
+  })
+
+  it('modifié par quelqu’un d’autre : garde la saisie, montre la version à jour, puis réessaie', async () => {
+    loginAs(DF)
+    const cons = item('c1', 'CONS-GEN', 'Consultation générale', 5000)
+    const newer = { ...cons, unit_price: 5500, updated_at: '2026-12-13T09:00:00.000001Z' }
+    service.listFullCatalog.mockResolvedValueOnce([cons]).mockResolvedValue([newer])
+    service.saveCatalogItem
+      .mockRejectedValueOnce(new ServiceError('Cet acte a été modifié entre-temps.', '40001'))
+      .mockResolvedValueOnce({ ...newer, unit_price: 6000 })
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier Consultation générale' }))
+    const price = screen.getByLabelText('Prix (FCFA)')
+    await userEvent.clear(price)
+    await userEvent.type(price, '6000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByText(/modifié par quelqu’un d’autre \(prix actuel : 5 500 FCFA/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Prix (FCFA)')).toHaveValue('6000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenLastCalledWith(expect.objectContaining({
+      unitPrice: 6000, expectedUpdatedAt: newer.updated_at,
+    })))
+  })
+
+  it('accepte un taux avec virgule et refuse un taux invalide', async () => {
+    loginAs(DF)
+    const cons = item('c1', 'CONS-GEN', 'Consultation générale', 5000)
+    service.listFullCatalog.mockResolvedValue([cons])
+    service.saveCatalogItem.mockResolvedValue({ ...cons, tax_rate: 18.5, is_active: false })
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier Consultation générale' }))
+    const rate = screen.getByLabelText('Taxe (%)')
+    await userEvent.clear(rate)
+    await userEvent.type(rate, '180')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('taux de taxe')
+    await userEvent.clear(rate)
+    await userEvent.type(rate, '18,5')
+    await userEvent.click(screen.getByLabelText(/Proposé à la caisse/))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({
+      taxRate: 18.5, isActive: false,
+    })))
   })
 })
