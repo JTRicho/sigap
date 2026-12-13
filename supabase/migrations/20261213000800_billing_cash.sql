@@ -100,6 +100,7 @@ create table public.cash_sessions (
   opened_at        timestamptz  not null default now(),
   opening_float    integer      not null check (opening_float between 0 and 100000000),
   closed_at        timestamptz,
+  closed_by        uuid         references public.profiles (id),
   expected_cash    integer,
   counted_cash     integer      check (counted_cash between 0 and 1000000000),
   cash_difference  integer      generated always as (counted_cash - expected_cash) stored,
@@ -119,7 +120,8 @@ create table public.cash_sessions (
   constraint cash_sessions_closed_coherent
     check ((status = 'OPEN') = (closed_at is null)
            and (status = 'OPEN') = (counted_cash is null)
-           and (status = 'OPEN') = (expected_cash is null)),
+           and (status = 'OPEN') = (expected_cash is null)
+           and (status = 'OPEN') = (closed_by is null)),
   constraint cash_sessions_validated_coherent
     check ((status = 'VALIDATED') = (validated_at is not null)
            and (status = 'VALIDATED') = (validated_by is not null))
@@ -155,11 +157,14 @@ create table public.invoices (
   cancelled_at    timestamptz,
   cancelled_by    uuid          references public.profiles (id),
   cancel_reason   varchar(200),
+  request_id      uuid,
   created_at      timestamptz   not null default now(),
   created_by      uuid          default auth.uid(),
   updated_at      timestamptz   not null default now(),
   updated_by      uuid,
   constraint invoices_number_unique unique (organization_id, invoice_number),
+  -- Identifiant de la demande envoyé par l'écran : un double clic ne facture pas deux fois.
+  constraint invoices_request_unique unique (organization_id, request_id),
   constraint invoices_same_facility unique (id, facility_id),
   constraint invoices_facility_same_org
     foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
@@ -252,6 +257,9 @@ create table public.payments (
 comment on table public.payments is 'Encaissements (FCFA). Rattachés aux factures par payment_allocations.';
 comment on column public.payments.amount_received is 'Espèces remises par le patient (monnaie rendue = change_given). Vide pour les autres modes.';
 create index payments_session_idx on public.payments (cash_session_id);
+-- Une référence de transaction (mobile money, carte) ne sert qu'une fois.
+create unique index payments_reference_unique on public.payments (organization_id, payment_method_id, upper(reference))
+  where status = 'COMPLETED' and reference is not null;
 create index payments_patient_idx on public.payments (patient_id, paid_at desc);
 
 create table public.payment_allocations (
@@ -261,6 +269,9 @@ create table public.payment_allocations (
   payment_id      uuid        not null,
   invoice_id      uuid        not null,
   amount          integer     not null check (amount > 0),
+  -- Recopie l'état du paiement : le montant payé se calcule sans lire les paiements
+  -- (un utilisateur qui voit les factures sans voir les paiements obtient le bon solde).
+  status          varchar(20) not null default 'ACTIVE' check (status in ('ACTIVE', 'CANCELLED')),
   created_at      timestamptz not null default now(),
   created_by      uuid        default auth.uid(),
   updated_at      timestamptz not null default now(),
@@ -363,11 +374,10 @@ with (security_invoker = true) as
 select i.id as invoice_id,
        i.facility_id,
        i.total_amount,
-       coalesce(sum(a.amount) filter (where p.status = 'COMPLETED'), 0)::integer as amount_paid,
-       (i.total_amount - coalesce(sum(a.amount) filter (where p.status = 'COMPLETED'), 0))::integer as balance_due
+       coalesce(sum(a.amount) filter (where a.status = 'ACTIVE'), 0)::integer as amount_paid,
+       (i.total_amount - coalesce(sum(a.amount) filter (where a.status = 'ACTIVE'), 0))::integer as balance_due
 from public.invoices i
 left join public.payment_allocations a on a.invoice_id = i.id
-left join public.payments p on p.id = a.payment_id
 group by i.id;
 comment on view public.invoice_balances is 'Montant payé et reste à payer par facture (paiements non annulés).';
 revoke all on public.invoice_balances from anon;
@@ -440,7 +450,8 @@ begin
   if p_opening_float is null or p_opening_float not between 0 and 100000000 then
     raise exception 'Fond de caisse invalide (0 à 100 000 000 FCFA).' using errcode = '22023';
   end if;
-  -- Verrou sur la caisse : deux ouvertures simultanées ne passent pas.
+  -- Verrous sur le caissier puis sur la caisse : deux ouvertures simultanées ne passent pas.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cash_session:' || auth.uid()::text, 0));
   perform 1 from public.cash_registers r where r.id = p_cash_register_id for update;
   if exists (select 1 from public.cash_sessions s where s.cashier_id = auth.uid() and s.status = 'OPEN') then
     raise exception 'Vous avez déjà une session de caisse ouverte. Clôturez-la d''abord.' using errcode = '22023';
@@ -494,7 +505,7 @@ begin
   end if;
 
   update public.cash_sessions
-  set status = 'CLOSED', closed_at = now(), counted_cash = p_counted_cash,
+  set status = 'CLOSED', closed_at = now(), closed_by = auth.uid(), counted_cash = p_counted_cash,
       expected_cash = app.cash_session_expected_cash(p_session_id), closing_notes = app.clean_text(p_notes)
   where id = p_session_id
   returning * into v_session;
@@ -553,11 +564,83 @@ $$;
 comment on function public.validate_cash_session is 'Valide une clôture de caisse (cash.validate_session), commentaire obligatoire si écart.';
 
 -- -----------------------------------------------------------------------------
+-- force_close_cash_session : le directeur financier clôture la session d'un caissier
+-- absent (oubli, maladie), après avoir compté le tiroir. Motif obligatoire.
+-- -----------------------------------------------------------------------------
+create or replace function public.force_close_cash_session(p_session_id uuid, p_counted_cash integer, p_reason text)
+returns public.cash_sessions
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_session public.cash_sessions;
+  v_reason  text;
+begin
+  select s.* into v_session from public.cash_sessions s
+  where s.id = p_session_id and s.organization_id = app.current_organization_id();
+  if not found then
+    raise exception 'Cette session de caisse est introuvable.' using errcode = 'P0002';
+  end if;
+  if v_session.facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('cash.validate_session', v_session.facility_id) then
+    raise exception 'Vous n''avez pas le droit de clôturer la session d''un caissier.' using errcode = '42501';
+  end if;
+  if v_session.cashier_id = auth.uid() then
+    raise exception 'Clôturez votre propre session depuis l''écran de caisse.' using errcode = '42501';
+  end if;
+  v_reason := app.require_reason(p_reason);
+  if p_counted_cash is null or p_counted_cash not between 0 and 1000000000 then
+    raise exception 'Indiquez le montant des espèces comptées.' using errcode = '22023';
+  end if;
+  select s.* into v_session from public.cash_sessions s where s.id = p_session_id for update;
+  if v_session.status <> 'OPEN' then
+    raise exception 'Cette session est déjà clôturée.' using errcode = '22023';
+  end if;
+
+  update public.cash_sessions
+  set status = 'CLOSED', closed_at = now(), closed_by = auth.uid(), counted_cash = p_counted_cash,
+      expected_cash = app.cash_session_expected_cash(p_session_id),
+      closing_notes = 'Clôturée par le directeur financier : ' || v_reason
+  where id = p_session_id
+  returning * into v_session;
+
+  perform app.emit_event('cash_session.closed', 'cash_session', v_session.id, v_session.facility_id,
+                         jsonb_build_object('forced', true));
+  return v_session;
+end;
+$$;
+comment on function public.force_close_cash_session is 'Clôture la session d''un caissier absent (cash.validate_session), motif obligatoire.';
+
+-- Résultat d'un encaissement (aussi renvoyé tel quel quand l'écran renvoie la même demande).
+create or replace function app.invoice_payment_result(p_invoice_id uuid)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'invoice_id', i.id, 'invoice_number', i.invoice_number,
+    'payment_id', p.id, 'payment_number', p.payment_number,
+    'total_amount', i.total_amount, 'amount_received', p.amount_received, 'change_given', p.change_given)
+  from public.invoices i
+  left join public.payment_allocations a on a.invoice_id = i.id
+  left join public.payments p on p.id = a.payment_id
+  where i.id = p_invoice_id
+  limit 1
+$$;
+revoke all on function app.invoice_payment_result(uuid) from public;
+
+-- -----------------------------------------------------------------------------
 -- create_invoice_and_pay : en UNE opération, crée la facture (prix du catalogue),
 -- encaisse le paiement complet dans la session ouverte du caissier et, si demandé,
 -- termine le passage à la caisse (le patient part dans la file suivante).
 -- p_items : [{"service_id": "...", "quantity": 1}, ...]
+-- p_encounter_id : venue facturée ; vide = la venue en cours du patient s'il en a une.
+--   Une venue terminée reste facturable (urgence vue avant de payer, acte ajouté après).
 -- p_amount_received : espèces remises (espèces seulement ; la monnaie est calculée).
+-- p_expected_total : total affiché au caissier ; refus 40001 si un prix a changé.
+-- p_request_id : identifiant de la demande ; la renvoyer rend le même résultat (double clic).
 -- Retour : identifiants et numéros de la facture et du paiement, total, monnaie.
 -- -----------------------------------------------------------------------------
 create or replace function public.create_invoice_and_pay(
@@ -568,7 +651,9 @@ create or replace function public.create_invoice_and_pay(
   p_encounter_id       uuid    default null,
   p_amount_received    integer default null,
   p_reference          text    default null,
-  p_complete_ticket_id uuid    default null
+  p_complete_ticket_id uuid    default null,
+  p_expected_total     integer default null,
+  p_request_id         uuid    default null
 )
 returns jsonb
 language plpgsql
@@ -576,18 +661,21 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_org       uuid := app.current_organization_id();
-  v_session   public.cash_sessions;
-  v_encounter public.encounters;
-  v_method    public.payment_methods;
-  v_invoice   public.invoices;
-  v_payment   public.payments;
-  v_item      jsonb;
-  v_service   public.service_catalog;
-  v_qty       integer;
-  v_line      smallint := 0;
-  v_seen      uuid[] := array[]::uuid[];
-  v_reference text := app.clean_text(p_reference);
+  v_org          uuid := app.current_organization_id();
+  v_session      public.cash_sessions;
+  v_encounter_id uuid := p_encounter_id;
+  v_encounter    public.encounters;
+  v_method       public.payment_methods;
+  v_invoice      public.invoices;
+  v_payment      public.payments;
+  v_item         jsonb;
+  v_service      public.service_catalog;
+  v_qty          integer;
+  v_total        bigint := 0;
+  v_line         smallint := 0;
+  v_seen         uuid[] := array[]::uuid[];
+  v_reference    text := app.clean_text(p_reference);
+  v_used         text;
 begin
   if v_org is null or p_facility_id is null
      or p_facility_id not in (select app.current_facility_ids())
@@ -598,11 +686,27 @@ begin
   end if;
 
   -- La session ouverte du caissier, dans cet établissement (verrouillée : une clôture
-  -- simultanée attend la fin de l'encaissement).
+  -- simultanée attend la fin de l'encaissement, et une demande renvoyée attend la première).
   select s.* into v_session from public.cash_sessions s
   where s.cashier_id = auth.uid() and s.status = 'OPEN' and s.facility_id = p_facility_id
   for update;
-  if not found then
+
+  -- Même demande déjà enregistrée (double clic, réseau coupé) : même résultat, rien de plus.
+  if p_request_id is not null then
+    select i.* into v_invoice from public.invoices i
+    where i.organization_id = v_org and i.request_id = p_request_id;
+    if found then
+      if v_invoice.issued_by <> auth.uid() or v_invoice.patient_id <> p_patient_id then
+        raise exception 'Cette demande a déjà servi pour une autre facture.' using errcode = '22023';
+      end if;
+      return app.invoice_payment_result(v_invoice.id);
+    end if;
+  end if;
+
+  if v_session.id is null then
+    if exists (select 1 from public.cash_sessions s where s.cashier_id = auth.uid() and s.status = 'OPEN') then
+      raise exception 'Votre session de caisse est ouverte dans un autre établissement.' using errcode = '22023';
+    end if;
     raise exception 'Ouvrez d''abord votre session de caisse.' using errcode = '22023';
   end if;
 
@@ -610,24 +714,39 @@ begin
     raise exception 'Ce patient est introuvable.' using errcode = 'P0002';
   end if;
 
-  if p_encounter_id is not null then
+  -- Sans venue précisée : la venue en cours du patient dans cet établissement, s'il en a une.
+  if v_encounter_id is null then
+    select e.id into v_encounter_id from public.encounters e
+    where e.patient_id = p_patient_id and e.facility_id = p_facility_id and e.status = 'OPEN';
+  end if;
+  if v_encounter_id is not null then
     -- Verrou sur la venue (même ordre que complete_ticket / cancel_encounter).
     select e.* into v_encounter from public.encounters e
-    where e.id = p_encounter_id and e.organization_id = v_org
+    where e.id = v_encounter_id and e.organization_id = v_org
     for update;
-    if not found or v_encounter.patient_id <> p_patient_id or v_encounter.facility_id <> p_facility_id then
+    if not found then
+      raise exception 'Cette venue est introuvable.' using errcode = 'P0002';
+    end if;
+    if v_encounter.patient_id <> p_patient_id or v_encounter.facility_id <> p_facility_id then
       raise exception 'Cette venue ne correspond pas à ce patient.' using errcode = '22023';
     end if;
-    if v_encounter.status <> 'OPEN' then
-      raise exception 'Cette venue est terminée ou annulée.' using errcode = '22023';
+    if v_encounter.status = 'CANCELLED' then
+      raise exception 'Cette venue a été annulée : facturez sans venue ou ouvrez une nouvelle venue.'
+        using errcode = '22023';
     end if;
   end if;
-  -- Le ticket à terminer est celui du poste de caisse, pour cette venue.
-  if p_complete_ticket_id is not null and (p_encounter_id is null or not exists (
-       select 1 from public.queue_tickets t join public.queues q on q.id = t.queue_id
-       where t.id = p_complete_ticket_id and t.encounter_id = p_encounter_id
-         and q.serve_permission = 'payment.create')) then
-    raise exception 'Ce ticket ne correspond pas à cette venue.' using errcode = '22023';
+  -- Le ticket à terminer est celui du poste de caisse, pour cette venue, en cours de service.
+  if p_complete_ticket_id is not null then
+    if v_encounter_id is null or not exists (
+         select 1 from public.queue_tickets t join public.queues q on q.id = t.queue_id
+         where t.id = p_complete_ticket_id and t.encounter_id = v_encounter_id
+           and q.serve_permission = 'payment.create') then
+      raise exception 'Ce ticket ne correspond pas à cette venue.' using errcode = '22023';
+    end if;
+    if not exists (select 1 from public.queue_tickets t where t.id = p_complete_ticket_id and t.status = 'IN_SERVICE') then
+      raise exception 'Ce patient n''est plus en cours de prise en charge à la caisse : rappelez-le depuis la file.'
+        using errcode = '22023';
+    end if;
   end if;
 
   -- Mode de paiement
@@ -642,6 +761,14 @@ begin
   if length(coalesce(v_reference, '')) > 100 then
     raise exception 'La référence ne doit pas dépasser 100 caractères.' using errcode = '22023';
   end if;
+  if v_reference is not null then
+    select p.payment_number into v_used from public.payments p
+    where p.organization_id = v_org and p.payment_method_id = v_method.id and p.status = 'COMPLETED'
+      and upper(p.reference) = upper(v_reference);
+    if found then
+      raise exception 'Cette référence a déjà été utilisée (%).', v_used using errcode = '22023';
+    end if;
+  end if;
   if v_method.method_type <> 'CASH' and p_amount_received is not null then
     raise exception 'Le montant remis ne se saisit que pour les espèces.' using errcode = '22023';
   end if;
@@ -655,27 +782,40 @@ begin
   end if;
 
   insert into public.invoices (organization_id, facility_id, patient_id, encounter_id, cash_session_id,
-                               invoice_date, issued_by)
-  values (v_org, p_facility_id, p_patient_id, p_encounter_id, v_session.id, app.org_today(v_org), auth.uid())
+                               invoice_date, issued_by, request_id)
+  values (v_org, p_facility_id, p_patient_id, v_encounter_id, v_session.id, app.org_today(v_org), auth.uid(),
+          p_request_id)
   returning * into v_invoice;
 
   for v_item in select value from jsonb_array_elements(p_items) loop
+    if jsonb_typeof(v_item) <> 'object' then
+      raise exception 'Une ligne de la facture est invalide.' using errcode = '22023';
+    end if;
     begin
-      v_qty := coalesce((v_item ->> 'quantity')::integer, 1);
+      v_qty := case when v_item ? 'quantity' then (v_item ->> 'quantity')::integer else 1 end;
       select c.* into v_service from public.service_catalog c
       where c.id = (v_item ->> 'service_id')::uuid and c.organization_id = v_org;
     exception when invalid_text_representation or numeric_value_out_of_range then
       raise exception 'Une ligne de la facture est invalide.' using errcode = '22023';
     end;
-    if v_service.id is null or not v_service.is_active then
-      raise exception 'Un acte de la facture est introuvable ou désactivé.' using errcode = '22023';
+    if v_service.id is null then
+      raise exception 'Un acte de la facture est introuvable.' using errcode = '22023';
+    end if;
+    if not v_service.is_active then
+      raise exception 'L''acte « % » n''est plus proposé : retirez-le de la facture.', v_service.name
+        using errcode = '22023';
     end if;
     if v_service.id = any (v_seen) then
       raise exception 'L''acte « % » est en double : modifiez plutôt la quantité.', v_service.name
         using errcode = '22023';
     end if;
-    if v_qty not between 1 and 100 then
+    if v_qty is null or v_qty not between 1 and 100 then
       raise exception 'Quantité invalide pour « % » (1 à 100).', v_service.name using errcode = '22023';
+    end if;
+    -- Plafond avant tout calcul en entier (pas d'erreur technique de dépassement).
+    v_total := v_total + v_qty::bigint * v_service.unit_price * (100 + v_service.tax_rate) / 100;
+    if v_total > 100000000 then
+      raise exception 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).' using errcode = '22023';
     end if;
     v_seen := v_seen || v_service.id;
     v_line := v_line + 1;
@@ -695,6 +835,10 @@ begin
 
   if v_invoice.total_amount = 0 then
     raise exception 'Le total de la facture est nul : rien à encaisser.' using errcode = '22023';
+  end if;
+  if p_expected_total is not null and p_expected_total <> v_invoice.total_amount then
+    raise exception 'Les prix ont changé depuis l''affichage : vérifiez le nouveau total (% FCFA).',
+      v_invoice.total_amount using errcode = '40001';
   end if;
   if v_method.method_type = 'CASH' and (p_amount_received is null or p_amount_received < v_invoice.total_amount) then
     raise exception 'Le montant remis doit couvrir le total (% FCFA).', v_invoice.total_amount using errcode = '22023';
@@ -716,18 +860,14 @@ begin
   update public.invoices set status = 'PAID' where id = v_invoice.id returning * into v_invoice;
 
   perform app.emit_event('invoice.paid', 'invoice', v_invoice.id, p_facility_id,
-                         jsonb_build_object('encounter_id', p_encounter_id, 'payment_id', v_payment.id));
+                         jsonb_build_object('encounter_id', v_encounter_id, 'payment_id', v_payment.id));
 
   -- Fin du passage à la caisse (mêmes contrôles que le bouton « Terminer » de la file).
   if p_complete_ticket_id is not null then
     perform public.complete_ticket(p_complete_ticket_id);
   end if;
 
-  return jsonb_build_object(
-    'invoice_id', v_invoice.id, 'invoice_number', v_invoice.invoice_number,
-    'payment_id', v_payment.id, 'payment_number', v_payment.payment_number,
-    'total_amount', v_invoice.total_amount, 'amount_received', v_payment.amount_received,
-    'change_given', v_payment.change_given);
+  return app.invoice_payment_result(v_invoice.id);
 end;
 $$;
 comment on function public.create_invoice_and_pay is 'Facture au prix du catalogue et encaisse le total dans la session ouverte (billing.create + payment.create) ; peut terminer le passage à la caisse.';
@@ -775,6 +915,11 @@ begin
     if not app.has_permission('payment.cancel', v_invoice.facility_id) then
       raise exception 'Vous n''avez pas le droit d''annuler le paiement de cette facture.' using errcode = '42501';
     end if;
+    -- Séparation des tâches, même si une personne cumule les rôles.
+    if exists (select 1 from public.payment_allocations a join public.payments p on p.id = a.payment_id
+               where a.invoice_id = p_invoice_id and p.status = 'COMPLETED' and p.received_by = auth.uid()) then
+      raise exception 'Vous ne pouvez pas annuler un paiement que vous avez encaissé vous-même.' using errcode = '42501';
+    end if;
     if exists (select 1 from public.payment_allocations a
                join public.payments p on p.id = a.payment_id
                join public.cash_sessions s on s.id = p.cash_session_id
@@ -786,6 +931,8 @@ begin
     set status = 'CANCELLED', cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = v_reason
     where p.status = 'COMPLETED'
       and p.id in (select a.payment_id from public.payment_allocations a where a.invoice_id = p_invoice_id);
+    update public.payment_allocations set status = 'CANCELLED'
+    where invoice_id = p_invoice_id and status = 'ACTIVE';
   end if;
 
   update public.invoices
@@ -824,7 +971,8 @@ declare
   v_code text := upper(app.clean_text(p_code));
   v_name text := app.clean_text(p_name);
 begin
-  if v_org is null or not app.has_permission('billing.manage_prices') then
+  -- Le catalogue est commun à toute l'organisation : droit donné sur toute l'organisation.
+  if v_org is null or not app.has_org_permission('billing.manage_prices') then
     raise exception 'Vous n''avez pas le droit de modifier le catalogue des prix.' using errcode = '42501';
   end if;
   if v_code is null or v_code !~ '^[A-Z][A-Z0-9_-]*$' or length(v_code) > 30 then
@@ -871,6 +1019,8 @@ begin
 
   perform app.emit_event('catalog.saved', 'service_catalog', v_item.id, null, '{}'::jsonb, v_org);
   return v_item;
+exception when unique_violation then
+  raise exception 'Le code % est déjà utilisé.', v_code using errcode = '22023';
 end;
 $$;
 comment on function public.save_catalog_item is 'Ajoute ou modifie un acte du catalogue des prix (billing.manage_prices). Refus 40001 si modifié entre-temps.';
@@ -879,7 +1029,8 @@ revoke all on function
   public.open_cash_session(uuid, integer),
   public.close_cash_session(uuid, integer, text),
   public.validate_cash_session(uuid, text),
-  public.create_invoice_and_pay(uuid, uuid, jsonb, uuid, uuid, integer, text, uuid),
+  public.create_invoice_and_pay(uuid, uuid, jsonb, uuid, uuid, integer, text, uuid, integer, uuid),
+  public.force_close_cash_session(uuid, integer, text),
   public.cancel_invoice(uuid, text),
   public.save_catalog_item(uuid, text, text, text, integer, numeric, boolean, timestamptz)
   from public, anon;
@@ -887,10 +1038,62 @@ grant execute on function
   public.open_cash_session(uuid, integer),
   public.close_cash_session(uuid, integer, text),
   public.validate_cash_session(uuid, text),
-  public.create_invoice_and_pay(uuid, uuid, jsonb, uuid, uuid, integer, text, uuid),
+  public.create_invoice_and_pay(uuid, uuid, jsonb, uuid, uuid, integer, text, uuid, integer, uuid),
+  public.force_close_cash_session(uuid, integer, text),
   public.cancel_invoice(uuid, text),
   public.save_catalog_item(uuid, text, text, text, integer, numeric, boolean, timestamptz)
   to authenticated, service_role;
+
+-- -----------------------------------------------------------------------------
+-- cancel_encounter (redéfinie) : refuse d'annuler une venue déjà payée.
+-- -----------------------------------------------------------------------------
+create or replace function public.cancel_encounter(p_encounter_id uuid, p_reason text)
+returns public.encounters
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_encounter public.encounters;
+begin
+  select e.* into v_encounter from public.encounters e
+  where e.id = p_encounter_id and e.organization_id = app.current_organization_id()
+  for update;
+  if not found then
+    raise exception 'Cette venue est introuvable.' using errcode = 'P0002';
+  end if;
+  if v_encounter.facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('queue.manage', v_encounter.facility_id) then
+    raise exception 'Vous n''avez pas le droit d''annuler une venue.' using errcode = '42501';
+  end if;
+  if v_encounter.status <> 'OPEN' then
+    raise exception 'Cette venue est déjà terminée ou annulée.' using errcode = '22023';
+  end if;
+  -- Une venue payée ne s'annule pas en silence : le remboursement passe d'abord par
+  -- le directeur financier (annulation de la facture).
+  if exists (select 1 from public.invoices i where i.encounter_id = p_encounter_id and i.status = 'PAID') then
+    raise exception 'Cette venue a été payée : faites d''abord annuler la facture par le directeur financier.'
+      using errcode = '22023';
+  end if;
+  if app.clean_text(p_reason) is null then
+    raise exception 'Indiquez le motif de l''annulation.' using errcode = '22023';
+  end if;
+  if length(btrim(p_reason)) > 200 then
+    raise exception 'Le motif ne doit pas dépasser 200 caractères.' using errcode = '22023';
+  end if;
+
+  update public.queue_tickets set status = 'CANCELLED'
+  where encounter_id = p_encounter_id and status in ('WAITING', 'CALLED', 'IN_SERVICE');
+
+  update public.encounters
+  set status = 'CANCELLED', closed_at = now(), cancel_reason = btrim(p_reason)
+  where id = p_encounter_id
+  returning * into v_encounter;
+
+  perform app.emit_event('encounter.cancelled', 'encounter', v_encounter.id, v_encounter.facility_id);
+  return v_encounter;
+end;
+$$;
 
 -- Journal d'audit : montants et identifiants de patients de la caisse visibles seulement
 -- avec billing.view (en plus de audit.view).
@@ -901,4 +1104,5 @@ create policy audit_logs_select on public.audit_logs
          and app.has_scoped_permission('audit.view', facility_id)
          and (module not in ('patient', 'queue') or (select app.has_permission('patient.view')))
          and (module <> 'vitals' or app.has_scoped_permission('vitals.view', facility_id))
-         and (module <> 'billing' or (select app.has_permission('billing.view'))));
+         and (module <> 'billing' or app.has_scoped_permission('billing.view', facility_id))
+         and (table_name <> 'payments' or app.has_scoped_permission('payment.view', facility_id)));

@@ -86,7 +86,8 @@ p as (
 -- L'administrateur a une affectation sur toute l'organisation ; les autres, sur le site de Cotonou.
 insert into public.user_roles (user_id, role_id, facility_id)
 select ids.id, r.id,
-       case when ids.role_code = 'ADMIN_SYSTEME' then null
+       -- Rôles d'organisation : l'administrateur, et le directeur financier (catalogue des prix commun).
+       case when ids.role_code in ('ADMIN_SYSTEME', 'DIRECTEUR_FINANCIER') then null
             else '00000000-0000-4000-8000-000000000101'::uuid end
 from ids
 join p on p.id = ids.id

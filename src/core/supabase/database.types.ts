@@ -47,19 +47,25 @@ isOneToOne: false
                   ]
                 },"cash_sessions": {
                   Row: {
-                    "cash_difference": number | null,"cash_register_id": string,"cashier_id": string,"closed_at": string | null,"closing_notes": string | null,"counted_cash": number | null,"created_at": string,"created_by": string | null,"expected_cash": number | null,"facility_id": string,"id": string,"opened_at": string,"opening_float": number,"organization_id": string,"status": string,"updated_at": string,"updated_by": string | null,"validated_at": string | null,"validated_by": string | null,"validation_notes": string | null
+                    "cash_difference": number | null,"cash_register_id": string,"cashier_id": string,"closed_at": string | null,"closed_by": string | null,"closing_notes": string | null,"counted_cash": number | null,"created_at": string,"created_by": string | null,"expected_cash": number | null,"facility_id": string,"id": string,"opened_at": string,"opening_float": number,"organization_id": string,"status": string,"updated_at": string,"updated_by": string | null,"validated_at": string | null,"validated_by": string | null,"validation_notes": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cash_difference"?: never,"cash_register_id": string,"cashier_id": string,"closed_at"?: string | null,"closing_notes"?: string | null,"counted_cash"?: number | null,"created_at"?: string,"created_by"?: string | null,"expected_cash"?: number | null,"facility_id": string,"id"?: string,"opened_at"?: string,"opening_float": number,"organization_id": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"validation_notes"?: string | null
+                    "cash_difference"?: never,"cash_register_id": string,"cashier_id": string,"closed_at"?: string | null,"closed_by"?: string | null,"closing_notes"?: string | null,"counted_cash"?: number | null,"created_at"?: string,"created_by"?: string | null,"expected_cash"?: number | null,"facility_id": string,"id"?: string,"opened_at"?: string,"opening_float": number,"organization_id": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"validation_notes"?: string | null
                   }
                   Update: {
-                    "cash_difference"?: never,"cash_register_id"?: string,"cashier_id"?: string,"closed_at"?: string | null,"closing_notes"?: string | null,"counted_cash"?: number | null,"created_at"?: string,"created_by"?: string | null,"expected_cash"?: number | null,"facility_id"?: string,"id"?: string,"opened_at"?: string,"opening_float"?: number,"organization_id"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"validation_notes"?: string | null
+                    "cash_difference"?: never,"cash_register_id"?: string,"cashier_id"?: string,"closed_at"?: string | null,"closed_by"?: string | null,"closing_notes"?: string | null,"counted_cash"?: number | null,"created_at"?: string,"created_by"?: string | null,"expected_cash"?: number | null,"facility_id"?: string,"id"?: string,"opened_at"?: string,"opening_float"?: number,"organization_id"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"validation_notes"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "cash_sessions_cashier_id_fkey"
       columns: ["cashier_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_sessions_closed_by_fkey"
+      columns: ["closed_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -227,14 +233,14 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"organization_id": string,"patient_id": string,"status": string,"subtotal": number,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
+                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id": string | null,"status": string,"subtotal": number,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"organization_id": string,"patient_id": string,"status"?: string,"subtotal"?: number,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"organization_id"?: string,"patient_id"?: string,"status"?: string,"subtotal"?: number,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"organization_id"?: string,"patient_id"?: string,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -375,14 +381,14 @@ isOneToOne: false
                   ]
                 },"payment_allocations": {
                   Row: {
-                    "amount": number,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"invoice_id": string,"organization_id": string,"payment_id": string,"updated_at": string,"updated_by": string | null
+                    "amount": number,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"invoice_id": string,"organization_id": string,"payment_id": string,"status": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"invoice_id": string,"organization_id": string,"payment_id": string,"updated_at"?: string,"updated_by"?: string | null
+                    "amount": number,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"invoice_id": string,"organization_id": string,"payment_id": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "amount"?: number,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string,"organization_id"?: string,"payment_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "amount"?: number,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string,"organization_id"?: string,"payment_id"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -914,6 +920,7 @@ isOneToOne: false
 "issued_by": string,
 "organization_id": string,
 "patient_id": string,
+"request_id": string | null,
 "status": string,
 "subtotal": number,
 "tax_amount": number,
@@ -933,6 +940,7 @@ isOneToOne: false
 "cash_register_id": string,
 "cashier_id": string,
 "closed_at": string | null,
+"closed_by": string | null,
 "closing_notes": string | null,
 "counted_cash": number | null,
 "created_at": string,
@@ -1018,7 +1026,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "create_invoice_and_pay":
-{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id"?: string,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
+{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id"?: string,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
 "create_patient":
 { Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_facility_id": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_phone"?: string }; Returns: {
@@ -1088,6 +1096,36 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"force_close_cash_session":
+{ Args: { "p_counted_cash": number,"p_reason": string,"p_session_id": string }; Returns: {
+              "cash_difference": number | null,
+"cash_register_id": string,
+"cashier_id": string,
+"closed_at": string | null,
+"closed_by": string | null,
+"closing_notes": string | null,
+"counted_cash": number | null,
+"created_at": string,
+"created_by": string | null,
+"expected_cash": number | null,
+"facility_id": string,
+"id": string,
+"opened_at": string,
+"opening_float": number,
+"organization_id": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"validated_at": string | null,
+"validated_by": string | null,
+"validation_notes": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "cash_sessions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "my_permissions":
 { Args: { "p_facility_id"?: string }; Returns: string[]
                            },
@@ -1097,6 +1135,7 @@ isOneToOne: false
 "cash_register_id": string,
 "cashier_id": string,
 "closed_at": string | null,
+"closed_by": string | null,
 "closing_notes": string | null,
 "counted_cash": number | null,
 "created_at": string,
@@ -1337,6 +1376,7 @@ isOneToOne: false
 "cash_register_id": string,
 "cashier_id": string,
 "closed_at": string | null,
+"closed_by": string | null,
 "closing_notes": string | null,
 "counted_cash": number | null,
 "created_at": string,

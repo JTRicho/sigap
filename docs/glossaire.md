@@ -131,7 +131,7 @@ est ouverte. Le journal d'audit du module `billing` n'est visible qu'avec `billi
 ## Rôles (19)
 
 Le MVP active 10 rôles (marqués ✓) ; les 9 autres existent dans le référentiel mais restent inactifs.
-Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le directeur financier valide les factures et les clôtures, et seul lui annule une facture ou un paiement.
+Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le directeur financier valide les clôtures de caisse, gère le catalogue des prix, et seul lui annule une facture ou un paiement (jamais un paiement qu'il a encaissé lui-même).
 
 | Code | Libellé | MVP |
 | --- | --- | :---: |

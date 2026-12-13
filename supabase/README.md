@@ -107,13 +107,16 @@ ne pas exclure `realtime` de `supabase start`.
 | Fonction | Rôle |
 | --- | --- |
 | `open_cash_session(caisse, fond)` | le caissier ouvre SA session (`cash.open_session`) ; une seule session ouverte par caisse et par caissier |
-| `create_invoice_and_pay(patient, établissement, actes, mode, venue, remis, référence, ticket)` | facture au prix du catalogue et encaisse le total dans la session ouverte ; avec `p_complete_ticket_id`, termine aussi le passage à la caisse |
+| `create_invoice_and_pay(patient, établissement, actes, mode, venue, remis, référence, ticket, total affiché, id de demande)` | facture au prix du catalogue et encaisse le total dans la session ouverte ; sans venue précisée, prend la venue en cours du patient ; une venue terminée reste facturable ; refus 40001 si le total affiché ne correspond plus aux prix ; une demande renvoyée (même `p_request_id`) rend la même facture ; une référence mobile money ne sert qu'une fois ; avec `p_complete_ticket_id`, termine aussi le passage à la caisse |
 | `close_cash_session(session, compté, remarque)` | le caissier clôture sa session ; espèces attendues = fond + espèces non annulées |
+| `force_close_cash_session(session, compté, motif)` | le directeur financier clôture la session d'un caissier absent (motif obligatoire) |
 | `validate_cash_session(session, commentaire)` | le directeur financier valide (commentaire obligatoire si écart, jamais sa propre session) |
-| `cancel_invoice(facture, motif)` | le directeur financier annule la facture et son paiement, tant que la session est ouverte |
+| `cancel_invoice(facture, motif)` | le directeur financier annule la facture et son paiement, tant que la session est ouverte, jamais un paiement qu'il a encaissé lui-même |
 | `save_catalog_item(id, code, libellé, catégorie, prix, taxe, actif, date lue)` | ajoute ou modifie un acte (`billing.manage_prices`, refus 40001 si modifié entre-temps) |
 
-Le seed crée la « Caisse principale », 4 modes de paiement et 5 actes à prix fictifs.
+Le seed crée la « Caisse principale », 4 modes de paiement et 5 actes à prix fictifs. `cancel_encounter` refuse désormais d'annuler une venue payée.
+
+Limites connues du MVP : pas d'annulation ni de remboursement après la clôture de la session ; le passage à la caisse sans paiement sera bloqué avec les écrans du caissier (PR suivante).
 
 ## Audit, numérotation, événements
 

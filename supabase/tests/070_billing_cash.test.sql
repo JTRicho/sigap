@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(60);
+select plan(81);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -33,7 +33,7 @@ create function pg_temp.register() returns uuid language sql security definer as
   select id from public.cash_registers where code = 'CAISSE-1'
 $$;
 create function pg_temp.session() returns uuid language sql security definer as $$
-  select id from public.cash_sessions order by opened_at desc limit 1
+  select id from public.cash_sessions order by status = 'OPEN' desc, status = 'CLOSED' desc limit 1
 $$;
 create function pg_temp.invoice(p_last_name text) returns public.invoices language sql security definer as $$
   select i.* from public.invoices i join public.patients p on p.id = i.patient_id
@@ -44,7 +44,7 @@ create function pg_temp.payment(p_last_name text) returns public.payments langua
   where p.last_name = p_last_name order by y.paid_at desc limit 1
 $$;
 create function pg_temp.session_row() returns public.cash_sessions language sql security definer as $$
-  select * from public.cash_sessions order by opened_at desc limit 1
+  select * from public.cash_sessions order by status = 'OPEN' desc, status = 'CLOSED' desc limit 1
 $$;
 grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.qid(text), pg_temp.eid(text),
   pg_temp.tid(text), pg_temp.sid(text), pg_temp.mid(text), pg_temp.register(), pg_temp.session(),
@@ -70,9 +70,20 @@ select pg_temp.login('00000000-0000-4000-8000-000000001002');
 select is((select count(*)::int from public.service_catalog where is_active), 5, 'l''accueil voit le catalogue');
 select lives_ok($$select public.open_encounter(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101')$$,
                 'venue ouverte pour DOSSOU');
+-- Urgence envoyée directement en consultation : elle paiera après.
+select lives_ok($$select public.open_encounter(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
+                    'Douleur thoracique', 'URGENT', pg_temp.qid('CONSULTATION'))$$,
+                'urgence envoyée directement en consultation');
 select throws_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$,
                  '42501', 'Vous n''avez pas le droit d''ouvrir une session de caisse.',
                  'l''accueil n''ouvre pas de session de caisse');
+
+-- Le directeur financier prépare deux actes : un très cher, un retiré du catalogue.
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.save_catalog_item(null, 'chir-lourde', 'Chirurgie lourde', 'SURGERY', 60000000)$$,
+                'acte ajouté au catalogue (code mis en majuscules)');
+select lives_ok($$select public.save_catalog_item(null, 'OLD', 'Ancien acte', 'OTHER', 1000, 0, false)$$,
+                'acte désactivé ajouté');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001003');
 select lives_ok(
@@ -148,6 +159,36 @@ select throws_ok(
       pg_temp.eid('DOSSOU'), 5000, null, pg_temp.qid('VITALS'))$$,
   '22023', 'Ce ticket ne correspond pas à cette venue.', 'un ticket étranger est refusé'
 );
+select throws_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('OLD'))), pg_temp.mid('CASH'), null, 5000)$$,
+  '22023', 'L''acte « Ancien acte » n''est plus proposé : retirez-le de la facture.', 'acte désactivé refusé'
+);
+select throws_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('INJ'), 'quantity', null)),
+      pg_temp.mid('CASH'), null, 5000)$$,
+  '22023', 'Quantité invalide pour « Injection » (1 à 100).', 'quantité vide refusée'
+);
+select throws_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CHIR-LOURDE'), 'quantity', 2)),
+      pg_temp.mid('MTN'), null, null, 'X1')$$,
+  '22023', 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).', 'montant trop élevé refusé proprement'
+);
+select throws_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('CASH'),
+      pg_temp.eid('DOSSOU'), 5000, null, null, 4500)$$,
+  '40001', 'Les prix ont changé depuis l''affichage : vérifiez le nouveau total (5000 FCFA).',
+  'total affiché différent : refus'
+);
+select throws_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('CASH'),
+      pg_temp.eid('DOSSOU'), 5000, null, pg_temp.tid('HOUNKPÈ'))$$,
+  '22023', 'Ce ticket ne correspond pas à cette venue.', 'le ticket d''un autre patient est refusé'
+);
 select is((select count(*)::int from public.invoices), 0, 'aucune facture laissée par les refus');
 
 -- Encaissement réussi : consultation 5 000 + 2 injections 2 000 = 7 000 ; remis 10 000.
@@ -184,6 +225,36 @@ select lives_ok(
   'facture payée par Moov Money'
 );
 select is((pg_temp.payment('AGOSSOU')).reference, 'MOOV-778899', 'référence enregistrée sans espaces');
+select throws_like(
+  $$select public.create_invoice_and_pay(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('INJ'))), pg_temp.mid('MOOV'), null, null,
+      'moov-778899')$$,
+  'Cette référence a déjà été utilisée (PAY-%', 'une référence mobile money ne sert qu''une fois'
+);
+
+-- L'urgence paie : sa venue en cours est rattachée d'office ; un double envoi ne facture qu'une fois.
+select lives_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('MTN'), null, null,
+      'MTN-1', null, 5000, '11111111-1111-4111-8111-111111111111')$$,
+  'urgence facturée sans préciser la venue'
+);
+select is(
+  (select r ->> 'invoice_number' from public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'),
+     '00000000-0000-4000-8000-000000000101',
+     jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('MTN'), null, null,
+     'MTN-1', null, 5000, '11111111-1111-4111-8111-111111111111') r),
+  (pg_temp.invoice('HOUNKPÈ')).invoice_number::text, 'la même demande renvoyée rend la même facture'
+);
+select is((select count(*)::int from public.invoices where patient_id = pg_temp.pid('HOUNKPÈ')), 1,
+          'une seule facture malgré le double envoi');
+select is((pg_temp.invoice('HOUNKPÈ')).encounter_id, pg_temp.eid('HOUNKPÈ'), 'facture rattachée à la venue en cours');
+
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select throws_ok($$select public.cancel_encounter(pg_temp.eid('HOUNKPÈ'), 'Patient reparti')$$,
+                 '22023', 'Cette venue a été payée : faites d''abord annuler la facture par le directeur financier.',
+                 'une venue payée ne s''annule pas en silence');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
 
 -- Le caissier n'annule pas et ne touche pas aux prix ; aucune écriture directe.
 select throws_ok($$select public.cancel_invoice((pg_temp.invoice('TOSSOU')).id, 'erreur')$$,
@@ -196,7 +267,23 @@ select throws_ok($$delete from public.payments$$, '42501', null, 'pas de suppres
 
 -- Le médecin voit les factures (pour savoir si c'est payé) mais ni les paiements ni les sessions.
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
-select is((select count(*)::int from public.invoices), 3, 'le médecin voit les factures');
+select is((select count(*)::int from public.invoices), 4, 'le médecin voit les factures');
+select is((select balance_due from public.invoice_balances where invoice_id = (pg_temp.invoice('DOSSOU')).id), 0,
+          'le médecin voit que la facture est payée');
+-- Le médecin termine la consultation de l'urgence : la venue est close.
+select lives_ok(
+  $$select public.call_ticket(pg_temp.tid('HOUNKPÈ')), public.start_ticket(pg_temp.tid('HOUNKPÈ')),
+           public.complete_ticket(pg_temp.tid('HOUNKPÈ'))$$, 'consultation de l''urgence terminée');
+
+-- Un acte ajouté après la consultation se facture encore sur la venue terminée.
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select lives_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'))), pg_temp.mid('CASH'),
+      (pg_temp.invoice('HOUNKPÈ')).encounter_id, 2000)$$,
+  'acte facturé sur une venue terminée'
+);
+select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select is((select count(*)::int from public.payments) + (select count(*)::int from public.cash_sessions), 0,
           'le médecin ne voit ni les paiements ni les sessions de caisse');
 
@@ -232,15 +319,15 @@ select throws_ok($$select public.validate_cash_session(pg_temp.session())$$,
                  'une session ouverte ne se valide pas');
 
 -- ---------------------------------------------------------------------------
--- Clôture : attendu = 10 000 de fond + 7 000 en espèces (3 000 annulés, Moov exclu).
+-- Clôture : attendu = 10 000 de fond + 7 000 + 2 000 en espèces (3 000 annulés, mobile money exclu).
 -- ---------------------------------------------------------------------------
 select throws_ok($$select public.close_cash_session(pg_temp.session(), 16500)$$,
                  '42501', 'Vous ne pouvez clôturer que votre propre session de caisse.',
                  'seul le caissier clôture sa session');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
-select lives_ok($$select public.close_cash_session(pg_temp.session(), 16500, 'Manque 500')$$, 'session clôturée');
+select lives_ok($$select public.close_cash_session(pg_temp.session(), 18500, 'Manque 500')$$, 'session clôturée');
 select is(array[(pg_temp.session_row()).expected_cash, (pg_temp.session_row()).cash_difference],
-          array[17000, -500], 'espèces attendues 17 000, écart −500');
+          array[19000, -500], 'espèces attendues 19 000, écart −500');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('ADJOVI'), '00000000-0000-4000-8000-000000000101',
       jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'))), pg_temp.mid('CASH'), null, 2000)$$,
@@ -259,6 +346,17 @@ select throws_ok($$select public.validate_cash_session(pg_temp.session())$$,
 select lives_ok($$select public.validate_cash_session(pg_temp.session(), 'Écart expliqué par le caissier')$$,
                 'clôture validée');
 select is((pg_temp.session_row()).status, 'VALIDATED', 'la session est validée');
+
+-- Caissier absent : le directeur financier clôture sa session, avec un motif.
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select lives_ok($$select public.open_cash_session(pg_temp.register(), 5000)$$, 'nouvelle session ouverte');
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select throws_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, '')$$,
+                 '22023', 'Indiquez le motif de l''annulation.', 'motif obligatoire pour clôturer à la place du caissier');
+select lives_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, 'Caissier malade')$$,
+                'session du caissier absent clôturée');
+select is(array[(pg_temp.session_row()).status::text, (pg_temp.session_row()).closed_by::text],
+          array['CLOSED', '00000000-0000-4000-8000-000000001009'], 'clôture faite et signée par le directeur financier');
 
 -- L'administrateur (audit.view sans billing.view) ne lit pas l'audit de la caisse.
 select pg_temp.login('00000000-0000-4000-8000-000000001001');
