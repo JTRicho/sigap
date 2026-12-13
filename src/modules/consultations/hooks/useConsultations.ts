@@ -1,0 +1,76 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as service from '../services/consultationService'
+
+export const consultationKeys = {
+  all: ['consultations'] as const,
+  detail: (id: string) => ['consultations', 'detail', id] as const,
+  today: (facilityId: string) => ['consultations', 'today', facilityId] as const,
+  diagnoses: ['consultations', 'diagnoses'] as const,
+  medications: ['consultations', 'medications'] as const,
+}
+
+export function useConsultation(id: string) {
+  return useQuery({ queryKey: consultationKeys.detail(id), queryFn: () => service.getConsultation(id), enabled: id !== '' })
+}
+
+export function useTodayConsultations(facilityId: string) {
+  return useQuery({
+    queryKey: consultationKeys.today(facilityId),
+    queryFn: () => service.listToday(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Listes de référence : changent rarement. */
+export function useDiagnoses() {
+  return useQuery({ queryKey: consultationKeys.diagnoses, queryFn: () => service.listDiagnoses(), staleTime: 3_600_000 })
+}
+export function useMedications() {
+  return useQuery({ queryKey: consultationKeys.medications, queryFn: () => service.listMedications(), staleTime: 3_600_000 })
+}
+
+function useInvalidate() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: consultationKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ['queue'] }),
+    ])
+}
+
+export function useStartConsultation() {
+  return useMutation({ mutationFn: (ticketId: string) => service.startConsultation(ticketId) })
+}
+
+export function useSaveDraft(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: ({ expectedUpdatedAt, payload }: { expectedUpdatedAt: string; payload: service.DraftPayload }) =>
+      service.saveDraft(id, expectedUpdatedAt, payload),
+    onSuccess: invalidate,
+  })
+}
+
+/** Signe (et termine le passage si un ticket est donné). */
+export function useSign(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: ({ expectedUpdatedAt, ticketId }: { expectedUpdatedAt: string; ticketId?: string }) =>
+      service.signConsultation(id, expectedUpdatedAt, ticketId),
+    onSuccess: invalidate,
+  })
+}
+
+export function useTakeOver(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: (reason: string) => service.takeOver(id, reason), onSuccess: invalidate })
+}
+
+export function useConsultationOfEncounter(encounterId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['consultations', 'encounter', encounterId],
+    queryFn: () => service.findByEncounter(encounterId),
+    enabled: enabled && encounterId !== '',
+  })
+}

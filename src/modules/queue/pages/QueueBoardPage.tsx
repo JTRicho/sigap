@@ -48,7 +48,7 @@ const QUEUE_TASKS: Record<string, QueueTask> = {
     permission: 'consultation.create',
     canSkip: false,
     href: (t) => {
-      const params = new URLSearchParams({ ticket: t.ticket_id })
+      const params = new URLSearchParams({ ticket: t.ticket_id, venue: t.encounter_id })
       return `/consultations/nouvelle?${params.toString()}`
     },
   },

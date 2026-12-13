@@ -168,7 +168,7 @@ describe('tableau des files', () => {
     service.ticketAction.mockResolvedValue({} as never)
     renderAt('/file-attente')
     const link = await screen.findByRole('link', { name: 'Consulter' })
-    expect(link).toHaveAttribute('href', '/consultations/nouvelle?ticket=t1')
+    expect(link).toHaveAttribute('href', '/consultations/nouvelle?ticket=t1&venue=e1')
     expect(screen.queryByRole('button', { name: /Terminer/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Remettre en attente' }))
     expect(service.ticketAction).toHaveBeenCalledWith('requeue', 't1')
