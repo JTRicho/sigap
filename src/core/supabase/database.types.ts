@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "departments": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"description": string | null,"facility_id": string,"id": string,"name": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "code": string,"created_at": string,"created_by": string | null,"description": string | null,"facility_id": string,"id": string,"is_active": boolean,"name": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"facility_id": string,"id"?: string,"name": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"facility_id": string,"id"?: string,"is_active"?: boolean,"name": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"facility_id"?: string,"id"?: string,"name"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"facility_id"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -78,6 +78,12 @@ isOneToOne: false
       referencedRelation: "facilities"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "profiles_default_facility_same_org"
+      columns: ["default_facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
       foreignKeyName: "profiles_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -87,14 +93,14 @@ isOneToOne: false
                   ]
                 },"services": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"department_id": string | null,"description": string | null,"facility_id": string,"id": string,"name": string,"service_type": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "code": string,"created_at": string,"created_by": string | null,"department_id": string | null,"description": string | null,"facility_id": string,"id": string,"is_active": boolean,"name": string,"service_type": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"department_id"?: string | null,"description"?: string | null,"facility_id": string,"id"?: string,"name": string,"service_type": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"department_id"?: string | null,"description"?: string | null,"facility_id": string,"id"?: string,"is_active"?: boolean,"name": string,"service_type": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"department_id"?: string | null,"description"?: string | null,"facility_id"?: string,"id"?: string,"name"?: string,"service_type"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"department_id"?: string | null,"description"?: string | null,"facility_id"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"service_type"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {

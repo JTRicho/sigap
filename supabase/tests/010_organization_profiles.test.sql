@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(17);
+select plan(21);
 
 -- Structure ------------------------------------------------------------------
 select has_table('public', t, format('la table %s existe', t))
@@ -67,6 +67,28 @@ select is_empty('select id from public.facilities', 'un profil suspendu ne voit 
 reset role;
 set local role anon;
 select throws_ok('select id from public.organizations', '42501', null, 'un visiteur anonyme n''a pas accès aux organisations');
+
+-- Contrôles d'intégrité ---------------------------------------------------------
+reset role;
+select throws_ok($$update public.organizations set timezone = 'Europe/Atlantis' where code = 'ORG-A'$$,
+                 '23514', null, 'un fuseau horaire inconnu est refusé');
+select throws_ok($$update public.profiles set default_facility_id = '10000000-0000-4000-8000-000000000021' where username = 'user_a'$$,
+                 '23503', null, 'l''établissement par défaut doit appartenir à l''organisation du profil');
+
+update public.profiles set status = 'ACTIVE' where username = 'user_a';
+update public.organizations set status = 'SUSPENDED' where code = 'ORG-A';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+select is_empty('select id from public.facilities', 'une organisation suspendue ne donne plus accès à rien');
+reset role;
+update public.organizations set status = 'ACTIVE' where code = 'ORG-A';
+
+-- created_by ne peut pas être falsifié par un utilisateur connecté
+select set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-0000000000b1","role":"authenticated"}', true);
+insert into public.departments (facility_id, code, name, created_by)
+values ('10000000-0000-4000-8000-000000000021', 'Z', 'Dépt Z', '10000000-0000-4000-8000-0000000000a1');
+select is((select created_by from public.departments where code = 'Z'), '10000000-0000-4000-8000-0000000000b1'::uuid,
+          'created_by reçoit toujours l''utilisateur connecté');
 
 -- updated_at / updated_by -----------------------------------------------------
 reset role;
