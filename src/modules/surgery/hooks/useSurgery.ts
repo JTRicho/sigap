@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/surgeryService'
-import type { Destination, SafetyPhase, TimeEvent } from '../types'
+import type { Destination, SafetyPhase, SurgeryDetail, TimeEvent } from '../types'
 
 export const surgeryKeys = {
   all: ['surgery'] as const,
@@ -103,11 +103,18 @@ export function useAbortSurgery(id: string) {
   })
 }
 
-/** Enregistrement d'un brouillon : pas d'invalidation (le formulaire garde la main sur sa version). */
+/**
+ * Enregistrement d'un brouillon : on met à jour le cache sans relire la base, pour que le
+ * formulaire en cours de saisie ne soit pas écrasé et qu'un retour sur la page reparte de
+ * la dernière version enregistrée.
+ */
 export function useSaveAnesthesiaRecord(id: string) {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (v: { expectedUpdatedAt: string; input: service.AnesthesiaInput }) =>
       service.saveAnesthesiaRecord(id, v.expectedUpdatedAt, v.input),
+    onSuccess: (saved) => queryClient.setQueryData<SurgeryDetail | null>(surgeryKeys.detail(id),
+      (old) => old && { ...old, anesthesiaRecord: saved }),
   })
 }
 
@@ -118,9 +125,12 @@ export function useSignAnesthesiaRecord(id: string) {
 }
 
 export function useSaveOperativeReport(id: string) {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (v: { expectedUpdatedAt: string | null; input: service.ReportInput }) =>
       service.saveOperativeReport(id, v.expectedUpdatedAt, v.input),
+    onSuccess: (saved) => queryClient.setQueryData<SurgeryDetail | null>(surgeryKeys.detail(id),
+      (old) => old && { ...old, operativeReport: saved }),
   })
 }
 

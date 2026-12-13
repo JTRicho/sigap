@@ -118,13 +118,17 @@ function AddendaList({ addenda }: { addenda: SurgeryAddendum[] }) {
 
 function AddendumForm({ surgeryId, document }: { surgeryId: string; document: 'OPERATIVE_REPORT' | 'ANESTHESIA_RECORD' }) {
   const add = useAddSurgeryAddendum(surgeryId)
+  const inFlight = useRef(false)
   const [content, setContent] = useState('')
   const [done, setDone] = useState(false)
   return (
     <form className="space-y-2" onSubmit={(e) => {
       e.preventDefault()
+      if (inFlight.current) return
+      inFlight.current = true
       setDone(false)
       add.mutateAsync({ document, content }).then(() => { setContent(''); setDone(true) }, () => undefined)
+        .finally(() => { inFlight.current = false })
     }}>
       <TextAreaField label="Ajouter un avenant" maxLength={4000} value={content}
         onChange={(e) => { setContent(e.target.value); setDone(false) }} />

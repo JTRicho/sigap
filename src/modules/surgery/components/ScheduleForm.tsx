@@ -24,6 +24,8 @@ export function ScheduleForm({ detail, onReload }: { detail: SurgeryDetail; onRe
   const staff = useStaff(s.facility_id, true)
   const schedule = useScheduleSurgery(s.id)
   const inFlight = useRef(false)
+  // Jeton de version lu à l'ouverture du formulaire (renvoyé tel quel), mis à jour après chaque programmation.
+  const [version, setVersion] = useState(s.updated_at)
   const [roomId, setRoomId] = useState(s.operating_room_id ?? '')
   const [start, setStart] = useState(s.planned_start_at ? isoToLocalInput(s.planned_start_at) : '')
   const [duration, setDuration] = useState(String(s.planned_duration_minutes ?? detail.procedure?.default_duration_minutes ?? 60))
@@ -57,7 +59,7 @@ export function ScheduleForm({ detail, onReload }: { detail: SurgeryDetail; onRe
     inFlight.current = true
     schedule
       .mutateAsync({
-        expectedUpdatedAt: s.updated_at,
+        expectedUpdatedAt: version,
         roomId,
         plannedStartAt: localInputToIso(start),
         durationMinutes: minutes,
@@ -65,7 +67,7 @@ export function ScheduleForm({ detail, onReload }: { detail: SurgeryDetail; onRe
         anesthetistId,
         team: rows.map((r) => (r.userId ? { role: r.role, user_id: r.userId } : { role: r.role, name: r.name.trim() })),
       })
-      .then(() => setDone(true), () => undefined)
+      .then((saved) => { setVersion(saved.updated_at); setDone(true) }, () => undefined)
       .finally(() => { inFlight.current = false })
   }
 
@@ -94,12 +96,12 @@ export function ScheduleForm({ detail, onReload }: { detail: SurgeryDetail; onRe
         {rows.map((r, i) => (
           <div key={i} className="grid items-end gap-2 md:grid-cols-[12rem_1fr_1fr_auto]">
             <SelectField label={`Rôle (ligne ${i + 1})`} value={r.role} placeholder="—" options={EXTRA_ROLES}
-              onChange={(e) => update(i, { role: (e.target.value || 'ASSISTANT') as Row['role'] })} />
-            <SelectField label="Compte" placeholder="— personne sans compte —" value={r.userId}
+              onChange={(e) => { if (e.target.value) update(i, { role: e.target.value as Row['role'] }) }} />
+            <SelectField label={`Compte (ligne ${i + 1})`} placeholder="— personne sans compte —" value={r.userId}
               onChange={(e) => update(i, { userId: e.target.value, name: '' })}
               options={people.filter((p) => p.user_id !== surgeonId && p.user_id !== anesthetistId)
                 .map((p) => ({ value: p.user_id, label: p.display_name }))} />
-            <TextField label="Ou nom" maxLength={100} value={r.name} disabled={r.userId !== ''}
+            <TextField label={`Ou nom (ligne ${i + 1})`} maxLength={100} value={r.name} disabled={r.userId !== ''}
               onChange={(e) => update(i, { name: e.target.value })} />
             <Button variant="outline" onClick={() => { setRows((list) => list.filter((_, j) => j !== i)); setDone(false) }}>
               Retirer

@@ -34,10 +34,23 @@ function destinationOptions(canDeclareDeath: boolean) {
 }
 
 /** Entrée du patient en salle. */
-export function StartPanel({ detail }: { detail: SurgeryDetail }) {
+export function StartPanel({ detail, canReadAssessments }: { detail: SurgeryDetail; canReadAssessments: boolean }) {
   const start = useStartSurgery(detail.surgery.id)
   const [time, setTime] = useState('')
   const inFlight = useRef(false)
+  // Sans droit de lecture sur l'anesthésie, on laisse la base décider.
+  const latest = detail.assessments[0]?.decision
+  const blocked = canReadAssessments && latest !== 'FIT'
+    && !(detail.surgery.urgency === 'EMERGENCY' && latest === undefined)
+  if (blocked) {
+    return (
+      <Section title="Entrée en salle">
+        <p className="text-sm text-slate-700">
+          Le patient doit d’abord être déclaré apte par l’anesthésiste (consultation pré-anesthésique).
+        </p>
+      </Section>
+    )
+  }
   return (
     <Section title="Entrée en salle">
       <LaterTime label="Heure d’entrée en salle" value={time} onChange={setTime} />
@@ -84,13 +97,13 @@ function PhaseForm({ detail, phase }: { detail: SurgeryDetail; phase: SafetyPhas
           <div key={item.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-sm px-2 py-1 odd:bg-slate-50">
             <span className="min-w-64 flex-1 text-sm text-slate-900">{item.label}</span>
             <label className="inline-flex items-center gap-1 text-sm">
-              <input type="checkbox" checked={answers[item.key] === 'YES'}
+              <input type="checkbox" aria-label={`${item.label} : vérifié`} checked={answers[item.key] === 'YES'}
                 onChange={(e) => setAnswers((a) => ({ ...a, [item.key]: e.target.checked ? 'YES' : '' }))} />
               Vérifié
             </label>
             {item.allowsNa && (
               <label className="inline-flex items-center gap-1 text-sm">
-                <input type="checkbox" checked={answers[item.key] === 'NA'}
+                <input type="checkbox" aria-label={`${item.label} : sans objet`} checked={answers[item.key] === 'NA'}
                   onChange={(e) => setAnswers((a) => ({ ...a, [item.key]: e.target.checked ? 'NA' : '' }))} />
                 Sans objet
               </label>
@@ -149,6 +162,13 @@ export function TimesPanel({ detail, canAct, canDeclareDeath }: { detail: Surger
   const [destination, setDestination] = useState<Destination | ''>('')
   const [formError, setFormError] = useState<string | null>(null)
   const next = TIME_EVENTS.find((e) => !s[e.column])
+  const done = (phase: SafetyPhase) => detail.checks.some((c) => c.phase === phase)
+  // Ce qui manque avant la prochaine étape (la base le refuserait) : on l'explique au lieu du bouton.
+  const missing = !next ? null
+    : next.event === 'ANESTHESIA_START' && !done('SIGN_IN') ? 'Remplissez d’abord la check-list « Avant l’anesthésie ».'
+    : next.event === 'INCISION' && !done('TIME_OUT') ? 'Remplissez d’abord la check-list « Avant l’incision ».'
+    : next.event === 'PATIENT_OUT' && !done('SIGN_OUT') ? 'Remplissez d’abord la check-list « Avant la sortie de salle ».'
+    : null
 
   function submit() {
     if (inFlight.current || !next) return
@@ -181,8 +201,11 @@ export function TimesPanel({ detail, canAct, canDeclareDeath }: { detail: Surger
           {s.aborted_reason && <> · intervention interrompue : {s.aborted_reason}</>}
         </p>
       )}
-      {canAct && s.status === 'IN_PROGRESS' && next && (
-        <form className="space-y-2 border-t border-slate-200 pt-3" onSubmit={(e) => { e.preventDefault(); submit() }}>
+      {canAct && s.status === 'IN_PROGRESS' && next && missing && (
+        <p className="border-t border-slate-200 pt-3 text-sm text-slate-700">Prochaine étape : {next.label.toLowerCase()}. {missing}</p>
+      )}
+      {canAct && s.status === 'IN_PROGRESS' && next && !missing && (
+        <form key={next.event} className="space-y-2 border-t border-slate-200 pt-3" onSubmit={(e) => { e.preventDefault(); submit() }}>
           <fieldset disabled={record.isPending} className="space-y-2">
             {next.event === 'PATIENT_OUT' && (
               <SelectField className="max-w-sm" label="Destination à la sortie de salle" value={destination}

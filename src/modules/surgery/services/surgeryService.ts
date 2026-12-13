@@ -191,6 +191,8 @@ export interface AssessmentInput {
 }
 
 const opt = (v: string) => (v.trim() === '' ? undefined : v)
+/** Paramètre SANS valeur par défaut en base : il faut envoyer null (une clé absente rend la fonction introuvable). */
+const optNull = (v: string) => (v.trim() === '' ? null : v) as unknown as string
 
 export async function recordAssessment(id: string, input: AssessmentInput): Promise<void> {
   const { error } = await getSupabase().rpc('record_anesthesia_assessment', {
@@ -249,8 +251,8 @@ export async function saveAnesthesiaRecord(id: string, expectedUpdatedAt: string
   const { data, error } = await getSupabase().rpc('save_anesthesia_record', {
     p_surgery_id: id,
     p_expected_updated_at: expectedUpdatedAt,
-    p_anesthesia_type: opt(input.anesthesiaType) as string,
-    p_drugs: opt(input.drugs) as string,
+    p_anesthesia_type: optNull(input.anesthesiaType),
+    p_drugs: optNull(input.drugs),
     p_fluids: opt(input.fluids),
     p_monitoring_notes: opt(input.monitoringNotes),
     p_incidents: opt(input.incidents),
@@ -279,8 +281,8 @@ export async function saveOperativeReport(id: string, expectedUpdatedAt: string 
   const { data, error } = await getSupabase().rpc('save_operative_report', {
     p_surgery_id: id,
     p_expected_updated_at: expectedUpdatedAt as string,
-    p_procedure_performed: opt(input.procedurePerformed) as string,
-    p_technique: opt(input.technique) as string,
+    p_procedure_performed: optNull(input.procedurePerformed),
+    p_technique: optNull(input.technique),
     p_findings: opt(input.findings),
     p_complications: opt(input.complications),
     p_specimens: opt(input.specimens),

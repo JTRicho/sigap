@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
@@ -16,13 +16,16 @@ import type { SurgeryDetail, SurgeryStatus, TeamRole, Urgency } from '../types'
 
 function CancelForm({ surgeryId }: { surgeryId: string }) {
   const cancel = useCancelSurgery(surgeryId)
+  const inFlight = useRef(false)
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   if (!open) return <Button variant="outline" onClick={() => setOpen(true)}>Annuler l’intervention…</Button>
   return (
     <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
       e.preventDefault()
-      cancel.mutateAsync(reason).then(() => setOpen(false), () => undefined)
+      if (inFlight.current) return
+      inFlight.current = true
+      cancel.mutateAsync(reason).then(() => setOpen(false), () => undefined).finally(() => { inFlight.current = false })
     }}>
       <TextField className="min-w-72 flex-1" label="Motif de l’annulation" maxLength={200} value={reason}
         onChange={(e) => setReason(e.target.value)} />
@@ -115,7 +118,7 @@ export function SurgeryPage() {
 
           {canViewAnesthesia && <AssessmentSection detail={data} canAssess={canAssess} />}
 
-          {s.status === 'SCHEDULED' && actor && <StartPanel detail={data} />}
+          {s.status === 'SCHEDULED' && actor && <StartPanel detail={data} canReadAssessments={canViewAnesthesia} />}
           {s.status === 'SCHEDULED' && canPerform && !inTeam && (
             <Notice tone="info">Seule l’équipe de l’intervention peut la démarrer et la renseigner.</Notice>
           )}

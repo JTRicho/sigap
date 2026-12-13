@@ -223,7 +223,7 @@ describe('programmation', () => {
     await user.click(screen.getByRole('button', { name: 'Ajouter un membre' }))
     await user.click(screen.getByRole('button', { name: 'Programmer l’intervention' }))
     expect(screen.getByRole('alert')).toHaveTextContent('choisissez un compte ou écrivez un nom')
-    await user.type(screen.getByLabelText('Ou nom'), 'Kossi')
+    await user.type(screen.getByLabelText('Ou nom (ligne 1)'), 'Kossi')
     await user.click(screen.getByRole('button', { name: 'Programmer l’intervention' }))
     expect(await screen.findByText('Intervention programmée.')).toBeInTheDocument()
     expect(service.scheduleSurgery).toHaveBeenCalledWith('s1', {
@@ -276,10 +276,22 @@ describe('consultation pré-anesthésique et entrée en salle', () => {
     })))
   })
 
+  it('pas d’entrée en salle sans avis « apte » (sauf urgence vitale sans consultation)', async () => {
+    loginAs(CHIRURGIEN)
+    service.getSurgery.mockResolvedValue(detail(SCHEDULED, { team: TEAM }))
+    renderAt('/bloc/s1')
+    expect(await screen.findByText(/doit d’abord être déclaré apte/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Le patient entre en salle' })).not.toBeInTheDocument()
+  })
+
   it('seule l’équipe démarre ; l’heure peut être saisie après coup', async () => {
     loginAs(CHIRURGIEN)
     service.startSurgery.mockResolvedValue()
-    service.getSurgery.mockResolvedValue(detail(SCHEDULED, { team: TEAM }))
+    service.getSurgery.mockResolvedValue(detail(SCHEDULED, {
+      team: TEAM,
+      assessments: [{ id: 'a1', decision: 'FIT', asa_class: 2, assessed_at: '2026-12-13T10:00:00Z', fasting_confirmed: true,
+                      anesthetist_name: 'Dr Houngbo' } as SurgeryDetail['assessments'][number]],
+    }))
     renderAt('/bloc/s1')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Saisir une autre heure (après coup)' }))
@@ -306,7 +318,7 @@ describe('pendant l’intervention', () => {
     const user = userEvent.setup()
     const submit = await screen.findByRole('button', { name: 'Valider « Avant l’anesthésie »' })
     const form = submit.closest('form') as HTMLFormElement
-    const boxes = within(form).getAllByLabelText('Vérifié')
+    const boxes = within(form).getAllByLabelText(/ : vérifié$/)
     for (const box of boxes.slice(1)) await user.click(box)
     await user.click(submit)
     expect(within(form).getByRole('alert')).toHaveTextContent('Tous les points doivent être vérifiés')
@@ -314,9 +326,9 @@ describe('pendant l’intervention', () => {
     await user.click(submit)
     await waitFor(() => expect(service.completeSafetyCheck).toHaveBeenCalledWith(
       's1', 'SIGN_IN', expect.objectContaining({ identity_confirmed: 'YES', consent_signed: 'YES' }), '', undefined))
-    // Pas d'heure tant que la check-list n'est pas faite : seule la prochaine étape est proposée.
-    expect(screen.getByRole('button', { name: 'Noter : début de l’anesthésie' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Noter : incision' })).not.toBeInTheDocument()
+    // Pas d'heure tant que la check-list n'est pas faite : on explique ce qui manque.
+    expect(screen.getByText(/Prochaine étape : début de l’anesthésie\. Remplissez d’abord/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Noter : début de l’anesthésie' })).not.toBeInTheDocument()
   })
 
   it('sortie de salle : destination obligatoire ; « décédé » réservé au chirurgien et à l’anesthésiste', async () => {
