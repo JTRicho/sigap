@@ -1554,6 +1554,34 @@ isOneToOne: false
 "request_invoice_waiver":
 { Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
+"request_waiver_for_invoice":
+{ Args: { "p_comment": string,"p_invoice_id": string,"p_reason_type": string }; Returns: {
+              "amount": number | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"facility_id": string,
+"id": string,
+"invoice_id": string,
+"organization_id": string,
+"reason_type": string,
+"request_comment": string,
+"requested_at": string,
+"requested_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "invoice_waivers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "requeue_ticket":
 { Args: { "p_ticket_id": string }; Returns: {
               "called_at": string | null,

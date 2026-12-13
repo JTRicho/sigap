@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(70);
+select plan(82);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -186,6 +186,17 @@ select is(
    where b.invoice_id = (pg_temp.invoice('DOSSOU')).id),
   '(0,5000,0)', 'payé 0, dispensé 5 000, reste 0'
 );
+-- Une deuxième facture à payer sur la même venue bloque le passage jusqu'à son règlement.
+select lives_ok($$select pg_temp.request('DOSSOU')$$, 'deuxième demande sur une venue déjà réglée');
+select throws_ok($$select public.complete_ticket(pg_temp.tid('DOSSOU'))$$,
+                 '22023', 'Ce patient a encore une facture à payer (dispense en attente ou reste à payer).',
+                 'une facture encore à payer bloque le passage');
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok(
+  $$select public.cancel_invoice((select i.id from public.invoices i where i.patient_id = pg_temp.pid('DOSSOU')
+                                  and i.status = 'ISSUED'), 'Facture en double')$$,
+  'le directeur financier annule la facture en double');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select lives_ok($$select public.complete_ticket(pg_temp.tid('DOSSOU'))$$,
                 'le patient dispensé passe en consultation');
 select is((select count(*)::int from public.domain_events where event_type = 'invoice.paid'
@@ -234,12 +245,22 @@ select is((public.decide_invoice_waiver((pg_temp.waiver('KPADONOU')).id, false, 
           'REFUSED', 'dispense refusée par la directrice');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is((pg_temp.balance('KPADONOU')).balance_due, 5000, 'refus : tout reste à payer');
-select lives_ok(
-  $$select public.pay_invoice_balance((pg_temp.invoice('KPADONOU')).id, pg_temp.mid('MTN'), null, 'W-REF-1',
-                                      pg_temp.tid('KPADONOU'))$$,
-  'paiement complet par MTN Mobile Money et passage terminé'
+-- Nouvelle demande sur la même facture (la famille ne peut finalement pas tout payer).
+select is((public.request_waiver_for_invoice((pg_temp.invoice('KPADONOU')).id, 'INDIGENT', 'Famille sans revenus')).status::text,
+          'REQUESTED', 'nouvelle demande sur la facture existante');
+select throws_ok($$select public.request_waiver_for_invoice((pg_temp.invoice('KPADONOU')).id, 'INDIGENT', 'Encore')$$,
+                 '22023', 'Une demande de dispense est déjà en attente pour cette facture.',
+                 'pas deux demandes en attente sur une facture');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
+select lives_ok($$select public.decide_invoice_waiver((pg_temp.waiver('KPADONOU')).id, true, 2000, 'Aide partielle')$$,
+                'dispense partielle de 2 000 FCFA');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select is(
+  (public.pay_invoice_balance((pg_temp.invoice('KPADONOU')).id, pg_temp.mid('MTN'), null, 'W-REF-1',
+                              pg_temp.tid('KPADONOU')) ->> 'amount')::int,
+  3000, 'reste de 3 000 FCFA payé par MTN Mobile Money, passage terminé'
 );
-select is((pg_temp.invoice('KPADONOU')).status::text, 'PAID', 'facture réglée après le refus');
+select is((pg_temp.invoice('KPADONOU')).status::text, 'PAID', 'facture réglée');
 
 -- Annulation de la facture par le DF : la demande est annulée avec elle -----------
 select lives_ok($$select public.call_ticket(pg_temp.tid('HOUNKPÈ')), public.start_ticket(pg_temp.tid('HOUNKPÈ')),
@@ -289,12 +310,37 @@ select throws_ok(
 );
 select lives_ok($$select public.decide_invoice_waiver((pg_temp.waiver('TOSSOU')).id, false, null, 'Venue annulée')$$,
                 'le refus reste possible');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select throws_ok(
+  $$select public.pay_invoice_balance((pg_temp.invoice('TOSSOU')).id, pg_temp.mid('CASH'), 5000)$$,
+  '22023', 'La venue de ce patient a été annulée : faites annuler la facture par le directeur financier.',
+  'pas d''encaissement sur une venue annulée'
+);
+select throws_ok(
+  $$select public.request_waiver_for_invoice((pg_temp.invoice('TOSSOU')).id, 'INDIGENT', 'x')$$,
+  '22023', 'La venue de ce patient a été annulée : faites annuler la facture par le directeur financier.',
+  'pas de nouvelle demande sur une venue annulée'
+);
+
+-- Annulation de factures déjà dispensées (directeur financier) -----------------------
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.cancel_invoice((pg_temp.invoice('DOSSOU')).id, 'Erreur de patient')$$,
+                'une facture entièrement dispensée s''annule');
+select lives_ok($$select public.cancel_invoice((pg_temp.invoice('AGOSSOU')).id, 'Erreur d''acte')$$,
+                'une facture dispensée en partie et payée s''annule');
+select is(
+  (select row(w.status, w.amount)::text from public.invoice_waivers w
+   where w.invoice_id = (select i.id from public.invoices i where i.patient_id = pg_temp.pid('AGOSSOU'))),
+  '(CANCELLED,3000)', 'la dispense est annulée, son montant gardé pour l''historique'
+);
+select is((select status::text from public.payments where patient_id = pg_temp.pid('AGOSSOU')), 'CANCELLED',
+          'le paiement du reste est annulé (à rembourser)');
 
 -- Caisse : une dispense n'est pas de l'argent ---------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is(
-  (public.close_cash_session((select id from public.cash_sessions where status = 'OPEN'), 17000)).expected_cash,
-  17000, 'espèces attendues : fond 10 000 + 2 000 (AGOSSOU) + 5 000 (HOUNKPÈ), sans les dispenses'
+  (public.close_cash_session((select id from public.cash_sessions where status = 'OPEN'), 15000)).expected_cash,
+  15000, 'espèces attendues : fond 10 000 + 5 000 (HOUNKPÈ), sans les dispenses ni le paiement annulé'
 );
 
 -- Écriture directe interdite ---------------------------------------------------------

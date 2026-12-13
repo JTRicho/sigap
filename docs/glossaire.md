@@ -112,8 +112,10 @@ Dispense de paiement (13/12/2026) : le caissier facture sans encaisser et demand
 (`request_invoice_waiver`) ; un responsable qui a `billing.grant_waiver` (directeur financier,
 directeur, médecin-chef) l'accorde en tout ou en partie, ou la refuse, avec un motif
 (`decide_invoice_waiver`), jamais sur sa propre demande ; le caissier peut retirer sa demande
-(`withdraw_invoice_waiver`) et encaisse le reste (`pay_invoice_balance`). Une dispense n'entre
-jamais dans la caisse. Une venue n'a qu'une facture « à payer » à la fois.
+(`withdraw_invoice_waiver`, tout caissier de l'établissement), redemander une dispense sur le
+reste d'une facture émise (`request_waiver_for_invoice`) et encaisse le reste (`pay_invoice_balance`).
+Une dispense n'entre jamais dans la caisse. Une venue n'a qu'une facture « à payer » à la fois, et
+le passage à la caisse ne se termine que si aucune facture de la venue ne reste à payer.
 
 ### Écrans du directeur financier (module « Finances », `/finances`)
 
