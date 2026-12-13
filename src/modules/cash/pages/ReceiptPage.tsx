@@ -1,16 +1,23 @@
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { DEMO_FACILITY_NAME } from '@/core/config/app'
-import { formatDayTime } from '@/core/format/dates'
+import { DEMO_TIMEZONE } from '@/core/config/app'
+import { formatTimestampDate } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { formatFcfa } from '../components/money'
 import { useReceipt } from '../hooks/useCash'
 
-/** Lien de retour interne seulement (pas d'adresse extérieure). */
+/** Lien de retour interne seulement : « /chemin » sans « // », barre inverse ni espace. */
 function safeReturn(value: string | null): string {
-  return value && value.startsWith('/') && !value.startsWith('//') ? value : '/caisse'
+  return value && /^\/(?![/\\])[^\s\\]*$/.test(value) ? value : '/caisse'
+}
+
+const timeFormat = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: DEMO_TIMEZONE })
+/** « 13/12/2026 à 10:12 » (date complète : pièce comptable). */
+function fullDateTime(timestamp: string): string {
+  return `${formatTimestampDate(timestamp)} à ${timeFormat.format(new Date(timestamp))}`
 }
 
 const STATUS_LABELS: Record<string, string> = { PAID: 'Payée', ISSUED: 'Émise', CANCELLED: 'Annulée' }
@@ -46,14 +53,16 @@ export function ReceiptPage() {
           <header className="text-center">
             <p className="text-base font-semibold">{DEMO_FACILITY_NAME}</p>
             {user?.facilityName && <p className="text-slate-600">{user.facilityName}</p>}
-            <p className="mt-2 text-lg font-semibold">Reçu de paiement</p>
+            <p className="mt-2 text-lg font-semibold">
+              {data.invoice.status === 'CANCELLED' ? 'Facture annulée' : data.payment ? 'Reçu de paiement' : 'Facture'}
+            </p>
             {data.invoice.status === 'CANCELLED' && (
               <p className="mt-1 font-semibold text-red-800">FACTURE ANNULÉE{data.invoice.cancel_reason ? ` : ${data.invoice.cancel_reason}` : ''}</p>
             )}
           </header>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
             <dt className="text-slate-600">Facture</dt><dd className="font-mono">{data.invoice.invoice_number}</dd>
-            <dt className="text-slate-600">Date</dt><dd>{formatDayTime(data.invoice.issued_at)}</dd>
+            <dt className="text-slate-600">Date</dt><dd>{fullDateTime(data.invoice.issued_at)}</dd>
             {data.patient && (
               <>
                 <dt className="text-slate-600">Patient</dt>
@@ -88,7 +97,13 @@ export function ReceiptPage() {
             )}
             <dt className="font-semibold">Total</dt>
             <dd className="text-right font-mono text-base font-semibold">{formatFcfa(data.invoice.total_amount)}</dd>
-            {data.payment && (
+            {data.payment?.status === 'CANCELLED' && (
+              <>
+                <dt>Paiement par {data.payment.method_name} annulé</dt>
+                <dd className="text-right font-mono"><s>{formatFcfa(data.payment.amount)}</s></dd>
+              </>
+            )}
+            {data.payment && data.payment.status !== 'CANCELLED' && (
               <>
                 <dt>Payé par {data.payment.method_name}{data.payment.reference ? ` (réf. ${data.payment.reference})` : ''}</dt>
                 <dd className="text-right font-mono">{formatFcfa(data.payment.amount)}</dd>

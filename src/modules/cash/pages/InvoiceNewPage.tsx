@@ -14,6 +14,32 @@ import type { CatalogItem, DraftLine, PaymentMethod } from '../types'
 /** Acte proposé d'office : la consultation générale. */
 const DEFAULT_SERVICE_CODE = 'CONS-GEN'
 
+/**
+ * Identifiant de la demande, gardé le temps de l'onglet : après une coupure réseau ou un
+ * rechargement de page, le nouvel essai rend la facture déjà enregistrée au lieu d'en créer une 2e.
+ */
+function requestKey(patientId: string, encounterId?: string, ticketId?: string): string {
+  return `sigap.cash.request:${patientId}:${encounterId ?? ''}:${ticketId ?? ''}`
+}
+function loadRequestId(key: string): string {
+  try {
+    const existing = sessionStorage.getItem(key)
+    if (existing) return existing
+    const created = crypto.randomUUID()
+    sessionStorage.setItem(key, created)
+    return created
+  } catch {
+    return crypto.randomUUID()
+  }
+}
+function forgetRequestId(key: string) {
+  try {
+    sessionStorage.removeItem(key)
+  } catch {
+    // stockage indisponible : rien à effacer
+  }
+}
+
 /** Refus venant de la fin du passage dans la file (et non de la facture). */
 function isTicketError(message: string | undefined): boolean {
   return !!message && (message.includes('prise en charge') || message.includes('servir les patients'))
@@ -40,8 +66,10 @@ function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, c
   const [reference, setReference] = useState('')
   const [withoutTicket, setWithoutTicket] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
-  // Un identifiant par écran : un double clic ou un renvoi ne facture qu'une fois.
-  const [requestId] = useState(() => crypto.randomUUID())
+  const [toAdd, setToAdd] = useState('')
+  const storageKey = requestKey(patientId, encounterId, ticketId)
+  // Un identifiant par demande : double clic, coupure réseau ou rechargement ne facturent qu'une fois.
+  const [requestId] = useState(() => loadRequestId(storageKey))
 
   const method = methods.find((m) => m.id === methodId)
   const isCash = method?.method_type === 'CASH'
@@ -71,8 +99,9 @@ function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, c
       return setLocalError(`Saisissez la référence de la transaction ${method.name}.`)
     }
     setLocalError(null)
-    pay.mutate(
-      {
+    // mutateAsync : le reçu s'affiche même si l'écran a été rafraîchi pendant l'envoi.
+    pay
+      .mutateAsync({
         patientId,
         facilityId,
         encounterId,
@@ -83,9 +112,18 @@ function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, c
         reference: method.requires_reference ? reference : undefined,
         expectedTotal: total,
         requestId,
-      },
-      { onSuccess: (r) => navigate(`/caisse/recu/${r.invoice_id}?retour=${encodeURIComponent(backTo)}`, { replace: true }) },
-    )
+      })
+      .then((r) => {
+        forgetRequestId(storageKey)
+        navigate(`/caisse/recu/${r.invoice_id}?retour=${encodeURIComponent(backTo)}`, { replace: true })
+      })
+      .catch(() => undefined) // le refus s'affiche via pay.error
+  }
+
+  function addLine() {
+    if (!toAdd) return
+    setLines((ls) => (ls.some((l) => l.serviceId === toAdd) ? ls : [...ls, { serviceId: toAdd, quantity: 1 }]))
+    setToAdd('')
   }
 
   const serverError = pay.error?.message
@@ -119,11 +157,11 @@ function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, c
                       <div className="flex items-center justify-center gap-1">
                         <button type="button" aria-label={`Une de moins : ${item.name}`} disabled={line.quantity <= 1}
                           onClick={() => setQuantity(line.serviceId, line.quantity - 1)}
-                          className="size-7 rounded-sm border border-slate-300 font-semibold disabled:opacity-40">−</button>
-                        <span className="w-7 text-center font-mono" aria-label={`Quantité : ${line.quantity}`}>{line.quantity}</span>
+                          className="size-9 rounded-sm border border-slate-300 font-semibold disabled:opacity-40">−</button>
+                        <output className="w-8 text-center font-mono" aria-live="polite" aria-label={`Quantité ${item.name}`}>{line.quantity}</output>
                         <button type="button" aria-label={`Une de plus : ${item.name}`} disabled={line.quantity >= 100}
                           onClick={() => setQuantity(line.serviceId, line.quantity + 1)}
-                          className="size-7 rounded-sm border border-slate-300 font-semibold disabled:opacity-40">+</button>
+                          className="size-9 rounded-sm border border-slate-300 font-semibold disabled:opacity-40">+</button>
                       </div>
                     </td>
                     <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(lineTotal(item, line.quantity))}</td>
@@ -140,14 +178,18 @@ function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, c
           </table>
         )}
         {available.length > 0 && (
-          <SelectField
-            label="Ajouter un acte"
-            className="max-w-sm"
-            value=""
-            onChange={(e) => e.target.value && setLines((ls) => [...ls, { serviceId: e.target.value, quantity: 1 }])}
-            options={available.map((c) => ({ value: c.id, label: `${c.name} — ${formatFcfa(c.unit_price)}` }))}
-            placeholder="— choisir un acte —"
-          />
+          // Choix puis bouton : les flèches du clavier dans la liste n'ajoutent rien par erreur.
+          <div className="flex max-w-lg items-end gap-2">
+            <SelectField
+              label="Ajouter un acte"
+              className="flex-1"
+              value={toAdd}
+              onChange={(e) => setToAdd(e.target.value)}
+              options={available.map((c) => ({ value: c.id, label: `${c.name} — ${formatFcfa(c.unit_price)}` }))}
+              placeholder="— choisir un acte —"
+            />
+            <Button variant="dark" disabled={!toAdd} onClick={addLine}>Ajouter</Button>
+          </div>
         )}
         <p className="text-xs text-slate-600">Les prix viennent du catalogue de la clinique et ne se modifient pas ici.</p>
       </section>
@@ -174,11 +216,9 @@ function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, c
           <div className="space-y-1">
             <TextField label="Montant remis (FCFA)" inputMode="numeric" autoComplete="off" value={receivedText}
               onChange={(e) => setReceivedText(e.target.value)} />
-            {received !== null && (
-              <p aria-live="polite" className={`text-sm font-semibold ${received >= total ? 'text-slate-900' : 'text-amber-900'}`}>
-                {received >= total ? `Monnaie à rendre : ${formatFcfa(received - total)}` : `Il manque ${formatFcfa(total - received)}.`}
-              </p>
-            )}
+            <p aria-live="polite" className={`min-h-5 text-sm font-semibold ${received === null || received >= total ? 'text-slate-900' : 'text-amber-900'}`}>
+              {received === null ? '' : received >= total ? `Monnaie à rendre : ${formatFcfa(received - total)}` : `Il manque ${formatFcfa(total - received)}.`}
+            </p>
           </div>
         ) : method?.requires_reference ? (
           <TextField label="Référence de la transaction" autoComplete="off" maxLength={100} value={reference}
@@ -187,12 +227,14 @@ function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, c
 
         {(localError ?? serverError) && <p role="alert" className="text-sm text-red-800">{localError ?? serverError}</p>}
         <div className="flex flex-col gap-2">
-          <Button type="submit" variant="module" disabled={pay.isPending || lines.length === 0}>{submitLabel}</Button>
+          <Button type="submit" variant="module" disabled={pay.isPending || lines.length === 0}>
+            {pay.isPending ? 'Encaissement en cours…' : submitLabel}
+          </Button>
           {/* Le passage n'a pas pu être terminé (patient remis en attente…) : on peut encaisser sans toucher à la file. */}
           {useTicket && isTicketError(serverError) && (
             <Button variant="outline" onClick={() => { pay.reset(); setWithoutTicket(true) }}>Encaisser sans terminer le passage</Button>
           )}
-          <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>
+          {!pay.isPending && <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>}
         </div>
       </section>
     </form>

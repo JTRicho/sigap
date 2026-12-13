@@ -8,6 +8,7 @@ import type { UserContext } from '@/core/auth/authService'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
+import * as cashService from '@/modules/cash/services/cashService'
 import * as queueService from './services/queueService'
 import type { BoardTicket, Encounter, Queue } from './types'
 
@@ -39,6 +40,10 @@ vi.mock('@/modules/vitals/services/vitalsService', async (importOriginal) => {
   return { ...original, listForPatient: vi.fn().mockResolvedValue([]) }
 })
 
+vi.mock('@/modules/cash/services/cashService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/cash/services/cashService')>()
+  return { ...original, getEncounterPaidInvoice: vi.fn().mockResolvedValue(null) }
+})
 const auth = vi.mocked(authService)
 const service = vi.mocked(queueService)
 const patients = vi.mocked(patientService)
@@ -226,6 +231,23 @@ describe('tableau des files', () => {
     const link = await screen.findByRole('link', { name: 'Facturer' })
     expect(link).toHaveAttribute('href', '/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
     expect(screen.queryByRole('button', { name: /Terminer/ })).not.toBeInTheDocument()
+  })
+
+  it('à la caisse, une venue déjà payée part chez le médecin sans seconde facture', async () => {
+    vi.mocked(cashService.getEncounterPaidInvoice).mockResolvedValue('FAC-2026-000004')
+    loginAs({ ...AIDE, userId: 'u-caisse',
+              permissions: ['patient.view', 'queue.view', 'queue.call', 'billing.view', 'billing.create', 'payment.create'] })
+    service.getBoard.mockResolvedValue([
+      ticket({ queue_id: 'q-CASHIER', status: 'IN_SERVICE', called_by: 'u-caisse', called_at: new Date().toISOString(),
+               started_at: new Date().toISOString() }),
+    ])
+    service.ticketAction.mockResolvedValue({} as never)
+    renderAt('/file-attente')
+    await userEvent.click(await screen.findByRole('button', { name: 'Déjà payé (FAC-2026-000004), envoyer à : Consultation' }))
+    expect(service.ticketAction).toHaveBeenCalledWith('complete', 't1')
+    expect(screen.queryByRole('link', { name: 'Facturer' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Remettre en attente' }))
+    expect(service.ticketAction).toHaveBeenCalledWith('requeue', 't1')
   })
 })
 

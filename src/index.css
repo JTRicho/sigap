@@ -84,8 +84,13 @@
   }
   .sigap-print {
     position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
+    top: 0;
+    left: 0;
+    right: 0;
+    margin: 0 auto;
     padding: 0;
+  }
+  @page {
+    margin: 10mm;
   }
 }

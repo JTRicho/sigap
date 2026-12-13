@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(65);
+select plan(71);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -37,6 +37,12 @@ set local role authenticated;
 
 -- Accueil : ouverture d'une venue ----------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select throws_ok(
+  $$select public.open_encounter(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101', 'Fièvre', 'NORMAL',
+                                 pg_temp.qid('CONSULTATION'))$$,
+  '22023', 'Seule une urgence peut être envoyée directement après la caisse.',
+  'une venue normale ne saute pas la caisse'
+);
 select lives_ok(
   $$select public.open_encounter(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101', 'Fièvre')$$,
   'l''agent d''accueil ouvre une venue'
@@ -168,6 +174,18 @@ select throws_ok(
   '22023', 'Ce patient n''a pas encore payé : utilisez « Facturer ».', 'on ne quitte pas la caisse sans payer'
 );
 select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 0);
+-- Le patient n'a pas l'argent sur lui : remis en attente, sans être compté absent.
+select lives_ok(
+  $$select public.requeue_ticket(st.id)
+    from public.queue_tickets t cross join lateral public.start_ticket(t.id) st
+    where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
+  'un patient en cours à la caisse peut être remis en attente'
+);
+select is((select status::text || '/' || no_show_count from public.queue_tickets
+           where patient_id = pg_temp.pid('AGOSSOU') and queue_id = pg_temp.qid('CASHIER')),
+          'WAITING/0', 'remis en attente sans être compté absent');
+select is((select patient_id from public.call_next_ticket(pg_temp.qid('CASHIER'))), pg_temp.pid('AGOSSOU'),
+          'l''urgence est rappelée');
 select lives_ok(
   $$select public.create_invoice_and_pay(st.patient_id, st.facility_id,
              jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
@@ -178,13 +196,26 @@ select lives_ok(
 );
 select is((select patient_id from public.call_next_ticket(pg_temp.qid('CASHIER'))), pg_temp.pid('DOSSOU'),
           'puis appelle le patient suivant');
+-- Payé depuis la fiche (sans ticket), puis « Déjà payé » dans la file.
 select lives_ok(
   $$select public.create_invoice_and_pay(st.patient_id, st.facility_id,
              jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
-             (select id from public.payment_methods where code = 'CASH'), st.encounter_id, 5000, null, st.id)
+             (select id from public.payment_methods where code = 'CASH'), null, 5000)
     from public.queue_tickets t cross join lateral public.start_ticket(t.id) st
     where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
-  'la caisse encaisse et termine'
+  'la caisse encaisse sans terminer le passage'
+);
+select throws_like(
+  $$select public.create_invoice_and_pay(t.patient_id, t.facility_id,
+             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
+             (select id from public.payment_methods where code = 'CASH'), t.encounter_id, 5000, null, t.id)
+    from public.queue_tickets t where t.status = 'IN_SERVICE' and t.queue_id = pg_temp.qid('CASHIER')$$,
+  'Cette venue est déjà payée (FAC-%', 'pas de seconde facture depuis la file pour une venue payée'
+);
+select lives_ok(
+  $$select public.complete_ticket(t.id)
+    from public.queue_tickets t where t.status = 'IN_SERVICE' and t.queue_id = pg_temp.qid('CASHIER')$$,
+  'déjà payé : le patient part chez le médecin'
 );
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select lives_ok(

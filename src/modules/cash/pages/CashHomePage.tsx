@@ -85,7 +85,9 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
         onClosed(
           s.cash_difference === 0
             ? 'Session clôturée, sans écart. Le directeur financier va la contrôler.'
-            : `Session clôturée avec un écart de ${formatFcfa(s.cash_difference)}. Le directeur financier va la contrôler.`,
+            : (s.cash_difference ?? 0) < 0
+              ? `Session clôturée : il manquait ${formatFcfa(-(s.cash_difference ?? 0))} dans le tiroir. Le directeur financier va la contrôler.`
+              : `Session clôturée : il y avait ${formatFcfa(s.cash_difference)} de trop dans le tiroir. Le directeur financier va la contrôler.`,
         ),
       )
       .catch(() => undefined) // le refus s'affiche via close.error
@@ -171,24 +173,24 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
               value={countedText}
               onChange={(e) => setCountedText(e.target.value)}
             />
-            {difference !== null && (
-              <p aria-live="polite" className={`text-sm font-semibold ${difference === 0 ? 'text-emerald-800' : 'text-amber-900'}`}>
-                {difference === 0
+            <p aria-live="polite" className={`min-h-5 text-sm font-semibold ${difference === 0 ? 'text-emerald-800' : 'text-amber-900'}`}>
+              {difference === null
+                ? ''
+                : difference === 0
                   ? 'Aucun écart.'
                   : difference < 0
                     ? `Il manque ${formatFcfa(-difference)}.`
                     : `Il y a ${formatFcfa(difference)} de trop.`}
-              </p>
-            )}
+            </p>
             <TextField label="Remarque (facultatif)" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} />
             {(localError ?? close.error?.message) && (
               <p role="alert" className="text-sm text-red-800">{localError ?? close.error?.message}</p>
             )}
+            <p className="text-xs text-slate-600">Après la clôture, vous ne pourrez plus encaisser avec cette session.</p>
             <div className="flex gap-2">
-              <Button type="submit" variant="module" disabled={close.isPending || payments.isPending}>Confirmer la clôture</Button>
+              <Button type="submit" variant="module" disabled={close.isPending || payments.isPending || payments.isError}>Confirmer la clôture</Button>
               <Button variant="outline" onClick={() => { setClosing(false); close.reset() }}>Retour</Button>
             </div>
-            <p className="text-xs text-slate-600">Après la clôture, vous ne pourrez plus encaisser avec cette session.</p>
           </form>
         )}
       </section>

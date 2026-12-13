@@ -191,3 +191,16 @@ export async function listPatientInvoices(patientId: string, limit = 10): Promis
   if (error) throw toServiceError(error)
   return data
 }
+
+/** Numéro de la facture payée de la venue, ou null si la venue n'est pas encore payée. */
+export async function getEncounterPaidInvoice(encounterId: string): Promise<string | null> {
+  const { data, error } = await getSupabase()
+    .from('invoices')
+    .select('invoice_number')
+    .eq('encounter_id', encounterId)
+    .eq('status', 'PAID')
+    .limit(1)
+    .maybeSingle()
+  if (error) throw toServiceError(error)
+  return data?.invoice_number ?? null
+}

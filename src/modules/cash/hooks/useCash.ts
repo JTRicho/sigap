@@ -72,6 +72,8 @@ export function useCloseSession() {
     mutationFn: ({ sessionId, countedCash, notes }: { sessionId: string; countedCash: number; notes: string }) =>
       service.closeSession(sessionId, countedCash, notes),
     onSuccess: invalidate,
+    // Session déjà clôturée ailleurs : on recharge pour montrer l'état réel.
+    onError: invalidate,
   })
 }
 
@@ -86,10 +88,14 @@ export function useInvoiceAndPay() {
         queryClient.invalidateQueries({ queryKey: ['queue'] }),
         queryClient.invalidateQueries({ queryKey: ['billing'] }),
       ]),
-    // Un prix a changé entre-temps (40001) : on recharge le catalogue pour afficher le nouveau total.
     onError: (error) => {
+      // Un prix a changé entre-temps (40001) : on recharge le catalogue pour afficher le nouveau total.
       if (error instanceof ServiceError && error.code === '40001') {
         return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
+      }
+      // Session clôturée entre-temps (par le directeur financier…) : l'écran le montrera.
+      if (error instanceof ServiceError && error.message.includes('session de caisse')) {
+        return queryClient.invalidateQueries({ queryKey: ['cash', 'my-session'] })
       }
     },
   })
@@ -100,5 +106,14 @@ export function usePatientInvoices(patientId: string, enabled = true) {
     queryKey: ['billing', 'patient', patientId],
     queryFn: () => service.listPatientInvoices(patientId),
     enabled: enabled && patientId !== '',
+  })
+}
+
+/** La venue est-elle payée ? (numéro de facture, ou null) */
+export function useEncounterPaidInvoice(encounterId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['billing', 'encounter', encounterId],
+    queryFn: () => service.getEncounterPaidInvoice(encounterId),
+    enabled: enabled && encounterId !== '',
   })
 }

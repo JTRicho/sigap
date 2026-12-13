@@ -135,7 +135,7 @@ describe('session de caisse', () => {
     service.getMyOpenSession.mockResolvedValue(null)
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer la clôture' }))
     expect(service.closeSession).toHaveBeenCalledWith('s1', 16500, '')
-    expect(await screen.findByRole('status')).toHaveTextContent(/Session clôturée avec un écart/)
+    expect(await screen.findByRole('status')).toHaveTextContent(/il manquait 500/)
   })
 })
 
@@ -151,6 +151,7 @@ describe('facturer et encaisser', () => {
     const router = renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
     expect(await screen.findByRole('cell', { name: 'Consultation générale' })).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Ajouter un acte'), 'c2')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     await userEvent.click(screen.getByRole('button', { name: 'Une de plus : Injection' }))
     expect(screen.getByText('Total à payer').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('7 000 FCFA')
     await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '10000')
@@ -164,6 +165,34 @@ describe('facturer et encaisser', () => {
       lines: [{ serviceId: 'c1', quantity: 1 }, { serviceId: 'c2', quantity: 2 }],
     })
     expect(input.requestId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(sessionStorage.getItem('sigap.cash.request:p1:e1:t1')).toBeNull()
+  })
+
+  it('après un échec réseau, le nouvel essai garde le même identifiant de demande (même après rechargement)', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.createInvoiceAndPay.mockRejectedValue(new ServiceError('Une erreur est survenue. Vérifiez le réseau puis réessayez.'))
+    renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser et envoyer à : Consultation' }))
+    await screen.findByRole('alert')
+    const first = service.createInvoiceAndPay.mock.calls[0][0].requestId
+    expect(sessionStorage.getItem('sigap.cash.request:p1:e1:t1')).toBe(first)
+    // L'écran est rechargé : même demande.
+    document.body.innerHTML = ''
+    renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser et envoyer à : Consultation' }))
+    await waitFor(() => expect(service.createInvoiceAndPay).toHaveBeenCalledTimes(2))
+    expect(service.createInvoiceAndPay.mock.calls[1][0].requestId).toBe(first)
+  })
+
+  it('la liste « Ajouter un acte » n’ajoute rien sans le bouton', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    renderAt('/caisse/facturer?patient=p1')
+    await userEvent.selectOptions(await screen.findByLabelText('Ajouter un acte'), 'c2')
+    expect(screen.queryByRole('cell', { name: 'Injection' })).not.toBeInTheDocument()
   })
 
   it('mobile money : la référence est obligatoire', async () => {
@@ -220,7 +249,7 @@ describe('reçu', () => {
   it('n’accepte pas un lien de retour extérieur', async () => {
     loginAs(CAISSIER)
     service.getReceipt.mockResolvedValue(null)
-    renderAt('/caisse/recu/i1?retour=//exemple.com')
+    renderAt('/caisse/recu/i1?retour=' + encodeURIComponent('/\\exemple.com'))
     expect(await screen.findByRole('link', { name: 'Retour' })).toHaveAttribute('href', '/caisse')
   })
 })

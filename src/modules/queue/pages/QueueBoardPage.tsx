@@ -5,6 +5,7 @@ import { DEMO_TIMEZONE } from '@/core/config/app'
 import { moduleColorVar, type ModuleColor } from '@/core/navigation/modules'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { useEncounterPaidInvoice } from '@/modules/cash/hooks/useCash'
 import { formatWait, ticketPatientName, ticketSexAge } from '../components/queueDisplay'
 import { useCallNext, useNow, useQueueBoard, useQueueList, useTicketAction } from '../hooks/useQueues'
 import type { BoardTicket, Queue } from '../types'
@@ -85,7 +86,14 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
   const style = { '--mod': moduleColorVar(QUEUE_COLORS[queue.code] ?? 'queue') } as CSSProperties
   const completeLabel = nextQueue ? `Terminer, envoyer à : ${nextQueue.name}` : 'Terminer la venue'
   const task = QUEUE_TASKS[queue.code]
-  const taskAvailable = task !== undefined && permissions.has(task.permission)
+  // À la caisse : la venue a-t-elle déjà été payée (depuis la fiche, ou sans terminer le passage) ?
+  const isCashier = queue.serve_permission === 'payment.create'
+  const paid = useEncounterPaidInvoice(
+    mine?.encounter_id ?? '',
+    isCashier && mine?.status === 'IN_SERVICE' && permissions.has('billing.view'),
+  )
+  const paidInvoice = isCashier ? (paid.data ?? null) : null
+  const taskAvailable = task !== undefined && permissions.has(task.permission) && paidInvoice === null
 
   function run(kind: 'call' | 'start' | 'requeue' | 'complete', ticket: BoardTicket) {
     onMessage(null)
@@ -149,10 +157,16 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                       <Button variant={taskAvailable && !confirmEnd ? 'outline' : 'module'} disabled={busy} onClick={() => run('complete', mine)}>
                         {confirmEnd
                           ? 'Confirmer : terminer la venue'
-                          : taskAvailable && nextQueue
-                            ? `Terminer sans saisie, envoyer à : ${nextQueue.name}`
-                            : completeLabel}
+                          : paidInvoice && nextQueue
+                            ? `Déjà payé (${paidInvoice}), envoyer à : ${nextQueue.name}`
+                            : taskAvailable && nextQueue
+                              ? `Terminer sans saisie, envoyer à : ${nextQueue.name}`
+                              : completeLabel}
                       </Button>
+                    )}
+                    {/* Le patient s'éloigne un moment (chercher de l'argent…) : il retrouve sa place plus tard. */}
+                    {!confirmEnd && (
+                      <Button variant="outline" disabled={busy} onClick={() => run('requeue', mine)}>Remettre en attente</Button>
                     )}
                     {confirmEnd && (
                       <Button variant="outline" onClick={() => setConfirmEndFor(null)}>Retour</Button>
