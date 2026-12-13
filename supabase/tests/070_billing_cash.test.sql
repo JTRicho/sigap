@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(84);
+select plan(88);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -347,19 +347,30 @@ select lives_ok($$select public.validate_cash_session(pg_temp.session(), 'Écart
                 'clôture validée');
 select is((pg_temp.session_row()).status, 'VALIDATED', 'la session est validée');
 
--- Caissier absent : le directeur financier clôture sa session, avec un motif.
+-- Caissier absent : le comptable clôture sa session, avec un motif ; le directeur financier valide.
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select lives_ok($$select public.open_cash_session(pg_temp.register(), 5000)$$, 'nouvelle session ouverte');
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select throws_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, 'Caissier malade')$$,
+                 '42501', 'Vous n''avez pas le droit de clôturer la session d''un caissier.',
+                 'le directeur financier ne clôture pas une caisse lui-même');
+select pg_temp.login('00000000-0000-4000-8000-000000001011');
+select is((select count(*)::int from public.cash_sessions where status = 'OPEN'), 1,
+          'le comptable voit la session ouverte du caissier');
 select throws_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, '')$$,
                  '22023', 'Indiquez le motif de la clôture.', 'motif obligatoire pour clôturer à la place du caissier');
 select lives_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, 'Caissier malade')$$,
-                'session du caissier absent clôturée');
+                'session du caissier absent clôturée par le comptable');
 select is(array[(pg_temp.session_row()).status::text, (pg_temp.session_row()).closed_by::text],
-          array['CLOSED', '00000000-0000-4000-8000-000000001009'], 'clôture faite et signée par le directeur financier');
+          array['CLOSED', '00000000-0000-4000-8000-000000001011'], 'clôture faite et signée par le comptable');
 select throws_ok($$select public.validate_cash_session(pg_temp.session(), 'ok')$$,
-                 '42501', 'Vous avez clôturé cette session vous-même : un autre responsable doit la valider.',
-                 'on ne valide pas une session qu''on a clôturée soi-même');
+                 '42501', 'Vous n''avez pas le droit de valider une clôture de caisse.',
+                 'le comptable ne valide pas');
+select throws_ok($$select public.cancel_invoice((pg_temp.invoice('DOSSOU')).id, 'erreur')$$,
+                 '42501', 'Vous n''avez pas le droit d''annuler une facture.', 'le comptable n''annule pas');
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.validate_cash_session(pg_temp.session(), 'Clôture du comptable vérifiée')$$,
+                'le directeur financier valide la clôture faite par le comptable');
 -- Patient payé (session déjà clôturée) reparti avant le médecin : la venue s'annule, la facture reste.
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
 select lives_ok($$select public.cancel_encounter(pg_temp.eid('DOSSOU'), 'Patient reparti')$$,

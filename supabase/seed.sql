@@ -37,7 +37,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif du MVP (10).
+-- Comptes de démonstration : un par rôle actif du MVP (11).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -51,7 +51,8 @@ with demo (n, username, display_name, role_code) as (
     (7, 'anesthesiste', 'Dr Houngbo Anesthésie', 'ANESTHESISTE'),
     (8, 'sagefemme',    'Rita Sage-femme',       'SAGE_FEMME'),
     (9, 'finances',     'Paul Finances',         'DIRECTEUR_FINANCIER'),
-    (10, 'gynecologue', 'Dr Dossou Gynécologue', 'GYNECOLOGUE')
+    (10, 'gynecologue', 'Dr Dossou Gynécologue', 'GYNECOLOGUE'),
+    (11, 'comptable',   'Marc Comptable',        'COMPTABLE')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,

@@ -15,7 +15,7 @@ export const financeRoutes: RouteObject = {
     {
       path: 'sessions/:sessionId',
       element: (
-        <RequirePermission anyOf={['cash.validate_session']} what="le contrôle des sessions de caisse">
+        <RequirePermission anyOf={['cash.validate_session', 'cash.force_close']} what="le contrôle des sessions de caisse">
           <SessionDetailPage />
         </RequirePermission>
       ),
