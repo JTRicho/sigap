@@ -69,9 +69,9 @@ Personne ne peut s'attribuer un rôle ni modifier son propre profil, administrat
 | Outil | Usage |
 | --- | --- |
 | `app.audit_row('module')` | trigger `after insert or update or delete` à poser sur toute table sensible |
-| `app.write_audit(...)` | audit d'une action métier depuis une RPC (ex. `CONSULTATION_SIGNED`) |
-| `app.next_document_number('INVOICE', facility_id)` | numéro suivant, sans doublon (verrou de ligne) |
+| `app.write_audit(...)` | audit d'une action métier depuis une RPC SECURITY DEFINER (ex. `CONSULTATION_SIGNED`) ; non appelable par un utilisateur |
+| `app.next_document_number('INVOICE', facility_id[, organization_id])` | numéro suivant, sans doublon (verrou de ligne), jamais tronqué ; un utilisateur ne numérote que pour ses établissements |
 | `app.assign_document_number('PATIENT', 'patient_number')` | trigger `before insert` qui remplit le numéro |
-| `app.emit_event('invoice.validated', 'invoice', id, facility_id, payload)` | enregistre un événement métier depuis une RPC |
+| `app.emit_event('invoice.validated', 'invoice', id, facility_id, payload)` | enregistre un événement métier depuis une RPC SECURITY DEFINER ; payload sans données cliniques ni nominatives |
 
 `audit_logs` et `domain_events` sont en ajout seul : personne ne les modifie ni ne les supprime via l'API.
