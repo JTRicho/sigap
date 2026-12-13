@@ -10,6 +10,22 @@ import { useCallNext, useNow, useQueueBoard, useQueueList, useTicketAction } fro
 import type { BoardTicket, Queue } from '../types'
 
 /** Couleur de chaque poste, reprise des modules correspondants. */
+/**
+ * Postes dont le travail se fait dans un écran dédié : le bouton principal y mène,
+ * et l'écran termine le passage lui-même à l'enregistrement.
+ */
+const QUEUE_TASKS: Record<string, { label: string; permission: string; href: (t: BoardTicket, next: Queue | null) => string }> = {
+  VITALS: {
+    label: 'Saisir les constantes',
+    permission: 'vitals.create',
+    href: (t, next) => {
+      const params = new URLSearchParams({ patient: t.patient_id, venue: t.encounter_id, ticket: t.ticket_id })
+      if (next) params.set('suite', next.name)
+      return `/constantes/saisie?${params.toString()}`
+    },
+  },
+}
+
 const QUEUE_COLORS: Record<string, ModuleColor> = {
   VITALS: 'vitals',
   CASHIER: 'cash',
@@ -31,11 +47,12 @@ interface ColumnProps {
   tickets: BoardTicket[]
   canServe: boolean
   userId: string
+  permissions: Set<string>
   now: number
   onMessage: (message: BoardMessage | null) => void
 }
 
-function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessage }: ColumnProps) {
+function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions, now, onMessage }: ColumnProps) {
   const callNext = useCallNext()
   const action = useTicketAction()
   const busy = callNext.isPending || action.isPending
@@ -49,6 +66,8 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
   const confirmEnd = mine !== undefined && confirmEndFor === mine.ticket_id
   const style = { '--mod': moduleColorVar(QUEUE_COLORS[queue.code] ?? 'queue') } as CSSProperties
   const completeLabel = nextQueue ? `Terminer, envoyer à : ${nextQueue.name}` : 'Terminer la venue'
+  const task = QUEUE_TASKS[queue.code]
+  const taskAvailable = task !== undefined && permissions.has(task.permission)
 
   function run(kind: 'call' | 'start' | 'requeue' | 'complete', ticket: BoardTicket) {
     onMessage(null)
@@ -100,8 +119,20 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
                   </>
                 ) : nextQueue || confirmEnd ? (
                   <>
-                    <Button variant="module" disabled={busy} onClick={() => run('complete', mine)}>
-                      {confirmEnd ? 'Confirmer : terminer la venue' : completeLabel}
+                    {taskAvailable && !confirmEnd && (
+                      <Link
+                        to={task.href(mine, nextQueue)}
+                        className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--mod)"
+                      >
+                        {task.label}
+                      </Link>
+                    )}
+                    <Button variant={taskAvailable && !confirmEnd ? 'outline' : 'module'} disabled={busy} onClick={() => run('complete', mine)}>
+                      {confirmEnd
+                        ? 'Confirmer : terminer la venue'
+                        : taskAvailable && nextQueue
+                          ? `Terminer sans saisie, envoyer à : ${nextQueue.name}`
+                          : completeLabel}
                     </Button>
                     {confirmEnd && (
                       <Button variant="outline" onClick={() => setConfirmEndFor(null)}>Retour</Button>
@@ -247,6 +278,7 @@ export function QueueBoardPage() {
               tickets={tickets.filter((t) => t.queue_id === queue.id)}
               canServe={canCall && permissions.has(queue.serve_permission)}
               userId={user?.userId ?? ''}
+              permissions={permissions}
               now={now}
               onMessage={setMessage}
             />

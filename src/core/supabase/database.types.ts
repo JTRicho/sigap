@@ -453,6 +453,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"vital_signs": {
+                  Row: {
+                    "bmi": number | null,"created_at": string,"created_by": string | null,"diastolic_bp": number | null,"encounter_id": string | null,"facility_id": string,"heart_rate": number | null,"height": number | null,"id": string,"notes": string | null,"organization_id": string,"oxygen_saturation": number | null,"patient_id": string,"recorded_at": string,"recorded_by": string,"respiratory_rate": number | null,"status": string,"systolic_bp": number | null,"temperature": number | null,"updated_at": string,"updated_by": string | null,"weight": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bmi"?: never,"created_at"?: string,"created_by"?: string | null,"diastolic_bp"?: number | null,"encounter_id"?: string | null,"facility_id": string,"heart_rate"?: number | null,"height"?: number | null,"id"?: string,"notes"?: string | null,"organization_id": string,"oxygen_saturation"?: number | null,"patient_id": string,"recorded_at"?: string,"recorded_by": string,"respiratory_rate"?: number | null,"status"?: string,"systolic_bp"?: number | null,"temperature"?: number | null,"updated_at"?: string,"updated_by"?: string | null,"weight"?: number | null
+                  }
+                  Update: {
+                    "bmi"?: never,"created_at"?: string,"created_by"?: string | null,"diastolic_bp"?: number | null,"encounter_id"?: string | null,"facility_id"?: string,"heart_rate"?: number | null,"height"?: number | null,"id"?: string,"notes"?: string | null,"organization_id"?: string,"oxygen_saturation"?: number | null,"patient_id"?: string,"recorded_at"?: string,"recorded_by"?: string,"respiratory_rate"?: number | null,"status"?: string,"systolic_bp"?: number | null,"temperature"?: number | null,"updated_at"?: string,"updated_by"?: string | null,"weight"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "vital_signs_encounter_coherent"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "vital_signs_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "vital_signs_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "vital_signs_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "vital_signs_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 }
           }
           Views: {
@@ -575,6 +619,37 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"correct_vital_signs":
+{ Args: { "p_diastolic_bp"?: number,"p_entered_in_error"?: boolean,"p_expected_updated_at": string,"p_heart_rate"?: number,"p_height"?: number,"p_notes"?: string,"p_oxygen_saturation"?: number,"p_respiratory_rate"?: number,"p_systolic_bp"?: number,"p_temperature"?: number,"p_vital_signs_id": string,"p_weight"?: number }; Returns: {
+              "bmi": number | null,
+"created_at": string,
+"created_by": string | null,
+"diastolic_bp": number | null,
+"encounter_id": string | null,
+"facility_id": string,
+"heart_rate": number | null,
+"height": number | null,
+"id": string,
+"notes": string | null,
+"organization_id": string,
+"oxygen_saturation": number | null,
+"patient_id": string,
+"recorded_at": string,
+"recorded_by": string,
+"respiratory_rate": number | null,
+"status": string,
+"systolic_bp": number | null,
+"temperature": number | null,
+"updated_at": string,
+"updated_by": string | null,
+"weight": number | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "vital_signs"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "create_patient":
 { Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_facility_id": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_phone"?: string }; Returns: {
               "address": string | null,
@@ -677,6 +752,37 @@ isOneToOne: false
               "arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
             }[]
                            },
+"record_vital_signs":
+{ Args: { "p_complete_ticket_id"?: string,"p_diastolic_bp"?: number,"p_encounter_id"?: string,"p_facility_id": string,"p_heart_rate"?: number,"p_height"?: number,"p_notes"?: string,"p_oxygen_saturation"?: number,"p_patient_id": string,"p_respiratory_rate"?: number,"p_systolic_bp"?: number,"p_temperature"?: number,"p_weight"?: number }; Returns: {
+              "bmi": number | null,
+"created_at": string,
+"created_by": string | null,
+"diastolic_bp": number | null,
+"encounter_id": string | null,
+"facility_id": string,
+"heart_rate": number | null,
+"height": number | null,
+"id": string,
+"notes": string | null,
+"organization_id": string,
+"oxygen_saturation": number | null,
+"patient_id": string,
+"recorded_at": string,
+"recorded_by": string,
+"respiratory_rate": number | null,
+"status": string,
+"systolic_bp": number | null,
+"temperature": number | null,
+"updated_at": string,
+"updated_by": string | null,
+"weight": number | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "vital_signs"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "requeue_ticket":
 { Args: { "p_ticket_id": string }; Returns: {
               "called_at": string | null,

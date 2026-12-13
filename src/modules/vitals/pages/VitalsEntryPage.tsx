@@ -1,0 +1,65 @@
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useAuth } from '@/core/auth/useAuth'
+import { ageInYears } from '@/core/format/dates'
+import { ModulePage } from '@/core/ui/ModulePage'
+import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
+import { usePatient } from '@/modules/patients/hooks/usePatients'
+import { VitalSignsForm } from '../components/VitalSignsForm'
+import { useRecordVitals } from '../hooks/useVitals'
+
+/**
+ * Saisie des constantes d'un patient.
+ * Depuis la file : ?patient=…&venue=…&ticket=…&suite=Caisse → enregistre et termine le passage.
+ * Depuis la fiche : ?patient=… → enregistre seulement.
+ */
+export function VitalsEntryPage() {
+  const [params] = useSearchParams()
+  const patientId = params.get('patient') ?? ''
+  const encounterId = params.get('venue') ?? undefined
+  const ticketId = params.get('ticket') ?? undefined
+  const nextName = params.get('suite')
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const { data, isPending, isError, error } = usePatient(patientId)
+  const record = useRecordVitals()
+  const patient = data?.patient
+  const backTo = ticketId ? '/file-attente' : `/patients/${patientId}`
+
+  return (
+    <ModulePage color="vitals" title="Prise des constantes" icon="pulse">
+      {!patientId ? (
+        <p className="text-slate-700">Aucun patient choisi. <Link to="/file-attente" className="underline">Aller à la file d’attente</Link></p>
+      ) : isPending ? (
+        <p className="text-slate-600">Chargement…</p>
+      ) : isError ? (
+        <p role="alert" className="text-red-800">{error.message}</p>
+      ) : !patient ? (
+        <p className="text-slate-700">Ce patient est introuvable.</p>
+      ) : !user?.facilityId ? (
+        <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>
+      ) : (
+        <div className="space-y-5">
+          <div>
+            <h2 className="text-2xl font-light text-(--mod)">{patientFullName(patient)}</h2>
+            <p className="text-sm text-slate-700">
+              <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
+            </p>
+          </div>
+          <VitalSignsForm
+            isAdult={ageInYears(patient.birth_date) >= 15}
+            submitLabel={ticketId ? `Enregistrer et envoyer à : ${nextName ?? 'l’étape suivante'}` : 'Enregistrer'}
+            cancelTo={backTo}
+            submitting={record.isPending}
+            serverError={record.error?.message ?? null}
+            onSubmit={(measures) =>
+              record.mutate(
+                { patientId, facilityId: user.facilityId as string, encounterId, completeTicketId: ticketId, measures },
+                { onSuccess: () => navigate(backTo, { replace: true }) },
+              )
+            }
+          />
+        </div>
+      )}
+    </ModulePage>
+  )
+}

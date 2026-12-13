@@ -49,3 +49,16 @@ export function birthDateFromAge(age: number, todayIsoValue: string = todayIso()
   const year = Number(todayIsoValue.slice(0, 4)) - age
   return `${year}-01-01`
 }
+
+const dateTimeFormat = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: DEMO_TIMEZONE,
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+/** « 13/12 08:42 » pour un horodatage, à l'heure du Bénin. */
+export function formatDayTime(timestamp: string): string {
+  return dateTimeFormat.format(new Date(timestamp))
+}

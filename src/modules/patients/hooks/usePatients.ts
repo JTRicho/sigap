@@ -33,7 +33,7 @@ export function usePatientList(query: string) {
 }
 
 export function usePatient(id: string) {
-  return useQuery({ queryKey: keys.detail(id), queryFn: () => service.getPatient(id) })
+  return useQuery({ queryKey: keys.detail(id), queryFn: () => service.getPatient(id), enabled: id !== '' })
 }
 
 /** Doublons possibles pendant la saisie d'un nouveau patient. */
