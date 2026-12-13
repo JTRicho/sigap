@@ -119,6 +119,27 @@ Le seed crée la « Caisse principale », 4 modes de paiement et 5 actes à prix
 
 Le passage au poste de caisse ne se termine qu'une fois la venue payée (`complete_ticket` le refuse sinon : « Facturer »). Limite connue du MVP : pas d'annulation ni de remboursement après la clôture de la session.
 
+## Consultation
+
+| Fonction | Rôle |
+| --- | --- |
+| `start_consultation(ticket)` | ouvre (ou rend) le brouillon de la venue ; ticket « pris en charge » au poste Consultation |
+| `save_consultation_draft(id, version, motif, observation, conduite, contrôle, diagnostics, lignes, consignes)` | remplace tout le brouillon ; auteur seulement ; 40001 si modifié entre-temps |
+| `sign_consultation(id, version, ticket)` | motif + diagnostic principal obligatoires ; numérote l'ordonnance (ORD) ; peut terminer le passage |
+| `take_over_consultation(id, motif)` | un confrère reprend le brouillon d'un médecin absent |
+| `add_consultation_addendum(id, texte)` | avenant à une consultation signée |
+
+Le seed ajoute 44 diagnostics CIM-10 fréquents et 42 médicaments courants (listes de démonstration à faire
+valider par l'équipe médicale) et les numérotations CON et ORD.
+
+Règles de sûreté :
+
+- une consultation ou une ordonnance signée est verrouillée **en base** (déclencheur `guard_signed`) : seule la signature (DRAFT → SIGNED) passe, les avenants ne se modifient ni ne s'effacent ;
+- `save_consultation_draft` et `sign_consultation` exigent une venue en cours ; `cancel_encounter` refuse une venue dont la consultation est signée (un brouillon n'empêche pas l'annulation, mais ne peut plus être modifié ni signé ensuite) ;
+- ordre des verrous : venue, puis consultation (ou ticket) ;
+- le jeton de version (`updated_at`) est précis à la microseconde : l'écran doit renvoyer la valeur reçue telle quelle (pas un `Date` JavaScript) ;
+- le motif d'une reprise reste dans la consultation (`takeover_reason`), jamais dans `domain_events`.
+
 ## Audit, numérotation, événements
 
 | Outil | Usage |

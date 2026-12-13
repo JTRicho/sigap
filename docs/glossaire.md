@@ -119,12 +119,27 @@ Séparation des tâches (décision du 13/12/2026) : le directeur financier ne cl
 hors caissier, c'est le comptable qui clôture, puis le directeur financier valide. Personne ne valide sa propre session ni une session qu'il a clôturée lui-même,
 et personne n'annule un paiement qu'il a encaissé lui-même.
 
+## Consultation
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Consultation | `consultations` | une par venue au MVP ; `DRAFT` (brouillon) → `SIGNED` ; numéro CON ; `doctor_id` = auteur |
+| Diagnostic (référentiel) | `diagnoses` | CIM-10 de l'OMS, commun à l'organisation |
+| Diagnostic posé | `consultation_diagnoses` | code CIM-10 OU texte libre ; un seul `PRIMARY` (principal) |
+| Médicament (référentiel) | `medications` | DCI, forme, dosage ; servira à la pharmacie |
+| Ordonnance, ligne d'ordonnance | `prescriptions`, `prescription_items` | une ordonnance par consultation ; numéro ORD à la signature ; médicament du référentiel OU texte libre |
+| Avenant | `consultation_addenda` | seule façon de compléter une consultation signée ; jamais modifié ni effacé |
+
+Décisions du 13/12/2026 : verrouillée après signature (avenant ensuite) ; lecture réservée aux soignants
+(`consultation.view`) ; le passage au poste Consultation se termine par la signature (`complete_ticket`
+le refuse sinon : « Consulter »). Écarts assumés avec le dictionnaire (§27 à §31) : rattachée à la venue,
+`diagnosis_summary` remplacé par la liste des diagnostics, pas de `service_id` ni d'`appointment_id`.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
 | Rendez-vous | `appointments` | `appointment.` |
-| Consultation | `consultations` | `consultation.` |
 | Intervention chirurgicale | `surgeries` | `surgery.` |
 | Anesthésie | `anesthesia_assessments`, `anesthesia_records` | `anesthesia.` |
 | Grossesse, accouchement, nouveau-né | `pregnancies`, `deliveries`, `newborns` | `maternity.` |

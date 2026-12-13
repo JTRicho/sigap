@@ -42,6 +42,16 @@ const QUEUE_TASKS: Record<string, QueueTask> = {
       return `/caisse/facturer?${params.toString()}`
     },
   },
+  // Le passage chez le médecin se termine par la signature de la consultation.
+  CONSULTATION: {
+    label: 'Consulter',
+    permission: 'consultation.create',
+    canSkip: false,
+    href: (t) => {
+      const params = new URLSearchParams({ ticket: t.ticket_id })
+      return `/consultations/nouvelle?${params.toString()}`
+    },
+  },
 }
 
 /** Couleur de chaque poste, reprise des modules correspondants. */
@@ -143,7 +153,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                     <Button variant="module" disabled={busy} onClick={() => run('start', mine)}>Patient présent</Button>
                     <Button variant="outline" disabled={busy} onClick={() => run('requeue', mine)}>Absent, remettre en attente</Button>
                   </>
-                ) : nextQueue || confirmEnd ? (
+                ) : nextQueue || confirmEnd || (taskAvailable && !task.canSkip) ? (
                   <>
                     {taskAvailable && !confirmEnd && (
                       <Link
