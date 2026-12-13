@@ -5,6 +5,8 @@ export interface WaiverCase extends Waiver {
   invoice_number: string
   invoice_total: number
   invoice_status: string
+  /** Caissier qui a établi la facture (il ne décide pas non plus). */
+  invoice_issued_by: string | null
   /** Reste à payer de la facture (avant la décision). */
   balance_due: number
   patient_name: string

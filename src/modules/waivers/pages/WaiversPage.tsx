@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -17,13 +17,15 @@ interface Notice {
 }
 
 /** Une demande en attente et le formulaire de décision. */
-function PendingCard({ item, userId, onNotice }: { item: WaiverCase; userId: string; onNotice: (n: Notice) => void }) {
+function PendingCard({ item, userId, onNotice, onDecided }: { item: WaiverCase; userId: string; onNotice: (n: Notice) => void; onDecided: (id: string) => void }) {
   const decide = useDecideWaiver()
   const [choice, setChoice] = useState<Choice>('')
   const [amountText, setAmountText] = useState('')
   const [note, setNote] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
-  const mine = item.requested_by === userId
+  // Comme la base : ni le demandeur ni le caissier qui a établi la facture ne décident.
+  const mine = item.requested_by === userId || item.invoice_issued_by === userId
+  const canSplit = item.balance_due >= 2
   const amount = parseAmount(amountText)
 
   function submit(e: FormEvent) {
@@ -38,14 +40,15 @@ function PendingCard({ item, userId, onNotice }: { item: WaiverCase; userId: str
     const granted = choice === 'ALL' ? item.balance_due : (amount ?? 0)
     decide
       .mutateAsync({ waiverId: item.id, grant, amount: grant ? granted : undefined, note })
-      .then(() =>
+      .then(() => {
+        onDecided(item.id)
         onNotice({
           tone: 'info',
           text: grant
             ? `Dispense de ${formatFcfa(granted)} accordée pour ${item.patient_name} (${item.invoice_number}).`
             : `Dispense refusée pour ${item.patient_name} (${item.invoice_number}).`,
-        }),
-      )
+        })
+      })
       // La demande a pu être retirée ou décidée ailleurs : la liste se recharge, le message reste en haut.
       .catch((err: Error) => onNotice({ tone: 'error', text: `${item.patient_name} (${item.invoice_number}) : ${err.message}` }))
   }
@@ -80,7 +83,7 @@ function PendingCard({ item, userId, onNotice }: { item: WaiverCase; userId: str
                   ['ALL', `Accorder tout (${formatFcfa(item.balance_due)})`],
                   ['PART', 'Accorder une partie'],
                   ['REFUSE', 'Refuser'],
-                ] as const).map(([value, label]) => (
+                ] as const).filter(([value]) => value !== 'PART' || canSplit).map(([value, label]) => (
                   <label key={value} className="flex items-center gap-2">
                     <input type="radio" name={`choice-${item.id}`} value={value} checked={choice === value}
                       onChange={() => setChoice(value)} className="accent-(--mod)" />
@@ -151,6 +154,22 @@ export function WaiversPage() {
   const { user } = useAuth()
   const pending = usePendingWaivers()
   const [notice, setNotice] = useState<Notice | null>(null)
+  // Une demande retirée ou décidée ailleurs disparaît au rafraîchissement : on le dit.
+  const decidedHere = useRef(new Set<string>())
+  const previous = useRef<WaiverCase[] | null>(null)
+  useEffect(() => {
+    if (!pending.data) return
+    const before = previous.current
+    previous.current = pending.data
+    if (!before) return
+    const gone = before.filter((w) => !pending.data.some((n) => n.id === w.id) && !decidedHere.current.has(w.id))
+    if (gone.length > 0) {
+      setNotice({
+        tone: 'info',
+        text: `Demande retirée par la caisse ou déjà décidée par un autre responsable : ${gone.map((w) => `${w.patient_name} (${w.invoice_number})`).join(', ')}.`,
+      })
+    }
+  }, [pending.data])
 
   return (
     <ModulePage color="finance" title="Dispenses de paiement" icon="shield-check">
@@ -175,7 +194,8 @@ export function WaiversPage() {
           ) : (
             <ul className="space-y-3">
               {pending.data.map((w) => (
-                <PendingCard key={w.id} item={w} userId={user?.userId ?? ''} onNotice={setNotice} />
+                <PendingCard key={w.id} item={w} userId={user?.userId ?? ''} onNotice={setNotice}
+                  onDecided={(id) => decidedHere.current.add(id)} />
               ))}
             </ul>
           )}

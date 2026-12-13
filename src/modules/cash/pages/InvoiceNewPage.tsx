@@ -8,7 +8,8 @@ import { TextField } from '@/core/ui/TextField'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { draftTotal, formatFcfa, lineTotal, parseAmount } from '../components/money'
-import { invoiceDuePath } from '../components/cashPaths'
+import { invoiceDuePath, isTicketError } from '../components/cashPaths'
+import { useOpenEncounter } from '@/modules/queue/hooks/useQueues'
 import { WaiverFields } from '../components/WaiverFields'
 import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
 import { useCatalog, useEncounterOpenInvoice, useInvoiceAndPay, useMyOpenSession, usePaymentMethods, useRequestWaiver } from '../hooks/useCash'
@@ -47,10 +48,6 @@ function forgetRequestId(key: string | null) {
   }
 }
 
-/** Refus venant de la fin du passage dans la file (et non de la facture). */
-function isTicketError(message: string | undefined): boolean {
-  return !!message && (message.includes('prise en charge') || message.includes('servir les patients'))
-}
 
 interface FormProps {
   userId: string
@@ -336,7 +333,10 @@ export function InvoiceNewPage() {
   const backTo = ticketId ? '/file-attente' : patientId ? `/patients/${patientId}` : '/caisse'
   const patient = patientQuery.data?.patient
   // La venue a déjà une facture à payer (dispense en attente, reste à payer) : on la reprend.
-  const openInvoice = useEncounterOpenInvoice(encounterId ?? '')
+  // Hors file (fiche patient) : la venue en cours du patient, comme le fait la base.
+  const openEncounter = useOpenEncounter(encounterId ? '' : patientId)
+  const lookupEncounter = encounterId ?? openEncounter.data?.encounter.id ?? ''
+  const openInvoice = useEncounterOpenInvoice(lookupEncounter)
   const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error
   if (openInvoice.data) {
     return <Navigate to={invoiceDuePath(openInvoice.data, ticketId, nextName, backTo)} replace />
@@ -350,7 +350,7 @@ export function InvoiceNewPage() {
         <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>
       ) : loadError ? (
         <p role="alert" className="text-red-800">{loadError.message}</p>
-      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (encounterId && openInvoice.isPending) ? (
+      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (lookupEncounter !== '' && openInvoice.isPending) ? (
         <p className="text-slate-600">Chargement…</p>
       ) : !patient ? (
         <p className="text-slate-700">Ce patient est introuvable.</p>

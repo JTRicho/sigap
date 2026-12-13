@@ -44,7 +44,8 @@ vi.mock('./services/cashService', async (importOriginal) => {
 })
 vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/queue/services/queueService')>()
-  return { ...original, ticketAction: vi.fn() }
+  return { ...original, ticketAction: vi.fn(), listQueues: vi.fn(async () => []), getBoard: vi.fn(async () => []),
+           getOpenEncounter: vi.fn(async () => null), subscribeToTickets: vi.fn(() => () => {}) }
 })
 
 const auth = vi.mocked(authService)
@@ -344,6 +345,23 @@ describe('dispense de paiement à la caisse', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i9'))
     expect(service.payInvoiceBalance).toHaveBeenCalledWith({ invoiceId: 'i9', paymentMethodId: 'm1', amountReceived: 2000,
       reference: undefined, ticketId: 't1' })
+  })
+
+  it('passage impossible à terminer : encaisse sans toucher à la file', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.getInvoiceDue.mockResolvedValue(due({ waivers: [waiver({ status: 'REFUSED', decided_at: '2026-12-13T09:10:00Z' })] }))
+    service.payInvoiceBalance
+      .mockRejectedValueOnce(new ServiceError('Ce patient n’est pas en cours de prise en charge.', '22023'))
+      .mockResolvedValue({ invoice_id: 'i9', invoice_number: 'FAC-2026-000009', status: 'PAID', payment_id: 'y9', amount: 5000 })
+    service.getReceipt.mockResolvedValue(null)
+    renderAt('/caisse/factures/i9?ticket=t1&suite=Consultation&retour=/file-attente')
+    await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: /et envoyer à : Consultation/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Encaisser sans terminer le passage' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Encaisser 5.000 FCFA$/ }))
+    await waitFor(() => expect(service.payInvoiceBalance).toHaveBeenCalledTimes(2))
+    expect(service.payInvoiceBalance.mock.calls[1][0].ticketId).toBeUndefined()
   })
 
   it('refus : le caissier peut redemander une dispense sur le reste', async () => {

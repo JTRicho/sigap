@@ -49,7 +49,7 @@ function item(over: Partial<WaiverCase> = {}): WaiverCase {
     id: 'w1', invoice_id: 'i1', reason_type: 'INDIGENT', request_comment: 'Famille sans revenus',
     requested_by: 'u-caisse', requested_at: '2026-12-13T09:00:00Z', requested_by_name: 'Bella Caisse',
     status: 'REQUESTED', amount: null, decided_at: null, decided_by_name: null, decision_note: null,
-    invoice_number: 'FAC-2026-000001', invoice_total: 5000, invoice_status: 'ISSUED', balance_due: 5000,
+    invoice_number: 'FAC-2026-000001', invoice_total: 5000, invoice_status: 'ISSUED', invoice_issued_by: 'u-caisse', balance_due: 5000,
     patient_name: 'DOSSOU Jean-Marc', patient_number: 'PAT-2026-000002', ...over,
   }
 }
@@ -133,6 +133,29 @@ describe('dispenses à décider', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Enregistrer la décision' }))
     expect(await screen.findByText(/DOSSOU Jean-Marc \(FAC-2026-000001\) : Cette demande a déjà été traitée/)).toBeInTheDocument()
   })
+
+  it('ni partie à 1 FCFA, ni décision sur une facture qu’on a établie', async () => {
+    loginAs(MEDECIN_CHEF)
+    service.listPendingWaivers.mockResolvedValue([
+      item({ balance_due: 1 }),
+      item({ id: 'w3', invoice_issued_by: 'u-chef', patient_name: 'TOSSOU Gildas' }),
+    ])
+    renderAt('/dispenses')
+    const card = await screen.findByRole('article', { name: /DOSSOU/ })
+    expect(within(card).queryByLabelText('Accorder une partie')).not.toBeInTheDocument()
+    const issued = screen.getByRole('article', { name: /TOSSOU/ })
+    expect(within(issued).getByText(/un autre responsable doit décider/)).toBeInTheDocument()
+  })
+
+  it('prévient quand une demande disparaît (retirée ou décidée ailleurs)', async () => {
+    loginAs(MEDECIN_CHEF)
+    service.listPendingWaivers.mockResolvedValueOnce([item()]).mockResolvedValue([])
+    renderAt('/dispenses')
+    await screen.findByRole('article', { name: /DOSSOU/ })
+    // Rafraîchissement : on simule la fin de l'intervalle de 20 s.
+    await waitFor(() => expect(screen.queryByRole('article', { name: /DOSSOU/ })).not.toBeInTheDocument(), { timeout: 25_000 })
+    expect(screen.getByText(/Demande retirée par la caisse ou déjà décidée.*DOSSOU Jean-Marc/)).toBeInTheDocument()
+  }, 30_000)
 
   it('montre les décisions récentes', async () => {
     loginAs(MEDECIN_CHEF)

@@ -106,6 +106,14 @@ export function ReceiptPage() {
                 <dd className="text-right font-mono">− {formatFcfa(data.waivedAmount)}</dd>
               </>
             )}
+            {data.invoice.status === 'ISSUED' && (
+              <>
+                <dt className="font-semibold">Reste à payer</dt>
+                <dd className="text-right font-mono font-semibold">
+                  {formatFcfa(data.invoice.total_amount - data.waivedAmount - (data.payment?.status === 'COMPLETED' ? data.payment.amount : 0))}
+                </dd>
+              </>
+            )}
             {data.payment?.status === 'CANCELLED' && (
               <>
                 <dt>Paiement par {data.payment.method_name} annulé</dt>
@@ -128,7 +136,7 @@ export function ReceiptPage() {
           <footer className="text-center text-slate-600">
             {data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
             {data.issuedByName && <p>Caissier : {data.issuedByName}</p>}
-            {data.invoice.status !== 'CANCELLED' && (data.payment || data.waivedAmount > 0) && <p className="mt-2">Merci de conserver ce reçu.</p>}
+            {data.invoice.status === 'PAID' && <p className="mt-2">Merci de conserver ce reçu.</p>}
           </footer>
         </article>
       )}

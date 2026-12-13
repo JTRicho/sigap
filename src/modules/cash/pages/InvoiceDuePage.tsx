@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { useTicketAction } from '@/modules/queue/hooks/useQueues'
-import { safeReturn } from '../components/cashPaths'
+import { isTicketError, safeReturn } from '../components/cashPaths'
 import { formatFcfa, parseAmount } from '../components/money'
 import { WaiverFields } from '../components/WaiverFields'
 import { WAIVER_REASON_LABELS, WAIVER_STATUS_LABELS, waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
@@ -64,6 +64,9 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
   const [receivedText, setReceivedText] = useState('')
   const [reference, setReference] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
+  // Le passage n'a pas pu être terminé (patient remis en attente…) : on encaisse sans toucher à la file.
+  const [withoutTicket, setWithoutTicket] = useState(false)
+  const ticketId = withoutTicket ? undefined : flow.ticketId
   const method = methods.find((m) => m.id === methodId)
   const isCash = method?.method_type === 'CASH'
   const balance = due.balanceDue
@@ -85,13 +88,13 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
         paymentMethodId: method.id,
         amountReceived: isCash ? (received ?? undefined) : undefined,
         reference: method.requires_reference ? reference : undefined,
-        ticketId: flow.ticketId,
+        ticketId,
       })
       .then((r) => navigate(`/caisse/recu/${r.invoice_id}?retour=${encodeURIComponent(flow.backTo)}`, { replace: true }))
       .catch(() => undefined) // le refus s'affiche via pay.error
   }
 
-  const label = flow.ticketId
+  const label = ticketId
     ? flow.nextName
       ? `Encaisser ${formatFcfa(balance)} et envoyer à : ${flow.nextName}`
       : `Encaisser ${formatFcfa(balance)} et terminer le passage`
@@ -126,6 +129,11 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
       <Button type="submit" variant="module" className="w-full" disabled={pay.isPending}>
         {pay.isPending ? 'Encaissement en cours…' : label}
       </Button>
+      {ticketId && isTicketError(pay.error?.message) && (
+        <Button variant="outline" className="w-full" onClick={() => { pay.reset(); setWithoutTicket(true) }}>
+          Encaisser sans terminer le passage
+        </Button>
+      )}
     </form>
   )
 }
@@ -184,11 +192,25 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
   const session = useMyOpenSession(user?.userId ?? '')
   const methods = usePaymentMethods()
   const withdraw = useWithdrawWaiver()
+  const canCash = useCan('payment.create')
   const [asking, setAsking] = useState(false)
   const pending = due.waivers.find((w) => w.status === 'REQUESTED')
 
   if (due.invoice.status === 'CANCELLED') {
-    return <p className="text-slate-700">Cette facture a été annulée par le directeur financier.</p>
+    const params = new URLSearchParams({ patient: due.invoice.patient_id })
+    if (due.invoice.encounter_id) params.set('venue', due.invoice.encounter_id)
+    if (flow.ticketId) params.set('ticket', flow.ticketId)
+    if (flow.nextName) params.set('suite', flow.nextName)
+    return (
+      <div className="space-y-2">
+        <p className="text-slate-700">Cette facture a été annulée par le directeur financier.</p>
+        {canCash && (
+          <Link to={`/caisse/facturer?${params.toString()}`} className="block text-center text-sm font-medium text-(--mod) underline">
+            Facturer à nouveau
+          </Link>
+        )}
+      </div>
+    )
   }
   if (due.invoice.status === 'PAID') {
     return (
@@ -196,7 +218,7 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
         <p role="status" className="rounded-sm border border-emerald-200 bg-emerald-50 p-2 text-sm text-emerald-900">
           Facture réglée{due.amountWaived > 0 ? ` (dispense de ${formatFcfa(due.amountWaived)})` : ''}.
         </p>
-        <FinishPassage flow={flow} />
+        {canCash && <FinishPassage flow={flow} />}
         <Link to={`/caisse/recu/${due.invoice.id}?retour=${encodeURIComponent(flow.backTo)}`} className="block text-center text-sm font-medium text-(--mod) underline">
           Voir et imprimer le reçu
         </Link>
@@ -211,12 +233,16 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
           Cette page se met à jour toute seule.
         </p>
         {withdraw.error && <p role="alert" className="text-sm text-red-800">{withdraw.error.message}</p>}
-        <Button variant="outline" className="w-full" disabled={withdraw.isPending} onClick={() => withdraw.mutate(pending.id)}>
-          Retirer la demande (le patient va payer)
-        </Button>
+        {canCash && (
+          <Button variant="outline" className="w-full" disabled={withdraw.isPending}
+            onClick={() => { setAsking(false); withdraw.mutate(pending.id) }}>
+            Retirer la demande (le patient va payer)
+          </Button>
+        )}
       </div>
     )
   }
+  if (!canCash) return <p className="text-slate-700">Le reste sera encaissé par la caisse.</p>
   if (session.isPending || methods.isPending) return <p className="text-slate-600">Chargement…</p>
   if (session.error ?? methods.error) return <p role="alert" className="text-red-800">{(session.error ?? methods.error)?.message}</p>
   if (!session.data) {

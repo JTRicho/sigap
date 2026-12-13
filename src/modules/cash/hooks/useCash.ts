@@ -133,6 +133,8 @@ export function useEncounterOpenInvoice(encounterId: string, enabled = true) {
     queryKey: ['billing', 'encounter-open', encounterId],
     queryFn: () => service.getEncounterOpenInvoice(encounterId),
     enabled: enabled && encounterId !== '',
+    // Toujours relu : la facture a pu être réglée ou annulée à l'instant.
+    staleTime: 0,
   })
 }
 

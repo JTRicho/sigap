@@ -6,6 +6,11 @@ export function invoiceDuePath(invoiceId: string, ticketId: string | undefined, 
   return `/caisse/factures/${invoiceId}?${params.toString()}`
 }
 
+/** Refus venant de la fin du passage dans la file (et non de la facture). */
+export function isTicketError(message: string | undefined): boolean {
+  return !!message && (message.includes('prise en charge') || message.includes('servir les patients'))
+}
+
 /** Lien de retour interne seulement : « /chemin » sans « // », barre inverse ni espace. */
 export function safeReturn(value: string | null): string {
   return value && /^\/(?![/\\])[^\s\\]*$/.test(value) ? value : '/caisse'
