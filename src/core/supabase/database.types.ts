@@ -59,6 +59,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"permissions": {
+                  Row: {
+                    "action": string,"code": string,"created_at": string,"description": string,"id": string,"module": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"code": string,"created_at"?: string,"description": string,"id"?: string,"module": string
+                  }
+                  Update: {
+                    "action"?: string,"code"?: string,"created_at"?: string,"description"?: string,"id"?: string,"module"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"profiles": {
                   Row: {
                     "created_at": string,"created_by": string | null,"default_facility_id": string | null,"display_name": string,"id": string,"last_login_at": string | null,"organization_id": string,"phone": string | null,"status": string,"updated_at": string,"updated_by": string | null,"username": string
@@ -91,6 +105,46 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"role_permissions": {
+                  Row: {
+                    "permission_id": string,"role_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "permission_id": string,"role_id": string
+                  }
+                  Update: {
+                    "permission_id"?: string,"role_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "role_permissions_permission_id_fkey"
+      columns: ["permission_id"]
+isOneToOne: false
+      referencedRelation: "permissions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "role_permissions_role_id_fkey"
+      columns: ["role_id"]
+isOneToOne: false
+      referencedRelation: "roles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"roles": {
+                  Row: {
+                    "code": string,"created_at": string,"description": string | null,"id": string,"is_active": boolean,"name": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"services": {
                   Row: {
                     "code": string,"created_at": string,"created_by": string | null,"department_id": string | null,"description": string | null,"facility_id": string,"id": string,"is_active": boolean,"name": string,"service_type": string,"updated_at": string,"updated_by": string | null
@@ -117,13 +171,53 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"user_roles": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"facility_id": string | null,"id": string,"role_id": string,"service_id": string | null,"status": string,"updated_at": string,"updated_by": string | null,"user_id": string,"valid_from": string,"valid_to": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id"?: string | null,"id"?: string,"role_id": string,"service_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id": string,"valid_from"?: string,"valid_to"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id"?: string | null,"id"?: string,"role_id"?: string,"service_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string,"valid_from"?: string,"valid_to"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "user_roles_facility_id_fkey"
+      columns: ["facility_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "user_roles_role_id_fkey"
+      columns: ["role_id"]
+isOneToOne: false
+      referencedRelation: "roles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "user_roles_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "user_roles_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 }
           }
           Views: {
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            "my_permissions":
+{ Args: { "p_facility_id"?: string }; Returns: string[]
+                           }
           }
           Enums: {
             [_ in never]: never

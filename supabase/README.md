@@ -31,3 +31,37 @@ Docker (Docker Desktop sous Windows ou macOS). La CLI Supabase est installée pa
 2. Toute table du schéma `public` a la RLS activée et au moins un test d'accès.
 3. Après chaque migration : `npm run db:reset`, `npm run db:test`, `npm run db:types`.
 4. Les actions métier passent par des fonctions RPC ; les triggers servent seulement à l'audit, à `updated_at` et aux numéros.
+
+## Comptes de démonstration (local uniquement)
+
+Après `npm run db:reset`, 9 comptes existent pour la Clinique Sainte Léonie, un par rôle actif du MVP.
+Mot de passe commun : `Sigap2026!`
+
+| Identifiant | Rôle |
+| --- | --- |
+| `admin@sainte-leonie.example` | ADMIN_SYSTEME |
+| `accueil@sainte-leonie.example` | AGENT_ACCUEIL |
+| `aidesoignant@sainte-leonie.example` | AIDE_SOIGNANT |
+| `caisse@sainte-leonie.example` | CAISSIER |
+| `medecin@sainte-leonie.example` | MEDECIN_GENERALISTE |
+| `chirurgien@sainte-leonie.example` | CHIRURGIEN |
+| `anesthesiste@sainte-leonie.example` | ANESTHESISTE |
+| `sagefemme@sainte-leonie.example` | SAGE_FEMME |
+| `finances@sainte-leonie.example` | DIRECTEUR_FINANCIER |
+
+## Contrôle d'accès
+
+| Fonction | Rôle |
+| --- | --- |
+| `app.current_organization_id()` | organisation du profil actif connecté |
+| `app.current_user_roles()` | affectations valides (profil actif, rôle actif, période en cours) |
+| `app.has_permission('module.action', facility_id)` | vrai si une affectation valide donne la permission, sur cet établissement ou sur toute l'organisation |
+| `app.has_org_permission('module.action')` | vrai seulement si l'affectation couvre toute l'organisation (actions d'organisation) |
+| `app.has_scoped_permission('module.action', facility_id)` | organisation entière si `facility_id` est vide, sinon cet établissement |
+| `app.has_role('CODE')` | vrai si l'utilisateur a ce rôle |
+| `app.current_facility_ids()` | établissements accessibles |
+| `public.my_permissions(facility_id)` | RPC pour l'interface (menu, boutons) |
+
+Les politiques RLS s'appuient sur ces fonctions. L'interface n'est jamais une barrière de sécurité.
+Personne ne peut s'attribuer un rôle ni modifier son propre profil, administrateur compris.
+Un administrateur de site gère les rôles de son site ; seul un administrateur de toute l'organisation gère les profils et l'organisation.

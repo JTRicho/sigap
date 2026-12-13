@@ -49,27 +49,36 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 
 ## Domaines à venir (noms réservés)
 
-| Français | Table ou préfixe |
-| --- | --- |
-| Patient | `patients` |
-| Rendez-vous | `appointments` |
-| Venue, passage | `encounters` |
-| File d'attente, ticket | `queues`, `queue_tickets` |
-| Constantes | `vital_signs` |
-| Consultation | `consultations` |
-| Facture, ligne de facture | `invoices`, `invoice_items` |
-| Paiement, affectation | `payments`, `payment_allocations` |
-| Session de caisse | `cash_sessions` |
-| Intervention chirurgicale | `surgeries` (préfixe permissions `surgery.`) |
-| Grossesse, accouchement, nouveau-né | `pregnancies`, `deliveries`, `newborns` (préfixe `maternity.`) |
-| Rôles, permissions | `roles`, `permissions`, `role_permissions`, `user_roles` |
-| Journal d'audit | `audit_logs` |
-| Numérotation | `numbering_sequences` |
-| Événements métier | `domain_events` |
+| Français | Table | Préfixe des permissions |
+| --- | --- | --- |
+| Patient | `patients` | `patient.` |
+| Rendez-vous | `appointments` | `appointment.` |
+| Venue, passage | `encounters` | (créée avec le ticket, sous `queue.manage`) |
+| File d'attente, ticket | `queues`, `queue_tickets` | `queue.` |
+| Constantes | `vital_signs` | `vitals.` |
+| Consultation | `consultations` | `consultation.` |
+| Facture, ligne de facture | `invoices`, `invoice_items` | `billing.` |
+| Paiement, affectation | `payments`, `payment_allocations` | `payment.` |
+| Session de caisse | `cash_sessions` | `cash.` |
+| Intervention chirurgicale | `surgeries` | `surgery.` |
+| Anesthésie | `anesthesia_assessments`, `anesthesia_records` | `anesthesia.` |
+| Grossesse, accouchement, nouveau-né | `pregnancies`, `deliveries`, `newborns` | `maternity.` |
+| Rôles, permissions | `roles`, `permissions`, `role_permissions`, `user_roles` | `admin.` |
+| Journal d'audit | `audit_logs` | `audit.` |
+| Numérotation | `numbering_sequences` | `admin.` |
+| Événements métier | `domain_events` | |
+
+## Permissions et événements : deux vocabulaires
+
+- Une **permission** nomme le module fonctionnel puis l'action : `billing.validate`, `cash.open_session`.
+- Un **événement** nomme l'entité puis le fait au passé : `invoice.validated`, `payment.received`.
+- Actions courantes : `view`, `create`, `update`, `cancel`, `validate`, `sign`, `manage`. Des actions métier précises sont permises quand elles parlent mieux (`queue.call`, `surgery.schedule`, `anesthesia.assess`, `maternity.record_delivery`).
+- Les gestes automatiques du circuit (passer à la file suivante, créer la venue, créer le dossier du nouveau-né) sont faits par la fonction serveur du geste principal, sans permission séparée.
 
 ## Rôles (18)
 
-Le MVP active 8 rôles (marqués ✓) ; les 10 autres existent dans le référentiel mais restent inactifs.
+Le MVP active 9 rôles (marqués ✓) ; les 9 autres existent dans le référentiel mais restent inactifs.
+Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le directeur financier valide les factures et les clôtures, et seul lui annule une facture ou un paiement.
 
 | Code | Libellé | MVP |
 | --- | --- | :---: |
@@ -88,6 +97,6 @@ Le MVP active 8 rôles (marqués ✓) ; les 10 autres existent dans le référen
 | `RADIOLOGUE` | Radiologue | |
 | `PHARMACIEN` | Pharmacien | |
 | `COMPTABLE` | Comptable | |
-| `DIRECTEUR_FINANCIER` | Directeur financier | |
+| `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
 | `RH` | Ressources humaines | |
 | `AUDITEUR` | Auditeur (lecture seule) | |
