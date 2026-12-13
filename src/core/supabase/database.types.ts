@@ -493,14 +493,14 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id": string | null,"status": string,"subtotal": number,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
+                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id": string | null,"status": string,"subtotal": number,"surgery_id": string | null,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"organization_id"?: string,"patient_id"?: string,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"organization_id"?: string,"patient_id"?: string,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -545,6 +545,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "cash_sessions"
       referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "invoices_surgery_same_facility"
+      columns: ["surgery_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id","facility_id","organization_id"]
     }
                   ]
                 },"medications": {
@@ -1514,6 +1520,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"bill_surgery":
+{ Args: { "p_amount_received"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
+                           },
 "call_next_ticket":
 { Args: { "p_queue_id": string }; Returns: {
               "called_at": string | null,
@@ -1622,6 +1631,7 @@ isOneToOne: false
 "request_id": string | null,
 "status": string,
 "subtotal": number,
+"surgery_id": string | null,
 "tax_amount": number,
 "total_amount": number,
 "updated_at": string,
@@ -2136,6 +2146,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"request_surgery_waiver":
+{ Args: { "p_comment": string,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
+                           },
 "request_waiver_for_invoice":
 { Args: { "p_comment": string,"p_invoice_id": string,"p_reason_type": string }; Returns: {
               "amount": number | null,
@@ -2562,6 +2575,14 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"surgeries_to_bill":
+{ Args: { "p_facility_id": string }; Returns: {
+              "patient_id": string,"patient_name": string,"patient_number": string,"planned_start_at": string,"service_active": boolean,"service_id": string,"service_name": string,"status": string,"surgery_id": string,"surgery_number": string,"tax_rate": number,"unit_price": number
+            }[]
+                           },
+"surgery_billing":
+{ Args: { "p_surgery_id": string }; Returns: Json
+                           },
 "surgery_staff":
 { Args: { "p_facility_id": string }; Returns: {
               "display_name": string,"is_anesthetist": boolean,"is_surgeon": boolean,"user_id": string

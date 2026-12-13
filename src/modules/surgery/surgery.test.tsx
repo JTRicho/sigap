@@ -30,7 +30,7 @@ vi.mock('./services/surgeryService', async (importOriginal) => {
     listStaff: vi.fn(), requestSurgery: vi.fn(), scheduleSurgery: vi.fn(), cancelSurgery: vi.fn(),
     recordAssessment: vi.fn(), startSurgery: vi.fn(), completeSafetyCheck: vi.fn(), recordTime: vi.fn(),
     abortSurgery: vi.fn(), saveAnesthesiaRecord: vi.fn(), signAnesthesiaRecord: vi.fn(), saveOperativeReport: vi.fn(),
-    signOperativeReport: vi.fn(), addAddendum: vi.fn(),
+    signOperativeReport: vi.fn(), addAddendum: vi.fn(), getSurgeryBilling: vi.fn(),
   }
 })
 
@@ -129,6 +129,7 @@ beforeEach(() => {
   sessionStorage.clear()
   patients.getPatient.mockResolvedValue({ patient: PATIENT, contact: null })
   service.getSurgery.mockResolvedValue(detail())
+  service.getSurgeryBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
   service.listProcedures.mockResolvedValue([
     { id: 'pr1', name: 'Appendicectomie', specialty: 'Chirurgie viscérale', is_caesarean: false },
     { id: 'pr2', name: 'Césarienne', specialty: 'Obstétrique', is_caesarean: true },
@@ -430,5 +431,24 @@ describe('documents', () => {
     await user.type(screen.getByLabelText('Ajouter un avenant'), 'Pièce envoyée en anatomopathologie')
     await user.click(screen.getByRole('button', { name: 'Ajouter l’avenant' }))
     await waitFor(() => expect(service.addAddendum).toHaveBeenCalledWith('s1', 'OPERATIVE_REPORT', 'Pièce envoyée en anatomopathologie'))
+  })
+})
+
+describe('forfait de l’intervention', () => {
+  it('l’équipe voit si le forfait est réglé', async () => {
+    loginAs(CHIRURGIEN)
+    service.getSurgery.mockResolvedValue(detail(SCHEDULED, { team: TEAM }))
+    service.getSurgeryBilling.mockResolvedValue({ status: 'PAID', invoice_number: 'FAC-2026-000004' })
+    renderAt('/bloc/s1')
+    expect(await screen.findByText('Réglé (facture FAC-2026-000004)')).toBeInTheDocument()
+  })
+
+  it('intervention annulée mais facturée : on prévient de faire annuler la facture', async () => {
+    loginAs(CHIRURGIEN)
+    service.getSurgery.mockResolvedValue(detail({ status: 'CANCELLED', cancel_reason: 'Patient transféré',
+      cancelled_at: '2026-12-14T07:00:00Z', cancelled_by: 'u-chir' }))
+    service.getSurgeryBilling.mockResolvedValue({ status: 'DUE', invoice_number: 'FAC-2026-000005' })
+    renderAt('/bloc/s1')
+    expect(await screen.findByText(/demandez au directeur financier d’annuler la facture/)).toBeInTheDocument()
   })
 })

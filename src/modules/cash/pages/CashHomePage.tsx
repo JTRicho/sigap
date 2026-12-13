@@ -7,6 +7,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '../components/money'
+import { SurgeriesToBill } from '../components/SurgeriesToBill'
 import { useCloseSession, useMyOpenSession, useOpenSession, useRegisters, useSessionPayments } from '../hooks/useCash'
 import type { CashRegister, CashSession } from '../types'
 
@@ -118,6 +119,8 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
           </div>
         ))}
       </dl>
+
+      <SurgeriesToBill facilityId={session.facility_id} />
 
       <section aria-labelledby="encaissements">
         <h2 id="encaissements" className="mb-2 font-semibold text-(--mod)">Encaissements de la session</h2>

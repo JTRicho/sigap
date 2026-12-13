@@ -1,6 +1,7 @@
 import type { Database } from '@/core/supabase/database.types'
 
 type Tables = Database['public']['Tables']
+type Functions = Database['public']['Functions']
 export type CashSession = Tables['cash_sessions']['Row']
 export type CashRegister = Tables['cash_registers']['Row']
 export type CatalogItem = Tables['service_catalog']['Row']
@@ -102,4 +103,15 @@ export interface WaiverRequestResult {
   invoice_number: string
   total_amount: number
   waiver_id: string
+}
+
+/** Forfait du bloc à facturer : intervention programmée (ou réalisée) sans facture non annulée. */
+type SurgeryToBillRow = Functions['surgeries_to_bill']['Returns'][number]
+/** Forfait absent du catalogue (acte sans forfait) : colonnes du forfait vides. */
+export type SurgeryToBill = Omit<SurgeryToBillRow, 'service_id' | 'service_name' | 'unit_price' | 'tax_rate' | 'service_active'> & {
+  service_id: string | null
+  service_name: string | null
+  unit_price: number | null
+  tax_rate: number | null
+  service_active: boolean | null
 }

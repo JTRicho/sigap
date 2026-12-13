@@ -10,6 +10,7 @@ export const surgeryKeys = {
   procedures: ['surgery', 'procedures'] as const,
   rooms: (facilityId: string) => ['surgery', 'rooms', facilityId] as const,
   staff: (facilityId: string) => ['surgery', 'staff', facilityId] as const,
+  billing: (id: string) => ['surgery', 'billing', id] as const,
 }
 
 export function useSurgeryBoard(facilityId: string) {
@@ -23,6 +24,11 @@ export function useSurgeryBoard(facilityId: string) {
 
 export function useSurgery(id: string) {
   return useQuery({ queryKey: surgeryKeys.detail(id), queryFn: () => service.getSurgery(id), enabled: id !== '' })
+}
+
+/** Où en est le forfait (non facturé, à payer, réglé). */
+export function useSurgeryBilling(id: string) {
+  return useQuery({ queryKey: surgeryKeys.billing(id), queryFn: () => service.getSurgeryBilling(id), enabled: id !== '' })
 }
 
 export function usePatientSurgeries(patientId: string, enabled: boolean) {

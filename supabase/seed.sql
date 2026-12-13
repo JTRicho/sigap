@@ -254,15 +254,15 @@ from (values
 
 -- -----------------------------------------------------------------------------
 -- Bloc opératoire : 5 salles d'opération et un catalogue d'interventions de DÉMONSTRATION.
--- Les forfaits (prix FICTIFS, à remplacer) sont dans le catalogue des prix (catégorie SURGERY),
--- INACTIFS tant que la facturation au forfait n'est pas livrée (la caisse ne les propose pas).
+-- Les forfaits (prix FICTIFS, à remplacer) sont dans le catalogue des prix (catégorie SURGERY) ;
+-- ils se facturent seulement depuis l'intervention (caisse : « Forfaits du bloc à facturer »).
 -- -----------------------------------------------------------------------------
 insert into public.operating_rooms (organization_id, facility_id, code, name)
 select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'BLOC-' || n, 'Salle d''opération ' || n
 from generate_series(1, 5) as n;
 
 insert into public.service_catalog (organization_id, code, name, category, unit_price, is_active)
-select organization_id::uuid, code, name, category, unit_price, false from (values
+select organization_id::uuid, code, name, category, unit_price, true from (values
   ('00000000-0000-4000-8000-000000000001', 'CHIR-CESAR',   'Forfait césarienne',                    'SURGERY', 250000),
   ('00000000-0000-4000-8000-000000000001', 'CHIR-APPEND',  'Forfait appendicectomie',               'SURGERY', 200000),
   ('00000000-0000-4000-8000-000000000001', 'CHIR-HERNIE',  'Forfait cure de hernie inguinale',      'SURGERY', 150000),

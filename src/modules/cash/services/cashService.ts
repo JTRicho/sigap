@@ -16,6 +16,7 @@ import type {
   PaymentResult,
   Receipt,
   SessionPayment,
+  SurgeryToBill,
 } from '../types'
 
 /** Session ouverte de l'utilisateur connecté (au plus une), sinon null. */
@@ -139,9 +140,23 @@ export interface InvoiceAndPayInput {
   expectedTotal: number
   /** Identifiant de la demande : un double envoi rend la même facture. */
   requestId: string
+  /** Forfait du bloc : la base facture la ligne du forfait de cette intervention (lines ignorées). */
+  surgeryId?: string
 }
 
 export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<PaymentResult> {
+  if (input.surgeryId) {
+    const { data, error } = await getSupabase().rpc('bill_surgery', {
+      p_surgery_id: input.surgeryId,
+      p_payment_method_id: input.paymentMethodId,
+      p_amount_received: input.amountReceived,
+      p_reference: input.reference?.trim() || undefined,
+      p_expected_total: input.expectedTotal,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as PaymentResult
+  }
   const { data, error } = await getSupabase().rpc('create_invoice_and_pay', {
     p_patient_id: input.patientId,
     p_facility_id: input.facilityId,
@@ -296,9 +311,22 @@ export interface WaiverRequestInput {
   comment: string
   expectedTotal: number
   requestId: string
+  /** Forfait du bloc : la base facture la ligne du forfait de cette intervention (lines ignorées). */
+  surgeryId?: string
 }
 
 export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRequestResult> {
+  if (input.surgeryId) {
+    const { data, error } = await getSupabase().rpc('request_surgery_waiver', {
+      p_surgery_id: input.surgeryId,
+      p_reason_type: input.reason,
+      p_comment: input.comment,
+      p_expected_total: input.expectedTotal,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as WaiverRequestResult
+  }
   const { data, error } = await getSupabase().rpc('request_invoice_waiver', {
     p_patient_id: input.patientId,
     p_facility_id: input.facilityId,
@@ -345,4 +373,11 @@ export async function payInvoiceBalance(input: PayBalanceInput): Promise<Balance
   })
   if (error) throw toServiceError(error)
   return data as unknown as BalancePaymentResult
+}
+
+/** Forfaits du bloc à facturer dans l'établissement (interventions programmées non facturées). */
+export async function listSurgeriesToBill(facilityId: string): Promise<SurgeryToBill[]> {
+  const { data, error } = await getSupabase().rpc('surgeries_to_bill', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
 }
