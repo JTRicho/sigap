@@ -75,9 +75,9 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 - Actions courantes : `view`, `create`, `update`, `cancel`, `validate`, `sign`, `manage`. Des actions métier précises sont permises quand elles parlent mieux (`queue.call`, `surgery.schedule`, `anesthesia.assess`, `maternity.record_delivery`).
 - Les gestes automatiques du circuit (passer à la file suivante, créer la venue, créer le dossier du nouveau-né) sont faits par la fonction serveur du geste principal, sans permission séparée.
 
-## Rôles (18)
+## Rôles (19)
 
-Le MVP active 9 rôles (marqués ✓) ; les 9 autres existent dans le référentiel mais restent inactifs.
+Le MVP active 10 rôles (marqués ✓) ; les 9 autres existent dans le référentiel mais restent inactifs.
 Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le directeur financier valide les factures et les clôtures, et seul lui annule une facture ou un paiement.
 
 | Code | Libellé | MVP |
@@ -90,6 +90,7 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `CHIRURGIEN` | Chirurgien | ✓ |
 | `ANESTHESISTE` | Anesthésiste | ✓ |
 | `SAGE_FEMME` | Sage-femme | ✓ |
+| `GYNECOLOGUE` | Gynécologue (ajouté le 13/12/2026 : CPN et accouchements avec la sage-femme ; la césarienne reste au chirurgien) | ✓ |
 | `DIRECTEUR` | Directeur | |
 | `URGENTISTE` | Urgentiste | |
 | `INFIRMIER` | Infirmier | |

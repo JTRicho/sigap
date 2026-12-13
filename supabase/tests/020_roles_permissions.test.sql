@@ -3,16 +3,16 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(35);
+select plan(37);
 
 -- Référentiel ----------------------------------------------------------------
-select is((select count(*)::int from public.roles), 18, '18 rôles au référentiel');
-select is((select count(*)::int from public.roles where is_active), 9, '9 rôles actifs au MVP');
+select is((select count(*)::int from public.roles), 19, '19 rôles au référentiel');
+select is((select count(*)::int from public.roles where is_active), 10, '10 rôles actifs au MVP');
 select is(
   (select array_agg(code::text order by code) from public.roles where is_active),
   array['ADMIN_SYSTEME', 'AGENT_ACCUEIL', 'AIDE_SOIGNANT', 'ANESTHESISTE', 'CAISSIER',
-        'CHIRURGIEN', 'DIRECTEUR_FINANCIER', 'MEDECIN_GENERALISTE', 'SAGE_FEMME'],
-  'les 9 rôles actifs sont ceux du MVP'
+        'CHIRURGIEN', 'DIRECTEUR_FINANCIER', 'GYNECOLOGUE', 'MEDECIN_GENERALISTE', 'SAGE_FEMME'],
+  'les 10 rôles actifs sont ceux du MVP'
 );
 select throws_ok(
   $$insert into public.permissions (code, module, action, description) values ('Billing.Validate', 'Billing', 'Validate', 'x')$$,
@@ -27,6 +27,23 @@ select ok(
   not exists (select 1 from public.roles r where r.is_active
               and not exists (select 1 from public.role_permissions rp where rp.role_id = r.id)),
   'chaque rôle actif a au moins une permission'
+);
+
+-- Gynécologue (décision du 13/12/2026) ------------------------------------------
+select is(
+  (select array_agg(p.code::text order by p.code) from public.role_permissions rp
+   join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
+   where r.code = 'GYNECOLOGUE'),
+  (select array_agg(p.code::text order by p.code) from public.role_permissions rp
+   join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
+   where r.code = 'SAGE_FEMME'),
+  'le gynécologue a les mêmes droits que la sage-femme (CPN, accouchement, demande au bloc)'
+);
+select ok(
+  not exists (select 1 from public.role_permissions rp join public.roles r on r.id = rp.role_id
+              join public.permissions p on p.id = rp.permission_id
+              where r.code = 'GYNECOLOGUE' and p.code in ('surgery.perform', 'surgery.sign', 'surgery.schedule')),
+  'le gynécologue n''opère pas : la césarienne reste au chirurgien'
 );
 
 -- Jeu d'essai : deux organisations ---------------------------------------------
