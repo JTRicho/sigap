@@ -23,7 +23,7 @@ Docker (Docker Desktop sous Windows ou macOS). La CLI Supabase est installée pa
 | `npm run db:new <nom>` | crée un fichier de migration horodaté |
 | `npm run db:test` | lance les tests pgTAP |
 | `npm run db:lint` | analyse les fonctions SQL |
-| `npm run db:types` | régénère `src/core/supabase/database.types.ts` |
+| `npm run db:types` | régénère `src/core/supabase/database.types.ts` (Supabase doit être démarré ; si le fichier a été vidé par erreur : `git checkout src/core/supabase/database.types.ts`) |
 
 ## Règles
 

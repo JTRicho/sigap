@@ -16,7 +16,7 @@ Prérequis : Node.js 22 ou plus, Docker.
 ```bash
 npm install
 npm run db:start             # démarre Supabase en local et affiche les clés
-cp .env.example .env.local   # puis coller la clé « Publishable » affichée
+cp .env.example .env.local   # (cmd : copy) puis coller la clé « Publishable » affichée
 npm run dev                  # http://localhost:5173
 ```
 
