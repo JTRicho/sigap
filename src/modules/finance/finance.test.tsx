@@ -137,6 +137,16 @@ describe('contrôle d’une clôture', () => {
     expect(await screen.findByText('Clôture validée.')).toBeInTheDocument()
   })
 
+  it('un refus de la base reste affiché en haut de page', async () => {
+    loginAs(DF)
+    service.getSession.mockResolvedValue(session({ ...CLOSED, cash_difference: 0 }))
+    service.validateSession.mockRejectedValue(
+      new ServiceError('Seule une session clôturée et pas encore validée peut être validée.', '22023'))
+    renderAt('/finances/sessions/s0')
+    await userEvent.click(await screen.findByRole('button', { name: 'Valider la clôture' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('pas encore validée')
+  })
+
   it('ne propose pas de valider une session qu’on a clôturée soi-même', async () => {
     loginAs(DF)
     service.getSession.mockResolvedValue({ ...CLOSED, closed_by: 'u-df' })

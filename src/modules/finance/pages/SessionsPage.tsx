@@ -34,7 +34,11 @@ function SessionTable({ sessions, empty, userId }: { sessions: SessionSummary[];
             <td className="py-1.5 pr-3">{s.closed_at ? formatDayTime(s.closed_at) : '—'}</td>
             <td className="py-1.5 pr-3">{s.status === 'OPEN' ? '—' : <DifferenceText value={s.cash_difference} />}</td>
             <td className="py-1.5 text-right">
-              {byOther && <span className="mr-2 text-xs text-slate-600">clôturée par vous : un autre responsable valide</span>}
+              {byOther && (
+                <span className="mr-2 text-xs text-slate-600">
+                  {s.cashier_id === userId ? 'votre propre session' : 'clôturée par vous'} : un autre responsable valide
+                </span>
+              )}
               <Link
                 to={`/finances/sessions/${s.id}`}
                 className="font-medium text-(--mod) underline"

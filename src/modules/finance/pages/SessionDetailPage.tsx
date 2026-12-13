@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
@@ -11,10 +12,10 @@ import type { SessionPayment } from '@/modules/cash/types'
 import { DifferenceText } from '../components/DifferenceText'
 import { Notice } from '../components/Notice'
 import { FinanceTabs } from '../components/FinanceTabs'
-import { useCancelInvoice, useForceCloseSession, useSession, useValidateSession } from '../hooks/useFinance'
+import { financeKeys, useCancelInvoice, useForceCloseSession, useSession, useValidateSession } from '../hooks/useFinance'
 import type { SessionSummary } from '../types'
 
-type NoticeState = { text: string; tone: 'info' | 'error' } | null
+type NoticeState = { text: string; tone: 'info' | 'error'; seq?: number } | null
 
 const STATUS_LABELS: Record<string, string> = { OPEN: 'Ouverte', CLOSED: 'Clôturée, à valider', VALIDATED: 'Validée' }
 
@@ -174,7 +175,7 @@ function ForceCloseForm({ session, expected, onNotice, onRefresh }: {
       })
       // La session a pu changer entre-temps (le caissier l'a clôturée) : l'écran se recharge,
       // le message reste affiché en haut de page.
-      .catch((err: Error) => onNotice({ tone: 'error', text: err.message }))
+      .catch((err: unknown) => onNotice({ tone: 'error', text: err instanceof Error ? err.message : 'L’opération a été refusée.' }))
   }
 
   if (!open) {
@@ -216,7 +217,7 @@ function ValidateForm({ session, onNotice }: { session: SessionSummary; onNotice
     validate
       .mutateAsync({ sessionId: session.id, notes })
       .then(() => onNotice({ tone: 'info', text: 'Clôture validée.' }))
-      .catch((err: Error) => onNotice({ tone: 'error', text: err.message }))
+      .catch((err: unknown) => onNotice({ tone: 'error', text: err instanceof Error ? err.message : 'L’opération a été refusée.' }))
   }
 
   return (
@@ -285,9 +286,13 @@ function MethodTotals({ list }: { list: SessionPayment[] }) {
 function SessionView({ session }: { session: SessionSummary }) {
   const { user } = useAuth()
   const canControl = useCan('cash.validate_session')
+  const queryClient = useQueryClient()
   // Session ouverte : le caissier encaisse peut-être encore, on suit ses encaissements.
   const payments = useSessionPayments(session.id, session.status === 'OPEN' ? 30_000 : false)
-  const [notice, setNotice] = useState<NoticeState>(null)
+  const [notice, setNoticeState] = useState<NoticeState>(null)
+  // Chaque message reçoit un numéro : un même refus deux fois de suite est réannoncé.
+  const setNotice = (next: NoticeState) =>
+    setNoticeState((prev) => (next ? { ...next, seq: (prev?.seq ?? 0) + 1 } : null))
 
   const completed = (payments.data ?? []).filter((p) => p.status === 'COMPLETED')
   const cashIn = completed.filter((p) => p.method_type === 'CASH').reduce((s, p) => s + p.amount, 0)
@@ -326,20 +331,20 @@ function SessionView({ session }: { session: SessionSummary }) {
         {session.validation_notes && (<><dt className="text-slate-600">Commentaire</dt><dd>{session.validation_notes}</dd></>)}
       </dl>
 
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
         {tiles.map((t) => (
           <div key={t.label} className="rounded-sm border border-slate-200 p-3">
             <dt className="text-sm text-slate-600">{t.label}</dt>
-            <dd className="whitespace-nowrap text-lg font-semibold text-slate-900">{t.value}</dd>
+            <dd className="text-lg font-semibold text-slate-900">{t.value}</dd>
           </div>
         ))}
         <div className="rounded-sm border border-slate-200 p-3">
           <dt className="text-sm text-slate-600">Écart</dt>
-          <dd className="whitespace-nowrap text-lg"><DifferenceText value={isOpen ? null : session.cash_difference} /></dd>
+          <dd className="text-lg"><DifferenceText value={isOpen ? null : session.cash_difference} /></dd>
         </div>
       </dl>
 
-      <Notice text={notice?.text ?? null} tone={notice?.tone} />
+      <Notice text={notice?.text ?? null} tone={notice?.tone} seq={notice?.seq} />
 
       <section aria-labelledby="encaissements" className="space-y-4">
         <h2 id="encaissements" className="font-semibold text-(--mod)">Encaissements</h2>
@@ -355,7 +360,7 @@ function SessionView({ session }: { session: SessionSummary }) {
           {isOwn ? (
             <p className="text-sm text-slate-700">C’est votre propre session : un autre responsable doit la contrôler.</p>
           ) : isOpen ? (
-            <ForceCloseForm session={session} expected={expected} onNotice={setNotice} onRefresh={() => void payments.refetch()} />
+            <ForceCloseForm session={session} expected={expected} onNotice={setNotice} onRefresh={() => { void payments.refetch(); void queryClient.invalidateQueries({ queryKey: financeKeys.session(session.id) }) }} />
           ) : session.closed_by === user?.userId ? (
             <p className="text-sm text-slate-700">Vous avez clôturé cette session vous-même : un autre responsable doit la valider.</p>
           ) : (

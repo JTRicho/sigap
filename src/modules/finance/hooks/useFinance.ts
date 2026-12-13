@@ -18,6 +18,8 @@ export function useSession(sessionId: string) {
     queryKey: financeKeys.session(sessionId),
     queryFn: () => service.getSession(sessionId),
     enabled: sessionId !== '',
+    // Session ouverte : le caissier peut la clôturer depuis son poste, on suit son état.
+    refetchInterval: (query) => (query.state.data?.status === 'OPEN' ? 30_000 : false),
   })
 }
 
