@@ -9,6 +9,12 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { VitalSignsForm } from '../components/VitalSignsForm'
 import { useRecordVitals } from '../hooks/useVitals'
 
+/** Refus venant de la fin du passage (et non des mesures) : on peut garder les mesures. */
+function isTicketError(error: Error | null): boolean {
+  const message = error?.message ?? ''
+  return message.includes('prise en charge') || message.includes('servir les patients')
+}
+
 /**
  * Saisie des constantes d'un patient.
  * Depuis la file : ?patient=…&venue=…&ticket=…&suite=Caisse → enregistre et termine le passage.
@@ -73,7 +79,7 @@ export function VitalsEntryPage() {
             extraActions={
               // Le passage n'a pas pu être terminé (patient remis en attente par un collègue…) :
               // on peut quand même garder les mesures, sans toucher à la file.
-              ticketId && record.isError && !withoutTicket ? (
+              ticketId && !withoutTicket && isTicketError(record.error) ? (
                 <Button type="button" variant="outline" onClick={() => { record.reset(); setWithoutTicket(true) }}>
                   Enregistrer sans terminer le passage
                 </Button>
