@@ -337,8 +337,9 @@ export function InvoiceNewPage() {
   const openEncounter = useOpenEncounter(encounterId ? '' : patientId)
   const lookupEncounter = encounterId ?? openEncounter.data?.encounter.id ?? ''
   const openInvoice = useEncounterOpenInvoice(lookupEncounter)
-  const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error
-  if (openInvoice.data) {
+  const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error ?? openEncounter.error
+  // Relue à l'ouverture de l'écran : une facture annulée entre-temps ne renvoie pas vers elle.
+  if (openInvoice.data && openInvoice.isFetchedAfterMount) {
     return <Navigate to={invoiceDuePath(openInvoice.data, ticketId, nextName, backTo)} replace />
   }
 
@@ -350,7 +351,8 @@ export function InvoiceNewPage() {
         <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>
       ) : loadError ? (
         <p role="alert" className="text-red-800">{loadError.message}</p>
-      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (lookupEncounter !== '' && openInvoice.isPending) ? (
+      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (!encounterId && patientId !== '' && openEncounter.isPending)
+        || (lookupEncounter !== '' && !openInvoice.isFetchedAfterMount) ? (
         <p className="text-slate-600">Chargement…</p>
       ) : !patient ? (
         <p className="text-slate-700">Ce patient est introuvable.</p>

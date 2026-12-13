@@ -73,7 +73,7 @@ function PendingCard({ item, userId, onNotice, onDecided }: { item: WaiverCase; 
           </p>
         </div>
         {mine ? (
-          <p className="text-sm text-slate-700">Vous avez fait cette demande : un autre responsable doit décider.</p>
+          <p className="text-sm text-slate-700">Vous avez fait cette demande ou établi cette facture : un autre responsable doit décider.</p>
         ) : (
           <form onSubmit={submit} noValidate>
             <fieldset disabled={decide.isPending} className="space-y-3">
