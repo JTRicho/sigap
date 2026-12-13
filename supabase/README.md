@@ -102,6 +102,19 @@ ne pas exclure `realtime` de `supabase start`.
 | `record_vital_signs(patient, établissement, venue, mesures…, ticket)` | enregistre une prise de constantes ; avec `p_complete_ticket_id`, termine aussi le passage au poste |
 | `correct_vital_signs(saisie, date lue, mesures…, annulée)` | corrige toute la saisie, ou l'annule (mauvais patient) |
 
+## Caisse
+
+| Fonction | Rôle |
+| --- | --- |
+| `open_cash_session(caisse, fond)` | le caissier ouvre SA session (`cash.open_session`) ; une seule session ouverte par caisse et par caissier |
+| `create_invoice_and_pay(patient, établissement, actes, mode, venue, remis, référence, ticket)` | facture au prix du catalogue et encaisse le total dans la session ouverte ; avec `p_complete_ticket_id`, termine aussi le passage à la caisse |
+| `close_cash_session(session, compté, remarque)` | le caissier clôture sa session ; espèces attendues = fond + espèces non annulées |
+| `validate_cash_session(session, commentaire)` | le directeur financier valide (commentaire obligatoire si écart, jamais sa propre session) |
+| `cancel_invoice(facture, motif)` | le directeur financier annule la facture et son paiement, tant que la session est ouverte |
+| `save_catalog_item(id, code, libellé, catégorie, prix, taxe, actif, date lue)` | ajoute ou modifie un acte (`billing.manage_prices`, refus 40001 si modifié entre-temps) |
+
+Le seed crée la « Caisse principale », 4 modes de paiement et 5 actes à prix fictifs.
+
 ## Audit, numérotation, événements
 
 | Outil | Usage |

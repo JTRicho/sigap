@@ -90,15 +90,29 @@ terminer le ticket du poste dans la même opération. Correction ou annulation :
 Le journal d'audit du module `vitals` n'est visible qu'avec `vitals.view` (en plus de `audit.view`).
 Les repères « élevée / basse » de l'écran sont des repères adultes (15 ans et plus), pas un diagnostic.
 
+## Caisse
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Catalogue des actes | `service_catalog` | un seul prix par acte au MVP (FCFA entier), taxe 0 % par défaut ; géré avec `billing.manage_prices` |
+| Mode de paiement | `payment_methods` | `CASH`, `MOBILE_MONEY`, `CARD`, `TRANSFER`, `CHEQUE` ; référence obligatoire pour le mobile money et la carte |
+| Caisse | `cash_registers` | poste d'encaissement d'un établissement |
+| Session de caisse | `cash_sessions` | `OPEN` → `CLOSED` (caissier : espèces comptées) → `VALIDATED` (directeur financier) ; espèces attendues et écart calculés |
+| Facture, ligne de facture | `invoices`, `invoice_items` | `ISSUED`, `PAID`, `CANCELLED` ; numéro FAC ; libellé et prix recopiés du catalogue |
+| Paiement, affectation | `payments`, `payment_allocations` | `COMPLETED`, `CANCELLED` ; numéro PAY ; pas de `invoice_id` sur le paiement (v1.1) |
+| Montant payé, reste à payer | vue `invoice_balances` | calculés à partir des affectations non annulées, jamais saisis |
+
+Écart assumé avec le dictionnaire : la facture est rattachée à la venue (`encounter_id`). Au MVP, un
+paiement couvre une facture entière, en FCFA, sans remise ni prise en charge. Seul le directeur
+financier annule (`billing.cancel` + `payment.cancel`), avec un motif, tant que la session du paiement
+est ouverte. Le journal d'audit du module `billing` n'est visible qu'avec `billing.view`.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
 | Rendez-vous | `appointments` | `appointment.` |
 | Consultation | `consultations` | `consultation.` |
-| Facture, ligne de facture | `invoices`, `invoice_items` | `billing.` |
-| Paiement, affectation | `payments`, `payment_allocations` | `payment.` |
-| Session de caisse | `cash_sessions` | `cash.` |
 | Intervention chirurgicale | `surgeries` | `surgery.` |
 | Anesthésie | `anesthesia_assessments`, `anesthesia_records` | `anesthesia.` |
 | Grossesse, accouchement, nouveau-né | `pregnancies`, `deliveries`, `newborns` | `maternity.` |

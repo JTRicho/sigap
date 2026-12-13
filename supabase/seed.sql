@@ -102,6 +102,25 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PAYMENT',   'PAY');
 
 -- -----------------------------------------------------------------------------
+-- Caisse : modes de paiement, catalogue (prix FICTIFS, à remplacer), caisse
+-- -----------------------------------------------------------------------------
+insert into public.payment_methods (organization_id, code, name, method_type, requires_reference, display_order) values
+  ('00000000-0000-4000-8000-000000000001', 'CASH', 'Espèces',          'CASH',         false, 1),
+  ('00000000-0000-4000-8000-000000000001', 'MTN',  'MTN Mobile Money', 'MOBILE_MONEY', true,  2),
+  ('00000000-0000-4000-8000-000000000001', 'MOOV', 'Moov Money',       'MOBILE_MONEY', true,  3),
+  ('00000000-0000-4000-8000-000000000001', 'CARD', 'Carte bancaire',   'CARD',         true,  4);
+
+insert into public.service_catalog (organization_id, code, name, category, unit_price) values
+  ('00000000-0000-4000-8000-000000000001', 'CONS-GEN', 'Consultation générale',         'CONSULTATION', 5000),
+  ('00000000-0000-4000-8000-000000000001', 'CONS-CTL', 'Consultation de contrôle',      'CONSULTATION', 3000),
+  ('00000000-0000-4000-8000-000000000001', 'CPN',      'Consultation prénatale (CPN)',  'MATERNITY',    3000),
+  ('00000000-0000-4000-8000-000000000001', 'PANS',     'Pansement simple',              'NURSING',      2000),
+  ('00000000-0000-4000-8000-000000000001', 'INJ',      'Injection',                     'NURSING',      1000);
+
+insert into public.cash_registers (organization_id, facility_id, code, name) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'CAISSE-1', 'Caisse principale');
+
+-- -----------------------------------------------------------------------------
 -- Patients de démonstration (fictifs). Le numéro PAT est attribué par le trigger.
 -- -----------------------------------------------------------------------------
 insert into public.patients (organization_id, facility_id, last_name, first_name, middle_name, gender, birth_date,
