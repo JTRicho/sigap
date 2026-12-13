@@ -173,12 +173,26 @@ pas d'infirmier pour l'instant (un aide sans compte s'inscrit par son nom). Choi
 obligatoire à la programmation ; ni un chirurgien ni un patient ne peuvent être dans deux salles à la fois
 (l'anesthésiste, si : il peut surveiller deux salles).
 
+## Maternité
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Salle de naissance | `delivery_rooms` | par établissement ; 5 salles de démonstration ; occupée seulement par une femme en travail |
+| Grossesse | `pregnancies` | numéro GRO ; DDR (`lmp_date`), terme prévu (DDR + 280 jours par défaut), gestité, parité, risque `LOW`/`HIGH`, référent ; `ONGOING` (en cours) → `DELIVERED` (accouchée), `ENDED` (arrêtée : fausse couche, interruption, GEU, décès maternel…), `TRANSFERRED` (suivie ou référée ailleurs), `CANCELLED` (ouverte par erreur à une admission) ; terme estimé possible (DDR inconnue) ; dépistages VIH, AgHBs, syphilis ; une seule en cours par patiente. Parité : des jumeaux comptent pour une |
+| Consultation prénatale (CPN) | `antenatal_visits` | rang, âge gestationnel (jours, depuis le terme retenu), poids, tension, protéinurie, hauteur utérine, bruits du cœur fœtal, présentation, prochain rendez-vous ; signée à l'enregistrement ; notée pendant une venue, elle termine le passage au poste de consultation |
+| Accouchement | `deliveries` | numéro ACC ; `IN_LABOR` (admise) → `DELIVERED` (né) → `CLOSED` (sortie de la mère) ; `CANCELLED` (sans naissance ici : faux travail, erreur, référée, décès maternel) ; lieu (ici, domicile, trajet, autre établissement), terme en SA, mode `VAGINAL`, `ASSISTED` (instrumental), `CESAREAN` (rattaché à l'intervention du bloc) ; périnée |
+| Nouveau-né | `newborns` | rang (jumeaux), heure, sexe, `LIVE_BIRTH` (né vivant) ou `STILLBIRTH` (mort-né), poids, taille, périmètre crânien, Apgar 1/5/10 min, réanimation ; mort-né frais ou macéré ; devenir à la sortie (avec sa mère, transféré, décédé) ; né vivant = dossier patient créé (« Bébé de <prénom de la mère> ») |
+| Avenant (maternité) | `maternity_addenda` | complète une CPN, un accouchement (né ou clos) ou un nouveau-né |
+
+Décisions du 13/12/2026 : CPN par la sage-femme et/ou le gynécologue (mêmes droits) ; césarienne opérée par le
+chirurgien au bloc ; 5 salles de naissance. Choix provisoires (registre) : admission sans dossier = grossesse ouverte
+au passage ; mort-né sans dossier patient ; devenir du nouveau-né noté à la sortie de la mère ; aucun seuil fausse couche / accouchement imposé.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
 | Rendez-vous | `appointments` | `appointment.` |
-| Grossesse, accouchement, nouveau-né | `pregnancies`, `deliveries`, `newborns` | `maternity.` |
 | Rôles, permissions | `roles`, `permissions`, `role_permissions`, `user_roles` | `admin.` |
 | Journal d'audit | `audit_logs` | `audit.` |
 | Numérotation | `numbering_sequences` | `admin.` |

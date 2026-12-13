@@ -170,6 +170,30 @@ jamais ; consultation pré-anesthésique, check-list et avenants ne se modifient
 compte rendu signés sont figés ; l'équipe ne change plus après la sortie de salle. Les documents d'anesthésie
 se lisent avec `anesthesia.view` (chirurgien, anesthésiste), le reste avec `surgery.view`.
 
+## Maternité
+
+| Fonction | Rôle |
+| --- | --- |
+| `register_pregnancy(patiente, établissement, DDR, terme, gestité, parité, risque, facteurs, remarques, référent, âge estimé, CPN ailleurs)` | `maternity.follow_pregnancy` (sage-femme, gynécologue) ; patiente vivante, une seule grossesse en cours, pas d'accouchement sans sortie ; terme = DDR + 280 jours, ou estimé depuis l'âge gestationnel (DDR inconnue) |
+| `update_pregnancy(id, version, …)` | corrige une grossesse en cours (contrôle de version, `40001`) |
+| `record_pregnancy_screening(id, version, VIH, date, AgHBs, date, syphilis, date)` | dépistages (sage-femme, gynécologue), aussi pendant l'admission |
+| `close_pregnancy(id, issue, motif, type)` | `ENDED` (fausse couche, interruption, GEU, autre) ou `TRANSFERRED` ; jamais avec un accouchement en cours ou enregistré |
+| `record_antenatal_visit(grossesse, heure, poids, tension, HU, BCF, présentation, mouvements, œdèmes, remarques, prochain RDV, venue, risque, protéinurie)` | CPN signée ; âge gestationnel calculé depuis le terme retenu ; liée à la venue de la patiente AU POSTE de consultation (une par venue), elle termine ce passage (`complete_ticket`) ; peut passer la grossesse à risque élevé |
+| `admit_for_delivery(patiente, établissement, salle, heure, début du travail, remarques, DDR, terme, gestité, parité, âge estimé)` | `maternity.record_delivery` ; ouvre la grossesse si la patiente n'en a pas ; salle libre |
+| `update_labor(id, version, salle, début du travail, remarques)` | change de salle, note le début du travail (patiente admise) |
+| `cancel_delivery_admission(id, type, motif)` | fin sans naissance : `FALSE_LABOR` (grossesse continue), `ERROR` (grossesse ouverte par l'admission annulée), `REFERRED` (grossesse `TRANSFERRED`), `MATERNAL_DEATH` (fiche décédée) |
+| `record_delivery(id, version, mode, nouveau-nés, terme en SA, lieu, intervention, pertes, périnée, ocytocine, placenta complet, complications, remarques, accoucheur)` | une saisie : naissance, nouveau-nés dans l'ordre de naissance (dossier patient pour chaque enfant vivant ; mort-né : frais/macéré, poids), grossesse accouchée ; né avant l'arrivée : Apgar facultatif ; césarienne = intervention CESAR commencée pendant cette admission ; heure sans fuseau = heure locale |
+| `discharge_delivery(id, version, destination, devenir des nouveau-nés, heure, remarques)` | sortie de la mère (domicile, transfert, décès) et devenir de chaque enfant vivant (avec sa mère, transféré, décédé) ; décès → fiche `DECEASED` ; dossier clos |
+| `add_maternity_addendum(document, id, texte)` | avenant à une CPN, un accouchement (né ou clos) ou un nouveau-né |
+| `maternity_staff(établissement)` / `caesareans_for_delivery(accouchement)` | listes : référents et accoucheurs possibles ; césariennes à rattacher |
+
+Lecture de toutes les tables avec `maternity.view` (soignants ; jamais le caissier). Verrous : venue, puis patiente
+(`for no key update`), puis grossesse, puis accouchement. Règles de sûreté (déclencheur `guard_maternity`) : grossesse
+terminée, accouchement clos ou annulé figés ; CPN, nouveau-nés (sauf leur devenir, noté une fois) et avenants ne se
+modifient ni ne s'effacent. Une venue où une CPN a été notée ne s'annule plus. Les événements `pregnancy.*`,
+`antenatal_visit.*`, `delivery.*` ne portent que des identifiants de grossesse ou d'accouchement (jamais la patiente
+ni l'issue). Le seed ajoute 5 salles de naissance et les numérotations GRO et ACC.
+
 ## Audit, numérotation, événements
 
 | Outil | Usage |
