@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(25);
+select plan(32);
 
 -- Référentiel ----------------------------------------------------------------
 select is((select count(*)::int from public.roles), 18, '18 rôles au référentiel');
@@ -36,18 +36,21 @@ insert into auth.users (id, email) values
   ('20000000-0000-4000-8000-0000000000a1', 'admin-a@test.local'),
   ('20000000-0000-4000-8000-0000000000a2', 'caisse-a1@test.local'),
   ('20000000-0000-4000-8000-0000000000a3', 'medecin-a@test.local'),
-  ('20000000-0000-4000-8000-0000000000b1', 'user-b@test.local');
+  ('20000000-0000-4000-8000-0000000000b1', 'user-b@test.local'),
+  ('20000000-0000-4000-8000-0000000000a4', 'admin-site-a1@test.local');
 insert into public.profiles (id, organization_id, username, display_name) values
   ('20000000-0000-4000-8000-0000000000a1', '20000000-0000-4000-8000-000000000001', 't_admin_a', 'Admin A'),
   ('20000000-0000-4000-8000-0000000000a2', '20000000-0000-4000-8000-000000000001', 't_caisse_a1', 'Caissier A1'),
   ('20000000-0000-4000-8000-0000000000a3', '20000000-0000-4000-8000-000000000001', 't_medecin_a', 'Médecin A'),
-  ('20000000-0000-4000-8000-0000000000b1', '20000000-0000-4000-8000-000000000002', 't_user_b', 'User B');
+  ('20000000-0000-4000-8000-0000000000b1', '20000000-0000-4000-8000-000000000002', 't_user_b', 'User B'),
+  ('20000000-0000-4000-8000-0000000000a4', '20000000-0000-4000-8000-000000000001', 't_admin_a1', 'Admin du site A1');
 insert into public.user_roles (user_id, role_id, facility_id)
 select v.user_id::uuid, r.id, v.facility_id::uuid
 from (values
   ('20000000-0000-4000-8000-0000000000a1', 'ADMIN_SYSTEME', null),
   ('20000000-0000-4000-8000-0000000000a2', 'CAISSIER', '20000000-0000-4000-8000-000000000011'),
-  ('20000000-0000-4000-8000-0000000000b1', 'ADMIN_SYSTEME', null)
+  ('20000000-0000-4000-8000-0000000000b1', 'ADMIN_SYSTEME', null),
+  ('20000000-0000-4000-8000-0000000000a4', 'ADMIN_SYSTEME', '20000000-0000-4000-8000-000000000011')
 ) as v(user_id, role_code, facility_id)
 join public.roles r on r.code = v.role_code;
 -- Médecin A : affectation expirée
@@ -110,13 +113,47 @@ select throws_ok(
   $$insert into public.user_roles (user_id, role_id) select '20000000-0000-4000-8000-0000000000b1', id from public.roles where code = 'CAISSIER'$$,
   '42501', null, '… mais pas à un utilisateur d''une autre organisation'
 );
-select is((select count(*)::int from public.user_roles), 4, 'l''administrateur A ne voit que les affectations de son organisation');
+select is((select count(*)::int from public.user_roles), 5, 'l''administrateur A ne voit que les affectations de son organisation');
+select throws_ok(
+  $$insert into public.user_roles (user_id, role_id) select auth.uid(), id from public.roles where code = 'MEDECIN_GENERALISTE'$$,
+  '42501', null, 'un administrateur ne peut pas s''attribuer un rôle (par exemple médical)'
+);
+select is_empty($$update public.profiles set username = 'root' where id = auth.uid() returning id$$,
+                'un administrateur ne peut pas modifier son propre profil');
 select throws_ok($$delete from public.user_roles$$, '42501', null, 'on ne supprime pas une affectation, on la révoque');
+
+-- Administrateur limité au site A1 -------------------------------------------------
+select set_config('request.jwt.claims', '{"sub":"20000000-0000-4000-8000-0000000000a4","role":"authenticated"}', true);
+select throws_ok(
+  $$insert into public.facilities (organization_id, code, name) values ('20000000-0000-4000-8000-000000000001', 'A9', 'Site A9')$$,
+  '42501', null, 'un administrateur de site ne peut pas créer d''établissement'
+);
+select is_empty($$update public.organizations set name = 'X' returning id$$,
+                'un administrateur de site ne peut pas modifier l''organisation');
+select throws_ok(
+  $$insert into public.user_roles (user_id, role_id, facility_id)
+    select '20000000-0000-4000-8000-0000000000a2', id, '20000000-0000-4000-8000-000000000012'
+    from public.roles where code = 'AIDE_SOIGNANT'$$,
+  '42501', null, 'un administrateur de site ne peut pas attribuer un rôle sur un autre site'
+);
+select lives_ok(
+  $$insert into public.user_roles (user_id, role_id, facility_id)
+    select '20000000-0000-4000-8000-0000000000a2', id, '20000000-0000-4000-8000-000000000011'
+    from public.roles where code = 'AIDE_SOIGNANT'$$,
+  '… mais il peut le faire sur son propre site'
+);
 
 -- Le médecin réaffecté retrouve ses droits, sur A2 seulement
 select set_config('request.jwt.claims', '{"sub":"20000000-0000-4000-8000-0000000000a3","role":"authenticated"}', true);
 select ok(app.has_permission('consultation.sign', '20000000-0000-4000-8000-000000000012'),
           'le médecin réaffecté retrouve ses droits sur A2');
+
+-- Établissement fermé : les affectations sur ce site ne donnent plus de droits
+reset role;
+update public.facilities set status = 'CLOSED' where id = '20000000-0000-4000-8000-000000000011';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"20000000-0000-4000-8000-0000000000a2","role":"authenticated"}', true);
+select ok(not app.has_permission('payment.create'), 'un établissement fermé ne donne plus aucun droit');
 
 select * from finish();
 rollback;
