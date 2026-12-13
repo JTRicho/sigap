@@ -8,6 +8,7 @@ import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { PatientInvoicesCard } from '@/modules/cash/components/PatientInvoicesCard'
 import { PatientConsultationsCard } from '@/modules/consultations/components/PatientConsultationsCard'
 import { PatientSurgeriesCard } from '@/modules/surgery/components/PatientSurgeriesCard'
+import { PatientMaternityCard } from '@/modules/maternity/components/PatientMaternityCard'
 import { PatientEncounterCard } from '@/modules/queue/components/PatientEncounterCard'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
 import { patientFullName, patientOpenRecord, patientSexAge } from '../components/patientDisplay'
@@ -99,6 +100,7 @@ export function PatientRecordPage() {
           <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />
           <PatientConsultationsCard patientId={patient.id} />
           <PatientSurgeriesCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
+          <PatientMaternityCard patientId={patient.id} gender={patient.gender} deceased={patient.status === 'DECEASED'} />
           <PatientInvoicesCard patientId={patient.id} />
 
           <Block title="Identité">

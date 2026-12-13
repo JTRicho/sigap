@@ -1,0 +1,192 @@
+import { Link, useParams } from 'react-router'
+import { useCan } from '@/core/auth/useAuth'
+import { formatDayTime } from '@/core/format/dates'
+import { ModulePage } from '@/core/ui/ModulePage'
+import { AddendaSection, type AddendumTarget } from '../components/AddendaSection'
+import { DeliveryForm } from '../components/DeliveryForm'
+import { CancelAdmissionSection, DischargeSection, LaborSection } from '../components/LaborSections'
+import {
+  CANCEL_TYPE_LABELS, DESTINATION_LABELS, formatGravidaParity, formatYesNo, MODE_LABELS, NEWBORN_OUTCOME_LABELS,
+  PERINEUM_LABELS, PLACE_LABELS, PRESENTATION_LABELS, SCREENING_LABELS, SEX_LABELS, STILLBIRTH_LABELS,
+} from '../components/maternityDisplay'
+import { DeliveryBadge, Field, HighRiskBadge, Notice, Section } from '../components/Parts'
+import { useDelivery } from '../hooks/useMaternity'
+import type {
+  CancelType, DeliveryDetail, DeliveryMode, DeliveryStatus, DischargeDestination, NewbornOutcome, NewbornWithRecord,
+  Perineum, PlaceOfBirth, Presentation, ScreeningResult, Sex, StillbirthType,
+} from '../types'
+
+function Screenings({ p }: { p: NonNullable<DeliveryDetail['pregnancy']> }) {
+  const items = [['VIH', p.hiv_status], ['AgHBs', p.hbsag_status], ['Syphilis', p.syphilis_status]] as const
+  return (
+    <span>
+      {items.map(([label, s], i) => (
+        <span key={label} className={s === 'POSITIVE' ? 'font-semibold text-red-800' : ''}>
+          {i > 0 && ' · '}{label} : {s ? SCREENING_LABELS[s as ScreeningResult] : 'non renseigné'}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function NewbornsTable({ newborns }: { newborns: NewbornWithRecord[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="text-left text-slate-600">
+          <tr>
+            <th className="py-1">N°</th><th>Né à</th><th>Sexe</th><th>Issue</th><th>Poids</th><th>Apgar</th>
+            <th>Présentation</th><th>Réanimation</th><th>Dossier</th><th>Devenir</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 align-top">
+          {newborns.map((n) => (
+            <tr key={n.id}>
+              <td className="py-2 font-semibold">{n.birth_order}</td>
+              <td>{formatDayTime(n.born_at)}</td>
+              <td>{SEX_LABELS[n.sex as Sex]}</td>
+              <td>{n.outcome === 'LIVE_BIRTH' ? 'Né vivant' : STILLBIRTH_LABELS[n.stillbirth_type as StillbirthType]}</td>
+              <td>{n.birth_weight_g !== null ? `${n.birth_weight_g} g` : '—'}</td>
+              <td>{[n.apgar_1, n.apgar_5, n.apgar_10].filter((a) => a !== null).join(' / ') || '—'}</td>
+              <td>{n.presentation ? PRESENTATION_LABELS[n.presentation as Presentation] : '—'}</td>
+              <td>{n.resuscitation ? 'Oui' : 'Non'}</td>
+              <td>
+                {n.record ? (
+                  <Link to={`/patients/${n.record.id}`} className="font-mono text-(--mod) underline">{n.record.patient_number}</Link>
+                ) : '—'}
+              </td>
+              <td>{n.discharge_outcome ? NEWBORN_OUTCOME_LABELS[n.discharge_outcome as NewbornOutcome] : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {newborns.some((n) => n.notes) && (
+        <ul className="mt-2 space-y-1 text-sm text-slate-700">
+          {newborns.filter((n) => n.notes).map((n) => (
+            <li key={n.id}><span className="font-semibold">Enfant {n.birth_order} :</span> {n.notes}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** Dossier d'accouchement : admission, travail, naissance, nouveau-nés, sortie. */
+export function DeliveryPage() {
+  const { deliveryId = '' } = useParams()
+  const canDeliver = useCan('maternity.record_delivery')
+  const { data, isPending, isError, error, refetch } = useDelivery(deliveryId)
+
+  if (isPending) return <ModulePage color="maternity" title="Accouchement" icon="baby"><p className="text-slate-600">Chargement…</p></ModulePage>
+  if (isError || !data) {
+    return (
+      <ModulePage color="maternity" title="Accouchement" icon="baby">
+        {isError ? <p role="alert" className="text-red-800">{error.message}</p> : <p className="text-slate-700">Ce dossier est introuvable.</p>}
+      </ModulePage>
+    )
+  }
+
+  const d = data.delivery
+  const status = d.status as DeliveryStatus
+  const reload = () => void refetch()
+  const born = status === 'DELIVERED' || status === 'CLOSED'
+  const targets: AddendumTarget[] = canDeliver && status !== 'IN_LABOR'
+    ? [
+        { document: 'DELIVERY', documentId: d.id, label: `Accouchement ${d.delivery_number}` },
+        ...data.newborns.map((n): AddendumTarget => ({ document: 'NEWBORN', documentId: n.id, label: `Enfant ${n.birth_order}` })),
+      ]
+    : []
+  const babyRank = new Map(data.newborns.map((n) => [n.id, n.birth_order]))
+
+  return (
+    <ModulePage color="maternity" title={`Accouchement ${d.delivery_number}`} icon="baby">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <div>
+            <h2 className="text-2xl font-light text-(--mod)">
+              {data.patient ? (
+                <Link to={`/patients/${data.patient.id}`} className="hover:underline">{data.patient.last_name} {data.patient.first_name}</Link>
+              ) : d.delivery_number}
+            </h2>
+            <p className="text-sm text-slate-700">
+              {data.patient && <span className="font-mono">{data.patient.patient_number}</span>}
+              {data.pregnancy && (
+                <> · grossesse <Link to={`/maternite/grossesses/${data.pregnancy.id}`} className="underline">{data.pregnancy.pregnancy_number}</Link></>
+              )}
+            </p>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <HighRiskBadge high={data.pregnancy?.risk_level === 'HIGH'} />
+            <DeliveryBadge status={status} />
+          </div>
+        </div>
+
+        <Section title="Admission">
+          <dl className="grid gap-3 sm:grid-cols-3">
+            <Field label="Salle" value={data.roomName} />
+            <Field label="Admise le" value={`${formatDayTime(d.admitted_at)}${data.admittedByName ? ` par ${data.admittedByName}` : ''}`} />
+            <Field label="Début du travail" value={d.labor_started_at ? formatDayTime(d.labor_started_at) : ''} />
+            <Field label="Gestité / parité" value={data.pregnancy ? formatGravidaParity(data.pregnancy.gravida, data.pregnancy.parity) : ''} />
+            <div className="sm:col-span-2">
+              <Field label="Dépistages" value={data.pregnancy ? <Screenings p={data.pregnancy} /> : ''} />
+            </div>
+            {data.pregnancy?.risk_factors && <div className="sm:col-span-3"><Field label="Facteurs de risque" value={data.pregnancy.risk_factors} /></div>}
+            <div className="sm:col-span-3"><Field label="Remarques d’admission" value={d.admission_notes} /></div>
+          </dl>
+          {canDeliver && status === 'IN_LABOR' && (
+            <div className="flex flex-wrap gap-2">
+              <LaborSection delivery={d} onSaved={reload} />
+              <CancelAdmissionSection deliveryId={d.id} onDone={reload} />
+            </div>
+          )}
+        </Section>
+
+        {status === 'CANCELLED' && (
+          <Notice tone="info">
+            Sortie sans accouchement le {d.cancelled_at ? formatDayTime(d.cancelled_at) : ''} :{' '}
+            {CANCEL_TYPE_LABELS[d.cancel_type as CancelType]}. Motif : {d.cancel_reason}
+          </Notice>
+        )}
+
+        {canDeliver && status === 'IN_LABOR' && <DeliveryForm detail={data} onDone={reload} />}
+        {!canDeliver && status === 'IN_LABOR' && <p className="text-sm text-slate-600">Patiente en travail : la naissance n’est pas encore enregistrée.</p>}
+
+        {born && (
+          <Section title="Naissance">
+            <dl className="grid gap-3 sm:grid-cols-3">
+              <Field label="Mode" value={d.delivery_mode ? MODE_LABELS[d.delivery_mode as DeliveryMode] : ''} />
+              <Field label="Lieu" value={d.place_of_birth ? PLACE_LABELS[d.place_of_birth as PlaceOfBirth] : ''} />
+              <Field label="Terme" value={d.gestational_age_weeks ? `${d.gestational_age_weeks} SA` : ''} />
+              <Field label="Accouchée par" value={data.deliveredByName} />
+              <Field label="Pertes sanguines" value={d.blood_loss_ml !== null ? `${d.blood_loss_ml} ml` : ''} />
+              <Field label="Périnée" value={d.perineum ? PERINEUM_LABELS[d.perineum as Perineum] : ''} />
+              <Field label="Ocytocine (GATPA)" value={formatYesNo(d.oxytocin_given)} />
+              <Field label="Placenta complet" value={formatYesNo(d.placenta_complete)} />
+              {d.surgery_id && (
+                <Field label="Césarienne" value={<Link to={`/bloc/${d.surgery_id}`} className="underline">voir l’intervention</Link>} />
+              )}
+              <div className="sm:col-span-3"><Field label="Complications" value={d.complications} /></div>
+              <div className="sm:col-span-3"><Field label="Remarques" value={d.delivery_notes} /></div>
+            </dl>
+            <NewbornsTable newborns={data.newborns} />
+          </Section>
+        )}
+
+        {canDeliver && status === 'DELIVERED' && <DischargeSection delivery={d} newborns={data.newborns} onDone={reload} />}
+
+        {status === 'CLOSED' && (
+          <Notice tone="info">
+            Sortie le {d.discharged_at ? formatDayTime(d.discharged_at) : ''} : {DESTINATION_LABELS[d.discharge_destination as DischargeDestination]}.
+            {d.discharge_notes ? ` ${d.discharge_notes}` : ''}
+          </Notice>
+        )}
+
+        <AddendaSection
+          addenda={data.addenda}
+          targets={targets}
+          labelOf={(a) => a.document === 'NEWBORN' ? `Enfant ${babyRank.get(a.document_id) ?? ''}` : `Accouchement ${d.delivery_number}`}
+        />
+      </div>
+    </ModulePage>
+  )
+}
