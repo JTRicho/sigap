@@ -34,7 +34,7 @@ Docker (Docker Desktop sous Windows ou macOS). La CLI Supabase est installée pa
 
 ## Comptes de démonstration (local uniquement)
 
-Après `npm run db:reset`, 11 comptes existent pour la Clinique Sainte Léonie, un par rôle actif du MVP.
+Après `npm run db:reset`, 13 comptes existent pour la Clinique Sainte Léonie, un par rôle actif (le médecin-chef est un médecin qui a un rôle en plus).
 Mot de passe commun : `Sigap2026!`
 
 | Identifiant | Rôle |
@@ -50,6 +50,8 @@ Mot de passe commun : `Sigap2026!`
 | `finances@sainte-leonie.example` | DIRECTEUR_FINANCIER |
 | `gynecologue@sainte-leonie.example` | GYNECOLOGUE |
 | `comptable@sainte-leonie.example` | COMPTABLE |
+| `directeur@sainte-leonie.example` | DIRECTEUR |
+| `medecinchef@sainte-leonie.example` | MEDECIN_GENERALISTE + MEDECIN_CHEF |
 
 ## Contrôle d'accès
 

@@ -100,12 +100,20 @@ Les repères « élevée / basse » de l'écran sont des repères adultes (15 an
 | Session de caisse | `cash_sessions` | `OPEN` → `CLOSED` (caissier : espèces comptées) → `VALIDATED` (directeur financier) ; espèces attendues et écart calculés |
 | Facture, ligne de facture | `invoices`, `invoice_items` | `ISSUED`, `PAID`, `CANCELLED` ; numéro FAC ; libellé et prix recopiés du catalogue |
 | Paiement, affectation | `payments`, `payment_allocations` | `COMPLETED`, `CANCELLED` ; numéro PAY ; pas de `invoice_id` sur le paiement (v1.1) |
-| Montant payé, reste à payer | vue `invoice_balances` | calculés à partir des affectations non annulées, jamais saisis |
+| Montant payé, reste à payer | vue `invoice_balances` | calculés à partir des affectations non annulées et des dispenses accordées, jamais saisis |
+| Dispense de paiement | `invoice_waivers` | `REQUESTED` → `GRANTED` (montant, total ou partiel) / `REFUSED` ; `CANCELLED` (retirée par le caissier ou facture annulée) ; motif `EMERGENCY` (urgence) ou `INDIGENT` (sans ressources) |
 
 Écart assumé avec le dictionnaire : la facture est rattachée à la venue (`encounter_id`). Au MVP, un
 paiement couvre une facture entière, en FCFA, sans remise ni prise en charge. Seul le directeur
 financier annule (`billing.cancel` + `payment.cancel`), avec un motif, tant que la session du paiement
 est ouverte. Le journal d'audit du module `billing` n'est visible qu'avec `billing.view`.
+
+Dispense de paiement (13/12/2026) : le caissier facture sans encaisser et demande la dispense
+(`request_invoice_waiver`) ; un responsable qui a `billing.grant_waiver` (directeur financier,
+directeur, médecin-chef) l'accorde en tout ou en partie, ou la refuse, avec un motif
+(`decide_invoice_waiver`), jamais sur sa propre demande ; le caissier peut retirer sa demande
+(`withdraw_invoice_waiver`) et encaisse le reste (`pay_invoice_balance`). Une dispense n'entre
+jamais dans la caisse. Une venue n'a qu'une facture « à payer » à la fois.
 
 ### Écrans du directeur financier (module « Finances », `/finances`)
 
@@ -171,7 +179,7 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `ANESTHESISTE` | Anesthésiste | ✓ |
 | `SAGE_FEMME` | Sage-femme | ✓ |
 | `GYNECOLOGUE` | Gynécologue (ajouté le 13/12/2026 : CPN et accouchements avec la sage-femme ; la césarienne reste au chirurgien) | ✓ |
-| `DIRECTEUR` | Directeur | |
+| `DIRECTEUR` | Directeur de la clinique (activé le 13/12/2026 : factures, dispenses de paiement) | ✓ |
 | `URGENTISTE` | Urgentiste | |
 | `INFIRMIER` | Infirmier | |
 | `LABORANTIN` | Laborantin | |
@@ -179,5 +187,6 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `PHARMACIEN` | Pharmacien | |
 | `COMPTABLE` | Comptable (activé le 13/12/2026 : clôture la caisse d'un caissier absent, consulte factures et encaissements) | ✓ |
 | `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
+| `MEDECIN_CHEF` | Médecin-chef (ajouté le 13/12/2026 : rôle EN PLUS de celui de médecin ; dispenses de paiement) | ✓ |
 | `RH` | Ressources humaines | |
 | `AUDITEUR` | Auditeur (lecture seule) | |

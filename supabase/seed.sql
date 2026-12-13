@@ -37,7 +37,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif du MVP (11).
+-- Comptes de démonstration : un par rôle actif (13 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -52,7 +52,10 @@ with demo (n, username, display_name, role_code) as (
     (8, 'sagefemme',    'Rita Sage-femme',       'SAGE_FEMME'),
     (9, 'finances',     'Paul Finances',         'DIRECTEUR_FINANCIER'),
     (10, 'gynecologue', 'Dr Dossou Gynécologue', 'GYNECOLOGUE'),
-    (11, 'comptable',   'Marc Comptable',        'COMPTABLE')
+    (11, 'comptable',   'Marc Comptable',        'COMPTABLE'),
+    (12, 'directeur',   'Mme Ahouandjinou Directrice', 'DIRECTEUR'),
+    -- Médecin-chef : un médecin généraliste qui a EN PLUS le rôle MEDECIN_CHEF (ajouté plus bas).
+    (13, 'medecinchef', 'Dr Kpadonou Médecin-chef', 'MEDECIN_GENERALISTE')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -93,6 +96,11 @@ select ids.id, r.id,
 from ids
 join p on p.id = ids.id
 join public.roles r on r.code = ids.role_code;
+
+-- Le médecin-chef garde son rôle de médecin et reçoit en plus le rôle MEDECIN_CHEF (dispenses de paiement).
+insert into public.user_roles (user_id, role_id, facility_id)
+select '00000000-0000-4000-8000-000000001013', r.id, '00000000-0000-4000-8000-000000000101'
+from public.roles r where r.code = 'MEDECIN_CHEF';
 
 -- -----------------------------------------------------------------------------
 -- Séquences de numérotation
