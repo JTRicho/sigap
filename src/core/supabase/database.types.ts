@@ -5,7 +5,33 @@ export type Database = {
   
   "public": {
           Tables: {
-            "departments": {
+            "audit_logs": {
+                  Row: {
+                    "action": string,"changed_fields": (string)[] | null,"facility_id": string | null,"id": number,"ip_address": string | null,"module": string | null,"new_values": Json | null,"occurred_at": string,"old_values": Json | null,"organization_id": string | null,"record_id": string | null,"table_name": string | null,"user_agent": string | null,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"changed_fields"?: (string)[] | null,"facility_id"?: string | null,"id"?: never,"ip_address"?: string | null,"module"?: string | null,"new_values"?: Json | null,"occurred_at"?: string,"old_values"?: Json | null,"organization_id"?: string | null,"record_id"?: string | null,"table_name"?: string | null,"user_agent"?: string | null,"user_id"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"changed_fields"?: (string)[] | null,"facility_id"?: string | null,"id"?: never,"ip_address"?: string | null,"module"?: string | null,"new_values"?: Json | null,"occurred_at"?: string,"old_values"?: Json | null,"organization_id"?: string | null,"record_id"?: string | null,"table_name"?: string | null,"user_agent"?: string | null,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "audit_logs_facility_id_fkey"
+      columns: ["facility_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "audit_logs_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"departments": {
                   Row: {
                     "code": string,"created_at": string,"created_by": string | null,"description": string | null,"facility_id": string,"id": string,"name": string,"status": string,"updated_at": string,"updated_by": string | null
                   }
@@ -25,6 +51,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"domain_events": {
+                  Row: {
+                    "actor_id": string | null,"entity_id": string | null,"entity_type": string,"event_type": string,"facility_id": string | null,"id": number,"occurred_at": string,"organization_id": string,"payload": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id"?: string | null,"entity_id"?: string | null,"entity_type": string,"event_type": string,"facility_id"?: string | null,"id"?: never,"occurred_at"?: string,"organization_id": string,"payload"?: NonNullable<Json>
+                  }
+                  Update: {
+                    "actor_id"?: string | null,"entity_id"?: string | null,"entity_type"?: string,"event_type"?: string,"facility_id"?: string | null,"id"?: never,"occurred_at"?: string,"organization_id"?: string,"payload"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "domain_events_facility_id_fkey"
+      columns: ["facility_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "domain_events_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"facilities": {
                   Row: {
                     "address": string | null,"code": string,"created_at": string,"created_by": string | null,"email": string | null,"facility_type": string,"id": string,"name": string,"organization_id": string,"phone": string | null,"status": string,"updated_at": string,"updated_by": string | null
@@ -39,6 +91,32 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "facilities_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"numbering_sequences": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"current_number": number,"current_year": number | null,"document_type": string,"facility_id": string | null,"id": string,"include_year": boolean,"organization_id": string,"padding_length": number,"prefix": string,"reset_frequency": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"current_number"?: number,"current_year"?: number | null,"document_type": string,"facility_id"?: string | null,"id"?: string,"include_year"?: boolean,"organization_id": string,"padding_length"?: number,"prefix": string,"reset_frequency"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"current_number"?: number,"current_year"?: number | null,"document_type"?: string,"facility_id"?: string | null,"id"?: string,"include_year"?: boolean,"organization_id"?: string,"padding_length"?: number,"prefix"?: string,"reset_frequency"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "numbering_sequences_facility_id_fkey"
+      columns: ["facility_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "numbering_sequences_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"

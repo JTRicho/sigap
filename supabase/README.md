@@ -60,3 +60,15 @@ Mot de passe commun : `Sigap2026!`
 | `public.my_permissions(facility_id)` | RPC pour l'interface (menu, boutons) |
 
 Les politiques RLS s'appuient sur ces fonctions. L'interface n'est jamais une barrière de sécurité.
+
+## Audit, numérotation, événements
+
+| Outil | Usage |
+| --- | --- |
+| `app.audit_row('module')` | trigger `after insert or update or delete` à poser sur toute table sensible |
+| `app.write_audit(...)` | audit d'une action métier depuis une RPC (ex. `CONSULTATION_SIGNED`) |
+| `app.next_document_number('INVOICE', facility_id)` | numéro suivant, sans doublon (verrou de ligne) |
+| `app.assign_document_number('PATIENT', 'patient_number')` | trigger `before insert` qui remplit le numéro |
+| `app.emit_event('invoice.validated', 'invoice', id, facility_id, payload)` | enregistre un événement métier depuis une RPC |
+
+`audit_logs` et `domain_events` sont en ajout seul : personne ne les modifie ni ne les supprime via l'API.
