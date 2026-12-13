@@ -9,13 +9,14 @@ import { financeRoutes } from '@/modules/finance/routes'
 import { patientRoutes } from '@/modules/patients/routes'
 import { queueRoutes } from '@/modules/queue/routes'
 import { vitalsRoutes } from '@/modules/vitals/routes'
+import { waiverRoutes } from '@/modules/waivers/routes'
 import { DashboardPage } from './DashboardPage'
 import { LoginPage } from './LoginPage'
 import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
 /** Modules qui ont déjà leurs propres routes. */
-const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation'])
+const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'waivers'])
 
 /** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [
@@ -41,6 +42,7 @@ export const routes: RouteObject[] = [
           cashRoutes,
           financeRoutes,
           consultationRoutes,
+          waiverRoutes,
           // Modules pas encore construits : écran provisoire.
           ...APP_MODULES.filter((m) => !BUILT_MODULES.has(m.key)).map((m) => ({
             path: `${m.path.slice(1)}/*`,

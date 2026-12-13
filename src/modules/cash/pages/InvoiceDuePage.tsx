@@ -1,0 +1,314 @@
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useAuth } from '@/core/auth/useAuth'
+import { formatDayTime } from '@/core/format/dates'
+import { Button } from '@/core/ui/Button'
+import { ModulePage } from '@/core/ui/ModulePage'
+import { TextField } from '@/core/ui/TextField'
+import { patientFullName } from '@/modules/patients/components/patientDisplay'
+import { useTicketAction } from '@/modules/queue/hooks/useQueues'
+import { safeReturn } from '../components/cashPaths'
+import { formatFcfa, parseAmount } from '../components/money'
+import { WaiverFields } from '../components/WaiverFields'
+import { WAIVER_REASON_LABELS, WAIVER_STATUS_LABELS, waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
+import {
+  useInvoiceDue,
+  useMyOpenSession,
+  usePayInvoiceBalance,
+  usePaymentMethods,
+  useRequestWaiverForInvoice,
+  useWithdrawWaiver,
+} from '../hooks/useCash'
+import type { InvoiceDue, PaymentMethod, Waiver } from '../types'
+
+interface Flow {
+  ticketId?: string
+  nextName: string | null
+  backTo: string
+}
+
+function WaiverHistory({ waivers }: { waivers: Waiver[] }) {
+  if (waivers.length === 0) return null
+  return (
+    <section aria-labelledby="dispenses">
+      <h3 id="dispenses" className="mb-2 font-semibold text-(--mod)">Demandes de dispense</h3>
+      <ul className="space-y-2">
+        {waivers.map((w) => (
+          <li key={w.id} className="rounded-sm border border-slate-200 p-3 text-sm">
+            <p>
+              <span className="font-semibold">{WAIVER_STATUS_LABELS[w.status]}</span>
+              {w.status === 'GRANTED' && w.amount !== null && <> : {formatFcfa(w.amount)}</>}
+              {' · '}{WAIVER_REASON_LABELS[w.reason_type]}
+            </p>
+            <p className="text-slate-700">
+              Demandée le {formatDayTime(w.requested_at)}{w.requested_by_name ? ` par ${w.requested_by_name}` : ''} : « {w.request_comment} »
+            </p>
+            {w.decided_at && (
+              <p className="text-slate-700">
+                Décision le {formatDayTime(w.decided_at)}{w.decided_by_name ? ` par ${w.decided_by_name}` : ''}
+                {w.decision_note ? ` : « ${w.decision_note} »` : ''}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Encaisser le reste à payer (après une dispense partielle, un refus ou un retrait). */
+function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: PaymentMethod[]; flow: Flow }) {
+  const navigate = useNavigate()
+  const pay = usePayInvoiceBalance()
+  const [methodId, setMethodId] = useState(methods.find((m) => m.method_type === 'CASH')?.id ?? methods[0]?.id ?? '')
+  const [receivedText, setReceivedText] = useState('')
+  const [reference, setReference] = useState('')
+  const [localError, setLocalError] = useState<string | null>(null)
+  const method = methods.find((m) => m.id === methodId)
+  const isCash = method?.method_type === 'CASH'
+  const balance = due.balanceDue
+  const received = parseAmount(receivedText)
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!method) return setLocalError('Choisissez le mode de paiement.')
+    if (isCash && (received === null || received < balance)) {
+      return setLocalError(`Saisissez le montant remis par le patient (au moins ${formatFcfa(balance)}).`)
+    }
+    if (method.requires_reference && !reference.trim()) {
+      return setLocalError(`Saisissez la référence de la transaction ${method.name}.`)
+    }
+    setLocalError(null)
+    pay
+      .mutateAsync({
+        invoiceId: due.invoice.id,
+        paymentMethodId: method.id,
+        amountReceived: isCash ? (received ?? undefined) : undefined,
+        reference: method.requires_reference ? reference : undefined,
+        ticketId: flow.ticketId,
+      })
+      .then((r) => navigate(`/caisse/recu/${r.invoice_id}?retour=${encodeURIComponent(flow.backTo)}`, { replace: true }))
+      .catch(() => undefined) // le refus s'affiche via pay.error
+  }
+
+  const label = flow.ticketId
+    ? flow.nextName
+      ? `Encaisser ${formatFcfa(balance)} et envoyer à : ${flow.nextName}`
+      : `Encaisser ${formatFcfa(balance)} et terminer le passage`
+    : `Encaisser ${formatFcfa(balance)}`
+  return (
+    <form onSubmit={submit} noValidate className="space-y-4">
+      <fieldset disabled={pay.isPending}>
+        <legend className="mb-1 text-sm font-semibold text-(--mod)">Mode de paiement</legend>
+        <div className="space-y-1">
+          {methods.map((m) => (
+            <label key={m.id} className="flex items-center gap-2 text-sm">
+              <input type="radio" name="method" value={m.id} checked={m.id === methodId}
+                onChange={() => setMethodId(m.id)} className="accent-(--mod)" />
+              {m.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {isCash ? (
+        <div className="space-y-1">
+          <TextField label="Montant remis (FCFA)" inputMode="numeric" autoComplete="off" value={receivedText}
+            onChange={(e) => setReceivedText(e.target.value)} />
+          <p aria-live="polite" className={`min-h-5 text-sm font-semibold ${received === null || received >= balance ? 'text-slate-900' : 'text-amber-900'}`}>
+            {received === null ? '' : received >= balance ? `Monnaie à rendre : ${formatFcfa(received - balance)}` : `Il manque ${formatFcfa(balance - received)}.`}
+          </p>
+        </div>
+      ) : method?.requires_reference ? (
+        <TextField label="Référence de la transaction" autoComplete="off" maxLength={100} value={reference}
+          onChange={(e) => setReference(e.target.value)} />
+      ) : null}
+      {(localError ?? pay.error?.message) && <p role="alert" className="text-sm text-red-800">{localError ?? pay.error?.message}</p>}
+      <Button type="submit" variant="module" className="w-full" disabled={pay.isPending}>
+        {pay.isPending ? 'Encaissement en cours…' : label}
+      </Button>
+    </form>
+  )
+}
+
+/** Nouvelle demande de dispense sur le reste à payer. */
+function RequestAgainForm({ due, onDone }: { due: InvoiceDue; onDone: () => void }) {
+  const ask = useRequestWaiverForInvoice()
+  const [draft, setDraft] = useState<WaiverDraft>({ reason: '', comment: '' })
+  const [localError, setLocalError] = useState<string | null>(null)
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    const error = waiverDraftError(draft)
+    if (error || !draft.reason) return setLocalError(error)
+    setLocalError(null)
+    ask
+      .mutateAsync({ invoiceId: due.invoice.id, reason: draft.reason, comment: draft.comment })
+      .then(onDone)
+      .catch(() => undefined) // le refus s'affiche via ask.error
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-3">
+      <WaiverFields draft={draft} onChange={setDraft} disabled={ask.isPending} />
+      {(localError ?? ask.error?.message) && <p role="alert" className="text-sm text-red-800">{localError ?? ask.error?.message}</p>}
+      <Button type="submit" variant="module" className="w-full" disabled={ask.isPending}>
+        {ask.isPending ? 'Envoi en cours…' : `Demander une dispense sur ${formatFcfa(due.balanceDue)}`}
+      </Button>
+    </form>
+  )
+}
+
+/** Facture réglée (dispense totale) : il reste à terminer le passage à la caisse. */
+function FinishPassage({ flow }: { flow: Flow }) {
+  const navigate = useNavigate()
+  const action = useTicketAction()
+  if (!flow.ticketId) return null
+  const ticketId = flow.ticketId
+  return (
+    <div className="space-y-2">
+      {action.error && <p role="alert" className="text-sm text-red-800">{action.error.message}</p>}
+      <Button
+        variant="module"
+        className="w-full"
+        disabled={action.isPending}
+        onClick={() => action.mutate({ action: 'complete', ticketId }, { onSuccess: () => navigate(flow.backTo, { replace: true }) })}
+      >
+        {flow.nextName ? `Envoyer à : ${flow.nextName}` : 'Terminer le passage'}
+      </Button>
+    </div>
+  )
+}
+
+function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
+  const { user } = useAuth()
+  const session = useMyOpenSession(user?.userId ?? '')
+  const methods = usePaymentMethods()
+  const withdraw = useWithdrawWaiver()
+  const [asking, setAsking] = useState(false)
+  const pending = due.waivers.find((w) => w.status === 'REQUESTED')
+
+  if (due.invoice.status === 'CANCELLED') {
+    return <p className="text-slate-700">Cette facture a été annulée par le directeur financier.</p>
+  }
+  if (due.invoice.status === 'PAID') {
+    return (
+      <div className="space-y-3">
+        <p role="status" className="rounded-sm border border-emerald-200 bg-emerald-50 p-2 text-sm text-emerald-900">
+          Facture réglée{due.amountWaived > 0 ? ` (dispense de ${formatFcfa(due.amountWaived)})` : ''}.
+        </p>
+        <FinishPassage flow={flow} />
+        <Link to={`/caisse/recu/${due.invoice.id}?retour=${encodeURIComponent(flow.backTo)}`} className="block text-center text-sm font-medium text-(--mod) underline">
+          Voir et imprimer le reçu
+        </Link>
+      </div>
+    )
+  }
+  if (pending) {
+    return (
+      <div className="space-y-3">
+        <p role="status" className="rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">
+          Demande envoyée. Elle attend la décision d’un responsable (médecin-chef, directeur ou directeur financier).
+          Cette page se met à jour toute seule.
+        </p>
+        {withdraw.error && <p role="alert" className="text-sm text-red-800">{withdraw.error.message}</p>}
+        <Button variant="outline" className="w-full" disabled={withdraw.isPending} onClick={() => withdraw.mutate(pending.id)}>
+          Retirer la demande (le patient va payer)
+        </Button>
+      </div>
+    )
+  }
+  if (session.isPending || methods.isPending) return <p className="text-slate-600">Chargement…</p>
+  if (session.error ?? methods.error) return <p role="alert" className="text-red-800">{(session.error ?? methods.error)?.message}</p>
+  if (!session.data) {
+    return (
+      <p className="text-slate-700">
+        Votre session de caisse n’est pas ouverte. <Link to="/caisse" className="font-medium text-(--mod) underline">Ouvrir ma session</Link>, puis revenez.
+      </p>
+    )
+  }
+  return asking ? (
+    <div className="space-y-2">
+      <RequestAgainForm due={due} onDone={() => setAsking(false)} />
+      <Button variant="outline" className="w-full" onClick={() => setAsking(false)}>Revenir au paiement</Button>
+    </div>
+  ) : (
+    <div className="space-y-3">
+      <PayBalanceForm due={due} methods={methods.data ?? []} flow={flow} />
+      <Button variant="outline" className="w-full" onClick={() => setAsking(true)}>Le patient ne peut pas payer : redemander une dispense</Button>
+    </div>
+  )
+}
+
+/**
+ * Facture à payer : suivi de la demande de dispense, retrait, encaissement du reste.
+ * Depuis la file : ?ticket=…&suite=…&retour=… pour terminer le passage à la caisse.
+ */
+export function InvoiceDuePage() {
+  const { invoiceId = '' } = useParams()
+  const [params] = useSearchParams()
+  const flow: Flow = {
+    ticketId: params.get('ticket') ?? undefined,
+    nextName: params.get('suite'),
+    backTo: safeReturn(params.get('retour')),
+  }
+  const { data, isPending, isError, error } = useInvoiceDue(invoiceId)
+
+  return (
+    <ModulePage
+      color="cash"
+      title="Facture à payer"
+      icon="cash"
+      footer={<Link to={flow.backTo} className="text-sm font-medium text-(--mod) underline">Retour</Link>}
+    >
+      {isPending ? (
+        <p className="text-slate-600">Chargement…</p>
+      ) : isError ? (
+        <p role="alert" className="text-red-800">{error.message}</p>
+      ) : !data ? (
+        <p className="text-slate-700">Cette facture est introuvable.</p>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
+          <div className="space-y-5">
+            <div>
+              {data.patient && <h2 className="text-2xl font-light text-(--mod)">{patientFullName(data.patient)}</h2>}
+              <p className="text-sm text-slate-700">
+                Facture <span className="font-mono">{data.invoice.invoice_number}</span> · {formatDayTime(data.invoice.issued_at)}
+              </p>
+            </div>
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="py-1.5 pr-3 font-medium">Acte</th>
+                  <th className="py-1.5 pr-3 text-center font-medium">Quantité</th>
+                  <th className="py-1.5 text-right font-medium">Montant</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.items.map((i) => (
+                  <tr key={i.id}>
+                    <td className="py-1.5 pr-3">{i.description}</td>
+                    <td className="py-1.5 pr-3 text-center">{i.quantity}</td>
+                    <td className="py-1.5 text-right font-mono">{formatFcfa(i.line_total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <WaiverHistory waivers={data.waivers} />
+          </div>
+          <section aria-labelledby="reste" className="space-y-4 rounded-sm border border-slate-200 p-4">
+            <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-sm">
+              <dt>Total</dt><dd className="text-right font-mono">{formatFcfa(data.invoice.total_amount)}</dd>
+              {data.amountWaived > 0 && (<><dt>Dispensé</dt><dd className="text-right font-mono">− {formatFcfa(data.amountWaived)}</dd></>)}
+              {data.amountPaid > 0 && (<><dt>Déjà payé</dt><dd className="text-right font-mono">− {formatFcfa(data.amountPaid)}</dd></>)}
+            </dl>
+            <div>
+              <p id="reste" className="text-sm text-slate-600">Reste à payer</p>
+              <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{formatFcfa(data.invoice.status === 'CANCELLED' ? 0 : data.balanceDue)}</p>
+            </div>
+            <DueActions due={data} flow={flow} />
+          </section>
+        </div>
+      )}
+    </ModulePage>
+  )
+}

@@ -97,6 +97,16 @@ export const APP_MODULES: AppModule[] = [
     description: 'Contrôle des clôtures de caisse, annulations et catalogue des prix.',
   },
   {
+    key: 'waivers',
+    label: 'Dispenses',
+    shortLabel: 'dispenses',
+    path: '/dispenses',
+    color: 'finance',
+    icon: 'shield-check',
+    anyOf: ['billing.grant_waiver'],
+    description: 'Dispenses de paiement demandées par la caisse : accorder ou refuser.',
+  },
+  {
     key: 'surgery',
     label: 'Bloc opératoire',
     shortLabel: 'bloc op.',

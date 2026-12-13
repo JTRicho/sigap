@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -8,7 +8,10 @@ import { TextField } from '@/core/ui/TextField'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { draftTotal, formatFcfa, lineTotal, parseAmount } from '../components/money'
-import { useCatalog, useInvoiceAndPay, useMyOpenSession, usePaymentMethods } from '../hooks/useCash'
+import { invoiceDuePath } from '../components/cashPaths'
+import { WaiverFields } from '../components/WaiverFields'
+import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
+import { useCatalog, useEncounterOpenInvoice, useInvoiceAndPay, useMyOpenSession, usePaymentMethods, useRequestWaiver } from '../hooks/useCash'
 import type { CatalogItem, DraftLine, PaymentMethod } from '../types'
 
 /** Acte proposé d'office : la consultation générale. */
@@ -19,9 +22,10 @@ const DEFAULT_SERVICE_CODE = 'CONS-GEN'
  * le temps de l'onglet : après une coupure réseau ou un rechargement de page, le nouvel essai rend
  * la facture déjà enregistrée au lieu d'en créer une 2e. Hors file, il vit le temps de l'écran.
  */
-function requestKey(userId: string, patientId: string, ticketId?: string): string | null {
-  return ticketId ? `sigap.cash.request:${userId}:${patientId}:${ticketId}` : null
+function requestKey(userId: string, patientId: string, ticketId?: string, kind = 'pay'): string | null {
+  return ticketId ? `sigap.cash.${kind === 'pay' ? 'request' : kind}:${userId}:${patientId}:${ticketId}` : null
 }
+
 function loadRequestId(key: string | null): string {
   if (!key) return crypto.randomUUID()
   try {
@@ -74,6 +78,12 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const storageKey = requestKey(userId, patientId, ticketId)
   // Un identifiant par demande : double clic, coupure réseau ou rechargement ne facturent qu'une fois.
   const [requestId] = useState(() => loadRequestId(storageKey))
+  // Dispense : identifiant distinct (une autre fonction de la base, un autre résultat).
+  const waiverKey = requestKey(userId, patientId, ticketId, 'waiver')
+  const [waiverRequestId] = useState(() => loadRequestId(waiverKey))
+  const askWaiver = useRequestWaiver()
+  const [mode, setMode] = useState<'pay' | 'waiver'>('pay')
+  const [waiver, setWaiver] = useState<WaiverDraft>({ reason: '', comment: '' })
 
   const method = methods.find((m) => m.id === methodId)
   const isCash = method?.method_type === 'CASH'
@@ -124,6 +134,42 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
       .catch(() => undefined) // le refus s'affiche via pay.error
   }
 
+  function submitWaiver(e: FormEvent) {
+    e.preventDefault()
+    const known = lines.filter((l) => catalog.some((c) => c.id === l.serviceId))
+    if (known.length !== lines.length) {
+      setLines(known)
+      return setLocalError('Un acte n’est plus proposé et a été retiré : vérifiez le total.')
+    }
+    if (lines.length === 0) return setLocalError('Ajoutez au moins un acte.')
+    const draftError = waiverDraftError(waiver)
+    if (draftError || !waiver.reason) return setLocalError(draftError)
+    setLocalError(null)
+    askWaiver
+      .mutateAsync({
+        patientId,
+        facilityId,
+        encounterId,
+        lines,
+        reason: waiver.reason,
+        comment: waiver.comment,
+        expectedTotal: total,
+        requestId: waiverRequestId,
+      })
+      .then((r) => {
+        forgetRequestId(waiverKey)
+        navigate(invoiceDuePath(r.invoice_id, ticketId, nextName, backTo), { replace: true })
+      })
+      .catch(() => undefined) // le refus s'affiche via askWaiver.error
+  }
+
+  function switchMode(next: 'pay' | 'waiver') {
+    setLocalError(null)
+    pay.reset()
+    askWaiver.reset()
+    setMode(next)
+  }
+
   function addLine() {
     if (!toAdd) return
     setLines((ls) => (ls.some((l) => l.serviceId === toAdd) ? ls : [...ls, { serviceId: toAdd, quantity: 1 }]))
@@ -133,7 +179,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const serverError = pay.error?.message
   const submitLabel = useTicket ? (nextName ? `Encaisser et envoyer à : ${nextName}` : 'Encaisser et terminer le passage') : 'Encaisser'
   return (
-    <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-[1fr_20rem]">
+    <form onSubmit={mode === 'pay' ? submit : submitWaiver} noValidate className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <section aria-labelledby="actes" className="space-y-3">
         <h3 id="actes" className="font-semibold text-(--mod)">Actes facturés</h3>
         {lines.length === 0 ? (
@@ -198,6 +244,29 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         <p className="text-xs text-slate-600">Les prix viennent du catalogue de la clinique et ne se modifient pas ici.</p>
       </section>
 
+      {mode === 'waiver' ? (
+        <section aria-labelledby="dispense" className="space-y-4 rounded-sm border border-slate-200 p-4">
+          <h3 id="dispense" className="font-semibold text-(--mod)">Demander une dispense</h3>
+          <div>
+            <p className="text-sm text-slate-600">Montant de la facture</p>
+            <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{formatFcfa(total)}</p>
+          </div>
+          <p className="text-sm text-slate-700">
+            La facture est enregistrée sans encaissement. Un responsable (médecin-chef, directeur ou directeur
+            financier) accorde tout ou partie, ou refuse. Le patient attend sa décision.
+          </p>
+          <WaiverFields draft={waiver} onChange={setWaiver} disabled={askWaiver.isPending} />
+          {(localError ?? askWaiver.error?.message) && (
+            <p role="alert" className="text-sm text-red-800">{localError ?? askWaiver.error?.message}</p>
+          )}
+          <div className="flex flex-col gap-2">
+            <Button type="submit" variant="module" disabled={askWaiver.isPending || lines.length === 0}>
+              {askWaiver.isPending ? 'Envoi en cours…' : 'Envoyer la demande au responsable'}
+            </Button>
+            {!askWaiver.isPending && <Button variant="outline" onClick={() => switchMode('pay')}>Revenir au paiement</Button>}
+          </div>
+        </section>
+      ) : (
       <section aria-labelledby="paiement" className="space-y-4 rounded-sm border border-slate-200 p-4">
         <h3 id="paiement" className="sr-only">Paiement</h3>
         <div>
@@ -238,9 +307,13 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
           {useTicket && isTicketError(serverError) && (
             <Button variant="outline" onClick={() => { pay.reset(); setWithoutTicket(true) }}>Encaisser sans terminer le passage</Button>
           )}
+          {!pay.isPending && (
+            <Button variant="outline" onClick={() => switchMode('waiver')}>Le patient ne peut pas payer : demander une dispense</Button>
+          )}
           {!pay.isPending && <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>}
         </div>
       </section>
+      )}
     </form>
   )
 }
@@ -262,7 +335,12 @@ export function InvoiceNewPage() {
   const methods = usePaymentMethods()
   const backTo = ticketId ? '/file-attente' : patientId ? `/patients/${patientId}` : '/caisse'
   const patient = patientQuery.data?.patient
-  const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error
+  // La venue a déjà une facture à payer (dispense en attente, reste à payer) : on la reprend.
+  const openInvoice = useEncounterOpenInvoice(encounterId ?? '')
+  const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error
+  if (openInvoice.data) {
+    return <Navigate to={invoiceDuePath(openInvoice.data, ticketId, nextName, backTo)} replace />
+  }
 
   return (
     <ModulePage color="cash" title="Facturer et encaisser" icon="cash">
@@ -272,7 +350,7 @@ export function InvoiceNewPage() {
         <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>
       ) : loadError ? (
         <p role="alert" className="text-red-800">{loadError.message}</p>
-      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending ? (
+      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (encounterId && openInvoice.isPending) ? (
         <p className="text-slate-600">Chargement…</p>
       ) : !patient ? (
         <p className="text-slate-700">Ce patient est introuvable.</p>

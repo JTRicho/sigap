@@ -1,6 +1,7 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { CashHomePage } from './pages/CashHomePage'
+import { InvoiceDuePage } from './pages/InvoiceDuePage'
 import { InvoiceNewPage } from './pages/InvoiceNewPage'
 import { ReceiptPage } from './pages/ReceiptPage'
 
@@ -21,6 +22,15 @@ export const cashRoutes: RouteObject = {
           element: (
             <RequirePermission anyOf={['billing.create']} what="la facturation">
               <InvoiceNewPage />
+            </RequirePermission>
+          ),
+        },
+        // Facture à payer : dispense en attente, reste à payer.
+        {
+          path: 'factures/:invoiceId',
+          element: (
+            <RequirePermission anyOf={['billing.view']} what="les factures">
+              <InvoiceDuePage />
             </RequirePermission>
           ),
         },

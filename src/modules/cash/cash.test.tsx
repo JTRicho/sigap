@@ -8,8 +8,9 @@ import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
+import * as queueService from '@/modules/queue/services/queueService'
 import * as cashService from './services/cashService'
-import type { CashSession, CatalogItem, PaymentMethod, Receipt } from './types'
+import type { CashSession, CatalogItem, InvoiceDue, PaymentMethod, Receipt, Waiver } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -33,12 +34,23 @@ vi.mock('./services/cashService', async (importOriginal) => {
     createInvoiceAndPay: vi.fn(),
     getReceipt: vi.fn(),
     listPatientInvoices: vi.fn(),
+    getEncounterOpenInvoice: vi.fn(),
+    requestWaiver: vi.fn(),
+    getInvoiceDue: vi.fn(),
+    payInvoiceBalance: vi.fn(),
+    withdrawWaiver: vi.fn(),
+    requestWaiverForInvoice: vi.fn(),
   }
+})
+vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/queue/services/queueService')>()
+  return { ...original, ticketAction: vi.fn() }
 })
 
 const auth = vi.mocked(authService)
 const patients = vi.mocked(patientService)
 const service = vi.mocked(cashService)
+const queue = vi.mocked(queueService)
 
 const CAISSIER: UserContext = {
   userId: 'u-caisse',
@@ -100,6 +112,7 @@ beforeEach(() => {
   service.listCatalog.mockResolvedValue(CATALOG)
   service.listPaymentMethods.mockResolvedValue(METHODS)
   service.listSessionPayments.mockResolvedValue([])
+  service.getEncounterOpenInvoice.mockResolvedValue(null)
 })
 
 describe('session de caisse', () => {
@@ -251,5 +264,122 @@ describe('reçu', () => {
     service.getReceipt.mockResolvedValue(null)
     renderAt('/caisse/recu/i1?retour=' + encodeURIComponent('/\\exemple.com'))
     expect(await screen.findByRole('link', { name: 'Retour' })).toHaveAttribute('href', '/caisse')
+  })
+})
+
+function waiver(over: Partial<Waiver> = {}): Waiver {
+  return { id: 'w1', invoice_id: 'i9', reason_type: 'INDIGENT', request_comment: 'Famille sans revenus',
+           requested_by: 'u-caisse', requested_at: '2026-12-13T09:00:00Z', requested_by_name: 'Bénédicte Caisse',
+           status: 'REQUESTED', amount: null, decided_at: null, decided_by_name: null, decision_note: null, ...over }
+}
+function due(over: Partial<InvoiceDue> = {}, status = 'ISSUED'): InvoiceDue {
+  return {
+    invoice: { id: 'i9', invoice_number: 'FAC-2026-000009', issued_at: '2026-12-13T09:00:00Z', status,
+               total_amount: 5000, tax_amount: 0 } as InvoiceDue['invoice'],
+    items: [{ id: 'l1', line_number: 1, description: 'Consultation générale', quantity: 1, line_total: 5000 }] as InvoiceDue['items'],
+    patient: { last_name: 'DOSSOU', first_name: 'Jean-Marc', middle_name: null, patient_number: 'PAT-2026-000002' },
+    amountPaid: 0, amountWaived: 0, balanceDue: 5000, waivers: [waiver()], ...over,
+  }
+}
+
+describe('dispense de paiement à la caisse', () => {
+  it('depuis la file : demande une dispense au lieu d’encaisser', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.requestWaiver.mockResolvedValue({ invoice_id: 'i9', invoice_number: 'FAC-2026-000009', total_amount: 5000, waiver_id: 'w1' })
+    service.getInvoiceDue.mockResolvedValue(due())
+    const router = renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    await userEvent.click(await screen.findByRole('button', { name: 'Le patient ne peut pas payer : demander une dispense' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande au responsable' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choisissez le motif')
+    await userEvent.click(screen.getByLabelText('Patient sans ressources'))
+    await userEvent.type(screen.getByLabelText('Situation du patient (lue par le responsable)'), 'Famille sans revenus')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande au responsable' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/factures/i9'))
+    expect(router.state.location.search).toContain('ticket=t1')
+    expect(service.requestWaiver.mock.calls[0][0]).toMatchObject({
+      patientId: 'p1', facilityId: 'f1', encounterId: 'e1', reason: 'INDIGENT', comment: 'Famille sans revenus',
+      expectedTotal: 5000, lines: [{ serviceId: 'c1', quantity: 1 }],
+    })
+    expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
+    expect(await screen.findByText(/attend la décision d’un responsable/)).toBeInTheDocument()
+  })
+
+  it('une venue qui a déjà une facture à payer reprend cette facture', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.getEncounterOpenInvoice.mockResolvedValue('i9')
+    service.getInvoiceDue.mockResolvedValue(due())
+    const router = renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/factures/i9'))
+  })
+
+  it('demande en attente : le caissier peut la retirer', async () => {
+    loginAs(CAISSIER)
+    service.getInvoiceDue.mockResolvedValue(due())
+    service.withdrawWaiver.mockResolvedValue()
+    renderAt('/caisse/factures/i9')
+    await userEvent.click(await screen.findByRole('button', { name: 'Retirer la demande (le patient va payer)' }))
+    await waitFor(() => expect(service.withdrawWaiver).toHaveBeenCalledWith('w1'))
+  })
+
+  it('dispense partielle : encaisse le reste et termine le passage', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.getInvoiceDue.mockResolvedValue(due({
+      amountWaived: 3000, balanceDue: 2000,
+      waivers: [waiver({ status: 'GRANTED', amount: 3000, decided_at: '2026-12-13T09:10:00Z', decided_by_name: 'Dr Kpadonou', decision_note: 'Aide partielle' })],
+    }))
+    service.payInvoiceBalance.mockResolvedValue({ invoice_id: 'i9', invoice_number: 'FAC-2026-000009', status: 'PAID', payment_id: 'y9', amount: 2000 })
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse/factures/i9?ticket=t1&suite=Consultation&retour=/file-attente')
+    expect(await screen.findByText(/Décision le .* par Dr Kpadonou/)).toBeInTheDocument()
+    expect(screen.getByText('Reste à payer').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('2 000 FCFA')
+    await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '1500')
+    await userEvent.click(screen.getByRole('button', { name: /Encaisser 2.000 FCFA et envoyer à : Consultation/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('au moins 2')
+    await userEvent.clear(screen.getByLabelText('Montant remis (FCFA)'))
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '2000')
+    await userEvent.click(screen.getByRole('button', { name: /Encaisser 2.000 FCFA et envoyer à : Consultation/ }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i9'))
+    expect(service.payInvoiceBalance).toHaveBeenCalledWith({ invoiceId: 'i9', paymentMethodId: 'm1', amountReceived: 2000,
+      reference: undefined, ticketId: 't1' })
+  })
+
+  it('refus : le caissier peut redemander une dispense sur le reste', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.getInvoiceDue.mockResolvedValue(due({ waivers: [waiver({ status: 'REFUSED', decided_at: '2026-12-13T09:10:00Z', decision_note: 'Non' })] }))
+    service.requestWaiverForInvoice.mockResolvedValue()
+    renderAt('/caisse/factures/i9')
+    await userEvent.click(await screen.findByRole('button', { name: 'Le patient ne peut pas payer : redemander une dispense' }))
+    await userEvent.click(screen.getByLabelText('Urgence'))
+    await userEvent.type(screen.getByLabelText('Situation du patient (lue par le responsable)'), 'Accident')
+    await userEvent.click(screen.getByRole('button', { name: /Demander une dispense sur 5.000 FCFA/ }))
+    await waitFor(() => expect(service.requestWaiverForInvoice).toHaveBeenCalledWith('i9', 'EMERGENCY', 'Accident'))
+  })
+
+  it('dispense totale : envoie le patient à l’étape suivante', async () => {
+    loginAs(CAISSIER)
+    service.getInvoiceDue.mockResolvedValue(due({ amountWaived: 5000, balanceDue: 0,
+      waivers: [waiver({ status: 'GRANTED', amount: 5000, decided_at: '2026-12-13T09:10:00Z' })] }, 'PAID'))
+    queue.ticketAction.mockResolvedValue({} as never)
+    const router = renderAt('/caisse/factures/i9?ticket=t1&suite=Consultation&retour=/file-attente')
+    expect(await screen.findByText(/Facture réglée \(dispense de 5.000 FCFA\)/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à : Consultation' }))
+    await waitFor(() => expect(queue.ticketAction).toHaveBeenCalledWith('complete', 't1'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/file-attente'))
+  })
+
+  it('le reçu montre la dispense accordée', async () => {
+    loginAs(CAISSIER)
+    service.getReceipt.mockResolvedValue({
+      invoice: { id: 'i9', invoice_number: 'FAC-2026-000009', issued_at: '2026-12-13T09:00:00Z', status: 'PAID',
+                 total_amount: 5000, tax_amount: 0, cancel_reason: null },
+      items: [], patient: null, issuedByName: null, payment: null, waivedAmount: 5000,
+    } as unknown as Receipt)
+    renderAt('/caisse/recu/i9')
+    expect(await screen.findByText('Facture réglée par dispense')).toBeInTheDocument()
+    expect(screen.getByText('Dispense de paiement accordée').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('− 5 000 FCFA')
   })
 })

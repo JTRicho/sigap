@@ -1,6 +1,12 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
+  BalancePaymentResult,
+  InvoiceDue,
+  InvoiceItem,
+  Waiver,
+  WaiverReason,
+  WaiverRequestResult,
   CashRegister,
   CashSession,
   CatalogItem,
@@ -157,6 +163,7 @@ type ReceiptRow = Receipt['invoice'] & {
   patient: Receipt['patient']
   issuer: { display_name: string } | null
   allocations: { payment: (NonNullable<Receipt['payment']> & { method: { name: string } | null }) | null }[]
+  waivers: { status: string; amount: number | null }[]
 }
 
 /** Facture, lignes, patient et paiement pour le reçu (null si introuvable ou non visible). */
@@ -166,19 +173,23 @@ export async function getReceipt(invoiceId: string): Promise<Receipt | null> {
     .select(`*, items:invoice_items(*),
              patient:patients(last_name, first_name, middle_name, patient_number),
              issuer:profiles!invoices_issued_by_fkey(display_name),
-             allocations:payment_allocations(payment:payments(*, method:payment_methods(name)))`)
+             allocations:payment_allocations(payment:payments(*, method:payment_methods(name))),
+             waivers:invoice_waivers(status, amount)`)
     .eq('id', invoiceId)
     .maybeSingle()
   if (error) throw toServiceError(error)
   if (!data) return null
-  const { items, patient, issuer, allocations, ...invoice } = data as unknown as ReceiptRow
-  const payment = allocations[0]?.payment ?? null
+  const { items, patient, issuer, allocations, waivers, ...invoice } = data as unknown as ReceiptRow
+  // Le paiement en cours d'abord (un paiement annulé ne cache pas un paiement du reste).
+  const payments = allocations.map((a) => a.payment).filter((p) => p !== null)
+  const payment = payments.find((p) => p.status === 'COMPLETED') ?? payments[0] ?? null
   return {
     invoice,
     items: [...items].sort((a, b) => a.line_number - b.line_number),
     patient,
     issuedByName: issuer?.display_name ?? null,
     payment: payment ? { ...payment, method_name: payment.method?.name ?? '' } : null,
+    waivedAmount: (waivers ?? []).filter((w) => w.status === 'GRANTED').reduce((s, w) => s + (w.amount ?? 0), 0),
   }
 }
 
@@ -210,4 +221,128 @@ export async function getEncounterPaidInvoice(encounterId: string): Promise<stri
     .maybeSingle()
   if (error) throw toServiceError(error)
   return data?.invoice_number ?? null
+}
+
+// -----------------------------------------------------------------------------
+// Dispense de paiement
+// -----------------------------------------------------------------------------
+
+type WaiverRow = Omit<Waiver, 'requested_by_name' | 'decided_by_name'> & {
+  requester: { display_name: string } | null
+  decider: { display_name: string } | null
+}
+export const WAIVER_SELECT = `id, invoice_id, reason_type, request_comment, requested_by, requested_at, status, amount,
+  decided_at, decision_note,
+  requester:profiles!invoice_waivers_requested_by_fkey(display_name),
+  decider:profiles!invoice_waivers_decided_by_fkey(display_name)`
+
+export function toWaiver(row: WaiverRow): Waiver {
+  const { requester, decider, ...rest } = row
+  return { ...rest, requested_by_name: requester?.display_name ?? null, decided_by_name: decider?.display_name ?? null }
+}
+
+/** Facture « à payer » de la venue (dispense en attente ou reste à payer), sinon null. */
+export async function getEncounterOpenInvoice(encounterId: string): Promise<string | null> {
+  const { data, error } = await getSupabase()
+    .from('invoices')
+    .select('id')
+    .eq('encounter_id', encounterId)
+    .eq('status', 'ISSUED')
+    .limit(1)
+    .maybeSingle()
+  if (error) throw toServiceError(error)
+  return data?.id ?? null
+}
+
+type InvoiceDueRow = Invoice & {
+  items: InvoiceItem[]
+  patient: Receipt['patient']
+  waivers: WaiverRow[]
+}
+
+/** Facture, lignes, reste à payer et dispenses (null si introuvable ou non visible). */
+export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | null> {
+  const [invoiceRes, balanceRes] = await Promise.all([
+    getSupabase()
+      .from('invoices')
+      .select(`*, items:invoice_items(*),
+               patient:patients(last_name, first_name, middle_name, patient_number),
+               waivers:invoice_waivers(${WAIVER_SELECT})`)
+      .eq('id', invoiceId)
+      .maybeSingle(),
+    getSupabase().from('invoice_balances').select('amount_paid, amount_waived, balance_due').eq('invoice_id', invoiceId).maybeSingle(),
+  ])
+  if (invoiceRes.error) throw toServiceError(invoiceRes.error)
+  if (balanceRes.error) throw toServiceError(balanceRes.error)
+  if (!invoiceRes.data || !balanceRes.data) return null
+  const { items, patient, waivers, ...invoice } = invoiceRes.data as unknown as InvoiceDueRow
+  return {
+    invoice,
+    items: [...items].sort((a, b) => a.line_number - b.line_number),
+    patient,
+    amountPaid: balanceRes.data.amount_paid ?? 0,
+    amountWaived: balanceRes.data.amount_waived ?? 0,
+    balanceDue: balanceRes.data.balance_due ?? 0,
+    waivers: waivers.map(toWaiver).sort((a, b) => b.requested_at.localeCompare(a.requested_at)),
+  }
+}
+
+export interface WaiverRequestInput {
+  patientId: string
+  facilityId: string
+  encounterId?: string
+  lines: DraftLine[]
+  reason: WaiverReason
+  comment: string
+  expectedTotal: number
+  requestId: string
+}
+
+export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRequestResult> {
+  const { data, error } = await getSupabase().rpc('request_invoice_waiver', {
+    p_patient_id: input.patientId,
+    p_facility_id: input.facilityId,
+    p_items: input.lines.map((l) => ({ service_id: l.serviceId, quantity: l.quantity })),
+    p_reason_type: input.reason,
+    p_comment: input.comment,
+    p_encounter_id: input.encounterId,
+    p_expected_total: input.expectedTotal,
+    p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as WaiverRequestResult
+}
+
+export async function requestWaiverForInvoice(invoiceId: string, reason: WaiverReason, comment: string): Promise<void> {
+  const { error } = await getSupabase().rpc('request_waiver_for_invoice', {
+    p_invoice_id: invoiceId,
+    p_reason_type: reason,
+    p_comment: comment,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function withdrawWaiver(waiverId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('withdraw_invoice_waiver', { p_waiver_id: waiverId })
+  if (error) throw toServiceError(error)
+}
+
+export interface PayBalanceInput {
+  invoiceId: string
+  paymentMethodId: string
+  amountReceived?: number
+  reference?: string
+  ticketId?: string
+}
+
+export async function payInvoiceBalance(input: PayBalanceInput): Promise<BalancePaymentResult> {
+  const { data, error } = await getSupabase().rpc('pay_invoice_balance', {
+    p_invoice_id: input.invoiceId,
+    p_payment_method_id: input.paymentMethodId,
+    p_amount_received: input.amountReceived,
+    p_reference: input.reference?.trim() || undefined,
+    p_complete_ticket_id: input.ticketId,
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as BalancePaymentResult
 }
