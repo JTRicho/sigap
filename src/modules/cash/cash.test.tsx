@@ -10,7 +10,7 @@ import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import * as queueService from '@/modules/queue/services/queueService'
 import * as cashService from './services/cashService'
-import type { CashSession, CatalogItem, InvoiceDue, PaymentMethod, Receipt, Waiver } from './types'
+import type { CashSession, CatalogItem, InvoiceDue, PaymentMethod, Receipt, SurgeryToBill, Waiver } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -40,6 +40,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     payInvoiceBalance: vi.fn(),
     withdrawWaiver: vi.fn(),
     requestWaiverForInvoice: vi.fn(),
+    listSurgeriesToBill: vi.fn(),
   }
 })
 vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
@@ -114,6 +115,7 @@ beforeEach(() => {
   service.listPaymentMethods.mockResolvedValue(METHODS)
   service.listSessionPayments.mockResolvedValue([])
   service.getEncounterOpenInvoice.mockResolvedValue(null)
+  service.listSurgeriesToBill.mockResolvedValue([])
 })
 
 describe('session de caisse', () => {
@@ -399,5 +401,117 @@ describe('dispense de paiement à la caisse', () => {
     renderAt('/caisse/recu/i9')
     expect(await screen.findByText('Facture réglée par dispense')).toBeInTheDocument()
     expect(screen.getByText('Dispense de paiement accordée').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('− 5 000 FCFA')
+  })
+})
+
+const FORFAIT = { ...item('c9', 'CHIR-APPEND', 'Forfait appendicectomie', 200000), category: 'SURGERY' }
+const TO_BILL: SurgeryToBill = {
+  surgery_id: 'sg1', surgery_number: 'INT-2026-000001', status: 'SCHEDULED', planned_start_at: '2026-12-15T07:00:00Z',
+  patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc', service_id: 'c9',
+  service_name: 'Forfait appendicectomie', unit_price: 200000, tax_rate: 0, service_active: true,
+}
+
+describe('forfaits du bloc', () => {
+  it('la caisse liste les forfaits à facturer', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listSurgeriesToBill.mockResolvedValue([TO_BILL, { ...TO_BILL, surgery_id: 'sg2', surgery_number: 'INT-2026-000002',
+      service_id: null, service_name: null, unit_price: null, tax_rate: null, service_active: null }])
+    renderAt('/caisse')
+    expect(await screen.findByRole('link', { name: /^Facturer\s*INT-2026-000001$/ }))
+      .toHaveAttribute('href', '/caisse/facturer?patient=p1&intervention=sg1')
+    expect(screen.getByText('Aucun forfait au catalogue')).toBeInTheDocument()
+    expect(screen.getByText(/prévenir le directeur financier/)).toBeInTheDocument()
+    expect(service.listSurgeriesToBill).toHaveBeenCalledWith('f1')
+  })
+
+  it('encaisse le forfait seul, sans modifier la ligne, puis montre le reçu', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, FORFAIT])
+    service.listSurgeriesToBill.mockResolvedValue([TO_BILL])
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i4', invoice_number: 'FAC-2026-000004', status: 'PAID', payment_id: 'y4',
+      payment_number: 'PAY-2026-000004', total_amount: 200000, amount_received: 200000, change_given: 0,
+    })
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse/facturer?patient=p1&intervention=sg1')
+    expect(await screen.findByText('Forfait de l’intervention INT-2026-000001')).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'Forfait appendicectomie' })).toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: 'Consultation générale' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Ajouter un acte')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Une de plus/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retirer/ })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '200000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i4'))
+    expect(router.state.location.search).toContain(encodeURIComponent('/caisse'))
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({
+      patientId: 'p1', surgeryId: 'sg1', expectedTotal: 200000, amountReceived: 200000,
+      lines: [{ serviceId: 'c9', quantity: 1 }],
+    })
+  })
+
+  it('dispense demandée pour le forfait', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, FORFAIT])
+    service.listSurgeriesToBill.mockResolvedValue([TO_BILL])
+    service.requestWaiver.mockResolvedValue({ invoice_id: 'i5', invoice_number: 'FAC-2026-000005', total_amount: 200000, waiver_id: 'w5' })
+    service.getInvoiceDue.mockResolvedValue(due())
+    const router = renderAt('/caisse/facturer?patient=p1&intervention=sg1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Le patient ne peut pas payer : demander une dispense' }))
+    await userEvent.click(screen.getByLabelText('Urgence'))
+    await userEvent.type(screen.getByLabelText('Situation du patient (lue par le responsable)'), 'Urgence vitale, famille absente')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande au responsable' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/factures/i5'))
+    expect(service.requestWaiver.mock.calls[0][0]).toMatchObject({ surgeryId: 'sg1', reason: 'EMERGENCY', expectedTotal: 200000 })
+  })
+
+  it('intervention déjà facturée ailleurs : rien à facturer', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    renderAt('/caisse/facturer?patient=p1&intervention=sg1')
+    expect(await screen.findByText(/n’est plus à facturer/)).toBeInTheDocument()
+    expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
+  })
+
+  it('forfait sans session ouverte : renvoie vers l’ouverture de session (pas de chargement sans fin)', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(null)
+    service.listSurgeriesToBill.mockResolvedValue([TO_BILL])
+    renderAt('/caisse/facturer?patient=p1&intervention=sg1')
+    expect(await screen.findByRole('link', { name: 'Ouvrir ma session' })).toBeInTheDocument()
+  })
+
+  it('une facture à payer sur la venue du jour ne détourne pas la facturation du forfait', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, FORFAIT])
+    service.listSurgeriesToBill.mockResolvedValue([TO_BILL])
+    service.getEncounterOpenInvoice.mockResolvedValue('i-venue')
+    queue.getOpenEncounter.mockResolvedValue({ encounter: { id: 'e1' } } as never)
+    const router = renderAt('/caisse/facturer?patient=p1&intervention=sg1')
+    expect(await screen.findByText('Forfait de l’intervention INT-2026-000001')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/caisse/facturer')
+    expect(service.getEncounterOpenInvoice).not.toHaveBeenCalled()
+  })
+
+  it('forfait désactivé : la caisse le signale', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listSurgeriesToBill.mockResolvedValue([{ ...TO_BILL, service_active: false }])
+    renderAt('/caisse')
+    expect(await screen.findByText(/Forfait désactivé au catalogue/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Facturer/ })).not.toBeInTheDocument()
+  })
+
+  it('un forfait du bloc n’apparaît jamais dans « Ajouter un acte »', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, FORFAIT])
+    renderAt('/caisse/facturer?patient=p1')
+    const select = await screen.findByLabelText('Ajouter un acte')
+    expect(select).not.toHaveTextContent('Forfait appendicectomie')
   })
 })

@@ -301,3 +301,15 @@ export async function addAddendum(id: string, document: 'OPERATIVE_REPORT' | 'AN
   const { error } = await getSupabase().rpc('add_surgery_addendum', { p_surgery_id: id, p_document: document, p_content: content })
   if (error) throw toServiceError(error)
 }
+
+/** État du forfait de l'intervention (l'équipe du bloc ne lit pas les factures). */
+export interface SurgeryBilling {
+  status: 'NOT_BILLED' | 'DUE' | 'PAID'
+  invoice_number: string | null
+}
+
+export async function getSurgeryBilling(id: string): Promise<SurgeryBilling> {
+  const { data, error } = await getSupabase().rpc('surgery_billing', { p_surgery_id: id })
+  if (error) throw toServiceError(error)
+  return data as unknown as SurgeryBilling
+}

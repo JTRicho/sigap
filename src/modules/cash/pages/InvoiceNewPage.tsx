@@ -12,8 +12,8 @@ import { invoiceDuePath, isTicketError } from '../components/cashPaths'
 import { useOpenEncounter } from '@/modules/queue/hooks/useQueues'
 import { WaiverFields } from '../components/WaiverFields'
 import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
-import { useCatalog, useEncounterOpenInvoice, useInvoiceAndPay, useMyOpenSession, usePaymentMethods, useRequestWaiver } from '../hooks/useCash'
-import type { CatalogItem, DraftLine, PaymentMethod } from '../types'
+import { useCatalog, useEncounterOpenInvoice, useInvoiceAndPay, useMyOpenSession, usePaymentMethods, useRequestWaiver, useSurgeriesToBill } from '../hooks/useCash'
+import type { CatalogItem, DraftLine, PaymentMethod, SurgeryToBill } from '../types'
 
 /** Acte proposé d'office : la consultation générale. */
 const DEFAULT_SERVICE_CODE = 'CONS-GEN'
@@ -59,24 +59,30 @@ interface FormProps {
   catalog: CatalogItem[]
   methods: PaymentMethod[]
   backTo: string
+  /** Forfait du bloc : une seule ligne, fixe (ni ajout, ni retrait, ni quantité). */
+  surgery?: SurgeryToBill
 }
 
-function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo }: FormProps) {
+function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo, surgery }: FormProps) {
   const navigate = useNavigate()
   const pay = useInvoiceAndPay()
   const defaultItem = catalog.find((c) => c.code === DEFAULT_SERVICE_CODE)
-  const [lines, setLines] = useState<DraftLine[]>(defaultItem ? [{ serviceId: defaultItem.id, quantity: 1 }] : [])
+  const [lines, setLines] = useState<DraftLine[]>(
+    surgery ? (surgery.service_id ? [{ serviceId: surgery.service_id, quantity: 1 }] : []) : defaultItem ? [{ serviceId: defaultItem.id, quantity: 1 }] : [],
+  )
   const [methodId, setMethodId] = useState(methods.find((m) => m.method_type === 'CASH')?.id ?? methods[0]?.id ?? '')
   const [receivedText, setReceivedText] = useState('')
   const [reference, setReference] = useState('')
   const [withoutTicket, setWithoutTicket] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [toAdd, setToAdd] = useState('')
-  const storageKey = requestKey(userId, patientId, ticketId)
+  // Forfait du bloc : identifiant le temps de l'écran seulement (la base refuse de toute façon
+  // une 2e facture pour la même intervention, et une facture annulée ne doit pas être rejouée).
+  const storageKey = surgery ? null : requestKey(userId, patientId, ticketId)
   // Un identifiant par demande : double clic, coupure réseau ou rechargement ne facturent qu'une fois.
   const [requestId] = useState(() => loadRequestId(storageKey))
   // Dispense : identifiant distinct (une autre fonction de la base, un autre résultat).
-  const waiverKey = requestKey(userId, patientId, ticketId, 'waiver')
+  const waiverKey = surgery ? null : requestKey(userId, patientId, ticketId, 'waiver')
   const [waiverRequestId] = useState(() => loadRequestId(waiverKey))
   const askWaiver = useRequestWaiver()
   const [mode, setMode] = useState<'pay' | 'waiver'>('pay')
@@ -86,7 +92,8 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const isCash = method?.method_type === 'CASH'
   const total = draftTotal(lines, catalog)
   const received = parseAmount(receivedText)
-  const available = catalog.filter((c) => !lines.some((l) => l.serviceId === c.id))
+  // Les forfaits du bloc se facturent seulement depuis leur intervention.
+  const available = surgery ? [] : catalog.filter((c) => c.category !== 'SURGERY' && !lines.some((l) => l.serviceId === c.id))
   const useTicket = ticketId !== undefined && !withoutTicket
 
   function setQuantity(serviceId: string, quantity: number) {
@@ -123,6 +130,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         reference: method.requires_reference ? reference : undefined,
         expectedTotal: total,
         requestId,
+        surgeryId: surgery?.surgery_id,
       })
       .then((r) => {
         forgetRequestId(storageKey)
@@ -152,6 +160,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         comment: waiver.comment,
         expectedTotal: total,
         requestId: waiverRequestId,
+        surgeryId: surgery?.surgery_id,
       })
       .then((r) => {
         forgetRequestId(waiverKey)
@@ -178,7 +187,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   return (
     <form onSubmit={mode === 'pay' ? submit : submitWaiver} noValidate className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <section aria-labelledby="actes" className="space-y-3">
-        <h3 id="actes" className="font-semibold text-(--mod)">Actes facturés</h3>
+        <h3 id="actes" className="font-semibold text-(--mod)">{surgery ? `Forfait de l’intervention ${surgery.surgery_number}` : 'Actes facturés'}</h3>
         {lines.length === 0 ? (
           <p className="text-slate-600">Aucun acte : ajoutez-en un ci-dessous.</p>
         ) : (
@@ -201,6 +210,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
                     <td className="py-1.5 pr-3">{item.name}</td>
                     <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(item.unit_price)}</td>
                     <td className="py-1.5 pr-3">
+                      {surgery ? <p className="text-center font-mono">1</p> : (
                       <div className="flex items-center justify-center gap-1">
                         <button type="button" aria-label={`Une de moins : ${item.name}`} disabled={line.quantity <= 1}
                           onClick={() => setQuantity(line.serviceId, line.quantity - 1)}
@@ -210,13 +220,16 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
                           onClick={() => setQuantity(line.serviceId, line.quantity + 1)}
                           className="size-9 rounded-sm border border-slate-300 font-semibold disabled:opacity-40">+</button>
                       </div>
+                      )}
                     </td>
                     <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(lineTotal(item, line.quantity))}</td>
                     <td className="py-1.5 text-right">
+                      {!surgery && (
                       <button type="button" onClick={() => setLines((ls) => ls.filter((l) => l.serviceId !== line.serviceId))}
                         className="rounded-sm px-1.5 text-xs font-medium text-(--mod) underline hover:bg-slate-100">
                         Retirer<span className="sr-only"> {item.name}</span>
                       </button>
+                      )}
                     </td>
                   </tr>
                 )
@@ -318,6 +331,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
 /**
  * Facturation d'un patient et encaissement.
  * Depuis la file : ?patient=…&venue=…&ticket=…&suite=Consultation → encaisse et envoie à la suite.
+ * Forfait du bloc : ?patient=…&intervention=… → une seule ligne, le forfait de l'intervention.
  */
 export function InvoiceNewPage() {
   const [params] = useSearchParams()
@@ -325,19 +339,30 @@ export function InvoiceNewPage() {
   const encounterId = params.get('venue') ?? undefined
   const ticketId = params.get('ticket') ?? undefined
   const nextName = params.get('suite')
+  const surgeryId = params.get('intervention') ?? ''
   const { user } = useAuth()
-  const patientQuery = usePatient(patientId)
   const session = useMyOpenSession(user?.userId ?? '')
+  // Liste de l'établissement de la session de caisse (c'est là que la base facture).
+  const toBill = useSurgeriesToBill(surgeryId ? (session.data?.facility_id ?? '') : '')
+  // Gardée une fois trouvée : la ligne ne disparaît pas de l'écran quand la liste est rafraîchie
+  // (pendant l'encaissement) ; si un autre poste l'a facturée entre-temps, la base le dira.
+  const [keptRow, setKeptRow] = useState<SurgeryToBill | undefined>(undefined)
+  const foundRow = toBill.data?.find((t) => t.surgery_id === surgeryId && t.patient_id === patientId)
+  if (foundRow && foundRow.surgery_id !== keptRow?.surgery_id) setKeptRow(foundRow)
+  const surgeryRow = keptRow?.surgery_id === surgeryId ? keptRow : foundRow
+  const patientQuery = usePatient(patientId)
   const catalog = useCatalog()
   const methods = usePaymentMethods()
-  const backTo = ticketId ? '/file-attente' : patientId ? `/patients/${patientId}` : '/caisse'
+  const backTo = ticketId ? '/file-attente' : surgeryId || !patientId ? '/caisse' : `/patients/${patientId}`
   const patient = patientQuery.data?.patient
   // La venue a déjà une facture à payer (dispense en attente, reste à payer) : on la reprend.
   // Hors file (fiche patient) : la venue en cours du patient, comme le fait la base.
-  const openEncounter = useOpenEncounter(encounterId ? '' : patientId)
-  const lookupEncounter = encounterId ?? openEncounter.data?.encounter.id ?? ''
+  // Forfait du bloc : jamais rattaché à une venue, donc pas de reprise d'une facture de venue.
+  const openEncounter = useOpenEncounter(encounterId || surgeryId ? '' : patientId)
+  const lookupEncounter = surgeryId ? '' : (encounterId ?? openEncounter.data?.encounter.id ?? '')
   const openInvoice = useEncounterOpenInvoice(lookupEncounter)
   const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error ?? openEncounter.error
+    ?? toBill.error
   // Relue à l'ouverture de l'écran : une facture annulée entre-temps ne renvoie pas vers elle.
   if (openInvoice.data && openInvoice.isFetchedAfterMount) {
     return <Navigate to={invoiceDuePath(openInvoice.data, ticketId, nextName, backTo)} replace />
@@ -351,14 +376,23 @@ export function InvoiceNewPage() {
         <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>
       ) : loadError ? (
         <p role="alert" className="text-red-800">{loadError.message}</p>
-      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (!encounterId && patientId !== '' && openEncounter.isPending)
-        || (lookupEncounter !== '' && !openInvoice.isFetchedAfterMount) ? (
+      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (!encounterId && !surgeryId && patientId !== '' && openEncounter.isPending)
+        || (lookupEncounter !== '' && !openInvoice.isFetchedAfterMount) || (surgeryId !== '' && session.data && toBill.isPending) ? (
         <p className="text-slate-600">Chargement…</p>
       ) : !patient ? (
         <p className="text-slate-700">Ce patient est introuvable.</p>
       ) : !session.data ? (
         <p className="text-slate-700">
           Votre session de caisse n’est pas ouverte. <Link to="/caisse" className="font-medium text-(--mod) underline">Ouvrir ma session</Link>, puis revenez facturer depuis la file d’attente.
+        </p>
+      ) : surgeryId && !surgeryRow ? (
+        <p className="text-slate-700">
+          Cette intervention n’est plus à facturer (déjà facturée ou annulée).{' '}
+          <Link to="/caisse" className="font-medium text-(--mod) underline">Revenir à la caisse</Link>
+        </p>
+      ) : surgeryRow && !catalog.data?.some((c) => c.id === surgeryRow.service_id) ? (
+        <p className="text-slate-700">
+          Le forfait de cette intervention n’est plus au catalogue des prix : prévenez le directeur financier.
         </p>
       ) : (
         <div className="space-y-5">
@@ -378,6 +412,7 @@ export function InvoiceNewPage() {
             catalog={catalog.data ?? []}
             methods={methods.data ?? []}
             backTo={backTo}
+            surgery={surgeryRow}
           />
         </div>
       )}

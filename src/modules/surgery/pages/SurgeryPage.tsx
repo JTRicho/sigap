@@ -11,7 +11,7 @@ import { AbortPanel, ChecklistPanel, StartPanel, TimesPanel } from '../component
 import { Field, Notice, Section, StatusBadge, UrgencyBadge } from '../components/Parts'
 import { ScheduleForm } from '../components/ScheduleForm'
 import { formatDuration, TEAM_ROLE_LABELS, URGENCY_LABELS } from '../components/surgeryDisplay'
-import { useCancelSurgery, useSurgery } from '../hooks/useSurgery'
+import { useCancelSurgery, useSurgery, useSurgeryBilling } from '../hooks/useSurgery'
 import type { SurgeryDetail, SurgeryStatus, TeamRole, Urgency } from '../types'
 
 function CancelForm({ surgeryId }: { surgeryId: string }) {
@@ -36,6 +36,37 @@ function CancelForm({ surgeryId }: { surgeryId: string }) {
   )
 }
 
+function BillingField({ surgeryId, status }: { surgeryId: string; status: SurgeryStatus }) {
+  const billing = useSurgeryBilling(surgeryId)
+  const b = billing.data
+  const value = billing.isPending
+    ? 'Chargement…'
+    : billing.isError
+      ? 'État indisponible'
+      : b?.status === 'PAID'
+        ? `Réglé (facture ${b.invoice_number ?? ''})`
+        : b?.status === 'DUE'
+          ? `Facturé (${b.invoice_number ?? ''}), pas encore réglé`
+          : status === 'REQUESTED'
+            ? 'Sera facturé à la caisse une fois l’intervention programmée'
+            : status === 'CANCELLED'
+              ? 'Non facturé'
+              : 'Pas encore facturé : la caisse le voit dans « Forfaits du bloc à facturer »'
+  const warn = status === 'CANCELLED' && (b?.status === 'PAID' || b?.status === 'DUE')
+  return (
+    <div className="sm:col-span-3">
+      <Field label="Forfait" value={value} />
+      {warn && (
+        <p className="mt-1 text-sm text-amber-900">
+          {b?.status === 'PAID'
+            ? 'Intervention annulée mais forfait déjà payé : voyez le remboursement avec le directeur financier.'
+            : 'Intervention annulée mais forfait facturé : demandez au directeur financier d’annuler la facture.'}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function Summary({ detail }: { detail: SurgeryDetail }) {
   const s = detail.surgery
   return (
@@ -57,6 +88,7 @@ function Summary({ detail }: { detail: SurgeryDetail }) {
           <Field label="Annulée" value={`${formatDayTime(s.cancelled_at ?? '')} par ${detail.cancelledByName ?? '—'} : ${s.cancel_reason ?? ''}`} />
         </div>
       )}
+      <BillingField surgeryId={s.id} status={s.status as SurgeryStatus} />
     </dl>
   )
 }
