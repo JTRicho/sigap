@@ -484,6 +484,28 @@ describe('forfaits du bloc', () => {
     expect(await screen.findByRole('link', { name: 'Ouvrir ma session' })).toBeInTheDocument()
   })
 
+  it('une facture à payer sur la venue du jour ne détourne pas la facturation du forfait', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, FORFAIT])
+    service.listSurgeriesToBill.mockResolvedValue([TO_BILL])
+    service.getEncounterOpenInvoice.mockResolvedValue('i-venue')
+    queue.getOpenEncounter.mockResolvedValue({ encounter: { id: 'e1' } } as never)
+    const router = renderAt('/caisse/facturer?patient=p1&intervention=sg1')
+    expect(await screen.findByText('Forfait de l’intervention INT-2026-000001')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/caisse/facturer')
+    expect(service.getEncounterOpenInvoice).not.toHaveBeenCalled()
+  })
+
+  it('forfait désactivé : la caisse le signale', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listSurgeriesToBill.mockResolvedValue([{ ...TO_BILL, service_active: false }])
+    renderAt('/caisse')
+    expect(await screen.findByText(/Forfait désactivé au catalogue/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Facturer/ })).not.toBeInTheDocument()
+  })
+
   it('un forfait du bloc n’apparaît jamais dans « Ajouter un acte »', async () => {
     loginAs(CAISSIER)
     service.getMyOpenSession.mockResolvedValue(SESSION)

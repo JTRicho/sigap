@@ -451,4 +451,13 @@ describe('forfait de l’intervention', () => {
     renderAt('/bloc/s1')
     expect(await screen.findByText(/demandez au directeur financier d’annuler la facture/)).toBeInTheDocument()
   })
+
+  it('intervention annulée mais forfait payé : remboursement à voir avec le directeur financier', async () => {
+    loginAs(CHIRURGIEN)
+    service.getSurgery.mockResolvedValue(detail({ status: 'CANCELLED', cancel_reason: 'Patient transféré',
+      cancelled_at: '2026-12-14T07:00:00Z', cancelled_by: 'u-chir' }))
+    service.getSurgeryBilling.mockResolvedValue({ status: 'PAID', invoice_number: 'FAC-2026-000006' })
+    renderAt('/bloc/s1')
+    expect(await screen.findByText(/voyez le remboursement avec le directeur financier/)).toBeInTheDocument()
+  })
 })

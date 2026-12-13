@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(57);
+select plan(66);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -63,6 +63,10 @@ $$;
 create function pg_temp.catalog_version(p_code text) returns timestamptz language sql security definer as $$
   select updated_at from public.service_catalog where code = p_code
 $$;
+create function pg_temp.event_encounter(p_type text, p_entity uuid) returns text language sql security definer as $$
+  select payload ->> 'encounter_id' from public.domain_events where event_type = p_type and entity_id = p_entity
+$$;
+grant execute on function pg_temp.event_encounter(text, uuid) to authenticated;
 grant execute on function pg_temp.qid(text), pg_temp.eid(text), pg_temp.tid(text), pg_temp.catalog_version(text)
   to authenticated;
 grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.proc(text), pg_temp.room(text),
@@ -171,6 +175,8 @@ select lives_ok(
       jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CONS-GEN'))), pg_temp.mid('CASH'),
       pg_temp.eid('HOUNKPÈ'), 5000)$$,
   'un forfait à payer ne bloque pas la facture de la consultation du jour');
+select is(pg_temp.event_encounter('invoice.waiver_requested', (pg_temp.inv('HOUNKPÈ')).id), null,
+          'l''événement du forfait ne cite aucune venue');
 select is(pg_temp.to_bill(), '{}'::text[], 'plus rien à facturer');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001006');
@@ -205,6 +211,25 @@ select lives_ok($$select public.bill_surgery(pg_temp.sid('DOSSOU'), pg_temp.mid(
 select is((select count(*)::int from public.invoices where surgery_id = pg_temp.sid('DOSSOU')), 2,
           'deux factures : une annulée, une payée');
 
+
+-- Dispense en attente sur la venue du jour : le forfait se facture quand même ; la venue
+-- s'annule malgré un forfait à payer.
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select lives_ok($$select public.open_encounter(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101', null, 'NORMAL',
+                                               pg_temp.qid('CASHIER'))$$, 'venue AGOSSOU');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select lives_ok($$select public.request_invoice_waiver(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',
+                    jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CONS-GEN'))), 'INDIGENT', 'Sans ressources',
+                    pg_temp.eid('AGOSSOU'))$$, 'dispense en attente sur la consultation d''AGOSSOU');
+select pg_temp.login('00000000-0000-4000-8000-000000001006');
+select lives_ok($$select pg_temp.schedule('AGOSSOU', 'BLOC-5', date_trunc('day', now()) + interval '5 days 8 hours')$$,
+                'AGOSSOU programmée');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select lives_ok($$select public.request_surgery_waiver(pg_temp.sid('AGOSSOU'), 'INDIGENT', 'Sans ressources')$$,
+                'le forfait se facture malgré la dispense en attente sur la venue');
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select lives_ok($$select public.cancel_encounter(pg_temp.eid('AGOSSOU'), 'Venue ouverte par erreur')$$,
+                'la venue s''annule : le forfait à payer n''y est pas rattaché');
 
 -- Forfait mal rangé au catalogue, forfait désactivé ----------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
@@ -247,6 +272,17 @@ select throws_ok($$select public.decide_invoice_waiver(w.id, true, 60000, 'Accor
                    from public.invoice_waivers w where w.invoice_id = (pg_temp.inv('KPADONOU')).id$$, '22023',
                  'Cette intervention a été annulée : son forfait ne s''encaisse plus. Le directeur financier annule la facture.',
                  'plus de dispense pour le forfait d''une intervention annulée');
+select lives_ok($$select public.decide_invoice_waiver(w.id, false, null, 'Intervention annulée')
+                  from public.invoice_waivers w where w.invoice_id = (pg_temp.inv('KPADONOU')).id$$,
+                'refuser la dispense reste possible');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select throws_ok($$select public.pay_invoice_balance((pg_temp.inv('KPADONOU')).id, pg_temp.mid('CASH'), 60000)$$, '22023',
+                 'Cette intervention a été annulée : son forfait ne s''encaisse plus. Le directeur financier annule la facture.',
+                 'le forfait d''une intervention annulée ne s''encaisse plus');
+select throws_ok($$select public.request_waiver_for_invoice((pg_temp.inv('KPADONOU')).id, 'INDIGENT', 'Sans ressources')$$,
+                 '22023',
+                 'Cette intervention a été annulée : son forfait ne s''encaisse plus. Le directeur financier annule la facture.',
+                 'ni nouvelle demande de dispense');
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select lives_ok($$select public.cancel_invoice((pg_temp.inv('KPADONOU')).id, 'Intervention annulée')$$,
                 'le directeur financier annule la facture du forfait');

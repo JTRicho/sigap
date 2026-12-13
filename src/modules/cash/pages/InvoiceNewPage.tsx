@@ -357,8 +357,9 @@ export function InvoiceNewPage() {
   const patient = patientQuery.data?.patient
   // La venue a déjà une facture à payer (dispense en attente, reste à payer) : on la reprend.
   // Hors file (fiche patient) : la venue en cours du patient, comme le fait la base.
-  const openEncounter = useOpenEncounter(encounterId ? '' : patientId)
-  const lookupEncounter = encounterId ?? openEncounter.data?.encounter.id ?? ''
+  // Forfait du bloc : jamais rattaché à une venue, donc pas de reprise d'une facture de venue.
+  const openEncounter = useOpenEncounter(encounterId || surgeryId ? '' : patientId)
+  const lookupEncounter = surgeryId ? '' : (encounterId ?? openEncounter.data?.encounter.id ?? '')
   const openInvoice = useEncounterOpenInvoice(lookupEncounter)
   const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error ?? openEncounter.error
     ?? toBill.error
@@ -375,7 +376,7 @@ export function InvoiceNewPage() {
         <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>
       ) : loadError ? (
         <p role="alert" className="text-red-800">{loadError.message}</p>
-      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (!encounterId && patientId !== '' && openEncounter.isPending)
+      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (!encounterId && !surgeryId && patientId !== '' && openEncounter.isPending)
         || (lookupEncounter !== '' && !openInvoice.isFetchedAfterMount) || (surgeryId !== '' && session.data && toBill.isPending) ? (
         <p className="text-slate-600">Chargement…</p>
       ) : !patient ? (

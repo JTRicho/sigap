@@ -185,6 +185,9 @@ export function useRequestWaiver() {
     mutationFn: service.requestWaiver,
     onSuccess: invalidate,
     onError: (error) => {
+      if (error instanceof ServiceError && error.code === '22023') {
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
+      }
       if (error instanceof ServiceError && error.code === '40001') {
         return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
       }

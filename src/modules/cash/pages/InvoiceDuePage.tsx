@@ -198,9 +198,14 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
 
   if (due.invoice.status === 'CANCELLED') {
     const params = new URLSearchParams({ patient: due.invoice.patient_id })
-    if (due.invoice.encounter_id) params.set('venue', due.invoice.encounter_id)
-    if (flow.ticketId) params.set('ticket', flow.ticketId)
-    if (flow.nextName) params.set('suite', flow.nextName)
+    if (due.invoice.surgery_id) {
+      // Forfait du bloc : on refacture le forfait de l'intervention (jamais une consultation).
+      params.set('intervention', due.invoice.surgery_id)
+    } else {
+      if (due.invoice.encounter_id) params.set('venue', due.invoice.encounter_id)
+      if (flow.ticketId) params.set('ticket', flow.ticketId)
+      if (flow.nextName) params.set('suite', flow.nextName)
+    }
     return (
       <div className="space-y-2">
         <p className="text-slate-700">Cette facture a été annulée par le directeur financier.</p>
