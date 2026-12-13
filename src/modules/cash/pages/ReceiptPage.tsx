@@ -119,7 +119,7 @@ export function ReceiptPage() {
           <footer className="text-center text-slate-600">
             {data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
             {data.issuedByName && <p>Caissier : {data.issuedByName}</p>}
-            <p className="mt-2">Merci de conserver ce reçu.</p>
+            {data.invoice.status !== 'CANCELLED' && data.payment && <p className="mt-2">Merci de conserver ce reçu.</p>}
           </footer>
         </article>
       )}

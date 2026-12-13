@@ -164,7 +164,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                               : completeLabel}
                       </Button>
                     )}
-                    {/* Le patient s'éloigne un moment (chercher de l'argent…) : il retrouve sa place plus tard. */}
+                    {/* Le patient s'éloigne un moment (chercher de l'argent…) : il repasse en fin de file. */}
                     {!confirmEnd && (
                       <Button variant="outline" disabled={busy} onClick={() => run('requeue', mine)}>Remettre en attente</Button>
                     )}

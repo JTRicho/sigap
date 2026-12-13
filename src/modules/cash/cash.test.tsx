@@ -165,7 +165,7 @@ describe('facturer et encaisser', () => {
       lines: [{ serviceId: 'c1', quantity: 1 }, { serviceId: 'c2', quantity: 2 }],
     })
     expect(input.requestId).toMatch(/^[0-9a-f-]{36}$/)
-    expect(sessionStorage.getItem('sigap.cash.request:p1:e1:t1')).toBeNull()
+    expect(sessionStorage.getItem('sigap.cash.request:u-caisse:p1:t1')).toBeNull()
   })
 
   it('après un échec réseau, le nouvel essai garde le même identifiant de demande (même après rechargement)', async () => {
@@ -177,7 +177,7 @@ describe('facturer et encaisser', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Encaisser et envoyer à : Consultation' }))
     await screen.findByRole('alert')
     const first = service.createInvoiceAndPay.mock.calls[0][0].requestId
-    expect(sessionStorage.getItem('sigap.cash.request:p1:e1:t1')).toBe(first)
+    expect(sessionStorage.getItem('sigap.cash.request:u-caisse:p1:t1')).toBe(first)
     // L'écran est rechargé : même demande.
     document.body.innerHTML = ''
     renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')

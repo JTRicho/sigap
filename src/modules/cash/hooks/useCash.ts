@@ -115,5 +115,7 @@ export function useEncounterPaidInvoice(encounterId: string, enabled = true) {
     queryKey: ['billing', 'encounter', encounterId],
     queryFn: () => service.getEncounterPaidInvoice(encounterId),
     enabled: enabled && encounterId !== '',
+    // Une facture annulée ou créée ailleurs se voit sans recharger la page.
+    refetchInterval: 20_000,
   })
 }

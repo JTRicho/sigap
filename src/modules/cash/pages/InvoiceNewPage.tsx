@@ -15,13 +15,15 @@ import type { CatalogItem, DraftLine, PaymentMethod } from '../types'
 const DEFAULT_SERVICE_CODE = 'CONS-GEN'
 
 /**
- * Identifiant de la demande, gardé le temps de l'onglet : après une coupure réseau ou un
- * rechargement de page, le nouvel essai rend la facture déjà enregistrée au lieu d'en créer une 2e.
+ * Identifiant de la demande. Depuis la file (un ticket = un passage à la caisse), il est gardé
+ * le temps de l'onglet : après une coupure réseau ou un rechargement de page, le nouvel essai rend
+ * la facture déjà enregistrée au lieu d'en créer une 2e. Hors file, il vit le temps de l'écran.
  */
-function requestKey(patientId: string, encounterId?: string, ticketId?: string): string {
-  return `sigap.cash.request:${patientId}:${encounterId ?? ''}:${ticketId ?? ''}`
+function requestKey(userId: string, patientId: string, ticketId?: string): string | null {
+  return ticketId ? `sigap.cash.request:${userId}:${patientId}:${ticketId}` : null
 }
-function loadRequestId(key: string): string {
+function loadRequestId(key: string | null): string {
+  if (!key) return crypto.randomUUID()
   try {
     const existing = sessionStorage.getItem(key)
     if (existing) return existing
@@ -32,7 +34,8 @@ function loadRequestId(key: string): string {
     return crypto.randomUUID()
   }
 }
-function forgetRequestId(key: string) {
+function forgetRequestId(key: string | null) {
+  if (!key) return
   try {
     sessionStorage.removeItem(key)
   } catch {
@@ -46,6 +49,7 @@ function isTicketError(message: string | undefined): boolean {
 }
 
 interface FormProps {
+  userId: string
   patientId: string
   facilityId: string
   encounterId?: string
@@ -56,7 +60,7 @@ interface FormProps {
   backTo: string
 }
 
-function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo }: FormProps) {
+function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo }: FormProps) {
   const navigate = useNavigate()
   const pay = useInvoiceAndPay()
   const defaultItem = catalog.find((c) => c.code === DEFAULT_SERVICE_CODE)
@@ -67,7 +71,7 @@ function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, c
   const [withoutTicket, setWithoutTicket] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [toAdd, setToAdd] = useState('')
-  const storageKey = requestKey(patientId, encounterId, ticketId)
+  const storageKey = requestKey(userId, patientId, ticketId)
   // Un identifiant par demande : double clic, coupure réseau ou rechargement ne facturent qu'une fois.
   const [requestId] = useState(() => loadRequestId(storageKey))
 
@@ -285,6 +289,7 @@ export function InvoiceNewPage() {
             </p>
           </div>
           <InvoiceForm
+            userId={user.userId}
             patientId={patientId}
             facilityId={user.facilityId}
             encounterId={encounterId}
