@@ -10,7 +10,6 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return {
     ...original,
-    getSession: vi.fn(),
     onSessionChange: vi.fn(() => () => {}),
     loadUserContext: vi.fn(),
     signIn: vi.fn(),
@@ -29,8 +28,16 @@ const CAISSIER: UserContext = {
   permissions: ['patient.view', 'queue.view', 'payment.create', 'cash.open_session'],
 }
 
+/** Simule la session lue au démarrage (événement INITIAL_SESSION de Supabase). */
+function sessionOf(userId: string | null) {
+  mocked.onSessionChange.mockImplementation((callback) => {
+    queueMicrotask(() => callback(userId ? ({ user: { id: userId } } as never) : null))
+    return () => {}
+  })
+}
+
 function signedIn(user: UserContext) {
-  mocked.getSession.mockResolvedValue({ user: { id: user.userId } } as never)
+  sessionOf(user.userId)
   mocked.loadUserContext.mockResolvedValue(user)
 }
 
@@ -42,12 +49,11 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocked.onSessionChange.mockImplementation(() => () => {})
+  sessionOf(null)
 })
 
 describe('routes', () => {
   it('envoie vers la connexion quand personne n’est connecté', async () => {
-    mocked.getSession.mockResolvedValue(null)
     const router = renderAt('/caisse')
     expect(await screen.findByRole('heading', { name: 'Connexion' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/connexion')
@@ -65,14 +71,24 @@ describe('routes', () => {
     expect(screen.getByText('Aïcha Caissière')).toBeInTheDocument()
   })
 
-  it("refuse poliment un module que le rôle n'a pas", async () => {
+  it("refuse poliment un module que le rôle n'a pas, avec un retour", async () => {
     signedIn(CAISSIER)
     renderAt('/bloc')
     expect(await screen.findByRole('heading', { name: 'Accès non autorisé' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Retour au tableau de bord' })).toBeInTheDocument()
+  })
+
+  it('déconnecte depuis le menu', async () => {
+    signedIn(CAISSIER)
+    mocked.signOut.mockResolvedValue()
+    renderAt('/')
+    await userEvent.click(await screen.findByRole('button', { name: 'Se déconnecter' }))
+    expect(mocked.signOut).toHaveBeenCalledOnce()
+    expect(await screen.findByRole('heading', { name: 'Connexion' })).toBeInTheDocument()
   })
 
   it('montre une erreur en français si le profil ne se charge pas', async () => {
-    mocked.getSession.mockResolvedValue({ user: { id: 'u1' } } as never)
+    sessionOf('u1')
     mocked.loadUserContext.mockRejectedValue(new authService.AuthError("Votre compte n'est pas actif."))
     renderAt('/')
     expect(await screen.findByRole('alert')).toHaveTextContent("Votre compte n'est pas actif.")
@@ -88,7 +104,6 @@ describe('routes', () => {
 
 describe('écran de connexion', () => {
   it('demande les deux champs avant d’appeler le serveur', async () => {
-    mocked.getSession.mockResolvedValue(null)
     renderAt('/connexion')
     await userEvent.click(await screen.findByRole('button', { name: 'Se connecter' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Saisissez votre adresse e-mail et votre mot de passe.')
@@ -96,7 +111,6 @@ describe('écran de connexion', () => {
   })
 
   it('affiche le message du serveur en cas de mauvais mot de passe', async () => {
-    mocked.getSession.mockResolvedValue(null)
     mocked.signIn.mockRejectedValue(new authService.AuthError('Adresse e-mail ou mot de passe incorrect.'))
     renderAt('/connexion')
     await userEvent.type(await screen.findByLabelText('Adresse e-mail'), 'caisse@sainte-leonie.example')
@@ -106,5 +120,38 @@ describe('écran de connexion', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Adresse e-mail ou mot de passe incorrect.'),
     )
     expect(mocked.signIn).toHaveBeenCalledWith('caisse@sainte-leonie.example', 'mauvais')
+  })
+
+  it('ramène à la page demandée après une connexion réussie', async () => {
+    let notify: ((session: never) => void) | undefined
+    mocked.onSessionChange.mockImplementation((callback) => {
+      notify = callback as never
+      queueMicrotask(() => callback(null))
+      return () => {}
+    })
+    mocked.loadUserContext.mockResolvedValue(CAISSIER)
+    mocked.signIn.mockImplementation(async () => notify?.({ user: { id: CAISSIER.userId } } as never))
+    const router = renderAt('/caisse')
+    await userEvent.type(await screen.findByLabelText('Adresse e-mail'), 'caisse@sainte-leonie.example')
+    await userEvent.type(screen.getByLabelText('Mot de passe'), 'Sigap2026!')
+    await userEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+    expect(await screen.findByRole('heading', { name: 'Caisse' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/caisse')
+  })
+
+  it("affiche l'erreur de profil après un mot de passe accepté", async () => {
+    let notify: ((session: never) => void) | undefined
+    mocked.onSessionChange.mockImplementation((callback) => {
+      notify = callback as never
+      queueMicrotask(() => callback(null))
+      return () => {}
+    })
+    mocked.loadUserContext.mockRejectedValue(new authService.AuthError("Votre compte n'est pas actif."))
+    mocked.signIn.mockImplementation(async () => notify?.({ user: { id: 'u2' } } as never))
+    renderAt('/connexion')
+    await userEvent.type(await screen.findByLabelText('Adresse e-mail'), 'x@sainte-leonie.example')
+    await userEvent.type(screen.getByLabelText('Mot de passe'), 'Sigap2026!')
+    await userEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Votre compte n'est pas actif.")
   })
 })

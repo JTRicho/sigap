@@ -16,28 +16,39 @@ export function AppShell() {
 
   return (
     <div className="flex h-dvh overflow-hidden bg-shell text-shell-text">
-      <nav aria-label="Menu principal" className="flex w-24 shrink-0 flex-col items-center gap-3 overflow-y-auto py-4">
-        <RailTile to="/" end label="Tableau de bord" icon="grid" activeColor="var(--color-brand-600)" />
+      <nav aria-label="Menu principal" className="flex w-24 shrink-0 flex-col items-center gap-2.5 py-4">
+        <RailTile
+          to="/"
+          end
+          label="Tableau de bord"
+          shortLabel="accueil"
+          icon="grid"
+          activeColor={moduleColorVar('queue')}
+        />
         <DateTile />
-        <div className="my-1 h-px w-12 bg-shell-tile" aria-hidden="true" />
-        {modules.map((m) => (
-          <RailTile
-            key={m.key}
-            to={m.path}
-            label={m.label}
-            shortLabel={m.shortLabel}
-            icon={m.icon}
-            activeColor={moduleColorVar(m.color)}
-          />
-        ))}
+        <div className="my-0.5 h-px w-12 shrink-0 bg-shell-tile" aria-hidden="true" />
+        {/* Seule la liste des modules défile : la déconnexion reste toujours visible. */}
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-y-auto">
+          {modules.map((m) => (
+            <RailTile
+              key={m.key}
+              to={m.path}
+              label={m.label}
+              shortLabel={m.shortLabel}
+              icon={m.icon}
+              activeColor={moduleColorVar(m.color)}
+            />
+          ))}
+        </div>
         <button
           type="button"
-          onClick={() => void signOut()}
+          onClick={() => signOut().catch(() => undefined)}
           title="Se déconnecter"
           aria-label="Se déconnecter"
-          className="mt-auto flex size-12 shrink-0 items-center justify-center rounded-md bg-shell-deep text-shell-muted transition hover:bg-shell-tile hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+          className="flex h-14 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-sm bg-shell-deep text-shell-text transition hover:bg-shell-tile focus-visible:outline-2 focus-visible:outline-white"
         >
           <Icon name="logout" className="size-5" />
+          <span className="text-[11.5px] leading-none">quitter</span>
         </button>
       </nav>
 
@@ -45,7 +56,7 @@ export function AppShell() {
         <Outlet />
       </main>
 
-      <aside aria-label="Contexte" className="hidden w-72 shrink-0 overflow-y-auto p-5 lg:block">
+      <aside aria-label="Contexte" className="hidden shrink-0 overflow-y-auto p-5 lg:block lg:w-64 xl:w-72">
         <ContextPanel />
       </aside>
     </div>

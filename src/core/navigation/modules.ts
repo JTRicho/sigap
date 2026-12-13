@@ -49,7 +49,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'queue',
     label: "File d'attente",
-    shortLabel: 'file',
+    shortLabel: 'attente',
     path: '/file-attente',
     color: 'queue',
     icon: 'queue',
@@ -69,7 +69,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'consultation',
     label: 'Consultations',
-    shortLabel: 'consult.',
+    shortLabel: 'consultation',
     path: '/consultations',
     color: 'consultation',
     icon: 'stethoscope',
@@ -99,7 +99,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'surgery',
     label: 'Bloc opératoire',
-    shortLabel: 'bloc',
+    shortLabel: 'bloc op.',
     path: '/bloc',
     color: 'surgery',
     icon: 'scalpel',
@@ -142,11 +142,6 @@ export const APP_MODULES: AppModule[] = [
 export function visibleModules(permissions: Iterable<string>): AppModule[] {
   const granted = new Set(permissions)
   return APP_MODULES.filter((m) => m.anyOf.some((code) => granted.has(code)))
-}
-
-/** Module correspondant à une adresse (ou undefined). */
-export function moduleForPath(pathname: string): AppModule | undefined {
-  return APP_MODULES.find((m) => pathname === m.path || pathname.startsWith(`${m.path}/`))
 }
 
 /** Variable CSS de la couleur d'un module, à utiliser dans un style inline. */

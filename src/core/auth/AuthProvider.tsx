@@ -3,7 +3,8 @@ import { AuthContext, type AuthState } from './authContext'
 import * as authService from './authService'
 import type { UserContext } from './authService'
 
-const LOAD_TIMEOUT_MS = 8000
+// Deux allers-retours vers le serveur : on laisse de la marge pour les réseaux mobiles lents.
+const LOAD_TIMEOUT_MS = 15000
 
 interface LoadResult {
   userId: string
@@ -44,21 +45,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [result, setResult] = useState<LoadResult | null>(null)
   const [attempt, setAttempt] = useState(0)
 
-  // 1. Lire la session au démarrage, puis suivre les connexions / déconnexions.
-  useEffect(() => {
-    let active = true
-    authService
-      .getSession()
-      .then((session) => active && setSessionUserId(session?.user.id ?? null))
-      .catch(() => active && setSessionUserId(null))
-    // On ne fait aucun appel réseau dans ce rappel (recommandation Supabase) :
-    // on note seulement qui est connecté, l'effet suivant charge le reste.
-    const stop = authService.onSessionChange((session) => setSessionUserId(session?.user.id ?? null))
-    return () => {
-      active = false
-      stop()
-    }
-  }, [])
+  // 1. Suivre la session : au démarrage, puis à chaque connexion / déconnexion.
+  // On ne fait aucun appel réseau dans ce rappel (recommandation Supabase) :
+  // on note seulement qui est connecté, l'effet suivant charge le reste.
+  useEffect(() => authService.onSessionChange((session) => setSessionUserId(session?.user.id ?? null)), [])
 
   // 2. Charger profil, rôles et permissions quand la personne connectée change.
   useEffect(() => {

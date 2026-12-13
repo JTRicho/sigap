@@ -10,7 +10,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   if (status === 'loading') return <FullScreenStatus message="Chargement de votre espace…" />
   if (status === 'signed_out') {
-    return <Navigate to="/connexion" replace state={{ from: location.pathname }} />
+    return <Navigate to="/connexion" replace state={{ from: location.pathname + location.search }} />
   }
   if (status === 'error') {
     return (

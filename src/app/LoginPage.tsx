@@ -7,6 +7,15 @@ import { Button } from '@/core/ui/Button'
 import { Icon } from '@/core/ui/Icon'
 import { TextField } from '@/core/ui/TextField'
 
+/** Page où revenir après connexion : uniquement une adresse interne à l'application. */
+function safeReturnPath(state: unknown): string {
+  const from = (state as { from?: unknown } | null)?.from
+  if (typeof from !== 'string' || !from.startsWith('/') || from.startsWith('//') || from === '/connexion') {
+    return '/'
+  }
+  return from
+}
+
 /** Écran de connexion (adresse e-mail + mot de passe). */
 export function LoginPage() {
   const { status, signIn } = useAuth()
@@ -16,10 +25,13 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (status === 'signed_in') {
-    const from = (location.state as { from?: string } | null)?.from
-    return <Navigate to={from && from !== '/connexion' ? from : '/'} replace />
+  // Connecté (ou profil en erreur) : on quitte l'écran de connexion. En cas d'erreur de
+  // profil, l'écran suivant affiche le message avec « Réessayer » et « Se déconnecter ».
+  if (status === 'signed_in' || status === 'error') {
+    return <Navigate to={safeReturnPath(location.state)} replace />
   }
+  // Mot de passe accepté, profil en cours de chargement : le formulaire reste bloqué.
+  const busy = submitting || status === 'loading'
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -42,10 +54,10 @@ export function LoginPage() {
     }
   }
 
-  const style = { '--mod': 'var(--color-brand-600)' } as CSSProperties
+  const style = { '--mod': 'var(--color-mod-queue)' } as CSSProperties
   return (
     <div className="flex min-h-dvh items-center justify-center bg-shell px-4 py-10">
-      <div style={style} className="w-full max-w-md overflow-hidden rounded-md bg-white shadow-2xl">
+      <div style={style} className="w-full max-w-md overflow-hidden rounded-sm bg-white shadow-2xl">
         <header className="flex items-center gap-3 bg-(--mod) px-6 py-4 text-white">
           <Icon name="lock" className="size-5" />
           <h1 className="text-lg font-semibold">Connexion</h1>
@@ -62,7 +74,7 @@ export function LoginPage() {
               autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              disabled={submitting}
+              disabled={busy}
             />
             <TextField
               label="Mot de passe"
@@ -70,15 +82,15 @@ export function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              disabled={submitting}
+              disabled={busy}
             />
             {error && (
               <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
                 {error}
               </p>
             )}
-            <Button type="submit" variant="module" className="w-full py-2.5 text-base" disabled={submitting}>
-              {submitting ? 'Connexion…' : 'Se connecter'}
+            <Button type="submit" variant="module" className="w-full py-2.5 text-base" disabled={busy}>
+              {busy ? 'Connexion…' : 'Se connecter'}
             </Button>
           </form>
           <p className="mt-6 text-center text-xs text-slate-500">

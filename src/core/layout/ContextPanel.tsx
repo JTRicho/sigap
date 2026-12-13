@@ -20,19 +20,16 @@ export function ContextPanel() {
       </div>
 
       <section aria-labelledby="patient-en-cours">
-        <h2 id="patient-en-cours" className="text-base font-medium text-sky-300">
+        <h2 id="patient-en-cours" className="text-xs font-semibold tracking-wide text-shell-muted uppercase">
           Patient en cours
         </h2>
-        <p className="mt-2 rounded-md border border-dashed border-shell-tile px-3 py-4 text-sm text-shell-muted">
-          Aucun dossier patient ouvert. Ouvrez un patient pour voir ici son volet médical et son volet
-          administratif.
-        </p>
+        <p className="mt-2 text-sm text-shell-muted">Aucun dossier ouvert.</p>
       </section>
 
       {canCreatePatient && (
         <Link
           to="/patients"
-          className="mt-auto flex size-36 flex-col justify-between rounded-md bg-shell-tile p-3 text-sm font-medium text-white transition hover:bg-shell-tile-hover focus-visible:outline-2 focus-visible:outline-white"
+          className="mt-auto flex size-36 flex-col justify-between rounded-sm bg-shell-tile p-3 text-sm font-medium text-white transition hover:bg-shell-tile-hover focus-visible:outline-2 focus-visible:outline-white"
         >
           <Icon name="user-plus" className="size-12 self-center" />
           Nouveau patient

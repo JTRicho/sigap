@@ -26,7 +26,8 @@ icônes copiées.
 - **Panneau de droite** (`core/layout/ContextPanel`) : nom de la personne connectée, son rôle, son
   établissement. Plus tard : le patient ouvert, avec son volet médical et son volet administratif
   en boutons, et le dossier de la consultation en cours.
-- En dessous de 1024 px de large, le panneau de droite se masque.
+- En dessous de 1024 px de large, le panneau de droite se masque ; il s'élargit au-delà de 1280 px.
+- Écran visé : 1366 × 768 (fréquent dans les cliniques). La déconnexion reste toujours visible.
 
 ## Une couleur par module
 
@@ -35,11 +36,11 @@ bouton principal. On sait où on est d'un coup d'œil.
 
 | Module | Jeton | Couleur |
 | --- | --- | --- |
-| Patients | `--color-mod-patients` | vert `#4f8f2a` |
+| Patients | `--color-mod-patients` | vert `#3f7a1f` |
 | File d'attente, tableau de bord | `--color-mod-queue` | bleu `#1f6fb8` |
-| Constantes | `--color-mod-vitals` | bleu canard `#0e7f9f` |
-| Consultations | `--color-mod-consultation` | orange `#c9600e` |
-| Caisse | `--color-mod-cash` | vert d'eau `#1d8a76` |
+| Constantes | `--color-mod-vitals` | bleu canard `#0b7090` |
+| Consultations | `--color-mod-consultation` | orange `#a94f08` |
+| Caisse | `--color-mod-cash` | vert d'eau `#16725f` |
 | Finances | `--color-mod-finance` | violet `#6f4bb0` |
 | Bloc opératoire | `--color-mod-surgery` | indigo `#4352b0` |
 | Maternité | `--color-mod-maternity` | rose `#c42a78` |
@@ -47,7 +48,8 @@ bouton principal. On sait où on est d'un coup d'œil.
 | Administration | `--color-mod-admin` | ardoise `#55606b` |
 
 Les couleurs sont un peu plus foncées que dans la référence, pour que le texte blanc du bandeau
-reste lisible (contraste d'au moins 3 pour 1 sur du texte gros et gras).
+reste lisible : contraste d'au moins 4,5 pour 1 avec le blanc, même pour les petits libellés
+(vérifié par la relecture du 13/12/2026).
 
 Dans un écran, la couleur du module est disponible dans la variable CSS `--mod` :
 `text-(--mod)`, `bg-(--mod)`, `border-(--mod)`.

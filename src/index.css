@@ -30,11 +30,11 @@
  * variables, car elles sont lues dans des styles inline (var(--color-mod-…)).
  */
 @theme static {
-  --color-mod-patients: #4f8f2a;
+  --color-mod-patients: #3f7a1f;
   --color-mod-queue: #1f6fb8;
-  --color-mod-vitals: #0e7f9f;
-  --color-mod-consultation: #c9600e;
-  --color-mod-cash: #1d8a76;
+  --color-mod-vitals: #0b7090;
+  --color-mod-consultation: #a94f08;
+  --color-mod-cash: #16725f;
   --color-mod-finance: #6f4bb0;
   --color-mod-surgery: #4352b0;
   --color-mod-maternity: #c42a78;

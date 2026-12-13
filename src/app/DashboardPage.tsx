@@ -26,7 +26,7 @@ export function DashboardPage() {
               <Link
                 to={m.path}
                 style={{ backgroundColor: moduleColorVar(m.color) }}
-                className="flex aspect-square flex-col justify-between rounded-md p-4 text-white shadow transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800"
+                className="flex aspect-square flex-col justify-between rounded-sm p-4 text-white shadow transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800"
               >
                 <Icon name={m.icon} className="size-10 self-center opacity-95" />
                 <span className="text-sm leading-tight font-semibold">{m.label}</span>

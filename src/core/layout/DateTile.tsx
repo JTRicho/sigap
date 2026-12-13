@@ -15,10 +15,10 @@ export function DateTile({ date }: { date?: Date }) {
       role="img"
       aria-label={`Aujourd'hui : ${full}`}
       title={full}
-      className="flex size-16 shrink-0 flex-col items-center justify-center rounded-md bg-shell-tile text-white"
+      className="flex h-[4.25rem] w-20 shrink-0 flex-col items-center justify-center rounded-sm bg-shell-tile text-white"
     >
       <span className="text-2xl leading-none font-semibold">{day}</span>
-      <span className="mt-1 text-[10.5px] leading-none">{month}</span>
+      <span className="mt-1 text-[11.5px] leading-none">{month}</span>
     </div>
   )
 }

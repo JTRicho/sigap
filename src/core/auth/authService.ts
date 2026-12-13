@@ -19,25 +19,27 @@ export class AuthError extends Error {}
 export async function signIn(email: string, password: string): Promise<void> {
   const { error } = await getSupabase().auth.signInWithPassword({ email: email.trim(), password })
   if (!error) return
-  if (error.status === 400 || error.code === 'invalid_credentials') {
+  if (error.code === 'invalid_credentials') {
     throw new AuthError('Adresse e-mail ou mot de passe incorrect.')
   }
-  if (error.status === 429) {
+  if (error.status === 429 || error.code === 'over_request_rate_limit') {
     throw new AuthError('Trop de tentatives. Patientez une minute puis réessayez.')
   }
   throw new AuthError('Connexion impossible pour le moment. Vérifiez le réseau puis réessayez.')
 }
 
+/**
+ * Déconnexion de CE poste. « local » efface la session enregistrée avant tout appel
+ * réseau : même sans connexion, personne ne reste connecté sur un poste partagé.
+ */
 export async function signOut(): Promise<void> {
-  await getSupabase().auth.signOut()
+  await getSupabase().auth.signOut({ scope: 'local' })
 }
 
-export async function getSession(): Promise<Session | null> {
-  const { data } = await getSupabase().auth.getSession()
-  return data.session
-}
-
-/** Prévient à chaque connexion / déconnexion. Renvoie la fonction pour arrêter d'écouter. */
+/**
+ * Prévient de la session au démarrage (événement INITIAL_SESSION), puis à chaque
+ * connexion / déconnexion. Renvoie la fonction pour arrêter d'écouter.
+ */
 export function onSessionChange(callback: (session: Session | null) => void): () => void {
   const { data } = getSupabase().auth.onAuthStateChange((_event, session) => callback(session))
   return () => data.subscription.unsubscribe()

@@ -22,13 +22,13 @@ export function RailTile({ to, label, shortLabel, icon, activeColor, end }: Rail
       aria-label={label}
       style={{ '--tile': activeColor } as CSSProperties}
       className={({ isActive }) =>
-        `flex size-16 shrink-0 flex-col items-center justify-center gap-1 rounded-md text-white transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+        `flex h-[4.25rem] w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-sm text-white transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
           isActive ? 'bg-(--tile) shadow-md' : 'bg-shell-tile hover:bg-shell-tile-hover'
         }`
       }
     >
       <Icon name={icon} className="size-6" />
-      {shortLabel && <span className="text-[10.5px] leading-none">{shortLabel}</span>}
+      {shortLabel && <span className="text-[11.5px] leading-none">{shortLabel}</span>}
     </NavLink>
   )
 }

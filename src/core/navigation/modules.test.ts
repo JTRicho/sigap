@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { moduleForPath, visibleModules } from './modules'
+import { visibleModules } from './modules'
 
 const keys = (perms: string[]) => visibleModules(perms).map((m) => m.key)
 
@@ -33,13 +33,5 @@ describe('visibleModules', () => {
 
   it("garde l'ordre du menu quel que soit l'ordre des permissions", () => {
     expect(keys(['maternity.view', 'patient.view', 'surgery.view'])).toEqual(['patients', 'surgery', 'maternity'])
-  })
-})
-
-describe('moduleForPath', () => {
-  it('trouve le module d’une adresse et de ses sous-pages', () => {
-    expect(moduleForPath('/bloc')?.key).toBe('surgery')
-    expect(moduleForPath('/bloc/planning')?.key).toBe('surgery')
-    expect(moduleForPath('/blocage')).toBeUndefined()
   })
 })

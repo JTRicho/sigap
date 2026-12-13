@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { APP_MODULES, visibleModules } from '@/core/navigation/modules'
 import { Icon } from '@/core/ui/Icon'
@@ -17,6 +18,12 @@ export function ModuleScreen({ moduleKey }: { moduleKey: string }) {
           Votre rôle ne donne pas accès à l'espace « {module.label} ». Si vous pensez que c'est une erreur,
           contactez l'administrateur.
         </p>
+        <Link
+          to="/"
+          className="mt-5 inline-flex min-h-9 items-center rounded-sm bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
+        >
+          Retour au tableau de bord
+        </Link>
       </ModulePage>
     )
   }
