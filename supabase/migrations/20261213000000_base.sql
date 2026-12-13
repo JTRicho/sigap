@@ -15,7 +15,8 @@ comment on schema app is 'SIGAP : fonctions et objets internes, non exposés par
 revoke all on schema app from public;
 grant usage on schema app to authenticated, service_role;
 
--- Met à jour automatiquement la colonne updated_at avant chaque UPDATE.
+-- Met à jour automatiquement updated_at (et updated_by si la table a cette colonne)
+-- avant chaque UPDATE.
 -- Usage : create trigger set_updated_at before update on <table>
 --         for each row execute function app.set_updated_at();
 create or replace function app.set_updated_at()
@@ -25,8 +26,11 @@ set search_path = ''
 as $$
 begin
   new.updated_at := now();
+  if to_jsonb(new) ? 'updated_by' then
+    new := jsonb_populate_record(new, jsonb_build_object('updated_by', auth.uid()));
+  end if;
   return new;
 end;
 $$;
 
-comment on function app.set_updated_at() is 'Trigger : renseigne updated_at à chaque modification.';
+comment on function app.set_updated_at() is 'Trigger : renseigne updated_at (et updated_by si présent) à chaque modification.';
