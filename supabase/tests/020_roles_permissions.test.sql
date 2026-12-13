@@ -6,13 +6,14 @@ set search_path = public, extensions;
 select plan(37);
 
 -- Référentiel ----------------------------------------------------------------
-select is((select count(*)::int from public.roles), 19, '19 rôles au référentiel');
-select is((select count(*)::int from public.roles where is_active), 11, '11 rôles actifs au MVP');
+select is((select count(*)::int from public.roles), 20, '20 rôles au référentiel');
+select is((select count(*)::int from public.roles where is_active), 13, '13 rôles actifs au MVP');
 select is(
   (select array_agg(code::text order by code) from public.roles where is_active),
   array['ADMIN_SYSTEME', 'AGENT_ACCUEIL', 'AIDE_SOIGNANT', 'ANESTHESISTE', 'CAISSIER',
-        'CHIRURGIEN', 'COMPTABLE', 'DIRECTEUR_FINANCIER', 'GYNECOLOGUE', 'MEDECIN_GENERALISTE', 'SAGE_FEMME'],
-  'les 11 rôles actifs sont ceux du MVP'
+        'CHIRURGIEN', 'COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER', 'GYNECOLOGUE', 'MEDECIN_CHEF',
+        'MEDECIN_GENERALISTE', 'SAGE_FEMME'],
+  'les 13 rôles actifs sont ceux du MVP'
 );
 select throws_ok(
   $$insert into public.permissions (code, module, action, description) values ('Billing.Validate', 'Billing', 'Validate', 'x')$$,

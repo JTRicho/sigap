@@ -365,6 +365,62 @@ isOneToOne: false
       referencedColumns: ["id","organization_id"]
     }
                   ]
+                },"invoice_waivers": {
+                  Row: {
+                    "amount": number | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"facility_id": string,"id": string,"invoice_id": string,"organization_id": string,"reason_type": string,"request_comment": string,"requested_at": string,"requested_by": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount"?: number | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"facility_id": string,"id"?: string,"invoice_id": string,"organization_id": string,"reason_type": string,"request_comment": string,"requested_at"?: string,"requested_by": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string,"organization_id"?: string,"reason_type"?: string,"request_comment"?: string,"requested_at"?: string,"requested_by"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "invoice_waivers_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoice_waivers_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoice_waivers_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "invoice_waivers_invoice"
+      columns: ["invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "invoice_balances"
+      referencedColumns: ["invoice_id","facility_id"]
+    },{
+      foreignKeyName: "invoice_waivers_invoice"
+      columns: ["invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "invoices"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "invoice_waivers_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoice_waivers_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"invoices": {
                   Row: {
                     "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id": string | null,"status": string,"subtotal": number,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
@@ -1030,7 +1086,7 @@ isOneToOne: false
           Views: {
             "invoice_balances": {
                   Row: {
-                    "amount_paid": number | null,"balance_due": number | null,"facility_id": string,"invoice_id": string,"status": string,"total_amount": number
+                    "amount_paid": number | null,"amount_waived": number | null,"balance_due": number | null,"facility_id": string,"invoice_id": string,"status": string,"total_amount": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1305,6 +1361,34 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"decide_invoice_waiver":
+{ Args: { "p_amount"?: number,"p_grant": boolean,"p_note"?: string,"p_waiver_id": string }; Returns: {
+              "amount": number | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"facility_id": string,
+"id": string,
+"invoice_id": string,
+"organization_id": string,
+"reason_type": string,
+"request_comment": string,
+"requested_at": string,
+"requested_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "invoice_waivers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "find_patient_duplicates":
 { Args: { "p_birth_date"?: string,"p_first_name": string,"p_last_name": string,"p_phone"?: string }; Returns: {
               "address": string | null,
@@ -1428,6 +1512,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"pay_invoice_balance":
+{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_invoice_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
+                           },
 "queue_board":
 { Args: { "p_facility_id": string }; Returns: {
               "arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
@@ -1461,6 +1548,37 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "vital_signs"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"request_invoice_waiver":
+{ Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+                           },
+"request_waiver_for_invoice":
+{ Args: { "p_comment": string,"p_invoice_id": string,"p_reason_type": string }; Returns: {
+              "amount": number | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"facility_id": string,
+"id": string,
+"invoice_id": string,
+"organization_id": string,
+"reason_type": string,
+"request_comment": string,
+"requested_at": string,
+"requested_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "invoice_waivers"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -1756,6 +1874,34 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "cash_sessions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"withdraw_invoice_waiver":
+{ Args: { "p_waiver_id": string }; Returns: {
+              "amount": number | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"facility_id": string,
+"id": string,
+"invoice_id": string,
+"organization_id": string,
+"reason_type": string,
+"request_comment": string,
+"requested_at": string,
+"requested_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "invoice_waivers"
         isOneToOne: true
         isSetofReturn: false
       } }
