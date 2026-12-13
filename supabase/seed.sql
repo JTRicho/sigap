@@ -101,7 +101,9 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
   ('00000000-0000-4000-8000-000000000001', null,                                   'PATIENT',   'PAT'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ENCOUNTER', 'VIS'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'INVOICE',   'FAC'),
-  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PAYMENT',   'PAY');
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PAYMENT',   'PAY'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'CONSULTATION', 'CON'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PRESCRIPTION', 'ORD');
 
 -- -----------------------------------------------------------------------------
 -- Caisse : modes de paiement, catalogue (prix FICTIFS, à remplacer), caisse
@@ -140,3 +142,103 @@ values
    '1956-01-01', true, 'Ouidah', 'Béninoise', 'WIDOWED', 'Retraitée', null, 'Cadjèhoun, Cotonou'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'TOSSOU', 'Gildas', null, 'M',
    '1979-11-02', false, 'Abomey', 'Béninoise', 'MARRIED', 'Chauffeur', '+229 01 66 10 20 30', 'Cocotomey, Abomey-Calavi');
+
+-- -----------------------------------------------------------------------------
+-- Consultation : diagnostics fréquents (CIM-10 de l'OMS) et médicaments courants.
+-- Listes de DÉMONSTRATION, à compléter et faire valider par l'équipe médicale.
+-- -----------------------------------------------------------------------------
+insert into public.diagnoses (organization_id, code, name)
+select '00000000-0000-4000-8000-000000000001', v.code, v.name
+from (values
+  ('B50.9', 'Paludisme à Plasmodium falciparum, sans précision'),
+  ('B54',   'Paludisme, sans précision'),
+  ('B50.0', 'Paludisme grave à Plasmodium falciparum avec complications cérébrales'),
+  ('A09',   'Diarrhée et gastro-entérite d''origine présumée infectieuse'),
+  ('A01.0', 'Fièvre typhoïde'),
+  ('A06.0', 'Dysenterie amibienne aiguë'),
+  ('B82.9', 'Parasitose intestinale, sans précision'),
+  ('J00',   'Rhinopharyngite aiguë (rhume banal)'),
+  ('J02.9', 'Pharyngite aiguë, sans précision'),
+  ('J03.9', 'Amygdalite aiguë, sans précision'),
+  ('J06.9', 'Infection aiguë des voies respiratoires supérieures, sans précision'),
+  ('J18.9', 'Pneumopathie, sans précision'),
+  ('J20.9', 'Bronchite aiguë, sans précision'),
+  ('J45.9', 'Asthme, sans précision'),
+  ('H66.9', 'Otite moyenne, sans précision'),
+  ('H10.9', 'Conjonctivite, sans précision'),
+  ('I10',   'Hypertension essentielle (primitive)'),
+  ('E11.9', 'Diabète de type 2, sans complication'),
+  ('E10.9', 'Diabète de type 1, sans complication'),
+  ('D50.9', 'Anémie par carence en fer, sans précision'),
+  ('D64.9', 'Anémie, sans précision'),
+  ('D57.1', 'Drépanocytose sans crise'),
+  ('D57.0', 'Drépanocytose avec crise'),
+  ('E44.0', 'Malnutrition protéino-énergétique modérée'),
+  ('E86',   'Déshydratation'),
+  ('N39.0', 'Infection des voies urinaires, siège non précisé'),
+  ('N76.0', 'Vaginite aiguë'),
+  ('A54.9', 'Infection gonococcique, sans précision'),
+  ('B20',   'Maladie due au VIH'),
+  ('A15.0', 'Tuberculose pulmonaire, confirmée'),
+  ('K29.7', 'Gastrite, sans précision'),
+  ('K30',   'Dyspepsie'),
+  ('K59.0', 'Constipation'),
+  ('R51',   'Céphalée'),
+  ('R50.9', 'Fièvre, sans précision'),
+  ('R10.4', 'Douleurs abdominales, autres et non précisées'),
+  ('M54.5', 'Lombalgie basse'),
+  ('M79.1', 'Myalgie'),
+  ('L30.9', 'Dermatite, sans précision'),
+  ('B35.4', 'Dermatophytose du corps (teigne)'),
+  ('T14.1', 'Plaie ouverte d''une partie du corps non précisée'),
+  ('Z34.9', 'Surveillance d''une grossesse normale, sans précision'),
+  ('O21.0', 'Hyperémèse gravidique bénigne'),
+  ('Z00.0', 'Examen médical général')
+) as v (code, name);
+
+insert into public.medications (organization_id, code, name, generic_name, form, strength)
+select '00000000-0000-4000-8000-000000000001', v.code, v.name, v.generic_name, v.form, v.strength
+from (values
+  ('ACT-AL',      'Artéméther + luméfantrine 20/120 mg, comprimé', 'Artéméther + luméfantrine', 'comprimé', '20/120 mg'),
+  ('ACT-ASAQ',    'Artésunate + amodiaquine 100/270 mg, comprimé', 'Artésunate + amodiaquine', 'comprimé', '100/270 mg'),
+  ('ARTESUN-INJ', 'Artésunate 60 mg, poudre injectable',        'Artésunate',               'injectable', '60 mg'),
+  ('QUIN-300',    'Quinine 300 mg, comprimé',                    'Quinine',                  'comprimé', '300 mg'),
+  ('PARA-500',    'Paracétamol 500 mg, comprimé',                'Paracétamol',              'comprimé', '500 mg'),
+  ('PARA-SIR',    'Paracétamol 120 mg/5 ml, sirop',              'Paracétamol',              'sirop', '120 mg/5 ml'),
+  ('IBU-400',     'Ibuprofène 400 mg, comprimé',                 'Ibuprofène',               'comprimé', '400 mg'),
+  ('DICLO-50',    'Diclofénac 50 mg, comprimé',                  'Diclofénac',               'comprimé', '50 mg'),
+  ('AMOX-500',    'Amoxicilline 500 mg, gélule',                 'Amoxicilline',             'gélule', '500 mg'),
+  ('AMOX-SIR',    'Amoxicilline 250 mg/5 ml, suspension buvable', 'Amoxicilline',            'suspension', '250 mg/5 ml'),
+  ('AMOXCLAV',    'Amoxicilline + acide clavulanique 1 g, comprimé', 'Amoxicilline + acide clavulanique', 'comprimé', '1 g'),
+  ('COTRI-960',   'Cotrimoxazole 800/160 mg, comprimé',          'Sulfaméthoxazole + triméthoprime', 'comprimé', '800/160 mg'),
+  ('CIPRO-500',   'Ciprofloxacine 500 mg, comprimé',             'Ciprofloxacine',           'comprimé', '500 mg'),
+  ('METRO-500',   'Métronidazole 500 mg, comprimé',              'Métronidazole',            'comprimé', '500 mg'),
+  ('DOXY-100',    'Doxycycline 100 mg, comprimé',                'Doxycycline',              'comprimé', '100 mg'),
+  ('AZITH-500',   'Azithromycine 500 mg, comprimé',              'Azithromycine',            'comprimé', '500 mg'),
+  ('CEFTRI-1G',   'Ceftriaxone 1 g, poudre injectable',          'Ceftriaxone',              'injectable', '1 g'),
+  ('GENTA-80',    'Gentamicine 80 mg, injectable',               'Gentamicine',              'injectable', '80 mg'),
+  ('ALBEN-400',   'Albendazole 400 mg, comprimé',                'Albendazole',              'comprimé', '400 mg'),
+  ('MEBEN-100',   'Mébendazole 100 mg, comprimé',                'Mébendazole',              'comprimé', '100 mg'),
+  ('SRO',         'Sels de réhydratation orale, sachet',         'Sels de réhydratation orale', 'sachet', null),
+  ('ZINC-20',     'Zinc 20 mg, comprimé dispersible',            'Zinc',                     'comprimé', '20 mg'),
+  ('OMEP-20',     'Oméprazole 20 mg, gélule',                    'Oméprazole',               'gélule', '20 mg'),
+  ('HYDRO-AL',    'Hydroxyde d''aluminium et de magnésium, suspension', 'Hydroxyde d''aluminium + magnésium', 'suspension', null),
+  ('BUTYL-10',    'Butylscopolamine 10 mg, comprimé',            'Butylscopolamine',         'comprimé', '10 mg'),
+  ('METOC-10',    'Métoclopramide 10 mg, comprimé',              'Métoclopramide',           'comprimé', '10 mg'),
+  ('AMLO-5',      'Amlodipine 5 mg, comprimé',                   'Amlodipine',               'comprimé', '5 mg'),
+  ('HCTZ-25',     'Hydrochlorothiazide 25 mg, comprimé',         'Hydrochlorothiazide',      'comprimé', '25 mg'),
+  ('CAPTO-25',    'Captopril 25 mg, comprimé',                   'Captopril',                'comprimé', '25 mg'),
+  ('METF-500',    'Metformine 500 mg, comprimé',                 'Metformine',               'comprimé', '500 mg'),
+  ('GLIB-5',      'Glibenclamide 5 mg, comprimé',                'Glibenclamide',            'comprimé', '5 mg'),
+  ('FER-FOL',     'Fer + acide folique 200/0,4 mg, comprimé',    'Sulfate ferreux + acide folique', 'comprimé', '200/0,4 mg'),
+  ('FOL-5',       'Acide folique 5 mg, comprimé',                'Acide folique',            'comprimé', '5 mg'),
+  ('SALBU-INH',   'Salbutamol 100 µg/dose, aérosol',             'Salbutamol',               'aérosol', '100 µg/dose'),
+  ('PRED-5',      'Prednisolone 5 mg, comprimé',                 'Prednisolone',             'comprimé', '5 mg'),
+  ('CHLORPH-4',   'Chlorphénamine 4 mg, comprimé',               'Chlorphénamine',           'comprimé', '4 mg'),
+  ('LORAT-10',    'Loratadine 10 mg, comprimé',                  'Loratadine',               'comprimé', '10 mg'),
+  ('CLOTRI-CR',   'Clotrimazole 1 %, crème',                     'Clotrimazole',             'crème', '1 %'),
+  ('CLOTRI-OV',   'Clotrimazole 500 mg, ovule',                  'Clotrimazole',             'ovule', '500 mg'),
+  ('NYST-SUSP',   'Nystatine 100 000 UI/ml, suspension buvable', 'Nystatine',                'suspension', '100 000 UI/ml'),
+  ('TETRA-POM',   'Tétracycline 1 %, pommade ophtalmique',       'Tétracycline',             'pommade ophtalmique', '1 %'),
+  ('VITB-CO',     'Vitamines du groupe B, comprimé',             'Vitamine B complexe',      'comprimé', null)
+) as v (code, name, generic_name, form, strength);

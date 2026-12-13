@@ -12,6 +12,20 @@ create function pg_temp.login(p_user text) returns void language sql as $$
 $$;
 grant execute on function pg_temp.login(text) to authenticated;
 
+-- Consultation minimale signée (motif, diagnostic principal libre), qui termine le passage.
+create function pg_temp.consult(p_ticket uuid) returns void language plpgsql as $f$
+declare
+  c public.consultations;
+begin
+  c := public.start_consultation(p_ticket);
+  c := public.save_consultation_draft(c.id, c.updated_at, 'Motif', null, null, null,
+         jsonb_build_array(jsonb_build_object('free_text', 'Bilan', 'diagnosis_type', 'PRIMARY')));
+  perform public.sign_consultation(c.id, c.updated_at, p_ticket);
+end;
+$f$;
+grant execute on function pg_temp.consult(uuid) to authenticated;
+
+
 -- Raccourcis vers les données du seed (lus en tant que postgres, avant le changement de rôle).
 create function pg_temp.pid(p_last_name text) returns uuid language sql as $$
   select id from public.patients where last_name = p_last_name
@@ -219,14 +233,14 @@ select lives_ok(
 );
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select lives_ok(
-  $$select public.start_ticket(t.id), public.complete_ticket(t.id)
+  $$select pg_temp.consult((public.start_ticket(t.id)).id)
     from public.call_next_ticket(pg_temp.qid('CONSULTATION')) t$$,
   'le médecin reçoit l''urgence'
 );
 select is((select patient_id from public.call_next_ticket(pg_temp.qid('CONSULTATION'))), pg_temp.pid('DOSSOU'),
           'le médecin appelle le patient suivant');
 select lives_ok(
-  $$select public.start_ticket(t.id), public.complete_ticket(t.id)
+  $$select pg_temp.consult((public.start_ticket(t.id)).id)
     from public.queue_tickets t where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CONSULTATION')$$,
   'le médecin termine'
 );

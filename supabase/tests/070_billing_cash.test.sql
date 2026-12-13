@@ -50,6 +50,20 @@ grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.qid(te
   pg_temp.tid(text), pg_temp.sid(text), pg_temp.mid(text), pg_temp.register(), pg_temp.session(),
   pg_temp.invoice(text), pg_temp.payment(text), pg_temp.session_row() to authenticated;
 
+-- Consultation minimale signée (motif, diagnostic principal libre), qui termine le passage.
+create function pg_temp.consult(p_ticket uuid) returns void language plpgsql as $f$
+declare
+  c public.consultations;
+begin
+  c := public.start_consultation(p_ticket);
+  c := public.save_consultation_draft(c.id, c.updated_at, 'Motif', null, null, null,
+         jsonb_build_array(jsonb_build_object('free_text', 'Bilan', 'diagnosis_type', 'PRIMARY')));
+  perform public.sign_consultation(c.id, c.updated_at, p_ticket);
+end;
+$f$;
+grant execute on function pg_temp.consult(uuid) to authenticated;
+
+
 select is(
   (select count(*)::int from pg_tables where schemaname = 'public'
      and tablename in ('payment_methods', 'service_catalog', 'cash_registers', 'cash_sessions', 'invoices',
@@ -273,7 +287,7 @@ select is((select balance_due from public.invoice_balances where invoice_id = (p
 -- Le médecin termine la consultation de l'urgence : la venue est close.
 select lives_ok(
   $$select public.call_ticket(pg_temp.tid('HOUNKPÈ')), public.start_ticket(pg_temp.tid('HOUNKPÈ')),
-           public.complete_ticket(pg_temp.tid('HOUNKPÈ'))$$, 'consultation de l''urgence terminée');
+           pg_temp.consult(pg_temp.tid('HOUNKPÈ'))$$, 'consultation de l''urgence terminée');
 
 -- Un acte ajouté après la consultation se facture encore sur la venue terminée.
 select pg_temp.login('00000000-0000-4000-8000-000000001004');

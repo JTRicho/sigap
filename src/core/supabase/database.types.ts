@@ -95,6 +95,120 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"consultation_addenda": {
+                  Row: {
+                    "author_id": string,"consultation_id": string,"content": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id": string,"consultation_id": string,"content": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "author_id"?: string,"consultation_id"?: string,"content"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "consultation_addenda_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultation_addenda_consultation"
+      columns: ["consultation_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "consultation_addenda_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"consultation_diagnoses": {
+                  Row: {
+                    "consultation_id": string,"created_at": string,"created_by": string | null,"diagnosis_id": string | null,"diagnosis_type": string,"facility_id": string,"free_text": string | null,"id": string,"notes": string | null,"organization_id": string,"position": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "consultation_id": string,"created_at"?: string,"created_by"?: string | null,"diagnosis_id"?: string | null,"diagnosis_type": string,"facility_id": string,"free_text"?: string | null,"id"?: string,"notes"?: string | null,"organization_id": string,"position": number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "consultation_id"?: string,"created_at"?: string,"created_by"?: string | null,"diagnosis_id"?: string | null,"diagnosis_type"?: string,"facility_id"?: string,"free_text"?: string | null,"id"?: string,"notes"?: string | null,"organization_id"?: string,"position"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "consultation_diagnoses_consultation"
+      columns: ["consultation_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "consultation_diagnoses_diagnosis_same_org"
+      columns: ["diagnosis_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "diagnoses"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "consultation_diagnoses_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"consultations": {
+                  Row: {
+                    "clinical_notes": string | null,"consultation_date": string,"consultation_number": string,"created_at": string,"created_by": string | null,"doctor_id": string,"encounter_id": string,"facility_id": string,"follow_up_date": string | null,"id": string,"organization_id": string,"patient_id": string,"reason": string | null,"signed_at": string | null,"signed_by": string | null,"status": string,"takeover_reason": string | null,"treatment_plan": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "clinical_notes"?: string | null,"consultation_date"?: string,"consultation_number": string,"created_at"?: string,"created_by"?: string | null,"doctor_id": string,"encounter_id": string,"facility_id": string,"follow_up_date"?: string | null,"id"?: string,"organization_id": string,"patient_id": string,"reason"?: string | null,"signed_at"?: string | null,"signed_by"?: string | null,"status"?: string,"takeover_reason"?: string | null,"treatment_plan"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "clinical_notes"?: string | null,"consultation_date"?: string,"consultation_number"?: string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string,"encounter_id"?: string,"facility_id"?: string,"follow_up_date"?: string | null,"id"?: string,"organization_id"?: string,"patient_id"?: string,"reason"?: string | null,"signed_at"?: string | null,"signed_by"?: string | null,"status"?: string,"takeover_reason"?: string | null,"treatment_plan"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "consultations_doctor_id_fkey"
+      columns: ["doctor_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultations_encounter_coherent"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "consultations_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "consultations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultations_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "consultations_signed_by_fkey"
+      columns: ["signed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"departments": {
                   Row: {
                     "code": string,"created_at": string,"created_by": string | null,"description": string | null,"facility_id": string,"id": string,"is_active": boolean,"name": string,"updated_at": string,"updated_by": string | null
@@ -112,6 +226,26 @@ isOneToOne: false
       columns: ["facility_id"]
 isOneToOne: false
       referencedRelation: "facilities"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"diagnoses": {
+                  Row: {
+                    "classification_system": string,"code": string,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "classification_system"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "classification_system"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "diagnoses_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
                   ]
@@ -285,6 +419,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "cash_sessions"
       referencedColumns: ["id","facility_id"]
+    }
+                  ]
+                },"medications": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"form": string,"generic_name": string,"id": string,"is_active": boolean,"name": string,"organization_id": string,"requires_prescription": boolean,"strength": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"form": string,"generic_name": string,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"requires_prescription"?: boolean,"strength"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"form"?: string,"generic_name"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"requires_prescription"?: boolean,"strength"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "medications_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
     }
                   ]
                 },"numbering_sequences": {
@@ -506,6 +660,76 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"prescription_items": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"dosage": string | null,"duration": string | null,"facility_id": string,"free_text": string | null,"frequency": string | null,"id": string,"instructions": string | null,"line_number": number,"medication_id": string | null,"organization_id": string,"prescription_id": string,"quantity": string | null,"route": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"dosage"?: string | null,"duration"?: string | null,"facility_id": string,"free_text"?: string | null,"frequency"?: string | null,"id"?: string,"instructions"?: string | null,"line_number": number,"medication_id"?: string | null,"organization_id": string,"prescription_id": string,"quantity"?: string | null,"route"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"dosage"?: string | null,"duration"?: string | null,"facility_id"?: string,"free_text"?: string | null,"frequency"?: string | null,"id"?: string,"instructions"?: string | null,"line_number"?: number,"medication_id"?: string | null,"organization_id"?: string,"prescription_id"?: string,"quantity"?: string | null,"route"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "prescription_items_medication_same_org"
+      columns: ["medication_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "medications"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "prescription_items_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "prescription_items_prescription"
+      columns: ["prescription_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "prescriptions"
+      referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
+                },"prescriptions": {
+                  Row: {
+                    "consultation_id": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"instructions": string | null,"organization_id": string,"patient_id": string,"prescriber_id": string,"prescription_date": string | null,"prescription_number": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "consultation_id": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"instructions"?: string | null,"organization_id": string,"patient_id": string,"prescriber_id": string,"prescription_date"?: string | null,"prescription_number"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "consultation_id"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"instructions"?: string | null,"organization_id"?: string,"patient_id"?: string,"prescriber_id"?: string,"prescription_date"?: string | null,"prescription_number"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "prescriptions_consultation"
+      columns: ["consultation_id","facility_id","organization_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id","facility_id","organization_id","patient_id"]
+    },{
+      foreignKeyName: "prescriptions_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "prescriptions_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "prescriptions_prescriber_id_fkey"
+      columns: ["prescriber_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"profiles": {
                   Row: {
@@ -815,7 +1039,26 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "call_next_ticket":
+            "add_consultation_addendum":
+{ Args: { "p_consultation_id": string,"p_content": string }; Returns: {
+              "author_id": string,
+"consultation_id": string,
+"content": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "consultation_addenda"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"call_next_ticket":
 { Args: { "p_queue_id": string }; Returns: {
               "called_at": string | null,
 "called_by": string | null,
@@ -1272,6 +1515,35 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_consultation_draft":
+{ Args: { "p_clinical_notes"?: string,"p_consultation_id": string,"p_diagnoses"?: Json,"p_expected_updated_at": string,"p_follow_up_date"?: string,"p_items"?: Json,"p_prescription_instructions"?: string,"p_reason"?: string,"p_treatment_plan"?: string }; Returns: {
+              "clinical_notes": string | null,
+"consultation_date": string,
+"consultation_number": string,
+"created_at": string,
+"created_by": string | null,
+"doctor_id": string,
+"encounter_id": string,
+"facility_id": string,
+"follow_up_date": string | null,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"reason": string | null,
+"signed_at": string | null,
+"signed_by": string | null,
+"status": string,
+"takeover_reason": string | null,
+"treatment_plan": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "consultations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "search_patients":
 { Args: { "p_limit"?: number,"p_query": string }; Returns: {
               "address": string | null,
@@ -1306,6 +1578,64 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"sign_consultation":
+{ Args: { "p_complete_ticket_id"?: string,"p_consultation_id": string,"p_expected_updated_at": string }; Returns: {
+              "clinical_notes": string | null,
+"consultation_date": string,
+"consultation_number": string,
+"created_at": string,
+"created_by": string | null,
+"doctor_id": string,
+"encounter_id": string,
+"facility_id": string,
+"follow_up_date": string | null,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"reason": string | null,
+"signed_at": string | null,
+"signed_by": string | null,
+"status": string,
+"takeover_reason": string | null,
+"treatment_plan": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "consultations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"start_consultation":
+{ Args: { "p_ticket_id": string }; Returns: {
+              "clinical_notes": string | null,
+"consultation_date": string,
+"consultation_number": string,
+"created_at": string,
+"created_by": string | null,
+"doctor_id": string,
+"encounter_id": string,
+"facility_id": string,
+"follow_up_date": string | null,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"reason": string | null,
+"signed_at": string | null,
+"signed_by": string | null,
+"status": string,
+"takeover_reason": string | null,
+"treatment_plan": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "consultations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "start_ticket":
 { Args: { "p_ticket_id": string }; Returns: {
               "called_at": string | null,
@@ -1333,6 +1663,35 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"take_over_consultation":
+{ Args: { "p_consultation_id": string,"p_reason": string }; Returns: {
+              "clinical_notes": string | null,
+"consultation_date": string,
+"consultation_number": string,
+"created_at": string,
+"created_by": string | null,
+"doctor_id": string,
+"encounter_id": string,
+"facility_id": string,
+"follow_up_date": string | null,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"reason": string | null,
+"signed_at": string | null,
+"signed_by": string | null,
+"status": string,
+"takeover_reason": string | null,
+"treatment_plan": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "consultations"
         isOneToOne: true
         isSetofReturn: false
       } },

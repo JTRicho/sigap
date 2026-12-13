@@ -159,7 +159,7 @@ describe('tableau des files', () => {
     expect(service.ticketAction).toHaveBeenCalledWith('requeue', 't1')
   })
 
-  it('demande une confirmation avant de terminer la venue au dernier poste', async () => {
+  it('au poste du médecin, mène à la consultation sans proposer de terminer', async () => {
     loginAs({ ...AIDE, userId: 'u-med', permissions: ['patient.view', 'queue.view', 'queue.call', 'consultation.create'] })
     service.getBoard.mockResolvedValue([
       ticket({ queue_id: 'q-CONSULTATION', status: 'IN_SERVICE', called_by: 'u-med', called_at: new Date().toISOString(),
@@ -167,11 +167,11 @@ describe('tableau des files', () => {
     ])
     service.ticketAction.mockResolvedValue({} as never)
     renderAt('/file-attente')
-    await userEvent.click(await screen.findByRole('button', { name: 'Terminer la venue' }))
-    expect(service.ticketAction).not.toHaveBeenCalled()
-    await userEvent.click(screen.getByRole('button', { name: 'Confirmer : terminer la venue' }))
-    expect(service.ticketAction).toHaveBeenCalledWith('complete', 't1')
-    expect(await screen.findByRole('status')).toHaveTextContent('Venue du N° 4 terminée.')
+    const link = await screen.findByRole('link', { name: 'Consulter' })
+    expect(link).toHaveAttribute('href', '/consultations/nouvelle?ticket=t1')
+    expect(screen.queryByRole('button', { name: /Terminer/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Remettre en attente' }))
+    expect(service.ticketAction).toHaveBeenCalledWith('requeue', 't1')
   })
 
   it('permet de remettre en attente un patient appelé par un collègue', async () => {
