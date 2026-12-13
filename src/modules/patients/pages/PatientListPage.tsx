@@ -13,8 +13,11 @@ export function PatientListPage() {
   const canCreate = useCan('patient.create')
   const [query, setQuery] = useState('')
   const debounced = useDebounced(query)
-  const { data: patients = [], isPending, isError, error, isFetching } = usePatientList(debounced)
+  const { data: patients = [], isPending, isError, error, isFetching, isPlaceholderData } = usePatientList(debounced)
   const searching = debounced.trim().length >= 2
+  // Résultats d'une recherche précédente encore affichés : on les grise et on bloque les clics,
+  // pour ne jamais ouvrir le mauvais patient.
+  const stale = query !== debounced || isPlaceholderData
 
   return (
     <ModulePage
@@ -48,12 +51,12 @@ export function PatientListPage() {
       }
     >
       <div className="flex items-baseline gap-3">
-        <h2 className="text-2xl font-light text-(--mod)">
+        <h2 aria-live="polite" className="text-2xl font-light text-(--mod)">
           {searching
             ? `${patients.length} résultat${patients.length > 1 ? 's' : ''}`
             : 'Derniers patients enregistrés'}
         </h2>
-        {isFetching && <span className="text-sm text-slate-500">Recherche…</span>}
+        {(isFetching || stale) && <span className="text-sm text-slate-500">Recherche…</span>}
       </div>
 
       {isError ? (
@@ -67,7 +70,10 @@ export function PatientListPage() {
           {searching ? 'Aucun patient ne correspond à cette recherche.' : 'Aucun patient enregistré pour le moment.'}
         </p>
       ) : (
-        <table className="mt-4 w-full border-collapse text-sm">
+        <table
+          aria-busy={stale}
+          className={`mt-4 w-full border-collapse text-sm transition-opacity ${stale ? 'pointer-events-none opacity-40' : ''}`}
+        >
           <thead>
             <tr className="border-b border-slate-200 text-left text-(--mod)">
               <th scope="col" className="py-2 pr-3 font-semibold">N° patient</th>

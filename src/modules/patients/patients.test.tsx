@@ -189,6 +189,10 @@ describe('validatePatientForm', () => {
   const base = { ...EMPTY_PATIENT_FORM, lastName: 'A', firstName: 'B', gender: 'F' as const, birthDate: '2000-01-01' }
   it('accepte une fiche complète', () => expect(validatePatientForm(base, '2026-12-13')).toBeNull())
   it('refuse une date future', () =>
-    expect(validatePatientForm({ ...base, birthDate: '2027-01-01' }, '2026-12-13')).toMatch(/futur/))
-  it('exige le sexe', () => expect(validatePatientForm({ ...base, gender: '' }, '2026-12-13')).toMatch(/sexe/))
+    expect(validatePatientForm({ ...base, birthDate: '2027-01-01' }, '2026-12-13')?.field).toBe('birthDate'))
+  it('exige le sexe', () => expect(validatePatientForm({ ...base, gender: '' }, '2026-12-13')?.field).toBe('gender'))
+  it('exige le nom du contact si son téléphone est saisi', () =>
+    expect(validatePatientForm({ ...base, contactPhone: '+229 01 90 00 00 00' }, '2026-12-13')?.field).toBe('contactName'))
+  it('refuse un téléphone trop court', () =>
+    expect(validatePatientForm({ ...base, phone: '1-----' }, '2026-12-13')?.field).toBe('phone'))
 })

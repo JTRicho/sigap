@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
-import { formatDate } from '@/core/format/dates'
+import { formatDate, formatTimestampDate } from '@/core/format/dates'
 import { Icon } from '@/core/ui/Icon'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
@@ -32,12 +32,18 @@ export function PatientRecordPage() {
   const { patientId = '' } = useParams()
   const { data, isPending, isError, error } = usePatient(patientId)
   const canUpdate = useCan('patient.update')
-  const { open } = useOpenRecords()
+  const { open, close } = useOpenRecords()
   const patient = data?.patient
 
   useEffect(() => {
     if (patient) open(patientOpenRecord(patient))
   }, [patient, open])
+
+  // Patient introuvable (supprimé, ou plus visible pour ce compte) : on ferme son onglet.
+  const notFound = !isPending && !isError && !patient
+  useEffect(() => {
+    if (notFound) close(`patient:${patientId}`)
+  }, [notFound, patientId, close])
 
   return (
     <ModulePage
@@ -110,7 +116,7 @@ export function PatientRecordPage() {
             <Field label="Téléphone">{data.contact?.phone}</Field>
           </Block>
 
-          <p className="text-xs text-slate-500">Enregistré le {formatDate(patient.created_at)}.</p>
+          <p className="text-xs text-slate-500">Enregistré le {formatTimestampDate(patient.created_at)}.</p>
         </div>
       )}
     </ModulePage>

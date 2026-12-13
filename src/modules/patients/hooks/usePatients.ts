@@ -1,7 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import * as service from '../services/patientService'
-import type { PatientFormValues } from '../types'
+import type { Patient, PatientFormValues } from '../types'
 
 const keys = {
   all: ['patients'] as const,
@@ -22,11 +22,13 @@ export function useDebounced<T>(value: T, delayMs = 300): T {
 
 /** Liste : derniers patients si la recherche est vide, sinon résultats de recherche. */
 export function usePatientList(query: string) {
-  const q = query.trim()
+  const trimmed = query.trim()
+  // Moins de 2 caractères : même liste (« derniers patients »), donc même clé de cache.
+  const q = trimmed.length >= 2 ? trimmed : ''
   return useQuery({
     queryKey: keys.list(q),
-    queryFn: () => (q.length >= 2 ? service.searchPatients(q) : service.listRecentPatients()),
-    placeholderData: (previous) => previous,
+    queryFn: () => (q ? service.searchPatients(q) : service.listRecentPatients()),
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -35,16 +37,23 @@ export function usePatient(id: string) {
 }
 
 /** Doublons possibles pendant la saisie d'un nouveau patient. */
-export function usePatientDuplicates(
-  values: Pick<PatientFormValues, 'lastName' | 'firstName' | 'birthDate' | 'phone'>,
-  enabled: boolean,
-) {
-  const debounced = useDebounced(values, 500)
-  const ready = enabled && debounced.lastName.trim().length >= 2 && debounced.firstName.trim().length >= 2
+export function usePatientDuplicates(criteria: service.DuplicateCriteria, enabled: boolean) {
+  // Seuls ces 4 champs comptent : taper l'adresse ou la profession ne relance rien.
+  const debounced = useDebounced(
+    {
+      lastName: criteria.lastName.trim(),
+      firstName: criteria.firstName.trim(),
+      birthDate: criteria.birthDate,
+      phone: criteria.phone.trim(),
+    },
+    500,
+  )
+  const ready = enabled && debounced.lastName.length >= 2 && debounced.firstName.length >= 2
   return useQuery({
     queryKey: keys.duplicates(debounced),
     queryFn: () => service.findDuplicates(debounced),
     enabled: ready,
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -60,7 +69,14 @@ export function useCreatePatient() {
 export function useUpdatePatient(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (values: PatientFormValues) => service.updatePatient(id, values),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.all }),
+    mutationFn: ({ expectedUpdatedAt, values }: { expectedUpdatedAt: string; values: PatientFormValues }) =>
+      service.updatePatient(id, expectedUpdatedAt, values),
+    onSuccess: (patient: Patient) => {
+      // La fiche affichée juste après est déjà à jour (pas d'ancienne version entre-temps).
+      queryClient.setQueryData(keys.detail(id), (old: Awaited<ReturnType<typeof service.getPatient>>) =>
+        old ? { ...old, patient } : old,
+      )
+      return queryClient.invalidateQueries({ queryKey: keys.all })
+    },
   })
 }

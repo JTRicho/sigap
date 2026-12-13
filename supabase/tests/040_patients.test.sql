@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(30);
+select plan(41);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -68,7 +68,7 @@ select throws_ok(
 select throws_ok(
   $$select public.create_patient('00000000-0000-4000-8000-000000000101', 'X', 'Y', 'M', '2000-01-01',
                                  p_phone => 'abc')$$,
-  '22023', 'Le numéro de téléphone n''est pas valide.', 'un téléphone invalide est refusé'
+  '22023', 'Le numéro de téléphone n''est pas valide (au moins 8 chiffres).', 'un téléphone invalide est refusé'
 );
 
 -- Écriture directe interdite
@@ -110,7 +110,9 @@ select is(
 -- Modification par l'accueil
 select lives_ok(
   $$select public.update_patient(
-      (select id from public.patients where last_name = 'DOSSOU'), 'Dossou', 'Jean-Marc', 'M', '1985-03-15',
+      (select id from public.patients where last_name = 'DOSSOU'),
+      (select updated_at from public.patients where last_name = 'DOSSOU'),
+      'Dossou', 'Jean-Marc', 'M', '1985-03-15',
       p_occupation => 'Enseignant', p_contact_name => 'Rose Dossou')$$,
   'l''agent d''accueil modifie une fiche'
 );
@@ -122,6 +124,44 @@ select is(
   (select name from public.patient_contacts c join public.patients p on p.id = c.patient_id
    where p.last_name = 'DOSSOU' and c.is_primary),
   'Rose Dossou', 'une personne à prévenir est ajoutée lors de la modification'
+);
+select throws_ok(
+  $$select public.update_patient((select id from public.patients where last_name = 'DOSSOU'),
+                                 '2000-01-01 00:00:00+00', 'Dossou', 'Jean-Marc', 'M', '1985-03-15')$$,
+  '40001', null, 'une fiche modifiée entre-temps par quelqu''un d''autre n''est pas écrasée'
+);
+select lives_ok(
+  $$select public.update_patient((select id from public.patients where last_name = 'DOSSOU'),
+                                 (select updated_at from public.patients where last_name = 'DOSSOU'),
+                                 'Dossou', 'Jean-Marc', 'M', '1985-03-15', p_occupation => 'Enseignant')$$,
+  'on peut retirer la personne à prévenir'
+);
+select is(
+  (select count(*)::int from public.patient_contacts c join public.patients p on p.id = c.patient_id
+   where p.last_name = 'DOSSOU' and c.status = 'ACTIVE'),
+  0, 'sans nom de contact, le contact principal est désactivé'
+);
+select throws_ok(
+  $$select public.create_patient('00000000-0000-4000-8000-000000000101', 'X', 'Y', 'M', '2000-01-01',
+                                 p_blood_group => 'Z+')$$,
+  '22023', 'Groupe sanguin inconnu.', 'un groupe sanguin inconnu est refusé avec un message en français'
+);
+select throws_ok(
+  $$select public.create_patient('00000000-0000-4000-8000-000000000101', 'X', 'Y', 'M', '2000-01-01',
+                                 p_contact_phone => '+229 01 90 00 00 00')$$,
+  '22023', 'Indiquez le nom de la personne à prévenir.', 'un contact sans nom est refusé'
+);
+select is(
+  (select count(*)::int from public.search_patients('97001122')), 1,
+  'on retrouve un patient en tapant son téléphone sans espaces'
+);
+select is(
+  (select last_name from public.find_patient_duplicates('Autre', 'Nom', null, '01 97 00 11 22')),
+  'HOUNKPÈ', 'un même téléphone avec ou sans indicatif est reconnu comme doublon'
+);
+select is(
+  (select count(*)::int from public.search_patients('100%_')), 0,
+  'les caractères spéciaux de la recherche ne sont pas interprétés'
 );
 
 -- Caissier : lecture seule
@@ -136,6 +176,7 @@ select throws_ok(
 select pg_temp.login('00000000-0000-4000-8000-000000001003');
 select throws_ok(
   $$select public.update_patient((select id from public.patients where last_name = 'DOSSOU'),
+                                 (select updated_at from public.patients where last_name = 'DOSSOU'),
                                  'Dossou', 'X', 'M', '1985-03-15')$$,
   '42501', null, 'l''aide-soignant ne peut pas modifier une fiche'
 );
@@ -144,6 +185,11 @@ select throws_ok(
 select pg_temp.login('00000000-0000-4000-8000-000000001001');
 select is((select count(*)::int from public.patients), 0, 'l''administrateur ne voit pas les patients');
 select is((select count(*)::int from public.search_patients('dossou')), 0, '… ni par la recherche');
+select is((select count(*)::int from public.patient_contacts), 0, '… ni leurs personnes à prévenir');
+select is((select count(*)::int from public.audit_logs where module = 'patient'), 0,
+          '… ni leurs données dans le journal d''audit');
+select throws_ok($$select app.next_document_number('PATIENT', null, '00000000-0000-4000-8000-000000000001')$$,
+                 '42501', null, 'personne ne peut consommer un numéro patient en dehors d''une création');
 
 reset role;
 

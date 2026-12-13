@@ -30,7 +30,7 @@ function toFormValues(p: Patient, c: PatientContact | null): PatientFormValues {
 export function PatientEditPage() {
   const { patientId = '' } = useParams()
   const navigate = useNavigate()
-  const { data, isPending, isError, error } = usePatient(patientId)
+  const { data, isPending, isError, error, isFetching } = usePatient(patientId)
   const update = useUpdatePatient(patientId)
 
   return (
@@ -41,8 +41,11 @@ export function PatientEditPage() {
         <p role="alert" className="text-red-800">{error.message}</p>
       ) : !data ? (
         <p className="text-slate-700">Ce patient est introuvable.</p>
+      ) : isFetching ? (
+        <p className="text-slate-600">Mise à jour de la fiche…</p>
       ) : (
         <PatientForm
+          key={data.patient.updated_at}
           initialValues={toFormValues(data.patient, data.contact)}
           checkDuplicates={false}
           submitLabel="Enregistrer les modifications"
@@ -50,7 +53,10 @@ export function PatientEditPage() {
           submitting={update.isPending}
           serverError={update.error?.message ?? null}
           onSubmit={(values) =>
-            update.mutate(values, { onSuccess: () => navigate(`/patients/${patientId}`, { replace: true }) })
+            update.mutate(
+              { expectedUpdatedAt: data.patient.updated_at, values },
+              { onSuccess: () => navigate(`/patients/${patientId}`, { replace: true }) },
+            )
           }
         />
       )}

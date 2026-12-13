@@ -19,7 +19,21 @@ as $$
   select btrim(regexp_replace(lower(extensions.unaccent('extensions.unaccent'::regdictionary, coalesce(p_text, ''))),
                               '\s+', ' ', 'g'))
 $$;
-comment on function app.normalize_text(text) is 'Minuscules, sans accents, espaces simplifiés (recherche).';
+comment on function app.normalize_text(text) is 'Minuscules, sans accents, espaces simplifiés (recherche). '
+  'Si le dictionnaire unaccent change, recalculer patients.search_text (UPDATE … SET last_name = last_name).';
+
+-- Chiffres seuls d'un téléphone, sans l'indicatif du Bénin (229) : « +229 01 97 00 11 22 » → « 0197001122 ».
+create or replace function app.phone_digits(p_phone text)
+returns text
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select nullif(regexp_replace(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g'), '^(00)?229(?=[0-9]{8,})', ''), '')
+$$;
+revoke all on function app.phone_digits(text) from public;
+grant execute on function app.phone_digits(text) to authenticated, service_role;
 revoke all on function app.normalize_text(text) from public;
 grant execute on function app.normalize_text(text) to authenticated, service_role;
 
@@ -52,13 +66,15 @@ create table public.patients (
                             check (status in ('ACTIVE', 'INACTIVE', 'DECEASED')),
   search_text             text generated always as (
                             app.normalize_text(last_name || ' ' || first_name || ' ' || coalesce(middle_name, '')
-                                               || ' ' || patient_number || ' ' || coalesce(phone, ''))
+                                               || ' ' || patient_number || ' ' || coalesce(phone, '')
+                                               || ' ' || coalesce(app.phone_digits(phone), ''))
                           ) stored,
   created_at              timestamptz  not null default now(),
   created_by              uuid         default auth.uid(),
   updated_at              timestamptz  not null default now(),
   updated_by              uuid,
   constraint patients_number_unique unique (organization_id, patient_number),
+  constraint patients_id_org_unique unique (id, organization_id),
   -- L'établissement d'enregistrement appartient à l'organisation du patient.
   constraint patients_facility_same_org
     foreign key (facility_id, organization_id) references public.facilities (id, organization_id)
@@ -73,6 +89,10 @@ create index patients_facility_id_idx on public.patients (facility_id);
 create index patients_org_name_idx on public.patients (organization_id, last_name, first_name);
 create index patients_org_created_idx on public.patients (organization_id, created_at desc);
 create index patients_search_trgm_idx on public.patients using gin (search_text extensions.gin_trgm_ops);
+-- Doublons : nom normalisé et 8 derniers chiffres du téléphone.
+create index patients_name_trgm_idx on public.patients
+  using gin (app.normalize_text(last_name || ' ' || first_name) extensions.gin_trgm_ops);
+create index patients_phone_tail_idx on public.patients (organization_id, right(app.phone_digits(phone), 8));
 
 create trigger set_created_by before insert on public.patients
   for each row execute function app.set_created_by();
@@ -89,7 +109,7 @@ create trigger audit after insert or update or delete on public.patients
 create table public.patient_contacts (
   id                   uuid primary key default gen_random_uuid(),
   organization_id      uuid         not null references public.organizations (id),
-  patient_id           uuid         not null references public.patients (id),
+  patient_id           uuid         not null,
   name                 varchar(200) not null check (btrim(name) <> ''),
   relationship         varchar(50),
   phone                varchar(30),
@@ -101,7 +121,10 @@ create table public.patient_contacts (
   created_at           timestamptz  not null default now(),
   created_by           uuid         default auth.uid(),
   updated_at           timestamptz  not null default now(),
-  updated_by           uuid
+  updated_by           uuid,
+  -- Le contact appartient à la même organisation que son patient.
+  constraint patient_contacts_patient_same_org
+    foreign key (patient_id, organization_id) references public.patients (id, organization_id)
 );
 comment on table public.patient_contacts is 'Personnes à prévenir d''un patient (dictionnaire v1.1 §20).';
 create index patient_contacts_patient_id_idx on public.patient_contacts (patient_id);
@@ -140,16 +163,25 @@ grant select on public.patients, public.patient_contacts to authenticated;
 -- Contrôles communs aux fonctions métier
 -- -----------------------------------------------------------------------------
 create or replace function app.validate_patient_fields(
-  p_last_name text, p_first_name text, p_gender text, p_birth_date date, p_phone text, p_email text
+  p_last_name text, p_first_name text, p_gender text, p_birth_date date, p_phone text, p_email text,
+  p_middle_name text, p_birth_place text, p_nationality text, p_marital_status text, p_occupation text,
+  p_blood_group text, p_contact_name text, p_contact_relationship text, p_contact_phone text
 )
 returns void
 language plpgsql
 stable
 set search_path = ''
 as $$
+declare
+  v_today date := (now() at time zone coalesce(
+                    (select o.timezone from public.organizations o where o.id = app.current_organization_id()),
+                    'Africa/Porto-Novo'))::date;
 begin
   if btrim(coalesce(p_last_name, '')) = '' or btrim(coalesce(p_first_name, '')) = '' then
     raise exception 'Le nom et le prénom sont obligatoires.' using errcode = '22023';
+  end if;
+  if length(btrim(p_last_name)) > 100 or length(btrim(p_first_name)) > 100 or length(btrim(coalesce(p_middle_name, ''))) > 100 then
+    raise exception 'Le nom et les prénoms ne doivent pas dépasser 100 caractères.' using errcode = '22023';
   end if;
   if p_gender is null or p_gender not in ('M', 'F', 'U') then
     raise exception 'Le sexe est obligatoire (M, F ou U).' using errcode = '22023';
@@ -157,18 +189,41 @@ begin
   if p_birth_date is null then
     raise exception 'La date de naissance est obligatoire (estimée si inconnue).' using errcode = '22023';
   end if;
-  if p_birth_date > (now() at time zone 'Africa/Porto-Novo')::date then
+  if p_birth_date > v_today then
     raise exception 'La date de naissance ne peut pas être dans le futur.' using errcode = '22023';
   end if;
-  if p_phone is not null and btrim(p_phone) <> '' and btrim(p_phone) !~ '^\+?[0-9][0-9 ().-]{5,28}$' then
-    raise exception 'Le numéro de téléphone n''est pas valide.' using errcode = '22023';
+  if p_birth_date < date '1900-01-01' then
+    raise exception 'La date de naissance est trop ancienne.' using errcode = '22023';
   end if;
-  if p_email is not null and btrim(p_email) <> '' and btrim(p_email) !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+  if (app.clean_text(p_phone) is not null and (btrim(p_phone) !~ '^\+?[0-9][0-9 ().-]*$'
+                                                or length(app.phone_digits(p_phone)) not between 8 and 15))
+     or (app.clean_text(p_contact_phone) is not null and (btrim(p_contact_phone) !~ '^\+?[0-9][0-9 ().-]*$'
+                                                or length(app.phone_digits(p_contact_phone)) not between 8 and 15)) then
+    raise exception 'Le numéro de téléphone n''est pas valide (au moins 8 chiffres).' using errcode = '22023';
+  end if;
+  if app.clean_text(p_email) is not null and (btrim(p_email) !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(btrim(p_email)) > 150) then
     raise exception 'L''adresse e-mail n''est pas valide.' using errcode = '22023';
+  end if;
+  if app.clean_text(p_marital_status) is not null
+     and upper(btrim(p_marital_status)) not in ('SINGLE', 'MARRIED', 'COHABITING', 'DIVORCED', 'WIDOWED') then
+    raise exception 'Situation matrimoniale inconnue.' using errcode = '22023';
+  end if;
+  if app.clean_text(p_blood_group) is not null
+     and upper(btrim(p_blood_group)) not in ('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-') then
+    raise exception 'Groupe sanguin inconnu.' using errcode = '22023';
+  end if;
+  if length(coalesce(p_birth_place, '')) > 150 or length(coalesce(p_nationality, '')) > 100
+     or length(coalesce(p_occupation, '')) > 150 or length(coalesce(p_contact_name, '')) > 200
+     or length(coalesce(p_contact_relationship, '')) > 50 then
+    raise exception 'Un des champs est trop long.' using errcode = '22023';
+  end if;
+  if app.clean_text(p_contact_name) is null
+     and (app.clean_text(p_contact_relationship) is not null or app.clean_text(p_contact_phone) is not null) then
+    raise exception 'Indiquez le nom de la personne à prévenir.' using errcode = '22023';
   end if;
 end;
 $$;
-revoke all on function app.validate_patient_fields(text, text, text, date, text, text) from public;
+revoke all on function app.validate_patient_fields(text, text, text, date, text, text, text, text, text, text, text, text, text, text, text) from public;
 
 -- Texte vide → NULL, espaces retirés.
 create or replace function app.clean_text(p_text text)
@@ -220,7 +275,9 @@ begin
       using errcode = '42501';
   end if;
 
-  perform app.validate_patient_fields(p_last_name, p_first_name, p_gender, p_birth_date, p_phone, p_email);
+  perform app.validate_patient_fields(p_last_name, p_first_name, p_gender, p_birth_date, p_phone, p_email,
+                                     p_middle_name, p_birth_place, p_nationality, p_marital_status, p_occupation,
+                                     p_blood_group, p_contact_name, p_contact_relationship, p_contact_phone);
 
   insert into public.patients (
     organization_id, facility_id, last_name, first_name, middle_name, gender, birth_date,
@@ -229,9 +286,9 @@ begin
   ) values (
     v_org, p_facility_id, upper(btrim(p_last_name)), initcap(btrim(p_first_name)),
     initcap(app.clean_text(p_middle_name)), p_gender, p_birth_date, coalesce(p_birth_date_is_estimated, false),
-    app.clean_text(p_birth_place), app.clean_text(p_nationality), app.clean_text(p_marital_status),
+    app.clean_text(p_birth_place), app.clean_text(p_nationality), upper(app.clean_text(p_marital_status)),
     app.clean_text(p_occupation), app.clean_text(p_phone), lower(app.clean_text(p_email)),
-    app.clean_text(p_address), app.clean_text(p_blood_group)
+    app.clean_text(p_address), upper(app.clean_text(p_blood_group))
   )
   returning * into v_patient;
 
@@ -248,11 +305,16 @@ $$;
 comment on function public.create_patient is 'Enregistre un patient (numéro attribué automatiquement). Permission patient.create.';
 
 -- -----------------------------------------------------------------------------
--- update_patient : remplace les informations modifiables de la fiche.
--- Personne à prévenir : mise à jour du contact principal si un nom est fourni.
+-- update_patient : REMPLACE toutes les informations modifiables de la fiche
+-- (l'écran envoie toujours la fiche complète ; un champ absent est vidé).
+-- p_expected_updated_at : date de dernière modification lue par l'écran. Si quelqu'un
+-- a modifié la fiche entre-temps, on refuse plutôt que d'écraser son travail.
+-- Personne à prévenir : nom fourni → contact principal créé ou mis à jour ;
+-- nom vide → le contact principal est désactivé.
 -- -----------------------------------------------------------------------------
 create or replace function public.update_patient(
   p_patient_id              uuid,
+  p_expected_updated_at     timestamptz,
   p_last_name               text,
   p_first_name              text,
   p_gender                  text,
@@ -287,8 +349,14 @@ begin
   if not found or not app.has_permission('patient.update', v_patient.facility_id) then
     raise exception 'Vous n''avez pas le droit de modifier ce patient.' using errcode = '42501';
   end if;
+  if p_expected_updated_at is null or v_patient.updated_at <> p_expected_updated_at then
+    raise exception 'Cette fiche a été modifiée par quelqu''un d''autre entre-temps. Rechargez-la avant de l''enregistrer.'
+      using errcode = '40001';
+  end if;
 
-  perform app.validate_patient_fields(p_last_name, p_first_name, p_gender, p_birth_date, p_phone, p_email);
+  perform app.validate_patient_fields(p_last_name, p_first_name, p_gender, p_birth_date, p_phone, p_email,
+                                     p_middle_name, p_birth_place, p_nationality, p_marital_status, p_occupation,
+                                     p_blood_group, p_contact_name, p_contact_relationship, p_contact_phone);
 
   update public.patients set
     last_name = upper(btrim(p_last_name)),
@@ -299,12 +367,12 @@ begin
     birth_date_is_estimated = coalesce(p_birth_date_is_estimated, false),
     birth_place = app.clean_text(p_birth_place),
     nationality = app.clean_text(p_nationality),
-    marital_status = app.clean_text(p_marital_status),
+    marital_status = upper(app.clean_text(p_marital_status)),
     occupation = app.clean_text(p_occupation),
     phone = app.clean_text(p_phone),
     email = lower(app.clean_text(p_email)),
     address = app.clean_text(p_address),
-    blood_group = app.clean_text(p_blood_group)
+    blood_group = upper(app.clean_text(p_blood_group))
   where id = p_patient_id
   returning * into v_patient;
 
@@ -319,6 +387,9 @@ begin
       values (v_org, p_patient_id, btrim(p_contact_name), app.clean_text(p_contact_relationship),
               app.clean_text(p_contact_phone), true);
     end if;
+  else
+    update public.patient_contacts set status = 'INACTIVE'
+    where patient_id = p_patient_id and is_primary and status = 'ACTIVE';
   end if;
 
   perform app.emit_event('patient.updated', 'patient', v_patient.id, v_patient.facility_id);
@@ -333,21 +404,30 @@ comment on function public.update_patient is 'Modifie la fiche d''un patient. Pe
 -- -----------------------------------------------------------------------------
 create or replace function public.search_patients(p_query text, p_limit integer default 20)
 returns setof public.patients
-language sql
+language plpgsql
 stable
 security invoker
 set search_path = ''
 as $$
-  with q as (
-    select app.normalize_text(p_query) as text,
-           array_remove(string_to_array(app.normalize_text(p_query), ' '), '') as words
-  )
-  select p.*
-  from public.patients p, q
-  where length(q.text) >= 2
-    and not exists (select 1 from unnest(q.words) w where position(w in p.search_text) = 0)
-  order by extensions.similarity(p.search_text, q.text) desc, p.last_name, p.first_name
-  limit least(greatest(coalesce(p_limit, 20), 1), 50)
+declare
+  v_text  text := app.normalize_text(p_query);
+  v_where text := '';
+  v_word  text;
+begin
+  if length(v_text) < 2 then
+    return;
+  end if;
+  -- Une condition LIKE par mot (au plus 5), pour que l'index trigram serve.
+  -- Les caractères spéciaux de LIKE sont neutralisés, et chaque motif est cité (%L).
+  foreach v_word in array (array_remove(string_to_array(v_text, ' '), ''))[1:5] loop
+    v_where := v_where || format(' and p.search_text like %L',
+                                 '%' || replace(replace(replace(v_word, '\', '\\'), '%', '\%'), '_', '\_') || '%');
+  end loop;
+  return query execute
+    'select p.* from public.patients p where true' || v_where
+    || ' order by extensions.similarity(p.search_text, $1) desc, p.last_name, p.first_name limit $2'
+    using v_text, least(greatest(coalesce(p_limit, 20), 1), 50);
+end;
 $$;
 comment on function public.search_patients is 'Recherche de patients (sans accents, par mots). Soumise à la RLS.';
 
@@ -369,13 +449,14 @@ set search_path = ''
 as $$
   with input as (
     select app.normalize_text(coalesce(p_last_name, '') || ' ' || coalesce(p_first_name, '')) as name,
-           nullif(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g'), '') as phone_digits
+           right(app.phone_digits(p_phone), 8) as phone_tail
   )
   select p.*
   from public.patients p, input i
-  where (i.phone_digits is not null and length(i.phone_digits) >= 8
-         and regexp_replace(coalesce(p.phone, ''), '[^0-9]', '', 'g') = i.phone_digits)
+  where (i.phone_tail is not null and length(i.phone_tail) = 8
+         and right(app.phone_digits(p.phone), 8) = i.phone_tail)
      or (length(i.name) >= 3
+         and app.normalize_text(p.last_name || ' ' || p.first_name) operator(extensions.%) i.name
          and extensions.similarity(app.normalize_text(p.last_name || ' ' || p.first_name), i.name) >= 0.6
          and (p_birth_date is null or abs(p.birth_date - p_birth_date) <= 366))
   order by extensions.similarity(app.normalize_text(p.last_name || ' ' || p.first_name), i.name) desc
@@ -384,12 +465,32 @@ $$;
 comment on function public.find_patient_duplicates is 'Doublons possibles avant création d''un patient. Soumise à la RLS.';
 
 revoke all on function public.create_patient(uuid, text, text, text, date, boolean, text, text, text, text, text, text, text, text, text, text, text, text),
-                       public.update_patient(uuid, text, text, text, date, boolean, text, text, text, text, text, text, text, text, text, text, text, text),
+                       public.update_patient(uuid, timestamptz, text, text, text, date, boolean, text, text, text, text, text, text, text, text, text, text, text, text),
                        public.search_patients(text, integer),
                        public.find_patient_duplicates(text, text, date, text)
   from public, anon;
 grant execute on function public.create_patient(uuid, text, text, text, date, boolean, text, text, text, text, text, text, text, text, text, text, text, text),
-                          public.update_patient(uuid, text, text, text, date, boolean, text, text, text, text, text, text, text, text, text, text, text, text),
+                          public.update_patient(uuid, timestamptz, text, text, text, date, boolean, text, text, text, text, text, text, text, text, text, text, text, text),
                           public.search_patients(text, integer),
                           public.find_patient_duplicates(text, text, date, text)
   to authenticated;
+
+-- -----------------------------------------------------------------------------
+-- Journal d'audit : les lignes du module patient contiennent des données nominatives.
+-- On ne les montre qu'à qui a AUSSI le droit de voir les patients (l'administrateur
+-- système, qui a audit.view sans patient.view, ne les voit donc pas).
+-- -----------------------------------------------------------------------------
+drop policy audit_logs_select on public.audit_logs;
+create policy audit_logs_select on public.audit_logs
+  for select to authenticated
+  using (organization_id = (select app.current_organization_id())
+         and app.has_scoped_permission('audit.view', facility_id)
+         and (module <> 'patient' or app.has_permission('patient.view')));
+
+-- -----------------------------------------------------------------------------
+-- Numérotation : un utilisateur ne peut plus « consommer » des numéros en appelant
+-- directement app.next_document_number (trous dans la séquence). Seul le trigger,
+-- qui s'exécute désormais avec les droits de son propriétaire, l'appelle.
+-- -----------------------------------------------------------------------------
+alter function app.assign_document_number() security definer;
+revoke execute on function app.next_document_number(text, uuid, uuid) from authenticated;

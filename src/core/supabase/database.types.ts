@@ -144,11 +144,11 @@ isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "patient_contacts_patient_id_fkey"
-      columns: ["patient_id"]
+      foreignKeyName: "patient_contacts_patient_same_org"
+      columns: ["patient_id","organization_id"]
 isOneToOne: false
       referencedRelation: "patients"
-      referencedColumns: ["id"]
+      referencedColumns: ["id","organization_id"]
     }
                   ]
                 },"patients": {
@@ -439,7 +439,7 @@ isOneToOne: false
         isSetofReturn: true
       } },
 "update_patient":
-{ Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_patient_id": string,"p_phone"?: string }; Returns: {
+{ Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_expected_updated_at": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_patient_id": string,"p_phone"?: string }; Returns: {
               "address": string | null,
 "birth_date": string,
 "birth_date_is_estimated": boolean,

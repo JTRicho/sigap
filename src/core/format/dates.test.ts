@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageInYears, birthDateFromAge, formatAge, formatDate, todayIso } from './dates'
+import { ageInYears, birthDateFromAge, formatAge, formatDate, formatTimestampDate, todayIso } from './dates'
 
 describe('dates', () => {
   it('formate une date à la française', () => {
@@ -26,5 +26,13 @@ describe('dates', () => {
   it('donne la date du jour au Bénin', () => {
     // 23 h 30 UTC le 31/12 = 0 h 30 le 01/01 à Porto-Novo (UTC+1).
     expect(todayIso(new Date('2026-12-31T23:30:00Z'))).toBe('2027-01-01')
+  })
+})
+
+describe('formatTimestampDate', () => {
+  it('lit la date à l’heure du Bénin (UTC+1)', () => {
+    expect(formatTimestampDate('2026-12-13T23:30:00Z')).toBe('14/12/2026')
+    expect(formatTimestampDate('2026-12-13T10:00:00Z')).toBe('13/12/2026')
+    expect(formatTimestampDate(null)).toBe('')
   })
 })

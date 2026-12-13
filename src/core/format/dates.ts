@@ -12,6 +12,13 @@ export function formatDate(iso: string | null | undefined): string {
   return `${d}/${m}/${y}`
 }
 
+/** « 13/12/2026 » pour un horodatage, lu à l'heure du Bénin. */
+export function formatTimestampDate(timestamp: string | null | undefined): string {
+  if (!timestamp) return ''
+  const date = new Date(timestamp)
+  return Number.isNaN(date.getTime()) ? '' : formatDate(todayIso(date))
+}
+
 /** Âge en années révolues à une date donnée (AAAA-MM-JJ). */
 export function ageInYears(birthIso: string, todayIsoValue: string = todayIso()): number {
   const [by, bm, bd] = birthIso.split('-').map(Number)

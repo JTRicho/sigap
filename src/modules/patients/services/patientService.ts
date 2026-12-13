@@ -7,7 +7,8 @@ export class PatientServiceError extends Error {}
 
 function toError(error: PostgrestError): PatientServiceError {
   // 22023 = saisie refusée, 42501 = droit manquant : la base a rédigé un message clair.
-  if (error.code === '22023' || error.code === '42501' || error.code === 'P0002') {
+  // 40001 = fiche modifiée entre-temps par quelqu'un d'autre.
+  if (['22023', '42501', 'P0002', '40001'].includes(error.code)) {
     return new PatientServiceError(error.message)
   }
   return new PatientServiceError('Une erreur est survenue. Vérifiez le réseau puis réessayez.')
@@ -54,7 +55,9 @@ export async function searchPatients(query: string): Promise<Patient[]> {
   return data
 }
 
-export async function findDuplicates(values: Pick<PatientFormValues, 'lastName' | 'firstName' | 'birthDate' | 'phone'>): Promise<Patient[]> {
+export type DuplicateCriteria = Pick<PatientFormValues, 'lastName' | 'firstName' | 'birthDate' | 'phone'>
+
+export async function findDuplicates(values: DuplicateCriteria): Promise<Patient[]> {
   const { data, error } = await getSupabase().rpc('find_patient_duplicates', {
     p_last_name: values.lastName,
     p_first_name: values.firstName,
@@ -92,8 +95,13 @@ export async function createPatient(facilityId: string, values: PatientFormValue
   return data
 }
 
-export async function updatePatient(id: string, values: PatientFormValues): Promise<Patient> {
-  const { data, error } = await getSupabase().rpc('update_patient', { p_patient_id: id, ...toRpcArgs(values) })
+/** expectedUpdatedAt : date de dernière modification de la fiche affichée (contrôle de concurrence). */
+export async function updatePatient(id: string, expectedUpdatedAt: string, values: PatientFormValues): Promise<Patient> {
+  const { data, error } = await getSupabase().rpc('update_patient', {
+    p_patient_id: id,
+    p_expected_updated_at: expectedUpdatedAt,
+    ...toRpcArgs(values),
+  })
   if (error) throw toError(error)
   return data
 }
