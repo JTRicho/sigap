@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { DEMO_FACILITY_NAME, DEMO_TIMEZONE } from '@/core/config/app'
-import { formatAge, formatDate, formatTimestampDate } from '@/core/format/dates'
+import { formatAge, formatDate, formatTimestampDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
@@ -16,7 +16,8 @@ export function PrescriptionPrintPage() {
   const { consultationId = '' } = useParams()
   const { user } = useAuth()
   const { data, isPending, isError, error } = useConsultation(consultationId)
-  const patient = usePatient(data?.consultation.patient_id ?? '').data?.patient
+  const patientQuery = usePatient(data?.consultation.patient_id ?? '')
+  const patient = patientQuery.data?.patient
   const prescription = data?.prescription
   const printable = data?.consultation.status === 'SIGNED' && prescription?.prescription_number
 
@@ -36,6 +37,8 @@ export function PrescriptionPrintPage() {
         <p className="text-slate-700">Cette consultation n’a pas d’ordonnance.</p>
       ) : !printable ? (
         <p className="text-slate-700">L’ordonnance sera imprimable une fois la consultation signée.</p>
+      ) : patientQuery.isError ? (
+        <p role="alert" className="text-red-800">{patientQuery.error.message}</p>
       ) : !patient ? (
         <p className="text-slate-600">Chargement…</p>
       ) : (
@@ -58,7 +61,8 @@ export function PrescriptionPrintPage() {
           <p>
             <span className="text-slate-600">Patient : </span>
             <span className="font-semibold">{patientFullName(patient)}</span>
-            {' · '}{formatAge(patient.birth_date, patient.birth_date_is_estimated)}
+            {' · '}{/* Âge au jour de l'ordonnance (une réimpression garde l'âge d'alors). */}
+            {formatAge(patient.birth_date, patient.birth_date_is_estimated, todayIso(new Date(prescription.prescription_date as string)))}
             {' · '}<span className="font-mono">{patient.patient_number}</span>
           </p>
           <ol className="list-decimal space-y-2 pl-5">

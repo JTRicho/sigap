@@ -369,4 +369,25 @@ describe('consultation', () => {
     expect(await screen.findByRole('link', { name: 'CON-2026-000001' })).toHaveAttribute('href', '/consultations/c1')
     expect(screen.getByText('B54 — Paludisme, sans précision')).toBeInTheDocument()
   })
+
+  it('ordonnance d’un brouillon : pas encore imprimable', async () => {
+    loginAs(MEDECIN)
+    const d = SIGNED_DETAIL()
+    service.getConsultation.mockResolvedValue({
+      ...d,
+      consultation: { ...d.consultation, status: 'DRAFT', signed_at: null, signed_by: null },
+      prescription: { ...d.prescription!, status: 'DRAFT', prescription_number: null, prescription_date: null },
+    })
+    renderAt('/consultations/c1/ordonnance')
+    expect(await screen.findByText('L’ordonnance sera imprimable une fois la consultation signée.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
+  })
+
+  it('fiche patient : pas d’historique des consultations pour l’aide-soignant', async () => {
+    loginAs({ ...MEDECIN, userId: 'u-aide', permissions: ['patient.view', 'queue.view', 'vitals.view'] })
+    renderAt('/patients/p1')
+    expect(await screen.findByText('DOSSOU Jean-Marc')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Consultations' })).not.toBeInTheDocument()
+    expect(service.listForPatient).not.toHaveBeenCalled()
+  })
 })
