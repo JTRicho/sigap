@@ -71,8 +71,11 @@ p as (
   from ids join i on i.user_id = ids.id
   returning id
 )
+-- L'administrateur a une affectation sur toute l'organisation ; les autres, sur le site de Cotonou.
 insert into public.user_roles (user_id, role_id, facility_id)
-select ids.id, r.id, '00000000-0000-4000-8000-000000000101'
+select ids.id, r.id,
+       case when ids.role_code = 'ADMIN_SYSTEME' then null
+            else '00000000-0000-4000-8000-000000000101'::uuid end
 from ids
 join p on p.id = ids.id
 join public.roles r on r.code = ids.role_code;

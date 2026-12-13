@@ -53,7 +53,8 @@ create table public.facilities (
   created_by      uuid         default auth.uid(),
   updated_at      timestamptz  not null default now(),
   updated_by      uuid,
-  unique (organization_id, code)
+  unique (organization_id, code),
+  unique (id, organization_id)   -- cible des clés étrangères composites (même organisation)
 );
 comment on table public.facilities is 'Établissement ou site hospitalier (dictionnaire v1.1 §8).';
 create index facilities_organization_id_idx on public.facilities (organization_id);
@@ -67,8 +68,7 @@ create table public.departments (
   code        varchar(30)  not null,
   name        varchar(200) not null,
   description text,
-  status      varchar(30)  not null default 'ACTIVE'
-                check (status in ('ACTIVE', 'INACTIVE')),
+  is_active   boolean      not null default true,
   created_at  timestamptz  not null default now(),
   created_by  uuid         default auth.uid(),
   updated_at  timestamptz  not null default now(),
@@ -91,8 +91,7 @@ create table public.services (
                   check (service_type in ('MEDICAL', 'SURGICAL', 'DIAGNOSTIC', 'PHARMACY',
                                           'ADMINISTRATIVE', 'FINANCIAL', 'LOGISTICS', 'OTHER')),
   description   text,
-  status        varchar(30)  not null default 'ACTIVE'
-                  check (status in ('ACTIVE', 'INACTIVE')),
+  is_active     boolean      not null default true,
   created_at    timestamptz  not null default now(),
   created_by    uuid         default auth.uid(),
   updated_at    timestamptz  not null default now(),
@@ -142,11 +141,62 @@ create table public.profiles (
   created_at          timestamptz  not null default now(),
   created_by          uuid         default auth.uid(),
   updated_at          timestamptz  not null default now(),
-  updated_by          uuid
+  updated_by          uuid,
+  -- L'établissement par défaut appartient à l'organisation du profil.
+  constraint profiles_default_facility_same_org
+    foreign key (default_facility_id, organization_id) references public.facilities (id, organization_id)
 );
 comment on table public.profiles is 'Compte applicatif lié à auth.users (dictionnaire v1.1 §13.1).';
 comment on column public.profiles.default_facility_id is 'Établissement ouvert par défaut à la connexion.';
 create index profiles_organization_id_idx on public.profiles (organization_id);
+
+-- -----------------------------------------------------------------------------
+-- Fuseau horaire valide (sinon la numérotation des documents échouerait plus tard)
+-- -----------------------------------------------------------------------------
+create or replace function app.check_organization_timezone()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from pg_catalog.pg_timezone_names where name = new.timezone) then
+    raise exception 'Fuseau horaire inconnu : %', new.timezone using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger check_timezone
+  before insert or update of timezone on public.organizations
+  for each row execute function app.check_organization_timezone();
+
+-- -----------------------------------------------------------------------------
+-- created_by : toujours l'utilisateur connecté (impossible à falsifier via l'API).
+-- Sans utilisateur connecté (migration, seed, service), la valeur fournie est gardée.
+-- -----------------------------------------------------------------------------
+create or replace function app.set_created_by()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if auth.uid() is not null then
+    new := jsonb_populate_record(new, jsonb_build_object('created_by', auth.uid()));
+  end if;
+  return new;
+end;
+$$;
+
+create trigger set_created_by before insert on public.organizations
+  for each row execute function app.set_created_by();
+create trigger set_created_by before insert on public.facilities
+  for each row execute function app.set_created_by();
+create trigger set_created_by before insert on public.departments
+  for each row execute function app.set_created_by();
+create trigger set_created_by before insert on public.services
+  for each row execute function app.set_created_by();
+create trigger set_created_by before insert on public.profiles
+  for each row execute function app.set_created_by();
 
 -- -----------------------------------------------------------------------------
 -- updated_at / updated_by automatiques
@@ -175,10 +225,11 @@ set search_path = ''
 as $$
   select p.organization_id
   from public.profiles p
+  join public.organizations o on o.id = p.organization_id and o.status = 'ACTIVE'
   where p.id = auth.uid()
     and p.status = 'ACTIVE'
 $$;
-comment on function app.current_organization_id() is 'Organisation du profil actif connecté, ou NULL.';
+comment on function app.current_organization_id() is 'Organisation (active) du profil actif connecté, ou NULL.';
 
 revoke all on function app.current_organization_id() from public;
 grant execute on function app.current_organization_id() to authenticated, service_role;

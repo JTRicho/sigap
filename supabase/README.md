@@ -23,7 +23,7 @@ Docker (Docker Desktop sous Windows ou macOS). La CLI Supabase est installée pa
 | `npm run db:new <nom>` | crée un fichier de migration horodaté |
 | `npm run db:test` | lance les tests pgTAP |
 | `npm run db:lint` | analyse les fonctions SQL |
-| `npm run db:types` | régénère `src/core/supabase/database.types.ts` |
+| `npm run db:types` | régénère `src/core/supabase/database.types.ts` (Supabase doit être démarré ; si le fichier a été vidé par erreur : `git checkout src/core/supabase/database.types.ts`) |
 
 ## Règles
 
@@ -55,11 +55,14 @@ Mot de passe commun : `Sigap2026!`
 | `app.current_organization_id()` | organisation du profil actif connecté |
 | `app.current_user_roles()` | affectations valides (profil actif, rôle actif, période en cours) |
 | `app.has_permission('module.action', facility_id)` | vrai si une affectation valide donne la permission, sur cet établissement ou sur toute l'organisation |
+| `app.has_org_permission('module.action')` | vrai seulement si l'affectation couvre toute l'organisation (actions d'organisation) |
+| `app.has_scoped_permission('module.action', facility_id)` | organisation entière si `facility_id` est vide, sinon cet établissement |
 | `app.has_role('CODE')` | vrai si l'utilisateur a ce rôle |
 | `app.current_facility_ids()` | établissements accessibles |
 | `public.my_permissions(facility_id)` | RPC pour l'interface (menu, boutons) |
 
 Les politiques RLS s'appuient sur ces fonctions. L'interface n'est jamais une barrière de sécurité.
+Personne ne peut s'attribuer un rôle ni modifier son propre profil, administrateur compris.
 
 ## Audit, numérotation, événements
 

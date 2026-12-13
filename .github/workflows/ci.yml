@@ -32,7 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Démarrer Supabase en local (migrations + seed)
-        run: npx supabase start -x studio,imgproxy,vector,logflare,edge-runtime,inbucket,storage-api,realtime,postgres-meta,supavisor
+        run: npx supabase start -x studio,imgproxy,vector,logflare,edge-runtime,mailpit,storage-api,realtime,postgres-meta,supavisor
       - name: Lint SQL
         run: npm run db:lint
       - name: Tests pgTAP

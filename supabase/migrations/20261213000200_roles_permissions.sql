@@ -127,7 +127,10 @@ as $$
   from public.user_roles ur
   join public.roles r on r.id = ur.role_id and r.is_active
   join public.profiles p on p.id = ur.user_id and p.status = 'ACTIVE'
+  join public.organizations o on o.id = p.organization_id and o.status = 'ACTIVE'
+  left join public.facilities f on f.id = ur.facility_id
   where ur.user_id = auth.uid()
+    and (ur.facility_id is null or f.status = 'ACTIVE')
     and ur.status = 'ACTIVE'
     and ur.valid_from <= now()
     and (ur.valid_to is null or ur.valid_to > now())
@@ -152,6 +155,38 @@ as $$
   )
 $$;
 
+-- Permission donnée par une affectation sur TOUTE l'organisation (facility_id vide).
+-- À utiliser pour les actions qui touchent l'organisation entière.
+create or replace function app.has_org_permission(p_permission text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from app.current_user_roles() cur
+    join public.role_permissions rp on rp.role_id = cur.role_id
+    join public.permissions pm on pm.id = rp.permission_id
+    where pm.code = p_permission
+      and cur.facility_id is null
+  )
+$$;
+
+-- Permission « à la bonne portée » : sur toute l'organisation si p_facility_id est vide,
+-- sinon sur cet établissement.
+create or replace function app.has_scoped_permission(p_permission text, p_facility_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when p_facility_id is null then app.has_org_permission(p_permission)
+              else app.has_permission(p_permission, p_facility_id) end
+$$;
+
 create or replace function app.has_role(p_role_code text)
 returns boolean
 language sql
@@ -173,16 +208,18 @@ as $$
   select f.id
   from public.facilities f
   where f.organization_id = app.current_organization_id()
+    and f.status = 'ACTIVE'
     and exists (
       select 1 from app.current_user_roles() cur
       where cur.facility_id is null or cur.facility_id = f.id
     )
 $$;
 
-revoke all on function app.current_user_roles(), app.has_permission(text, uuid),
-                       app.has_role(text), app.current_facility_ids() from public;
-grant execute on function app.current_user_roles(), app.has_permission(text, uuid),
-                          app.has_role(text), app.current_facility_ids() to authenticated, service_role;
+revoke all on function app.current_user_roles(), app.has_permission(text, uuid), app.has_org_permission(text),
+                       app.has_scoped_permission(text, uuid), app.has_role(text), app.current_facility_ids() from public;
+grant execute on function app.current_user_roles(), app.has_permission(text, uuid), app.has_org_permission(text),
+                          app.has_scoped_permission(text, uuid), app.has_role(text),
+                          app.current_facility_ids() to authenticated, service_role;
 
 -- -----------------------------------------------------------------------------
 -- RPC pour l'interface : permissions de l'utilisateur connecté (menu, boutons).
@@ -235,10 +272,16 @@ create policy user_roles_select on public.user_roles
     )
   );
 
+-- Règles d'attribution :
+-- 1. on n'attribue un rôle qu'à un utilisateur de sa propre organisation ;
+-- 2. jamais à soi-même (séparation des tâches : un administrateur ne se donne pas un rôle médical) ;
+-- 3. avec la bonne portée : une affectation sur toute l'organisation exige d'être administrateur
+--    de toute l'organisation ; une affectation sur un établissement exige de l'être sur cet établissement.
 create policy user_roles_insert on public.user_roles
   for insert to authenticated
   with check (
-    (select app.has_permission('admin.manage_users'))
+    user_id <> (select auth.uid())
+    and app.has_scoped_permission('admin.manage_users', facility_id)
     and exists (select 1 from public.profiles p
                 where p.id = user_roles.user_id
                   and p.organization_id = (select app.current_organization_id()))
@@ -247,15 +290,18 @@ create policy user_roles_insert on public.user_roles
 create policy user_roles_update on public.user_roles
   for update to authenticated
   using (
-    (select app.has_permission('admin.manage_users'))
+    user_id <> (select auth.uid())
+    and app.has_scoped_permission('admin.manage_users', facility_id)
     and exists (select 1 from public.profiles p
                 where p.id = user_roles.user_id
                   and p.organization_id = (select app.current_organization_id()))
   )
   with check (
-    exists (select 1 from public.profiles p
-            where p.id = user_roles.user_id
-              and p.organization_id = (select app.current_organization_id()))
+    user_id <> (select auth.uid())
+    and app.has_scoped_permission('admin.manage_users', facility_id)
+    and exists (select 1 from public.profiles p
+                where p.id = user_roles.user_id
+                  and p.organization_id = (select app.current_organization_id()))
   );
 
 -- Pas de suppression : on révoque (status = 'REVOKED') ou on clôt (valid_to).
@@ -268,13 +314,13 @@ revoke insert, update, delete on public.roles, public.permissions, public.role_p
 -- -----------------------------------------------------------------------------
 create policy organizations_update_admin on public.organizations
   for update to authenticated
-  using (id = (select app.current_organization_id()) and (select app.has_permission('admin.manage_settings')))
+  using (id = (select app.current_organization_id()) and (select app.has_org_permission('admin.manage_settings')))
   with check (id = (select app.current_organization_id()));
 
 create policy facilities_insert_admin on public.facilities
   for insert to authenticated
   with check (organization_id = (select app.current_organization_id())
-              and (select app.has_permission('admin.manage_settings')));
+              and (select app.has_org_permission('admin.manage_settings')));
 create policy facilities_update_admin on public.facilities
   for update to authenticated
   using (organization_id = (select app.current_organization_id())
@@ -295,10 +341,12 @@ create policy services_write_admin on public.services
   with check ((select app.has_permission('admin.manage_settings', services.facility_id))
               and services.facility_id in (select app.current_facility_ids()));
 
+-- Un administrateur (de toute l'organisation) gère les profils, sauf le sien.
 create policy profiles_update_admin on public.profiles
   for update to authenticated
   using (organization_id = (select app.current_organization_id())
-         and (select app.has_permission('admin.manage_users')))
+         and id <> (select auth.uid())
+         and (select app.has_org_permission('admin.manage_users')))
   with check (organization_id = (select app.current_organization_id()));
 
 -- Les créations de profils passent par une RPC d'administration (à venir, avec Auth Admin).
@@ -327,7 +375,7 @@ insert into public.roles (code, name, description, is_active) values
   ('COMPTABLE',           'Comptable',              'Comptabilité', false),
   ('DIRECTEUR_FINANCIER', 'Directeur financier',    'Finances', false),
   ('RH',                  'Ressources humaines',    'Gestion du personnel', false),
-  ('AUDITEUR',            'Auditeur',               'Lecture seule et journaux d''audit', false);
+  ('AUDITEUR',            'Auditeur (lecture seule)', 'Lecture seule et journaux d''audit', false);
 
 insert into public.permissions (code, module, action, description) values
   ('admin.manage_settings',      'admin',        'manage_settings',      'Paramétrer l''organisation, les établissements et les services'),
@@ -343,6 +391,7 @@ insert into public.permissions (code, module, action, description) values
   ('queue.manage',               'queue',        'manage',               'Orienter un patient, créer un ticket'),
   ('vitals.view',                'vitals',       'view',                 'Consulter les constantes'),
   ('vitals.create',              'vitals',       'create',               'Saisir les constantes'),
+  ('vitals.update',              'vitals',       'update',               'Corriger une saisie de constantes'),
   ('consultation.view',          'consultation', 'view',                 'Consulter les consultations'),
   ('consultation.create',        'consultation', 'create',               'Ouvrir et rédiger une consultation'),
   ('consultation.sign',          'consultation', 'sign',                 'Signer une consultation'),
@@ -356,9 +405,11 @@ insert into public.permissions (code, module, action, description) values
   ('cash.open_session',          'cash',         'open_session',         'Ouvrir une session de caisse'),
   ('cash.close_session',         'cash',         'close_session',        'Clôturer une session de caisse'),
   ('surgery.view',               'surgery',      'view',                 'Consulter les interventions'),
+  ('surgery.request',            'surgery',      'request',              'Demander une intervention (dont césarienne)'),
   ('surgery.schedule',           'surgery',      'schedule',             'Programmer une intervention'),
   ('surgery.perform',            'surgery',      'perform',              'Renseigner le déroulé d''une intervention'),
-  ('surgery.sign_report',        'surgery',      'sign_report',          'Signer le compte rendu opératoire'),
+  ('surgery.sign',               'surgery',      'sign',                 'Signer le compte rendu opératoire'),
+  ('anesthesia.view',            'anesthesia',   'view',                 'Consulter la consultation pré-anesthésique et la feuille d''anesthésie'),
   ('anesthesia.assess',          'anesthesia',   'assess',               'Réaliser la consultation pré-anesthésique'),
   ('anesthesia.record',          'anesthesia',   'record',               'Tenir la feuille d''anesthésie'),
   ('maternity.view',             'maternity',    'view',                 'Consulter les dossiers de maternité'),
@@ -368,29 +419,37 @@ insert into public.permissions (code, module, action, description) values
 
 -- Matrice rôle → permissions (MVP). Les rôles inactifs n'ont encore aucune permission,
 -- sauf DIRECTEUR et AUDITEUR (lecture), prêts à être activés.
+-- billing.cancel et payment.cancel ne sont attribuées à personne pour l'instant :
+-- elles iront à un rôle de contrôle distinct du caissier (choix en attente).
+-- Choix de conception : le passage d'une file à la suivante, la création de la venue
+-- et celle du dossier du nouveau-né sont faits par les fonctions serveur (RPC) du geste
+-- concerné (constantes saisies, paiement encaissé, ticket créé, accouchement enregistré),
+-- sans permission séparée.
 insert into public.role_permissions (role_id, permission_id)
 select r.id, p.id
 from (values
   ('ADMIN_SYSTEME',       array['admin.manage_settings', 'admin.manage_users', 'audit.view', 'report.view']),
   ('AGENT_ACCUEIL',       array['patient.view', 'patient.create', 'patient.update',
                                 'appointment.view', 'appointment.manage', 'queue.view', 'queue.manage']),
-  ('AIDE_SOIGNANT',       array['patient.view', 'queue.view', 'queue.call', 'vitals.view', 'vitals.create']),
+  ('AIDE_SOIGNANT',       array['patient.view', 'queue.view', 'queue.call', 'vitals.view', 'vitals.create',
+                                'vitals.update']),
   ('CAISSIER',            array['patient.view', 'queue.view', 'queue.call', 'billing.view', 'billing.create',
                                 'billing.validate', 'payment.view', 'payment.create', 'cash.open_session',
                                 'cash.close_session']),
   ('MEDECIN_GENERALISTE', array['patient.view', 'appointment.view', 'queue.view', 'queue.call', 'vitals.view',
                                 'vitals.create', 'consultation.view', 'consultation.create', 'consultation.sign',
-                                'billing.view', 'surgery.view', 'maternity.view']),
+                                'billing.view', 'surgery.view', 'surgery.request', 'maternity.view']),
   ('CHIRURGIEN',          array['patient.view', 'appointment.view', 'queue.view', 'queue.call', 'vitals.view',
-                                'consultation.view', 'consultation.create', 'consultation.sign',
-                                'surgery.view', 'surgery.schedule', 'surgery.perform', 'surgery.sign_report']),
+                                'vitals.create', 'consultation.view', 'consultation.create', 'consultation.sign',
+                                'surgery.view', 'surgery.request', 'surgery.schedule', 'surgery.perform',
+                                'surgery.sign', 'anesthesia.view', 'maternity.view']),
   ('ANESTHESISTE',        array['patient.view', 'appointment.view', 'queue.view', 'queue.call', 'vitals.view',
-                                'consultation.view', 'surgery.view', 'surgery.perform',
-                                'anesthesia.assess', 'anesthesia.record']),
+                                'vitals.create', 'consultation.view', 'surgery.view', 'surgery.perform',
+                                'anesthesia.view', 'anesthesia.assess', 'anesthesia.record', 'maternity.view']),
   ('SAGE_FEMME',          array['patient.view', 'appointment.view', 'queue.view', 'queue.call', 'vitals.view',
                                 'vitals.create', 'consultation.view', 'consultation.create', 'consultation.sign',
                                 'maternity.view', 'maternity.follow_pregnancy', 'maternity.record_delivery',
-                                'surgery.view']),
+                                'surgery.view', 'surgery.request']),
   ('DIRECTEUR',           array['report.view', 'patient.view', 'billing.view', 'payment.view']),
   ('AUDITEUR',            array['audit.view', 'report.view', 'patient.view', 'billing.view', 'payment.view'])
 ) as m(role_code, perms)
