@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { DifferenceText } from '../components/DifferenceText'
@@ -7,7 +7,7 @@ import { FinanceTabs } from '../components/FinanceTabs'
 import { useSessions } from '../hooks/useFinance'
 import type { SessionSummary } from '../types'
 
-function SessionTable({ sessions, empty, userId }: { sessions: SessionSummary[]; empty: string; userId: string }) {
+function SessionTable({ sessions, empty, userId, canValidate }: { sessions: SessionSummary[]; empty: string; userId: string; canValidate: boolean }) {
   if (sessions.length === 0) return <p className="text-slate-600">{empty}</p>
   return (
     <table className="w-full text-left text-sm">
@@ -24,8 +24,8 @@ function SessionTable({ sessions, empty, userId }: { sessions: SessionSummary[];
       <tbody className="divide-y divide-slate-100">
         {sessions.map((s) => {
           // Une session qu'on a clôturée soi-même (ou la sienne) se valide par un autre responsable.
-          const byOther = s.status === 'CLOSED' && (s.closed_by === userId || s.cashier_id === userId)
-          const verb = s.status === 'CLOSED' && !byOther ? 'Contrôler' : 'Voir'
+          const byOther = canValidate && s.status === 'CLOSED' && (s.closed_by === userId || s.cashier_id === userId)
+          const verb = canValidate && s.status === 'CLOSED' && !byOther ? 'Contrôler' : 'Voir'
           return (
           <tr key={s.id}>
             <td className="py-1.5 pr-3">{s.cashier_name}</td>
@@ -59,10 +59,11 @@ function SessionTable({ sessions, empty, userId }: { sessions: SessionSummary[];
 export function SessionsPage() {
   const { user } = useAuth()
   const userId = user?.userId ?? ''
+  const canValidate = useCan('cash.validate_session')
   const { data, isPending, isError, error } = useSessions()
   const list = data ?? []
   const toValidate = list.filter((s) => s.status === 'CLOSED')
-  const mine = toValidate.filter((s) => s.closed_by !== userId && s.cashier_id !== userId).length
+  const mine = !canValidate ? 0 : toValidate.filter((s) => s.closed_by !== userId && s.cashier_id !== userId).length
   const open = list.filter((s) => s.status === 'OPEN')
   const validated = list.filter((s) => s.status === 'VALIDATED')
 
@@ -76,18 +77,18 @@ export function SessionsPage() {
         <div className="space-y-6">
           <section aria-labelledby="a-valider">
             <h2 id="a-valider" className="mb-2 font-semibold text-(--mod)">
-              Clôtures à valider {mine > 0 && <span className="ml-1 rounded-sm bg-(--mod) px-1.5 text-sm text-white">{mine}</span>}
+              {canValidate ? 'Clôtures à valider' : 'Clôturées, en attente de validation'} {mine > 0 && <span className="ml-1 rounded-sm bg-(--mod) px-1.5 text-sm text-white">{mine}</span>}
             </h2>
-            <SessionTable sessions={toValidate} userId={userId} empty="Aucune clôture en attente de contrôle." />
+            <SessionTable sessions={toValidate} userId={userId} canValidate={canValidate} empty="Aucune clôture en attente de contrôle." />
           </section>
           <section aria-labelledby="ouvertes">
             <h2 id="ouvertes" className="mb-2 font-semibold text-(--mod)">Sessions ouvertes</h2>
             <p className="mb-2 text-sm text-slate-600">Une facture ne peut être annulée que tant que sa session est ouverte.</p>
-            <SessionTable sessions={open} userId={userId} empty="Aucune session ouverte." />
+            <SessionTable sessions={open} userId={userId} canValidate={canValidate} empty="Aucune session ouverte." />
           </section>
           <section aria-labelledby="validees">
             <h2 id="validees" className="mb-2 font-semibold text-(--mod)">Validées (30 derniers jours)</h2>
-            <SessionTable sessions={validated} userId={userId} empty="Aucune session validée récemment." />
+            <SessionTable sessions={validated} userId={userId} canValidate={canValidate} empty="Aucune session validée récemment." />
           </section>
         </div>
       )}

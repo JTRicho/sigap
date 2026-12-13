@@ -170,7 +170,7 @@ function ForceCloseForm({ session, expected, onNotice, onRefresh }: {
         setOpen(false)
         onNotice({
           tone: 'info',
-          text: `Session clôturée (espèces attendues enregistrées : ${formatFcfa(closed.expected_cash)}). Un autre responsable devra la valider, puisque vous l’avez clôturée vous-même.`,
+          text: `Session clôturée (espèces attendues enregistrées : ${formatFcfa(closed.expected_cash)}). Le directeur financier va maintenant la contrôler et la valider.`,
         })
       })
       // La session a pu changer entre-temps (le caissier l'a clôturée) : l'écran se recharge,
@@ -285,7 +285,9 @@ function MethodTotals({ list }: { list: SessionPayment[] }) {
 
 function SessionView({ session }: { session: SessionSummary }) {
   const { user } = useAuth()
-  const canControl = useCan('cash.validate_session')
+  const canValidate = useCan('cash.validate_session')
+  // Clôturer à la place d'un caissier absent : le comptable (pas le directeur financier, qui valide).
+  const canForceClose = useCan('cash.force_close')
   const queryClient = useQueryClient()
   // Session ouverte : le caissier encaisse peut-être encore, on suit ses encaissements.
   const payments = useSessionPayments(session.id, session.status === 'OPEN' ? 30_000 : false)
@@ -352,15 +354,26 @@ function SessionView({ session }: { session: SessionSummary }) {
         <MethodTotals list={payments.data ?? []} />
       </section>
 
-      {canControl && session.status !== 'VALIDATED' && (
+      {isOpen && canForceClose && (
         <section aria-labelledby="controle" className="border-t border-slate-200 pt-4">
-          <h2 id="controle" className="mb-2 font-semibold text-(--mod)">
-            {isOpen ? 'Clôturer à la place du caissier' : 'Contrôle de la clôture'}
-          </h2>
+          <h2 id="controle" className="mb-2 font-semibold text-(--mod)">Clôturer à la place du caissier</h2>
+          {isOwn ? (
+            <p className="text-sm text-slate-700">C’est votre propre session : clôturez-la depuis l’écran de caisse.</p>
+          ) : (
+            <ForceCloseForm session={session} expected={expected} onNotice={setNotice} onRefresh={() => { void payments.refetch(); void queryClient.invalidateQueries({ queryKey: financeKeys.session(session.id) }) }} />
+          )}
+        </section>
+      )}
+      {isOpen && canValidate && !canForceClose && (
+        <p className="border-t border-slate-200 pt-4 text-sm text-slate-700">
+          Si le caissier est absent, c’est le comptable qui clôture sa session ; vous la validerez ensuite.
+        </p>
+      )}
+      {session.status === 'CLOSED' && canValidate && (
+        <section aria-labelledby="controle" className="border-t border-slate-200 pt-4">
+          <h2 id="controle" className="mb-2 font-semibold text-(--mod)">Contrôle de la clôture</h2>
           {isOwn ? (
             <p className="text-sm text-slate-700">C’est votre propre session : un autre responsable doit la contrôler.</p>
-          ) : isOpen ? (
-            <ForceCloseForm session={session} expected={expected} onNotice={setNotice} onRefresh={() => { void payments.refetch(); void queryClient.invalidateQueries({ queryKey: financeKeys.session(session.id) }) }} />
           ) : session.closed_by === user?.userId ? (
             <p className="text-sm text-slate-700">Vous avez clôturé cette session vous-même : un autre responsable doit la valider.</p>
           ) : (
@@ -372,7 +385,7 @@ function SessionView({ session }: { session: SessionSummary }) {
   )
 }
 
-/** Détail d'une session de caisse pour le directeur financier. */
+/** Détail d'une session de caisse : contrôle (directeur financier) ou clôture d'un absent (comptable). */
 export function SessionDetailPage() {
   const { sessionId = '' } = useParams()
   const { data, isPending, isError, error } = useSession(sessionId)

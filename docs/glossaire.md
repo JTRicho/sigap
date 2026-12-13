@@ -111,11 +111,12 @@ est ouverte. Le journal d'audit du module `billing` n'est visible qu'avec `billi
 
 | Écran | Adresse | Permission | Geste (fonction de la base) |
 | --- | --- | --- | --- |
-| Sessions de caisse | `/finances` | `cash.validate_session` | liste : à valider, ouvertes, validées (30 jours) |
-| Détail d'une session | `/finances/sessions/:id` | `cash.validate_session` | valider la clôture (`validate_cash_session`), clôturer à la place d'un caissier absent (`force_close_cash_session`), annuler une facture tant que la session est ouverte (`cancel_invoice`, aussi `billing.cancel` + `payment.cancel`) |
+| Sessions de caisse | `/finances` | `cash.validate_session` ou `cash.force_close` | liste : à valider, ouvertes, validées (30 jours) |
+| Détail d'une session | `/finances/sessions/:id` | `cash.validate_session` ou `cash.force_close` | valider la clôture (`validate_cash_session`, directeur financier), clôturer à la place d'un caissier absent (`force_close_cash_session`, comptable : `cash.force_close`), annuler une facture tant que la session est ouverte (`cancel_invoice`, aussi `billing.cancel` + `payment.cancel`) |
 | Catalogue des prix | `/finances/catalogue` | `billing.manage_prices` | ajouter, modifier, retirer un acte (`save_catalog_item`) |
 
-Séparation des tâches : personne ne valide sa propre session ni une session qu'il a clôturée lui-même,
+Séparation des tâches (décision du 13/12/2026) : le directeur financier ne clôture jamais une caisse lui-même ;
+hors caissier, c'est le comptable qui clôture, puis le directeur financier valide. Personne ne valide sa propre session ni une session qu'il a clôturée lui-même,
 et personne n'annule un paiement qu'il a encaissé lui-même.
 
 ## Domaines à venir (noms réservés)
@@ -141,8 +142,8 @@ et personne n'annule un paiement qu'il a encaissé lui-même.
 
 ## Rôles (19)
 
-Le MVP active 10 rôles (marqués ✓) ; les 9 autres existent dans le référentiel mais restent inactifs.
-Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le directeur financier valide les clôtures de caisse, gère le catalogue des prix, et seul lui annule une facture ou un paiement (jamais un paiement qu'il a encaissé lui-même).
+Le MVP active 11 rôles (marqués ✓) ; les 8 autres existent dans le référentiel mais restent inactifs.
+Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le comptable clôture à la place d'un caissier absent (jamais le directeur financier) ; le directeur financier valide les clôtures de caisse, gère le catalogue des prix, et seul lui annule une facture ou un paiement (jamais un paiement qu'il a encaissé lui-même).
 
 | Code | Libellé | MVP |
 | --- | --- | :---: |
@@ -161,7 +162,7 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `LABORANTIN` | Laborantin | |
 | `RADIOLOGUE` | Radiologue | |
 | `PHARMACIEN` | Pharmacien | |
-| `COMPTABLE` | Comptable | |
+| `COMPTABLE` | Comptable (activé le 13/12/2026 : clôture la caisse d'un caissier absent, consulte factures et encaissements) | ✓ |
 | `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
 | `RH` | Ressources humaines | |
 | `AUDITEUR` | Auditeur (lecture seule) | |

@@ -6,7 +6,9 @@ const tabClass = ({ isActive }: { isActive: boolean }) =>
 
 /** Onglets du module Finances, dans le bandeau : seulement ceux que le rôle permet. */
 export function FinanceTabs() {
-  const canSessions = useCan('cash.validate_session')
+  const canValidate = useCan('cash.validate_session')
+  const canForceClose = useCan('cash.force_close')
+  const canSessions = canValidate || canForceClose
   const canPrices = useCan('billing.manage_prices')
   return (
     <nav aria-label="Finances" className="flex gap-1">

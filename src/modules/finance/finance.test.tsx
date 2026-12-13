@@ -46,6 +46,12 @@ const DF: UserContext = {
   permissions: ['patient.view', 'billing.view', 'billing.validate', 'billing.cancel', 'payment.view', 'payment.cancel',
                 'cash.validate_session', 'report.view', 'billing.manage_prices'],
 }
+const COMPTABLE: UserContext = {
+  ...DF,
+  userId: 'u-compta',
+  roleLabels: ['Comptable'],
+  permissions: ['patient.view', 'billing.view', 'payment.view', 'cash.force_close'],
+}
 const CAISSIER: UserContext = {
   ...DF,
   userId: 'u-caisse',
@@ -211,8 +217,34 @@ describe('session ouverte', () => {
     expect(screen.queryByRole('button', { name: /Annuler la facture/ })).not.toBeInTheDocument()
   })
 
-  it('clôture à la place du caissier : espèces attendues, écart, motif', async () => {
+  it('le directeur financier ne clôture pas une caisse lui-même', async () => {
     loginAs(DF)
+    service.getSession.mockResolvedValue(OPEN)
+    renderAt('/finances/sessions/s1')
+    expect(await screen.findByText(/c’est le comptable qui clôture sa session/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clôturer à la place du caissier' })).not.toBeInTheDocument()
+  })
+
+  it('le comptable voit les sessions mais ne valide pas et n’annule pas', async () => {
+    loginAs(COMPTABLE)
+    service.listSessions.mockResolvedValue([OPEN, CLOSED])
+    renderAt('/finances')
+    const toValidate = (await screen.findByRole('heading', { name: /en attente de validation/ })).closest('section')!
+    expect(within(toValidate).getByRole('link', { name: /^Voir la session/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Catalogue des prix' })).not.toBeInTheDocument()
+  })
+
+  it('le comptable ne valide pas une clôture', async () => {
+    loginAs(COMPTABLE)
+    service.getSession.mockResolvedValue(CLOSED)
+    renderAt('/finances/sessions/s0')
+    await screen.findByText('HOUNKPÈ Afi')
+    expect(screen.queryByRole('button', { name: 'Valider la clôture' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Annuler la facture/ })).not.toBeInTheDocument()
+  })
+
+  it('clôture à la place du caissier (comptable) : espèces attendues, écart, motif', async () => {
+    loginAs(COMPTABLE)
     service.getSession.mockResolvedValue(OPEN)
     service.forceCloseSession.mockResolvedValue({ ...OPEN, status: 'CLOSED' })
     renderAt('/finances/sessions/s1')
@@ -249,8 +281,8 @@ describe('détails', () => {
   })
 
   it('sa propre session ouverte : pas de clôture forcée', async () => {
-    loginAs(DF)
-    service.getSession.mockResolvedValue({ ...OPEN, cashier_id: 'u-df' })
+    loginAs(COMPTABLE)
+    service.getSession.mockResolvedValue({ ...OPEN, cashier_id: 'u-compta' })
     renderAt('/finances/sessions/s1')
     expect(await screen.findByText(/C’est votre propre session/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Clôturer à la place du caissier' })).not.toBeInTheDocument()
