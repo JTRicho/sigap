@@ -35,6 +35,7 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 - Donnée opérationnelle (patients, factures, consultations…) : `facility_id not null`.
 - Référentiel partagé par l'organisation (fournisseurs, catalogue, plan comptable) : `organization_id not null`.
 - Une table qui a `facility_id` n'a pas `organization_id` (on le retrouve par `facilities`).
+- Exceptions justifiées : les tables techniques qui peuvent concerner l'organisation entière sans établissement (`audit_logs`, `numbering_sequences`, `domain_events`) portent les deux.
 
 ## Organisation
 
