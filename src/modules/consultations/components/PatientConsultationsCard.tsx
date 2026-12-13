@@ -1,0 +1,39 @@
+import { Link } from 'react-router'
+import { useCan } from '@/core/auth/useAuth'
+import { formatDayTime } from '@/core/format/dates'
+import { usePatientConsultations } from '../hooks/useConsultations'
+
+/** Encadré « Consultations » de la fiche patient (soignants seulement). */
+export function PatientConsultationsCard({ patientId }: { patientId: string }) {
+  const canView = useCan('consultation.view')
+  const { data, isPending, isError, error } = usePatientConsultations(patientId, canView)
+  if (!canView) return null
+  return (
+    <section aria-labelledby="consultations-title" className="rounded-sm border border-slate-200 p-4">
+      <h3 id="consultations-title" className="text-base font-semibold text-slate-800">Consultations</h3>
+      {isPending ? (
+        <p className="mt-2 text-sm text-slate-600">Chargement…</p>
+      ) : isError ? (
+        <p role="alert" className="mt-2 text-sm text-red-800">{error.message}</p>
+      ) : data.length === 0 ? (
+        <p className="mt-2 text-sm text-slate-600">Aucune consultation.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-slate-100 text-sm">
+          {data.map((c) => (
+            <li key={c.id} className="py-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link to={`/consultations/${c.id}`} className="font-mono text-(--mod) underline">{c.consultation_number}</Link>
+                <span className="text-slate-600">{formatDayTime(c.consultation_date)}</span>
+                {c.status !== 'SIGNED' && (
+                  <span className="rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">brouillon</span>
+                )}
+                <span className="ml-auto text-slate-600">{c.doctorName ?? '—'}</span>
+              </div>
+              <p className="text-slate-800">{c.primaryDiagnosis ?? c.reason ?? '—'}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}

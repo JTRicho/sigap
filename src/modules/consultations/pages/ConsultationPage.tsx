@@ -13,7 +13,7 @@ import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard
 import { ConsultationEditor } from '../components/ConsultationEditor'
 import { ConsultationView } from '../components/ConsultationView'
 import { fromDetail, toPayload } from '../components/consultationForm'
-import { useConsultation, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
+import { useAddAddendum, useConsultation, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
 import type { ConsultationDetail } from '../types'
 
 /** Refus venant de la fin du passage (et non de la consultation) : on peut signer sans terminer. */
@@ -180,6 +180,38 @@ function TakeOver({ detail }: { detail: ConsultationDetail }) {
   )
 }
 
+/** Avenant : complète ou corrige une consultation signée, sans rien effacer. */
+function AddendumForm({ consultationId }: { consultationId: string }) {
+  const add = useAddAddendum(consultationId)
+  const [content, setContent] = useState('')
+  const [done, setDone] = useState(false)
+  const id = 'addendum-text'
+  return (
+    <form
+      className="space-y-2 rounded-sm border border-slate-200 p-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setDone(false)
+        add.mutateAsync(content).then(() => { setContent(''); setDone(true) }, () => undefined)
+      }}
+    >
+      <label htmlFor={id} className="block text-sm font-semibold text-(--mod)">Ajouter un avenant</label>
+      <p className="text-xs text-slate-600">Daté et signé à votre nom ; il ne pourra plus être modifié.</p>
+      <textarea
+        id={id}
+        rows={3}
+        maxLength={4000}
+        value={content}
+        onChange={(e) => { setContent(e.target.value); setDone(false) }}
+        className="w-full rounded-sm border border-slate-300 px-3 py-2 text-slate-900 outline-none focus:border-(--mod) focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)]"
+      />
+      {add.error && <p role="alert" className="text-sm text-red-800">{add.error.message}</p>}
+      {done && <p role="status" className="text-sm text-slate-700">Avenant ajouté.</p>}
+      <Button type="submit" variant="module" disabled={add.isPending || content.trim() === ''}>Ajouter l’avenant</Button>
+    </form>
+  )
+}
+
 /** Consultation signée ouverte depuis la file : le passage n'a pas été terminé. */
 function FinishTicket({ ticketId }: { ticketId: string }) {
   const action = useTicketAction()
@@ -249,7 +281,16 @@ export function ConsultationPage() {
               <>
                 {c.status === 'DRAFT' && c.doctor_id !== user?.userId && canWrite && <TakeOver detail={data} />}
                 {c.status === 'SIGNED' && ticketId && canWrite && <FinishTicket ticketId={ticketId} />}
+                {c.status === 'SIGNED' && data.prescription?.prescription_number && (
+                  <Link
+                    to={`/consultations/${c.id}/ordonnance`}
+                    className="inline-flex min-h-9 items-center rounded-sm border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"
+                  >
+                    Imprimer l’ordonnance
+                  </Link>
+                )}
                 <ConsultationView detail={data} />
+                {c.status === 'SIGNED' && canSign && <AddendumForm consultationId={c.id} />}
               </>
             )}
           </div>

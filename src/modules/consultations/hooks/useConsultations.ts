@@ -74,3 +74,16 @@ export function useConsultationOfEncounter(encounterId: string, enabled: boolean
     enabled: enabled && encounterId !== '',
   })
 }
+
+export function usePatientConsultations(patientId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['consultations', 'patient', patientId],
+    queryFn: () => service.listForPatient(patientId),
+    enabled: enabled && patientId !== '',
+  })
+}
+
+export function useAddAddendum(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: (content: string) => service.addAddendum(id, content), onSuccess: invalidate })
+}

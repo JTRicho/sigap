@@ -6,6 +6,7 @@ import { Icon } from '@/core/ui/Icon'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { PatientInvoicesCard } from '@/modules/cash/components/PatientInvoicesCard'
+import { PatientConsultationsCard } from '@/modules/consultations/components/PatientConsultationsCard'
 import { PatientEncounterCard } from '@/modules/queue/components/PatientEncounterCard'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
 import { patientFullName, patientOpenRecord, patientSexAge } from '../components/patientDisplay'
@@ -95,6 +96,7 @@ export function PatientRecordPage() {
 
           {patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
           <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />
+          <PatientConsultationsCard patientId={patient.id} />
           <PatientInvoicesCard patientId={patient.id} />
 
           <Block title="Identité">
