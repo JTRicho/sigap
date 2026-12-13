@@ -49,8 +49,9 @@ export function toPayload(values: ConsultationFormValues): DraftPayload {
     followUpDate: orNull(values.followUpDate),
     diagnoses,
     items,
-    // Sans médicament, pas de consignes (le champ est alors caché à l'écran).
-    prescriptionInstructions: items.length > 0 ? orNull(values.prescriptionInstructions) : null,
+    // Le champ des consignes n'est affiché que s'il y a au moins une ligne de médicament :
+    // sans ligne, il est caché et ignoré ; avec des lignes vides, la base explique le refus.
+    prescriptionInstructions: values.items.length > 0 ? orNull(values.prescriptionInstructions) : null,
   }
 }
 

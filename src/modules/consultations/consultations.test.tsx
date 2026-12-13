@@ -151,6 +151,8 @@ describe('saisie → données envoyées', () => {
   it('n’envoie pas de consignes d’ordonnance sans médicament', () => {
     const values = fromDetail(detail())
     expect(toPayload({ ...values, prescriptionInstructions: 'À jeun' }).prescriptionInstructions).toBeNull()
+    // Ligne laissée vide mais consignes visibles : envoyées, la base explique le refus.
+    expect(toPayload({ ...values, items: [EMPTY_ITEM], prescriptionInstructions: 'À jeun' }).prescriptionInstructions).toBe('À jeun')
   })
 
   it('relit une consultation enregistrée', () => {

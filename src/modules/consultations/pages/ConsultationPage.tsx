@@ -131,15 +131,15 @@ function DraftForm({ detail, ticketId, onReload }: { detail: ConsultationDetail;
           <div className="flex flex-wrap gap-2">
             {confirmSign ? (
               <>
-                <Button variant="module" disabled={busy} onClick={() => void handleSign()}>
+                <Button key="confirm" variant="module" disabled={busy} onClick={() => void handleSign()}>
                   {completeTicket ? 'Confirmer : signer et terminer le passage' : 'Confirmer la signature'}
                 </Button>
-                <Button variant="outline" onClick={() => setConfirmSign(false)}>Retour</Button>
+                <Button key="back" variant="outline" onClick={() => setConfirmSign(false)}>Retour</Button>
               </>
             ) : (
               <>
-                <Button variant="outline" disabled={busy} onClick={handleSave}>Enregistrer le brouillon</Button>
-                <Button variant="module" disabled={busy} onClick={() => setConfirmSign(true)}>Signer</Button>
+                <Button key="save" variant="outline" disabled={busy} onClick={handleSave}>Enregistrer le brouillon</Button>
+                <Button key="sign" variant="module" disabled={busy} onClick={() => setConfirmSign(true)}>Signer</Button>
                 {ticketId && !withoutTicket && isTicketError(sign.error) && (
                   <Button variant="outline" onClick={() => { sign.reset(); setWithoutTicket(true) }}>
                     Signer sans terminer le passage
@@ -243,7 +243,7 @@ export function ConsultationPage() {
                 key={`${consultationId}-${reloads}`}
                 detail={data}
                 ticketId={ticketId}
-                onReload={() => void refetch().then(() => setReloads((n) => n + 1))}
+                onReload={() => void refetch().then((r) => { if (r.isSuccess) setReloads((n) => n + 1) })}
               />
             ) : (
               <>
