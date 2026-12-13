@@ -940,6 +940,7 @@ as $$
 declare
   v_row      public.surgeries;
   v_decision text;
+  v_assessed timestamptz;
   v_at       timestamptz := coalesce(p_at, now());
 begin
   v_row := app.lock_surgery(p_surgery_id, 'surgery.perform', 'Vous n''avez pas le droit de renseigner une intervention.');
@@ -952,7 +953,7 @@ begin
   if exists (select 1 from public.patients p where p.id = v_row.patient_id and p.status = 'DECEASED') then
     raise exception 'Ce patient est décédé.' using errcode = '22023';
   end if;
-  select a.decision into v_decision from public.anesthesia_assessments a
+  select a.decision, a.assessed_at into v_decision, v_assessed from public.anesthesia_assessments a
   where a.surgery_id = v_row.id order by a.assessed_at desc, a.created_at desc limit 1;
   -- Urgence vitale : on peut entrer sans consultation, jamais contre un avis « inapte » ou « à revoir ».
   if (v_row.urgency <> 'EMERGENCY' or v_decision is not null) and coalesce(v_decision, '') <> 'FIT' then
@@ -965,6 +966,10 @@ begin
   end if;
   if v_at < v_row.scheduled_at - interval '1 hour' or v_at < now() - interval '24 hours' then
     raise exception 'Heure d''entrée en salle trop ancienne.' using errcode = '22023';
+  end if;
+  -- (tolérance de 5 minutes, comme pour les heures futures : horloges des postes)
+  if v_at < v_assessed - interval '5 minutes' then
+    raise exception 'L''entrée en salle ne peut pas précéder la consultation pré-anesthésique.' using errcode = '22023';
   end if;
   update public.surgeries set status = 'IN_PROGRESS', patient_in_room_at = v_at
   where id = v_row.id
@@ -1017,6 +1022,9 @@ begin
   if p_phase = 'SIGN_OUT' and not exists (select 1 from public.surgical_safety_checks c
                                           where c.surgery_id = v_row.id and c.phase = 'TIME_OUT') then
     raise exception 'Remplissez d''abord le temps « avant l''incision ».' using errcode = '22023';
+  end if;
+  if p_phase = 'SIGN_OUT' and v_row.closure_at is null then
+    raise exception 'Notez d''abord la fermeture.' using errcode = '22023';
   end if;
   -- Heure du temps de check-list : après l'entrée en salle et le temps précédent, pas dans le futur,
   -- et avant l'étape qu'il autorise si celle-ci est déjà notée (impossible ici : l'ordre l'interdit).
@@ -1124,6 +1132,9 @@ begin
     if p_destination is null or p_destination not in ('WARD', 'HOME', 'ICU', 'TRANSFER', 'DECEASED') then
       raise exception 'Indiquez où va le patient à la sortie de salle.' using errcode = '22023';
     end if;
+    if p_destination = 'DECEASED' and auth.uid() not in (v_row.surgeon_id, v_row.anesthetist_id) then
+      raise exception 'Seuls le chirurgien et l''anesthésiste de l''intervention déclarent un décès.' using errcode = '42501';
+    end if;
     v_prev := v_row.closure_at;
     v_check := 'SIGN_OUT';
   else
@@ -1170,9 +1181,13 @@ set search_path = ''
 as $$
 declare
   v_row    public.surgeries;
-  v_reason text := app.require_reason(p_reason);
+  v_reason text := app.clean_text(p_reason);
   v_at     timestamptz := coalesce(p_at, now());
+  v_last   timestamptz;
 begin
+  if v_reason is null or length(v_reason) > 200 then
+    raise exception 'Indiquez le motif de l''interruption (200 caractères au plus).' using errcode = '22023';
+  end if;
   v_row := app.lock_surgery(p_surgery_id, 'surgery.perform', 'Vous n''avez pas le droit de renseigner une intervention.');
   if not app.is_surgery_team_member(v_row.id) then
     raise exception 'Seule l''équipe de l''intervention peut la renseigner.' using errcode = '42501';
@@ -1186,7 +1201,15 @@ begin
   if v_at > now() + interval '5 minutes' then
     raise exception 'L''heure ne peut pas être dans le futur.' using errcode = '22023';
   end if;
-  if v_at < coalesce(v_row.closure_at, v_row.incision_at, v_row.anesthesia_start_at, v_row.patient_in_room_at) then
+  if v_row.closure_at is not null then
+    raise exception 'La fermeture est notée : utilisez la sortie de salle (check-list « avant la sortie »).'
+      using errcode = '22023';
+  end if;
+  if p_destination = 'DECEASED' and auth.uid() not in (v_row.surgeon_id, v_row.anesthetist_id) then
+    raise exception 'Seuls le chirurgien et l''anesthésiste de l''intervention déclarent un décès.' using errcode = '42501';
+  end if;
+  select max(c.completed_at) into v_last from public.surgical_safety_checks c where c.surgery_id = v_row.id;
+  if v_at < greatest(v_row.incision_at, v_row.anesthesia_start_at, v_row.patient_in_room_at, v_last) then
     raise exception 'Cette heure est antérieure à l''étape précédente.' using errcode = '22023';
   end if;
   update public.surgeries
@@ -1283,7 +1306,8 @@ begin
     raise exception 'Cette feuille a été modifiée entre-temps (autre onglet ou autre poste). Rechargez-la.'
       using errcode = '40001';
   end if;
-  if v_row.anesthesia_start_at is not null and (v_doc.anesthesia_type is null or v_doc.drugs is null) then
+  if (v_row.anesthesia_start_at is not null and (v_doc.anesthesia_type is null or v_doc.drugs is null))
+     or (v_doc.drugs is not null and v_doc.anesthesia_type is null) then
     raise exception 'Indiquez le type d''anesthésie et les médicaments avant de signer.' using errcode = '22023';
   end if;
   update public.anesthesia_records set status = 'SIGNED', signed_at = now(), signed_by = auth.uid()

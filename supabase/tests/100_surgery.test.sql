@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(124);
+select plan(130);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -249,6 +249,9 @@ select lives_ok($$select public.record_surgery_time(pg_temp.sid('DOSSOU'), 'INCI
 select lives_ok($$select public.record_surgery_time(pg_temp.sid('DOSSOU'), 'CLOSURE')$$, 'fermeture');
 select throws_ok($$select public.record_surgery_time(pg_temp.sid('DOSSOU'), 'PATIENT_OUT', null, 'WARD')$$, '22023',
                  'Remplissez d''abord la check-list « avant la sortie de salle ».', 'pas de sortie sans « avant la sortie »');
+select throws_ok($$select public.abort_surgery(pg_temp.sid('DOSSOU'), 'Raccourci', 'WARD')$$, '22023',
+                 'La fermeture est notée : utilisez la sortie de salle (check-list « avant la sortie »).',
+                 'pas d''interruption après la fermeture (check-list de sortie obligatoire)');
 select lives_ok($$select public.complete_safety_check(pg_temp.sid('DOSSOU'), 'SIGN_OUT', pg_temp.items('SIGN_OUT'))$$,
                 'check-list « avant la sortie de salle »');
 
@@ -313,6 +316,13 @@ select lives_ok($$select public.start_surgery(pg_temp.sid('AGOSSOU'))$$, 'urgenc
 select pg_temp.login('00000000-0000-4000-8000-000000001007');
 select throws_ok($$select public.sign_anesthesia_record(pg_temp.sid('AGOSSOU'), (pg_temp.anest('AGOSSOU')).updated_at)$$,
                  '22023', 'La feuille d''anesthésie se signe après la sortie de salle.', 'pas de signature en cours d''intervention');
+select lives_ok($$select public.save_anesthesia_record(pg_temp.sid('AGOSSOU'), (pg_temp.anest('AGOSSOU')).updated_at,
+                    null, 'Midazolam 2 mg (prémédication)')$$, 'prémédication notée sans type d''anesthésie');
+select lives_ok($$select public.abort_surgery(pg_temp.sid('AGOSSOU'), 'Transfert vers le CNHU', 'TRANSFER')$$,
+                'intervention interrompue avant l''anesthésie');
+select throws_ok($$select public.sign_anesthesia_record(pg_temp.sid('AGOSSOU'), (pg_temp.anest('AGOSSOU')).updated_at)$$,
+                 '22023', 'Indiquez le type d''anesthésie et les médicaments avant de signer.',
+                 'médicaments notés : le type d''anesthésie est exigé');
 
 -- ---------------------------------------------------------------------------
 -- Annulation
@@ -362,22 +372,27 @@ select throws_ok($$select public.start_surgery(pg_temp.sid('TOSSOU'))$$, '22023'
                  'urgence vitale : jamais contre un avis « inapte »');
 select lives_ok($$select public.record_anesthesia_assessment(pg_temp.sid('TOSSOU'), 4, 3, false, 'FIT', null, null, null,
                                                             null, 'Risque accepté : urgence vitale')$$, 'nouvel avis : apte');
+select throws_ok($$select public.start_surgery(pg_temp.sid('TOSSOU'), now() - interval '30 minutes')$$, '22023',
+                 'L''entrée en salle ne peut pas précéder la consultation pré-anesthésique.',
+                 'entrée en salle antidatée avant l''avis « apte » refusée');
 select throws_ok($$select public.start_surgery(pg_temp.sid('TOSSOU'), now() + interval '1 hour')$$, '22023',
                  'L''heure ne peut pas être dans le futur.', 'entrée en salle future refusée');
-select lives_ok($$select public.start_surgery(pg_temp.sid('TOSSOU'), now() - interval '30 minutes')$$,
+select lives_ok($$select public.start_surgery(pg_temp.sid('TOSSOU'), now() - interval '3 minutes')$$,
                 'entrée en salle saisie après coup');
 select throws_ok($$select public.complete_safety_check(pg_temp.sid('TOSSOU'), 'SIGN_IN', pg_temp.items('SIGN_IN'), null,
-                                                       now() - interval '40 minutes')$$, '22023',
+                                                       now() - interval '4 minutes')$$, '22023',
                  'Cette heure est antérieure à l''étape précédente.', 'check-list avant l''entrée en salle refusée');
 select lives_ok($$select public.complete_safety_check(pg_temp.sid('TOSSOU'), 'SIGN_IN', pg_temp.items('SIGN_IN'), null,
-                                                      now() - interval '20 minutes')$$, 'check-list saisie après coup');
-select throws_ok($$select public.record_surgery_time(pg_temp.sid('TOSSOU'), 'ANESTHESIA_START', now() - interval '25 minutes')$$,
+                                                      now() - interval '2 minutes')$$, 'check-list saisie après coup');
+select throws_ok($$select public.record_surgery_time(pg_temp.sid('TOSSOU'), 'ANESTHESIA_START', now() - interval '150 seconds')$$,
                  '22023', 'Cette heure est antérieure à l''étape précédente.',
                  'pas d''anesthésie antidatée avant la check-list');
-select lives_ok($$select public.record_surgery_time(pg_temp.sid('TOSSOU'), 'ANESTHESIA_START', now() - interval '15 minutes')$$,
+select lives_ok($$select public.record_surgery_time(pg_temp.sid('TOSSOU'), 'ANESTHESIA_START', now() - interval '1 minute')$$,
                 'début de l''anesthésie après la check-list');
 select throws_ok($$select public.abort_surgery(pg_temp.sid('TOSSOU'), '', 'DECEASED')$$, '22023',
-                 'Indiquez le motif de l''annulation.', 'motif obligatoire pour interrompre');
+                 'Indiquez le motif de l''interruption (200 caractères au plus).', 'motif obligatoire pour interrompre');
+select throws_ok($$select public.abort_surgery(pg_temp.sid('TOSSOU'), 'Arrêt', 'WARD', now() - interval '90 seconds')$$, '22023',
+                 'Cette heure est antérieure à l''étape précédente.', 'sortie antidatée avant l''anesthésie refusée');
 select lives_ok($$select public.abort_surgery(pg_temp.sid('TOSSOU'), 'Arrêt cardiaque à l''induction', 'DECEASED')$$,
                 'intervention interrompue');
 select is(array[(pg_temp.surg('TOSSOU')).status::text, (pg_temp.surg('TOSSOU')).aborted_reason::text,

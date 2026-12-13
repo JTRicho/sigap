@@ -153,13 +153,13 @@ Règles de sûreté :
 | `start_surgery(id, heure)` | entrée en salle (équipe, `surgery.perform`) ; patient apte (urgence vitale : sans consultation possible, jamais contre un avis inapte) ; heure saisissable après coup ; ouvre la feuille d'anesthésie |
 | `complete_safety_check(id, temps, réponses, remarques, heure)` | check-list OMS, dans l'ordre, tous les points vérifiés ; l'étape qu'il autorise ne peut pas être antidatée avant lui |
 | `record_surgery_time(id, étape, heure, destination)` | `ANESTHESIA_START` (après SIGN_IN), `INCISION` (après TIME_OUT), `CLOSURE`, `PATIENT_OUT` (après SIGN_OUT, termine) |
-| `abort_surgery(id, motif, destination, heure)` | intervention interrompue en salle : sortie sans fermeture, motif obligatoire |
+| `abort_surgery(id, motif, destination, heure)` | intervention interrompue en salle avant la fermeture : sortie sans fermeture, motif obligatoire |
 | `save_anesthesia_record` / `sign_anesthesia_record` | anesthésiste de l'intervention ; signature après la sortie de salle |
 | `save_operative_report` / `sign_operative_report` | chirurgien de l'intervention ; signature après la sortie de salle |
 | `add_surgery_addendum(id, document, texte)` | avenant à un document signé |
 | `surgery_staff(établissement)` | chirurgiens et anesthésistes actifs (listes de programmation) |
 
-Une sortie de salle avec la destination « décédé » marque le dossier du patient `DECEASED`. Les événements
+Une sortie de salle avec la destination « décédé » (déclarée par le chirurgien ou l'anesthésiste de l'intervention) marque le dossier du patient `DECEASED` ; aucune fonction ne corrige encore ce statut (registre des questions). Les événements
 `surgery.*` ne portent que des identifiants (les événements sont lisibles par tout l'établissement).
 
 L'intervention passe à `CLOSED` dès que la feuille d'anesthésie ET le compte rendu sont signés. Le seed ajoute
