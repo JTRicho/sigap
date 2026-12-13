@@ -43,6 +43,8 @@ vi.mock('./services/consultationService', async (importOriginal) => {
     signConsultation: vi.fn(),
     takeOver: vi.fn(),
     findByEncounter: vi.fn(),
+    listForPatient: vi.fn(),
+    addAddendum: vi.fn(),
   }
 })
 
@@ -83,13 +85,14 @@ const CONSULTATION = {
   updated_by: null,
 } as Consultation
 
-function detail(over: Partial<Consultation> = {}, rest: Partial<ConsultationDetail> = {}): ConsultationDetail {
+function detail(over: Partial<Consultation> = {}, rest: Partial<Omit<ConsultationDetail, 'addenda'>> & { addenda?: ConsultationDetail['addenda'] } = {}): ConsultationDetail {
   return {
     consultation: { ...CONSULTATION, ...over },
     doctorName: 'Dr Mensah Généraliste',
     signerName: null,
     diagnoses: [],
     prescription: null,
+    addenda: [],
     ...rest,
   }
 }
@@ -103,6 +106,29 @@ const MEDICATIONS = [
     form: 'comprimé', strength: '20/120 mg', requires_prescription: true, is_active: true, created_at: '',
     created_by: null, updated_at: '', updated_by: null },
 ]
+
+
+const SIGNED_DETAIL = (): ConsultationDetail => detail(
+  { status: 'SIGNED', signed_at: '2026-12-13T09:30:00Z', signed_by: 'u-med', follow_up_date: '2026-12-20' },
+  {
+    signerName: 'Dr Mensah Généraliste',
+    diagnoses: [{ id: 'x', diagnosis_id: 'd-b54', free_text: null, diagnosis_type: 'PRIMARY',
+                  diagnosis: { code: 'B54', name: 'Paludisme, sans précision' } } as never],
+    prescription: {
+      id: 'rx1', organization_id: 'o1', facility_id: 'f1', patient_id: 'p1', consultation_id: 'c1', prescriber_id: 'u-med',
+      prescription_number: 'ORD-2026-000001', prescription_date: '2026-12-13T09:30:00Z', instructions: 'Boire beaucoup',
+      status: 'SIGNED', created_at: '', created_by: null, updated_at: '', updated_by: null,
+      items: [{ id: 'i1', organization_id: 'o1', facility_id: 'f1', prescription_id: 'rx1', line_number: 1,
+                medication_id: 'm-al', free_text: null, dosage: '4 comprimés', frequency: '2 fois par jour', route: null,
+                duration: '3 jours', quantity: null, instructions: null, created_at: '', created_by: null, updated_at: '',
+                updated_by: null,
+                medication: { code: 'ACT-AL', name: 'Artéméther + luméfantrine 20/120 mg, comprimé', form: 'comprimé', strength: '20/120 mg' } }],
+    },
+    addenda: [{ id: 'a1', organization_id: 'o1', facility_id: 'f1', consultation_id: 'c1', author_id: 'u-med',
+                content: 'Goutte épaisse positive.', created_at: '2026-12-13T11:00:00Z', created_by: null, updated_at: '',
+                updated_by: null, author_name: 'Dr Mensah Généraliste' }],
+  },
+)
 
 function loginAs(user: UserContext) {
   auth.onSessionChange.mockImplementation((callback) => {
@@ -291,5 +317,77 @@ describe('consultation', () => {
     expect(await screen.findByText(/Brouillon en cours de rédaction par Dr Mensah/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Motif de consultation')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reprendre la consultation' })).not.toBeInTheDocument()
+  })
+
+  it('avenant : affiché, et ajouté par un médecin', async () => {
+    loginAs(MEDECIN)
+    service.getConsultation.mockResolvedValue(SIGNED_DETAIL())
+    service.addAddendum.mockResolvedValue({} as never)
+    renderAt('/consultations/c1')
+    expect(await screen.findByText('Goutte épaisse positive.')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Ajouter un avenant'), 'Traitement bien toléré.')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter l’avenant' }))
+    expect(service.addAddendum).toHaveBeenCalledWith('c1', 'Traitement bien toléré.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Avenant ajouté.')
+    expect(screen.getByLabelText('Ajouter un avenant')).toHaveValue('')
+  })
+
+  it('l’anesthésiste ne peut pas ajouter d’avenant', async () => {
+    loginAs(ANESTHESISTE)
+    service.getConsultation.mockResolvedValue(SIGNED_DETAIL())
+    renderAt('/consultations/c1')
+    expect(await screen.findByText('Goutte épaisse positive.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Ajouter un avenant')).not.toBeInTheDocument()
+  })
+
+  it('ordonnance imprimable : médicaments, posologie, numéro et signataire', async () => {
+    loginAs(MEDECIN)
+    service.getConsultation.mockResolvedValue(SIGNED_DETAIL())
+    renderAt('/consultations/c1')
+    await userEvent.click(await screen.findByRole('link', { name: 'Imprimer l’ordonnance' }))
+    expect(await screen.findByText('ORD-2026-000001')).toBeInTheDocument()
+    expect(screen.getByText('Artéméther + luméfantrine 20/120 mg, comprimé')).toBeInTheDocument()
+    expect(screen.getByText('4 comprimés, 2 fois par jour, pendant 3 jours')).toBeInTheDocument()
+    expect(screen.getByText('Boire beaucoup')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Imprimer' })).toBeInTheDocument()
+  })
+
+  it('pas d’ordonnance imprimable avant la signature', async () => {
+    loginAs(MEDECIN)
+    renderAt('/consultations/c1/ordonnance')
+    expect(await screen.findByText('Cette consultation n’a pas d’ordonnance.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
+  })
+
+  it('fiche patient : historique des consultations pour les soignants', async () => {
+    loginAs(MEDECIN)
+    service.listForPatient.mockResolvedValue([
+      { id: 'c1', consultation_number: 'CON-2026-000001', consultation_date: '2026-12-13T09:00:00Z', status: 'SIGNED',
+        reason: 'Fièvre', doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: 'B54 — Paludisme, sans précision' },
+    ])
+    renderAt('/patients/p1')
+    expect(await screen.findByRole('link', { name: 'CON-2026-000001' })).toHaveAttribute('href', '/consultations/c1')
+    expect(screen.getByText('B54 — Paludisme, sans précision')).toBeInTheDocument()
+  })
+
+  it('ordonnance d’un brouillon : pas encore imprimable', async () => {
+    loginAs(MEDECIN)
+    const d = SIGNED_DETAIL()
+    service.getConsultation.mockResolvedValue({
+      ...d,
+      consultation: { ...d.consultation, status: 'DRAFT', signed_at: null, signed_by: null },
+      prescription: { ...d.prescription!, status: 'DRAFT', prescription_number: null, prescription_date: null },
+    })
+    renderAt('/consultations/c1/ordonnance')
+    expect(await screen.findByText('L’ordonnance sera imprimable une fois la consultation signée.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
+  })
+
+  it('fiche patient : pas d’historique des consultations pour l’aide-soignant', async () => {
+    loginAs({ ...MEDECIN, userId: 'u-aide', permissions: ['patient.view', 'queue.view', 'vitals.view'] })
+    renderAt('/patients/p1')
+    expect(await screen.findByText('DOSSOU Jean-Marc')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Consultations' })).not.toBeInTheDocument()
+    expect(service.listForPatient).not.toHaveBeenCalled()
   })
 })

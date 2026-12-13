@@ -7,6 +7,8 @@ export type Medication = Tables['medications']['Row']
 export type ConsultationDiagnosisRow = Tables['consultation_diagnoses']['Row']
 export type PrescriptionRow = Tables['prescriptions']['Row']
 export type PrescriptionItemRow = Tables['prescription_items']['Row']
+export type AddendumRow = Tables['consultation_addenda']['Row']
+export type Addendum = AddendumRow & { author_name: string | null }
 
 export type ConsultationDiagnosis = ConsultationDiagnosisRow & {
   diagnosis: Pick<Diagnosis, 'code' | 'name'> | null
@@ -23,6 +25,18 @@ export interface ConsultationDetail {
   signerName: string | null
   diagnoses: ConsultationDiagnosis[]
   prescription: Prescription | null
+  addenda: Addendum[]
+}
+
+/** Une consultation de l'historique d'un patient. */
+export interface PatientConsultation {
+  id: string
+  consultation_number: string
+  consultation_date: string
+  status: string
+  reason: string | null
+  doctorName: string | null
+  primaryDiagnosis: string | null
 }
 
 /** Une consultation de la liste du jour. */

@@ -3,6 +3,7 @@ import { RequirePermission } from '@/core/auth/RequirePermission'
 import { ConsultationPage } from './pages/ConsultationPage'
 import { ConsultationStartPage } from './pages/ConsultationStartPage'
 import { ConsultationsTodayPage } from './pages/ConsultationsTodayPage'
+import { PrescriptionPrintPage } from './pages/PrescriptionPrintPage'
 
 /** Routes du module Consultations (sous /consultations). */
 export const consultationRoutes: RouteObject = {
@@ -23,5 +24,6 @@ export const consultationRoutes: RouteObject = {
       ),
     },
     { path: ':consultationId', element: <ConsultationPage /> },
+    { path: ':consultationId/ordonnance', element: <PrescriptionPrintPage /> },
   ],
 }

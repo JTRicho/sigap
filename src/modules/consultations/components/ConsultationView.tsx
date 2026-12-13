@@ -61,6 +61,18 @@ export function ConsultationView({ detail }: { detail: ConsultationDetail }) {
         {c.treatment_plan ? <p className="whitespace-pre-line">{c.treatment_plan}</p> : empty}
         {c.follow_up_date && <p className="text-sm text-slate-700">Contrôle prévu le {formatDate(c.follow_up_date)}.</p>}
       </Block>
+      {detail.addenda.length > 0 && (
+        <Block title="Avenants">
+          <ol className="space-y-2">
+            {detail.addenda.map((a) => (
+              <li key={a.id} className="rounded-sm border-l-4 border-(--mod) bg-slate-50 px-3 py-2">
+                <p className="text-xs text-slate-600">{formatDayTime(a.created_at)} · {a.author_name ?? '—'}</p>
+                <p className="whitespace-pre-line">{a.content}</p>
+              </li>
+            ))}
+          </ol>
+        </Block>
+      )}
     </div>
   )
 }

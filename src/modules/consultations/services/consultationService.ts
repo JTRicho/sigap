@@ -2,7 +2,8 @@ import { toServiceError } from '@/core/data/serviceError'
 import { todayIso } from '@/core/format/dates'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  Consultation, ConsultationDetail, ConsultationDiagnosis, ConsultationSummary, Diagnosis, Medication, Prescription,
+  Addendum, AddendumRow, Consultation, ConsultationDetail, ConsultationDiagnosis, ConsultationSummary, Diagnosis,
+  Medication, PatientConsultation, Prescription,
 } from '../types'
 
 /** Ouvre (ou rend) la consultation de la venue du ticket. */
@@ -14,7 +15,7 @@ export async function startConsultation(ticketId: string): Promise<Consultation>
 
 export async function getConsultation(id: string): Promise<ConsultationDetail | null> {
   const supabase = getSupabase()
-  const [consultation, diagnoses, prescription] = await Promise.all([
+  const [consultation, diagnoses, prescription, addenda] = await Promise.all([
     supabase
       .from('consultations')
       .select('*, doctor:profiles!consultations_doctor_id_fkey(display_name), signer:profiles!consultations_signed_by_fkey(display_name)')
@@ -31,10 +32,16 @@ export async function getConsultation(id: string): Promise<ConsultationDetail | 
       .eq('consultation_id', id)
       .order('line_number', { referencedTable: 'prescription_items' })
       .maybeSingle(),
+    supabase
+      .from('consultation_addenda')
+      .select('*, author:profiles!consultation_addenda_author_id_fkey(display_name)')
+      .eq('consultation_id', id)
+      .order('created_at'),
   ])
   if (consultation.error) throw toServiceError(consultation.error)
   if (diagnoses.error) throw toServiceError(diagnoses.error)
   if (prescription.error) throw toServiceError(prescription.error)
+  if (addenda.error) throw toServiceError(addenda.error)
   if (!consultation.data) return null
   const { doctor, signer, ...row } = consultation.data as Consultation & {
     doctor: { display_name: string } | null
@@ -46,6 +53,9 @@ export async function getConsultation(id: string): Promise<ConsultationDetail | 
     signerName: signer?.display_name ?? null,
     diagnoses: diagnoses.data as ConsultationDiagnosis[],
     prescription: (prescription.data as Prescription | null) ?? null,
+    addenda: (addenda.data as (AddendumRow & { author: { display_name: string } | null })[]).map(
+      ({ author, ...row }): Addendum => ({ ...row, author_name: author?.display_name ?? null }),
+    ),
   }
 }
 
@@ -126,6 +136,37 @@ export async function takeOver(id: string, reason: string): Promise<Consultation
 export async function findByEncounter(encounterId: string): Promise<Pick<Consultation, 'id' | 'status'> | null> {
   const { data, error } = await getSupabase()
     .from('consultations').select('id, status').eq('encounter_id', encounterId).maybeSingle()
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Historique des consultations d'un patient (les plus récentes d'abord). */
+export async function listForPatient(patientId: string, limit = 20): Promise<PatientConsultation[]> {
+  const { data, error } = await getSupabase()
+    .from('consultations')
+    .select('id, consultation_number, consultation_date, status, reason, '
+      + 'doctor:profiles!consultations_doctor_id_fkey(display_name), '
+      + 'diagnoses:consultation_diagnoses(diagnosis_type, free_text, diagnosis:diagnoses(code, name))')
+    .eq('patient_id', patientId)
+    .order('consultation_date', { ascending: false })
+    .limit(limit)
+  if (error) throw toServiceError(error)
+  type Row = Omit<PatientConsultation, 'doctorName' | 'primaryDiagnosis'> & {
+    doctor: { display_name: string } | null
+    diagnoses: { diagnosis_type: string; free_text: string | null; diagnosis: { code: string; name: string } | null }[]
+  }
+  return (data as unknown as Row[]).map(({ doctor, diagnoses, ...row }) => {
+    const primary = diagnoses.find((d) => d.diagnosis_type === 'PRIMARY')
+    return {
+      ...row,
+      doctorName: doctor?.display_name ?? null,
+      primaryDiagnosis: primary ? (primary.diagnosis ? `${primary.diagnosis.code} — ${primary.diagnosis.name}` : primary.free_text) : null,
+    }
+  })
+}
+
+export async function addAddendum(id: string, content: string): Promise<AddendumRow> {
+  const { data, error } = await getSupabase().rpc('add_consultation_addendum', { p_consultation_id: id, p_content: content })
   if (error) throw toServiceError(error)
   return data
 }
