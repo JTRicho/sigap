@@ -35,6 +35,7 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 - Donnée opérationnelle (patients, factures, consultations…) : `facility_id not null`.
 - Référentiel partagé par l'organisation (fournisseurs, catalogue, plan comptable) : `organization_id not null`.
 - Une table qui a `facility_id` n'a pas `organization_id` (on le retrouve par `facilities`).
+- Exceptions justifiées : les tables techniques qui peuvent concerner l'organisation entière sans établissement (`audit_logs`, `numbering_sequences`, `domain_events`) portent les deux.
 
 ## Organisation
 
@@ -76,7 +77,8 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 
 ## Rôles (18)
 
-Le MVP active 8 rôles (marqués ✓) ; les 10 autres existent dans le référentiel mais restent inactifs.
+Le MVP active 9 rôles (marqués ✓) ; les 9 autres existent dans le référentiel mais restent inactifs.
+Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le directeur financier valide les factures et les clôtures, et seul lui annule une facture ou un paiement.
 
 | Code | Libellé | MVP |
 | --- | --- | :---: |
@@ -95,6 +97,6 @@ Le MVP active 8 rôles (marqués ✓) ; les 10 autres existent dans le référen
 | `RADIOLOGUE` | Radiologue | |
 | `PHARMACIEN` | Pharmacien | |
 | `COMPTABLE` | Comptable | |
-| `DIRECTEUR_FINANCIER` | Directeur financier | |
+| `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
 | `RH` | Ressources humaines | |
 | `AUDITEUR` | Auditeur (lecture seule) | |

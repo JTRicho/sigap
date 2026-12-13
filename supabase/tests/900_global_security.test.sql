@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(4);
+select plan(5);
 
 select is_empty(
   $$select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -29,6 +29,10 @@ select is_empty(
     where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')$$,
   'le visiteur anonyme ne peut appeler aucune fonction du schéma public'
 );
+
+create function public.zz_new_function() returns int language sql as 'select 1';
+select ok(not has_function_privilege('anon', 'public.zz_new_function()', 'execute'),
+          'une nouvelle fonction n''est pas appelable par le visiteur anonyme');
 
 select * from finish();
 rollback;

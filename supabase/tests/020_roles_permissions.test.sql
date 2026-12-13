@@ -3,20 +3,25 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(32);
+select plan(35);
 
 -- Référentiel ----------------------------------------------------------------
 select is((select count(*)::int from public.roles), 18, '18 rôles au référentiel');
-select is((select count(*)::int from public.roles where is_active), 8, '8 rôles actifs au MVP');
+select is((select count(*)::int from public.roles where is_active), 9, '9 rôles actifs au MVP');
 select is(
   (select array_agg(code::text order by code) from public.roles where is_active),
   array['ADMIN_SYSTEME', 'AGENT_ACCUEIL', 'AIDE_SOIGNANT', 'ANESTHESISTE', 'CAISSIER',
-        'CHIRURGIEN', 'MEDECIN_GENERALISTE', 'SAGE_FEMME'],
-  'les 8 rôles actifs sont ceux du MVP'
+        'CHIRURGIEN', 'DIRECTEUR_FINANCIER', 'MEDECIN_GENERALISTE', 'SAGE_FEMME'],
+  'les 9 rôles actifs sont ceux du MVP'
 );
 select throws_ok(
   $$insert into public.permissions (code, module, action, description) values ('Billing.Validate', 'Billing', 'Validate', 'x')$$,
   '23514', null, 'une permission doit respecter le format module.action en minuscules'
+);
+select ok(
+  not exists (select 1 from public.permissions p
+              where not exists (select 1 from public.role_permissions rp where rp.permission_id = p.id)),
+  'chaque permission est attribuée à au moins un rôle'
 );
 select ok(
   not exists (select 1 from public.roles r where r.is_active
@@ -74,6 +79,8 @@ select ok(app.has_permission('payment.create', '20000000-0000-4000-8000-00000000
 select ok(not app.has_permission('payment.create', '20000000-0000-4000-8000-000000000012'), '… mais pas sur A2');
 select ok(not app.has_permission('consultation.sign'), 'le caissier ne peut pas signer une consultation');
 select ok(not app.has_permission('payment.cancel'), 'le caissier ne peut pas annuler un paiement');
+select ok(not app.has_permission('billing.validate'), 'le caissier ne valide pas ses propres factures');
+select ok(not app.has_permission('cash.validate_session'), 'le caissier ne valide pas sa propre clôture de caisse');
 select ok(app.has_role('CAISSIER'), 'has_role reconnaît le rôle');
 select results_eq('select app.current_facility_ids()', array['20000000-0000-4000-8000-000000000011'::uuid],
                   'le caissier n''accède qu''à A1');

@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(21);
+select plan(22);
 
 -- Structure ------------------------------------------------------------------
 select has_table('public', t, format('la table %s existe', t))
@@ -89,6 +89,9 @@ insert into public.departments (facility_id, code, name, created_by)
 values ('10000000-0000-4000-8000-000000000021', 'Z', 'Dépt Z', '10000000-0000-4000-8000-0000000000a1');
 select is((select created_by from public.departments where code = 'Z'), '10000000-0000-4000-8000-0000000000b1'::uuid,
           'created_by reçoit toujours l''utilisateur connecté');
+update public.departments set created_by = '10000000-0000-4000-8000-0000000000a1' where code = 'Z';
+select is((select created_by from public.departments where code = 'Z'), '10000000-0000-4000-8000-0000000000b1'::uuid,
+          'created_by ne peut pas être modifié après coup');
 
 -- updated_at / updated_by -----------------------------------------------------
 reset role;
