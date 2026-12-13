@@ -107,6 +107,17 @@ paiement couvre une facture entière, en FCFA, sans remise ni prise en charge. S
 financier annule (`billing.cancel` + `payment.cancel`), avec un motif, tant que la session du paiement
 est ouverte. Le journal d'audit du module `billing` n'est visible qu'avec `billing.view`.
 
+### Écrans du directeur financier (module « Finances », `/finances`)
+
+| Écran | Adresse | Permission | Geste (fonction de la base) |
+| --- | --- | --- | --- |
+| Sessions de caisse | `/finances` | `cash.validate_session` | liste : à valider, ouvertes, validées (30 jours) |
+| Détail d'une session | `/finances/sessions/:id` | `cash.validate_session` | valider la clôture (`validate_cash_session`), clôturer à la place d'un caissier absent (`force_close_cash_session`), annuler une facture tant que la session est ouverte (`cancel_invoice`, aussi `billing.cancel` + `payment.cancel`) |
+| Catalogue des prix | `/finances/catalogue` | `billing.manage_prices` | ajouter, modifier, retirer un acte (`save_catalog_item`) |
+
+Séparation des tâches : personne ne valide sa propre session ni une session qu'il a clôturée lui-même,
+et personne n'annule un paiement qu'il a encaissé lui-même.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
