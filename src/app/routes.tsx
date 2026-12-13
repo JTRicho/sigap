@@ -4,6 +4,7 @@ import { RequireAuth } from '@/core/auth/RequireAuth'
 import { AppShell } from '@/core/layout/AppShell'
 import { APP_MODULES } from '@/core/navigation/modules'
 import { cashRoutes } from '@/modules/cash/routes'
+import { financeRoutes } from '@/modules/finance/routes'
 import { patientRoutes } from '@/modules/patients/routes'
 import { queueRoutes } from '@/modules/queue/routes'
 import { vitalsRoutes } from '@/modules/vitals/routes'
@@ -13,7 +14,7 @@ import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
 /** Modules qui ont déjà leurs propres routes. */
-const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash'])
+const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance'])
 
 /** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [
@@ -37,6 +38,7 @@ export const routes: RouteObject[] = [
           queueRoutes,
           vitalsRoutes,
           cashRoutes,
+          financeRoutes,
           // Modules pas encore construits : écran provisoire.
           ...APP_MODULES.filter((m) => !BUILT_MODULES.has(m.key)).map((m) => ({
             path: `${m.path.slice(1)}/*`,

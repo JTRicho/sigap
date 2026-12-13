@@ -16,6 +16,8 @@ export interface SessionPayment {
   amount: number
   status: string
   paid_at: string
+  /** Qui a encaissé (on n'annule pas son propre encaissement). */
+  received_by: string
   method_name: string
   method_type: string
   patient_name: string

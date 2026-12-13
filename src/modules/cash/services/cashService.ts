@@ -60,6 +60,7 @@ type PaymentRow = {
   amount: number
   status: string
   paid_at: string
+  received_by: string
   method: { name: string; method_type: string } | null
   patient: { last_name: string; first_name: string } | null
   allocations: { invoice: { id: string; invoice_number: string } | null }[]
@@ -69,7 +70,7 @@ type PaymentRow = {
 export async function listSessionPayments(sessionId: string): Promise<SessionPayment[]> {
   const { data, error } = await getSupabase()
     .from('payments')
-    .select(`id, payment_number, amount, status, paid_at,
+    .select(`id, payment_number, amount, status, paid_at, received_by,
              method:payment_methods(name, method_type),
              patient:patients(last_name, first_name),
              allocations:payment_allocations(invoice:invoices(id, invoice_number))`)
@@ -82,6 +83,7 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
     amount: p.amount,
     status: p.status,
     paid_at: p.paid_at,
+    received_by: p.received_by,
     method_name: p.method?.name ?? '',
     method_type: p.method?.method_type ?? '',
     patient_name: p.patient ? `${p.patient.last_name} ${p.patient.first_name}` : '',

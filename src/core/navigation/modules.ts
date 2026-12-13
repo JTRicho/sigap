@@ -93,8 +93,8 @@ export const APP_MODULES: AppModule[] = [
     path: '/finances',
     color: 'finance',
     icon: 'shield-check',
-    anyOf: ['billing.validate', 'billing.cancel', 'payment.cancel', 'cash.validate_session'],
-    description: 'Validation des factures, annulations et contrôle des clôtures de caisse.',
+    anyOf: ['cash.validate_session', 'billing.manage_prices'],
+    description: 'Contrôle des clôtures de caisse, annulations et catalogue des prix.',
   },
   {
     key: 'surgery',

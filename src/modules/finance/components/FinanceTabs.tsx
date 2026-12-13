@@ -1,0 +1,17 @@
+import { NavLink } from 'react-router'
+import { useCan } from '@/core/auth/useAuth'
+
+const tabClass = ({ isActive }: { isActive: boolean }) =>
+  `inline-flex min-h-9 items-center rounded-sm px-3 py-2 text-sm font-medium text-white/95 hover:bg-white/15 ${isActive ? 'bg-white/20 underline underline-offset-4' : ''}`
+
+/** Onglets du module Finances, dans le bandeau : seulement ceux que le rôle permet. */
+export function FinanceTabs() {
+  const canSessions = useCan('cash.validate_session')
+  const canPrices = useCan('billing.manage_prices')
+  return (
+    <nav aria-label="Finances" className="flex gap-1">
+      {canSessions && <NavLink to="/finances" end className={tabClass}>Sessions de caisse</NavLink>}
+      {canPrices && <NavLink to="/finances/catalogue" className={tabClass}>Catalogue des prix</NavLink>}
+    </nav>
+  )
+}
