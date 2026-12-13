@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import type { ServiceError } from '@/core/data/serviceError'
@@ -19,7 +19,7 @@ import type { ConsultationDetail } from '../types'
 /** Refus venant de la fin du passage (et non de la consultation) : on peut signer sans terminer. */
 function isTicketError(error: Error | null): boolean {
   const message = error?.message ?? ''
-  return message.includes('prise en charge') || message.includes('servir les patients')
+  return message.includes('prise en charge') || message.includes('servir les patients') || message.includes('Ce ticket')
 }
 
 function Notice({ tone, children }: { tone: 'info' | 'error'; children: React.ReactNode }) {
@@ -42,6 +42,8 @@ function DraftForm({ detail, ticketId, onReload }: { detail: ConsultationDetail;
   const save = useSaveDraft(id)
   const sign = useSign(id)
   const busy = save.isPending || sign.isPending
+  // Évite deux envois sur un double clic (avant que le bouton soit désactivé).
+  const inFlight = useRef(false)
   const error = (sign.error ?? save.error) as ServiceError | null
   const completeTicket = ticketId && !withoutTicket ? ticketId : undefined
 
@@ -55,6 +57,7 @@ function DraftForm({ detail, ticketId, onReload }: { detail: ConsultationDetail;
   /** Enregistre la saisie ; rend la nouvelle version (ou null si refusé). */
   async function saveNow(): Promise<string | null> {
     try {
+      // La saisie est figée pendant l'envoi (disabled) : ce qui est enregistré = ce qui est affiché.
       const saved = await save.mutateAsync({ expectedUpdatedAt: version, payload: toPayload(values) })
       setVersion(saved.updated_at)
       setDirty(false)
@@ -65,13 +68,26 @@ function DraftForm({ detail, ticketId, onReload }: { detail: ConsultationDetail;
   }
 
   function handleSave() {
+    if (inFlight.current) return
+    inFlight.current = true
     sign.reset()
     void saveNow().then((v) => {
+      inFlight.current = false
       if (v) setSavedAt(new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: DEMO_TIMEZONE }))
     })
   }
 
   async function handleSign() {
+    if (inFlight.current) return
+    inFlight.current = true
+    try {
+      await saveAndSign()
+    } finally {
+      inFlight.current = false
+    }
+  }
+
+  async function saveAndSign() {
     sign.reset()
     setSavedAt(null)
     // Toujours enregistrer d'abord : on signe exactement ce qui est à l'écran.
@@ -92,13 +108,16 @@ function DraftForm({ detail, ticketId, onReload }: { detail: ConsultationDetail;
     <ConsultationEditor
       values={values}
       onChange={change}
+      disabled={busy}
       footer={
         <div className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-white py-3">
           {error && (
             <Notice tone="error">
               <p>{error.message}</p>
-              {error.code === '40001' && (
-                <Button className="mt-2" variant="outline" onClick={onReload}>Recharger la consultation</Button>
+              {(error.code === '40001' || error.code === '42501') && (
+                <Button className="mt-2" variant="outline" onClick={onReload}>
+                  Recharger la consultation{dirty ? ' (la saisie non enregistrée sera perdue)' : ''}
+                </Button>
               )}
             </Notice>
           )}
@@ -150,7 +169,7 @@ function TakeOver({ detail }: { detail: ConsultationDetail }) {
       </p>
       <form
         className="flex flex-wrap items-end gap-2"
-        onSubmit={(e) => { e.preventDefault(); takeOver.mutate(reason) }}
+        onSubmit={(e) => { e.preventDefault(); takeOver.mutateAsync(reason).then(() => undefined, () => undefined) }}
       >
         <TextField className="min-w-72 flex-1" label="Pourquoi reprenez-vous cette consultation ?" maxLength={200}
           value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -202,7 +221,7 @@ export function ConsultationPage() {
     <ModulePage color="consultation" title={c?.status === 'SIGNED' ? 'Consultation signée' : 'Consultation'} icon="stethoscope">
       {isPending ? (
         <p className="text-slate-600">Chargement…</p>
-      ) : isError ? (
+      ) : isError && !data ? (
         <p role="alert" className="text-red-800">{error.message}</p>
       ) : !data || !c ? (
         <p className="text-slate-700">Cette consultation est introuvable.</p>
@@ -221,7 +240,7 @@ export function ConsultationPage() {
             )}
             {mine ? (
               <DraftForm
-                key={reloads}
+                key={`${consultationId}-${reloads}`}
                 detail={data}
                 ticketId={ticketId}
                 onReload={() => void refetch().then(() => setReloads((n) => n + 1))}
@@ -229,7 +248,7 @@ export function ConsultationPage() {
             ) : (
               <>
                 {c.status === 'DRAFT' && c.doctor_id !== user?.userId && canWrite && <TakeOver detail={data} />}
-                {c.status === 'SIGNED' && ticketId && <FinishTicket ticketId={ticketId} />}
+                {c.status === 'SIGNED' && ticketId && canWrite && <FinishTicket ticketId={ticketId} />}
                 <ConsultationView detail={data} />
               </>
             )}

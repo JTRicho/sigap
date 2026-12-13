@@ -41,14 +41,16 @@ export function toPayload(values: ConsultationFormValues): DraftPayload {
   for (const d of values.secondary) {
     if (!isEmptyDiagnosis(d)) diagnoses.push(diagnosisJson(d, 'SECONDARY'))
   }
+  const items = values.items.filter((i) => !isEmptyItem(i)).map(itemJson)
   return {
     reason: orNull(values.reason),
     clinicalNotes: orNull(values.clinicalNotes),
     treatmentPlan: orNull(values.treatmentPlan),
     followUpDate: orNull(values.followUpDate),
     diagnoses,
-    items: values.items.filter((i) => !isEmptyItem(i)).map(itemJson),
-    prescriptionInstructions: orNull(values.prescriptionInstructions),
+    items,
+    // Sans médicament, pas de consignes (le champ est alors caché à l'écran).
+    prescriptionInstructions: items.length > 0 ? orNull(values.prescriptionInstructions) : null,
   }
 }
 

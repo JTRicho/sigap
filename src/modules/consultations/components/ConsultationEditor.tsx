@@ -103,10 +103,12 @@ interface ConsultationEditorProps {
   onChange: (values: ConsultationFormValues) => void
   /** Boutons et messages du bas du formulaire. */
   footer: ReactNode
+  /** Vrai pendant un enregistrement : la saisie est figée pour ne rien perdre. */
+  disabled?: boolean
 }
 
 /** Formulaire du brouillon : observation, diagnostics, ordonnance. */
-export function ConsultationEditor({ values, onChange, footer }: ConsultationEditorProps) {
+export function ConsultationEditor({ values, onChange, footer, disabled = false }: ConsultationEditorProps) {
   const diagnoses = useDiagnoses()
   const medications = useMedications()
   const [diagOptions, medOptions] = [diagnosisOptions(diagnoses.data ?? []), medicationOptions(medications.data ?? [])]
@@ -118,6 +120,7 @@ export function ConsultationEditor({ values, onChange, footer }: ConsultationEdi
 
   return (
     <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
+      <fieldset disabled={disabled} className="space-y-4">
       <Section title="Observation">
         <TextField label="Motif de consultation" maxLength={500} value={values.reason} onChange={(e) => set('reason', e.target.value)} />
         <TextArea label="Examen et observation" rows={6} maxLength={10000} value={values.clinicalNotes} onChange={(v) => set('clinicalNotes', v)} />
@@ -173,6 +176,7 @@ export function ConsultationEditor({ values, onChange, footer }: ConsultationEdi
           onChange={(e) => set('followUpDate', e.target.value)} />
       </Section>
 
+      </fieldset>
       {footer}
     </form>
   )

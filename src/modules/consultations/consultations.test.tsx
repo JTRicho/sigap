@@ -148,6 +148,11 @@ describe('saisie → données envoyées', () => {
     })
   })
 
+  it('n’envoie pas de consignes d’ordonnance sans médicament', () => {
+    const values = fromDetail(detail())
+    expect(toPayload({ ...values, prescriptionInstructions: 'À jeun' }).prescriptionInstructions).toBeNull()
+  })
+
   it('relit une consultation enregistrée', () => {
     const values = fromDetail(detail({}, {
       diagnoses: [{ id: 'x', diagnosis_id: null, free_text: 'Toux', diagnosis_type: 'PRIMARY', diagnosis: null } as never],
@@ -198,10 +203,22 @@ describe('consultation', () => {
     expect(payload.diagnoses).toEqual([{ diagnosis_id: 'd-b54', diagnosis_type: 'PRIMARY' }])
     expect(payload.items).toEqual([{ medication_id: 'm-al', dosage: '4 comprimés' }])
     expect(await screen.findByRole('status')).toHaveTextContent('Brouillon enregistré')
+    expect(screen.getByLabelText('Motif de consultation')).toBeEnabled()
     // L'enregistrement suivant part de la nouvelle version.
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
     await waitFor(() => expect(service.saveDraft).toHaveBeenCalledTimes(2))
     expect(service.saveDraft.mock.calls[1][1]).toBe('2026-12-13T09:05:00.654321+00:00')
+  })
+
+  it('fige la saisie pendant l’enregistrement', async () => {
+    loginAs(MEDECIN)
+    let resolve: (c: Consultation) => void = () => {}
+    service.saveDraft.mockReturnValue(new Promise((r) => { resolve = r }))
+    renderAt('/consultations/c1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Enregistrer le brouillon' }))
+    expect(screen.getByLabelText('Motif de consultation')).toBeDisabled()
+    resolve(CONSULTATION)
+    await waitFor(() => expect(screen.getByLabelText('Motif de consultation')).toBeEnabled())
   })
 
   it('signe après confirmation, termine le passage et revient à la file', async () => {
