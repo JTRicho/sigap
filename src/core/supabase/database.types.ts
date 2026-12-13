@@ -65,6 +65,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"encounters": {
+                  Row: {
+                    "arrival_date": string,"arrived_at": string,"cancel_reason": string | null,"closed_at": string | null,"created_at": string,"created_by": string | null,"daily_number": number,"encounter_number": string,"facility_id": string,"id": string,"organization_id": string,"patient_id": string,"priority": string,"reason": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "arrival_date": string,"arrived_at"?: string,"cancel_reason"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"daily_number": number,"encounter_number": string,"facility_id": string,"id"?: string,"organization_id": string,"patient_id": string,"priority"?: string,"reason"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "arrival_date"?: string,"arrived_at"?: string,"cancel_reason"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"daily_number"?: number,"encounter_number"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"patient_id"?: string,"priority"?: string,"reason"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "encounters_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "encounters_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "encounters_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"facilities": {
                   Row: {
                     "address": string | null,"code": string,"created_at": string,"created_by": string | null,"email": string | null,"facility_type": string,"id": string,"name": string,"organization_id": string,"phone": string | null,"status": string,"updated_at": string,"updated_by": string | null
@@ -223,6 +255,100 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"queue_tickets": {
+                  Row: {
+                    "called_at": string | null,"called_by": string | null,"completed_at": string | null,"completed_by": string | null,"created_at": string,"created_by": string | null,"encounter_id": string,"enqueued_at": string,"facility_id": string,"id": string,"no_show_count": number,"organization_id": string,"patient_id": string,"previous_ticket_id": string | null,"priority": string,"queue_id": string,"requeued_at": string | null,"started_at": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "called_at"?: string | null,"called_by"?: string | null,"completed_at"?: string | null,"completed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id": string,"enqueued_at"?: string,"facility_id": string,"id"?: string,"no_show_count"?: number,"organization_id": string,"patient_id": string,"previous_ticket_id"?: string | null,"priority"?: string,"queue_id": string,"requeued_at"?: string | null,"started_at"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "called_at"?: string | null,"called_by"?: string | null,"completed_at"?: string | null,"completed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string,"enqueued_at"?: string,"facility_id"?: string,"id"?: string,"no_show_count"?: number,"organization_id"?: string,"patient_id"?: string,"previous_ticket_id"?: string | null,"priority"?: string,"queue_id"?: string,"requeued_at"?: string | null,"started_at"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "queue_tickets_called_by_fkey"
+      columns: ["called_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "queue_tickets_completed_by_fkey"
+      columns: ["completed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "queue_tickets_encounter_coherent"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "queue_tickets_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "queue_tickets_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "queue_tickets_previous_ticket_id_fkey"
+      columns: ["previous_ticket_id"]
+isOneToOne: false
+      referencedRelation: "queue_tickets"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "queue_tickets_queue_same_facility"
+      columns: ["queue_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "queues"
+      referencedColumns: ["id","facility_id"]
+    }
+                  ]
+                },"queues": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"is_active": boolean,"name": string,"organization_id": string,"serve_permission": string,"service_id": string | null,"step_order": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"serve_permission": string,"service_id"?: string | null,"step_order": number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"serve_permission"?: string,"service_id"?: string | null,"step_order"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "queues_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "queues_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "queues_serve_permission_fkey"
+      columns: ["serve_permission"]
+isOneToOne: false
+      referencedRelation: "permissions"
+      referencedColumns: ["code"]
+    },{
+      foreignKeyName: "queues_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"role_permissions": {
                   Row: {
                     "permission_id": string,"role_id": string
@@ -333,7 +459,123 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "create_patient":
+            "call_next_ticket":
+{ Args: { "p_queue_id": string }; Returns: {
+              "called_at": string | null,
+"called_by": string | null,
+"completed_at": string | null,
+"completed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string,
+"enqueued_at": string,
+"facility_id": string,
+"id": string,
+"no_show_count": number,
+"organization_id": string,
+"patient_id": string,
+"previous_ticket_id": string | null,
+"priority": string,
+"queue_id": string,
+"requeued_at": string | null,
+"started_at": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"call_ticket":
+{ Args: { "p_ticket_id": string }; Returns: {
+              "called_at": string | null,
+"called_by": string | null,
+"completed_at": string | null,
+"completed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string,
+"enqueued_at": string,
+"facility_id": string,
+"id": string,
+"no_show_count": number,
+"organization_id": string,
+"patient_id": string,
+"previous_ticket_id": string | null,
+"priority": string,
+"queue_id": string,
+"requeued_at": string | null,
+"started_at": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"cancel_encounter":
+{ Args: { "p_encounter_id": string,"p_reason": string }; Returns: {
+              "arrival_date": string,
+"arrived_at": string,
+"cancel_reason": string | null,
+"closed_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"daily_number": number,
+"encounter_number": string,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"priority": string,
+"reason": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "encounters"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"complete_ticket":
+{ Args: { "p_ticket_id": string }; Returns: {
+              "called_at": string | null,
+"called_by": string | null,
+"completed_at": string | null,
+"completed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string,
+"enqueued_at": string,
+"facility_id": string,
+"id": string,
+"no_show_count": number,
+"organization_id": string,
+"patient_id": string,
+"previous_ticket_id": string | null,
+"priority": string,
+"queue_id": string,
+"requeued_at": string | null,
+"started_at": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"create_patient":
 { Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_facility_id": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_phone"?: string }; Returns: {
               "address": string | null,
 "birth_date": string,
@@ -404,6 +646,67 @@ isOneToOne: false
 "my_permissions":
 { Args: { "p_facility_id"?: string }; Returns: string[]
                            },
+"open_encounter":
+{ Args: { "p_facility_id": string,"p_first_queue_id"?: string,"p_patient_id": string,"p_priority"?: string,"p_reason"?: string }; Returns: {
+              "arrival_date": string,
+"arrived_at": string,
+"cancel_reason": string | null,
+"closed_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"daily_number": number,
+"encounter_number": string,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"priority": string,
+"reason": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "encounters"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"queue_board":
+{ Args: { "p_facility_id": string }; Returns: {
+              "arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
+            }[]
+                           },
+"requeue_ticket":
+{ Args: { "p_ticket_id": string }; Returns: {
+              "called_at": string | null,
+"called_by": string | null,
+"completed_at": string | null,
+"completed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string,
+"enqueued_at": string,
+"facility_id": string,
+"id": string,
+"no_show_count": number,
+"organization_id": string,
+"patient_id": string,
+"previous_ticket_id": string | null,
+"priority": string,
+"queue_id": string,
+"requeued_at": string | null,
+"started_at": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "search_patients":
 { Args: { "p_limit"?: number,"p_query": string }; Returns: {
               "address": string | null,
@@ -437,6 +740,36 @@ isOneToOne: false
         to: "patients"
         isOneToOne: false
         isSetofReturn: true
+      } },
+"start_ticket":
+{ Args: { "p_ticket_id": string }; Returns: {
+              "called_at": string | null,
+"called_by": string | null,
+"completed_at": string | null,
+"completed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string,
+"enqueued_at": string,
+"facility_id": string,
+"id": string,
+"no_show_count": number,
+"organization_id": string,
+"patient_id": string,
+"previous_ticket_id": string | null,
+"priority": string,
+"queue_id": string,
+"requeued_at": string | null,
+"started_at": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
       } },
 "update_patient":
 { Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_expected_updated_at": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_patient_id": string,"p_phone"?: string }; Returns: {

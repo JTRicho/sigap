@@ -61,13 +61,27 @@ Recherche : `search_patients` (sans accents, mot par mot) ; doublons : `find_pat
 Le journal d'audit du module patient n'est visible qu'avec `audit.view` ET `patient.view`.
 `update_patient` remplace toute la fiche et refuse d'écraser une modification faite entre-temps.
 
+## Venues et files d'attente
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Venue (passage du jour) | `encounters` | numéro `VIS-AAAA-000001` + numéro du jour `daily_number` (« N° 7 », repart à 1 chaque jour) ; priorité `NORMAL` ou `URGENT` ; statut `OPEN`, `COMPLETED`, `CANCELLED` ; une seule venue en cours par patient |
+| File d'attente (poste) | `queues` | un poste du circuit (`VITALS`, `CASHIER`, `CONSULTATION`), dans l'ordre `step_order` ; `serve_permission` = permission métier pour servir ce poste |
+| Ticket | `queue_tickets` | statut `WAITING` → `CALLED` → `IN_SERVICE` → `COMPLETED` (ou `CANCELLED`) ; un seul ticket actif par venue |
+
+Circuit du MVP : l'accueil ouvre la venue (`open_encounter`, `queue.manage`), puis constantes → caisse →
+consultation. Servir un poste demande `queue.call` ET la permission du poste. Fin d'un ticket
+(`complete_ticket`) = ticket dans la file suivante, ou fin de la venue après la dernière.
+Patient absent à l'appel : `requeue_ticket` le remet en attente derrière les autres, son heure
+d'arrivée réelle (`enqueued_at`) n'est jamais modifiée. Un URGENT passe toujours devant.
+Lecture : `queue.view` sur l'établissement. Le journal d'audit du module `queue` suit la règle du
+module patient (`audit.view` ET `patient.view`).
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
 | Rendez-vous | `appointments` | `appointment.` |
-| Venue, passage | `encounters` | (créée avec le ticket, sous `queue.manage`) |
-| File d'attente, ticket | `queues`, `queue_tickets` | `queue.` |
 | Constantes | `vital_signs` | `vitals.` |
 | Consultation | `consultations` | `consultation.` |
 | Facture, ligne de facture | `invoices`, `invoice_items` | `billing.` |

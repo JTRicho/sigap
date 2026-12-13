@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes } from 'react'
 import { Icon, type IconName } from './Icon'
 
-type Variant = 'dark' | 'module' | 'ghost'
+type Variant = 'dark' | 'module' | 'ghost' | 'outline'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant
@@ -15,6 +15,8 @@ const VARIANTS: Record<Variant, string> = {
   module: 'bg-(--mod) text-white hover:brightness-95',
   // Bouton discret dans un bandeau coloré.
   ghost: 'text-white/95 hover:bg-white/15',
+  // Bouton secondaire sur fond blanc (« Annuler », « Absent »).
+  outline: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50',
 }
 
 export function Button({ variant = 'dark', icon, className = '', children, ...rest }: ButtonProps) {
