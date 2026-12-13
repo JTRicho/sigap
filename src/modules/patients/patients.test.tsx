@@ -27,6 +27,12 @@ vi.mock('./services/patientService', async (importOriginal) => {
   }
 })
 
+// La fiche patient affiche l'encadré « Venue du jour » du module File d'attente.
+vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/queue/services/queueService')>()
+  return { ...original, getOpenEncounter: vi.fn().mockResolvedValue(null) }
+})
+
 const auth = vi.mocked(authService)
 const service = vi.mocked(patientService)
 

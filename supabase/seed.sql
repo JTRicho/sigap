@@ -26,6 +26,16 @@ insert into public.services (facility_id, department_id, code, name, service_typ
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000203', 'MATER', 'Maternité',             'MEDICAL'),
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000204', 'CAISSE','Caisse',                'FINANCIAL');
 
+-- Circuit patient du MVP : constantes → caisse → consultation (l'accueil ouvre la venue).
+insert into public.queues (organization_id, facility_id, service_id, code, name, step_order, serve_permission)
+select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', s.id, v.code, v.name, v.step, v.perm
+from (values
+  ('VITALS',       'Constantes',   1, 'CONST',  'vitals.create'),
+  ('CASHIER',      'Caisse',       2, 'CAISSE', 'payment.create'),
+  ('CONSULTATION', 'Consultation', 3, 'CONS',   'consultation.create')
+) as v (code, name, step, service_code, perm)
+join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
+
 -- -----------------------------------------------------------------------------
 -- Comptes de démonstration : un par rôle actif du MVP (10).
 -- Mot de passe commun (local uniquement) : Sigap2026!

@@ -5,6 +5,7 @@ import { formatDate, formatTimestampDate } from '@/core/format/dates'
 import { Icon } from '@/core/ui/Icon'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
+import { PatientEncounterCard } from '@/modules/queue/components/PatientEncounterCard'
 import { patientFullName, patientOpenRecord, patientSexAge } from '../components/patientDisplay'
 import { usePatient } from '../hooks/usePatients'
 import { MARITAL_STATUS_LABELS, PATIENT_STATUS_LABELS } from '../types'
@@ -89,6 +90,8 @@ export function PatientRecordPage() {
               </p>
             </div>
           </div>
+
+          {patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
 
           <Block title="Identité">
             <Field label="Date de naissance">
