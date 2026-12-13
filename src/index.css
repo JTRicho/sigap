@@ -1,12 +1,74 @@
 @import "tailwindcss";
 
-/* Jetons du design system SIGAP (première version, à enrichir). */
+/*
+ * Jetons du design system SIGAP.
+ * Inspiration : cadre sombre, contenu sur carte blanche, une couleur par module
+ * (voir docs/design.md). Les couleurs de module sont assez foncées pour que le
+ * texte blanc des bandeaux reste lisible.
+ */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Segoe UI", "Inter", ui-sans-serif, system-ui, sans-serif;
 
-  --color-brand-50: oklch(0.97 0.02 200);
-  --color-brand-100: oklch(0.93 0.04 200);
-  --color-brand-500: oklch(0.58 0.11 200);
-  --color-brand-600: oklch(0.5 0.11 200);
-  --color-brand-700: oklch(0.42 0.1 200);
+  /* Marque */
+  --color-brand-50: oklch(0.97 0.02 245);
+  --color-brand-100: oklch(0.93 0.04 245);
+  --color-brand-500: oklch(0.55 0.13 245);
+  --color-brand-600: oklch(0.49 0.13 245);
+  --color-brand-700: oklch(0.42 0.12 245);
+
+  /* Cadre sombre de l'application */
+  --color-shell: #38383b;
+  --color-shell-deep: #2c2c2f;
+  --color-shell-tile: #5b5b5f;
+  --color-shell-tile-hover: #6c6c71;
+  --color-shell-text: #f2f2f3;
+  --color-shell-muted: #b4b4b9;
+}
+
+/*
+ * Une couleur par module. « static » force Tailwind à toujours écrire ces
+ * variables, car elles sont lues dans des styles inline (var(--color-mod-…)).
+ */
+@theme static {
+  --color-mod-patients: #3f7a1f;
+  --color-mod-queue: #1f6fb8;
+  --color-mod-vitals: #0b7090;
+  --color-mod-consultation: #a94f08;
+  --color-mod-cash: #16725f;
+  --color-mod-finance: #6f4bb0;
+  --color-mod-surgery: #4352b0;
+  --color-mod-maternity: #c42a78;
+  --color-mod-report: #8f6210;
+  --color-mod-admin: #55606b;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-shell font-sans text-slate-900 antialiased;
+  }
+}
+
+/* Indicateur de chargement en CSS pur (pas d'icône animée externe). */
+.sigap-spinner {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 9999px;
+  border: 3px solid rgb(255 255 255 / 0.25);
+  border-top-color: rgb(255 255 255 / 0.9);
+  animation: sigap-spin 0.8s linear infinite;
+}
+@keyframes sigap-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sigap-spinner {
+    animation-duration: 2.4s;
+  }
 }

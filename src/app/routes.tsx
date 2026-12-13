@@ -1,15 +1,38 @@
-import type { RouteObject } from 'react-router'
+import { Outlet, type RouteObject } from 'react-router'
+import { AuthProvider } from '@/core/auth/AuthProvider'
+import { RequireAuth } from '@/core/auth/RequireAuth'
 import { AppShell } from '@/core/layout/AppShell'
-import { HomePage } from './HomePage'
+import { APP_MODULES } from '@/core/navigation/modules'
+import { DashboardPage } from './DashboardPage'
+import { LoginPage } from './LoginPage'
+import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
-/** Table des routes. Chaque module ajoutera ses propres routes ici. */
+/** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [
   {
-    element: <AppShell />,
+    element: (
+      <AuthProvider>
+        <Outlet />
+      </AuthProvider>
+    ),
     children: [
-      { index: true, element: <HomePage /> },
-      { path: '*', element: <NotFoundPage /> },
+      { path: 'connexion', element: <LoginPage /> },
+      {
+        element: (
+          <RequireAuth>
+            <AppShell />
+          </RequireAuth>
+        ),
+        children: [
+          { index: true, element: <DashboardPage /> },
+          ...APP_MODULES.map((m) => ({
+            path: `${m.path.slice(1)}/*`,
+            element: <ModuleScreen moduleKey={m.key} />,
+          })),
+          { path: '*', element: <NotFoundPage /> },
+        ],
+      },
     ],
   },
 ]
