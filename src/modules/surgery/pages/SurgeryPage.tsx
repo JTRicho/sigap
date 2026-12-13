@@ -58,7 +58,9 @@ function BillingField({ surgeryId, status }: { surgeryId: string; status: Surger
       <Field label="Forfait" value={value} />
       {warn && (
         <p className="mt-1 text-sm text-amber-900">
-          Intervention annulée mais forfait facturé : demandez au directeur financier d’annuler la facture.
+          {b?.status === 'PAID'
+            ? 'Intervention annulée mais forfait déjà payé : voyez le remboursement avec le directeur financier.'
+            : 'Intervention annulée mais forfait facturé : demandez au directeur financier d’annuler la facture.'}
         </p>
       )}
     </div>

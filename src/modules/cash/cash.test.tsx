@@ -476,6 +476,14 @@ describe('forfaits du bloc', () => {
     expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
   })
 
+  it('forfait sans session ouverte : renvoie vers l’ouverture de session (pas de chargement sans fin)', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(null)
+    service.listSurgeriesToBill.mockResolvedValue([TO_BILL])
+    renderAt('/caisse/facturer?patient=p1&intervention=sg1')
+    expect(await screen.findByRole('link', { name: 'Ouvrir ma session' })).toBeInTheDocument()
+  })
+
   it('un forfait du bloc n’apparaît jamais dans « Ajouter un acte »', async () => {
     loginAs(CAISSIER)
     service.getMyOpenSession.mockResolvedValue(SESSION)

@@ -6,7 +6,13 @@
 --   * le paiement n'est PAS exigé avant l'intervention (choix provisoire, registre n°15) ;
 --   * un forfait du bloc ne se facture QUE depuis son intervention (jamais à la main),
 --     et une intervention n'a qu'une facture non annulée ;
---   * facture annulée par le directeur financier : l'intervention redevient à facturer.
+--   * facture annulée par le directeur financier : l'intervention redevient à facturer ;
+--   * la facture du forfait n'est rattachée à AUCUNE venue : elle ne compte ni pour le passage à
+--     la caisse du jour (complete_ticket), ni pour « une facture à payer par venue », ni pour
+--     l'annulation d'une venue (le forfait se règle à son rythme, sans bloquer les autres actes) ;
+--   * intervention annulée : son forfait ne s'encaisse plus et ne reçoit plus de dispense ;
+--     le directeur financier annule la facture (remboursement d'un forfait déjà payé :
+--     question ouverte du registre).
 -- Les fonctions de caisse existantes (create_invoice_and_pay, request_invoice_waiver) font tout
 -- le travail ; les fonctions ci-dessous verrouillent l'intervention, les appellent avec la ligne
 -- du forfait, et la facture créée est rattachée à l'intervention.
@@ -26,7 +32,8 @@ create unique index invoices_one_per_surgery on public.invoices (surgery_id)
   where surgery_id is not null and status <> 'CANCELLED';
 
 -- La facture en cours de création est celle de l'intervention que la fonction du bloc a
--- verrouillée. Le repère vit le temps de la transaction (set_config local) et seules les
+-- verrouillée ; elle n'est rattachée à aucune venue (voir l'en-tête). Ce déclencheur passe
+-- avant one_open_invoice_per_encounter (ordre alphabétique des déclencheurs). Le repère vit le temps de la transaction (set_config local) et seules les
 -- fonctions du bloc le posent : un utilisateur n'exécute pas de SQL libre (API uniquement).
 create or replace function app.link_invoice_to_surgery()
 returns trigger
@@ -37,9 +44,12 @@ declare
   v_surgery text := nullif(current_setting('sigap.billing_surgery_id', true), '');
 begin
   new.surgery_id := v_surgery::uuid;
-  if new.surgery_id is not null and not exists (
-       select 1 from public.surgeries s where s.id = new.surgery_id and s.patient_id = new.patient_id) then
-    raise exception 'Cette facture ne correspond pas au patient de l''intervention.' using errcode = '22023';
+  if new.surgery_id is not null then
+    if not exists (select 1 from public.surgeries s
+                   where s.id = new.surgery_id and s.patient_id = new.patient_id and s.facility_id = new.facility_id) then
+      raise exception 'Cette facture ne correspond pas au patient de l''intervention.' using errcode = '22023';
+    end if;
+    new.encounter_id := null;
   end if;
   return new;
 end;
@@ -58,7 +68,10 @@ as $$
 declare
   v_surgery_id uuid;
 begin
-  if exists (select 1 from public.service_catalog c where c.id = new.service_id and c.category = 'SURGERY') then
+  -- Forfait du bloc : catégorie SURGERY OU acte relié à une intervention du catalogue
+  -- (changer la catégorie ne permet pas de le facturer à la main).
+  if exists (select 1 from public.service_catalog c where c.id = new.service_id and c.category = 'SURGERY')
+     or exists (select 1 from public.surgical_procedures p where p.service_catalog_id = new.service_id) then
     select i.surgery_id into v_surgery_id from public.invoices i where i.id = new.invoice_id;
     if v_surgery_id is null then
       raise exception 'Un forfait du bloc se facture depuis l''intervention (liste « Forfaits du bloc à facturer » de la caisse).'
@@ -76,6 +89,32 @@ $$;
 revoke all on function app.check_surgery_invoice_line() from public;
 create trigger check_surgery_line before insert on public.invoice_items
   for each row execute function app.check_surgery_invoice_line();
+
+-- Intervention annulée : son forfait ne s'encaisse plus (pay_invoice_balance) et ne reçoit
+-- plus de dispense (demande ou accord). Le retrait d'une demande reste possible, et le
+-- directeur financier annule la facture.
+create or replace function app.guard_cancelled_surgery_invoice()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_table_name = 'invoice_waivers' and new.status not in ('REQUESTED', 'GRANTED') then
+    return new;
+  end if;
+  if exists (select 1 from public.invoices i join public.surgeries s on s.id = i.surgery_id
+             where i.id = new.invoice_id and s.status = 'CANCELLED') then
+    raise exception 'Cette intervention a été annulée : son forfait ne s''encaisse plus. Le directeur financier annule la facture.'
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.guard_cancelled_surgery_invoice() from public;
+create trigger guard_cancelled_surgery before insert on public.payment_allocations
+  for each row execute function app.guard_cancelled_surgery_invoice();
+create trigger guard_cancelled_surgery before insert or update of status on public.invoice_waivers
+  for each row execute function app.guard_cancelled_surgery_invoice();
 
 -- -----------------------------------------------------------------------------
 -- Aide : verrouille l'intervention à facturer et rend le forfait à facturer.
@@ -95,8 +134,10 @@ begin
   if not found then
     raise exception 'Cette intervention est introuvable.' using errcode = 'P0002';
   end if;
-  if v_row.facility_id not in (select app.current_facility_ids())
-     or not app.has_permission('billing.create', v_row.facility_id) then
+  if v_row.facility_id not in (select app.current_facility_ids()) then
+    raise exception 'Cette intervention est introuvable.' using errcode = 'P0002';
+  end if;
+  if not app.has_permission('billing.create', v_row.facility_id) then
     raise exception 'Vous n''avez pas le droit de facturer dans cet établissement.' using errcode = '42501';
   end if;
   -- Verrou : deux caisses ne facturent pas la même intervention au même instant
@@ -111,6 +152,10 @@ begin
     if found then
       if v_invoice.surgery_id is distinct from p_surgery_id then
         raise exception 'Cette demande a déjà servi pour une autre facture.' using errcode = '22023';
+      end if;
+      if v_invoice.status = 'CANCELLED' then
+        raise exception 'La facture % de ce forfait a été annulée entre-temps : rouvrez la facturation depuis la caisse.',
+          v_invoice.invoice_number using errcode = '22023';
       end if;
       return v_row;
     end if;
@@ -149,6 +194,10 @@ begin
     raise exception 'Cette intervention n''a pas de forfait au catalogue des prix : prévenez le directeur financier.'
       using errcode = '22023';
   end if;
+  if not v_service.is_active then
+    raise exception 'Le forfait de cette intervention n''est plus proposé : prévenez le directeur financier.'
+      using errcode = '22023';
+  end if;
   return jsonb_build_array(jsonb_build_object('service_id', v_service.id, 'quantity', 1));
 end;
 $$;
@@ -158,7 +207,7 @@ revoke all on function app.surgery_forfait_items(public.surgeries) from public;
 -- bill_surgery : le caissier encaisse le forfait d'une intervention, dans SA session ouverte
 -- (mêmes contrôles que create_invoice_and_pay : billing.create + payment.create, mode de
 -- paiement, montant remis, référence, prix affiché, double clic).
--- La facture est rattachée à la venue en cours du patient s'il en a une.
+-- La facture n'est rattachée à aucune venue (voir l'en-tête).
 -- -----------------------------------------------------------------------------
 create or replace function public.bill_surgery(
   p_surgery_id        uuid,

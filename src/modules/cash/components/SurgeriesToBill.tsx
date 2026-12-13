@@ -49,7 +49,9 @@ export function SurgeriesToBill({ facilityId }: { facilityId: string }) {
                   <span className="block font-mono text-xs text-slate-600">{t.patient_number}</span>
                 </td>
                 <td className="py-1.5 pr-3">{t.service_name ?? 'Aucun forfait au catalogue'}</td>
-                <td className="py-1.5 pr-3 text-right font-mono">{t.unit_price === null ? '—' : formatFcfa(t.unit_price)}</td>
+                <td className="py-1.5 pr-3 text-right font-mono">
+                  {t.unit_price === null ? '—' : formatFcfa(Math.round((t.unit_price * (100 + (t.tax_rate ?? 0))) / 100))}
+                </td>
                 <td className="py-1.5 text-right">
                   {t.service_active ? (
                     <Link
@@ -59,7 +61,9 @@ export function SurgeriesToBill({ facilityId }: { facilityId: string }) {
                       Facturer<span className="sr-only"> {t.surgery_number}</span>
                     </Link>
                   ) : (
-                    <span className="text-xs text-slate-700">Forfait absent du catalogue : prévenir le directeur financier</span>
+                    <span className="text-xs text-slate-700">
+                      {t.service_id === null ? 'Forfait absent du catalogue' : 'Forfait désactivé au catalogue'} : prévenir le directeur financier
+                    </span>
                   )}
                 </td>
               </tr>

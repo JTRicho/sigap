@@ -76,12 +76,13 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const [withoutTicket, setWithoutTicket] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [toAdd, setToAdd] = useState('')
-  // Forfait du bloc : la clé suit l'intervention (un rechargement rend la facture déjà créée).
-  const storageKey = requestKey(userId, patientId, surgery ? `bloc-${surgery.surgery_id}` : ticketId)
+  // Forfait du bloc : identifiant le temps de l'écran seulement (la base refuse de toute façon
+  // une 2e facture pour la même intervention, et une facture annulée ne doit pas être rejouée).
+  const storageKey = surgery ? null : requestKey(userId, patientId, ticketId)
   // Un identifiant par demande : double clic, coupure réseau ou rechargement ne facturent qu'une fois.
   const [requestId] = useState(() => loadRequestId(storageKey))
   // Dispense : identifiant distinct (une autre fonction de la base, un autre résultat).
-  const waiverKey = requestKey(userId, patientId, surgery ? `bloc-${surgery.surgery_id}` : ticketId, 'waiver')
+  const waiverKey = surgery ? null : requestKey(userId, patientId, ticketId, 'waiver')
   const [waiverRequestId] = useState(() => loadRequestId(waiverKey))
   const askWaiver = useRequestWaiver()
   const [mode, setMode] = useState<'pay' | 'waiver'>('pay')
@@ -340,7 +341,9 @@ export function InvoiceNewPage() {
   const nextName = params.get('suite')
   const surgeryId = params.get('intervention') ?? ''
   const { user } = useAuth()
-  const toBill = useSurgeriesToBill(surgeryId ? (user?.facilityId ?? '') : '')
+  const session = useMyOpenSession(user?.userId ?? '')
+  // Liste de l'établissement de la session de caisse (c'est là que la base facture).
+  const toBill = useSurgeriesToBill(surgeryId ? (session.data?.facility_id ?? '') : '')
   // Gardée une fois trouvée : la ligne ne disparaît pas de l'écran quand la liste est rafraîchie
   // (pendant l'encaissement) ; si un autre poste l'a facturée entre-temps, la base le dira.
   const [keptRow, setKeptRow] = useState<SurgeryToBill | undefined>(undefined)
@@ -348,7 +351,6 @@ export function InvoiceNewPage() {
   if (foundRow && foundRow.surgery_id !== keptRow?.surgery_id) setKeptRow(foundRow)
   const surgeryRow = keptRow?.surgery_id === surgeryId ? keptRow : foundRow
   const patientQuery = usePatient(patientId)
-  const session = useMyOpenSession(user?.userId ?? '')
   const catalog = useCatalog()
   const methods = usePaymentMethods()
   const backTo = ticketId ? '/file-attente' : surgeryId || !patientId ? '/caisse' : `/patients/${patientId}`
@@ -374,7 +376,7 @@ export function InvoiceNewPage() {
       ) : loadError ? (
         <p role="alert" className="text-red-800">{loadError.message}</p>
       ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (!encounterId && patientId !== '' && openEncounter.isPending)
-        || (lookupEncounter !== '' && !openInvoice.isFetchedAfterMount) || (surgeryId !== '' && toBill.isPending) ? (
+        || (lookupEncounter !== '' && !openInvoice.isFetchedAfterMount) || (surgeryId !== '' && session.data && toBill.isPending) ? (
         <p className="text-slate-600">Chargement…</p>
       ) : !patient ? (
         <p className="text-slate-700">Ce patient est introuvable.</p>

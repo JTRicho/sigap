@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(40);
+select plan(57);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -49,6 +49,22 @@ create function pg_temp.to_bill() returns text[] language sql as $$
   select coalesce(array_agg(t.surgery_number::text order by t.surgery_number), '{}')
   from public.surgeries_to_bill('00000000-0000-4000-8000-000000000101') t
 $$;
+create function pg_temp.qid(p_code text) returns uuid language sql security definer as $$
+  select id from public.queues where code = p_code and facility_id = '00000000-0000-4000-8000-000000000101'
+$$;
+create function pg_temp.eid(p_last_name text) returns uuid language sql security definer as $$
+  select e.id from public.encounters e join public.patients p on p.id = e.patient_id
+  where p.last_name = p_last_name order by e.created_at desc limit 1
+$$;
+create function pg_temp.tid(p_last_name text) returns uuid language sql security definer as $$
+  select t.id from public.queue_tickets t join public.patients p on p.id = t.patient_id
+  where p.last_name = p_last_name and t.status in ('WAITING', 'CALLED', 'IN_SERVICE')
+$$;
+create function pg_temp.catalog_version(p_code text) returns timestamptz language sql security definer as $$
+  select updated_at from public.service_catalog where code = p_code
+$$;
+grant execute on function pg_temp.qid(text), pg_temp.eid(text), pg_temp.tid(text), pg_temp.catalog_version(text)
+  to authenticated;
 grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.proc(text), pg_temp.room(text),
   pg_temp.svc(text), pg_temp.mid(text), pg_temp.register(), pg_temp.surg(text), pg_temp.sid(text),
   pg_temp.inv(text), pg_temp.schedule(text, text, timestamptz), pg_temp.to_bill() to authenticated;
@@ -70,6 +86,13 @@ select lives_ok($$select pg_temp.schedule('DOSSOU', 'BLOC-1', date_trunc('day', 
                          pg_temp.schedule('TOSSOU', 'BLOC-3', date_trunc('day', now()) + interval '3 days 12 hours')$$,
                 'trois interventions programmées');
 select lives_ok($$select public.cancel_surgery(pg_temp.sid('TOSSOU'), 'Patient transféré')$$, 'une intervention annulée');
+
+-- Le jour de la facturation, DOSSOU et HOUNKPÈ sont venus à la caisse pour une consultation.
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select lives_ok($$select public.open_encounter(pg_temp.pid(n), '00000000-0000-4000-8000-000000000101', null, 'NORMAL',
+                                               pg_temp.qid('CASHIER'))
+                  from unnest(array['DOSSOU', 'HOUNKPÈ']) n$$, 'deux venues envoyées à la caisse');
+select pg_temp.login('00000000-0000-4000-8000-000000001006');
 
 -- Droits de lecture ---------------------------------------------------------------
 select throws_ok($$select pg_temp.to_bill()$$, '42501', 'Vous n''avez pas le droit de facturer dans cet établissement.',
@@ -120,6 +143,12 @@ select is((public.bill_surgery(pg_temp.sid('DOSSOU'), pg_temp.mid('CASH'), 25000
           (pg_temp.inv('DOSSOU')).id, 'double clic : même facture rendue');
 select is((select count(*)::int from public.invoices where surgery_id = pg_temp.sid('DOSSOU')), 1,
           'une seule facture pour l''intervention');
+select is((pg_temp.inv('DOSSOU')).encounter_id, null::uuid, 'le forfait n''est rattaché à aucune venue');
+select lives_ok($$select public.call_ticket(pg_temp.tid('DOSSOU')), public.start_ticket(pg_temp.tid('DOSSOU'))$$,
+                'DOSSOU appelé à la caisse pour sa consultation');
+select throws_ok($$select public.complete_ticket(pg_temp.tid('DOSSOU'))$$, '22023',
+                 'Ce patient n''a pas encore payé : utilisez « Facturer ».',
+                 'le forfait payé ne dispense pas de payer la consultation du jour');
 select throws_like($$select public.bill_surgery(pg_temp.sid('DOSSOU'), pg_temp.mid('CASH'), 200000)$$,
                    'Cette intervention est déjà facturée (%).', 'pas de deuxième facture');
 select throws_ok($$select public.bill_surgery(pg_temp.sid('HOUNKPÈ'), pg_temp.mid('CASH'), 200000, null, null,
@@ -137,6 +166,11 @@ select throws_ok($$select public.request_surgery_waiver(pg_temp.sid('HOUNKPÈ'),
 select lives_ok($$select public.request_surgery_waiver(pg_temp.sid('HOUNKPÈ'), 'INDIGENT', 'Famille sans ressources', 150000)$$,
                 'le caissier demande une dispense pour le forfait');
 select is((pg_temp.inv('HOUNKPÈ')).status::text, 'ISSUED', 'forfait facturé, à payer');
+select lives_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CONS-GEN'))), pg_temp.mid('CASH'),
+      pg_temp.eid('HOUNKPÈ'), 5000)$$,
+  'un forfait à payer ne bloque pas la facture de la consultation du jour');
 select is(pg_temp.to_bill(), '{}'::text[], 'plus rien à facturer');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001006');
@@ -162,10 +196,60 @@ select is(public.surgery_billing(pg_temp.sid('DOSSOU')) ->> 'status', 'NOT_BILLE
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is(pg_temp.to_bill(), array[(pg_temp.surg('DOSSOU')).surgery_number::text],
           'l''intervention revient dans la liste de la caisse');
+select throws_like($$select public.bill_surgery(pg_temp.sid('DOSSOU'), pg_temp.mid('CASH'), 200000, null, null,
+                                                'a0000000-0000-4000-8000-000000000001')$$,
+                   'La facture % de ce forfait a été annulée entre-temps%',
+                   'rejouer la demande d''une facture annulée ne la fait pas passer pour payée');
 select lives_ok($$select public.bill_surgery(pg_temp.sid('DOSSOU'), pg_temp.mid('CASH'), 200000)$$,
                 'elle se facture à nouveau');
 select is((select count(*)::int from public.invoices where surgery_id = pg_temp.sid('DOSSOU')), 2,
           'deux factures : une annulée, une payée');
+
+
+-- Forfait mal rangé au catalogue, forfait désactivé ----------------------------------
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, 'PROCEDURE', c.unit_price, 0, true, c.updated_at)
+                  from public.service_catalog c where c.code = 'CHIR-PARAGE'$$,
+                'le directeur financier range un forfait dans une autre catégorie');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select throws_ok(
+  $$select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CHIR-PARAGE'))), pg_temp.mid('CASH'), null, 40000)$$,
+  '22023', 'Un forfait du bloc se facture depuis l''intervention (liste « Forfaits du bloc à facturer » de la caisse).',
+  'un forfait relié à une intervention reste interdit à la main, quelle que soit sa catégorie');
+
+select pg_temp.login('00000000-0000-4000-8000-000000001005');
+select lives_ok($$select public.request_surgery(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
+                                                pg_temp.proc('CURET'), 'ELECTIVE', 'Indication de test')$$, 'demande KPADONOU');
+select pg_temp.login('00000000-0000-4000-8000-000000001006');
+select lives_ok($$select pg_temp.schedule('KPADONOU', 'BLOC-4', date_trunc('day', now()) + interval '4 days 8 hours')$$,
+                'KPADONOU programmée');
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, c.category, c.unit_price, 0, false, c.updated_at)
+                  from public.service_catalog c where c.code = 'CHIR-CURET'$$, 'forfait du curetage désactivé');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select throws_ok($$select public.bill_surgery(pg_temp.sid('KPADONOU'), pg_temp.mid('CASH'), 60000)$$, '22023',
+                 'Le forfait de cette intervention n''est plus proposé : prévenez le directeur financier.',
+                 'forfait désactivé : message clair');
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, c.category, c.unit_price, 0, true, c.updated_at)
+                  from public.service_catalog c where c.code = 'CHIR-CURET'$$, 'forfait réactivé');
+
+-- Intervention annulée après facturation --------------------------------------------
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select lives_ok($$select public.request_surgery_waiver(pg_temp.sid('KPADONOU'), 'EMERGENCY', 'Famille absente')$$,
+                'dispense demandée pour le forfait de KPADONOU');
+select pg_temp.login('00000000-0000-4000-8000-000000001006');
+select lives_ok($$select public.cancel_surgery(pg_temp.sid('KPADONOU'), 'Patiente transférée')$$,
+                'l''intervention est annulée ensuite');
+select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select throws_ok($$select public.decide_invoice_waiver(w.id, true, 60000, 'Accordé')
+                   from public.invoice_waivers w where w.invoice_id = (pg_temp.inv('KPADONOU')).id$$, '22023',
+                 'Cette intervention a été annulée : son forfait ne s''encaisse plus. Le directeur financier annule la facture.',
+                 'plus de dispense pour le forfait d''une intervention annulée');
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.cancel_invoice((pg_temp.inv('KPADONOU')).id, 'Intervention annulée')$$,
+                'le directeur financier annule la facture du forfait');
 
 select * from finish();
 rollback;

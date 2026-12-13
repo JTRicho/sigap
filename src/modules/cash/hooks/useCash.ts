@@ -108,6 +108,10 @@ export function useInvoiceAndPay() {
       if (error instanceof ServiceError && error.code === '40001') {
         return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
       }
+      // Forfait du bloc refusé (déjà facturé ailleurs, intervention annulée…) : la liste de la caisse se met à jour.
+      if (error instanceof ServiceError && error.code === '22023') {
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
+      }
       // Session clôturée entre-temps (par le directeur financier…) : l'écran le montrera.
       if (error instanceof ServiceError && error.message.includes('session de caisse')) {
         return queryClient.invalidateQueries({ queryKey: ['cash', 'my-session'] })
