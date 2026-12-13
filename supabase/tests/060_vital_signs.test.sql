@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(30);
+select plan(33);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -135,6 +135,21 @@ select throws_ok(
   $$select public.correct_vital_signs(v.id, v.updated_at, p_weight => 70)
     from public.vital_signs v where v.patient_id = pg_temp.pid('DOSSOU')$$,
   '22023', 'Cette saisie a déjà été annulée.', 'une saisie annulée ne se corrige plus'
+);
+
+-- Venue terminée ou annulée, ticket d'un autre poste
+select throws_ok(
+  $$select public.record_vital_signs(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+      pg_temp.eid('DOSSOU'), p_weight => 72, p_complete_ticket_id => pg_temp.tid('DOSSOU'))$$,
+  '22023', 'Ce ticket ne correspond pas à cette venue.', 'on ne termine pas ici le ticket d''un autre poste (caisse)'
+);
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select lives_ok($$select public.cancel_encounter(pg_temp.eid('DOSSOU'), 'Reparti')$$, 'venue annulée');
+select pg_temp.login('00000000-0000-4000-8000-000000001003');
+select throws_ok(
+  $$select public.record_vital_signs(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+      (select id from public.encounters where patient_id = pg_temp.pid('DOSSOU')), p_weight => 72)$$,
+  '22023', 'Cette venue est terminée ou annulée.', 'pas de saisie sur une venue annulée'
 );
 
 -- Saisie hors circuit par le médecin ; lecture par rôle

@@ -30,25 +30,29 @@ export function VitalsCorrectPage() {
         <p role="alert" className="text-red-800">{error.message}</p>
       ) : !vitals || vitals.status !== 'ACTIVE' ? (
         <p className="text-slate-700">Cette saisie est introuvable ou a déjà été annulée.</p>
+      ) : !patient ? (
+        <p className="text-slate-600">{patientQuery.isError ? patientQuery.error.message : 'Chargement…'}</p>
       ) : (
         <div className="space-y-5">
-          <p className="text-slate-700">
-            {patient ? <span className="font-semibold text-slate-900">{patientFullName(patient)}</span> : 'Patient'}
-            {' · '}saisie du {formatDayTime(vitals.recorded_at)}
-          </p>
+          <div>
+            <h2 className="text-2xl font-light text-(--mod)">{patientFullName(patient)}</h2>
+            <p className="text-sm text-slate-700">
+              <span className="font-mono">{patient.patient_number}</span> · saisie du {formatDayTime(vitals.recorded_at)}
+            </p>
+          </div>
           <VitalSignsForm
             key={vitals.updated_at}
             initialValues={toFormValues(vitals)}
-            isAdult={patient ? ageInYears(patient.birth_date) >= 15 : true}
+            isAdult={ageInYears(patient.birth_date) >= 15}
             submitLabel="Enregistrer la correction"
             cancelTo={backTo}
-            submitting={correct.isPending}
+            submitting={correct.isPending || cancel.isPending}
             serverError={correct.error?.message ?? cancel.error?.message ?? null}
             onSubmit={(measures) => correct.mutate({ expectedUpdatedAt: vitals.updated_at, measures }, { onSuccess: done })}
             extraActions={
               confirmCancel ? (
                 <>
-                  <Button type="button" variant="dark" disabled={cancel.isPending}
+                  <Button type="button" variant="dark" disabled={cancel.isPending || correct.isPending}
                           onClick={() => cancel.mutate(vitals.updated_at, { onSuccess: done })}>
                     Confirmer l’annulation de la saisie
                   </Button>

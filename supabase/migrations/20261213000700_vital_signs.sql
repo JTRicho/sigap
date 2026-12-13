@@ -172,6 +172,9 @@ begin
   if not exists (select 1 from public.patients p where p.id = p_patient_id and p.organization_id = v_org) then
     raise exception 'Ce patient est introuvable.' using errcode = 'P0002';
   end if;
+  if exists (select 1 from public.patients p where p.id = p_patient_id and p.status = 'DECEASED') then
+    raise exception 'Ce patient est enregistré comme décédé.' using errcode = '22023';
+  end if;
 
   if p_encounter_id is not null then
     -- Verrou sur la venue (même ordre que complete_ticket / cancel_encounter).
@@ -185,8 +188,11 @@ begin
       raise exception 'Cette venue est terminée ou annulée.' using errcode = '22023';
     end if;
   end if;
+  -- Le ticket à terminer est celui du poste des constantes, pour cette venue.
   if p_complete_ticket_id is not null and (p_encounter_id is null or not exists (
-       select 1 from public.queue_tickets t where t.id = p_complete_ticket_id and t.encounter_id = p_encounter_id)) then
+       select 1 from public.queue_tickets t join public.queues q on q.id = t.queue_id
+       where t.id = p_complete_ticket_id and t.encounter_id = p_encounter_id
+         and q.serve_permission = 'vitals.create')) then
     raise exception 'Ce ticket ne correspond pas à cette venue.' using errcode = '22023';
   end if;
 
@@ -214,7 +220,8 @@ $$;
 comment on function public.record_vital_signs is 'Enregistre des constantes (vitals.create) ; peut terminer le ticket du poste dans la même opération.';
 
 -- -----------------------------------------------------------------------------
--- correct_vital_signs : corriger une saisie (vitals.update), ou l'annuler
+-- correct_vital_signs : REMPLACE toute la saisie (un champ absent est vidé : l'écran
+-- envoie toujours la saisie complète), ou l'annule
 -- (p_entered_in_error) si elle concerne le mauvais patient. Les anciennes valeurs
 -- restent dans le journal d'audit. Refus si la saisie a été modifiée entre-temps.
 -- -----------------------------------------------------------------------------
@@ -296,4 +303,4 @@ create policy audit_logs_select on public.audit_logs
   using (organization_id = (select app.current_organization_id())
          and app.has_scoped_permission('audit.view', facility_id)
          and (module not in ('patient', 'queue') or (select app.has_permission('patient.view')))
-         and (module <> 'vitals' or (select app.has_permission('vitals.view'))));
+         and (module <> 'vitals' or app.has_scoped_permission('vitals.view', facility_id)));

@@ -7,6 +7,7 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
+import { ServiceError } from '@/core/data/serviceError'
 import * as vitalsService from './services/vitalsService'
 import type { VitalSignsWithAuthor } from './types'
 
@@ -98,7 +99,7 @@ describe('saisie des constantes', () => {
     await userEvent.type(screen.getByLabelText('Poids'), '72,5')
     await userEvent.type(screen.getByLabelText('Taille'), '175')
     expect(screen.getByText('23,7')).toBeInTheDocument()
-    expect(screen.getByText('▲ Élevée (repère adulte)')).toBeInTheDocument()
+    expect(screen.getByText('Élevée (repère adulte)')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer et envoyer à : Caisse' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/file-attente'))
     const [input] = service.recordVitalSigns.mock.calls[0]
@@ -106,6 +107,32 @@ describe('saisie des constantes', () => {
       patientId: 'p1', facilityId: 'f1', encounterId: 'e1', completeTicketId: 't1',
       measures: { temperature: 38.4, systolicBp: 135, diastolicBp: 85, weight: 72.5, height: 175, heartRate: null },
     })
+  })
+
+  it('depuis la fiche : enregistre sans ticket et revient à la fiche', async () => {
+    loginAs(AIDE)
+    service.recordVitalSigns.mockResolvedValue(MEASURE)
+    const router = renderAt('/constantes/saisie?patient=p1')
+    await userEvent.type(await screen.findByLabelText('Poids'), '70')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/patients/p1'))
+    expect(service.recordVitalSigns.mock.calls[0][0]).toMatchObject({ completeTicketId: undefined, encounterId: undefined })
+  })
+
+  it('si le passage ne peut pas être terminé, propose de garder les mesures sans toucher à la file', async () => {
+    loginAs(AIDE)
+    service.recordVitalSigns
+      .mockRejectedValueOnce(new ServiceError('Ce patient n’est pas en cours de prise en charge.', '22023'))
+      .mockResolvedValueOnce(MEASURE)
+    const router = renderAt('/constantes/saisie?patient=p1&venue=e1&ticket=t1&suite=Caisse')
+    await userEvent.type(await screen.findByLabelText('Poids'), '70')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer et envoyer à : Caisse' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ce patient n’est pas en cours de prise en charge.')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer sans terminer le passage' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/file-attente'))
+    expect(service.recordVitalSigns.mock.calls[1][0]).toMatchObject({ completeTicketId: undefined, encounterId: 'e1' })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('refuse une saisie vide sans appeler la base', async () => {

@@ -10,6 +10,7 @@ interface MeasureFieldProps {
   unit: string
   value: string
   onChange: (value: string) => void
+  onFocusChange: (focused: boolean) => void
   invalid: boolean
   errorId: string
   flag?: Flag
@@ -19,12 +20,13 @@ function FlagText({ flag }: { flag?: Flag }) {
   if (!flag) return null
   return (
     <span className="mt-0.5 block text-xs font-semibold text-red-800">
-      {flag === 'high' ? '▲ Élevée (repère adulte)' : '▼ Basse (repère adulte)'}
+      <span aria-hidden="true">{flag === 'high' ? '▲ ' : '▼ '}</span>
+      {flag === 'high' ? 'Élevée (repère adulte)' : 'Basse (repère adulte)'}
     </span>
   )
 }
 
-function MeasureField({ name, label, unit, value, onChange, invalid, errorId, flag }: MeasureFieldProps) {
+function MeasureField({ name, label, unit, value, onChange, onFocusChange, invalid, errorId, flag }: MeasureFieldProps) {
   const id = useId()
   return (
     <div>
@@ -37,6 +39,8 @@ function MeasureField({ name, label, unit, value, onChange, invalid, errorId, fl
           autoComplete="off"
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onFocus={() => onFocusChange(true)}
+          onBlur={() => onFocusChange(false)}
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? errorId : undefined}
           className="w-24 rounded-sm border border-slate-300 bg-[color-mix(in_oklab,var(--mod)_6%,white)] px-3 py-2 text-right text-slate-900 outline-none focus:border-(--mod) focus:bg-white focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)] aria-invalid:border-red-700"
@@ -75,6 +79,10 @@ export function VitalSignsForm({
   const [values, setValues] = useState(initialValues)
   const [problem, setProblem] = useState<FormProblem | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  // Pas d'alerte sur le champ en cours de saisie (« 1 » vers « 120 » afficherait « basse »).
+  const [focused, setFocused] = useState<keyof VitalFormValues | null>(null)
+  const focusHandler = (name: keyof VitalFormValues) => (isFocused: boolean) =>
+    setFocused((current) => (isFocused ? name : current === name ? null : current))
   const errorId = useId()
 
   const set = (name: keyof VitalFormValues) => (value: string) => {
@@ -82,6 +90,7 @@ export function VitalSignsForm({
     if (problem?.field === name) setProblem(null)
   }
   const num = (name: keyof VitalFormValues) => {
+    if (focused === name) return null
     const n = parseMeasure(values[name])
     return n === null || Number.isNaN(n) ? null : n
   }
@@ -96,7 +105,11 @@ export function VitalSignsForm({
     },
     isAdult,
   )
-  const bmi = computeBmi(num('weight'), num('height'))
+  const settled = (name: keyof VitalFormValues) => {
+    const n = parseMeasure(values[name])
+    return n === null || Number.isNaN(n) ? null : n
+  }
+  const bmi = computeBmi(settled('weight'), settled('height'))
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -116,6 +129,7 @@ export function VitalSignsForm({
       unit={unit}
       value={values[name]}
       onChange={set(name)}
+      onFocusChange={focusHandler(name)}
       invalid={problem?.field === name}
       errorId={errorId}
       flag={flag}
@@ -131,8 +145,10 @@ export function VitalSignsForm({
           <legend className="mb-1 block text-sm font-semibold text-(--mod)">Tension artérielle</legend>
           <div className="flex items-center gap-1.5">
             <MeasureField name="systolicBp" label="Maxima" unit="/" value={values.systolicBp} onChange={set('systolicBp')}
+                          onFocusChange={focusHandler('systolicBp')}
                           invalid={problem?.field === 'systolicBp'} errorId={errorId} />
             <MeasureField name="diastolicBp" label="Minima" unit="mmHg" value={values.diastolicBp} onChange={set('diastolicBp')}
+                          onFocusChange={focusHandler('diastolicBp')}
                           invalid={problem?.field === 'diastolicBp'} errorId={errorId} />
           </div>
           <FlagText flag={flags.bp} />

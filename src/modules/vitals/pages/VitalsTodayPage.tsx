@@ -3,6 +3,8 @@ import { useAuth } from '@/core/auth/useAuth'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { VitalsTable } from '../components/VitalsTable'
 import { useTodayVitals } from '../hooks/useVitals'
+import type { TodayVitals } from '../services/vitalsService'
+import { ageInYears } from '@/core/format/dates'
 
 /** Constantes prises aujourd'hui dans l'établissement. */
 export function VitalsTodayPage() {
@@ -27,12 +29,14 @@ export function VitalsTodayPage() {
         <VitalsTable
           rows={data}
           caption="Constantes prises aujourd’hui"
-          // Sans l'âge de chaque patient ici, on n'affiche pas les repères adultes.
-          isAdult={() => false}
+          isAdult={(row) => {
+            const p = (row as TodayVitals).patient
+            return p ? ageInYears(p.birth_date) >= 15 : false
+          }}
           leading={{
             header: 'Patient',
             render: (row) => {
-              const p = data.find((d) => d.id === row.id)?.patient
+              const p = (row as TodayVitals).patient
               return p ? (
                 <Link to={`/patients/${row.patient_id}`} className="font-medium text-slate-900 hover:underline">
                   {p.last_name} {p.first_name}

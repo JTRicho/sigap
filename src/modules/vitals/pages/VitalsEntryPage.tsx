@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Button } from '@/core/ui/Button'
 import { useAuth } from '@/core/auth/useAuth'
 import { ageInYears } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -22,6 +24,7 @@ export function VitalsEntryPage() {
   const { user } = useAuth()
   const { data, isPending, isError, error } = usePatient(patientId)
   const record = useRecordVitals()
+  const [withoutTicket, setWithoutTicket] = useState(false)
   const patient = data?.patient
   const backTo = ticketId ? '/file-attente' : `/patients/${patientId}`
 
@@ -47,15 +50,34 @@ export function VitalsEntryPage() {
           </div>
           <VitalSignsForm
             isAdult={ageInYears(patient.birth_date) >= 15}
-            submitLabel={ticketId ? `Enregistrer et envoyer à : ${nextName ?? 'l’étape suivante'}` : 'Enregistrer'}
+            submitLabel={
+              ticketId && !withoutTicket
+                ? nextName ? `Enregistrer et envoyer à : ${nextName}` : 'Enregistrer et terminer la venue'
+                : 'Enregistrer'
+            }
             cancelTo={backTo}
             submitting={record.isPending}
             serverError={record.error?.message ?? null}
             onSubmit={(measures) =>
               record.mutate(
-                { patientId, facilityId: user.facilityId as string, encounterId, completeTicketId: ticketId, measures },
+                {
+                  patientId,
+                  facilityId: user.facilityId as string,
+                  encounterId,
+                  completeTicketId: withoutTicket ? undefined : ticketId,
+                  measures,
+                },
                 { onSuccess: () => navigate(backTo, { replace: true }) },
               )
+            }
+            extraActions={
+              // Le passage n'a pas pu être terminé (patient remis en attente par un collègue…) :
+              // on peut quand même garder les mesures, sans toucher à la file.
+              ticketId && record.isError && !withoutTicket ? (
+                <Button type="button" variant="outline" onClick={() => { record.reset(); setWithoutTicket(true) }}>
+                  Enregistrer sans terminer le passage
+                </Button>
+              ) : undefined
             }
           />
         </div>

@@ -9,7 +9,6 @@ import { formatWait, ticketPatientName, ticketSexAge } from '../components/queue
 import { useCallNext, useNow, useQueueBoard, useQueueList, useTicketAction } from '../hooks/useQueues'
 import type { BoardTicket, Queue } from '../types'
 
-/** Couleur de chaque poste, reprise des modules correspondants. */
 /**
  * Postes dont le travail se fait dans un écran dédié : le bouton principal y mène,
  * et l'écran termine le passage lui-même à l'enregistrement.
@@ -26,6 +25,7 @@ const QUEUE_TASKS: Record<string, { label: string; permission: string; href: (t:
   },
 }
 
+/** Couleur de chaque poste, reprise des modules correspondants. */
 const QUEUE_COLORS: Record<string, ModuleColor> = {
   VITALS: 'vitals',
   CASHIER: 'cash',

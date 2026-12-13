@@ -93,7 +93,7 @@ export function PatientRecordPage() {
           </div>
 
           {patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
-          <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} />
+          <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />
 
           <Block title="Identité">
             <Field label="Date de naissance">

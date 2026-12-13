@@ -7,10 +7,12 @@ import { VitalsTable } from './VitalsTable'
 interface PatientVitalsCardProps {
   patientId: string
   birthDate: string
+  /** Faux pour un patient inactif ou décédé : historique seulement. */
+  canRecord: boolean
 }
 
 /** Encadré « Constantes » de la fiche patient : dernières mesures et lien de saisie. */
-export function PatientVitalsCard({ patientId, birthDate }: PatientVitalsCardProps) {
+export function PatientVitalsCard({ patientId, birthDate, canRecord }: PatientVitalsCardProps) {
   const canView = useCan('vitals.view')
   const canCreate = useCan('vitals.create')
   const canUpdate = useCan('vitals.update')
@@ -22,7 +24,7 @@ export function PatientVitalsCard({ patientId, birthDate }: PatientVitalsCardPro
     <section aria-labelledby="vitals-title" className="rounded-sm border border-slate-200 p-4">
       <div className="flex items-center gap-3">
         <h3 id="vitals-title" className="text-base font-semibold text-slate-800">Constantes</h3>
-        {canCreate && (
+        {canCreate && canRecord && (
           <Link
             to={`/constantes/saisie?patient=${patientId}`}
             className="ml-auto text-sm font-medium text-(--mod) underline hover:bg-slate-100"

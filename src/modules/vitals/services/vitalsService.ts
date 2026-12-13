@@ -38,14 +38,14 @@ export async function listForPatient(patientId: string, limit = 10): Promise<Vit
 }
 
 export type TodayVitals = VitalSignsWithAuthor & {
-  patient: { last_name: string; first_name: string; patient_number: string } | null
+  patient: { last_name: string; first_name: string; patient_number: string; birth_date: string } | null
 }
 
 /** Constantes prises aujourd'hui (heure du Bénin) dans l'établissement. */
 export async function listToday(facilityId: string): Promise<TodayVitals[]> {
   const { data, error } = await getSupabase()
     .from('vital_signs')
-    .select(`${SELECT_WITH_AUTHOR}, patient:patients(last_name, first_name, patient_number)`)
+    .select(`${SELECT_WITH_AUTHOR}, patient:patients(last_name, first_name, patient_number, birth_date)`)
     .eq('facility_id', facilityId)
     .eq('status', 'ACTIVE')
     .gte('recorded_at', `${todayIso()}T00:00:00+01:00`)
