@@ -44,13 +44,15 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
   const mine = active.find((t) => t.called_by === userId)
   const urgentWaiting = waiting.some((t) => t.priority === 'URGENT')
   // Fin de venue (dernier poste) : irréversible, on demande une confirmation.
-  const [confirmEnd, setConfirmEnd] = useState(false)
+  // La confirmation vaut pour un ticket précis (si ce ticket disparaît, elle tombe).
+  const [confirmEndFor, setConfirmEndFor] = useState<string | null>(null)
+  const confirmEnd = mine !== undefined && confirmEndFor === mine.ticket_id
   const style = { '--mod': moduleColorVar(QUEUE_COLORS[queue.code] ?? 'queue') } as CSSProperties
   const completeLabel = nextQueue ? `Terminer, envoyer à : ${nextQueue.name}` : 'Terminer la venue'
 
   function run(kind: 'call' | 'start' | 'requeue' | 'complete', ticket: BoardTicket) {
     onMessage(null)
-    setConfirmEnd(false)
+    setConfirmEndFor(null)
     action.mutate(
       { action: kind, ticketId: ticket.ticket_id },
       {
@@ -102,11 +104,11 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
                       {confirmEnd ? 'Confirmer : terminer la venue' : completeLabel}
                     </Button>
                     {confirmEnd && (
-                      <Button variant="outline" onClick={() => setConfirmEnd(false)}>Retour</Button>
+                      <Button variant="outline" onClick={() => setConfirmEndFor(null)}>Retour</Button>
                     )}
                   </>
                 ) : (
-                  <Button variant="module" disabled={busy} onClick={() => setConfirmEnd(true)}>{completeLabel}</Button>
+                  <Button variant="module" disabled={busy} onClick={() => setConfirmEndFor(mine.ticket_id)}>{completeLabel}</Button>
                 )}
               </div>
             </div>

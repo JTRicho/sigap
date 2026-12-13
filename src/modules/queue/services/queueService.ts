@@ -94,6 +94,13 @@ export async function ticketAction(action: TicketAction, ticketId: string): Prom
   return data
 }
 
+/** Suffixe unique ; crypto.randomUUID n'existe qu'en HTTPS ou sur localhost. */
+function uniqueSuffix(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
 /**
  * Prévient à chaque changement de ticket dans l'établissement (temps réel Supabase,
  * filtré par la RLS). Renvoie la fonction de désabonnement.
@@ -103,7 +110,7 @@ export function subscribeToTickets(facilityId: string, onChange: () => void): ()
   // Nom unique par abonnement : supabase.channel() renverrait sinon un canal encore en
   // cours de fermeture (page quittée puis rouverte, double montage en développement).
   const channel = supabase
-    .channel(`queue-tickets:${facilityId}:${crypto.randomUUID()}`)
+    .channel(`queue-tickets:${facilityId}:${uniqueSuffix()}`)
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'queue_tickets', filter: `facility_id=eq.${facilityId}` },
