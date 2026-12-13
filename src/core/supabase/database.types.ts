@@ -125,6 +125,58 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"patient_contacts": {
+                  Row: {
+                    "address": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"is_emergency_contact": boolean,"is_primary": boolean,"name": string,"organization_id": string,"patient_id": string,"phone": string | null,"relationship": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"is_emergency_contact"?: boolean,"is_primary"?: boolean,"name": string,"organization_id": string,"patient_id": string,"phone"?: string | null,"relationship"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"is_emergency_contact"?: boolean,"is_primary"?: boolean,"name"?: string,"organization_id"?: string,"patient_id"?: string,"phone"?: string | null,"relationship"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patient_contacts_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_contacts_patient_id_fkey"
+      columns: ["patient_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"patients": {
+                  Row: {
+                    "address": string | null,"birth_date": string,"birth_date_is_estimated": boolean,"birth_place": string | null,"blood_group": string | null,"created_at": string,"created_by": string | null,"email": string | null,"facility_id": string,"first_name": string,"gender": string,"id": string,"last_name": string,"marital_status": string | null,"middle_name": string | null,"nationality": string | null,"occupation": string | null,"organization_id": string,"patient_number": string,"phone": string | null,"photo_path": string | null,"search_text": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"birth_date": string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id": string,"first_name": string,"gender": string,"id"?: string,"last_name": string,"marital_status"?: string | null,"middle_name"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id": string,"patient_number": string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"birth_date"?: string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id"?: string,"first_name"?: string,"gender"?: string,"id"?: string,"last_name"?: string,"marital_status"?: string | null,"middle_name"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id"?: string,"patient_number"?: string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patients_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "patients_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"permissions": {
                   Row: {
                     "action": string,"code": string,"created_at": string,"description": string,"id": string,"module": string
@@ -281,9 +333,145 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "my_permissions":
+            "create_patient":
+{ Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_facility_id": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_phone"?: string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_date_is_estimated": boolean,
+"birth_place": string | null,
+"blood_group": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"facility_id": string,
+"first_name": string,
+"gender": string,
+"id": string,
+"last_name": string,
+"marital_status": string | null,
+"middle_name": string | null,
+"nationality": string | null,
+"occupation": string | null,
+"organization_id": string,
+"patient_number": string,
+"phone": string | null,
+"photo_path": string | null,
+"search_text": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patients"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"find_patient_duplicates":
+{ Args: { "p_birth_date"?: string,"p_first_name": string,"p_last_name": string,"p_phone"?: string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_date_is_estimated": boolean,
+"birth_place": string | null,
+"blood_group": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"facility_id": string,
+"first_name": string,
+"gender": string,
+"id": string,
+"last_name": string,
+"marital_status": string | null,
+"middle_name": string | null,
+"nationality": string | null,
+"occupation": string | null,
+"organization_id": string,
+"patient_number": string,
+"phone": string | null,
+"photo_path": string | null,
+"search_text": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "patients"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
+"my_permissions":
 { Args: { "p_facility_id"?: string }; Returns: string[]
-                           }
+                           },
+"search_patients":
+{ Args: { "p_limit"?: number,"p_query": string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_date_is_estimated": boolean,
+"birth_place": string | null,
+"blood_group": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"facility_id": string,
+"first_name": string,
+"gender": string,
+"id": string,
+"last_name": string,
+"marital_status": string | null,
+"middle_name": string | null,
+"nationality": string | null,
+"occupation": string | null,
+"organization_id": string,
+"patient_number": string,
+"phone": string | null,
+"photo_path": string | null,
+"search_text": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "patients"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
+"update_patient":
+{ Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_patient_id": string,"p_phone"?: string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_date_is_estimated": boolean,
+"birth_place": string | null,
+"blood_group": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"facility_id": string,
+"first_name": string,
+"gender": string,
+"id": string,
+"last_name": string,
+"marital_status": string | null,
+"middle_name": string | null,
+"nationality": string | null,
+"occupation": string | null,
+"organization_id": string,
+"patient_number": string,
+"phone": string | null,
+"photo_path": string | null,
+"search_text": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patients"
+        isOneToOne: true
+        isSetofReturn: false
+      } }
           }
           Enums: {
             [_ in never]: never

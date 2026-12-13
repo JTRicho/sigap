@@ -47,11 +47,21 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 | Service | `services` | rattaché à un établissement, et éventuellement à un département ; `is_active` |
 | Profil (compte applicatif) | `profiles` | lié à `auth.users` ; le mot de passe reste dans Supabase Auth |
 
+## Patients
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Patient | `patients` | numéro `PAT-AAAA-000001` unique dans l'organisation ; sexe `M`, `F`, `U` (indéterminé) ; date de naissance obligatoire, estimée si inconnue (`birth_date_is_estimated`) ; statut `ACTIVE`, `INACTIVE`, `DECEASED` |
+| Personne à prévenir | `patient_contacts` | un seul contact principal actif par patient |
+
+Lecture : toute l'organisation, avec `patient.view`. Écriture : uniquement par `create_patient` et
+`update_patient` (permissions `patient.create` et `patient.update` sur l'établissement).
+Recherche : `search_patients` (sans accents, mot par mot) ; doublons : `find_patient_duplicates`.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
-| Patient | `patients` | `patient.` |
 | Rendez-vous | `appointments` | `appointment.` |
 | Venue, passage | `encounters` | (créée avec le ticket, sous `queue.manage`) |
 | File d'attente, ticket | `queues`, `queue_tickets` | `queue.` |

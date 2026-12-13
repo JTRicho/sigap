@@ -1,0 +1,44 @@
+import { DEMO_TIMEZONE } from '@/core/config/app'
+
+/** Date du jour au Bénin, au format AAAA-MM-JJ. */
+export function todayIso(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: DEMO_TIMEZONE }).format(now)
+}
+
+/** « 12/04/1990 » à partir de « 1990-04-12 ». */
+export function formatDate(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  return `${d}/${m}/${y}`
+}
+
+/** Âge en années révolues à une date donnée (AAAA-MM-JJ). */
+export function ageInYears(birthIso: string, todayIsoValue: string = todayIso()): number {
+  const [by, bm, bd] = birthIso.split('-').map(Number)
+  const [ty, tm, td] = todayIsoValue.split('-').map(Number)
+  let age = ty - by
+  if (tm < bm || (tm === bm && td < bd)) age -= 1
+  return Math.max(age, 0)
+}
+
+/** « 34 ans », « 1 an », « 8 mois » (moins d'un an), avec « env. » si la date est estimée. */
+export function formatAge(birthIso: string, estimated = false, todayIsoValue: string = todayIso()): string {
+  const years = ageInYears(birthIso, todayIsoValue)
+  let text: string
+  if (years >= 1) {
+    text = `${years} an${years > 1 ? 's' : ''}`
+  } else {
+    const [by, bm, bd] = birthIso.split('-').map(Number)
+    const [ty, tm, td] = todayIsoValue.split('-').map(Number)
+    let months = (ty - by) * 12 + (tm - bm)
+    if (td < bd) months -= 1
+    text = months >= 1 ? `${months} mois` : 'moins d’un mois'
+  }
+  return estimated ? `env. ${text}` : text
+}
+
+/** Date de naissance estimée à partir d'un âge déclaré : le 1er janvier de l'année correspondante. */
+export function birthDateFromAge(age: number, todayIsoValue: string = todayIso()): string {
+  const year = Number(todayIsoValue.slice(0, 4)) - age
+  return `${year}-01-01`
+}

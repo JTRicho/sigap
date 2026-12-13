@@ -67,6 +67,17 @@ Les politiques RLS s'appuient sur ces fonctions. L'interface n'est jamais une ba
 Personne ne peut s'attribuer un rôle ni modifier son propre profil, administrateur compris.
 Un administrateur de site gère les rôles de son site ; seul un administrateur de toute l'organisation gère les profils et l'organisation.
 
+## Patients
+
+| Fonction | Rôle |
+| --- | --- |
+| `create_patient(...)` | enregistre un patient (numéro automatique, nom en majuscules) et sa personne à prévenir |
+| `update_patient(...)` | modifie la fiche |
+| `search_patients(texte)` | recherche sans accents, mot par mot (nom, prénoms, numéro, téléphone) |
+| `find_patient_duplicates(nom, prénom, date, téléphone)` | doublons possibles avant création |
+
+Six patients fictifs sont créés par le seed (HOUNKPÈ, DOSSOU, AGOSSOU, KPADONOU, ADJOVI, TOSSOU).
+
 ## Audit, numérotation, événements
 
 | Outil | Usage |

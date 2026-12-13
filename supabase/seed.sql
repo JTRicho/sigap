@@ -90,3 +90,22 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ENCOUNTER', 'VIS'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'INVOICE',   'FAC'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PAYMENT',   'PAY');
+
+-- -----------------------------------------------------------------------------
+-- Patients de démonstration (fictifs). Le numéro PAT est attribué par le trigger.
+-- -----------------------------------------------------------------------------
+insert into public.patients (organization_id, facility_id, last_name, first_name, middle_name, gender, birth_date,
+                             birth_date_is_estimated, birth_place, nationality, marital_status, occupation, phone, address)
+values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'HOUNKPÈ', 'Aïcha', 'Mireille', 'F',
+   '1990-04-12', false, 'Cotonou', 'Béninoise', 'MARRIED', 'Commerçante', '+229 01 97 00 11 22', 'Akpakpa, Cotonou'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'DOSSOU', 'Jean-Marc', null, 'M',
+   '1985-01-01', true, null, 'Béninoise', 'SINGLE', 'Enseignant', '+229 01 96 12 34 56', 'Godomey, Abomey-Calavi'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'AGOSSOU', 'Rachidatou', null, 'F',
+   '1998-09-30', false, 'Porto-Novo', 'Béninoise', 'MARRIED', 'Couturière', '+229 01 95 44 21 07', 'Ouando, Porto-Novo'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'KPADONOU', 'Sèna', null, 'M',
+   '2019-06-15', false, 'Cotonou', 'Béninoise', null, null, '+229 01 97 88 00 41', 'Fidjrossè, Cotonou'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ADJOVI', 'Félicité', 'Yabo', 'F',
+   '1956-01-01', true, 'Ouidah', 'Béninoise', 'WIDOWED', 'Retraitée', null, 'Cadjèhoun, Cotonou'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'TOSSOU', 'Gildas', null, 'M',
+   '1979-11-02', false, 'Abomey', 'Béninoise', 'MARRIED', 'Chauffeur', '+229 01 66 10 20 30', 'Cocotomey, Abomey-Calavi');

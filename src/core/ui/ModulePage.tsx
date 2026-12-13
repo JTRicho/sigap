@@ -23,7 +23,7 @@ export function ModulePage({ color, title, icon, actions, footer, children }: Mo
   const style = { '--mod': moduleColorVar(color) } as CSSProperties
   return (
     <section style={style} className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-sm bg-white shadow-lg">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-sm bg-white text-slate-900 shadow-lg">
         <header className="flex items-center gap-3 bg-(--mod) px-5 py-2.5 text-white">
           {icon && <Icon name={icon} className="size-5 opacity-90" />}
           <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
