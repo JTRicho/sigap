@@ -10,7 +10,9 @@
 -- compte rendu signés), ou CANCELLED avant le début. Les documents signés ne changent plus :
 -- on les complète par un avenant. Écriture uniquement par les fonctions ci-dessous.
 -- Choix provisoires (registre des questions) : l'anesthésiste est obligatoire à la
--- programmation ; le chirurgien ne peut pas être dans deux salles à la fois.
+-- programmation ; ni le chirurgien ni le patient ne peuvent être dans deux salles à la fois ;
+-- une intervention interrompue en salle se termine par abort_surgery (motif obligatoire).
+-- Les événements (domain_events, lisibles par tout l'établissement) ne portent que des identifiants.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -90,6 +92,8 @@ create table public.surgeries (
   closure_at               timestamptz,
   patient_out_room_at      timestamptz,
   outcome_destination      varchar(20)   check (outcome_destination in ('WARD', 'HOME', 'ICU', 'TRANSFER', 'DECEASED')),
+  -- Intervention interrompue en salle (abort_surgery) : motif obligatoire.
+  aborted_reason           varchar(200),
   closed_at                timestamptz,
   cancel_reason            varchar(200),
   cancelled_at             timestamptz,
@@ -127,7 +131,11 @@ create table public.surgeries (
     (anesthesia_start_at is null or anesthesia_start_at >= patient_in_room_at)
     and (incision_at is null or incision_at >= coalesce(anesthesia_start_at, patient_in_room_at))
     and (closure_at is null or closure_at >= incision_at)
-    and (patient_out_room_at is null or patient_out_room_at >= coalesce(closure_at, patient_in_room_at)))
+    and (patient_out_room_at is null
+         or patient_out_room_at >= coalesce(closure_at, incision_at, anesthesia_start_at, patient_in_room_at))),
+  -- Sortie de salle normale : après la fermeture ; sinon, l'intervention a été interrompue.
+  constraint surgeries_out_coherent
+    check (patient_out_room_at is null or closure_at is not null or aborted_reason is not null)
 );
 comment on table public.surgeries is 'Intervention chirurgicale (numéro INT) : demande, programmation, déroulé, clôture.';
 comment on column public.surgeries.status is 'REQUESTED → SCHEDULED → IN_PROGRESS → COMPLETED → CLOSED ; CANCELLED avant le début.';
@@ -251,8 +259,10 @@ create table public.anesthesia_records (
     references public.surgeries (id, facility_id, organization_id),
   constraint anesthesia_records_signed_coherent
     check ((status = 'SIGNED') = (signed_at is not null) and (status = 'SIGNED') = (signed_by is not null)),
-  constraint anesthesia_records_signed_complete
-    check (status = 'DRAFT' or (anesthesia_type is not null and drugs is not null))
+  -- Contenu exigé à la signature : contrôlé par sign_anesthesia_record (une intervention
+  -- interrompue avant l'anesthésie a une feuille sans médicament).
+  constraint anesthesia_records_signed_type
+    check (status = 'DRAFT' or anesthesia_type is not null or drugs is null)
 );
 comment on table public.anesthesia_records is 'Feuille d''anesthésie (une par intervention), signée par l''anesthésiste de l''intervention.';
 
@@ -603,10 +613,8 @@ begin
     if num_nonnulls(v_user, v_name) <> 1 then
       raise exception 'Équipe : choisissez un compte OU écrivez un nom.' using errcode = '22023';
     end if;
-    if v_user is not null and not exists (
-         select 1 from public.profiles p
-         where p.id = v_user and p.organization_id = p_surgery.organization_id and p.status = 'ACTIVE') then
-      raise exception 'Équipe : ce compte est introuvable ou inactif.' using errcode = '22023';
+    if v_user is not null and not app.user_has_permission(v_user, 'surgery.view', p_surgery.facility_id) then
+      raise exception 'Équipe : ce compte n''a pas accès au bloc de l''établissement.' using errcode = '22023';
     end if;
     if v_user in (p_surgery.surgeon_id, p_surgery.anesthetist_id)
        or exists (select 1 from public.surgery_team_members m where m.surgery_id = p_surgery.id and m.user_id = v_user) then
@@ -640,6 +648,20 @@ begin
 end;
 $$;
 revoke all on function app.close_surgery_if_complete(uuid) from public;
+
+-- Sortie de salle avec la destination « décédé » : le dossier du patient passe à DECEASED.
+create or replace function app.mark_patient_deceased(p_surgery public.surgeries)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if p_surgery.outcome_destination = 'DECEASED' then
+    update public.patients set status = 'DECEASED' where id = p_surgery.patient_id and status <> 'DECEASED';
+  end if;
+end;
+$$;
+revoke all on function app.mark_patient_deceased(public.surgeries) from public;
 
 -- -----------------------------------------------------------------------------
 -- request_surgery : un médecin, un chirurgien, une sage-femme ou un gynécologue demande
@@ -680,6 +702,10 @@ begin
                  where sp.id = p_procedure_id and sp.organization_id = v_org and sp.is_active) then
     raise exception 'Choisissez une intervention du catalogue.' using errcode = '22023';
   end if;
+  if v_patient.gender <> 'F' and exists (select 1 from public.surgical_procedures sp
+                                         where sp.id = p_procedure_id and sp.is_caesarean) then
+    raise exception 'Une césarienne ne concerne qu''une patiente.' using errcode = '22023';
+  end if;
   if p_urgency is null or p_urgency not in ('ELECTIVE', 'URGENT', 'EMERGENCY') then
     raise exception 'Indiquez le degré d''urgence.' using errcode = '22023';
   end if;
@@ -699,7 +725,7 @@ begin
           app.optional_text(p_notes, 1000, 'Remarques'), p_urgency, auth.uid())
   returning * into v_row;
   perform app.emit_event('surgery.requested', 'surgery', v_row.id, v_row.facility_id,
-                         jsonb_build_object('patient_id', v_row.patient_id, 'urgency', v_row.urgency));
+                         jsonb_build_object('patient_id', v_row.patient_id));
   return v_row;
 end;
 $$;
@@ -727,7 +753,6 @@ as $$
 declare
   v_row   public.surgeries;
   v_range tstzrange;
-  v_proc  public.surgical_procedures;
   v_was   text;
 begin
   v_row := app.lock_surgery(p_surgery_id, 'surgery.schedule', 'Vous n''avez pas le droit de programmer une intervention.');
@@ -766,7 +791,10 @@ begin
   if p_surgeon_id = p_anesthetist_id then
     raise exception 'Le chirurgien et l''anesthésiste doivent être deux personnes différentes.' using errcode = '22023';
   end if;
-  select sp.* into v_proc from public.surgical_procedures sp where sp.id = v_row.procedure_id;
+  -- Verrous dans un ordre fixe (intervention, salle, chirurgien, patient) : deux programmations
+  -- simultanées du même chirurgien ou du même patient attendent l'une l'autre.
+  perform pg_advisory_xact_lock(hashtextextended('sigap.surgery.surgeon:' || p_surgeon_id::text, 0));
+  perform pg_advisory_xact_lock(hashtextextended('sigap.surgery.patient:' || v_row.patient_id::text, 0));
 
   v_range := tstzrange(p_planned_start_at, p_planned_start_at + make_interval(mins => p_duration_minutes));
   if exists (select 1 from public.surgeries s
@@ -781,6 +809,12 @@ begin
                    && v_range) then
     raise exception 'Ce chirurgien opère déjà sur ce créneau.' using errcode = '22023';
   end if;
+  if exists (select 1 from public.surgeries s
+             where s.patient_id = v_row.patient_id and s.id <> v_row.id and s.status in ('SCHEDULED', 'IN_PROGRESS')
+               and tstzrange(s.planned_start_at, s.planned_start_at + make_interval(mins => s.planned_duration_minutes))
+                   && v_range) then
+    raise exception 'Ce patient a déjà une intervention sur ce créneau.' using errcode = '22023';
+  end if;
 
   update public.surgeries
   set status = 'SCHEDULED', operating_room_id = p_room_id, planned_start_at = p_planned_start_at,
@@ -792,8 +826,7 @@ begin
 
   perform app.emit_event(case when v_was = 'SCHEDULED' then 'surgery.rescheduled' else 'surgery.scheduled' end,
                          'surgery', v_row.id, v_row.facility_id,
-                         jsonb_build_object('room_id', p_room_id, 'planned_start_at', p_planned_start_at,
-                                            'is_caesarean', v_proc.is_caesarean));
+                         jsonb_build_object('room_id', p_room_id));
   return v_row;
 end;
 $$;
@@ -827,7 +860,7 @@ begin
   where id = v_row.id
   returning * into v_row;
   perform app.emit_event('surgery.cancelled', 'surgery', v_row.id, v_row.facility_id,
-                         jsonb_build_object('reason', v_reason));
+                         '{}'::jsonb);
   return v_row;
 end;
 $$;
@@ -888,7 +921,7 @@ begin
           p_fasting_confirmed, p_decision, v_notes)
   returning * into v_new;
   perform app.emit_event('surgery.anesthesia_assessed', 'surgery', v_row.id, v_row.facility_id,
-                         jsonb_build_object('decision', p_decision, 'asa_class', p_asa_class));
+                         jsonb_build_object('assessment_id', v_new.id));
   return v_new;
 end;
 $$;
@@ -898,7 +931,7 @@ comment on function public.record_anesthesia_assessment is 'Consultation pré-an
 -- start_surgery : le patient entre en salle. Membre de l'équipe ; patient jugé apte par
 -- la dernière consultation pré-anesthésique, sauf urgence vitale (EMERGENCY).
 -- -----------------------------------------------------------------------------
-create or replace function public.start_surgery(p_surgery_id uuid)
+create or replace function public.start_surgery(p_surgery_id uuid, p_at timestamptz default null)
 returns public.surgeries
 language plpgsql
 security definer
@@ -907,6 +940,7 @@ as $$
 declare
   v_row      public.surgeries;
   v_decision text;
+  v_at       timestamptz := coalesce(p_at, now());
 begin
   v_row := app.lock_surgery(p_surgery_id, 'surgery.perform', 'Vous n''avez pas le droit de renseigner une intervention.');
   if v_row.status <> 'SCHEDULED' then
@@ -920,11 +954,19 @@ begin
   end if;
   select a.decision into v_decision from public.anesthesia_assessments a
   where a.surgery_id = v_row.id order by a.assessed_at desc, a.created_at desc limit 1;
-  if v_row.urgency <> 'EMERGENCY' and coalesce(v_decision, '') <> 'FIT' then
+  -- Urgence vitale : on peut entrer sans consultation, jamais contre un avis « inapte » ou « à revoir ».
+  if (v_row.urgency <> 'EMERGENCY' or v_decision is not null) and coalesce(v_decision, '') <> 'FIT' then
     raise exception 'La consultation pré-anesthésique doit déclarer le patient apte avant l''entrée en salle.'
       using errcode = '22023';
   end if;
-  update public.surgeries set status = 'IN_PROGRESS', patient_in_room_at = now()
+  -- Heure saisie après coup (dossier papier) : ni future, ni avant la programmation.
+  if v_at > now() + interval '5 minutes' then
+    raise exception 'L''heure ne peut pas être dans le futur.' using errcode = '22023';
+  end if;
+  if v_at < v_row.scheduled_at - interval '1 hour' or v_at < now() - interval '24 hours' then
+    raise exception 'Heure d''entrée en salle trop ancienne.' using errcode = '22023';
+  end if;
+  update public.surgeries set status = 'IN_PROGRESS', patient_in_room_at = v_at
   where id = v_row.id
   returning * into v_row;
   insert into public.anesthesia_records (organization_id, facility_id, surgery_id, anesthetist_id)
@@ -940,7 +982,8 @@ comment on function public.start_surgery is 'Entrée du patient en salle (surger
 -- complete_safety_check : un temps de la check-list, dans l'ordre, tous les éléments cochés.
 -- -----------------------------------------------------------------------------
 create or replace function public.complete_safety_check(p_surgery_id uuid, p_phase text, p_items jsonb,
-                                                        p_notes text default null)
+                                                        p_notes text default null,
+                                                        p_completed_at timestamptz default null)
 returns public.surgical_safety_checks
 language plpgsql
 security definer
@@ -951,6 +994,8 @@ declare
   v_new     public.surgical_safety_checks;
   v_missing text;
   v_extra   text;
+  v_at      timestamptz := coalesce(p_completed_at, now());
+  v_prev    timestamptz;
 begin
   v_row := app.lock_surgery(p_surgery_id, 'surgery.perform', 'Vous n''avez pas le droit de renseigner une intervention.');
   if not app.is_surgery_team_member(v_row.id) then
@@ -973,6 +1018,18 @@ begin
                                           where c.surgery_id = v_row.id and c.phase = 'TIME_OUT') then
     raise exception 'Remplissez d''abord le temps « avant l''incision ».' using errcode = '22023';
   end if;
+  -- Heure du temps de check-list : après l'entrée en salle et le temps précédent, pas dans le futur,
+  -- et avant l'étape qu'il autorise si celle-ci est déjà notée (impossible ici : l'ordre l'interdit).
+  select max(c.completed_at) into v_prev from public.surgical_safety_checks c where c.surgery_id = v_row.id;
+  v_prev := greatest(v_row.patient_in_room_at, v_prev,
+                     case when p_phase = 'TIME_OUT' then v_row.anesthesia_start_at end,
+                     case when p_phase = 'SIGN_OUT' then v_row.closure_at end);
+  if v_at > now() + interval '5 minutes' then
+    raise exception 'L''heure ne peut pas être dans le futur.' using errcode = '22023';
+  end if;
+  if v_at < v_prev then
+    raise exception 'Cette heure est antérieure à l''étape précédente.' using errcode = '22023';
+  end if;
   if coalesce(jsonb_typeof(p_items), 'null') <> 'object' then
     raise exception 'Check-list : réponses attendues.' using errcode = '22023';
   end if;
@@ -989,9 +1046,10 @@ begin
   if v_extra is not null then
     raise exception 'Check-list : point inconnu (%).', v_extra using errcode = '22023';
   end if;
-  insert into public.surgical_safety_checks (organization_id, facility_id, surgery_id, phase, items, notes, completed_by)
+  insert into public.surgical_safety_checks (organization_id, facility_id, surgery_id, phase, items, notes, completed_by,
+                                             completed_at)
   values (v_row.organization_id, v_row.facility_id, v_row.id, p_phase, p_items,
-          app.optional_text(p_notes, 1000, 'Remarques'), auth.uid())
+          app.optional_text(p_notes, 1000, 'Remarques'), auth.uid(), v_at)
   returning * into v_new;
   perform app.emit_event('surgery.safety_check_completed', 'surgery', v_row.id, v_row.facility_id,
                          jsonb_build_object('phase', p_phase));
@@ -1013,8 +1071,9 @@ set search_path = ''
 as $$
 declare
   v_row  public.surgeries;
-  v_at   timestamptz := coalesce(p_at, now());
-  v_prev timestamptz;
+  v_at    timestamptz := coalesce(p_at, now());
+  v_prev  timestamptz;
+  v_check text;
 begin
   v_row := app.lock_surgery(p_surgery_id, 'surgery.perform', 'Vous n''avez pas le droit de renseigner une intervention.');
   if not app.is_surgery_team_member(v_row.id) then
@@ -1034,6 +1093,7 @@ begin
       raise exception 'Remplissez d''abord la check-list « avant l''anesthésie ».' using errcode = '22023';
     end if;
     v_prev := v_row.patient_in_room_at;
+    v_check := 'SIGN_IN';
   elsif p_event = 'INCISION' then
     if v_row.incision_at is not null then
       raise exception 'L''incision est déjà notée.' using errcode = '22023';
@@ -1045,6 +1105,7 @@ begin
       raise exception 'Remplissez d''abord la check-list « avant l''incision ».' using errcode = '22023';
     end if;
     v_prev := v_row.anesthesia_start_at;
+    v_check := 'TIME_OUT';
   elsif p_event = 'CLOSURE' then
     if v_row.closure_at is not null then
       raise exception 'La fermeture est déjà notée.' using errcode = '22023';
@@ -1064,8 +1125,14 @@ begin
       raise exception 'Indiquez où va le patient à la sortie de salle.' using errcode = '22023';
     end if;
     v_prev := v_row.closure_at;
+    v_check := 'SIGN_OUT';
   else
     raise exception 'Étape inconnue.' using errcode = '22023';
+  end if;
+  -- L'étape suit toujours le temps de check-list qui l'autorise (pas d'heure antidatée avant lui).
+  if v_check is not null then
+    select greatest(v_prev, c.completed_at) into v_prev from public.surgical_safety_checks c
+    where c.surgery_id = v_row.id and c.phase = v_check;
   end if;
   if v_at < v_prev then
     raise exception 'Cette heure est antérieure à l''étape précédente.' using errcode = '22023';
@@ -1081,13 +1148,58 @@ begin
   where id = v_row.id
   returning * into v_row;
   if p_event = 'PATIENT_OUT' then
-    perform app.emit_event('surgery.completed', 'surgery', v_row.id, v_row.facility_id,
-                           jsonb_build_object('destination', p_destination));
+    perform app.emit_event('surgery.completed', 'surgery', v_row.id, v_row.facility_id, '{}'::jsonb);
+    perform app.mark_patient_deceased(v_row);
   end if;
   return v_row;
 end;
 $$;
 comment on function public.record_surgery_time is 'Note une heure clé (ANESTHESIA_START, INCISION, CLOSURE, PATIENT_OUT) ; la sortie termine l''intervention.';
+
+-- -----------------------------------------------------------------------------
+-- abort_surgery : intervention interrompue en salle (incident, décès, décision de l'équipe).
+-- Le patient sort de salle sans fermeture ; motif et destination obligatoires. Les deux
+-- documents restent à signer pour clore le dossier.
+-- -----------------------------------------------------------------------------
+create or replace function public.abort_surgery(p_surgery_id uuid, p_reason text, p_destination text,
+                                                p_at timestamptz default null)
+returns public.surgeries
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row    public.surgeries;
+  v_reason text := app.require_reason(p_reason);
+  v_at     timestamptz := coalesce(p_at, now());
+begin
+  v_row := app.lock_surgery(p_surgery_id, 'surgery.perform', 'Vous n''avez pas le droit de renseigner une intervention.');
+  if not app.is_surgery_team_member(v_row.id) then
+    raise exception 'Seule l''équipe de l''intervention peut la renseigner.' using errcode = '42501';
+  end if;
+  if v_row.status <> 'IN_PROGRESS' then
+    raise exception 'Cette intervention n''est pas en cours.' using errcode = '22023';
+  end if;
+  if p_destination is null or p_destination not in ('WARD', 'HOME', 'ICU', 'TRANSFER', 'DECEASED') then
+    raise exception 'Indiquez où va le patient à la sortie de salle.' using errcode = '22023';
+  end if;
+  if v_at > now() + interval '5 minutes' then
+    raise exception 'L''heure ne peut pas être dans le futur.' using errcode = '22023';
+  end if;
+  if v_at < coalesce(v_row.closure_at, v_row.incision_at, v_row.anesthesia_start_at, v_row.patient_in_room_at) then
+    raise exception 'Cette heure est antérieure à l''étape précédente.' using errcode = '22023';
+  end if;
+  update public.surgeries
+  set patient_out_room_at = v_at, outcome_destination = p_destination, aborted_reason = v_reason,
+      status = 'COMPLETED'
+  where id = v_row.id
+  returning * into v_row;
+  perform app.emit_event('surgery.aborted', 'surgery', v_row.id, v_row.facility_id, '{}'::jsonb);
+  perform app.mark_patient_deceased(v_row);
+  return v_row;
+end;
+$$;
+comment on function public.abort_surgery is 'Interrompt une intervention en cours (équipe, surgery.perform) : sortie de salle sans fermeture, motif obligatoire.';
 
 -- -----------------------------------------------------------------------------
 -- Feuille d'anesthésie : brouillon puis signature (l'anesthésiste de l'intervention).
@@ -1171,7 +1283,7 @@ begin
     raise exception 'Cette feuille a été modifiée entre-temps (autre onglet ou autre poste). Rechargez-la.'
       using errcode = '40001';
   end if;
-  if v_doc.anesthesia_type is null or v_doc.drugs is null then
+  if v_row.anesthesia_start_at is not null and (v_doc.anesthesia_type is null or v_doc.drugs is null) then
     raise exception 'Indiquez le type d''anesthésie et les médicaments avant de signer.' using errcode = '22023';
   end if;
   update public.anesthesia_records set status = 'SIGNED', signed_at = now(), signed_by = auth.uid()
@@ -1360,8 +1472,9 @@ revoke all on function
   public.schedule_surgery(uuid, timestamptz, uuid, timestamptz, integer, uuid, uuid, jsonb),
   public.cancel_surgery(uuid, text),
   public.record_anesthesia_assessment(uuid, integer, integer, boolean, text, text, text, text, text, text),
-  public.start_surgery(uuid),
-  public.complete_safety_check(uuid, text, jsonb, text),
+  public.start_surgery(uuid, timestamptz),
+  public.complete_safety_check(uuid, text, jsonb, text, timestamptz),
+  public.abort_surgery(uuid, text, text, timestamptz),
   public.record_surgery_time(uuid, text, timestamptz, text),
   public.save_anesthesia_record(uuid, timestamptz, text, text, text, text, text, integer),
   public.sign_anesthesia_record(uuid, timestamptz),
@@ -1375,8 +1488,9 @@ grant execute on function
   public.schedule_surgery(uuid, timestamptz, uuid, timestamptz, integer, uuid, uuid, jsonb),
   public.cancel_surgery(uuid, text),
   public.record_anesthesia_assessment(uuid, integer, integer, boolean, text, text, text, text, text, text),
-  public.start_surgery(uuid),
-  public.complete_safety_check(uuid, text, jsonb, text),
+  public.start_surgery(uuid, timestamptz),
+  public.complete_safety_check(uuid, text, jsonb, text, timestamptz),
+  public.abort_surgery(uuid, text, text, timestamptz),
   public.record_surgery_time(uuid, text, timestamptz, text),
   public.save_anesthesia_record(uuid, timestamptz, text, text, text, text, text, integer),
   public.sign_anesthesia_record(uuid, timestamptz),

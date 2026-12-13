@@ -159,7 +159,7 @@ le refuse sinon : « Consulter »). Écarts assumés avec le dictionnaire (§27 
 | --- | --- | --- |
 | Salle d'opération | `operating_rooms` | par établissement ; 5 salles de démonstration |
 | Intervention (catalogue) | `surgical_procedures` | spécialité, durée habituelle, césarienne ou non ; forfait = ligne du catalogue des prix (`service_catalog`, catégorie `SURGERY`) |
-| Intervention | `surgeries` | numéro INT ; `REQUESTED` (demandée) → `SCHEDULED` (programmée) → `IN_PROGRESS` (en salle) → `COMPLETED` (sortie de salle) → `CLOSED` (documents signés) ; `CANCELLED` avant le début |
+| Intervention | `surgeries` | numéro INT ; `REQUESTED` (demandée) → `SCHEDULED` (programmée) → `IN_PROGRESS` (en salle) → `COMPLETED` (sortie de salle) → `CLOSED` (documents signés) ; `CANCELLED` avant le début ; interrompue en salle : `aborted_reason` |
 | Degré d'urgence | `surgeries.urgency` | `ELECTIVE` (programmée), `URGENT`, `EMERGENCY` (urgence vitale : entrée en salle sans consultation pré-anesthésique) |
 | Équipe opératoire | `surgery_team_members` | `SURGEON`, `ANESTHETIST` (comptes), `ASSISTANT`, `NURSE`, `OTHER` (compte ou nom) |
 | Consultation pré-anesthésique | `anesthesia_assessments` | ASA 1 à 6, Mallampati 1 à 4, jeûne ; décision `FIT` (apte), `UNFIT` (inapte), `DEFERRED` (à revoir) ; la plus récente compte |
@@ -170,7 +170,8 @@ le refuse sinon : « Consulter »). Écarts assumés avec le dictionnaire (§27 
 
 Décisions du 13/12/2026 : forfait par acte ; césarienne par le chirurgien seulement ; check-list obligatoire ;
 pas d'infirmier pour l'instant (un aide sans compte s'inscrit par son nom). Choix provisoires : anesthésiste
-obligatoire à la programmation ; un chirurgien ne peut pas être dans deux salles à la fois.
+obligatoire à la programmation ; ni un chirurgien ni un patient ne peuvent être dans deux salles à la fois
+(l'anesthésiste, si : il peut surveiller deux salles).
 
 ## Domaines à venir (noms réservés)
 

@@ -254,13 +254,15 @@ from (values
 
 -- -----------------------------------------------------------------------------
 -- Bloc opératoire : 5 salles d'opération et un catalogue d'interventions de DÉMONSTRATION.
--- Les forfaits (prix FICTIFS, à remplacer) sont dans le catalogue des prix (catégorie SURGERY).
+-- Les forfaits (prix FICTIFS, à remplacer) sont dans le catalogue des prix (catégorie SURGERY),
+-- INACTIFS tant que la facturation au forfait n'est pas livrée (la caisse ne les propose pas).
 -- -----------------------------------------------------------------------------
 insert into public.operating_rooms (organization_id, facility_id, code, name)
 select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'BLOC-' || n, 'Salle d''opération ' || n
 from generate_series(1, 5) as n;
 
-insert into public.service_catalog (organization_id, code, name, category, unit_price) values
+insert into public.service_catalog (organization_id, code, name, category, unit_price, is_active)
+select organization_id::uuid, code, name, category, unit_price, false from (values
   ('00000000-0000-4000-8000-000000000001', 'CHIR-CESAR',   'Forfait césarienne',                    'SURGERY', 250000),
   ('00000000-0000-4000-8000-000000000001', 'CHIR-APPEND',  'Forfait appendicectomie',               'SURGERY', 200000),
   ('00000000-0000-4000-8000-000000000001', 'CHIR-HERNIE',  'Forfait cure de hernie inguinale',      'SURGERY', 150000),
@@ -268,7 +270,8 @@ insert into public.service_catalog (organization_id, code, name, category, unit_
   ('00000000-0000-4000-8000-000000000001', 'CHIR-MYOME',   'Forfait myomectomie',                   'SURGERY', 350000),
   ('00000000-0000-4000-8000-000000000001', 'CHIR-HYDRO',   'Forfait cure d''hydrocèle',             'SURGERY', 120000),
   ('00000000-0000-4000-8000-000000000001', 'CHIR-CURET',   'Forfait curetage utérin',               'SURGERY',  60000),
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-PARAGE',  'Forfait parage de plaie',               'SURGERY',  40000);
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-PARAGE',  'Forfait parage de plaie',               'SURGERY',  40000)
+) as v (organization_id, code, name, category, unit_price);
 
 insert into public.surgical_procedures (organization_id, code, name, specialty, default_duration_minutes, is_caesarean,
                                         service_catalog_id)

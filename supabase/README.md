@@ -147,19 +147,23 @@ Règles de sûreté :
 | Fonction | Rôle |
 | --- | --- |
 | `request_surgery(patient, établissement, intervention, urgence, indication, remarques, venue)` | `surgery.request` (médecin, chirurgien, sage-femme, gynécologue) ; patient vivant |
-| `schedule_surgery(id, version, salle, début, durée, chirurgien, anesthésiste, équipe)` | `surgery.schedule` (chirurgien) ; refuse une salle ou un chirurgien déjà pris ; reprogrammation possible avant le début |
+| `schedule_surgery(id, version, salle, début, durée, chirurgien, anesthésiste, équipe)` | `surgery.schedule` (chirurgien) ; refuse une salle, un chirurgien ou un patient déjà pris (verrous dans l'ordre intervention, salle, chirurgien, patient) ; équipe = comptes ayant accès au bloc ou noms ; reprogrammation possible avant le début |
 | `cancel_surgery(id, motif)` | avant le début ; le programmateur, ou le demandeur pour sa demande non programmée |
 | `record_anesthesia_assessment(id, ASA, Mallampati, jeûne, décision, …)` | `anesthesia.assess` ; signée à l'enregistrement ; la plus récente compte |
-| `start_surgery(id)` | entrée en salle (équipe, `surgery.perform`) ; patient apte sauf urgence vitale ; ouvre la feuille d'anesthésie |
-| `complete_safety_check(id, temps, réponses, remarques)` | check-list OMS, dans l'ordre, tous les points vérifiés |
+| `start_surgery(id, heure)` | entrée en salle (équipe, `surgery.perform`) ; patient apte (urgence vitale : sans consultation possible, jamais contre un avis inapte) ; heure saisissable après coup ; ouvre la feuille d'anesthésie |
+| `complete_safety_check(id, temps, réponses, remarques, heure)` | check-list OMS, dans l'ordre, tous les points vérifiés ; l'étape qu'il autorise ne peut pas être antidatée avant lui |
 | `record_surgery_time(id, étape, heure, destination)` | `ANESTHESIA_START` (après SIGN_IN), `INCISION` (après TIME_OUT), `CLOSURE`, `PATIENT_OUT` (après SIGN_OUT, termine) |
+| `abort_surgery(id, motif, destination, heure)` | intervention interrompue en salle : sortie sans fermeture, motif obligatoire |
 | `save_anesthesia_record` / `sign_anesthesia_record` | anesthésiste de l'intervention ; signature après la sortie de salle |
 | `save_operative_report` / `sign_operative_report` | chirurgien de l'intervention ; signature après la sortie de salle |
 | `add_surgery_addendum(id, document, texte)` | avenant à un document signé |
 | `surgery_staff(établissement)` | chirurgiens et anesthésistes actifs (listes de programmation) |
 
+Une sortie de salle avec la destination « décédé » marque le dossier du patient `DECEASED`. Les événements
+`surgery.*` ne portent que des identifiants (les événements sont lisibles par tout l'établissement).
+
 L'intervention passe à `CLOSED` dès que la feuille d'anesthésie ET le compte rendu sont signés. Le seed ajoute
-5 salles, 8 interventions et leurs forfaits (prix fictifs) et la numérotation INT.
+5 salles, 8 interventions et leurs forfaits (prix fictifs, inactifs jusqu'à la facturation au forfait) et la numérotation INT.
 
 Règles de sûreté (déclencheur `guard_surgery`) : une intervention close ou annulée ne change plus et ne s'efface
 jamais ; consultation pré-anesthésique, check-list et avenants ne se modifient pas ; feuille d'anesthésie et

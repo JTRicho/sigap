@@ -1135,14 +1135,14 @@ isOneToOne: false
                   ]
                 },"surgeries": {
                   Row: {
-                    "anesthesia_start_at": string | null,"anesthetist_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"closed_at": string | null,"closure_at": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"incision_at": string | null,"indication": string,"operating_room_id": string | null,"organization_id": string,"outcome_destination": string | null,"patient_id": string,"patient_in_room_at": string | null,"patient_out_room_at": string | null,"planned_duration_minutes": number | null,"planned_start_at": string | null,"procedure_id": string,"request_notes": string | null,"requested_at": string,"requested_by": string,"scheduled_at": string | null,"scheduled_by": string | null,"status": string,"surgeon_id": string | null,"surgery_number": string,"updated_at": string,"updated_by": string | null,"urgency": string
+                    "aborted_reason": string | null,"anesthesia_start_at": string | null,"anesthetist_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"closed_at": string | null,"closure_at": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"incision_at": string | null,"indication": string,"operating_room_id": string | null,"organization_id": string,"outcome_destination": string | null,"patient_id": string,"patient_in_room_at": string | null,"patient_out_room_at": string | null,"planned_duration_minutes": number | null,"planned_start_at": string | null,"procedure_id": string,"request_notes": string | null,"requested_at": string,"requested_by": string,"scheduled_at": string | null,"scheduled_by": string | null,"status": string,"surgeon_id": string | null,"surgery_number": string,"updated_at": string,"updated_by": string | null,"urgency": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"incision_at"?: string | null,"indication": string,"operating_room_id"?: string | null,"organization_id": string,"outcome_destination"?: string | null,"patient_id": string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id": string,"request_notes"?: string | null,"requested_at"?: string,"requested_by": string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number": string,"updated_at"?: string,"updated_by"?: string | null,"urgency": string
+                    "aborted_reason"?: string | null,"anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"incision_at"?: string | null,"indication": string,"operating_room_id"?: string | null,"organization_id": string,"outcome_destination"?: string | null,"patient_id": string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id": string,"request_notes"?: string | null,"requested_at"?: string,"requested_by": string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number": string,"updated_at"?: string,"updated_by"?: string | null,"urgency": string
                   }
                   Update: {
-                    "anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"incision_at"?: string | null,"indication"?: string,"operating_room_id"?: string | null,"organization_id"?: string,"outcome_destination"?: string | null,"patient_id"?: string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id"?: string,"request_notes"?: string | null,"requested_at"?: string,"requested_by"?: string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number"?: string,"updated_at"?: string,"updated_by"?: string | null,"urgency"?: string
+                    "aborted_reason"?: string | null,"anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"incision_at"?: string | null,"indication"?: string,"operating_room_id"?: string | null,"organization_id"?: string,"outcome_destination"?: string | null,"patient_id"?: string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id"?: string,"request_notes"?: string | null,"requested_at"?: string,"requested_by"?: string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number"?: string,"updated_at"?: string,"updated_by"?: string | null,"urgency"?: string
                   }
                   Relationships: [
                     {
@@ -1431,7 +1431,51 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "add_consultation_addendum":
+            "abort_surgery":
+{ Args: { "p_at"?: string,"p_destination": string,"p_reason": string,"p_surgery_id": string }; Returns: {
+              "aborted_reason": string | null,
+"anesthesia_start_at": string | null,
+"anesthetist_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"closed_at": string | null,
+"closure_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"incision_at": string | null,
+"indication": string,
+"operating_room_id": string | null,
+"organization_id": string,
+"outcome_destination": string | null,
+"patient_id": string,
+"patient_in_room_at": string | null,
+"patient_out_room_at": string | null,
+"planned_duration_minutes": number | null,
+"planned_start_at": string | null,
+"procedure_id": string,
+"request_notes": string | null,
+"requested_at": string,
+"requested_by": string,
+"scheduled_at": string | null,
+"scheduled_by": string | null,
+"status": string,
+"surgeon_id": string | null,
+"surgery_number": string,
+"updated_at": string,
+"updated_by": string | null,
+"urgency": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgeries"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"add_consultation_addendum":
 { Args: { "p_consultation_id": string,"p_content": string }; Returns: {
               "author_id": string,
 "consultation_id": string,
@@ -1591,7 +1635,8 @@ isOneToOne: false
       } },
 "cancel_surgery":
 { Args: { "p_reason": string,"p_surgery_id": string }; Returns: {
-              "anesthesia_start_at": string | null,
+              "aborted_reason": string | null,
+"anesthesia_start_at": string | null,
 "anesthetist_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -1663,7 +1708,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "complete_safety_check":
-{ Args: { "p_items": Json,"p_notes"?: string,"p_phase": string,"p_surgery_id": string }; Returns: {
+{ Args: { "p_completed_at"?: string,"p_items": Json,"p_notes"?: string,"p_phase": string,"p_surgery_id": string }; Returns: {
               "completed_at": string,
 "completed_by": string,
 "created_at": string,
@@ -1971,7 +2016,8 @@ isOneToOne: false
       } },
 "record_surgery_time":
 { Args: { "p_at"?: string,"p_destination"?: string,"p_event": string,"p_surgery_id": string }; Returns: {
-              "anesthesia_start_at": string | null,
+              "aborted_reason": string | null,
+"anesthesia_start_at": string | null,
 "anesthetist_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -2048,7 +2094,8 @@ isOneToOne: false
                            },
 "request_surgery":
 { Args: { "p_encounter_id"?: string,"p_facility_id": string,"p_indication": string,"p_notes"?: string,"p_patient_id": string,"p_procedure_id": string,"p_urgency": string }; Returns: {
-              "anesthesia_start_at": string | null,
+              "aborted_reason": string | null,
+"anesthesia_start_at": string | null,
 "anesthetist_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -2253,7 +2300,8 @@ isOneToOne: false
       } },
 "schedule_surgery":
 { Args: { "p_anesthetist_id": string,"p_duration_minutes": number,"p_expected_updated_at": string,"p_planned_start_at": string,"p_room_id": string,"p_surgeon_id": string,"p_surgery_id": string,"p_team"?: Json }; Returns: {
-              "anesthesia_start_at": string | null,
+              "aborted_reason": string | null,
+"anesthesia_start_at": string | null,
 "anesthetist_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -2441,8 +2489,9 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "start_surgery":
-{ Args: { "p_surgery_id": string }; Returns: {
-              "anesthesia_start_at": string | null,
+{ Args: { "p_at"?: string,"p_surgery_id": string }; Returns: {
+              "aborted_reason": string | null,
+"anesthesia_start_at": string | null,
 "anesthetist_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,

@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(103);
+select plan(124);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -52,6 +52,15 @@ select ok((select count(*) from public.operating_rooms where is_active) = 5, '5 
 select ok((select count(*) from public.surgical_procedures sp join public.service_catalog sc on sc.id = sp.service_catalog_id
            where sc.category = 'SURGERY') >= 8, 'interventions reliées à un forfait du catalogue des prix');
 select ok((select is_caesarean from public.surgical_procedures where code = 'CESAR'), 'la césarienne est repérée');
+
+-- Un second chirurgien (le médecin-chef reçoit le rôle CHIRURGIEN pour ce test).
+insert into public.user_roles (user_id, role_id, facility_id)
+select '00000000-0000-4000-8000-000000001013', r.id, '00000000-0000-4000-8000-000000000101'
+from public.roles r where r.code = 'CHIRURGIEN';
+create function pg_temp.patient_status(p_last_name text) returns text language sql security definer as $$
+  select status from public.patients where last_name = p_last_name
+$$;
+grant execute on function pg_temp.patient_status(text) to authenticated;
 
 set local role authenticated;
 
@@ -125,9 +134,13 @@ select throws_ok($$select pg_temp.schedule('DOSSOU', 'BLOC-1', now() + interval 
 select throws_ok($$select pg_temp.schedule('DOSSOU', 'BLOC-1', now() + interval '1 day',
                                            '[{"role": "SURGEON", "name": "Dr X"}]')$$,
                  '22023', 'Rôle dans l''équipe : aide, infirmier ou autre.', 'un seul chirurgien, celui de l''intervention');
+select throws_ok($$select pg_temp.schedule('DOSSOU', 'BLOC-1', now() + interval '1 day',
+                                           '[{"role": "NURSE", "user_id": "00000000-0000-4000-8000-000000001003"}]')$$,
+                 '22023', 'Équipe : ce compte n''a pas accès au bloc de l''établissement.',
+                 'un compte sans accès au bloc n''entre pas dans l''équipe');
 select lives_ok($$select pg_temp.schedule('DOSSOU', 'BLOC-1', now() + interval '1 day',
-                    '[{"role": "ASSISTANT", "name": "Kossi AHOUANDJINOU"},
-                      {"role": "NURSE", "user_id": "00000000-0000-4000-8000-000000001003"}]')$$,
+                    '[{"role": "NURSE", "name": "Kossi AHOUANDJINOU"},
+                      {"role": "ASSISTANT", "user_id": "00000000-0000-4000-8000-000000001005"}]')$$,
                 'le chirurgien programme en salle 1 avec son équipe');
 select is(array[(pg_temp.surg('DOSSOU')).status::text, (pg_temp.surg('DOSSOU')).surgeon_id::text,
                 (pg_temp.surg('DOSSOU')).anesthetist_id::text],
@@ -322,6 +335,64 @@ select lives_ok($$select public.cancel_surgery(pg_temp.sid('KPADONOU'), 'Demande
                 'le médecin retire sa propre demande non programmée');
 
 -- ---------------------------------------------------------------------------
+-- Contrôles complémentaires : césarienne, patient déjà au bloc, urgence vitale « inapte »,
+-- heures saisies après coup, intervention interrompue.
+-- ---------------------------------------------------------------------------
+select pg_temp.login('00000000-0000-4000-8000-000000001006');
+select throws_ok($$select public.request_surgery(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+                                                 pg_temp.proc('CESAR'), 'URGENT', 'Erreur de dossier')$$, '22023',
+                 'Une césarienne ne concerne qu''une patiente.', 'pas de césarienne pour un homme');
+select lives_ok($$select public.request_surgery(pg_temp.pid('TOSSOU'), '00000000-0000-4000-8000-000000000101',
+                                                pg_temp.proc('HERNIE'), 'ELECTIVE', 'Hernie inguinale')$$, 'demande de cure de hernie');
+select lives_ok($$select public.schedule_surgery(pg_temp.sid('TOSSOU'), (pg_temp.surg('TOSSOU')).updated_at,
+                    pg_temp.room('BLOC-4'), now() + interval '3 days', 60, '00000000-0000-4000-8000-000000001013',
+                    '00000000-0000-4000-8000-000000001007')$$, 'programmée avec le second chirurgien');
+select lives_ok($$select public.request_surgery(pg_temp.pid('TOSSOU'), '00000000-0000-4000-8000-000000000101',
+                                                pg_temp.proc('PARAGE'), 'EMERGENCY', 'Plaie profonde')$$, 'urgence vitale pour le même patient');
+select throws_ok($$select pg_temp.schedule('TOSSOU', 'BLOC-5', now() + interval '3 days 30 minutes')$$, '22023',
+                 'Ce patient a déjà une intervention sur ce créneau.', 'un patient ne peut pas être dans deux salles');
+select lives_ok($$select public.schedule_surgery(pg_temp.sid('TOSSOU'), (pg_temp.surg('TOSSOU')).updated_at,
+                    pg_temp.room('BLOC-5'), now(), 60, '00000000-0000-4000-8000-000000001013',
+                    '00000000-0000-4000-8000-000000001007')$$, 'urgence programmée tout de suite avec le second chirurgien');
+select pg_temp.login('00000000-0000-4000-8000-000000001007');
+select lives_ok($$select public.record_anesthesia_assessment(pg_temp.sid('TOSSOU'), 5, 3, false, 'UNFIT', null, null, null,
+                                                             null, 'Instabilité hémodynamique')$$, 'anesthésiste : inapte');
+select throws_ok($$select public.start_surgery(pg_temp.sid('TOSSOU'))$$, '22023',
+                 'La consultation pré-anesthésique doit déclarer le patient apte avant l''entrée en salle.',
+                 'urgence vitale : jamais contre un avis « inapte »');
+select lives_ok($$select public.record_anesthesia_assessment(pg_temp.sid('TOSSOU'), 4, 3, false, 'FIT', null, null, null,
+                                                            null, 'Risque accepté : urgence vitale')$$, 'nouvel avis : apte');
+select throws_ok($$select public.start_surgery(pg_temp.sid('TOSSOU'), now() + interval '1 hour')$$, '22023',
+                 'L''heure ne peut pas être dans le futur.', 'entrée en salle future refusée');
+select lives_ok($$select public.start_surgery(pg_temp.sid('TOSSOU'), now() - interval '30 minutes')$$,
+                'entrée en salle saisie après coup');
+select throws_ok($$select public.complete_safety_check(pg_temp.sid('TOSSOU'), 'SIGN_IN', pg_temp.items('SIGN_IN'), null,
+                                                       now() - interval '40 minutes')$$, '22023',
+                 'Cette heure est antérieure à l''étape précédente.', 'check-list avant l''entrée en salle refusée');
+select lives_ok($$select public.complete_safety_check(pg_temp.sid('TOSSOU'), 'SIGN_IN', pg_temp.items('SIGN_IN'), null,
+                                                      now() - interval '20 minutes')$$, 'check-list saisie après coup');
+select throws_ok($$select public.record_surgery_time(pg_temp.sid('TOSSOU'), 'ANESTHESIA_START', now() - interval '25 minutes')$$,
+                 '22023', 'Cette heure est antérieure à l''étape précédente.',
+                 'pas d''anesthésie antidatée avant la check-list');
+select lives_ok($$select public.record_surgery_time(pg_temp.sid('TOSSOU'), 'ANESTHESIA_START', now() - interval '15 minutes')$$,
+                'début de l''anesthésie après la check-list');
+select throws_ok($$select public.abort_surgery(pg_temp.sid('TOSSOU'), '', 'DECEASED')$$, '22023',
+                 'Indiquez le motif de l''annulation.', 'motif obligatoire pour interrompre');
+select lives_ok($$select public.abort_surgery(pg_temp.sid('TOSSOU'), 'Arrêt cardiaque à l''induction', 'DECEASED')$$,
+                'intervention interrompue');
+select is(array[(pg_temp.surg('TOSSOU')).status::text, (pg_temp.surg('TOSSOU')).aborted_reason::text,
+                pg_temp.patient_status('TOSSOU')],
+          array['COMPLETED', 'Arrêt cardiaque à l''induction', 'DECEASED'],
+          'sortie de salle sans fermeture ; dossier du patient marqué décédé');
+select throws_ok($$select public.sign_anesthesia_record(pg_temp.sid('TOSSOU'), (pg_temp.anest('TOSSOU')).updated_at)$$,
+                 '22023', 'Indiquez le type d''anesthésie et les médicaments avant de signer.',
+                 'anesthésie commencée : la feuille doit être remplie');
+select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select throws_ok($$select public.start_surgery((select id from public.surgeries s where s.patient_id = pg_temp.pid('TOSSOU')
+                                                and s.status = 'SCHEDULED'))$$, '22023', 'Ce patient est décédé.',
+                 'les autres interventions d''un patient décédé ne commencent pas');
+
+-- ---------------------------------------------------------------------------
 -- Lecture et listes
 -- ---------------------------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001003');
@@ -331,7 +402,8 @@ select throws_ok($$select * from public.surgery_staff('00000000-0000-4000-8000-0
 select pg_temp.login('00000000-0000-4000-8000-000000001006');
 select is((select array_agg(user_id::text || ':' || is_surgeon || ':' || is_anesthetist order by user_id)
            from public.surgery_staff('00000000-0000-4000-8000-000000000101')),
-          array['00000000-0000-4000-8000-000000001006:true:false', '00000000-0000-4000-8000-000000001007:false:true'],
+          array['00000000-0000-4000-8000-000000001006:true:false', '00000000-0000-4000-8000-000000001007:false:true',
+                '00000000-0000-4000-8000-000000001013:true:false'],
           'liste des chirurgiens et anesthésistes');
 select pg_temp.login('00000000-0000-4000-8000-000000001001');
 select is((select count(*)::int from public.audit_logs where module = 'surgery'), 0,
