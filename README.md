@@ -33,4 +33,4 @@ npm run dev                  # http://localhost:5173
 
 ## Organisation
 
-Voir [docs/architecture.md](docs/architecture.md), [src/core/README.md](src/core/README.md) et [src/modules/README.md](src/modules/README.md).
+Voir [docs/glossaire.md](docs/glossaire.md) (noms des tables, statuts, rôles, permissions), [docs/architecture.md](docs/architecture.md), [src/core/README.md](src/core/README.md) et [src/modules/README.md](src/modules/README.md).
