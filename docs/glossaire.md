@@ -42,8 +42,8 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 | --- | --- | --- |
 | Organisation | `organizations` | entité juridique ; devise `XOF`, fuseau `Africa/Porto-Novo`, pays `BJ` |
 | Établissement | `facilities` | site hospitalier |
-| Département | `departments` | rattaché à un établissement |
-| Service | `services` | rattaché à un établissement, et éventuellement à un département |
+| Département | `departments` | rattaché à un établissement ; `is_active` |
+| Service | `services` | rattaché à un établissement, et éventuellement à un département ; `is_active` |
 | Profil (compte applicatif) | `profiles` | lié à `auth.users` ; le mot de passe reste dans Supabase Auth |
 
 ## Domaines à venir (noms réservés)
