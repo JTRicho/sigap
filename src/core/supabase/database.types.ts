@@ -5,7 +5,77 @@ export type Database = {
   
   "public": {
           Tables: {
-            "audit_logs": {
+            "anesthesia_assessments": {
+                  Row: {
+                    "airway_notes": string | null,"allergies": string | null,"anesthetist_id": string,"asa_class": number,"assessed_at": string,"created_at": string,"created_by": string | null,"current_treatments": string | null,"decision": string,"decision_notes": string | null,"facility_id": string,"fasting_confirmed": boolean,"id": string,"mallampati": number | null,"medical_history": string | null,"organization_id": string,"surgery_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "airway_notes"?: string | null,"allergies"?: string | null,"anesthetist_id": string,"asa_class": number,"assessed_at"?: string,"created_at"?: string,"created_by"?: string | null,"current_treatments"?: string | null,"decision": string,"decision_notes"?: string | null,"facility_id": string,"fasting_confirmed": boolean,"id"?: string,"mallampati"?: number | null,"medical_history"?: string | null,"organization_id": string,"surgery_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "airway_notes"?: string | null,"allergies"?: string | null,"anesthetist_id"?: string,"asa_class"?: number,"assessed_at"?: string,"created_at"?: string,"created_by"?: string | null,"current_treatments"?: string | null,"decision"?: string,"decision_notes"?: string | null,"facility_id"?: string,"fasting_confirmed"?: boolean,"id"?: string,"mallampati"?: number | null,"medical_history"?: string | null,"organization_id"?: string,"surgery_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "anesthesia_assessments_anesthetist_id_fkey"
+      columns: ["anesthetist_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "anesthesia_assessments_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "anesthesia_assessments_surgery"
+      columns: ["surgery_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
+                },"anesthesia_records": {
+                  Row: {
+                    "anesthesia_type": string | null,"anesthetist_id": string,"blood_loss_ml": number | null,"created_at": string,"created_by": string | null,"drugs": string | null,"facility_id": string,"fluids": string | null,"id": string,"incidents": string | null,"monitoring_notes": string | null,"organization_id": string,"signed_at": string | null,"signed_by": string | null,"status": string,"surgery_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "anesthesia_type"?: string | null,"anesthetist_id": string,"blood_loss_ml"?: number | null,"created_at"?: string,"created_by"?: string | null,"drugs"?: string | null,"facility_id": string,"fluids"?: string | null,"id"?: string,"incidents"?: string | null,"monitoring_notes"?: string | null,"organization_id": string,"signed_at"?: string | null,"signed_by"?: string | null,"status"?: string,"surgery_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "anesthesia_type"?: string | null,"anesthetist_id"?: string,"blood_loss_ml"?: number | null,"created_at"?: string,"created_by"?: string | null,"drugs"?: string | null,"facility_id"?: string,"fluids"?: string | null,"id"?: string,"incidents"?: string | null,"monitoring_notes"?: string | null,"organization_id"?: string,"signed_at"?: string | null,"signed_by"?: string | null,"status"?: string,"surgery_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "anesthesia_records_anesthetist_id_fkey"
+      columns: ["anesthetist_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "anesthesia_records_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "anesthesia_records_signed_by_fkey"
+      columns: ["signed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "anesthesia_records_surgery"
+      columns: ["surgery_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
+                },"audit_logs": {
                   Row: {
                     "action": string,"changed_fields": (string)[] | null,"facility_id": string | null,"id": number,"ip_address": string | null,"module": string | null,"new_values": Json | null,"occurred_at": string,"old_values": Json | null,"organization_id": string | null,"record_id": string | null,"table_name": string | null,"user_agent": string | null,"user_id": string | null
                   }
@@ -523,6 +593,70 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"operating_rooms": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "operating_rooms_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "operating_rooms_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"operative_reports": {
+                  Row: {
+                    "complications": string | null,"created_at": string,"created_by": string | null,"facility_id": string,"findings": string | null,"id": string,"organization_id": string,"postoperative_orders": string | null,"procedure_performed": string | null,"signed_at": string | null,"signed_by": string | null,"specimens": string | null,"status": string,"surgeon_id": string,"surgery_id": string,"technique": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"findings"?: string | null,"id"?: string,"organization_id": string,"postoperative_orders"?: string | null,"procedure_performed"?: string | null,"signed_at"?: string | null,"signed_by"?: string | null,"specimens"?: string | null,"status"?: string,"surgeon_id": string,"surgery_id": string,"technique"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"findings"?: string | null,"id"?: string,"organization_id"?: string,"postoperative_orders"?: string | null,"procedure_performed"?: string | null,"signed_at"?: string | null,"signed_by"?: string | null,"specimens"?: string | null,"status"?: string,"surgeon_id"?: string,"surgery_id"?: string,"technique"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "operative_reports_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "operative_reports_signed_by_fkey"
+      columns: ["signed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "operative_reports_surgeon_id_fkey"
+      columns: ["surgeon_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "operative_reports_surgery"
+      columns: ["surgery_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
                 },"organizations": {
                   Row: {
                     "address": string | null,"code": string,"country_code": string,"created_at": string,"created_by": string | null,"currency_code": string,"email": string | null,"id": string,"legal_name": string | null,"logo_path": string | null,"name": string,"phone": string | null,"registration_number": string | null,"status": string,"tax_id": string | null,"timezone": string,"updated_at": string,"updated_by": string | null,"website": string | null
@@ -999,6 +1133,208 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"surgeries": {
+                  Row: {
+                    "anesthesia_start_at": string | null,"anesthetist_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"closed_at": string | null,"closure_at": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"incision_at": string | null,"indication": string,"operating_room_id": string | null,"organization_id": string,"outcome_destination": string | null,"patient_id": string,"patient_in_room_at": string | null,"patient_out_room_at": string | null,"planned_duration_minutes": number | null,"planned_start_at": string | null,"procedure_id": string,"request_notes": string | null,"requested_at": string,"requested_by": string,"scheduled_at": string | null,"scheduled_by": string | null,"status": string,"surgeon_id": string | null,"surgery_number": string,"updated_at": string,"updated_by": string | null,"urgency": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"incision_at"?: string | null,"indication": string,"operating_room_id"?: string | null,"organization_id": string,"outcome_destination"?: string | null,"patient_id": string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id": string,"request_notes"?: string | null,"requested_at"?: string,"requested_by": string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number": string,"updated_at"?: string,"updated_by"?: string | null,"urgency": string
+                  }
+                  Update: {
+                    "anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"incision_at"?: string | null,"indication"?: string,"operating_room_id"?: string | null,"organization_id"?: string,"outcome_destination"?: string | null,"patient_id"?: string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id"?: string,"request_notes"?: string | null,"requested_at"?: string,"requested_by"?: string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number"?: string,"updated_at"?: string,"updated_by"?: string | null,"urgency"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "surgeries_anesthetist_id_fkey"
+      columns: ["anesthetist_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgeries_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgeries_encounter_coherent"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "surgeries_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "surgeries_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgeries_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "surgeries_procedure_same_org"
+      columns: ["procedure_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "surgical_procedures"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "surgeries_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgeries_room_same_facility"
+      columns: ["operating_room_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "operating_rooms"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "surgeries_scheduled_by_fkey"
+      columns: ["scheduled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgeries_surgeon_id_fkey"
+      columns: ["surgeon_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"surgery_addenda": {
+                  Row: {
+                    "author_id": string,"content": string,"created_at": string,"created_by": string | null,"document": string,"facility_id": string,"id": string,"organization_id": string,"surgery_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id": string,"content": string,"created_at"?: string,"created_by"?: string | null,"document": string,"facility_id": string,"id"?: string,"organization_id": string,"surgery_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "author_id"?: string,"content"?: string,"created_at"?: string,"created_by"?: string | null,"document"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"surgery_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "surgery_addenda_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgery_addenda_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgery_addenda_surgery"
+      columns: ["surgery_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
+                },"surgery_team_members": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"external_name": string | null,"facility_id": string,"id": string,"organization_id": string,"surgery_id": string,"team_role": string,"updated_at": string,"updated_by": string | null,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"external_name"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"surgery_id": string,"team_role": string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"external_name"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"surgery_id"?: string,"team_role"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "surgery_team_members_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgery_team_members_surgery"
+      columns: ["surgery_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "surgery_team_members_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"surgical_procedures": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"default_duration_minutes": number,"id": string,"is_active": boolean,"is_caesarean": boolean,"name": string,"organization_id": string,"service_catalog_id": string | null,"specialty": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name": string,"organization_id": string,"service_catalog_id"?: string | null,"specialty": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name"?: string,"organization_id"?: string,"service_catalog_id"?: string | null,"specialty"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "surgical_procedures_catalog_same_org"
+      columns: ["service_catalog_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "service_catalog"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "surgical_procedures_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"surgical_safety_checks": {
+                  Row: {
+                    "completed_at": string,"completed_by": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"items": NonNullable<Json>,"notes": string | null,"organization_id": string,"phase": string,"surgery_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "completed_at"?: string,"completed_by": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"items": NonNullable<Json>,"notes"?: string | null,"organization_id": string,"phase": string,"surgery_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "completed_at"?: string,"completed_by"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"items"?: NonNullable<Json>,"notes"?: string | null,"organization_id"?: string,"phase"?: string,"surgery_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "surgical_safety_checks_completed_by_fkey"
+      columns: ["completed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgical_safety_checks_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgical_safety_checks_surgery"
+      columns: ["surgery_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
                 },"user_roles": {
                   Row: {
                     "created_at": string,"created_by": string | null,"facility_id": string | null,"id": string,"role_id": string,"service_id": string | null,"status": string,"updated_at": string,"updated_by": string | null,"user_id": string,"valid_from": string,"valid_to": string | null
@@ -1111,6 +1447,26 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "consultation_addenda"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"add_surgery_addendum":
+{ Args: { "p_content": string,"p_document": string,"p_surgery_id": string }; Returns: {
+              "author_id": string,
+"content": string,
+"created_at": string,
+"created_by": string | null,
+"document": string,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"surgery_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgery_addenda"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -1233,6 +1589,49 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_surgery":
+{ Args: { "p_reason": string,"p_surgery_id": string }; Returns: {
+              "anesthesia_start_at": string | null,
+"anesthetist_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"closed_at": string | null,
+"closure_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"incision_at": string | null,
+"indication": string,
+"operating_room_id": string | null,
+"organization_id": string,
+"outcome_destination": string | null,
+"patient_id": string,
+"patient_in_room_at": string | null,
+"patient_out_room_at": string | null,
+"planned_duration_minutes": number | null,
+"planned_start_at": string | null,
+"procedure_id": string,
+"request_notes": string | null,
+"requested_at": string,
+"requested_by": string,
+"scheduled_at": string | null,
+"scheduled_by": string | null,
+"status": string,
+"surgeon_id": string | null,
+"surgery_number": string,
+"updated_at": string,
+"updated_by": string | null,
+"urgency": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgeries"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "close_cash_session":
 { Args: { "p_counted_cash": number,"p_notes"?: string,"p_session_id": string }; Returns: {
               "cash_difference": number | null,
@@ -1260,6 +1659,28 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "cash_sessions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"complete_safety_check":
+{ Args: { "p_items": Json,"p_notes"?: string,"p_phase": string,"p_surgery_id": string }; Returns: {
+              "completed_at": string,
+"completed_by": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"items": NonNullable<Json>,
+"notes": string | null,
+"organization_id": string,
+"phase": string,
+"surgery_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgical_safety_checks"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -1520,6 +1941,77 @@ isOneToOne: false
               "arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
             }[]
                            },
+"record_anesthesia_assessment":
+{ Args: { "p_airway_notes"?: string,"p_allergies"?: string,"p_asa_class": number,"p_current_treatments"?: string,"p_decision": string,"p_decision_notes"?: string,"p_fasting_confirmed": boolean,"p_mallampati": number,"p_medical_history"?: string,"p_surgery_id": string }; Returns: {
+              "airway_notes": string | null,
+"allergies": string | null,
+"anesthetist_id": string,
+"asa_class": number,
+"assessed_at": string,
+"created_at": string,
+"created_by": string | null,
+"current_treatments": string | null,
+"decision": string,
+"decision_notes": string | null,
+"facility_id": string,
+"fasting_confirmed": boolean,
+"id": string,
+"mallampati": number | null,
+"medical_history": string | null,
+"organization_id": string,
+"surgery_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "anesthesia_assessments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"record_surgery_time":
+{ Args: { "p_at"?: string,"p_destination"?: string,"p_event": string,"p_surgery_id": string }; Returns: {
+              "anesthesia_start_at": string | null,
+"anesthetist_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"closed_at": string | null,
+"closure_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"incision_at": string | null,
+"indication": string,
+"operating_room_id": string | null,
+"organization_id": string,
+"outcome_destination": string | null,
+"patient_id": string,
+"patient_in_room_at": string | null,
+"patient_out_room_at": string | null,
+"planned_duration_minutes": number | null,
+"planned_start_at": string | null,
+"procedure_id": string,
+"request_notes": string | null,
+"requested_at": string,
+"requested_by": string,
+"scheduled_at": string | null,
+"scheduled_by": string | null,
+"status": string,
+"surgeon_id": string | null,
+"surgery_number": string,
+"updated_at": string,
+"updated_by": string | null,
+"urgency": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgeries"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "record_vital_signs":
 { Args: { "p_complete_ticket_id"?: string,"p_diastolic_bp"?: number,"p_encounter_id"?: string,"p_facility_id": string,"p_heart_rate"?: number,"p_height"?: number,"p_notes"?: string,"p_oxygen_saturation"?: number,"p_patient_id": string,"p_respiratory_rate"?: number,"p_systolic_bp"?: number,"p_temperature"?: number,"p_weight"?: number }; Returns: {
               "bmi": number | null,
@@ -1554,6 +2046,49 @@ isOneToOne: false
 "request_invoice_waiver":
 { Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
+"request_surgery":
+{ Args: { "p_encounter_id"?: string,"p_facility_id": string,"p_indication": string,"p_notes"?: string,"p_patient_id": string,"p_procedure_id": string,"p_urgency": string }; Returns: {
+              "anesthesia_start_at": string | null,
+"anesthetist_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"closed_at": string | null,
+"closure_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"incision_at": string | null,
+"indication": string,
+"operating_room_id": string | null,
+"organization_id": string,
+"outcome_destination": string | null,
+"patient_id": string,
+"patient_in_room_at": string | null,
+"patient_out_room_at": string | null,
+"planned_duration_minutes": number | null,
+"planned_start_at": string | null,
+"procedure_id": string,
+"request_notes": string | null,
+"requested_at": string,
+"requested_by": string,
+"scheduled_at": string | null,
+"scheduled_by": string | null,
+"status": string,
+"surgeon_id": string | null,
+"surgery_number": string,
+"updated_at": string,
+"updated_by": string | null,
+"urgency": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgeries"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "request_waiver_for_invoice":
 { Args: { "p_comment": string,"p_invoice_id": string,"p_reason_type": string }; Returns: {
               "amount": number | null,
@@ -1612,6 +2147,33 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_anesthesia_record":
+{ Args: { "p_anesthesia_type": string,"p_blood_loss_ml"?: number,"p_drugs": string,"p_expected_updated_at": string,"p_fluids"?: string,"p_incidents"?: string,"p_monitoring_notes"?: string,"p_surgery_id": string }; Returns: {
+              "anesthesia_type": string | null,
+"anesthetist_id": string,
+"blood_loss_ml": number | null,
+"created_at": string,
+"created_by": string | null,
+"drugs": string | null,
+"facility_id": string,
+"fluids": string | null,
+"id": string,
+"incidents": string | null,
+"monitoring_notes": string | null,
+"organization_id": string,
+"signed_at": string | null,
+"signed_by": string | null,
+"status": string,
+"surgery_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "anesthesia_records"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "save_catalog_item":
 { Args: { "p_category": string,"p_code": string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_tax_rate"?: number,"p_unit_price": number }; Returns: {
               "category": string,
@@ -1662,6 +2224,76 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_operative_report":
+{ Args: { "p_complications"?: string,"p_expected_updated_at": string,"p_findings"?: string,"p_postoperative_orders"?: string,"p_procedure_performed": string,"p_specimens"?: string,"p_surgery_id": string,"p_technique": string }; Returns: {
+              "complications": string | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"findings": string | null,
+"id": string,
+"organization_id": string,
+"postoperative_orders": string | null,
+"procedure_performed": string | null,
+"signed_at": string | null,
+"signed_by": string | null,
+"specimens": string | null,
+"status": string,
+"surgeon_id": string,
+"surgery_id": string,
+"technique": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "operative_reports"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"schedule_surgery":
+{ Args: { "p_anesthetist_id": string,"p_duration_minutes": number,"p_expected_updated_at": string,"p_planned_start_at": string,"p_room_id": string,"p_surgeon_id": string,"p_surgery_id": string,"p_team"?: Json }; Returns: {
+              "anesthesia_start_at": string | null,
+"anesthetist_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"closed_at": string | null,
+"closure_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"incision_at": string | null,
+"indication": string,
+"operating_room_id": string | null,
+"organization_id": string,
+"outcome_destination": string | null,
+"patient_id": string,
+"patient_in_room_at": string | null,
+"patient_out_room_at": string | null,
+"planned_duration_minutes": number | null,
+"planned_start_at": string | null,
+"procedure_id": string,
+"request_notes": string | null,
+"requested_at": string,
+"requested_by": string,
+"scheduled_at": string | null,
+"scheduled_by": string | null,
+"status": string,
+"surgeon_id": string | null,
+"surgery_number": string,
+"updated_at": string,
+"updated_by": string | null,
+"urgency": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgeries"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "search_patients":
 { Args: { "p_limit"?: number,"p_query": string }; Returns: {
               "address": string | null,
@@ -1696,6 +2328,33 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"sign_anesthesia_record":
+{ Args: { "p_expected_updated_at": string,"p_surgery_id": string }; Returns: {
+              "anesthesia_type": string | null,
+"anesthetist_id": string,
+"blood_loss_ml": number | null,
+"created_at": string,
+"created_by": string | null,
+"drugs": string | null,
+"facility_id": string,
+"fluids": string | null,
+"id": string,
+"incidents": string | null,
+"monitoring_notes": string | null,
+"organization_id": string,
+"signed_at": string | null,
+"signed_by": string | null,
+"status": string,
+"surgery_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "anesthesia_records"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "sign_consultation":
 { Args: { "p_complete_ticket_id"?: string,"p_consultation_id": string,"p_expected_updated_at": string }; Returns: {
               "clinical_notes": string | null,
@@ -1725,6 +2384,33 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"sign_operative_report":
+{ Args: { "p_expected_updated_at": string,"p_surgery_id": string }; Returns: {
+              "complications": string | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"findings": string | null,
+"id": string,
+"organization_id": string,
+"postoperative_orders": string | null,
+"procedure_performed": string | null,
+"signed_at": string | null,
+"signed_by": string | null,
+"specimens": string | null,
+"status": string,
+"surgeon_id": string,
+"surgery_id": string,
+"technique": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "operative_reports"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "start_consultation":
 { Args: { "p_ticket_id": string }; Returns: {
               "clinical_notes": string | null,
@@ -1751,6 +2437,49 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "consultations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"start_surgery":
+{ Args: { "p_surgery_id": string }; Returns: {
+              "anesthesia_start_at": string | null,
+"anesthetist_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"closed_at": string | null,
+"closure_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"incision_at": string | null,
+"indication": string,
+"operating_room_id": string | null,
+"organization_id": string,
+"outcome_destination": string | null,
+"patient_id": string,
+"patient_in_room_at": string | null,
+"patient_out_room_at": string | null,
+"planned_duration_minutes": number | null,
+"planned_start_at": string | null,
+"procedure_id": string,
+"request_notes": string | null,
+"requested_at": string,
+"requested_by": string,
+"scheduled_at": string | null,
+"scheduled_by": string | null,
+"status": string,
+"surgeon_id": string | null,
+"surgery_number": string,
+"updated_at": string,
+"updated_by": string | null,
+"urgency": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgeries"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -1784,6 +2513,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"surgery_staff":
+{ Args: { "p_facility_id": string }; Returns: {
+              "display_name": string,"is_anesthetist": boolean,"is_surgeon": boolean,"user_id": string
+            }[]
+                           },
 "take_over_consultation":
 { Args: { "p_consultation_id": string,"p_reason": string }; Returns: {
               "clinical_notes": string | null,

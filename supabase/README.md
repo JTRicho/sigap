@@ -142,6 +142,30 @@ Règles de sûreté :
 - le jeton de version (`updated_at`) est précis à la microseconde : l'écran doit renvoyer la valeur reçue telle quelle (pas un `Date` JavaScript) ;
 - le motif d'une reprise reste dans la consultation (`takeover_reason`), jamais dans `domain_events`.
 
+## Bloc opératoire
+
+| Fonction | Rôle |
+| --- | --- |
+| `request_surgery(patient, établissement, intervention, urgence, indication, remarques, venue)` | `surgery.request` (médecin, chirurgien, sage-femme, gynécologue) ; patient vivant |
+| `schedule_surgery(id, version, salle, début, durée, chirurgien, anesthésiste, équipe)` | `surgery.schedule` (chirurgien) ; refuse une salle ou un chirurgien déjà pris ; reprogrammation possible avant le début |
+| `cancel_surgery(id, motif)` | avant le début ; le programmateur, ou le demandeur pour sa demande non programmée |
+| `record_anesthesia_assessment(id, ASA, Mallampati, jeûne, décision, …)` | `anesthesia.assess` ; signée à l'enregistrement ; la plus récente compte |
+| `start_surgery(id)` | entrée en salle (équipe, `surgery.perform`) ; patient apte sauf urgence vitale ; ouvre la feuille d'anesthésie |
+| `complete_safety_check(id, temps, réponses, remarques)` | check-list OMS, dans l'ordre, tous les points vérifiés |
+| `record_surgery_time(id, étape, heure, destination)` | `ANESTHESIA_START` (après SIGN_IN), `INCISION` (après TIME_OUT), `CLOSURE`, `PATIENT_OUT` (après SIGN_OUT, termine) |
+| `save_anesthesia_record` / `sign_anesthesia_record` | anesthésiste de l'intervention ; signature après la sortie de salle |
+| `save_operative_report` / `sign_operative_report` | chirurgien de l'intervention ; signature après la sortie de salle |
+| `add_surgery_addendum(id, document, texte)` | avenant à un document signé |
+| `surgery_staff(établissement)` | chirurgiens et anesthésistes actifs (listes de programmation) |
+
+L'intervention passe à `CLOSED` dès que la feuille d'anesthésie ET le compte rendu sont signés. Le seed ajoute
+5 salles, 8 interventions et leurs forfaits (prix fictifs) et la numérotation INT.
+
+Règles de sûreté (déclencheur `guard_surgery`) : une intervention close ou annulée ne change plus et ne s'efface
+jamais ; consultation pré-anesthésique, check-list et avenants ne se modifient pas ; feuille d'anesthésie et
+compte rendu signés sont figés ; l'équipe ne change plus après la sortie de salle. Les documents d'anesthésie
+se lisent avec `anesthesia.view` (chirurgien, anesthésiste), le reste avec `surgery.view`.
+
 ## Audit, numérotation, événements
 
 | Outil | Usage |

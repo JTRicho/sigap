@@ -111,7 +111,8 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'INVOICE',   'FAC'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PAYMENT',   'PAY'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'CONSULTATION', 'CON'),
-  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PRESCRIPTION', 'ORD');
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PRESCRIPTION', 'ORD'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'SURGERY',      'INT');
 
 -- -----------------------------------------------------------------------------
 -- Caisse : modes de paiement, catalogue (prix FICTIFS, à remplacer), caisse
@@ -250,3 +251,36 @@ from (values
   ('TETRA-POM',   'Tétracycline 1 %, pommade ophtalmique',       'Tétracycline',             'pommade ophtalmique', '1 %'),
   ('VITB-CO',     'Vitamines du groupe B, comprimé',             'Vitamine B complexe',      'comprimé', null)
 ) as v (code, name, generic_name, form, strength);
+
+-- -----------------------------------------------------------------------------
+-- Bloc opératoire : 5 salles d'opération et un catalogue d'interventions de DÉMONSTRATION.
+-- Les forfaits (prix FICTIFS, à remplacer) sont dans le catalogue des prix (catégorie SURGERY).
+-- -----------------------------------------------------------------------------
+insert into public.operating_rooms (organization_id, facility_id, code, name)
+select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'BLOC-' || n, 'Salle d''opération ' || n
+from generate_series(1, 5) as n;
+
+insert into public.service_catalog (organization_id, code, name, category, unit_price) values
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-CESAR',   'Forfait césarienne',                    'SURGERY', 250000),
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-APPEND',  'Forfait appendicectomie',               'SURGERY', 200000),
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-HERNIE',  'Forfait cure de hernie inguinale',      'SURGERY', 150000),
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-LAPARO',  'Forfait laparotomie exploratrice',      'SURGERY', 300000),
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-MYOME',   'Forfait myomectomie',                   'SURGERY', 350000),
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-HYDRO',   'Forfait cure d''hydrocèle',             'SURGERY', 120000),
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-CURET',   'Forfait curetage utérin',               'SURGERY',  60000),
+  ('00000000-0000-4000-8000-000000000001', 'CHIR-PARAGE',  'Forfait parage de plaie',               'SURGERY',  40000);
+
+insert into public.surgical_procedures (organization_id, code, name, specialty, default_duration_minutes, is_caesarean,
+                                        service_catalog_id)
+select '00000000-0000-4000-8000-000000000001', v.code, v.name, v.specialty, v.duration, v.is_caesarean, sc.id
+from (values
+  ('CESAR',   'Césarienne',                        'Obstétrique',          60, true,  'CHIR-CESAR'),
+  ('APPEND',  'Appendicectomie',                   'Chirurgie viscérale',  60, false, 'CHIR-APPEND'),
+  ('HERNIE',  'Cure de hernie inguinale',          'Chirurgie viscérale',  60, false, 'CHIR-HERNIE'),
+  ('LAPARO',  'Laparotomie exploratrice',          'Chirurgie viscérale', 120, false, 'CHIR-LAPARO'),
+  ('MYOME',   'Myomectomie',                       'Gynécologie',         120, false, 'CHIR-MYOME'),
+  ('HYDRO',   'Cure d''hydrocèle',                 'Urologie',             45, false, 'CHIR-HYDRO'),
+  ('CURET',   'Curetage utérin',                   'Gynécologie',          30, false, 'CHIR-CURET'),
+  ('PARAGE',  'Parage et suture de plaie',         'Chirurgie générale',   30, false, 'CHIR-PARAGE')
+) as v (code, name, specialty, duration, is_caesarean, catalog_code)
+join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = v.catalog_code;

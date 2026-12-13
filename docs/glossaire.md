@@ -153,13 +153,30 @@ Décisions du 13/12/2026 : verrouillée après signature (avenant ensuite) ; lec
 le refuse sinon : « Consulter »). Écarts assumés avec le dictionnaire (§27 à §31) : rattachée à la venue,
 `diagnosis_summary` remplacé par la liste des diagnostics, pas de `service_id` ni d'`appointment_id`.
 
+## Bloc opératoire
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Salle d'opération | `operating_rooms` | par établissement ; 5 salles de démonstration |
+| Intervention (catalogue) | `surgical_procedures` | spécialité, durée habituelle, césarienne ou non ; forfait = ligne du catalogue des prix (`service_catalog`, catégorie `SURGERY`) |
+| Intervention | `surgeries` | numéro INT ; `REQUESTED` (demandée) → `SCHEDULED` (programmée) → `IN_PROGRESS` (en salle) → `COMPLETED` (sortie de salle) → `CLOSED` (documents signés) ; `CANCELLED` avant le début |
+| Degré d'urgence | `surgeries.urgency` | `ELECTIVE` (programmée), `URGENT`, `EMERGENCY` (urgence vitale : entrée en salle sans consultation pré-anesthésique) |
+| Équipe opératoire | `surgery_team_members` | `SURGEON`, `ANESTHETIST` (comptes), `ASSISTANT`, `NURSE`, `OTHER` (compte ou nom) |
+| Consultation pré-anesthésique | `anesthesia_assessments` | ASA 1 à 6, Mallampati 1 à 4, jeûne ; décision `FIT` (apte), `UNFIT` (inapte), `DEFERRED` (à revoir) ; la plus récente compte |
+| Check-list de sécurité (OMS) | `surgical_safety_checks` | `SIGN_IN` (avant l'anesthésie), `TIME_OUT` (avant l'incision), `SIGN_OUT` (avant la sortie de salle) ; tous les points `YES` (ou `NA`, sans objet, quand c'est permis) |
+| Feuille d'anesthésie | `anesthesia_records` | une par intervention ; signée par l'anesthésiste de l'intervention |
+| Compte rendu opératoire | `operative_reports` | un par intervention ; signé par le chirurgien de l'intervention |
+| Avenant (bloc) | `surgery_addenda` | complète le compte rendu ou la feuille d'anesthésie signés |
+
+Décisions du 13/12/2026 : forfait par acte ; césarienne par le chirurgien seulement ; check-list obligatoire ;
+pas d'infirmier pour l'instant (un aide sans compte s'inscrit par son nom). Choix provisoires : anesthésiste
+obligatoire à la programmation ; un chirurgien ne peut pas être dans deux salles à la fois.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
 | Rendez-vous | `appointments` | `appointment.` |
-| Intervention chirurgicale | `surgeries` | `surgery.` |
-| Anesthésie | `anesthesia_assessments`, `anesthesia_records` | `anesthesia.` |
 | Grossesse, accouchement, nouveau-né | `pregnancies`, `deliveries`, `newborns` | `maternity.` |
 | Rôles, permissions | `roles`, `permissions`, `role_permissions`, `user_roles` | `admin.` |
 | Journal d'audit | `audit_logs` | `audit.` |
