@@ -287,3 +287,15 @@ from (values
   ('PARAGE',  'Parage et suture de plaie',         'Chirurgie générale',   30, false, 'CHIR-PARAGE')
 ) as v (code, name, specialty, duration, is_caesarean, catalog_code)
 join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = v.catalog_code;
+
+-- -----------------------------------------------------------------------------
+-- Maternité : 5 salles de naissance de démonstration et numéros GRO (grossesse) / ACC (accouchement).
+-- -----------------------------------------------------------------------------
+insert into public.delivery_rooms (organization_id, facility_id, code, name)
+select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'SN-' || n,
+       'Salle de naissance ' || n
+from generate_series(1, 5) as n;
+
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PREGNANCY', 'GRO'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'DELIVERY',  'ACC');
