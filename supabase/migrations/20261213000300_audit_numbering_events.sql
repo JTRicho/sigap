@@ -356,6 +356,11 @@ create policy numbering_sequences_update on public.numbering_sequences
 
 revoke all on public.numbering_sequences from anon;
 revoke delete on public.numbering_sequences from authenticated;
+-- Le compteur n'avance que par app.next_document_number : via l'API, on ne modifie
+-- que le paramétrage (une remise à zéro manuelle créerait des numéros en double).
+revoke update on public.numbering_sequences from authenticated;
+grant update (prefix, include_year, padding_length, reset_frequency, status)
+  on public.numbering_sequences to authenticated;
 
 -- =============================================================================
 -- 3. Événements métier (table simple ; l'outbox viendra plus tard)

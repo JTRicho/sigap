@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(36);
+select plan(38);
 
 -- Jeu d'essai ------------------------------------------------------------------
 insert into public.organizations (id, code, name) values
@@ -140,6 +140,13 @@ select ok(exists (select 1 from public.audit_logs where table_name = 'numbering_
 select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-0000000000a2","role":"authenticated"}', true);
 select throws_ok($$select app.next_document_number('INVOICE', '30000000-0000-4000-8000-000000000012')$$,
                  '42501', null, 'un utilisateur ne numérote pas pour un établissement auquel il n''a pas accès');
+select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+set local role authenticated;
+select throws_ok($$update public.numbering_sequences set current_number = 0 where prefix = 'FA1'$$,
+                 '42501', null, 'même l''administrateur ne peut pas remettre un compteur à zéro');
+select lives_ok($$update public.numbering_sequences set prefix = 'FA1' where prefix = 'FA1'$$,
+                'l''administrateur modifie le paramétrage d''une séquence');
+reset role;
 select set_config('request.jwt.claims', '', true);
 
 create temporary table tmp_docs (id uuid default gen_random_uuid(), facility_id uuid, doc_number text) on commit drop;
