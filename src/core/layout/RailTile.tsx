@@ -1,0 +1,34 @@
+import type { CSSProperties } from 'react'
+import { NavLink } from 'react-router'
+import { Icon, type IconName } from '@/core/ui/Icon'
+
+interface RailTileProps {
+  to: string
+  label: string
+  shortLabel?: string
+  icon: IconName
+  /** Couleur de la tuile quand l'écran est ouvert. */
+  activeColor: string
+  end?: boolean
+}
+
+/** Tuile carrée du menu de gauche ; prend la couleur du module quand elle est active. */
+export function RailTile({ to, label, shortLabel, icon, activeColor, end }: RailTileProps) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      title={label}
+      aria-label={label}
+      style={{ '--tile': activeColor } as CSSProperties}
+      className={({ isActive }) =>
+        `flex size-16 shrink-0 flex-col items-center justify-center gap-1 rounded-md text-white transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+          isActive ? 'bg-(--tile) shadow-md' : 'bg-shell-tile hover:bg-shell-tile-hover'
+        }`
+      }
+    >
+      <Icon name={icon} className="size-6" />
+      {shortLabel && <span className="text-[10.5px] leading-none">{shortLabel}</span>}
+    </NavLink>
+  )
+}

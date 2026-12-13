@@ -1,0 +1,130 @@
+import type { ReactNode } from 'react'
+
+/**
+ * Icônes de l'interface, dessinées en SVG simple (trait de 1,75).
+ * Aucune bibliothèque externe : on ajoute ici les icônes au besoin.
+ */
+const PATHS = {
+  grid: (
+    <>
+      <rect x="4" y="4" width="7" height="7" rx="1.5" />
+      <rect x="13" y="4" width="7" height="7" rx="1.5" />
+      <rect x="4" y="13" width="7" height="7" rx="1.5" />
+      <rect x="13" y="13" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8" r="3.25" />
+      <path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5" />
+      <circle cx="16.5" cy="9" r="2.5" />
+      <path d="M16 14.2c2.6.1 4.4 1.6 5 4.3" />
+    </>
+  ),
+  queue: (
+    <>
+      <path d="M9 6h11M9 12h11M9 18h11" />
+      <circle cx="4.5" cy="6" r="1.25" />
+      <circle cx="4.5" cy="12" r="1.25" />
+      <circle cx="4.5" cy="18" r="1.25" />
+    </>
+  ),
+  pulse: <path d="M3 12h4l2-5 4 10 2-5h6" />,
+  stethoscope: (
+    <>
+      <path d="M6 3v5a4 4 0 0 0 8 0V3" />
+      <path d="M10 12v2.5a5 5 0 0 0 10 0V13" />
+      <circle cx="20" cy="11" r="2" />
+    </>
+  ),
+  cash: (
+    <>
+      <rect x="3" y="6" width="18" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2.75" />
+      <path d="M6.5 9.5v5M17.5 9.5v5" />
+    </>
+  ),
+  'shield-check': (
+    <>
+      <path d="M12 3 5 6v5c0 4.4 3 8.2 7 10 4-1.8 7-5.6 7-10V6z" />
+      <path d="m9 12 2.2 2.2L15.5 10" />
+    </>
+  ),
+  scalpel: (
+    <>
+      <path d="M4 20 15 9l3 3-6.5 6.5C9 21 6 21 4 20z" />
+      <path d="m15 9 4-4 2 2-4 4" />
+    </>
+  ),
+  baby: (
+    <>
+      <circle cx="12" cy="7" r="3.5" />
+      <path d="M6 21c0-4.5 2.7-8 6-8s6 3.5 6 8" />
+      <path d="M10.5 7.5h.01M13.5 7.5h.01" />
+    </>
+  ),
+  chart: (
+    <>
+      <path d="M4 20V4M4 20h16" />
+      <path d="M8 16v-4M12 16V8M16 16v-6" />
+    </>
+  ),
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+      <path d="M10 16l-4-4 4-4M6 12h10" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6" />
+    </>
+  ),
+  'user-plus': (
+    <>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3 20c.8-3.8 3.6-6 7-6 1.6 0 3 .5 4.2 1.3" />
+      <path d="M18 14v6M15 17h6" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+} satisfies Record<string, ReactNode>
+
+export type IconName = keyof typeof PATHS
+
+interface IconProps {
+  name: IconName
+  className?: string
+}
+
+export function Icon({ name, className = 'size-6' }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+      focusable="false"
+    >
+      {PATHS[name]}
+    </svg>
+  )
+}
