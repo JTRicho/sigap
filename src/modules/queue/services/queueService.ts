@@ -100,14 +100,19 @@ export async function ticketAction(action: TicketAction, ticketId: string): Prom
  */
 export function subscribeToTickets(facilityId: string, onChange: () => void): () => void {
   const supabase = getSupabase()
+  // Nom unique par abonnement : supabase.channel() renverrait sinon un canal encore en
+  // cours de fermeture (page quittée puis rouverte, double montage en développement).
   const channel = supabase
-    .channel(`queue-tickets:${facilityId}`)
+    .channel(`queue-tickets:${facilityId}:${crypto.randomUUID()}`)
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'queue_tickets', filter: `facility_id=eq.${facilityId}` },
       () => onChange(),
     )
-    .subscribe()
+    // À chaque (re)connexion, on relit le tableau pour rattraper ce qui a pu être manqué.
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') onChange()
+    })
   return () => {
     void supabase.removeChannel(channel)
   }

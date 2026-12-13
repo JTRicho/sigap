@@ -6,6 +6,7 @@ export const queueKeys = {
   all: ['queue'] as const,
   queues: (facilityId: string) => ['queue', 'queues', facilityId] as const,
   board: (facilityId: string) => ['queue', 'board', facilityId] as const,
+  openEncounters: ['queue', 'open-encounter'] as const,
   openEncounter: (patientId: string) => ['queue', 'open-encounter', patientId] as const,
 }
 
@@ -37,7 +38,8 @@ export function useQueueBoard(facilityId: string) {
   useEffect(() => {
     if (!facilityId) return
     return service.subscribeToTickets(facilityId, () => {
-      void queryClient.invalidateQueries({ queryKey: queueKeys.all })
+      void queryClient.invalidateQueries({ queryKey: queueKeys.board(facilityId) })
+      void queryClient.invalidateQueries({ queryKey: queueKeys.openEncounters })
     })
   }, [facilityId, queryClient])
   return useQuery({
@@ -52,12 +54,18 @@ export function useOpenEncounter(patientId: string) {
   return useQuery({
     queryKey: queueKeys.openEncounter(patientId),
     queryFn: () => service.getOpenEncounter(patientId),
+    refetchInterval: 30_000,
   })
 }
 
 function useInvalidateQueue() {
   const queryClient = useQueryClient()
-  return () => queryClient.invalidateQueries({ queryKey: queueKeys.all })
+  // Les tickets et venues ont changé ; la liste des files, elle, ne bouge pas.
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['queue', 'board'] }),
+      queryClient.invalidateQueries({ queryKey: queueKeys.openEncounters }),
+    ])
 }
 
 export function useOpenEncounterMutation() {

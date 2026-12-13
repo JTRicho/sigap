@@ -211,7 +211,8 @@ as $$
             'Africa/Porto-Novo'))::date
 $$;
 
--- Ticket verrouillé + contrôle du droit de servir sa file. Lève une erreur claire sinon.
+-- Contrôle du droit de servir la file du ticket, PUIS verrou sur le ticket (quelqu'un
+-- sans ce droit ne peut donc pas bloquer un ticket). Lève une erreur claire sinon.
 create or replace function app.lock_ticket_for_service(p_ticket_id uuid)
 returns public.queue_tickets
 language plpgsql
@@ -223,8 +224,7 @@ declare
 begin
   select t.* into v_ticket
   from public.queue_tickets t
-  where t.id = p_ticket_id and t.organization_id = app.current_organization_id()
-  for update;
+  where t.id = p_ticket_id and t.organization_id = app.current_organization_id();
   if not found then
     raise exception 'Ce ticket est introuvable.' using errcode = 'P0002';
   end if;
@@ -234,11 +234,23 @@ begin
      or not app.has_permission(v_perm, v_ticket.facility_id) then
     raise exception 'Vous ne pouvez pas servir les patients de cette file.' using errcode = '42501';
   end if;
+  select t.* into v_ticket from public.queue_tickets t where t.id = p_ticket_id for update;
   return v_ticket;
 end;
 $$;
 
-revoke all on function app.org_today(uuid), app.lock_ticket_for_service(uuid) from public;
+-- Un appel à la fois par personne et par file : un double clic attend la fin du premier
+-- appel (et voit alors le patient déjà appelé) au lieu d'appeler un second patient.
+create or replace function app.lock_caller(p_queue_id uuid)
+returns void
+language sql
+set search_path = ''
+as $$
+  select pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('queue_call:' || p_queue_id::text || ':' || auth.uid()::text, 0))
+$$;
+
+revoke all on function app.org_today(uuid), app.lock_ticket_for_service(uuid), app.lock_caller(uuid) from public;
 grant execute on function app.org_today(uuid) to authenticated, service_role;
 
 -- -----------------------------------------------------------------------------
@@ -354,6 +366,7 @@ begin
      or not app.has_permission(v_queue.serve_permission, v_queue.facility_id) then
     raise exception 'Vous ne pouvez pas appeler les patients de cette file.' using errcode = '42501';
   end if;
+  perform app.lock_caller(p_queue_id);
 
   select t.* into v_ticket from public.queue_tickets t
   where t.queue_id = p_queue_id and t.status in ('CALLED', 'IN_SERVICE') and t.called_by = auth.uid()
@@ -393,6 +406,7 @@ as $$
 declare
   v_ticket public.queue_tickets := app.lock_ticket_for_service(p_ticket_id);
 begin
+  perform app.lock_caller(v_ticket.queue_id);
   if v_ticket.status <> 'WAITING' then
     raise exception 'Ce patient n''est plus en attente.' using errcode = '22023';
   end if;
@@ -471,10 +485,16 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_ticket  public.queue_tickets := app.lock_ticket_for_service(p_ticket_id);
+  v_ticket  public.queue_tickets;
   v_step    smallint;
   v_next    public.queues;
 begin
+  -- Même ordre de verrouillage que cancel_encounter (venue, puis ticket) : pas d'interblocage.
+  perform 1 from public.encounters e
+  where e.id = (select t.encounter_id from public.queue_tickets t
+                where t.id = p_ticket_id and t.organization_id = app.current_organization_id())
+  for update;
+  v_ticket := app.lock_ticket_for_service(p_ticket_id);
   if v_ticket.status <> 'IN_SERVICE' then
     raise exception 'Ce patient n''est pas en cours de prise en charge.' using errcode = '22023';
   end if;

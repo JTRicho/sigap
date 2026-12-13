@@ -7,6 +7,7 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
+import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import * as queueService from './services/queueService'
 import type { BoardTicket, Encounter, Queue } from './types'
 
@@ -132,7 +133,7 @@ describe('tableau des files', () => {
     expect(screen.getAllByRole('button', { name: 'Appeler le suivant' })).toHaveLength(1)
     await userEvent.click(within(vitals).getByRole('button', { name: 'Appeler le suivant' }))
     expect(service.callNext).toHaveBeenCalledWith('q-VITALS', expect.anything())
-    expect(await screen.findByRole('alert')).toHaveTextContent('Personne n’attend à : Constantes.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Personne n’attend à : Constantes.')
   })
 
   it('propose « présent » ou « absent » pour le patient appelé', async () => {
@@ -144,7 +145,57 @@ describe('tableau des files', () => {
     renderAt('/file-attente')
     await userEvent.click(await screen.findByRole('button', { name: 'Patient présent' }))
     expect(service.ticketAction).toHaveBeenCalledWith('start', 't1')
-    expect(screen.getByRole('button', { name: 'Absent, remettre en attente' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Absent, remettre en attente' }))
+    expect(service.ticketAction).toHaveBeenCalledWith('requeue', 't1')
+  })
+
+  it('demande une confirmation avant de terminer la venue au dernier poste', async () => {
+    loginAs({ ...AIDE, userId: 'u-med', permissions: ['patient.view', 'queue.view', 'queue.call', 'consultation.create'] })
+    service.getBoard.mockResolvedValue([
+      ticket({ queue_id: 'q-CONSULTATION', status: 'IN_SERVICE', called_by: 'u-med', called_at: new Date().toISOString(),
+               started_at: new Date().toISOString(), daily_number: 4 }),
+    ])
+    service.ticketAction.mockResolvedValue({} as never)
+    renderAt('/file-attente')
+    await userEvent.click(await screen.findByRole('button', { name: 'Terminer la venue' }))
+    expect(service.ticketAction).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmer : terminer la venue' }))
+    expect(service.ticketAction).toHaveBeenCalledWith('complete', 't1')
+    expect(await screen.findByRole('status')).toHaveTextContent('Venue du N° 4 terminée.')
+  })
+
+  it('permet de remettre en attente un patient appelé par un collègue', async () => {
+    loginAs(AIDE)
+    service.getBoard.mockResolvedValue([
+      ticket({ status: 'CALLED', called_by: 'u-autre', called_by_name: 'Collègue', called_at: new Date().toISOString() }),
+    ])
+    service.ticketAction.mockResolvedValue({} as never)
+    renderAt('/file-attente')
+    await userEvent.click(await screen.findByRole('button', { name: 'Remettre en attente DOSSOU Jean-Marc' }))
+    expect(service.ticketAction).toHaveBeenCalledWith('requeue', 't1')
+  })
+
+  it("ne propose pas d'appeler un patient normal devant une urgence", async () => {
+    loginAs(AIDE)
+    renderAt('/file-attente')
+    await screen.findByRole('region', { name: 'Constantes' })
+    expect(screen.getByRole('button', { name: 'Appeler AGOSSOU Rachidatou' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Appeler DOSSOU Jean-Marc' })).not.toBeInTheDocument()
+  })
+
+  it('affiche le refus de la base', async () => {
+    loginAs(AIDE)
+    service.callNext.mockRejectedValue(new ServiceError('Vous ne pouvez pas appeler les patients de cette file.', '42501'))
+    renderAt('/file-attente')
+    await userEvent.click(await screen.findByRole('button', { name: 'Appeler le suivant' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Vous ne pouvez pas appeler les patients de cette file.')
+  })
+
+  it('prévient si le compte n’a pas d’établissement', async () => {
+    loginAs({ ...ACCUEIL, facilityId: null })
+    renderAt('/file-attente')
+    expect(await screen.findByText(/rattaché à aucun établissement/)).toBeInTheDocument()
+    expect(service.listQueues).not.toHaveBeenCalled()
   })
 
   it('termine et envoie à la file suivante', async () => {
@@ -208,5 +259,12 @@ describe('venue depuis la fiche patient', () => {
     renderAt('/patients/p1')
     expect(await screen.findByText('Pas de venue en cours.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Envoyer en file d’attente' })).not.toBeInTheDocument()
+  })
+})
+
+describe('toServiceError', () => {
+  it('garde le message de la base pour un refus métier, masque le reste', () => {
+    expect(toServiceError({ code: '22023', message: 'Priorité inconnue.' } as never).message).toBe('Priorité inconnue.')
+    expect(toServiceError({ code: '08006', message: 'connection failure' } as never).message).toMatch(/Vérifiez le réseau/)
   })
 })

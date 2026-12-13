@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
+import { DEMO_TIMEZONE } from '@/core/config/app'
 import { moduleColorVar, type ModuleColor } from '@/core/navigation/modules'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -19,6 +20,11 @@ function UrgentBadge() {
   return <span className="rounded-sm bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white">URGENT</span>
 }
 
+export interface BoardMessage {
+  text: string
+  tone: 'info' | 'error'
+}
+
 interface ColumnProps {
   queue: Queue
   nextQueue: Queue | null
@@ -26,7 +32,7 @@ interface ColumnProps {
   canServe: boolean
   userId: string
   now: number
-  onMessage: (message: string | null) => void
+  onMessage: (message: BoardMessage | null) => void
 }
 
 function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessage }: ColumnProps) {
@@ -36,19 +42,37 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
   const active = tickets.filter((t) => t.status !== 'WAITING')
   const waiting = tickets.filter((t) => t.status === 'WAITING')
   const mine = active.find((t) => t.called_by === userId)
+  const urgentWaiting = waiting.some((t) => t.priority === 'URGENT')
+  // Fin de venue (dernier poste) : irréversible, on demande une confirmation.
+  const [confirmEnd, setConfirmEnd] = useState(false)
   const style = { '--mod': moduleColorVar(QUEUE_COLORS[queue.code] ?? 'queue') } as CSSProperties
   const completeLabel = nextQueue ? `Terminer, envoyer à : ${nextQueue.name}` : 'Terminer la venue'
 
-  function run(kind: 'call' | 'start' | 'requeue' | 'complete', ticketId: string) {
+  function run(kind: 'call' | 'start' | 'requeue' | 'complete', ticket: BoardTicket) {
     onMessage(null)
-    action.mutate({ action: kind, ticketId }, { onError: (e) => onMessage(e.message) })
+    setConfirmEnd(false)
+    action.mutate(
+      { action: kind, ticketId: ticket.ticket_id },
+      {
+        onSuccess: () => {
+          if (kind !== 'complete') return
+          onMessage({
+            tone: 'info',
+            text: nextQueue
+              ? `N° ${ticket.daily_number} envoyé à : ${nextQueue.name}.`
+              : `Venue du N° ${ticket.daily_number} terminée.`,
+          })
+        },
+        onError: (e) => onMessage({ tone: 'error', text: e.message }),
+      },
+    )
   }
 
   function handleCallNext() {
     onMessage(null)
     callNext.mutate(queue.id, {
-      onSuccess: (ticket) => !ticket && onMessage(`Personne n’attend à : ${queue.name}.`),
-      onError: (e) => onMessage(e.message),
+      onSuccess: (ticket) => !ticket && onMessage({ tone: 'info', text: `Personne n’attend à : ${queue.name}.` }),
+      onError: (e) => onMessage({ tone: 'error', text: e.message }),
     })
   }
 
@@ -56,7 +80,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
     <section style={style} aria-labelledby={`queue-${queue.id}`} className="flex min-h-0 flex-col rounded-sm border border-slate-200">
       <header className="flex items-center gap-2 bg-(--mod) px-3 py-2 text-white">
         <h2 id={`queue-${queue.id}`} className="font-semibold">{queue.name}</h2>
-        <span className="ml-auto text-sm">{waiting.length} en attente</span>
+        <span className="ml-auto text-sm" aria-live="polite">{waiting.length} en attente</span>
       </header>
 
       {canServe && (
@@ -69,11 +93,20 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
               <div className="flex flex-wrap gap-2">
                 {mine.status === 'CALLED' ? (
                   <>
-                    <Button variant="module" disabled={busy} onClick={() => run('start', mine.ticket_id)}>Patient présent</Button>
-                    <Button variant="outline" disabled={busy} onClick={() => run('requeue', mine.ticket_id)}>Absent, remettre en attente</Button>
+                    <Button variant="module" disabled={busy} onClick={() => run('start', mine)}>Patient présent</Button>
+                    <Button variant="outline" disabled={busy} onClick={() => run('requeue', mine)}>Absent, remettre en attente</Button>
+                  </>
+                ) : nextQueue || confirmEnd ? (
+                  <>
+                    <Button variant="module" disabled={busy} onClick={() => run('complete', mine)}>
+                      {confirmEnd ? 'Confirmer : terminer la venue' : completeLabel}
+                    </Button>
+                    {confirmEnd && (
+                      <Button variant="outline" onClick={() => setConfirmEnd(false)}>Retour</Button>
+                    )}
                   </>
                 ) : (
-                  <Button variant="module" disabled={busy} onClick={() => run('complete', mine.ticket_id)}>{completeLabel}</Button>
+                  <Button variant="module" disabled={busy} onClick={() => setConfirmEnd(true)}>{completeLabel}</Button>
                 )}
               </div>
             </div>
@@ -99,6 +132,18 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
                   {t.status === 'CALLED' ? 'Appelé' : 'En cours'}
                   {t.called_by_name ? ` par ${t.called_by_name}` : ''} · {formatWait(t.status === 'CALLED' ? t.called_at : t.started_at, now)}
                 </p>
+                {/* Un collègue a appelé ce patient puis s'est absenté : on peut le remettre en attente. */}
+                {canServe && t.status === 'CALLED' && t.called_by !== userId && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => run('requeue', t)}
+                    aria-label={`Remettre en attente ${ticketPatientName(t)}`}
+                    className="mt-1 rounded-sm text-xs font-medium text-(--mod) underline hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    Remettre en attente
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -127,11 +172,12 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, now, onMessa
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <span className="text-slate-700" title="Temps depuis l’arrivée dans cette file">{formatWait(t.enqueued_at, now)}</span>
-                  {canServe && !mine && (
+                  {/* Appel d'un patient précis ; jamais devant une urgence qui attend. */}
+                  {canServe && !mine && (t.priority === 'URGENT' || !urgentWaiting) && (
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => run('call', t.ticket_id)}
+                      onClick={() => run('call', t)}
                       aria-label={`Appeler ${ticketPatientName(t)}`}
                       className="rounded-sm px-1.5 text-xs font-medium text-(--mod) underline hover:bg-slate-100 disabled:opacity-50"
                     >
@@ -155,17 +201,31 @@ export function QueueBoardPage() {
   const queues = useQueueList(facilityId)
   const board = useQueueBoard(facilityId)
   const now = useNow()
-  const [message, setMessage] = useState<string | null>(null)
+  const [message, setMessage] = useState<BoardMessage | null>(null)
   const permissions = new Set(user?.permissions ?? [])
   const canCall = permissions.has('queue.call')
 
-  const error = queues.error ?? board.error
+  // Erreur bloquante seulement s'il n'y a rien à montrer.
+  const error = (!queues.data && queues.error) || (!board.data && board.error) || null
   const queueList = queues.data ?? []
   const tickets = board.data ?? []
   return (
     <ModulePage color="queue" title="File d'attente" icon="queue">
       {message && (
-        <p role="alert" className="mb-3 rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{message}</p>
+        <p
+          role={message.tone === 'error' ? 'alert' : 'status'}
+          className={`mb-3 rounded-sm border p-2 text-sm ${
+            message.tone === 'error' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-sky-200 bg-sky-50 text-sky-900'
+          }`}
+        >
+          {message.text}
+        </p>
+      )}
+      {/* Lecture en échec mais données déjà affichées : on garde le tableau et on prévient. */}
+      {board.isError && board.data && (
+        <p role="alert" className="mb-3 rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          Connexion perdue : tableau du {new Date(board.dataUpdatedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: DEMO_TIMEZONE })}. Nouvel essai automatique.
+        </p>
       )}
       {!facilityId ? (
         <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>

@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(53);
+select plan(64);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -124,6 +124,9 @@ select lives_ok(
 select is((select no_show_count::int from public.queue_tickets
            where patient_id = pg_temp.pid('DOSSOU') and status = 'WAITING'),
           1, 'l''absence est comptée');
+select is((select coalesce(called_by::text, 'vide') || '|' || coalesce(called_at::text, 'vide') from public.queue_tickets
+           where patient_id = pg_temp.pid('DOSSOU') and status = 'WAITING'),
+          'vide|vide', 'remis en attente : plus d''appelant ni d''heure d''appel');
 select is((select patient_id from public.call_next_ticket(pg_temp.qid('VITALS'))), pg_temp.pid('HOUNKPÈ'),
           'après une absence, le patient passe derrière ceux qui attendaient');
 select throws_ok(
@@ -209,16 +212,60 @@ select throws_ok(
   '22023', 'Cette venue est déjà terminée ou annulée.', 'une venue terminée ne s''annule pas'
 );
 
+-- Cas particuliers -------------------------------------------------------------------
+-- Une urgence absente reste prioritaire ; annulation d'un patient appelé ;
+-- file suivante désactivée : on passe à la suivante.
+reset role;
+update public.queues set is_active = false where code = 'CASHIER';
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select lives_ok(
+  $$select public.open_encounter(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101')$$,
+  'nouvelle venue normale'
+);
+select lives_ok(
+  $$select public.open_encounter(pg_temp.pid('TOSSOU'), '00000000-0000-4000-8000-000000000101', null, 'URGENT')$$,
+  'nouvelle venue urgente'
+);
+select pg_temp.login('00000000-0000-4000-8000-000000001003');
+select lives_ok(
+  $$select public.requeue_ticket(t.id) from public.call_next_ticket(pg_temp.qid('VITALS')) t$$,
+  'l''urgence est absente à l''appel'
+);
+select is((select patient_id from public.call_next_ticket(pg_temp.qid('VITALS'))), pg_temp.pid('TOSSOU'),
+          'une urgence absente reste prioritaire');
+select lives_ok(
+  $$select public.start_ticket(t.id), public.complete_ticket(t.id)
+    from public.queue_tickets t where t.patient_id = pg_temp.pid('TOSSOU') and t.status = 'CALLED'$$,
+  'constantes terminées alors que la caisse est fermée'
+);
+select is((select q.code::text from public.queue_tickets t join public.queues q on q.id = t.queue_id
+           where t.patient_id = pg_temp.pid('TOSSOU') and t.status = 'WAITING'),
+          'CONSULTATION', 'une file désactivée est sautée');
+select lives_ok(
+  $$select public.call_next_ticket(pg_temp.qid('VITALS'))$$, 'le patient normal est appelé'
+);
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select lives_ok(
+  $$select public.cancel_encounter((select id from public.encounters
+                                    where patient_id = pg_temp.pid('KPADONOU') and status = 'OPEN'), 'Erreur')$$,
+  'on peut annuler la venue d''un patient déjà appelé'
+);
+select is((select status::text from public.queue_tickets where patient_id = pg_temp.pid('KPADONOU')),
+          'CANCELLED', 'son ticket appelé est annulé');
+
 -- Lecture et historique ------------------------------------------------------------
 select is((select count(*)::int from public.queue_board('00000000-0000-4000-8000-000000000101')),
-          0, 'le tableau ne montre que les tickets actifs');
+          1, 'le tableau ne montre que les tickets actifs (l''urgence en consultation)');
 select pg_temp.login('00000000-0000-4000-8000-000000001001');
 select is((select count(*)::int from public.queue_tickets), 0, 'l''administrateur ne voit pas les files');
+select is((select count(*)::int from public.queue_board('00000000-0000-4000-8000-000000000101')), 0,
+          'ni le tableau des files');
 select is((select count(*)::int from public.audit_logs where module = 'queue'), 0,
           'l''administrateur ne voit pas l''historique des venues');
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
-select is((select count(*)::int from public.domain_events where event_type like 'encounter.%'), 6,
-          'événements : 3 ouvertures, 2 fins, 1 annulation');
+select is((select count(*)::int from public.domain_events where event_type like 'encounter.%'), 9,
+          'événements : 5 ouvertures, 2 fins, 2 annulations');
 
 select * from finish();
 rollback;
