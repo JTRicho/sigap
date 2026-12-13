@@ -17,7 +17,7 @@ Référence unique pour nommer les objets du code et de la base. Source fonction
 | Permissions | `module.action` | `billing.validate` |
 | Rôles | code en MAJUSCULES | `CAISSIER` |
 | Fonctions internes | schéma privé `app` | `app.current_organization_id()` |
-| Fonctions RPC (API) | schéma `public`, verbe d'action | `public.register_patient(...)` |
+| Fonctions RPC (API) | schéma `public`, verbe d'action | `public.create_patient(...)` |
 | Interface | français | « Enregistrer le patient » |
 
 ## Colonnes techniques
@@ -36,6 +36,7 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 - Référentiel partagé par l'organisation (fournisseurs, catalogue, plan comptable) : `organization_id not null`.
 - Une table qui a `facility_id` n'a pas `organization_id` (on le retrouve par `facilities`).
 - Exceptions justifiées : les tables techniques qui peuvent concerner l'organisation entière sans établissement (`audit_logs`, `numbering_sequences`, `domain_events`) portent les deux.
+- `patients` porte aussi les deux : le numéro patient est unique dans toute l'organisation, et le patient reste consultable depuis les autres établissements. `patient_contacts` porte `organization_id`, vérifié contre celui du patient.
 
 ## Organisation
 
@@ -47,11 +48,23 @@ Toute table métier porte, quand c'est pertinent : `id`, `created_at`, `created_
 | Service | `services` | rattaché à un établissement, et éventuellement à un département ; `is_active` |
 | Profil (compte applicatif) | `profiles` | lié à `auth.users` ; le mot de passe reste dans Supabase Auth |
 
+## Patients
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Patient | `patients` | numéro `PAT-AAAA-000001` unique dans l'organisation ; sexe `M`, `F`, `U` (indéterminé) ; date de naissance obligatoire, estimée si inconnue (`birth_date_is_estimated`) ; statut `ACTIVE`, `INACTIVE`, `DECEASED` |
+| Personne à prévenir | `patient_contacts` | un seul contact principal actif par patient |
+
+Lecture : toute l'organisation, avec `patient.view`. Écriture : uniquement par `create_patient` et
+`update_patient` (permissions `patient.create` et `patient.update` sur l'établissement).
+Recherche : `search_patients` (sans accents, mot par mot) ; doublons : `find_patient_duplicates`.
+Le journal d'audit du module patient n'est visible qu'avec `audit.view` ET `patient.view`.
+`update_patient` remplace toute la fiche et refuse d'écraser une modification faite entre-temps.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
-| Patient | `patients` | `patient.` |
 | Rendez-vous | `appointments` | `appointment.` |
 | Venue, passage | `encounters` | (créée avec le ticket, sous `queue.manage`) |
 | File d'attente, ticket | `queues`, `queue_tickets` | `queue.` |

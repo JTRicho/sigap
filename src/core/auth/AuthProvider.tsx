@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AuthContext, type AuthState } from './authContext'
 import * as authService from './authService'
+import { clearOpenRecords } from '@/core/workspace/openRecordsStorage'
 import type { UserContext } from './authService'
 
 // Deux allers-retours vers le serveur : on laisse de la marge pour les réseaux mobiles lents.
@@ -48,7 +49,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 1. Suivre la session : au démarrage, puis à chaque connexion / déconnexion.
   // On ne fait aucun appel réseau dans ce rappel (recommandation Supabase) :
   // on note seulement qui est connecté, l'effet suivant charge le reste.
-  useEffect(() => authService.onSessionChange((session) => setSessionUserId(session?.user.id ?? null)), [])
+  // Si la session se termine (déconnexion, expiration, autre onglet), on efface aussi
+  // les dossiers ouverts de la personne précédente : le poste peut être partagé.
+  useEffect(() => {
+    let previous: string | null = null
+    return authService.onSessionChange((session) => {
+      const next = session?.user.id ?? null
+      if (previous && previous !== next) clearOpenRecords(previous)
+      previous = next
+      setSessionUserId(next)
+    })
+  }, [])
 
   // 2. Charger profil, rôles et permissions quand la personne connectée change.
   useEffect(() => {
