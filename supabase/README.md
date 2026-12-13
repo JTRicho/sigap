@@ -95,6 +95,13 @@ Le seed crée trois files : Constantes (`vitals.create`), Caisse (`payment.creat
 (`consultation.create`). Les tickets sont publiés en temps réel (Realtime) : pour l'essayer en local,
 ne pas exclure `realtime` de `supabase start`.
 
+## Constantes
+
+| Fonction | Rôle |
+| --- | --- |
+| `record_vital_signs(patient, établissement, venue, mesures…, ticket)` | enregistre une prise de constantes ; avec `p_complete_ticket_id`, termine aussi le passage au poste |
+| `correct_vital_signs(saisie, date lue, mesures…, annulée)` | corrige toute la saisie, ou l'annule (mauvais patient) |
+
 ## Audit, numérotation, événements
 
 | Outil | Usage |

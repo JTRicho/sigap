@@ -77,12 +77,24 @@ d'arrivée réelle (`enqueued_at`) n'est jamais modifiée. Un URGENT passe toujo
 Lecture : `queue.view` sur l'établissement. Le journal d'audit du module `queue` suit la règle du
 module patient (`audit.view` ET `patient.view`).
 
+## Constantes
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Constantes (une prise) | `vital_signs` | rattachées à la venue (`encounter_id`, facultatif hors circuit) ; unités fixes : °C, bpm, /min, mmHg, %, kg, cm ; IMC calculé (`bmi`) ; statut `ACTIVE` ou `ENTERED_IN_ERROR` (saisie annulée, gardée pour la traçabilité) |
+
+Écart assumé avec le dictionnaire (§28 : `consultation_id`) : au MVP les constantes sont prises avant la
+consultation, donc rattachées à la venue. Saisie : `record_vital_signs` (`vitals.create`), qui peut
+terminer le ticket du poste dans la même opération. Correction ou annulation : `correct_vital_signs`
+(`vitals.update`, refus 40001 si modifiée entre-temps). Lecture : `vitals.view` sur l'établissement.
+Le journal d'audit du module `vitals` n'est visible qu'avec `vitals.view` (en plus de `audit.view`).
+Les repères « élevée / basse » de l'écran sont des repères adultes (15 ans et plus), pas un diagnostic.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
 | Rendez-vous | `appointments` | `appointment.` |
-| Constantes | `vital_signs` | `vitals.` |
 | Consultation | `consultations` | `consultation.` |
 | Facture, ligne de facture | `invoices`, `invoice_items` | `billing.` |
 | Paiement, affectation | `payments`, `payment_allocations` | `payment.` |

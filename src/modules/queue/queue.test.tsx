@@ -34,6 +34,11 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
   return { ...original, getPatient: vi.fn() }
 })
 
+vi.mock('@/modules/vitals/services/vitalsService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/vitals/services/vitalsService')>()
+  return { ...original, listForPatient: vi.fn().mockResolvedValue([]) }
+})
+
 const auth = vi.mocked(authService)
 const service = vi.mocked(queueService)
 const patients = vi.mocked(patientService)
@@ -205,7 +210,9 @@ describe('tableau des files', () => {
     ])
     service.ticketAction.mockResolvedValue({} as never)
     renderAt('/file-attente')
-    await userEvent.click(await screen.findByRole('button', { name: 'Terminer, envoyer à : Caisse' }))
+    const link = await screen.findByRole('link', { name: 'Saisir les constantes' })
+    expect(link).toHaveAttribute('href', '/constantes/saisie?patient=p1&venue=e1&ticket=t1&suite=Caisse')
+    await userEvent.click(screen.getByRole('button', { name: 'Terminer sans saisie, envoyer à : Caisse' }))
     expect(service.ticketAction).toHaveBeenCalledWith('complete', 't1')
   })
 })

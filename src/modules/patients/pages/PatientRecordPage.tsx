@@ -6,6 +6,7 @@ import { Icon } from '@/core/ui/Icon'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { PatientEncounterCard } from '@/modules/queue/components/PatientEncounterCard'
+import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
 import { patientFullName, patientOpenRecord, patientSexAge } from '../components/patientDisplay'
 import { usePatient } from '../hooks/usePatients'
 import { MARITAL_STATUS_LABELS, PATIENT_STATUS_LABELS } from '../types'
@@ -92,6 +93,7 @@ export function PatientRecordPage() {
           </div>
 
           {patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
+          <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />
 
           <Block title="Identité">
             <Field label="Date de naissance">
