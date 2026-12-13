@@ -1,0 +1,259 @@
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useAuth } from '@/core/auth/useAuth'
+import { Button } from '@/core/ui/Button'
+import { ModulePage } from '@/core/ui/ModulePage'
+import { SelectField } from '@/core/ui/SelectField'
+import { TextField } from '@/core/ui/TextField'
+import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
+import { usePatient } from '@/modules/patients/hooks/usePatients'
+import { draftTotal, formatFcfa, lineTotal, parseAmount } from '../components/money'
+import { useCatalog, useInvoiceAndPay, useMyOpenSession, usePaymentMethods } from '../hooks/useCash'
+import type { CatalogItem, DraftLine, PaymentMethod } from '../types'
+
+/** Acte proposé d'office : la consultation générale. */
+const DEFAULT_SERVICE_CODE = 'CONS-GEN'
+
+/** Refus venant de la fin du passage dans la file (et non de la facture). */
+function isTicketError(message: string | undefined): boolean {
+  return !!message && (message.includes('prise en charge') || message.includes('servir les patients'))
+}
+
+interface FormProps {
+  patientId: string
+  facilityId: string
+  encounterId?: string
+  ticketId?: string
+  nextName: string | null
+  catalog: CatalogItem[]
+  methods: PaymentMethod[]
+  backTo: string
+}
+
+function InvoiceForm({ patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo }: FormProps) {
+  const navigate = useNavigate()
+  const pay = useInvoiceAndPay()
+  const defaultItem = catalog.find((c) => c.code === DEFAULT_SERVICE_CODE)
+  const [lines, setLines] = useState<DraftLine[]>(defaultItem ? [{ serviceId: defaultItem.id, quantity: 1 }] : [])
+  const [methodId, setMethodId] = useState(methods.find((m) => m.method_type === 'CASH')?.id ?? methods[0]?.id ?? '')
+  const [receivedText, setReceivedText] = useState('')
+  const [reference, setReference] = useState('')
+  const [withoutTicket, setWithoutTicket] = useState(false)
+  const [localError, setLocalError] = useState<string | null>(null)
+  // Un identifiant par écran : un double clic ou un renvoi ne facture qu'une fois.
+  const [requestId] = useState(() => crypto.randomUUID())
+
+  const method = methods.find((m) => m.id === methodId)
+  const isCash = method?.method_type === 'CASH'
+  const total = draftTotal(lines, catalog)
+  const received = parseAmount(receivedText)
+  const available = catalog.filter((c) => !lines.some((l) => l.serviceId === c.id))
+  const useTicket = ticketId !== undefined && !withoutTicket
+
+  function setQuantity(serviceId: string, quantity: number) {
+    setLines((ls) => ls.map((l) => (l.serviceId === serviceId ? { ...l, quantity: Math.min(100, Math.max(1, quantity)) } : l)))
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    // Un acte retiré du catalogue entre-temps disparaît de la facture.
+    const known = lines.filter((l) => catalog.some((c) => c.id === l.serviceId))
+    if (known.length !== lines.length) {
+      setLines(known)
+      return setLocalError('Un acte n’est plus proposé et a été retiré : vérifiez le total.')
+    }
+    if (lines.length === 0) return setLocalError('Ajoutez au moins un acte.')
+    if (!method) return setLocalError('Choisissez le mode de paiement.')
+    if (isCash && (received === null || received < total)) {
+      return setLocalError(`Saisissez le montant remis par le patient (au moins ${formatFcfa(total)}).`)
+    }
+    if (method.requires_reference && !reference.trim()) {
+      return setLocalError(`Saisissez la référence de la transaction ${method.name}.`)
+    }
+    setLocalError(null)
+    pay.mutate(
+      {
+        patientId,
+        facilityId,
+        encounterId,
+        ticketId: useTicket ? ticketId : undefined,
+        lines,
+        paymentMethodId: method.id,
+        amountReceived: isCash ? (received ?? undefined) : undefined,
+        reference: method.requires_reference ? reference : undefined,
+        expectedTotal: total,
+        requestId,
+      },
+      { onSuccess: (r) => navigate(`/caisse/recu/${r.invoice_id}?retour=${encodeURIComponent(backTo)}`, { replace: true }) },
+    )
+  }
+
+  const serverError = pay.error?.message
+  const submitLabel = useTicket ? (nextName ? `Encaisser et envoyer à : ${nextName}` : 'Encaisser et terminer le passage') : 'Encaisser'
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-[1fr_20rem]">
+      <section aria-labelledby="actes" className="space-y-3">
+        <h3 id="actes" className="font-semibold text-(--mod)">Actes facturés</h3>
+        {lines.length === 0 ? (
+          <p className="text-slate-600">Aucun acte : ajoutez-en un ci-dessous.</p>
+        ) : (
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="py-1.5 pr-3 font-medium">Acte</th>
+                <th className="py-1.5 pr-3 text-right font-medium">Prix</th>
+                <th className="py-1.5 pr-3 text-center font-medium">Quantité</th>
+                <th className="py-1.5 pr-3 text-right font-medium">Total</th>
+                <th className="py-1.5"><span className="sr-only">Retirer</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {lines.map((line) => {
+                const item = catalog.find((c) => c.id === line.serviceId)
+                if (!item) return null
+                return (
+                  <tr key={line.serviceId}>
+                    <td className="py-1.5 pr-3">{item.name}</td>
+                    <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(item.unit_price)}</td>
+                    <td className="py-1.5 pr-3">
+                      <div className="flex items-center justify-center gap-1">
+                        <button type="button" aria-label={`Une de moins : ${item.name}`} disabled={line.quantity <= 1}
+                          onClick={() => setQuantity(line.serviceId, line.quantity - 1)}
+                          className="size-7 rounded-sm border border-slate-300 font-semibold disabled:opacity-40">−</button>
+                        <span className="w-7 text-center font-mono" aria-label={`Quantité : ${line.quantity}`}>{line.quantity}</span>
+                        <button type="button" aria-label={`Une de plus : ${item.name}`} disabled={line.quantity >= 100}
+                          onClick={() => setQuantity(line.serviceId, line.quantity + 1)}
+                          className="size-7 rounded-sm border border-slate-300 font-semibold disabled:opacity-40">+</button>
+                      </div>
+                    </td>
+                    <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(lineTotal(item, line.quantity))}</td>
+                    <td className="py-1.5 text-right">
+                      <button type="button" onClick={() => setLines((ls) => ls.filter((l) => l.serviceId !== line.serviceId))}
+                        className="rounded-sm px-1.5 text-xs font-medium text-(--mod) underline hover:bg-slate-100">
+                        Retirer<span className="sr-only"> {item.name}</span>
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+        {available.length > 0 && (
+          <SelectField
+            label="Ajouter un acte"
+            className="max-w-sm"
+            value=""
+            onChange={(e) => e.target.value && setLines((ls) => [...ls, { serviceId: e.target.value, quantity: 1 }])}
+            options={available.map((c) => ({ value: c.id, label: `${c.name} — ${formatFcfa(c.unit_price)}` }))}
+            placeholder="— choisir un acte —"
+          />
+        )}
+        <p className="text-xs text-slate-600">Les prix viennent du catalogue de la clinique et ne se modifient pas ici.</p>
+      </section>
+
+      <section aria-labelledby="paiement" className="space-y-4 rounded-sm border border-slate-200 p-4">
+        <h3 id="paiement" className="sr-only">Paiement</h3>
+        <div>
+          <p className="text-sm text-slate-600">Total à payer</p>
+          <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{formatFcfa(total)}</p>
+        </div>
+        <fieldset>
+          <legend className="mb-1 text-sm font-semibold text-(--mod)">Mode de paiement</legend>
+          <div className="space-y-1">
+            {methods.map((m) => (
+              <label key={m.id} className="flex items-center gap-2 text-sm">
+                <input type="radio" name="method" value={m.id} checked={m.id === methodId}
+                  onChange={() => setMethodId(m.id)} className="accent-(--mod)" />
+                {m.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {isCash ? (
+          <div className="space-y-1">
+            <TextField label="Montant remis (FCFA)" inputMode="numeric" autoComplete="off" value={receivedText}
+              onChange={(e) => setReceivedText(e.target.value)} />
+            {received !== null && (
+              <p aria-live="polite" className={`text-sm font-semibold ${received >= total ? 'text-slate-900' : 'text-amber-900'}`}>
+                {received >= total ? `Monnaie à rendre : ${formatFcfa(received - total)}` : `Il manque ${formatFcfa(total - received)}.`}
+              </p>
+            )}
+          </div>
+        ) : method?.requires_reference ? (
+          <TextField label="Référence de la transaction" autoComplete="off" maxLength={100} value={reference}
+            onChange={(e) => setReference(e.target.value)} />
+        ) : null}
+
+        {(localError ?? serverError) && <p role="alert" className="text-sm text-red-800">{localError ?? serverError}</p>}
+        <div className="flex flex-col gap-2">
+          <Button type="submit" variant="module" disabled={pay.isPending || lines.length === 0}>{submitLabel}</Button>
+          {/* Le passage n'a pas pu être terminé (patient remis en attente…) : on peut encaisser sans toucher à la file. */}
+          {useTicket && isTicketError(serverError) && (
+            <Button variant="outline" onClick={() => { pay.reset(); setWithoutTicket(true) }}>Encaisser sans terminer le passage</Button>
+          )}
+          <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>
+        </div>
+      </section>
+    </form>
+  )
+}
+
+/**
+ * Facturation d'un patient et encaissement.
+ * Depuis la file : ?patient=…&venue=…&ticket=…&suite=Consultation → encaisse et envoie à la suite.
+ */
+export function InvoiceNewPage() {
+  const [params] = useSearchParams()
+  const patientId = params.get('patient') ?? ''
+  const encounterId = params.get('venue') ?? undefined
+  const ticketId = params.get('ticket') ?? undefined
+  const nextName = params.get('suite')
+  const { user } = useAuth()
+  const patientQuery = usePatient(patientId)
+  const session = useMyOpenSession(user?.userId ?? '')
+  const catalog = useCatalog()
+  const methods = usePaymentMethods()
+  const backTo = ticketId ? '/file-attente' : patientId ? `/patients/${patientId}` : '/caisse'
+  const patient = patientQuery.data?.patient
+  const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error
+
+  return (
+    <ModulePage color="cash" title="Facturer et encaisser" icon="cash">
+      {!patientId ? (
+        <p className="text-slate-700">Aucun patient choisi. <Link to="/file-attente" className="underline">Aller à la file d’attente</Link></p>
+      ) : !user?.facilityId ? (
+        <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>
+      ) : loadError ? (
+        <p role="alert" className="text-red-800">{loadError.message}</p>
+      ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending ? (
+        <p className="text-slate-600">Chargement…</p>
+      ) : !patient ? (
+        <p className="text-slate-700">Ce patient est introuvable.</p>
+      ) : !session.data ? (
+        <p className="text-slate-700">
+          Votre session de caisse n’est pas ouverte. <Link to="/caisse" className="font-medium text-(--mod) underline">Ouvrir ma session</Link>, puis revenez facturer depuis la file d’attente.
+        </p>
+      ) : (
+        <div className="space-y-5">
+          <div>
+            <h2 className="text-2xl font-light text-(--mod)">{patientFullName(patient)}</h2>
+            <p className="text-sm text-slate-700">
+              <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
+            </p>
+          </div>
+          <InvoiceForm
+            patientId={patientId}
+            facilityId={user.facilityId}
+            encounterId={encounterId}
+            ticketId={ticketId}
+            nextName={nextName}
+            catalog={catalog.data ?? []}
+            methods={methods.data ?? []}
+            backTo={backTo}
+          />
+        </div>
+      )}
+    </ModulePage>
+  )
+}

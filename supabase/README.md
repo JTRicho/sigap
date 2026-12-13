@@ -116,7 +116,7 @@ ne pas exclure `realtime` de `supabase start`.
 
 Le seed crée la « Caisse principale », 4 modes de paiement et 5 actes à prix fictifs. `cancel_encounter` refuse d'annuler une venue payée tant que la session de caisse est ouverte (le directeur financier annule d'abord la facture) ; après la clôture, la venue s'annule et la facture reste payée.
 
-Limites connues du MVP : pas d'annulation ni de remboursement après la clôture de la session ; le passage à la caisse sans paiement sera bloqué avec les écrans du caissier (PR suivante).
+Le passage au poste de caisse ne se termine qu'une fois la venue payée (`complete_ticket` le refuse sinon : « Facturer »). Limite connue du MVP : pas d'annulation ni de remboursement après la clôture de la session.
 
 ## Audit, numérotation, événements
 

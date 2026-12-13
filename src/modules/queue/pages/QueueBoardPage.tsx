@@ -13,14 +13,32 @@ import type { BoardTicket, Queue } from '../types'
  * Postes dont le travail se fait dans un écran dédié : le bouton principal y mène,
  * et l'écran termine le passage lui-même à l'enregistrement.
  */
-const QUEUE_TASKS: Record<string, { label: string; permission: string; href: (t: BoardTicket, next: Queue | null) => string }> = {
+interface QueueTask {
+  label: string
+  permission: string
+  href: (t: BoardTicket, next: Queue | null) => string
+  /** Le passage peut-il se terminer sans faire la tâche ? (non pour la caisse : il faut payer) */
+  canSkip: boolean
+}
+const QUEUE_TASKS: Record<string, QueueTask> = {
   VITALS: {
     label: 'Saisir les constantes',
     permission: 'vitals.create',
+    canSkip: true,
     href: (t, next) => {
       const params = new URLSearchParams({ patient: t.patient_id, venue: t.encounter_id, ticket: t.ticket_id })
       if (next) params.set('suite', next.name)
       return `/constantes/saisie?${params.toString()}`
+    },
+  },
+  CASHIER: {
+    label: 'Facturer',
+    permission: 'billing.create',
+    canSkip: false,
+    href: (t, next) => {
+      const params = new URLSearchParams({ patient: t.patient_id, venue: t.encounter_id, ticket: t.ticket_id })
+      if (next) params.set('suite', next.name)
+      return `/caisse/facturer?${params.toString()}`
     },
   },
 }
@@ -127,13 +145,15 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                         {task.label}
                       </Link>
                     )}
-                    <Button variant={taskAvailable && !confirmEnd ? 'outline' : 'module'} disabled={busy} onClick={() => run('complete', mine)}>
-                      {confirmEnd
-                        ? 'Confirmer : terminer la venue'
-                        : taskAvailable && nextQueue
-                          ? `Terminer sans saisie, envoyer à : ${nextQueue.name}`
-                          : completeLabel}
-                    </Button>
+                    {(confirmEnd || !taskAvailable || task.canSkip) && (
+                      <Button variant={taskAvailable && !confirmEnd ? 'outline' : 'module'} disabled={busy} onClick={() => run('complete', mine)}>
+                        {confirmEnd
+                          ? 'Confirmer : terminer la venue'
+                          : taskAvailable && nextQueue
+                            ? `Terminer sans saisie, envoyer à : ${nextQueue.name}`
+                            : completeLabel}
+                      </Button>
+                    )}
                     {confirmEnd && (
                       <Button variant="outline" onClick={() => setConfirmEndFor(null)}>Retour</Button>
                     )}

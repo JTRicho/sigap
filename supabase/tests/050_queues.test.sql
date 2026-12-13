@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(64);
+select plan(65);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -162,17 +162,29 @@ select lives_ok(
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is((select patient_id from public.call_next_ticket(pg_temp.qid('CASHIER'))), pg_temp.pid('AGOSSOU'),
           'à la caisse aussi, l''urgence passe d''abord');
-select lives_ok(
+select throws_ok(
   $$select public.start_ticket(t.id), public.complete_ticket(t.id)
     from public.queue_tickets t where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
-  'la caisse termine l''urgence'
+  '22023', 'Ce patient n''a pas encore payé : utilisez « Facturer ».', 'on ne quitte pas la caisse sans payer'
+);
+select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 0);
+select lives_ok(
+  $$select public.create_invoice_and_pay(st.patient_id, st.facility_id,
+             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
+             (select id from public.payment_methods where code = 'CASH'), st.encounter_id, 5000, null, st.id)
+    from public.queue_tickets t cross join lateral public.start_ticket(t.id) st
+    where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
+  'la caisse encaisse l''urgence et l''envoie au médecin'
 );
 select is((select patient_id from public.call_next_ticket(pg_temp.qid('CASHIER'))), pg_temp.pid('DOSSOU'),
           'puis appelle le patient suivant');
 select lives_ok(
-  $$select public.start_ticket(t.id), public.complete_ticket(t.id)
-    from public.queue_tickets t where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
-  'la caisse termine'
+  $$select public.create_invoice_and_pay(st.patient_id, st.facility_id,
+             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
+             (select id from public.payment_methods where code = 'CASH'), st.encounter_id, 5000, null, st.id)
+    from public.queue_tickets t cross join lateral public.start_ticket(t.id) st
+    where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
+  'la caisse encaisse et termine'
 );
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select lives_ok(

@@ -1,0 +1,39 @@
+import { Outlet, type RouteObject } from 'react-router'
+import { RequirePermission } from '@/core/auth/RequirePermission'
+import { CashHomePage } from './pages/CashHomePage'
+import { InvoiceNewPage } from './pages/InvoiceNewPage'
+import { ReceiptPage } from './pages/ReceiptPage'
+
+/** Routes du module Caisse (sous /caisse). */
+export const cashRoutes: RouteObject = {
+  path: 'caisse',
+  children: [
+    {
+      element: (
+        <RequirePermission anyOf={['payment.create', 'cash.open_session']} what="la caisse">
+          <Outlet />
+        </RequirePermission>
+      ),
+      children: [
+        { index: true, element: <CashHomePage /> },
+        {
+          path: 'facturer',
+          element: (
+            <RequirePermission anyOf={['billing.create']} what="la facturation">
+              <InvoiceNewPage />
+            </RequirePermission>
+          ),
+        },
+      ],
+    },
+    // Le reçu se consulte (et se réimprime) avec le droit de voir les factures.
+    {
+      path: 'recu/:invoiceId',
+      element: (
+        <RequirePermission anyOf={['billing.view']} what="les reçus">
+          <ReceiptPage />
+        </RequirePermission>
+      ),
+    },
+  ],
+}

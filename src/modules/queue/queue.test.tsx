@@ -215,6 +215,18 @@ describe('tableau des files', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Terminer sans saisie, envoyer à : Caisse' }))
     expect(service.ticketAction).toHaveBeenCalledWith('complete', 't1')
   })
+
+  it('à la caisse, propose seulement « Facturer » (pas de passage sans payer)', async () => {
+    loginAs({ ...AIDE, userId: 'u-caisse', permissions: ['patient.view', 'queue.view', 'queue.call', 'billing.create', 'payment.create'] })
+    service.getBoard.mockResolvedValue([
+      ticket({ queue_id: 'q-CASHIER', status: 'IN_SERVICE', called_by: 'u-caisse', called_at: new Date().toISOString(),
+               started_at: new Date().toISOString() }),
+    ])
+    renderAt('/file-attente')
+    const link = await screen.findByRole('link', { name: 'Facturer' })
+    expect(link).toHaveAttribute('href', '/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    expect(screen.queryByRole('button', { name: /Terminer/ })).not.toBeInTheDocument()
+  })
 })
 
 describe('venue depuis la fiche patient', () => {

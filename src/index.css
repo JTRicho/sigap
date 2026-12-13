@@ -72,3 +72,20 @@
     animation-duration: 2.4s;
   }
 }
+
+/* Impression d'un reçu : seule la zone .sigap-print est imprimée, sans le cadre de l'application. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .sigap-print,
+  .sigap-print * {
+    visibility: visible;
+  }
+  .sigap-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    padding: 0;
+  }
+}

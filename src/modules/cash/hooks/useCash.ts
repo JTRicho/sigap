@@ -1,0 +1,104 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ServiceError } from '@/core/data/serviceError'
+import * as service from '../services/cashService'
+
+export const cashKeys = {
+  all: ['cash'] as const,
+  mySession: (userId: string) => ['cash', 'my-session', userId] as const,
+  registers: (facilityId: string) => ['cash', 'registers', facilityId] as const,
+  sessionPayments: (sessionId: string) => ['cash', 'session-payments', sessionId] as const,
+  catalog: ['cash', 'catalog'] as const,
+  methods: ['cash', 'methods'] as const,
+  receipt: (invoiceId: string) => ['cash', 'receipt', invoiceId] as const,
+}
+
+export function useMyOpenSession(userId: string) {
+  return useQuery({
+    queryKey: cashKeys.mySession(userId),
+    queryFn: () => service.getMyOpenSession(userId),
+    enabled: userId !== '',
+  })
+}
+
+export function useRegisters(facilityId: string, enabled = true) {
+  return useQuery({
+    queryKey: cashKeys.registers(facilityId),
+    queryFn: () => service.listRegisters(facilityId),
+    enabled: enabled && facilityId !== '',
+  })
+}
+
+export function useSessionPayments(sessionId: string) {
+  return useQuery({
+    queryKey: cashKeys.sessionPayments(sessionId),
+    queryFn: () => service.listSessionPayments(sessionId),
+    enabled: sessionId !== '',
+  })
+}
+
+export function useCatalog() {
+  return useQuery({ queryKey: cashKeys.catalog, queryFn: service.listCatalog })
+}
+
+export function usePaymentMethods() {
+  return useQuery({ queryKey: cashKeys.methods, queryFn: service.listPaymentMethods })
+}
+
+export function useReceipt(invoiceId: string) {
+  return useQuery({
+    queryKey: cashKeys.receipt(invoiceId),
+    queryFn: () => service.getReceipt(invoiceId),
+    enabled: invoiceId !== '',
+  })
+}
+
+function useInvalidateCash() {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: cashKeys.all })
+}
+
+export function useOpenSession() {
+  const invalidate = useInvalidateCash()
+  return useMutation({
+    mutationFn: ({ registerId, openingFloat }: { registerId: string; openingFloat: number }) =>
+      service.openSession(registerId, openingFloat),
+    onSuccess: invalidate,
+  })
+}
+
+export function useCloseSession() {
+  const invalidate = useInvalidateCash()
+  return useMutation({
+    mutationFn: ({ sessionId, countedCash, notes }: { sessionId: string; countedCash: number; notes: string }) =>
+      service.closeSession(sessionId, countedCash, notes),
+    onSuccess: invalidate,
+  })
+}
+
+/** Après un encaissement : caisse, file d'attente (le patient a changé de file) et dossier patient. */
+export function useInvoiceAndPay() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: service.createInvoiceAndPay,
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: cashKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['queue'] }),
+        queryClient.invalidateQueries({ queryKey: ['billing'] }),
+      ]),
+    // Un prix a changé entre-temps (40001) : on recharge le catalogue pour afficher le nouveau total.
+    onError: (error) => {
+      if (error instanceof ServiceError && error.code === '40001') {
+        return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
+      }
+    },
+  })
+}
+
+export function usePatientInvoices(patientId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['billing', 'patient', patientId],
+    queryFn: () => service.listPatientInvoices(patientId),
+    enabled: enabled && patientId !== '',
+  })
+}
