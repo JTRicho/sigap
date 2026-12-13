@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from './database.types'
 
 /**
  * Client Supabase unique de l'application.
@@ -6,9 +7,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
  * Règle d'architecture : un composant n'appelle jamais ce client directement.
  * Il passe par un hook, qui passe par un service (src/modules/<module>/services).
  */
-let client: SupabaseClient | null = null
+let client: SupabaseClient<Database> | null = null
 
-export function getSupabase(): SupabaseClient {
+export function getSupabase(): SupabaseClient<Database> {
   if (client) return client
 
   const url = import.meta.env.VITE_SUPABASE_URL
@@ -20,6 +21,6 @@ export function getSupabase(): SupabaseClient {
     )
   }
 
-  client = createClient(url, key)
+  client = createClient<Database>(url, key)
   return client
 }

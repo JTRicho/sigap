@@ -11,11 +11,12 @@ Système d'information de gestion hospitalière (SIH) multi-modules.
 
 ## Démarrer
 
-Prérequis : Node.js 22 ou plus.
+Prérequis : Node.js 22 ou plus, Docker.
 
 ```bash
 npm install
-cp .env.example .env.local   # puis renseigner les valeurs Supabase
+npm run db:start             # démarre Supabase en local et affiche les clés
+cp .env.example .env.local   # puis coller la clé « Publishable » affichée
 npm run dev                  # http://localhost:5173
 ```
 
@@ -28,6 +29,7 @@ npm run dev                  # http://localhost:5173
 | `npm run typecheck` | vérification TypeScript seule |
 | `npm run lint` | analyse du code (oxlint) |
 | `npm test` | tests unitaires |
+| `npm run db:*` | base de données locale (voir [supabase/README.md](supabase/README.md)) |
 
 ## Organisation
 

@@ -1,0 +1,2 @@
+-- Données de démonstration (Clinique Sainte Léonie, établissement fictif).
+-- Chargées automatiquement par `npm run db:reset`. Rempli dans une PR suivante.

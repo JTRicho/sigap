@@ -6,7 +6,7 @@ sigap/
     app/          point d'entrée : routes, pages génériques (accueil, 404)
     core/         socle partagé (config, Supabase, layout, ui, auth, permissions)
     modules/      un dossier par module métier
-  supabase/       configuration locale et migrations SQL versionnées (à venir)
+  supabase/       configuration locale, migrations SQL versionnées, tests pgTAP
   docs/           documentation technique (architecture, glossaire)
 ```
 

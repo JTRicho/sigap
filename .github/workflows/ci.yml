@@ -20,3 +20,25 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npx vite build
+
+  database:
+    name: Base de données (migrations, lint, tests pgTAP, types)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Démarrer Supabase en local (migrations + seed)
+        run: npx supabase start -x studio,imgproxy,vector,logflare,edge-runtime,inbucket,storage-api,realtime,postgres-meta,supavisor
+      - name: Lint SQL
+        run: npm run db:lint
+      - name: Tests pgTAP
+        run: npm run db:test
+      - name: Types TypeScript à jour
+        run: |
+          npm run db:types
+          git diff --exit-code -- src/core/supabase/database.types.ts \
+            || (echo "::error::Types obsolètes : lancez npm run db:types et commitez le résultat." && exit 1)
