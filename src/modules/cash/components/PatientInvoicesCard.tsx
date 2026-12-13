@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { usePatientInvoices } from '../hooks/useCash'
+import { invoiceDuePath } from './cashPaths'
 import { formatFcfa } from './money'
 
 const STATUS: Record<string, { label: string; className: string }> = {
@@ -14,6 +15,7 @@ const STATUS: Record<string, { label: string; className: string }> = {
 export function PatientInvoicesCard({ patientId }: { patientId: string }) {
   const canView = useCan('billing.view')
   const canBill = useCan('billing.create')
+  const canCash = useCan('payment.create')
   const { data, isPending, isError, error } = usePatientInvoices(patientId, canView)
   if (!canView) return null
 
@@ -39,7 +41,12 @@ export function PatientInvoicesCard({ patientId }: { patientId: string }) {
             const status = STATUS[i.status] ?? { label: i.status, className: 'bg-slate-100' }
             return (
               <li key={i.id} className="flex flex-wrap items-center gap-2 py-1.5">
-                <Link to={`/caisse/recu/${i.id}?retour=${encodeURIComponent(`/patients/${patientId}`)}`} className="font-mono text-(--mod) underline">
+                <Link
+                  to={i.status === 'ISSUED' && canCash
+                    ? invoiceDuePath(i.id, undefined, null, `/patients/${patientId}`)
+                    : `/caisse/recu/${i.id}?retour=${encodeURIComponent(`/patients/${patientId}`)}`}
+                  className="font-mono text-(--mod) underline"
+                >
                   {i.invoice_number}
                 </Link>
                 <span className="text-slate-600">{formatDayTime(i.issued_at)}</span>

@@ -54,6 +54,7 @@ export function useOpenEncounter(patientId: string) {
   return useQuery({
     queryKey: queueKeys.openEncounter(patientId),
     queryFn: () => service.getOpenEncounter(patientId),
+    enabled: patientId !== '',
     refetchInterval: 30_000,
   })
 }

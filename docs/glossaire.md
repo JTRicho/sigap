@@ -117,6 +117,14 @@ reste d'une facture émise (`request_waiver_for_invoice`) et encaisse le reste (
 Une dispense n'entre jamais dans la caisse. Une venue n'a qu'une facture « à payer » à la fois, et
 le passage à la caisse ne se termine que si aucune facture de la venue ne reste à payer.
 
+### Écrans de la dispense de paiement
+
+| Écran | Adresse | Permission | Geste (fonction de la base) |
+| --- | --- | --- | --- |
+| Facturer : « Le patient ne peut pas payer » | `/caisse/facturer` | `billing.create` | demander une dispense (`request_invoice_waiver`) ; une venue qui a déjà une facture à payer ouvre cette facture |
+| Facture à payer | `/caisse/factures/:id` | `billing.view` (+ caisse) | suivre la demande, la retirer (`withdraw_invoice_waiver`), encaisser le reste (`pay_invoice_balance`), redemander (`request_waiver_for_invoice`), terminer le passage après une dispense totale |
+| Dispenses | `/dispenses` | `billing.grant_waiver` | accorder tout, une partie ou refuser, avec un motif (`decide_invoice_waiver`) ; décisions des 30 derniers jours |
+
 ### Écrans du directeur financier (module « Finances », `/finances`)
 
 | Écran | Adresse | Permission | Geste (fonction de la base) |

@@ -6,13 +6,10 @@ import { formatTimestampDate } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
+import { safeReturn } from '../components/cashPaths'
 import { formatFcfa } from '../components/money'
 import { useReceipt } from '../hooks/useCash'
 
-/** Lien de retour interne seulement : « /chemin » sans « // », barre inverse ni espace. */
-function safeReturn(value: string | null): string {
-  return value && /^\/(?![/\\])[^\s\\]*$/.test(value) ? value : '/caisse'
-}
 
 const timeFormat = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: DEMO_TIMEZONE })
 /** « 13/12/2026 à 10:12 » (date complète : pièce comptable). */
@@ -54,7 +51,13 @@ export function ReceiptPage() {
             <p className="text-base font-semibold">{DEMO_FACILITY_NAME}</p>
             {user?.facilityName && <p className="text-slate-600">{user.facilityName}</p>}
             <p className="mt-2 text-lg font-semibold">
-              {data.invoice.status === 'CANCELLED' ? 'Facture annulée' : data.payment ? 'Reçu de paiement' : 'Facture'}
+              {data.invoice.status === 'CANCELLED'
+                ? 'Facture annulée'
+                : data.payment
+                  ? 'Reçu de paiement'
+                  : data.invoice.status === 'PAID' && data.waivedAmount > 0
+                    ? 'Facture réglée par dispense'
+                    : 'Facture'}
             </p>
             {data.invoice.status === 'CANCELLED' && (
               <p className="mt-1 font-semibold text-red-800">FACTURE ANNULÉE{data.invoice.cancel_reason ? ` : ${data.invoice.cancel_reason}` : ''}</p>
@@ -97,6 +100,20 @@ export function ReceiptPage() {
             )}
             <dt className="font-semibold">Total</dt>
             <dd className="text-right font-mono text-base font-semibold">{formatFcfa(data.invoice.total_amount)}</dd>
+            {data.waivedAmount > 0 && (
+              <>
+                <dt>Dispense de paiement accordée</dt>
+                <dd className="text-right font-mono">− {formatFcfa(data.waivedAmount)}</dd>
+              </>
+            )}
+            {data.invoice.status === 'ISSUED' && (
+              <>
+                <dt className="font-semibold">Reste à payer</dt>
+                <dd className="text-right font-mono font-semibold">
+                  {formatFcfa(data.invoice.total_amount - data.waivedAmount - (data.payment?.status === 'COMPLETED' ? data.payment.amount : 0))}
+                </dd>
+              </>
+            )}
             {data.payment?.status === 'CANCELLED' && (
               <>
                 <dt>Paiement par {data.payment.method_name} annulé</dt>
@@ -119,7 +136,7 @@ export function ReceiptPage() {
           <footer className="text-center text-slate-600">
             {data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
             {data.issuedByName && <p>Caissier : {data.issuedByName}</p>}
-            {data.invoice.status !== 'CANCELLED' && data.payment && <p className="mt-2">Merci de conserver ce reçu.</p>}
+            {data.invoice.status === 'PAID' && <p className="mt-2">Merci de conserver ce reçu.</p>}
           </footer>
         </article>
       )}

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ServiceError } from '@/core/data/serviceError'
 import * as service from '../services/cashService'
+import type { WaiverReason } from '../types'
 
 export const cashKeys = {
   all: ['cash'] as const,
@@ -120,4 +121,77 @@ export function useEncounterPaidInvoice(encounterId: string, enabled = true) {
     // Une facture annulée ou créée ailleurs se voit sans recharger la page.
     refetchInterval: 20_000,
   })
+}
+
+// -----------------------------------------------------------------------------
+// Dispense de paiement
+// -----------------------------------------------------------------------------
+
+/** Facture « à payer » de la venue (id) : le caissier la reprend au lieu d'en créer une autre. */
+export function useEncounterOpenInvoice(encounterId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['billing', 'encounter-open', encounterId],
+    queryFn: () => service.getEncounterOpenInvoice(encounterId),
+    enabled: enabled && encounterId !== '',
+    // Toujours relu : la facture a pu être réglée ou annulée à l'instant.
+    staleTime: 0,
+  })
+}
+
+/** Facture à payer : suivie toutes les 15 s tant qu'une dispense attend la décision d'un responsable. */
+export function useInvoiceDue(invoiceId: string) {
+  return useQuery({
+    queryKey: ['cash', 'invoice-due', invoiceId],
+    queryFn: () => service.getInvoiceDue(invoiceId),
+    enabled: invoiceId !== '',
+    refetchInterval: (query) =>
+      query.state.data?.waivers.some((w) => w.status === 'REQUESTED') ? 15_000 : false,
+  })
+}
+
+/** Après une demande, un retrait ou un paiement : caisse, file, dossier patient, dispenses. */
+function useInvalidateBilling() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: cashKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ['queue'] }),
+      queryClient.invalidateQueries({ queryKey: ['billing'] }),
+      queryClient.invalidateQueries({ queryKey: ['waivers'] }),
+    ])
+}
+
+export function useRequestWaiver() {
+  const invalidate = useInvalidateBilling()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: service.requestWaiver,
+    onSuccess: invalidate,
+    onError: (error) => {
+      if (error instanceof ServiceError && error.code === '40001') {
+        return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
+      }
+    },
+  })
+}
+
+export function useRequestWaiverForInvoice() {
+  const invalidate = useInvalidateBilling()
+  return useMutation({
+    mutationFn: ({ invoiceId, reason, comment }: { invoiceId: string; reason: WaiverReason; comment: string }) =>
+      service.requestWaiverForInvoice(invoiceId, reason, comment),
+    onSuccess: invalidate,
+    // Refus (déjà traitée ailleurs…) : on recharge pour montrer l'état réel.
+    onError: invalidate,
+  })
+}
+
+export function useWithdrawWaiver() {
+  const invalidate = useInvalidateBilling()
+  return useMutation({ mutationFn: (waiverId: string) => service.withdrawWaiver(waiverId), onSuccess: invalidate, onError: invalidate })
+}
+
+export function usePayInvoiceBalance() {
+  const invalidate = useInvalidateBilling()
+  return useMutation({ mutationFn: (input: service.PayBalanceInput) => service.payInvoiceBalance(input), onSuccess: invalidate, onError: invalidate })
 }

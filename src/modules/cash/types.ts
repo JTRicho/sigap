@@ -53,4 +53,53 @@ export interface Receipt {
   patient: { last_name: string; first_name: string; middle_name: string | null; patient_number: string } | null
   issuedByName: string | null
   payment: (Payment & { method_name: string }) | null
+  /** Montant effacé par les dispenses accordées (0 s'il n'y en a pas). */
+  waivedAmount: number
+}
+
+export type WaiverReason = 'EMERGENCY' | 'INDIGENT'
+export type WaiverStatus = 'REQUESTED' | 'GRANTED' | 'REFUSED' | 'CANCELLED'
+
+/** Une demande de dispense, avec le nom de qui l'a demandée et de qui l'a décidée. */
+export interface Waiver {
+  id: string
+  invoice_id: string
+  reason_type: WaiverReason
+  request_comment: string
+  requested_by: string
+  requested_at: string
+  requested_by_name: string | null
+  status: WaiverStatus
+  amount: number | null
+  decided_at: string | null
+  decided_by_name: string | null
+  decision_note: string | null
+}
+
+/** Facture encore à payer (ou réglée) avec son reste à payer et ses dispenses. */
+export interface InvoiceDue {
+  invoice: Invoice
+  items: InvoiceItem[]
+  patient: Receipt['patient']
+  amountPaid: number
+  amountWaived: number
+  balanceDue: number
+  waivers: Waiver[]
+}
+
+/** Réponse de pay_invoice_balance. */
+export interface BalancePaymentResult {
+  invoice_id: string
+  invoice_number: string
+  status: string
+  payment_id: string
+  amount: number
+}
+
+/** Réponse de request_invoice_waiver. */
+export interface WaiverRequestResult {
+  invoice_id: string
+  invoice_number: string
+  total_amount: number
+  waiver_id: string
 }
