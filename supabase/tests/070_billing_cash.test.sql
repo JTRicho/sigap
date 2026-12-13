@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(88);
+select plan(91);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -357,6 +357,8 @@ select throws_ok($$select public.force_close_cash_session(pg_temp.session(), 500
 select pg_temp.login('00000000-0000-4000-8000-000000001011');
 select is((select count(*)::int from public.cash_sessions where status = 'OPEN'), 1,
           'le comptable voit la session ouverte du caissier');
+select ok((select count(*) from public.payments p join public.patients pa on pa.id = p.patient_id) > 0,
+          'le comptable lit les encaissements et les noms des patients (écran de la session)');
 select throws_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, '')$$,
                  '22023', 'Indiquez le motif de la clôture.', 'motif obligatoire pour clôturer à la place du caissier');
 select lives_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, 'Caissier malade')$$,
@@ -371,6 +373,17 @@ select throws_ok($$select public.cancel_invoice((pg_temp.invoice('DOSSOU')).id, 
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select lives_ok($$select public.validate_cash_session(pg_temp.session(), 'Clôture du comptable vérifiée')$$,
                 'le directeur financier valide la clôture faite par le comptable');
+-- Cumul des rôles comptable + directeur financier : celui qui valide ne clôture toujours pas.
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select lives_ok($$select public.open_cash_session(pg_temp.register(), 0)$$, 'encore une session ouverte');
+reset role;
+insert into public.user_roles (user_id, role_id, facility_id)
+select '00000000-0000-4000-8000-000000001011', id, null from public.roles where code = 'DIRECTEUR_FINANCIER';
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-8000-000000001011');
+select throws_ok($$select public.force_close_cash_session(pg_temp.session(), 0, 'Caissier malade')$$,
+                 '42501', 'Le directeur financier ne clôture pas une caisse lui-même : demandez au comptable.',
+                 'cumul comptable + directeur financier : pas de clôture');
 -- Patient payé (session déjà clôturée) reparti avant le médecin : la venue s'annule, la facture reste.
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
 select lives_ok($$select public.cancel_encounter(pg_temp.eid('DOSSOU'), 'Patient reparti')$$,

@@ -221,7 +221,7 @@ describe('session ouverte', () => {
     loginAs(DF)
     service.getSession.mockResolvedValue(OPEN)
     renderAt('/finances/sessions/s1')
-    await screen.findByText('HOUNKPÈ Afi')
+    expect(await screen.findByText(/c’est le comptable qui clôture sa session/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Clôturer à la place du caissier' })).not.toBeInTheDocument()
   })
 
@@ -229,9 +229,18 @@ describe('session ouverte', () => {
     loginAs(COMPTABLE)
     service.listSessions.mockResolvedValue([OPEN, CLOSED])
     renderAt('/finances')
-    const toValidate = (await screen.findByRole('heading', { name: /Clôtures à valider/ })).closest('section')!
+    const toValidate = (await screen.findByRole('heading', { name: /en attente de validation/ })).closest('section')!
     expect(within(toValidate).getByRole('link', { name: /^Voir la session/ })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Catalogue des prix' })).not.toBeInTheDocument()
+  })
+
+  it('le comptable ne valide pas une clôture', async () => {
+    loginAs(COMPTABLE)
+    service.getSession.mockResolvedValue(CLOSED)
+    renderAt('/finances/sessions/s0')
+    await screen.findByText('HOUNKPÈ Afi')
+    expect(screen.queryByRole('button', { name: 'Valider la clôture' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Annuler la facture/ })).not.toBeInTheDocument()
   })
 
   it('clôture à la place du caissier (comptable) : espèces attendues, écart, motif', async () => {

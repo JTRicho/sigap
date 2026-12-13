@@ -10,7 +10,9 @@ insert into public.permissions (code, module, action, description) values
 
 -- Le comptable devient un rôle actif : il voit les sessions, les encaissements et les factures,
 -- et clôture la session d'un caissier absent. Il n'encaisse pas, n'annule pas, ne valide pas.
-update public.roles set is_active = true where code = 'COMPTABLE';
+update public.roles set is_active = true,
+  description = 'Comptabilité ; clôture la caisse d''un caissier absent (jamais validée par lui)'
+where code = 'COMPTABLE';
 
 insert into public.role_permissions (role_id, permission_id)
 select r.id, p.id
@@ -58,6 +60,10 @@ begin
   end if;
   if v_session.cashier_id = auth.uid() then
     raise exception 'Clôturez votre propre session depuis l''écran de caisse.' using errcode = '42501';
+  end if;
+  -- Celui qui valide les clôtures ne clôture jamais lui-même, même s'il cumule les rôles.
+  if app.has_permission('cash.validate_session', v_session.facility_id) then
+    raise exception 'Le directeur financier ne clôture pas une caisse lui-même : demandez au comptable.' using errcode = '42501';
   end if;
   if app.clean_text(p_reason) is null then
     raise exception 'Indiquez le motif de la clôture.' using errcode = '22023';

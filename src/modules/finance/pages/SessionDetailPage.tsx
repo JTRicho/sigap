@@ -364,6 +364,11 @@ function SessionView({ session }: { session: SessionSummary }) {
           )}
         </section>
       )}
+      {isOpen && canValidate && !canForceClose && (
+        <p className="border-t border-slate-200 pt-4 text-sm text-slate-700">
+          Si le caissier est absent, c’est le comptable qui clôture sa session ; vous la validerez ensuite.
+        </p>
+      )}
       {session.status === 'CLOSED' && canValidate && (
         <section aria-labelledby="controle" className="border-t border-slate-200 pt-4">
           <h2 id="controle" className="mb-2 font-semibold text-(--mod)">Contrôle de la clôture</h2>
@@ -380,7 +385,7 @@ function SessionView({ session }: { session: SessionSummary }) {
   )
 }
 
-/** Détail d'une session de caisse pour le directeur financier. */
+/** Détail d'une session de caisse : contrôle (directeur financier) ou clôture d'un absent (comptable). */
 export function SessionDetailPage() {
   const { sessionId = '' } = useParams()
   const { data, isPending, isError, error } = useSession(sessionId)

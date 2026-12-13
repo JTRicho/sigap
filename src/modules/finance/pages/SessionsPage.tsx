@@ -77,7 +77,7 @@ export function SessionsPage() {
         <div className="space-y-6">
           <section aria-labelledby="a-valider">
             <h2 id="a-valider" className="mb-2 font-semibold text-(--mod)">
-              Clôtures à valider {mine > 0 && <span className="ml-1 rounded-sm bg-(--mod) px-1.5 text-sm text-white">{mine}</span>}
+              {canValidate ? 'Clôtures à valider' : 'Clôturées, en attente de validation'} {mine > 0 && <span className="ml-1 rounded-sm bg-(--mod) px-1.5 text-sm text-white">{mine}</span>}
             </h2>
             <SessionTable sessions={toValidate} userId={userId} canValidate={canValidate} empty="Aucune clôture en attente de contrôle." />
           </section>
