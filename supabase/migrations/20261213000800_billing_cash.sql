@@ -373,6 +373,7 @@ create view public.invoice_balances
 with (security_invoker = true) as
 select i.id as invoice_id,
        i.facility_id,
+       i.status,
        i.total_amount,
        coalesce(sum(a.amount) filter (where a.status = 'ACTIVE'), 0)::integer as amount_paid,
        (i.total_amount - coalesce(sum(a.amount) filter (where a.status = 'ACTIVE'), 0))::integer as balance_due
@@ -541,6 +542,10 @@ begin
   if v_session.cashier_id = auth.uid() then
     raise exception 'Vous ne pouvez pas valider votre propre session de caisse.' using errcode = '42501';
   end if;
+  if v_session.closed_by = auth.uid() then
+    raise exception 'Vous avez clôturé cette session vous-même : un autre responsable doit la valider.'
+      using errcode = '42501';
+  end if;
   select s.* into v_session from public.cash_sessions s where s.id = p_session_id for update;
   if v_session.status <> 'CLOSED' then
     raise exception 'Seule une session clôturée et pas encore validée peut être validée.' using errcode = '22023';
@@ -589,6 +594,9 @@ begin
   if v_session.cashier_id = auth.uid() then
     raise exception 'Clôturez votre propre session depuis l''écran de caisse.' using errcode = '42501';
   end if;
+  if app.clean_text(p_reason) is null then
+    raise exception 'Indiquez le motif de la clôture.' using errcode = '22023';
+  end if;
   v_reason := app.require_reason(p_reason);
   if p_counted_cash is null or p_counted_cash not between 0 and 1000000000 then
     raise exception 'Indiquez le montant des espèces comptées.' using errcode = '22023';
@@ -621,7 +629,7 @@ set search_path = ''
 as $$
   select jsonb_build_object(
     'invoice_id', i.id, 'invoice_number', i.invoice_number,
-    'payment_id', p.id, 'payment_number', p.payment_number,
+    'status', i.status, 'payment_id', p.id, 'payment_number', p.payment_number,
     'total_amount', i.total_amount, 'amount_received', p.amount_received, 'change_given', p.change_given)
   from public.invoices i
   left join public.payment_allocations a on a.invoice_id = i.id
@@ -868,6 +876,10 @@ begin
   end if;
 
   return app.invoice_payment_result(v_invoice.id);
+exception when unique_violation then
+  -- Deux caisses ont saisi la même référence au même instant.
+  raise exception 'Cette référence ou cette demande vient d''être utilisée par un autre encaissement.'
+    using errcode = '22023';
 end;
 $$;
 comment on function public.create_invoice_and_pay is 'Facture au prix du catalogue et encaisse le total dans la session ouverte (billing.create + payment.create) ; peut terminer le passage à la caisse.';
@@ -1071,7 +1083,10 @@ begin
   end if;
   -- Une venue payée ne s'annule pas en silence : le remboursement passe d'abord par
   -- le directeur financier (annulation de la facture).
-  if exists (select 1 from public.invoices i where i.encounter_id = p_encounter_id and i.status = 'PAID') then
+  -- Si la session de caisse est déjà clôturée, la facture ne peut plus être annulée :
+  -- la venue s'annule quand même (patient reparti) et un événement le signale.
+  if exists (select 1 from public.invoices i join public.cash_sessions s on s.id = i.cash_session_id
+             where i.encounter_id = p_encounter_id and i.status = 'PAID' and s.status = 'OPEN') then
     raise exception 'Cette venue a été payée : faites d''abord annuler la facture par le directeur financier.'
       using errcode = '22023';
   end if;
@@ -1090,7 +1105,10 @@ begin
   where id = p_encounter_id
   returning * into v_encounter;
 
-  perform app.emit_event('encounter.cancelled', 'encounter', v_encounter.id, v_encounter.facility_id);
+  perform app.emit_event('encounter.cancelled', 'encounter', v_encounter.id, v_encounter.facility_id,
+                         jsonb_build_object('paid', exists (select 1 from public.invoices i
+                                                            where i.encounter_id = p_encounter_id
+                                                              and i.status = 'PAID')));
   return v_encounter;
 end;
 $$;

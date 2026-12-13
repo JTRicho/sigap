@@ -114,7 +114,7 @@ ne pas exclure `realtime` de `supabase start`.
 | `cancel_invoice(facture, motif)` | le directeur financier annule la facture et son paiement, tant que la session est ouverte, jamais un paiement qu'il a encaissé lui-même |
 | `save_catalog_item(id, code, libellé, catégorie, prix, taxe, actif, date lue)` | ajoute ou modifie un acte (`billing.manage_prices`, refus 40001 si modifié entre-temps) |
 
-Le seed crée la « Caisse principale », 4 modes de paiement et 5 actes à prix fictifs. `cancel_encounter` refuse désormais d'annuler une venue payée.
+Le seed crée la « Caisse principale », 4 modes de paiement et 5 actes à prix fictifs. `cancel_encounter` refuse d'annuler une venue payée tant que la session de caisse est ouverte (le directeur financier annule d'abord la facture) ; après la clôture, la venue s'annule et la facture reste payée.
 
 Limites connues du MVP : pas d'annulation ni de remboursement après la clôture de la session ; le passage à la caisse sans paiement sera bloqué avec les écrans du caissier (PR suivante).
 

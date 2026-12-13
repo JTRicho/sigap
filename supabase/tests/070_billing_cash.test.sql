@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(81);
+select plan(84);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -352,11 +352,20 @@ select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select lives_ok($$select public.open_cash_session(pg_temp.register(), 5000)$$, 'nouvelle session ouverte');
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select throws_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, '')$$,
-                 '22023', 'Indiquez le motif de l''annulation.', 'motif obligatoire pour clôturer à la place du caissier');
+                 '22023', 'Indiquez le motif de la clôture.', 'motif obligatoire pour clôturer à la place du caissier');
 select lives_ok($$select public.force_close_cash_session(pg_temp.session(), 5000, 'Caissier malade')$$,
                 'session du caissier absent clôturée');
 select is(array[(pg_temp.session_row()).status::text, (pg_temp.session_row()).closed_by::text],
           array['CLOSED', '00000000-0000-4000-8000-000000001009'], 'clôture faite et signée par le directeur financier');
+select throws_ok($$select public.validate_cash_session(pg_temp.session(), 'ok')$$,
+                 '42501', 'Vous avez clôturé cette session vous-même : un autre responsable doit la valider.',
+                 'on ne valide pas une session qu''on a clôturée soi-même');
+-- Patient payé (session déjà clôturée) reparti avant le médecin : la venue s'annule, la facture reste.
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select lives_ok($$select public.cancel_encounter(pg_temp.eid('DOSSOU'), 'Patient reparti')$$,
+                'venue payée annulable une fois la caisse clôturée');
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select is((pg_temp.invoice('DOSSOU')).status::text, 'PAID', 'la facture reste payée (remboursement à traiter à part)');
 
 -- L'administrateur (audit.view sans billing.view) ne lit pas l'audit de la caisse.
 select pg_temp.login('00000000-0000-4000-8000-000000001001');

@@ -806,7 +806,7 @@ isOneToOne: false
           Views: {
             "invoice_balances": {
                   Row: {
-                    "amount_paid": number | null,"balance_due": number | null,"facility_id": string,"invoice_id": string,"total_amount": number
+                    "amount_paid": number | null,"balance_due": number | null,"facility_id": string,"invoice_id": string,"status": string,"total_amount": number
                   }
                   ComputedFields: never
                   Relationships: [
