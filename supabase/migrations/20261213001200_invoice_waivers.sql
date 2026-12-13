@@ -72,6 +72,7 @@ create table public.invoice_waivers (
     check ((status not in ('GRANTED', 'REFUSED') or (decided_by is not null and decided_at is not null))
            and (decided_by is null or status in ('GRANTED', 'REFUSED', 'CANCELLED'))),
   constraint invoice_waivers_cancelled_coherent check ((status = 'CANCELLED') = (cancelled_at is not null)),
+  constraint invoice_waivers_amount_decided check (amount is null or decided_by is not null),
   -- Le responsable n'accorde jamais une dispense qu'il a lui-même demandée.
   constraint invoice_waivers_not_self check (decided_by is null or decided_by <> requested_by)
 );
