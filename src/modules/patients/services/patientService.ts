@@ -3,13 +3,20 @@ import { getSupabase } from '@/core/supabase/client'
 import type { Patient, PatientContact, PatientFormValues } from '../types'
 
 /** Erreur à montrer telle quelle (messages en français écrits par la base). */
-export class PatientServiceError extends Error {}
+export class PatientServiceError extends Error {
+  /** Code de la base (ex. 40001 = fiche modifiée entre-temps), quand il est utile à l'écran. */
+  readonly code: string | null
+  constructor(message: string, code: string | null = null) {
+    super(message)
+    this.code = code
+  }
+}
 
 function toError(error: PostgrestError): PatientServiceError {
   // 22023 = saisie refusée, 42501 = droit manquant : la base a rédigé un message clair.
   // 40001 = fiche modifiée entre-temps par quelqu'un d'autre.
   if (['22023', '42501', 'P0002', '40001'].includes(error.code)) {
-    return new PatientServiceError(error.message)
+    return new PatientServiceError(error.message, error.code)
   }
   return new PatientServiceError('Une erreur est survenue. Vérifiez le réseau puis réessayez.')
 }

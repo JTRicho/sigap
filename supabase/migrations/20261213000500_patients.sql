@@ -195,11 +195,13 @@ begin
   if p_birth_date < date '1900-01-01' then
     raise exception 'La date de naissance est trop ancienne.' using errcode = '22023';
   end if;
-  if (app.clean_text(p_phone) is not null and (btrim(p_phone) !~ '^\+?[0-9][0-9 ().-]*$'
-                                                or length(app.phone_digits(p_phone)) not between 8 and 15))
-     or (app.clean_text(p_contact_phone) is not null and (btrim(p_contact_phone) !~ '^\+?[0-9][0-9 ().-]*$'
-                                                or length(app.phone_digits(p_contact_phone)) not between 8 and 15)) then
-    raise exception 'Le numéro de téléphone n''est pas valide (au moins 8 chiffres).' using errcode = '22023';
+  if app.clean_text(p_phone) is not null and (btrim(p_phone) !~ '^\+?[0-9][0-9 ().-]*$'
+                                               or length(app.phone_digits(p_phone)) not between 8 and 15) then
+    raise exception 'Le numéro de téléphone n''est pas valide (8 à 15 chiffres).' using errcode = '22023';
+  end if;
+  if app.clean_text(p_contact_phone) is not null and (btrim(p_contact_phone) !~ '^\+?[0-9][0-9 ().-]*$'
+                                                       or length(app.phone_digits(p_contact_phone)) not between 8 and 15) then
+    raise exception 'Le numéro de la personne à prévenir n''est pas valide (8 à 15 chiffres).' using errcode = '22023';
   end if;
   if app.clean_text(p_email) is not null and (btrim(p_email) !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(btrim(p_email)) > 150) then
     raise exception 'L''adresse e-mail n''est pas valide.' using errcode = '22023';
@@ -485,7 +487,7 @@ create policy audit_logs_select on public.audit_logs
   for select to authenticated
   using (organization_id = (select app.current_organization_id())
          and app.has_scoped_permission('audit.view', facility_id)
-         and (module <> 'patient' or app.has_permission('patient.view')));
+         and (module <> 'patient' or (select app.has_permission('patient.view'))));
 
 -- -----------------------------------------------------------------------------
 -- Numérotation : un utilisateur ne peut plus « consommer » des numéros en appelant

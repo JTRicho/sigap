@@ -68,7 +68,7 @@ select throws_ok(
 select throws_ok(
   $$select public.create_patient('00000000-0000-4000-8000-000000000101', 'X', 'Y', 'M', '2000-01-01',
                                  p_phone => 'abc')$$,
-  '22023', 'Le numéro de téléphone n''est pas valide (au moins 8 chiffres).', 'un téléphone invalide est refusé'
+  '22023', 'Le numéro de téléphone n''est pas valide (8 à 15 chiffres).', 'un téléphone invalide est refusé'
 );
 
 -- Écriture directe interdite

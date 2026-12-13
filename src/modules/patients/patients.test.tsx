@@ -195,4 +195,25 @@ describe('validatePatientForm', () => {
     expect(validatePatientForm({ ...base, contactPhone: '+229 01 90 00 00 00' }, '2026-12-13')?.field).toBe('contactName'))
   it('refuse un téléphone trop court', () =>
     expect(validatePatientForm({ ...base, phone: '1-----' }, '2026-12-13')?.field).toBe('phone'))
+  it('refuse un téléphone de plus de 15 chiffres', () =>
+    expect(validatePatientForm({ ...base, phone: '1234567890123456' }, '2026-12-13')?.field).toBe('phone'))
+  it('ne compte pas l’indicatif du Bénin', () =>
+    expect(validatePatientForm({ ...base, phone: '00229 01 90 11 22 33' }, '2026-12-13')).toBeNull())
+})
+
+describe('modification', () => {
+  it('propose de recharger la fiche si quelqu’un l’a modifiée entre-temps', async () => {
+    loginAs(ACCUEIL)
+    service.updatePatient.mockRejectedValue(
+      new patientService.PatientServiceError('La fiche a été modifiée entre-temps.', '40001'),
+    )
+    renderAt('/patients/p1/modifier')
+    await userEvent.click(await screen.findByRole('button', { name: 'Enregistrer les modifications' }))
+    expect(service.updatePatient).toHaveBeenCalledWith('p1', AICHA.updated_at, expect.anything())
+    const reload = await screen.findByRole('button', { name: 'Recharger la fiche' })
+    service.getPatient.mockResolvedValue({ patient: { ...AICHA, occupation: 'Couturière', updated_at: '2026-12-13T08:00:00Z' }, contact: null })
+    await userEvent.click(reload)
+    expect(await screen.findByDisplayValue('Couturière')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Recharger la fiche' })).not.toBeInTheDocument()
+  })
 })
