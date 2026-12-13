@@ -27,7 +27,7 @@ insert into public.services (facility_id, department_id, code, name, service_typ
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000204', 'CAISSE','Caisse',                'FINANCIAL');
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif du MVP.
+-- Comptes de démonstration : un par rôle actif du MVP (9).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -39,7 +39,8 @@ with demo (n, username, display_name, role_code) as (
     (5, 'medecin',      'Dr Mensah Généraliste', 'MEDECIN_GENERALISTE'),
     (6, 'chirurgien',   'Dr Adjovi Chirurgien',  'CHIRURGIEN'),
     (7, 'anesthesiste', 'Dr Houngbo Anesthésie', 'ANESTHESISTE'),
-    (8, 'sagefemme',    'Rita Sage-femme',       'SAGE_FEMME')
+    (8, 'sagefemme',    'Rita Sage-femme',       'SAGE_FEMME'),
+    (9, 'finances',     'Paul Finances',         'DIRECTEUR_FINANCIER')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000010' || lpad(d.n::text, 2, '0'))::uuid as id,

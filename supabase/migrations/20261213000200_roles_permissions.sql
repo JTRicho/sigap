@@ -16,7 +16,7 @@ create table public.roles (
   created_at  timestamptz  not null default now(),
   updated_at  timestamptz  not null default now()
 );
-comment on table public.roles is 'Référentiel des rôles (18 rôles, 8 actifs au MVP).';
+comment on table public.roles is 'Référentiel des rôles (18 rôles, 9 actifs au MVP).';
 
 -- -----------------------------------------------------------------------------
 -- permissions : code module.action
@@ -76,6 +76,8 @@ create trigger set_updated_at before update on public.roles
   for each row execute function app.set_updated_at();
 create trigger set_updated_at before update on public.user_roles
   for each row execute function app.set_updated_at();
+create trigger set_created_by before insert on public.user_roles
+  for each row execute function app.set_created_by();
 
 -- Cohérence : l'établissement et le service appartiennent à l'organisation du profil.
 create or replace function app.check_user_role_scope()
@@ -265,7 +267,7 @@ create policy user_roles_select on public.user_roles
   using (
     user_id = (select auth.uid())
     or (
-      (select app.has_permission('admin.manage_users'))
+      app.has_scoped_permission('admin.manage_users', facility_id)
       and exists (select 1 from public.profiles p
                   where p.id = user_roles.user_id
                     and p.organization_id = (select app.current_organization_id()))
@@ -373,7 +375,7 @@ insert into public.roles (code, name, description, is_active) values
   ('RADIOLOGUE',          'Radiologue',             'Imagerie', false),
   ('PHARMACIEN',          'Pharmacien',             'Pharmacie et dispensation', false),
   ('COMPTABLE',           'Comptable',              'Comptabilité', false),
-  ('DIRECTEUR_FINANCIER', 'Directeur financier',    'Finances', false),
+  ('DIRECTEUR_FINANCIER', 'Directeur financier',    'Contrôle de la caisse : validation des factures et des clôtures, annulations', true),
   ('RH',                  'Ressources humaines',    'Gestion du personnel', false),
   ('AUDITEUR',            'Auditeur (lecture seule)', 'Lecture seule et journaux d''audit', false);
 
@@ -403,7 +405,8 @@ insert into public.permissions (code, module, action, description) values
   ('payment.create',             'payment',      'create',               'Encaisser un paiement'),
   ('payment.cancel',             'payment',      'cancel',               'Annuler un paiement'),
   ('cash.open_session',          'cash',         'open_session',         'Ouvrir une session de caisse'),
-  ('cash.close_session',         'cash',         'close_session',        'Clôturer une session de caisse'),
+  ('cash.close_session',         'cash',         'close_session',        'Clôturer une session de caisse (déclarer le montant compté)'),
+  ('cash.validate_session',      'cash',         'validate_session',     'Contrôler et valider la clôture d''une session de caisse'),
   ('surgery.view',               'surgery',      'view',                 'Consulter les interventions'),
   ('surgery.request',            'surgery',      'request',              'Demander une intervention (dont césarienne)'),
   ('surgery.schedule',           'surgery',      'schedule',             'Programmer une intervention'),
@@ -417,10 +420,8 @@ insert into public.permissions (code, module, action, description) values
   ('maternity.record_delivery',  'maternity',    'record_delivery',      'Enregistrer un accouchement et le nouveau-né'),
   ('report.view',                'report',       'view',                 'Consulter les tableaux de bord');
 
--- Matrice rôle → permissions (MVP). Les rôles inactifs n'ont encore aucune permission,
+-- Matrice rôle → permissions (MVP : 9 rôles actifs). Les rôles inactifs n'ont encore aucune permission,
 -- sauf DIRECTEUR et AUDITEUR (lecture), prêts à être activés.
--- billing.cancel et payment.cancel ne sont attribuées à personne pour l'instant :
--- elles iront à un rôle de contrôle distinct du caissier (choix en attente).
 -- Choix de conception : le passage d'une file à la suivante, la création de la venue
 -- et celle du dossier du nouveau-né sont faits par les fonctions serveur (RPC) du geste
 -- concerné (constantes saisies, paiement encaissé, ticket créé, accouchement enregistré),
@@ -434,8 +435,10 @@ from (values
   ('AIDE_SOIGNANT',       array['patient.view', 'queue.view', 'queue.call', 'vitals.view', 'vitals.create',
                                 'vitals.update']),
   ('CAISSIER',            array['patient.view', 'queue.view', 'queue.call', 'billing.view', 'billing.create',
-                                'billing.validate', 'payment.view', 'payment.create', 'cash.open_session',
-                                'cash.close_session']),
+                                'payment.view', 'payment.create', 'cash.open_session', 'cash.close_session']),
+  -- Séparation des tâches (décision du 13/12/2026) : le contrôle de la caisse est distinct du caissier.
+  ('DIRECTEUR_FINANCIER', array['patient.view', 'billing.view', 'billing.validate', 'billing.cancel',
+                                'payment.view', 'payment.cancel', 'cash.validate_session', 'report.view']),
   ('MEDECIN_GENERALISTE', array['patient.view', 'appointment.view', 'queue.view', 'queue.call', 'vitals.view',
                                 'vitals.create', 'consultation.view', 'consultation.create', 'consultation.sign',
                                 'billing.view', 'surgery.view', 'surgery.request', 'maternity.view']),

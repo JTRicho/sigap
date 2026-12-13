@@ -34,7 +34,7 @@ Docker (Docker Desktop sous Windows ou macOS). La CLI Supabase est installée pa
 
 ## Comptes de démonstration (local uniquement)
 
-Après `npm run db:reset`, 8 comptes existent pour la Clinique Sainte Léonie, un par rôle actif du MVP.
+Après `npm run db:reset`, 9 comptes existent pour la Clinique Sainte Léonie, un par rôle actif du MVP.
 Mot de passe commun : `Sigap2026!`
 
 | Identifiant | Rôle |
@@ -47,6 +47,7 @@ Mot de passe commun : `Sigap2026!`
 | `chirurgien@sainte-leonie.example` | CHIRURGIEN |
 | `anesthesiste@sainte-leonie.example` | ANESTHESISTE |
 | `sagefemme@sainte-leonie.example` | SAGE_FEMME |
+| `finances@sainte-leonie.example` | DIRECTEUR_FINANCIER |
 
 ## Contrôle d'accès
 
@@ -63,3 +64,4 @@ Mot de passe commun : `Sigap2026!`
 
 Les politiques RLS s'appuient sur ces fonctions. L'interface n'est jamais une barrière de sécurité.
 Personne ne peut s'attribuer un rôle ni modifier son propre profil, administrateur compris.
+Un administrateur de site gère les rôles de son site ; seul un administrateur de toute l'organisation gère les profils et l'organisation.
