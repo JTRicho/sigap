@@ -11,7 +11,7 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { HivStatus } from '../components/HivBadge'
 import { localInputToIso, parseOptionalInt, pregnancyFlagsLine } from '../components/maternityDisplay'
 import { HighRiskBadge, Notice, TextAreaField } from '../components/Parts'
-import { useAdmitForDelivery, useDeliveryRooms, useMaternityBoard, useOngoingPregnancy } from '../hooks/useMaternity'
+import { useAdmitForDelivery, useDeliveryRooms, useMaternityBoard, useOngoingPregnancy, usePatientMaternity } from '../hooks/useMaternity'
 
 /** Admission d'une patiente en salle de naissance (?patient=…). */
 export function AdmissionPage() {
@@ -22,6 +22,8 @@ export function AdmissionPage() {
   const navigate = useNavigate()
   const patientQuery = usePatient(patientId)
   const ongoing = useOngoingPregnancy(patientId)
+  const history = usePatientMaternity(patientId, true)
+  const open = history.data?.deliveries.find((d) => d.status === 'IN_LABOR' || d.status === 'DELIVERED')
   const rooms = useDeliveryRooms(facilityId)
   const board = useMaternityBoard(facilityId)
   const admit = useAdmitForDelivery()
@@ -72,7 +74,7 @@ export function AdmissionPage() {
         <p className="text-slate-700">
           Ouvrez d’abord le dossier de la patiente (menu <Link to="/patients" className="underline">Patients</Link>).
         </p>
-      ) : patientQuery.isPending || ongoing.isPending ? (
+      ) : patientQuery.isPending || ongoing.isPending || history.isPending ? (
         <p className="text-slate-600">Chargement…</p>
       ) : patientQuery.isError ? (
         <p role="alert" className="text-red-800">{patientQuery.error.message}</p>
@@ -80,6 +82,11 @@ export function AdmissionPage() {
         <p className="text-slate-700">Cette patiente est introuvable.</p>
       ) : patient.gender !== 'F' || patient.status === 'DECEASED' ? (
         <p className="text-slate-700">Cette personne ne peut pas être admise en salle de naissance.</p>
+      ) : open ? (
+        <p className="text-slate-700">
+          Cette patiente est déjà en salle de naissance :{' '}
+          <Link to={`/maternite/accouchements/${open.id}`} className="underline">dossier {open.delivery_number}</Link>.
+        </p>
       ) : (
         <form className="max-w-3xl space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
           <div>
@@ -102,9 +109,7 @@ export function AdmissionPage() {
           <fieldset disabled={admit.isPending} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">
               <SelectField label="Salle de naissance" placeholder="— pas encore —" value={room}
-                options={(rooms.data ?? []).map((r) => ({
-                  value: r.id, label: busyRooms.has(r.name) ? `${r.name} (occupée)` : r.name,
-                }))}
+                options={(rooms.data ?? []).filter((r) => !busyRooms.has(r.name)).map((r) => ({ value: r.id, label: r.name }))}
                 onChange={(e) => setRoom(e.target.value)} />
               <TextField label="Arrivée (si pas maintenant)" type="datetime-local" value={admittedAt}
                 onChange={(e) => setAdmittedAt(e.target.value)} />

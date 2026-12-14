@@ -76,7 +76,8 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
   const [place, setPlace] = useState<PlaceOfBirth>('FACILITY')
   const [weeks, setWeeks] = useState(ga !== null && ga >= 140 && ga <= 315 ? String(Math.floor(ga / 7)) : '')
   const [surgeryId, setSurgeryId] = useState('')
-  const [by, setBy] = useState(user?.userId ?? '')
+  // Vide = l'utilisateur lui-même (la base retient alors son compte).
+  const [by, setBy] = useState('')
   const [bloodLoss, setBloodLoss] = useState('')
   const [perineum, setPerineum] = useState('')
   const [oxytocin, setOxytocin] = useState('')
@@ -96,6 +97,8 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
     if (Number.isNaN(w) || Number.isNaN(loss)) return setFormError('Vérifiez les nombres saisis.')
     if (w === null) return setFormError('Indiquez le terme à l’accouchement (en semaines).')
     if (mode === 'CESAREAN' && !surgeryId) return setFormError('Césarienne : choisissez l’intervention du bloc.')
+    if (mode === 'CESAREAN' && !here) return setFormError('Une césarienne a lieu ici : lieu de naissance « dans l’établissement ».')
+    if (mode !== 'CESAREAN' && !perineum) return setFormError('Indiquez l’état du périnée.')
     const payload: NewbornPayload[] = []
     for (const [i, b] of babies.entries()) {
       const r = toNewbornPayload(b, i + 1, here)
@@ -141,8 +144,8 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
                 }))}
                 onChange={(e) => setSurgeryId(e.target.value)} />
             )}
-            <SelectField label="Accouchement réalisé par" placeholder="— choisir —" value={by}
-              options={(staff.data ?? []).map((s) => ({ value: s.user_id, label: s.display_name }))}
+            <SelectField label="Accouchement réalisé par" placeholder={`Moi-même (${user?.displayName ?? ''})`} value={by}
+              options={(staff.data ?? []).filter((s) => s.user_id !== user?.userId).map((s) => ({ value: s.user_id, label: s.display_name }))}
               onChange={(e) => setBy(e.target.value)} />
             <TextField label="Pertes sanguines (ml)" inputMode="numeric" value={bloodLoss} onChange={(e) => setBloodLoss(e.target.value)} />
             {mode !== 'CESAREAN' && (

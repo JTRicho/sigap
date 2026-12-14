@@ -235,7 +235,12 @@ describe('suivi de grossesse et CPN', () => {
 
   it('CPN depuis la file : rattachée à la venue, puis fin du passage', async () => {
     loginAs(SAGE_FEMME)
-    service.recordVisit.mockResolvedValue({} as never)
+    // Après l'enregistrement, le dossier rechargé contient la CPN de ce passage.
+    service.recordVisit.mockImplementation(async () => {
+      service.getPregnancy.mockResolvedValue(pregnancyDetail({}, { visits: [{ id: 'x', visit_number: 1, encounter_id: 'v1',
+        visited_at: '2026-12-13T09:00:00Z', notes: null } as never] }))
+      return {} as never
+    })
     service.completeTicket.mockResolvedValue()
     const router = renderAt('/maternite/grossesses/g1?ticket=t1&venue=v1')
     const user = userEvent.setup()
@@ -253,6 +258,21 @@ describe('suivi de grossesse et CPN', () => {
     await user.click(await screen.findByRole('button', { name: 'Terminer le passage' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/file-attente'))
     expect(service.completeTicket).toHaveBeenCalledWith('t1')
+  })
+
+  it('CPN déjà notée pour ce passage : plus de formulaire, seulement la fin du passage', async () => {
+    loginAs(SAGE_FEMME)
+    service.getPregnancy.mockResolvedValue(pregnancyDetail({ risk_level: 'HIGH' }, {
+      visits: [{ id: 'v1', visit_number: 1, visited_at: '2026-12-13T09:00:00Z', encounter_id: 'v1', gestational_age_days: 210,
+                 weight_kg: 68.5, systolic_bp: 150, diastolic_bp: 95, fundal_height_cm: null, fetal_heart_rate: 100,
+                 fetal_presentation: null, fetal_movements: null, edema: null, urine_protein: null, notes: null,
+                 next_visit_date: null, author_name: 'Rita' } as never],
+    }))
+    renderAt('/maternite/grossesses/g1?ticket=t1&venue=v1')
+    expect(await screen.findByRole('button', { name: 'Terminer le passage' })).toBeInTheDocument()
+    expect(screen.queryByText('Nouvelle consultation prénatale')).not.toBeInTheDocument()
+    expect(screen.getByText('68,5 kg')).toBeInTheDocument()
+    expect(screen.getByText('150/95')).toHaveClass('text-red-800')
   })
 
   it('le médecin lit le dossier sans pouvoir le modifier', async () => {
@@ -336,6 +356,9 @@ describe('salle de naissance', () => {
       if (i === 0) await user.type(within(group).getByLabelText('Apgar 5 min'), '9')
     }
     await user.click(screen.getByRole('button', { name: 'Enregistrer la naissance' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez l’état du périnée.')
+    await user.selectOptions(screen.getByLabelText('Périnée'), 'INTACT')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la naissance' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Enfant 2 : indiquez l’Apgar à 1 et 5 minutes.')
     await user.type(within(screen.getByRole('group', { name: 'Enfant 2' })).getByLabelText('Apgar 5 min'), '9')
     await user.click(screen.getByRole('button', { name: 'Enregistrer la naissance' }))
@@ -343,7 +366,7 @@ describe('salle de naissance', () => {
     const [id, version, input] = service.recordDelivery.mock.calls[0]
     expect(id).toBe('d1')
     expect(version).toBe(VERSION)
-    expect(input).toMatchObject({ mode: 'VAGINAL', gestationalAgeWeeks: 38, placeOfBirth: 'FACILITY', surgeryId: null, deliveredBy: 'u-sf' })
+    expect(input).toMatchObject({ mode: 'VAGINAL', gestationalAgeWeeks: 38, placeOfBirth: 'FACILITY', surgeryId: null, perineum: 'INTACT', deliveredBy: null })
     expect(input.newborns).toHaveLength(2)
     expect(input.newborns[1]).toMatchObject({ born_at: '2026-12-13T10:12', sex: 'M', birth_weight_g: 2480, apgar_1: 8, apgar_5: 9 })
   })
@@ -420,6 +443,7 @@ describe('fiche patient', () => {
   it('un nouveau-né renvoie à l’accouchement de sa mère', async () => {
     loginAs(MEDECIN)
     patients.getPatient.mockResolvedValue({ patient: { ...PATIENT, gender: 'M' }, contact: null })
+    patients.getPatient.mockResolvedValue({ patient: { ...PATIENT, gender: 'F', birth_date: '2026-12-13' }, contact: null })
     service.getPatientMaternity.mockResolvedValue({ pregnancies: [], deliveries: [], birth: {
       delivery_id: 'd1', delivery_number: 'ACC-2026-000001', born_at: '2026-12-13T10:00:00Z', birth_weight_g: 2400, apgar_1: 8,
       apgar_5: 9, gestational_age_weeks: 38, mother: { id: 'p1', last_name: 'AGOSSOU', first_name: 'Rachidatou' },
@@ -427,6 +451,7 @@ describe('fiche patient', () => {
     renderAt('/patients/p1')
     expect(await screen.findByRole('link', { name: 'ACC-2026-000001' })).toHaveAttribute('href', '/maternite/accouchements/d1')
     expect(screen.getByText('2400 g · Apgar 8/9 · 38 SA')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Ouvrir un suivi de grossesse' })).not.toBeInTheDocument()
   })
 
   it('pas d’encadré pour un homme sans naissance ici', async () => {

@@ -141,11 +141,12 @@ function VisitForm({ pregnancyId, currentRisk, encounterId, onDone, onCancel }: 
           <SelectField label="Œdèmes" value={edema} options={YES_NO_OPTIONS} onChange={(e) => setEdema(e.target.value)} />
           <SelectField label="Protéinurie (bandelette)" value={protein} options={options(URINE_PROTEIN_LABELS)}
             onChange={(e) => setProtein(e.target.value)} />
-          <SelectField label="Risque après cette CPN" placeholder="Inchangé" value={risk}
-            options={currentRisk === 'HIGH'
-              ? [{ value: 'LOW', label: 'Repasser en risque normal' }]
-              : [{ value: 'HIGH', label: 'Passer en grossesse à risque' }]}
-            onChange={(e) => setRisk(e.target.value)} />
+          {/* La CPN ne peut que signaler un risque ; le retirer se fait par « Modifier » (avec les facteurs). */}
+          {currentRisk !== 'HIGH' && (
+            <SelectField label="Risque après cette CPN" placeholder="Inchangé" value={risk}
+              options={[{ value: 'HIGH', label: 'Passer en grossesse à risque' }]}
+              onChange={(e) => setRisk(e.target.value)} />
+          )}
           <TextField label="Prochain rendez-vous" type="date" value={next} onChange={(e) => setNext(e.target.value)} />
           <TextField label="Date et heure (si pas maintenant)" type="datetime-local" value={visitedAt}
             onChange={(e) => setVisitedAt(e.target.value)} />

@@ -21,8 +21,10 @@ export function LaborSection({ delivery, onSaved }: { delivery: Delivery; onSave
   const [room, setRoom] = useState(delivery.delivery_room_id ?? '')
   const [laborAt, setLaborAt] = useState(isoToLocalInput(delivery.labor_started_at))
   const [notes, setNotes] = useState(delivery.admission_notes ?? '')
+  const [version, setVersion] = useState(delivery.updated_at)
 
   function start() {
+    setVersion(delivery.updated_at)
     setRoom(delivery.delivery_room_id ?? '')
     setLaborAt(isoToLocalInput(delivery.labor_started_at))
     setNotes(delivery.admission_notes ?? '')
@@ -33,7 +35,7 @@ export function LaborSection({ delivery, onSaved }: { delivery: Delivery; onSave
   function submit() {
     if (inFlight.current) return
     inFlight.current = true
-    update.mutateAsync({ version: delivery.updated_at, input: { roomId: room || null, laborStartedAt: localInputToIso(laborAt), notes } })
+    update.mutateAsync({ version, input: { roomId: room || null, laborStartedAt: localInputToIso(laborAt), notes } })
       .then(() => { setOpen(false); onSaved() }, () => undefined).finally(() => { inFlight.current = false })
   }
 

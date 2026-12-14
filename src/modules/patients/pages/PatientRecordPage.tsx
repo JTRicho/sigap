@@ -100,7 +100,7 @@ export function PatientRecordPage() {
           <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />
           <PatientConsultationsCard patientId={patient.id} />
           <PatientSurgeriesCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
-          <PatientMaternityCard patientId={patient.id} gender={patient.gender} deceased={patient.status === 'DECEASED'} />
+          <PatientMaternityCard patientId={patient.id} gender={patient.gender} birthDate={patient.birth_date} deceased={patient.status === 'DECEASED'} />
           <PatientInvoicesCard patientId={patient.id} />
 
           <Block title="Identité">

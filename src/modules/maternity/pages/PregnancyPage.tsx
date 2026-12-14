@@ -48,11 +48,13 @@ function Summary({ detail, canEdit }: { detail: PregnancyDetail; canEdit: boolea
   const p = detail.pregnancy
   const update = useUpdatePregnancy(p.id)
   const [editing, setEditing] = useState(false)
+  // Version lue à l'ouverture du formulaire : un changement fait entre-temps provoque un conflit (pas d'écrasement).
+  const [version, setVersion] = useState(p.updated_at)
   const ga = p.status === 'ONGOING' ? formatGestationalAge(gestationalAgeDays(p.lmp_date, p.expected_due_date, todayIso())) : ''
   return (
     <Section
       title="Grossesse"
-      aside={canEdit && !editing && <Button variant="outline" onClick={() => { update.reset(); setEditing(true) }}>Modifier</Button>}
+      aside={canEdit && !editing && <Button variant="outline" onClick={() => { update.reset(); setVersion(p.updated_at); setEditing(true) }}>Modifier</Button>}
     >
       {editing ? (
         <PregnancyForm
@@ -61,7 +63,7 @@ function Summary({ detail, canEdit }: { detail: PregnancyDetail; canEdit: boolea
           pending={update.isPending}
           serverError={update.error?.message ?? null}
           onCancel={() => setEditing(false)}
-          onSubmit={(input) => update.mutateAsync({ version: p.updated_at, input }).then(() => setEditing(false))}
+          onSubmit={(input) => update.mutateAsync({ version, input }).then(() => setEditing(false))}
         />
       ) : (
         <dl className="grid gap-3 sm:grid-cols-3">
@@ -89,7 +91,6 @@ export function PregnancyPage() {
   const canFollow = useCan('maternity.follow_pregnancy')
   const canDeliver = useCan('maternity.record_delivery')
   const { data, isPending, isError, error, refetch } = usePregnancy(pregnancyId)
-  const [visitDone, setVisitDone] = useState(false)
 
   if (isPending) return <ModulePage color="maternity" title="Grossesse" icon="baby"><p className="text-slate-600">Chargement…</p></ModulePage>
   if (isError || !data) {
@@ -104,6 +105,8 @@ export function PregnancyPage() {
   const ongoing = p.status === 'ONGOING'
   const openDelivery = data.deliveries.find((d) => d.status === 'IN_LABOR' || d.status === 'DELIVERED')
   const passage = Boolean(ticketId && venueId) && ongoing
+  // CPN déjà notée pour ce passage (même après un rechargement de la page).
+  const visitDone = passage && data.visits.some((v) => v.encounter_id === venueId)
   // Avenants possibles : sur chaque CPN (suivi de grossesse).
   const targets: AddendumTarget[] = canFollow
     ? data.visits.map((v) => ({ document: 'ANTENATAL_VISIT', documentId: v.id, label: `CPN ${v.visit_number} du ${formatDayTime(v.visited_at)}` }))
@@ -151,8 +154,8 @@ export function PregnancyPage() {
           currentRisk={p.risk_level as RiskLevel}
           canRecord={canFollow && ongoing && !openDelivery && !(passage && visitDone)}
           encounterId={passage ? venueId : null}
-          startOpen={passage}
-          onRecorded={() => { if (passage) setVisitDone(true); void refetch() }}
+          startOpen={passage && !visitDone}
+          onRecorded={() => void refetch()}
         />
 
         <ScreeningSection

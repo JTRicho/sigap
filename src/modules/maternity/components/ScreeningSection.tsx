@@ -39,8 +39,10 @@ export function ScreeningSection({ pregnancy, canEdit, onSaved }: { pregnancy: P
   const [values, setValues] = useState(() => Object.fromEntries(TESTS.map((t) => [t.key, result(pregnancy, t.key)])) as
     Record<Key, { status: string; date: string }>)
   const [formError, setFormError] = useState<string | null>(null)
+  const [version, setVersion] = useState(pregnancy.updated_at)
 
   function startEditing() {
+    setVersion(pregnancy.updated_at)
     setValues(Object.fromEntries(TESTS.map((t) => [t.key, result(pregnancy, t.key)])) as Record<Key, { status: string; date: string }>)
     setFormError(null)
     save.reset()
@@ -59,7 +61,7 @@ export function ScreeningSection({ pregnancy, canEdit, onSaved }: { pregnancy: P
     inFlight.current = true
     const pick = (k: Key) => ({ status: (values[k].status || null) as ScreeningResult | null, date: values[k].date || null })
     save.mutateAsync({
-      version: pregnancy.updated_at,
+      version,
       input: {
         hivStatus: pick('hiv').status, hivTestedOn: pick('hiv').date,
         hbsagStatus: pick('hbsag').status, hbsagTestedOn: pick('hbsag').date,

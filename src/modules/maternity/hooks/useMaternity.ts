@@ -68,6 +68,7 @@ function useInvalidate() {
     queryClient.invalidateQueries({ queryKey: maternityKeys.all }),
     queryClient.invalidateQueries({ queryKey: ['patients'] }),
     queryClient.invalidateQueries({ queryKey: ['queue'] }),
+    queryClient.invalidateQueries({ queryKey: ['billing', 'encounter'] }),
   ])
 }
 

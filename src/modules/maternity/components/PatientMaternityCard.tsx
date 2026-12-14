@@ -1,12 +1,17 @@
 import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
-import { formatDate, formatDayTime } from '@/core/format/dates'
+import { ageInYears, formatDate, formatDayTime } from '@/core/format/dates'
 import { usePatientMaternity } from '../hooks/useMaternity'
 import { MODE_LABELS } from './maternityDisplay'
 import { DeliveryBadge, HighRiskBadge, PregnancyBadge } from './Parts'
 
 /** Encadré « Maternité » de la fiche patient : grossesses, accouchements, naissance ici. */
-export function PatientMaternityCard({ patientId, gender, deceased }: { patientId: string; gender: string; deceased: boolean }) {
+export function PatientMaternityCard({ patientId, gender, birthDate, deceased }: {
+  patientId: string
+  gender: string
+  birthDate: string
+  deceased: boolean
+}) {
   const canView = useCan('maternity.view')
   const canFollow = useCan('maternity.follow_pregnancy')
   const canDeliver = useCan('maternity.record_delivery')
@@ -16,7 +21,8 @@ export function PatientMaternityCard({ patientId, gender, deceased }: { patientI
   if (gender !== 'F' && (isPending || isError || !data.birth)) return null
   const ongoing = data?.pregnancies.find((p) => p.status === 'ONGOING')
   const open = data?.deliveries.find((d) => d.status === 'IN_LABOR' || d.status === 'DELIVERED')
-  const female = gender === 'F' && !deceased
+  // Pas de suivi de grossesse proposé pour une enfant (nouveau-née comprise).
+  const female = gender === 'F' && !deceased && ageInYears(birthDate) >= 10
   return (
     <section aria-labelledby="maternity-title" className="rounded-sm border border-slate-200 p-4">
       <div className="flex flex-wrap items-center gap-3">
