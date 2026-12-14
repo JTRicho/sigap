@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { DEMO_TIMEZONE } from '@/core/config/app'
+import { ageInYears } from '@/core/format/dates'
 import { moduleColorVar, type ModuleColor } from '@/core/navigation/modules'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -161,6 +162,16 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                         className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--mod)"
                       >
                         {task.label}
+                      </Link>
+                    )}
+                    {/* Patiente enceinte : la sage-femme ou le gynécologue fait la CPN au lieu d'une consultation. */}
+                    {queue.code === 'CONSULTATION' && mine.gender === 'F' && ageInYears(mine.birth_date) >= 10
+                      && permissions.has('maternity.follow_pregnancy') && !confirmEnd && (
+                      <Link
+                        to={`/maternite/grossesses/nouvelle?${new URLSearchParams({ patient: mine.patient_id, ticket: mine.ticket_id, venue: mine.encounter_id }).toString()}`}
+                        className="inline-flex min-h-9 items-center rounded-sm border border-(--mod) px-3 py-2 text-sm font-medium text-(--mod) hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--mod)"
+                      >
+                        Faire la CPN
                       </Link>
                     )}
                     {(confirmEnd || !taskAvailable || task.canSkip) && (
