@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/maternityService'
-import type { AddendumDocument, CancelType, CloseOutcome, EndType } from '../types'
+import type { AddendumDocument, CancelType, CloseOutcome, EndType, StaffPermission } from '../types'
 
 export const maternityKeys = {
   all: ['maternity'] as const,
@@ -10,7 +10,8 @@ export const maternityKeys = {
   patient: (patientId: string) => ['maternity', 'patient', patientId] as const,
   ongoing: (patientId: string) => ['maternity', 'ongoing', patientId] as const,
   rooms: (facilityId: string) => ['maternity', 'rooms', facilityId] as const,
-  staff: (facilityId: string) => ['maternity', 'staff', facilityId] as const,
+  staff: (facilityId: string, permission: string) => ['maternity', 'staff', facilityId, permission] as const,
+  billing: (deliveryId: string) => ['maternity', 'billing', deliveryId] as const,
   caesareans: (deliveryId: string) => ['maternity', 'caesareans', deliveryId] as const,
 }
 
@@ -52,9 +53,14 @@ export function useDeliveryRooms(facilityId: string) {
   return useQuery({ queryKey: maternityKeys.rooms(facilityId), queryFn: () => service.listRooms(facilityId),
                     enabled: facilityId !== '', staleTime: 3_600_000 })
 }
-export function useMaternityStaff(facilityId: string, enabled = true) {
-  return useQuery({ queryKey: maternityKeys.staff(facilityId), queryFn: () => service.listStaff(facilityId),
+export function useMaternityStaff(facilityId: string, permission: StaffPermission, enabled = true) {
+  return useQuery({ queryKey: maternityKeys.staff(facilityId, permission),
+                    queryFn: () => service.listStaff(facilityId, permission),
                     enabled: enabled && facilityId !== '', staleTime: 600_000 })
+}
+export function useDeliveryBilling(deliveryId: string, enabled: boolean) {
+  return useQuery({ queryKey: maternityKeys.billing(deliveryId), queryFn: () => service.getDeliveryBilling(deliveryId),
+                    enabled: enabled && deliveryId !== '' })
 }
 export function useCaesareans(deliveryId: string, enabled: boolean) {
   return useQuery({ queryKey: maternityKeys.caesareans(deliveryId), queryFn: () => service.listCaesareans(deliveryId),

@@ -12,7 +12,7 @@ import {
 } from '../components/maternityDisplay'
 import { DeliveryBadge, Field, HighRiskBadge, Notice, Section } from '../components/Parts'
 import { HivStatus } from '../components/HivBadge'
-import { useDelivery } from '../hooks/useMaternity'
+import { useDelivery, useDeliveryBilling } from '../hooks/useMaternity'
 import type {
   CancelType, DeliveryDetail, DeliveryMode, DeliveryStatus, DischargeDestination, NewbornOutcome, NewbornWithRecord,
   Perineum, PlaceOfBirth, Presentation, ScreeningResult, Sex, StillbirthType,
@@ -78,6 +78,24 @@ function NewbornsTable({ newborns }: { newborns: NewbornWithRecord[] }) {
 }
 
 /** Dossier d'accouchement : admission, travail, naissance, nouveau-nés, sortie. */
+/** Où en est le forfait d'accouchement (la césarienne est facturée par le bloc). */
+function BillingField({ deliveryId }: { deliveryId: string }) {
+  const billing = useDeliveryBilling(deliveryId, true)
+  const b = billing.data
+  const value = billing.isPending
+    ? 'Chargement…'
+    : billing.isError
+      ? 'État indisponible'
+      : b?.status === 'PAID'
+        ? `Réglé (facture ${b.invoice_number ?? ''})`
+        : b?.status === 'DUE'
+          ? `Facturé (${b.invoice_number ?? ''}), pas encore réglé`
+          : b?.status === 'NOT_BILLED'
+            ? 'Pas encore facturé : la caisse le voit dans « Forfaits d’accouchement à facturer »'
+            : 'Pas de forfait d’accouchement (césarienne facturée par le bloc, ou naissance hors de la clinique)'
+  return <Field label="Forfait d’accouchement" value={value} />
+}
+
 export function DeliveryPage() {
   const { deliveryId = '' } = useParams()
   const canDeliver = useCan('maternity.record_delivery')
@@ -179,6 +197,7 @@ export function DeliveryPage() {
               {d.surgery_id && (
                 <Field label="Césarienne" value={<Link to={`/bloc/${d.surgery_id}`} className="underline">voir l’intervention</Link>} />
               )}
+              <BillingField deliveryId={d.id} />
               <div className="sm:col-span-3"><Field label="Complications" value={d.complications} /></div>
               <div className="sm:col-span-3"><Field label="Remarques" value={d.delivery_notes} /></div>
             </dl>

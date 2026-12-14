@@ -28,6 +28,7 @@ vi.mock('./services/maternityService', async (importOriginal) => {
     listRooms: vi.fn(), listStaff: vi.fn(), listCaesareans: vi.fn(), registerPregnancy: vi.fn(), updatePregnancy: vi.fn(),
     recordScreening: vi.fn(), closePregnancy: vi.fn(), recordVisit: vi.fn(), completeTicket: vi.fn(), admitForDelivery: vi.fn(),
     updateLabor: vi.fn(), cancelAdmission: vi.fn(), recordDelivery: vi.fn(), dischargeDelivery: vi.fn(), addAddendum: vi.fn(),
+    getDeliveryBilling: vi.fn(),
   }
 })
 
@@ -128,6 +129,7 @@ beforeEach(() => {
   service.getDelivery.mockResolvedValue(deliveryDetail())
   service.getPatientMaternity.mockResolvedValue({ pregnancies: [], deliveries: [], birth: null })
   service.listCaesareans.mockResolvedValue([])
+  service.getDeliveryBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
 })
 
 describe('aides d’affichage', () => {
@@ -395,6 +397,8 @@ describe('salle de naissance', () => {
     renderAt('/maternite/accouchements/d1')
     const user = userEvent.setup()
     expect(await screen.findByText('Mort-né macéré')).toBeInTheDocument()
+    expect(await screen.findByText(/la caisse le voit dans « Forfaits d’accouchement à facturer »/)).toBeInTheDocument()
+    expect(service.getDeliveryBilling).toHaveBeenCalledWith('d1')
     // Seul l'enfant né vivant a un devenir à la sortie.
     expect(screen.queryByLabelText(/Enfant 2/)).not.toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('La mère'), 'DECEASED')
@@ -407,6 +411,27 @@ describe('salle de naissance', () => {
     await waitFor(() => expect(service.dischargeDelivery).toHaveBeenCalledWith('d1', VERSION, {
       destination: 'HOME', newbornOutcomes: [{ newborn_id: 'n1', outcome: 'WITH_MOTHER' }], dischargedAt: null, notes: '',
     }))
+  })
+
+  it('forfait d’accouchement : réglé, à payer, ou sans objet (césarienne)', async () => {
+    loginAs(SAGE_FEMME)
+    const born = { status: 'CLOSED', delivered_at: '2026-12-13T10:00:00Z', delivery_mode: 'VAGINAL', place_of_birth: 'FACILITY',
+                   gestational_age_weeks: 39, delivered_by: 'u-sf', recorded_at: '2026-12-13T10:30:00Z' }
+    service.getDelivery.mockResolvedValue(deliveryDetail(born, { newborns: [baby()] }))
+    service.getDeliveryBilling.mockResolvedValue({ status: 'PAID', invoice_number: 'FAC-2026-000008' })
+    const router = renderAt('/maternite/accouchements/d1')
+    expect(await screen.findByText('Réglé (facture FAC-2026-000008)')).toBeInTheDocument()
+    service.getDeliveryBilling.mockResolvedValue({ status: 'NOT_BILLABLE', invoice_number: null })
+    service.getDelivery.mockResolvedValue(deliveryDetail({ ...born, id: 'd2' }, { newborns: [baby()] }))
+    await router.navigate('/maternite/accouchements/d2')
+    expect(await screen.findByText(/Pas de forfait d’accouchement \(césarienne facturée par le bloc/)).toBeInTheDocument()
+  })
+
+  it('le choix de l’accoucheur liste ceux qui ont le droit d’enregistrer une naissance', async () => {
+    loginAs(SAGE_FEMME)
+    renderAt('/maternite/accouchements/d1')
+    expect(await screen.findByLabelText('Mode d’accouchement')).toBeInTheDocument()
+    expect(service.listStaff).toHaveBeenCalledWith('f1', 'maternity.record_delivery')
   })
 
   it('sortie sans accouchement (évacuation), après confirmation', async () => {

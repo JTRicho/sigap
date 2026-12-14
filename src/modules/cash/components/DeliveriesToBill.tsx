@@ -1,0 +1,74 @@
+import { Link } from 'react-router'
+import { formatDayTime } from '@/core/format/dates'
+import { useDeliveriesToBill } from '../hooks/useCash'
+import { formatFcfa } from './money'
+
+const MODE_LABELS: Record<string, string> = {
+  VAGINAL: 'voie basse',
+  ASSISTED: 'voie basse assistée',
+}
+
+/** Forfaits d'accouchement à facturer : naissances par voie basse dont le forfait n'est pas encore facturé. */
+export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
+  const toBill = useDeliveriesToBill(facilityId)
+  const list = toBill.data ?? []
+  return (
+    <section aria-labelledby="forfaits-accouchement">
+      <h2 id="forfaits-accouchement" className="mb-2 font-semibold text-(--mod)">Forfaits d’accouchement à facturer</h2>
+      {toBill.isPending ? (
+        <p className="text-slate-600">Chargement…</p>
+      ) : toBill.isError ? (
+        <p role="alert" className="text-red-800">{toBill.error.message}</p>
+      ) : list.length === 0 ? (
+        <p className="text-slate-600">Aucun forfait à facturer.</p>
+      ) : (
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-slate-200 text-slate-600">
+            <tr>
+              <th className="py-1.5 pr-3 font-medium">Accouchement</th>
+              <th className="py-1.5 pr-3 font-medium">Patiente</th>
+              <th className="py-1.5 pr-3 font-medium">Forfait</th>
+              <th className="py-1.5 pr-3 text-right font-medium">Montant</th>
+              <th className="py-1.5"><span className="sr-only">Action</span></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.map((t) => (
+              <tr key={t.delivery_id}>
+                <td className="py-1.5 pr-3">
+                  <span className="font-mono">{t.delivery_number}</span>
+                  <span className="block text-xs text-slate-600">
+                    {MODE_LABELS[t.delivery_mode] ?? t.delivery_mode}
+                    {t.delivered_at ? ` · née le ${formatDayTime(t.delivered_at)}` : ''}
+                  </span>
+                </td>
+                <td className="py-1.5 pr-3">
+                  {t.patient_name}
+                  <span className="block font-mono text-xs text-slate-600">{t.patient_number}</span>
+                </td>
+                <td className="py-1.5 pr-3">{t.service_name ?? 'Aucun forfait au catalogue'}</td>
+                <td className="py-1.5 pr-3 text-right font-mono">
+                  {t.unit_price === null ? '—' : formatFcfa(Math.round((t.unit_price * (100 + (t.tax_rate ?? 0))) / 100))}
+                </td>
+                <td className="py-1.5 text-right">
+                  {t.service_active ? (
+                    <Link
+                      to={`/caisse/facturer?patient=${t.patient_id}&accouchement=${t.delivery_id}`}
+                      className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 text-sm font-medium text-white hover:brightness-95"
+                    >
+                      Facturer<span className="sr-only"> {t.delivery_number}</span>
+                    </Link>
+                  ) : (
+                    <span className="text-xs text-slate-700">
+                      {t.service_id === null ? 'Forfait absent du catalogue' : 'Forfait désactivé au catalogue'} : prévenir le directeur financier
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}

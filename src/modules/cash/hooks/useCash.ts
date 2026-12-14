@@ -12,6 +12,7 @@ export const cashKeys = {
   methods: ['cash', 'methods'] as const,
   receipt: (invoiceId: string) => ['cash', 'receipt', invoiceId] as const,
   surgeriesToBill: (facilityId: string) => ['cash', 'surgeries-to-bill', facilityId] as const,
+  deliveriesToBill: (facilityId: string) => ['cash', 'deliveries-to-bill', facilityId] as const,
 }
 
 export function useMyOpenSession(userId: string) {
@@ -49,6 +50,16 @@ export function useSurgeriesToBill(facilityId: string) {
   return useQuery({
     queryKey: cashKeys.surgeriesToBill(facilityId),
     queryFn: () => service.listSurgeriesToBill(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Forfaits d'accouchement à facturer (rafraîchis toutes les minutes : la maternité enregistre les naissances). */
+export function useDeliveriesToBill(facilityId: string) {
+  return useQuery({
+    queryKey: cashKeys.deliveriesToBill(facilityId),
+    queryFn: () => service.listDeliveriesToBill(facilityId),
     enabled: facilityId !== '',
     refetchInterval: 60_000,
   })
@@ -102,15 +113,17 @@ export function useInvoiceAndPay() {
         queryClient.invalidateQueries({ queryKey: ['queue'] }),
         queryClient.invalidateQueries({ queryKey: ['billing'] }),
         queryClient.invalidateQueries({ queryKey: ['surgery'] }),
+        queryClient.invalidateQueries({ queryKey: ['maternity'] }),
       ]),
     onError: (error) => {
       // Un prix a changé entre-temps (40001) : on recharge le catalogue pour afficher le nouveau total.
       if (error instanceof ServiceError && error.code === '40001') {
         return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
       }
-      // Forfait du bloc refusé (déjà facturé ailleurs, intervention annulée…) : la liste de la caisse se met à jour.
+      // Forfait refusé (déjà facturé ailleurs, intervention annulée…) : les listes de la caisse se mettent à jour.
       if (error instanceof ServiceError && error.code === '22023') {
         void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'deliveries-to-bill'] })
       }
       // Session clôturée entre-temps (par le directeur financier…) : l'écran le montrera.
       if (error instanceof ServiceError && error.message.includes('session de caisse')) {
@@ -175,6 +188,7 @@ function useInvalidateBilling() {
       queryClient.invalidateQueries({ queryKey: ['billing'] }),
       queryClient.invalidateQueries({ queryKey: ['waivers'] }),
       queryClient.invalidateQueries({ queryKey: ['surgery'] }),
+      queryClient.invalidateQueries({ queryKey: ['maternity'] }),
     ])
 }
 
@@ -187,6 +201,7 @@ export function useRequestWaiver() {
     onError: (error) => {
       if (error instanceof ServiceError && error.code === '22023') {
         void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'deliveries-to-bill'] })
       }
       if (error instanceof ServiceError && error.code === '40001') {
         return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
