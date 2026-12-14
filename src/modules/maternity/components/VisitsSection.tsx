@@ -7,9 +7,20 @@ import { useRecordVisit } from '../hooks/useMaternity'
 import type { AntenatalVisit, Presentation, RiskLevel, UrineProtein } from '../types'
 import {
   formatGestationalAge, formatYesNo, localInputToIso, options, parseOptionalDecimal, parseOptionalInt, parseYesNo,
-  PRESENTATION_LABELS, URINE_PROTEIN_LABELS, YES_NO_OPTIONS,
+  PRESENTATION_LABELS, URINE_PROTEIN_LABELS, visitAlerts, YES_NO_OPTIONS,
 } from './maternityDisplay'
 import { Notice, Section, TextAreaField } from './Parts'
+
+const RED = 'font-semibold text-red-800'
+
+function Alerts({ alerts }: { alerts: string[] }) {
+  if (alerts.length === 0) return null
+  return (
+    <ul role="note" className="space-y-1">
+      {alerts.map((a) => <li key={a} className="rounded-sm bg-red-50 px-2 py-1 text-sm font-semibold text-red-900">{a}</li>)}
+    </ul>
+  )
+}
 
 function VisitTable({ visits }: { visits: AntenatalVisit[] }) {
   if (visits.length === 0) return <p className="text-sm text-slate-600">Aucune consultation prénatale enregistrée ici.</p>
@@ -29,13 +40,19 @@ function VisitTable({ visits }: { visits: AntenatalVisit[] }) {
               <td>{formatDayTime(v.visited_at)}</td>
               <td>{formatGestationalAge(v.gestational_age_days) || '—'}</td>
               <td>{v.weight_kg !== null ? `${String(v.weight_kg).replace('.', ',')} kg` : '—'}</td>
-              <td>{v.systolic_bp !== null ? `${v.systolic_bp}/${v.diastolic_bp}` : '—'}</td>
+              <td className={(v.systolic_bp ?? 0) >= 140 || (v.diastolic_bp ?? 0) >= 90 ? RED : ''}>
+                {v.systolic_bp !== null ? `${v.systolic_bp}/${v.diastolic_bp}` : '—'}
+              </td>
               <td>{v.fundal_height_cm !== null ? `${v.fundal_height_cm} cm` : '—'}</td>
-              <td>{v.fetal_heart_rate ?? '—'}</td>
+              <td className={v.fetal_heart_rate !== null && (v.fetal_heart_rate < 110 || v.fetal_heart_rate > 160) ? RED : ''}>
+                {v.fetal_heart_rate ?? '—'}
+              </td>
               <td>{v.fetal_presentation ? PRESENTATION_LABELS[v.fetal_presentation as Presentation] : '—'}</td>
-              <td>{formatYesNo(v.fetal_movements) || '—'}</td>
+              <td className={v.fetal_movements === false ? RED : ''}>{formatYesNo(v.fetal_movements) || '—'}</td>
               <td>{formatYesNo(v.edema) || '—'}</td>
-              <td>{v.urine_protein ? URINE_PROTEIN_LABELS[v.urine_protein as UrineProtein] : '—'}</td>
+              <td className={v.urine_protein && !['NEG', 'TRACE'].includes(v.urine_protein) ? RED : ''}>
+                {v.urine_protein ? URINE_PROTEIN_LABELS[v.urine_protein as UrineProtein] : '—'}
+              </td>
               <td>{v.next_visit_date ? formatDate(v.next_visit_date) : '—'}</td>
               <td>{v.author_name ?? '—'}</td>
             </tr>
@@ -113,8 +130,8 @@ function VisitForm({ pregnancyId, currentRisk, encounterId, onDone, onCancel }: 
       <fieldset disabled={record.isPending} className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-4">
           <TextField label="Poids (kg)" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
-          <TextField label="TA systolique" inputMode="numeric" value={systolic} onChange={(e) => setSystolic(e.target.value)} />
-          <TextField label="TA diastolique" inputMode="numeric" value={diastolic} onChange={(e) => setDiastolic(e.target.value)} />
+          <TextField label="TA systolique (mmHg)" inputMode="numeric" value={systolic} onChange={(e) => setSystolic(e.target.value)} />
+          <TextField label="TA diastolique (mmHg)" inputMode="numeric" value={diastolic} onChange={(e) => setDiastolic(e.target.value)} />
           <TextField label="Hauteur utérine (cm)" inputMode="numeric" value={fundal} onChange={(e) => setFundal(e.target.value)} />
           <TextField label="Bruits du cœur fœtal (/min)" inputMode="numeric" value={fhr} onChange={(e) => setFhr(e.target.value)} />
           <SelectField label="Présentation" value={presentation} options={options(PRESENTATION_LABELS)}
@@ -133,6 +150,13 @@ function VisitForm({ pregnancyId, currentRisk, encounterId, onDone, onCancel }: 
           <TextField label="Date et heure (si pas maintenant)" type="datetime-local" value={visitedAt}
             onChange={(e) => setVisitedAt(e.target.value)} />
         </div>
+        <Alerts alerts={visitAlerts({
+          systolic_bp: Number.isNaN(parseOptionalInt(systolic)) ? null : parseOptionalInt(systolic),
+          diastolic_bp: Number.isNaN(parseOptionalInt(diastolic)) ? null : parseOptionalInt(diastolic),
+          fetal_heart_rate: Number.isNaN(parseOptionalInt(fhr)) ? null : parseOptionalInt(fhr),
+          fetal_movements: parseYesNo(movements),
+          urine_protein: protein || null,
+        })} />
         <TextAreaField label="Observations, traitements donnés" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </fieldset>
       {(formError || record.error) && <Notice tone="error">{formError ?? record.error?.message}</Notice>}

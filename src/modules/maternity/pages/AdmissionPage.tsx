@@ -1,14 +1,16 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
+import { todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
-import { localInputToIso, parseOptionalInt } from '../components/maternityDisplay'
-import { Notice, TextAreaField } from '../components/Parts'
+import { HivStatus } from '../components/HivBadge'
+import { localInputToIso, parseOptionalInt, pregnancyFlagsLine } from '../components/maternityDisplay'
+import { HighRiskBadge, Notice, TextAreaField } from '../components/Parts'
 import { useAdmitForDelivery, useDeliveryRooms, useMaternityBoard, useOngoingPregnancy } from '../hooks/useMaternity'
 
 /** Admission d'une patiente en salle de naissance (?patient=…). */
@@ -89,6 +91,14 @@ export function AdmissionPage() {
             </p>
           </div>
           {ongoing.isError && <Notice tone="error">{ongoing.error.message}</Notice>}
+          {ongoing.data && (
+            <p className="flex flex-wrap items-center gap-2 rounded-sm bg-slate-50 p-2 text-sm text-slate-900">
+              <span className="font-semibold">{pregnancyFlagsLine(ongoing.data, todayIso())}</span>
+              <span>·</span>
+              <HivStatus status={ongoing.data.hiv_status} />
+              <HighRiskBadge high={ongoing.data.risk_level === 'HIGH'} />
+            </p>
+          )}
           <fieldset disabled={admit.isPending} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">
               <SelectField label="Salle de naissance" placeholder="— pas encore —" value={room}

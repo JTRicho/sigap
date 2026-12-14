@@ -1,15 +1,17 @@
 import { Link, useParams } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
-import { formatDayTime } from '@/core/format/dates'
+import { formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { AddendaSection, type AddendumTarget } from '../components/AddendaSection'
 import { DeliveryForm } from '../components/DeliveryForm'
 import { CancelAdmissionSection, DischargeSection, LaborSection } from '../components/LaborSections'
 import {
-  CANCEL_TYPE_LABELS, DESTINATION_LABELS, formatGravidaParity, formatYesNo, MODE_LABELS, NEWBORN_OUTCOME_LABELS,
-  PERINEUM_LABELS, PLACE_LABELS, PRESENTATION_LABELS, SCREENING_LABELS, SEX_LABELS, STILLBIRTH_LABELS,
+  CANCEL_TYPE_LABELS, deliveryAlerts, DESTINATION_LABELS, formatGestationalAge, formatGravidaParity, formatYesNo,
+  gestationalAgeDays, isLowBirthWeight, MODE_LABELS, NEWBORN_OUTCOME_LABELS, PERINEUM_LABELS, PLACE_LABELS,
+  PRESENTATION_LABELS, SCREENING_LABELS, SEX_LABELS, STILLBIRTH_LABELS,
 } from '../components/maternityDisplay'
 import { DeliveryBadge, Field, HighRiskBadge, Notice, Section } from '../components/Parts'
+import { HivStatus } from '../components/HivBadge'
 import { useDelivery } from '../hooks/useMaternity'
 import type {
   CancelType, DeliveryDetail, DeliveryMode, DeliveryStatus, DischargeDestination, NewbornOutcome, NewbornWithRecord,
@@ -17,12 +19,13 @@ import type {
 } from '../types'
 
 function Screenings({ p }: { p: NonNullable<DeliveryDetail['pregnancy']> }) {
-  const items = [['VIH', p.hiv_status], ['AgHBs', p.hbsag_status], ['Syphilis', p.syphilis_status]] as const
+  const items = [['AgHBs', p.hbsag_status], ['Syphilis', p.syphilis_status]] as const
   return (
     <span>
-      {items.map(([label, s], i) => (
+      <HivStatus status={p.hiv_status} />
+      {items.map(([label, s]) => (
         <span key={label} className={s === 'POSITIVE' ? 'font-semibold text-red-800' : ''}>
-          {i > 0 && ' · '}{label} : {s ? SCREENING_LABELS[s as ScreeningResult] : 'non renseigné'}
+          {' · '}{label} : {s ? SCREENING_LABELS[s as ScreeningResult].toLowerCase() : 'non renseigné'}
         </span>
       ))}
     </span>
@@ -35,7 +38,7 @@ function NewbornsTable({ newborns }: { newborns: NewbornWithRecord[] }) {
       <table className="w-full text-sm">
         <thead className="text-left text-slate-600">
           <tr>
-            <th className="py-1">N°</th><th>Né à</th><th>Sexe</th><th>Issue</th><th>Poids</th><th>Apgar</th>
+            <th className="py-1">N°</th><th>Heure</th><th>Sexe</th><th>Issue</th><th>Poids</th><th>Apgar 1/5/10 min</th>
             <th>Présentation</th><th>Réanimation</th><th>Dossier</th><th>Devenir</th>
           </tr>
         </thead>
@@ -45,8 +48,11 @@ function NewbornsTable({ newborns }: { newborns: NewbornWithRecord[] }) {
               <td className="py-2 font-semibold">{n.birth_order}</td>
               <td>{formatDayTime(n.born_at)}</td>
               <td>{SEX_LABELS[n.sex as Sex]}</td>
-              <td>{n.outcome === 'LIVE_BIRTH' ? 'Né vivant' : STILLBIRTH_LABELS[n.stillbirth_type as StillbirthType]}</td>
-              <td>{n.birth_weight_g !== null ? `${n.birth_weight_g} g` : '—'}</td>
+              <td>{n.outcome === 'LIVE_BIRTH' ? 'Vivant' : STILLBIRTH_LABELS[n.stillbirth_type as StillbirthType]}</td>
+              <td className={isLowBirthWeight(n.birth_weight_g) ? 'font-semibold text-red-800' : ''}>
+                {n.birth_weight_g !== null ? `${n.birth_weight_g} g` : '—'}
+                {isLowBirthWeight(n.birth_weight_g) && <span className="block text-xs">Faible poids de naissance</span>}
+              </td>
               <td>{[n.apgar_1, n.apgar_5, n.apgar_10].filter((a) => a !== null).join(' / ') || '—'}</td>
               <td>{n.presentation ? PRESENTATION_LABELS[n.presentation as Presentation] : '—'}</td>
               <td>{n.resuscitation ? 'Oui' : 'Non'}</td>
@@ -126,8 +132,13 @@ export function DeliveryPage() {
             <Field label="Salle" value={data.roomName} />
             <Field label="Admise le" value={`${formatDayTime(d.admitted_at)}${data.admittedByName ? ` par ${data.admittedByName}` : ''}`} />
             <Field label="Début du travail" value={d.labor_started_at ? formatDayTime(d.labor_started_at) : ''} />
+            <Field label="Terme à l’admission" value={data.pregnancy
+              ? formatGestationalAge(gestationalAgeDays(data.pregnancy.lmp_date, data.pregnancy.expected_due_date, todayIso(new Date(d.admitted_at)))) || 'inconnu'
+              : ''} />
             <Field label="Gestité / parité" value={data.pregnancy ? formatGravidaParity(data.pregnancy.gravida, data.pregnancy.parity) : ''} />
-            <div className="sm:col-span-2">
+            <Field label="Risque" value={data.pregnancy?.risk_level === 'HIGH'
+              ? <span className="font-semibold text-red-800">Grossesse à risque</span> : 'Normal'} />
+            <div className="sm:col-span-3">
               <Field label="Dépistages" value={data.pregnancy ? <Screenings p={data.pregnancy} /> : ''} />
             </div>
             {data.pregnancy?.risk_factors && <div className="sm:col-span-3"><Field label="Facteurs de risque" value={data.pregnancy.risk_factors} /></div>}
@@ -143,8 +154,8 @@ export function DeliveryPage() {
 
         {status === 'CANCELLED' && (
           <Notice tone="info">
-            Sortie sans accouchement le {d.cancelled_at ? formatDayTime(d.cancelled_at) : ''} :{' '}
-            {CANCEL_TYPE_LABELS[d.cancel_type as CancelType]}. Motif : {d.cancel_reason}
+            Sortie sans accouchement le {d.cancelled_at ? formatDayTime(d.cancelled_at) : ''} —{' '}
+            {CANCEL_TYPE_LABELS[d.cancel_type as CancelType].toLowerCase()}. Motif : {d.cancel_reason}
           </Notice>
         )}
 
@@ -153,11 +164,14 @@ export function DeliveryPage() {
 
         {born && (
           <Section title="Naissance">
+            {deliveryAlerts(d.blood_loss_ml, d.gestational_age_weeks).map((a) => (
+              <p key={a} role="note" className="rounded-sm bg-red-50 px-2 py-1 text-sm font-semibold text-red-900">{a}</p>
+            ))}
             <dl className="grid gap-3 sm:grid-cols-3">
               <Field label="Mode" value={d.delivery_mode ? MODE_LABELS[d.delivery_mode as DeliveryMode] : ''} />
               <Field label="Lieu" value={d.place_of_birth ? PLACE_LABELS[d.place_of_birth as PlaceOfBirth] : ''} />
               <Field label="Terme" value={d.gestational_age_weeks ? `${d.gestational_age_weeks} SA` : ''} />
-              <Field label="Accouchée par" value={data.deliveredByName} />
+              <Field label="Accouchement réalisé par" value={data.deliveredByName} />
               <Field label="Pertes sanguines" value={d.blood_loss_ml !== null ? `${d.blood_loss_ml} ml` : ''} />
               <Field label="Périnée" value={d.perineum ? PERINEUM_LABELS[d.perineum as Perineum] : ''} />
               <Field label="Ocytocine (GATPA)" value={formatYesNo(d.oxytocin_given)} />

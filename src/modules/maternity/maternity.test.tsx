@@ -158,12 +158,24 @@ describe('aides d’affichage', () => {
   })
 })
 
+describe('alertes', () => {
+  it('signale TA élevée, BCF anormaux, absence de MAF, hémorragie et prématurité', async () => {
+    const { visitAlerts, deliveryAlerts } = await import('./components/maternityDisplay')
+    expect(visitAlerts({ systolic_bp: 150, diastolic_bp: 95, fetal_heart_rate: 100, fetal_movements: false, urine_protein: '2+' }))
+      .toEqual(['TA élevée avec protéinurie : pré-éclampsie probable', 'BCF anormaux (normal : 110 à 160)', 'Pas de mouvements actifs fœtaux'])
+    expect(visitAlerts({ systolic_bp: 120, diastolic_bp: 80, fetal_heart_rate: 140, fetal_movements: true, urine_protein: 'NEG' })).toEqual([])
+    expect(deliveryAlerts(600, 35)).toEqual(['Hémorragie du post-partum (≥ 500 ml)', 'Prématuré (< 37 SA)'])
+    expect(deliveryAlerts(300, 39)).toEqual([])
+  })
+})
+
 describe('tableau', () => {
   it('montre la salle de naissance, les grossesses suivies (RDV dépassé) et les sorties', async () => {
     loginAs(SAGE_FEMME)
     service.getBoard.mockResolvedValue({
       inRoom: [{ id: 'd1', delivery_number: 'ACC-1', pregnancy_id: 'g1', status: 'IN_LABOR', admitted_at: '2026-12-13T08:00:00Z',
-                 labor_started_at: null, delivered_at: null, delivery_mode: null, roomName: 'Salle de naissance 1', patient: PATIENT_REF }],
+                 labor_started_at: null, delivered_at: null, delivery_mode: null, roomName: 'Salle de naissance 1', patient: PATIENT_REF,
+                 pregnancy: { lmp_date: null, expected_due_date: '2026-12-20', gravida: 1, parity: 0, risk_level: 'LOW', hiv_status: null } }],
       ongoing: [{ id: 'g2', pregnancy_number: 'GRO-2', status: 'ONGOING', lmp_date: null, expected_due_date: '2027-02-21',
                   risk_level: 'HIGH', created_at: '', referentName: 'Rita', nextVisitDate: '2020-01-01', visitCount: 3,
                   patient: { ...PATIENT_REF, id: 'p2', last_name: 'HOUNKPÈ', first_name: 'Aïcha' } }],
@@ -172,6 +184,8 @@ describe('tableau', () => {
     renderAt('/maternite')
     expect(await screen.findByText('Salle de naissance (1)')).toBeInTheDocument()
     expect(screen.getByText('En travail')).toBeInTheDocument()
+    expect(screen.getByText('VIH : non renseigné')).toBeInTheDocument()
+    expect(screen.getByText('G1 P0')).toBeInTheDocument()
     expect(screen.getByText('À risque')).toBeInTheDocument()
     expect(screen.getByText(/dépassé/)).toBeInTheDocument()
     expect(service.getBoard).toHaveBeenCalledWith('f1')
@@ -212,7 +226,8 @@ describe('suivi de grossesse et CPN', () => {
 
   it('va droit au dossier si la patiente a déjà une grossesse en cours', async () => {
     loginAs(SAGE_FEMME)
-    service.getOngoingPregnancy.mockResolvedValue({ id: 'g1', facility_id: 'f1' })
+    service.getOngoingPregnancy.mockResolvedValue({ id: 'g1', facility_id: 'f1', lmp_date: null, expected_due_date: null,
+                                                    gravida: 1, parity: 0, risk_level: 'LOW', hiv_status: null })
     const router = renderAt('/maternite/grossesses/nouvelle?patient=p1&ticket=t1&venue=v1')
     await waitFor(() => expect(router.state.location.pathname).toBe('/maternite/grossesses/g1'))
     expect(router.state.location.search).toBe('?ticket=t1&venue=v1')
@@ -226,10 +241,10 @@ describe('suivi de grossesse et CPN', () => {
     const user = userEvent.setup()
     await screen.findByText('Nouvelle consultation prénatale')
     await user.type(screen.getByLabelText('Poids (kg)'), '68,5')
-    await user.type(screen.getByLabelText('TA systolique'), '120')
+    await user.type(screen.getByLabelText('TA systolique (mmHg)'), '120')
     await user.click(screen.getByRole('button', { name: 'Enregistrer la CPN' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Tension : saisissez les deux chiffres')
-    await user.type(screen.getByLabelText('TA diastolique'), '80')
+    await user.type(screen.getByLabelText('TA diastolique (mmHg)'), '80')
     await user.selectOptions(screen.getByLabelText('Risque après cette CPN'), 'HIGH')
     await user.click(screen.getByRole('button', { name: 'Enregistrer la CPN' }))
     await waitFor(() => expect(service.recordVisit).toHaveBeenCalledWith('g1', expect.objectContaining({
@@ -308,7 +323,7 @@ describe('salle de naissance', () => {
     service.recordDelivery.mockResolvedValue(DELIVERY)
     renderAt('/maternite/accouchements/d1')
     const user = userEvent.setup()
-    expect(await screen.findByText(/VIH : Positif/)).toBeInTheDocument()
+    expect(await screen.findByText('VIH : positif')).toHaveClass('text-red-800')
     await user.selectOptions(screen.getByLabelText('Mode d’accouchement'), 'VAGINAL')
     await user.type(screen.getByLabelText('Terme (semaines)'), '38')
     await user.click(screen.getByRole('button', { name: '+ Ajouter un enfant (jumeaux…)' }))
@@ -405,9 +420,13 @@ describe('fiche patient', () => {
   it('un nouveau-né renvoie à l’accouchement de sa mère', async () => {
     loginAs(MEDECIN)
     patients.getPatient.mockResolvedValue({ patient: { ...PATIENT, gender: 'M' }, contact: null })
-    service.getPatientMaternity.mockResolvedValue({ pregnancies: [], deliveries: [], birth: { delivery_id: 'd1', delivery_number: 'ACC-2026-000001' } })
+    service.getPatientMaternity.mockResolvedValue({ pregnancies: [], deliveries: [], birth: {
+      delivery_id: 'd1', delivery_number: 'ACC-2026-000001', born_at: '2026-12-13T10:00:00Z', birth_weight_g: 2400, apgar_1: 8,
+      apgar_5: 9, gestational_age_weeks: 38, mother: { id: 'p1', last_name: 'AGOSSOU', first_name: 'Rachidatou' },
+    } })
     renderAt('/patients/p1')
     expect(await screen.findByRole('link', { name: 'ACC-2026-000001' })).toHaveAttribute('href', '/maternite/accouchements/d1')
+    expect(screen.getByText('2400 g · Apgar 8/9 · 38 SA')).toBeInTheDocument()
   })
 
   it('pas d’encadré pour un homme sans naissance ici', async () => {

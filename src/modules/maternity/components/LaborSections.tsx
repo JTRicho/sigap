@@ -135,6 +135,9 @@ export function DischargeSection({ delivery, newborns, onDone }: { delivery: Del
   const [confirm, setConfirm] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
+  // Sortie d'une mère vivante moins de 24 h après la naissance : signalée à la confirmation.
+  const [early, setEarly] = useState(false)
+
   function check(): boolean {
     if (!destination) { setFormError('Indiquez où va la mère.'); return false }
     for (const n of live) {
@@ -146,6 +149,9 @@ export function DischargeSection({ delivery, newborns, onDone }: { delivery: Del
       }
     }
     setFormError(null)
+    const leaveAt = at === '' ? Date.now() : new Date(localInputToIso(at) as string).getTime()
+    setEarly(destination !== 'DECEASED' && delivery.delivered_at !== null
+      && leaveAt - new Date(delivery.delivered_at).getTime() < 24 * 3600 * 1000)
     return true
   }
 
@@ -183,6 +189,7 @@ export function DischargeSection({ delivery, newborns, onDone }: { delivery: Del
         {confirm ? (
           <div className="space-y-2">
             <Notice tone="info">
+              {early && <strong className="block text-red-900">Sortie moins de 24 h après l’accouchement : confirmez que c’est voulu.</strong>}
               La sortie est définitive.
               {(destination === 'DECEASED' || Object.values(outcomes).includes('DECEASED'))
                 && ' Les décès seront enregistrés dans les dossiers patients.'}

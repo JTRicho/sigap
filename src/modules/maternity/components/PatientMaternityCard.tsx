@@ -39,12 +39,27 @@ export function PatientMaternityCard({ patientId, gender, deceased }: { patientI
       ) : (
         <div className="mt-2 space-y-2 text-sm">
           {data.birth && (
-            <p className="text-slate-800">
-              Né(e) à la clinique : accouchement{' '}
-              <Link to={`/maternite/accouchements/${data.birth.delivery_id}`} className="font-mono text-(--mod) underline">
-                {data.birth.delivery_number}
-              </Link>
-            </p>
+            <div className="space-y-1 text-slate-800">
+              <p>
+                Né(e) à la clinique le {formatDayTime(data.birth.born_at)} : accouchement{' '}
+                <Link to={`/maternite/accouchements/${data.birth.delivery_id}`} className="font-mono text-(--mod) underline">
+                  {data.birth.delivery_number}
+                </Link>
+                {data.birth.mother && (
+                  <>
+                    {' '}· mère{' '}
+                    <Link to={`/patients/${data.birth.mother.id}`} className="underline">
+                      {data.birth.mother.last_name} {data.birth.mother.first_name}
+                    </Link>
+                  </>
+                )}
+              </p>
+              <p className="text-slate-700">
+                {[data.birth.birth_weight_g !== null ? `${data.birth.birth_weight_g} g` : '',
+                  data.birth.apgar_1 !== null ? `Apgar ${data.birth.apgar_1}/${data.birth.apgar_5 ?? '?'}` : '',
+                  data.birth.gestational_age_weeks ? `${data.birth.gestational_age_weeks} SA` : ''].filter(Boolean).join(' · ')}
+              </p>
+            </div>
           )}
           {data.pregnancies.length === 0 && data.deliveries.length === 0 && !data.birth && (
             <p className="text-slate-600">Aucun suivi de grossesse.</p>

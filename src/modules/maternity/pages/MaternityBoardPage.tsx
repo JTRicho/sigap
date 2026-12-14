@@ -2,7 +2,8 @@ import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { formatGestationalAge, gestationalAgeDays, MODE_LABELS } from '../components/maternityDisplay'
+import { HivStatus } from '../components/HivBadge'
+import { formatGestationalAge, formatGravidaParity, gestationalAgeDays, MODE_LABELS } from '../components/maternityDisplay'
 import { DeliveryBadge, HighRiskBadge } from '../components/Parts'
 import { useMaternityBoard } from '../hooks/useMaternity'
 import type { DeliverySummary, PatientRef } from '../types'
@@ -47,13 +48,16 @@ export function MaternityBoardPage() {
             ) : (
               <table className="w-full text-sm">
                 <thead className="text-left text-slate-600">
-                  <tr><th className="py-1">Salle</th><th>Patiente</th><th>Admise le</th><th>Début du travail</th><th>État</th></tr>
+                  <tr><th className="py-1">Salle</th><th>Patiente</th><th>Terme</th><th>G/P</th><th>VIH</th><th>Admise le</th><th>Début du travail</th><th>État</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.inRoom.map((d) => (
                     <tr key={d.id}>
                       <td className="py-2">{d.roomName ?? '—'}</td>
-                      <td><DeliveryLink d={d} /></td>
+                      <td><DeliveryLink d={d} /> <HighRiskBadge high={d.pregnancy?.risk_level === 'HIGH'} /></td>
+                      <td>{d.pregnancy ? formatGestationalAge(gestationalAgeDays(d.pregnancy.lmp_date, d.pregnancy.expected_due_date, today)) || '—' : '—'}</td>
+                      <td>{d.pregnancy ? formatGravidaParity(d.pregnancy.gravida, d.pregnancy.parity) || '—' : '—'}</td>
+                      <td><HivStatus status={d.pregnancy?.hiv_status ?? null} /></td>
                       <td>{formatDayTime(d.admitted_at)}</td>
                       <td>{d.labor_started_at ? formatDayTime(d.labor_started_at) : '—'}</td>
                       <td>
@@ -79,7 +83,9 @@ export function MaternityBoardPage() {
                   <tr><th className="py-1">Patiente</th><th>Terme aujourd’hui</th><th>Terme prévu</th><th>CPN</th><th>Prochain RDV</th><th>Référent</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {data.ongoing.map((p) => (
+                  {data.ongoing.map((p) => {
+                    const ga = gestationalAgeDays(p.lmp_date, p.expected_due_date, today)
+                    return (
                     <tr key={p.id}>
                       <td className="py-2">
                         <Link to={`/maternite/grossesses/${p.id}`} className="font-medium text-slate-900 underline">
@@ -87,23 +93,27 @@ export function MaternityBoardPage() {
                         </Link>{' '}
                         <HighRiskBadge high={p.risk_level === 'HIGH'} />
                       </td>
-                      <td>{formatGestationalAge(gestationalAgeDays(p.lmp_date, p.expected_due_date, today)) || '—'}</td>
+                      <td>
+                        {formatGestationalAge(ga) || '—'}
+                        {ga !== null && ga >= 259 && <span className="ml-1 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">À terme</span>}
+                      </td>
                       <td>{formatDate(p.expected_due_date)}</td>
-                      <td>{p.visitCount}</td>
+                      <td className={p.visitCount === 0 ? 'font-semibold text-red-800' : ''}>{p.visitCount}</td>
                       <td className={p.nextVisitDate && p.nextVisitDate < today ? 'font-semibold text-red-800' : ''}>
                         {p.nextVisitDate ? formatDate(p.nextVisitDate) : '—'}
                         {p.nextVisitDate && p.nextVisitDate < today && ' (dépassé)'}
                       </td>
                       <td>{p.referentName ?? '—'}</td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             )}
           </section>
 
           <section aria-labelledby="mat-recentes">
-            <h3 id="mat-recentes" className="mb-2 text-base font-semibold text-slate-800">Sorties ou annulées (30 derniers jours)</h3>
+            <h3 id="mat-recentes" className="mb-2 text-base font-semibold text-slate-800">Sorties récentes (30 derniers jours)</h3>
             {data.recent.length === 0 ? (
               <p className="text-sm text-slate-600">Aucune.</p>
             ) : (

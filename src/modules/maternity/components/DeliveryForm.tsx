@@ -8,7 +8,7 @@ import { useCaesareans, useMaternityStaff, useRecordDelivery } from '../hooks/us
 import type { NewbornPayload } from '../services/maternityService'
 import type { DeliveryDetail, DeliveryMode, Perineum, PlaceOfBirth } from '../types'
 import {
-  gestationalAgeDays, MODE_LABELS, options, parseOptionalInt, parseYesNo, PERINEUM_LABELS,
+  deliveryAlerts, gestationalAgeDays, isLowBirthWeight, MODE_LABELS, options, parseOptionalInt, parseYesNo, PERINEUM_LABELS,
   PLACE_LABELS, PRESENTATION_LABELS, SEX_LABELS, STILLBIRTH_LABELS, YES_NO_OPTIONS,
 } from './maternityDisplay'
 import { emptyBaby, toNewbornPayload, type BabyRow } from './newbornForm'
@@ -28,8 +28,8 @@ function BabyFields({ baby, rank, onChange, onRemove }: {
         <TextField label="Heure de naissance" type="datetime-local" value={baby.bornAt} onChange={(e) => onChange({ bornAt: e.target.value })} />
         <SelectField label="Sexe" placeholder="— choisir —" value={baby.sex} options={options(SEX_LABELS)}
           onChange={(e) => onChange({ sex: e.target.value })} />
-        <SelectField label="Né vivant ?" placeholder="— choisir —" value={baby.outcome}
-          options={[{ value: 'LIVE_BIRTH', label: 'Né vivant' }, { value: 'STILLBIRTH', label: 'Mort-né' }]}
+        <SelectField label="Issue" placeholder="— choisir —" value={baby.outcome}
+          options={[{ value: 'LIVE_BIRTH', label: 'Vivant' }, { value: 'STILLBIRTH', label: 'Mort-né' }]}
           onChange={(e) => onChange({ outcome: e.target.value || 'LIVE_BIRTH' })} />
         {!live && (
           <SelectField label="Type de mort-né" placeholder="— choisir —" value={baby.stillbirthType} options={options(STILLBIRTH_LABELS)}
@@ -37,7 +37,12 @@ function BabyFields({ baby, rank, onChange, onRemove }: {
         )}
         <SelectField label="Présentation" value={baby.presentation} options={options(PRESENTATION_LABELS)}
           onChange={(e) => onChange({ presentation: e.target.value })} />
-        <TextField label="Poids (g)" inputMode="numeric" value={baby.weight} onChange={(e) => onChange({ weight: e.target.value })} />
+        <div>
+          <TextField label="Poids (g)" inputMode="numeric" value={baby.weight} onChange={(e) => onChange({ weight: e.target.value })} />
+          {isLowBirthWeight(Number.isNaN(parseOptionalInt(baby.weight)) ? null : parseOptionalInt(baby.weight)) && (
+            <p className="mt-1 text-xs font-semibold text-red-800">Faible poids de naissance</p>
+          )}
+        </div>
         <TextField label="Taille (cm)" inputMode="decimal" value={baby.length} onChange={(e) => onChange({ length: e.target.value })} />
         <TextField label="Périmètre crânien (cm)" inputMode="decimal" value={baby.head} onChange={(e) => onChange({ head: e.target.value })} />
         {live && (
@@ -136,7 +141,7 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
                 }))}
                 onChange={(e) => setSurgeryId(e.target.value)} />
             )}
-            <SelectField label="Accouchée par" placeholder="— choisir —" value={by}
+            <SelectField label="Accouchement réalisé par" placeholder="— choisir —" value={by}
               options={(staff.data ?? []).map((s) => ({ value: s.user_id, label: s.display_name }))}
               onChange={(e) => setBy(e.target.value)} />
             <TextField label="Pertes sanguines (ml)" inputMode="numeric" value={bloodLoss} onChange={(e) => setBloodLoss(e.target.value)} />
@@ -146,6 +151,10 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
             <SelectField label="Ocytocine donnée (GATPA)" value={oxytocin} options={YES_NO_OPTIONS} onChange={(e) => setOxytocin(e.target.value)} />
             <SelectField label="Placenta complet" value={placenta} options={YES_NO_OPTIONS} onChange={(e) => setPlacenta(e.target.value)} />
           </div>
+          {deliveryAlerts(
+            Number.isNaN(parseOptionalInt(bloodLoss)) ? null : parseOptionalInt(bloodLoss),
+            Number.isNaN(parseOptionalInt(weeks)) ? null : parseOptionalInt(weeks),
+          ).map((a) => <p key={a} role="note" className="rounded-sm bg-red-50 px-2 py-1 text-sm font-semibold text-red-900">{a}</p>)}
           {mode === 'CESAREAN' && caesareans.data?.length === 0 && (
             <Notice tone="info">Aucune césarienne commencée au bloc pour cette patiente : elle doit d’abord être opérée au bloc.</Notice>
           )}

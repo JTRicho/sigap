@@ -15,7 +15,7 @@ export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
   IN_LABOR: 'En travail',
   DELIVERED: 'Accouchée',
   CLOSED: 'Sortie',
-  CANCELLED: 'Admission annulée',
+  CANCELLED: 'Sortie sans accouchement',
 }
 
 export const STATUS_TONES: Record<PregnancyStatus | DeliveryStatus, string> = {
@@ -72,15 +72,15 @@ export const PLACE_LABELS: Record<PlaceOfBirth, string> = {
 
 export const PERINEUM_LABELS: Record<Perineum, string> = {
   INTACT: 'Intact',
-  TEAR_1: 'Déchirure 1er degré',
-  TEAR_2: 'Déchirure 2e degré',
-  TEAR_3: 'Déchirure 3e degré',
-  TEAR_4: 'Déchirure 4e degré',
+  TEAR_1: 'Déchirure du 1er degré',
+  TEAR_2: 'Déchirure du 2e degré',
+  TEAR_3: 'Déchirure du 3e degré',
+  TEAR_4: 'Déchirure du 4e degré',
   EPISIOTOMY: 'Épisiotomie',
 }
 
 export const CANCEL_TYPE_LABELS: Record<CancelType, string> = {
-  FALSE_LABOR: 'Faux travail : la patiente rentre chez elle',
+  FALSE_LABOR: 'Faux travail, retour à domicile',
   REFERRED: 'Évacuée vers un autre établissement',
   MATERNAL_DEATH: 'Décès de la mère avant l’accouchement',
   ERROR: 'Erreur de saisie',
@@ -189,4 +189,43 @@ export function passageParams(params: URLSearchParams): string {
   }
   const s = keep.toString()
   return s === '' ? '' : `?${s}`
+}
+
+/** Alertes d'une CPN (n'empêchent pas l'enregistrement). */
+export function visitAlerts(v: {
+  systolic_bp: number | null
+  diastolic_bp: number | null
+  fetal_heart_rate: number | null
+  fetal_movements: boolean | null
+  urine_protein: string | null
+}): string[] {
+  const alerts: string[] = []
+  const highBp = (v.systolic_bp ?? 0) >= 140 || (v.diastolic_bp ?? 0) >= 90
+  const protein = v.urine_protein !== null && v.urine_protein !== 'NEG' && v.urine_protein !== 'TRACE'
+  if (highBp) alerts.push(protein ? 'TA élevée avec protéinurie : pré-éclampsie probable' : 'TA élevée : rechercher une pré-éclampsie')
+  if (v.fetal_heart_rate !== null && (v.fetal_heart_rate < 110 || v.fetal_heart_rate > 160)) alerts.push('BCF anormaux (normal : 110 à 160)')
+  if (v.fetal_movements === false) alerts.push('Pas de mouvements actifs fœtaux')
+  return alerts
+}
+
+/** Alertes de la naissance. */
+export function deliveryAlerts(bloodLossMl: number | null, weeks: number | null): string[] {
+  const alerts: string[] = []
+  if (bloodLossMl !== null && bloodLossMl >= 500) alerts.push('Hémorragie du post-partum (≥ 500 ml)')
+  if (weeks !== null && weeks < 37) alerts.push('Prématuré (< 37 SA)')
+  return alerts
+}
+
+/** Faible poids de naissance. */
+export function isLowBirthWeight(grams: number | null): boolean {
+  return grams !== null && grams < 2500
+}
+
+/** Ligne de repères : « 39 SA + 2 j · G1 P0 · VIH : non renseigné ». */
+export function pregnancyFlagsLine(
+  p: { lmp_date: string | null; expected_due_date: string | null; gravida: number | null; parity: number | null },
+  on: string,
+): string {
+  return [formatGestationalAge(gestationalAgeDays(p.lmp_date, p.expected_due_date, on)) || 'terme inconnu',
+          formatGravidaParity(p.gravida, p.parity)].filter(Boolean).join(' · ')
 }

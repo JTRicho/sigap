@@ -3,7 +3,7 @@ import { getSupabase } from '@/core/supabase/client'
 import type {
   AddendumDocument, AntenatalVisit, Caesarean, CancelType, CloseOutcome, Delivery, DeliveryDetail, DeliveryMode,
   DeliveryRoom, DeliverySummary, DischargeDestination, EndType, MaternityAddendum, NewbornOutcome, NewbornWithRecord,
-  PatientRef, Perineum, PlaceOfBirth, Pregnancy, PregnancyDetail, PregnancySummary, Presentation, RiskLevel,
+  PatientRef, Perineum, PlaceOfBirth, Pregnancy, PregnancyDetail, PregnancyFlags, PregnancySummary, Presentation, RiskLevel,
   ScreeningResult, StaffMember, UrineProtein,
 } from '../types'
 
@@ -13,15 +13,17 @@ const PATIENT = 'patient:patients(id, last_name, first_name, patient_number, gen
 
 // Les accouchements n'ont pas de lien direct vers patients : on passe par la grossesse.
 const DELIVERY_SELECT = 'id, delivery_number, pregnancy_id, status, admitted_at, labor_started_at, delivered_at, '
-  + `delivery_mode, room:delivery_rooms(name), pregnancy:pregnancies!deliveries_pregnancy(${PATIENT})`
+  + 'delivery_mode, room:delivery_rooms(name), pregnancy:pregnancies!deliveries_pregnancy('
+  + `lmp_date, expected_due_date, gravida, parity, risk_level, hiv_status, ${PATIENT})`
 
-type DeliveryRow = Omit<DeliverySummary, 'roomName' | 'patient'> & {
+type DeliveryRow = Omit<DeliverySummary, 'roomName' | 'patient' | 'pregnancy'> & {
   room: { name: string } | null
-  pregnancy: { patient: PatientRef | null } | null
+  pregnancy: (PregnancyFlags & { patient: PatientRef | null }) | null
 }
 
 function toDeliverySummary({ room, pregnancy, ...row }: DeliveryRow): DeliverySummary {
-  return { ...row, roomName: room?.name ?? null, patient: pregnancy?.patient ?? null }
+  const { patient = null, ...flags } = pregnancy ?? {}
+  return { ...row, roomName: room?.name ?? null, patient, pregnancy: pregnancy ? (flags as PregnancyFlags) : null }
 }
 
 const PREGNANCY_SELECT = 'id, pregnancy_number, status, lmp_date, expected_due_date, risk_level, created_at, '
@@ -71,11 +73,22 @@ export async function getBoard(facilityId: string): Promise<MaternityBoard> {
   }
 }
 
+export interface BirthSummary {
+  delivery_id: string
+  delivery_number: string
+  born_at: string
+  birth_weight_g: number | null
+  apgar_1: number | null
+  apgar_5: number | null
+  gestational_age_weeks: number | null
+  mother: { id: string; last_name: string; first_name: string } | null
+}
+
 export interface PatientMaternity {
   pregnancies: PregnancySummary[]
   deliveries: DeliverySummary[]
-  /** Si la patiente est née ici : l'accouchement de sa mère. */
-  birth: { delivery_id: string; delivery_number: string } | null
+  /** Si la patiente est née ici : l'accouchement de sa mère et le résumé de la naissance. */
+  birth: BirthSummary | null
 }
 
 export async function getPatientMaternity(patientId: string): Promise<PatientMaternity> {
@@ -85,15 +98,25 @@ export async function getPatientMaternity(patientId: string): Promise<PatientMat
       .order('created_at', { ascending: false }).limit(30),
     supabase.from('deliveries').select(DELIVERY_SELECT).eq('patient_id', patientId)
       .order('admitted_at', { ascending: false }).limit(30),
-    supabase.from('newborns').select('delivery:deliveries!newborns_delivery(id, delivery_number)').eq('patient_id', patientId)
-      .maybeSingle(),
+    supabase.from('newborns').select('born_at, birth_weight_g, apgar_1, apgar_5, delivery:deliveries!newborns_delivery(id, '
+      + 'delivery_number, gestational_age_weeks, pregnancy:pregnancies!deliveries_pregnancy(patient:patients(id, last_name, first_name)))')
+      .eq('patient_id', patientId).maybeSingle(),
   ])
   for (const r of [pregnancies, deliveries, birth]) if (r.error) throw toServiceError(r.error)
-  const born = birth.data as unknown as { delivery: { id: string; delivery_number: string } | null } | null
+  const born = birth.data as unknown as (Pick<BirthSummary, 'born_at' | 'birth_weight_g' | 'apgar_1' | 'apgar_5'> & {
+    delivery: { id: string; delivery_number: string; gestational_age_weeks: number | null
+                pregnancy: { patient: BirthSummary['mother'] } | null } | null
+  }) | null
   return {
     pregnancies: (pregnancies.data as unknown as PregnancyRow[]).map(toPregnancySummary),
     deliveries: (deliveries.data as unknown as DeliveryRow[]).map(toDeliverySummary),
-    birth: born?.delivery ? { delivery_id: born.delivery.id, delivery_number: born.delivery.delivery_number } : null,
+    birth: born?.delivery
+      ? {
+          delivery_id: born.delivery.id, delivery_number: born.delivery.delivery_number, born_at: born.born_at,
+          birth_weight_g: born.birth_weight_g, apgar_1: born.apgar_1, apgar_5: born.apgar_5,
+          gestational_age_weeks: born.delivery.gestational_age_weeks, mother: born.delivery.pregnancy?.patient ?? null,
+        }
+      : null,
   }
 }
 
@@ -174,11 +197,12 @@ export async function getDelivery(id: string): Promise<DeliveryDetail | null> {
 }
 
 /** Grossesse en cours d'une patiente (une au plus). */
-export async function getOngoingPregnancy(patientId: string): Promise<{ id: string; facility_id: string } | null> {
-  const { data, error } = await getSupabase().from('pregnancies').select('id, facility_id').eq('patient_id', patientId)
+export async function getOngoingPregnancy(patientId: string): Promise<(PregnancyFlags & { id: string; facility_id: string }) | null> {
+  const { data, error } = await getSupabase().from('pregnancies')
+    .select('id, facility_id, lmp_date, expected_due_date, gravida, parity, risk_level, hiv_status').eq('patient_id', patientId)
     .eq('status', 'ONGOING').maybeSingle()
   if (error) throw toServiceError(error)
-  return data
+  return data as (PregnancyFlags & { id: string; facility_id: string }) | null
 }
 
 export async function listRooms(facilityId: string): Promise<DeliveryRoom[]> {

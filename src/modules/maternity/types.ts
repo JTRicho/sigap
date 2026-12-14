@@ -64,6 +64,17 @@ export interface DeliverySummary {
   delivery_mode: DeliveryMode | null
   roomName: string | null
   patient: PatientRef | null
+  /** Repères de la grossesse à voir avant d'agir. */
+  pregnancy: PregnancyFlags | null
+}
+
+export interface PregnancyFlags {
+  lmp_date: string | null
+  expected_due_date: string | null
+  gravida: number | null
+  parity: number | null
+  risk_level: RiskLevel
+  hiv_status: ScreeningResult | null
 }
 
 export type AntenatalVisit = AntenatalVisitRow & { author_name: string | null }
