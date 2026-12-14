@@ -320,7 +320,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
             <Button variant="outline" onClick={() => { pay.reset(); setWithoutTicket(true) }}>Encaisser sans terminer le passage</Button>
           )}
           {!pay.isPending && (
-            <Button variant="outline" onClick={() => switchMode('waiver')}>Le patient ne peut pas payer : demander une dispense</Button>
+            <Button variant="outline" onClick={() => switchMode('waiver')}>{forfait?.kind === 'delivery' ? 'La patiente' : 'Le patient'} ne peut pas payer : demander une dispense</Button>
           )}
           {!pay.isPending && <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>}
         </div>
@@ -401,7 +401,7 @@ export function InvoiceNewPage() {
         </p>
       ) : forfaitId && !forfaitRow ? (
         <p className="text-slate-700">
-          {surgeryId ? 'Cette intervention n’est plus à facturer (déjà facturée ou annulée).' : 'Cet accouchement n’est plus à facturer (déjà facturé).'}{' '}
+          {surgeryId ? 'Cette intervention n’est plus à facturer (déjà facturée ou annulée).' : 'Cet accouchement n’est pas (ou plus) à facturer dans votre établissement.'}{' '}
           <Link to="/caisse" className="font-medium text-(--mod) underline">Revenir à la caisse</Link>
         </p>
       ) : forfaitRow && !catalog.data?.some((c) => c.id === forfaitRow.serviceId) ? (
@@ -417,6 +417,8 @@ export function InvoiceNewPage() {
             </p>
           </div>
           <InvoiceForm
+            // Un autre forfait (lien suivi sans quitter la page) : formulaire neuf, avec sa ligne et ses identifiants.
+            key={forfaitRow ? `${forfaitRow.kind}:${forfaitRow.id}` : 'actes'}
             userId={user.userId}
             patientId={patientId}
             facilityId={user.facilityId}

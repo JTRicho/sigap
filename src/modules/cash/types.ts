@@ -123,7 +123,11 @@ export type SurgeryToBill = Omit<SurgeryToBillRow, 'service_id' | 'service_name'
 /** Forfait d'accouchement à facturer : voie basse née dans l'établissement, sans facture non annulée. */
 type DeliveryToBillRow = Functions['deliveries_to_bill']['Returns'][number]
 /** Mode sans forfait au catalogue : colonnes du forfait vides. */
-export type DeliveryToBill = Omit<DeliveryToBillRow, 'service_id' | 'service_name' | 'unit_price' | 'tax_rate' | 'service_active'> & {
+export type DeliveryToBill = Omit<DeliveryToBillRow, 'service_id' | 'service_name' | 'unit_price' | 'tax_rate' | 'service_active'
+  | 'discharged_at' | 'discharge_destination'> & {
+  /** Sortie de la mère (null : encore hospitalisée). */
+  discharged_at: string | null
+  discharge_destination: string | null
   service_id: string | null
   service_name: string | null
   unit_price: number | null

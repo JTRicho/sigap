@@ -2314,7 +2314,7 @@ isOneToOne: false
       } },
 "deliveries_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
-              "delivered_at": string,"delivery_id": string,"delivery_mode": string,"delivery_number": string,"patient_id": string,"patient_name": string,"patient_number": string,"service_active": boolean,"service_id": string,"service_name": string,"tax_rate": number,"unit_price": number
+              "delivered_at": string,"delivery_id": string,"delivery_mode": string,"delivery_number": string,"discharge_destination": string,"discharged_at": string,"patient_id": string,"patient_name": string,"patient_number": string,"service_active": boolean,"service_id": string,"service_name": string,"tax_rate": number,"unit_price": number
             }[]
                            },
 "delivery_billing":

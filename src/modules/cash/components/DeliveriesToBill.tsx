@@ -8,7 +8,10 @@ const MODE_LABELS: Record<string, string> = {
   ASSISTED: 'voie basse assistée',
 }
 
-/** Forfaits d'accouchement à facturer : naissances par voie basse dont le forfait n'est pas encore facturé. */
+/**
+ * Forfaits d'accouchement à facturer : naissances par voie basse dont le forfait n'est pas encore facturé.
+ * Les mères déjà sorties sans payer viennent en tête (à relancer).
+ */
 export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
   const toBill = useDeliveriesToBill(facilityId)
   const list = toBill.data ?? []
@@ -39,8 +42,13 @@ export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
                   <span className="font-mono">{t.delivery_number}</span>
                   <span className="block text-xs text-slate-600">
                     {MODE_LABELS[t.delivery_mode] ?? t.delivery_mode}
-                    {t.delivered_at ? ` · née le ${formatDayTime(t.delivered_at)}` : ''}
+                    {t.delivered_at ? ` · accouchée le ${formatDayTime(t.delivered_at)}` : ''}
                   </span>
+                  {t.discharge_destination === 'DECEASED' ? (
+                    <span className="block text-xs font-semibold text-red-800">Mère décédée : voir avec la direction avant de solliciter la famille</span>
+                  ) : t.discharged_at ? (
+                    <span className="block text-xs font-semibold text-amber-900">Sortie le {formatDayTime(t.discharged_at)} sans avoir réglé</span>
+                  ) : null}
                 </td>
                 <td className="py-1.5 pr-3">
                   {t.patient_name}

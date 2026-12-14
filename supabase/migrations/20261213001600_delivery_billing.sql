@@ -39,6 +39,32 @@ create policy delivery_forfaits_select on public.delivery_forfaits
   for select to authenticated
   using (organization_id = (select app.current_organization_id()));
 revoke all on public.delivery_forfaits from anon;
+
+-- Un forfait d'accouchement n'est ni un forfait du bloc (catégorie SURGERY) ni l'acte d'une
+-- intervention : sinon les deux contrôles de lignes se contredisent et il ne se facturerait nulle part.
+create or replace function app.check_delivery_forfait_service()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_table_name = 'delivery_forfaits' then
+    if exists (select 1 from public.service_catalog c where c.id = new.service_catalog_id and c.category = 'SURGERY')
+       or exists (select 1 from public.surgical_procedures p where p.service_catalog_id = new.service_catalog_id) then
+      raise exception 'Un forfait du bloc ne peut pas servir de forfait d''accouchement.' using errcode = '22023';
+    end if;
+  elsif new.category = 'SURGERY'
+        and exists (select 1 from public.delivery_forfaits f where f.service_catalog_id = new.id) then
+    raise exception 'Ce forfait d''accouchement ne peut pas être rangé dans le bloc opératoire.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_delivery_forfait_service() from public;
+create trigger check_forfait_service before insert or update on public.delivery_forfaits
+  for each row execute function app.check_delivery_forfait_service();
+create trigger check_delivery_forfait before update of category on public.service_catalog
+  for each row execute function app.check_delivery_forfait_service();
 revoke insert, update, delete on public.delivery_forfaits from authenticated;
 grant select on public.delivery_forfaits to authenticated;
 
@@ -727,6 +753,8 @@ returns table (
   delivery_number varchar,
   delivery_mode   varchar,
   delivered_at    timestamptz,
+  discharged_at   timestamptz,
+  discharge_destination varchar,
   patient_id      uuid,
   patient_number  varchar,
   patient_name    text,
@@ -747,7 +775,7 @@ begin
     raise exception 'Vous n''avez pas le droit de facturer dans cet établissement.' using errcode = '42501';
   end if;
   return query
-  select d.id, d.delivery_number, d.delivery_mode, d.delivered_at,
+  select d.id, d.delivery_number, d.delivery_mode, d.delivered_at, d.discharged_at, d.discharge_destination,
          pa.id, pa.patient_number, (pa.last_name || ' ' || pa.first_name)::text,
          c.id, c.name, c.unit_price, c.tax_rate, c.is_active
   from public.deliveries d
@@ -759,7 +787,8 @@ begin
     and d.delivery_mode in ('VAGINAL', 'ASSISTED')
     and d.place_of_birth = 'FACILITY'
     and not exists (select 1 from public.invoices i where i.delivery_id = d.id and i.status <> 'CANCELLED')
-  order by d.delivered_at, d.delivery_number;
+  -- Sorties sans paiement d'abord (à relancer), puis les patientes encore hospitalisées.
+  order by d.discharged_at is null, d.delivered_at, d.delivery_number;
 end;
 $$;
 comment on function public.deliveries_to_bill is
@@ -768,7 +797,8 @@ comment on function public.deliveries_to_bill is
 -- -----------------------------------------------------------------------------
 -- delivery_billing : où en est le forfait d'un accouchement (maternity.view), pour l'équipe
 -- de la maternité qui n'a pas accès aux factures : NOT_BILLABLE (césarienne, naissance hors
--- établissement, pas encore né, annulé), NOT_BILLED, DUE ou PAID, avec le numéro de facture.
+-- établissement, pas encore né, annulé), NOT_BILLED, DUE (à payer), WAIVER_PENDING (dispense en
+-- attente de décision), PAID (payé) ou WAIVED (réglé par dispense, waived_in_full si totale).
 -- -----------------------------------------------------------------------------
 create or replace function public.delivery_billing(p_delivery_id uuid)
 returns jsonb
@@ -780,6 +810,8 @@ as $$
 declare
   v_row     public.deliveries;
   v_invoice public.invoices;
+  v_waived  integer;
+  v_pending boolean;
 begin
   select d.* into v_row from public.deliveries d
   where d.id = p_delivery_id and d.organization_id = app.current_organization_id();
@@ -790,9 +822,17 @@ begin
   select i.* into v_invoice from public.invoices i
   where i.delivery_id = p_delivery_id and i.status <> 'CANCELLED';
   if found then
+    select coalesce(sum(w.amount) filter (where w.status = 'GRANTED'), 0)::int,
+           bool_or(w.status = 'REQUESTED')
+      into v_waived, v_pending
+    from public.invoice_waivers w where w.invoice_id = v_invoice.id;
     return jsonb_build_object(
-      'status', case when v_invoice.status = 'PAID' then 'PAID' else 'DUE' end,
-      'invoice_number', v_invoice.invoice_number);
+      'status', case when v_invoice.status = 'PAID' and v_waived > 0 then 'WAIVED'
+                     when v_invoice.status = 'PAID' then 'PAID'
+                     when coalesce(v_pending, false) then 'WAIVER_PENDING'
+                     else 'DUE' end,
+      'invoice_number', v_invoice.invoice_number,
+      'waived_in_full', v_waived >= v_invoice.total_amount);
   end if;
   if v_row.status not in ('DELIVERED', 'CLOSED') or v_row.delivery_mode = 'CESAREAN'
      or v_row.place_of_birth <> 'FACILITY' then
@@ -802,7 +842,7 @@ begin
 end;
 $$;
 comment on function public.delivery_billing is
-  'État du forfait d''un accouchement (maternity.view) : NOT_BILLABLE, NOT_BILLED, DUE ou PAID.';
+  'État du forfait d''un accouchement (maternity.view) : NOT_BILLABLE, NOT_BILLED, DUE, WAIVER_PENDING, PAID ou WAIVED.';
 
 -- -----------------------------------------------------------------------------
 -- maternity_staff (corrigée) : professionnels actifs qui ont la permission demandée

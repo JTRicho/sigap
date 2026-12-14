@@ -7,7 +7,7 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
-import { formatGestationalAge, gestationalAgeDays, passageParams, parseOptionalDecimal } from './components/maternityDisplay'
+import { billingLabel, formatGestationalAge, gestationalAgeDays, passageParams, parseOptionalDecimal } from './components/maternityDisplay'
 import { emptyBaby, toNewbornPayload } from './components/newbornForm'
 import * as maternityService from './services/maternityService'
 import type { Delivery, DeliveryDetail, NewbornWithRecord, Pregnancy, PregnancyDetail } from './types'
@@ -420,11 +420,26 @@ describe('salle de naissance', () => {
     service.getDelivery.mockResolvedValue(deliveryDetail(born, { newborns: [baby()] }))
     service.getDeliveryBilling.mockResolvedValue({ status: 'PAID', invoice_number: 'FAC-2026-000008' })
     const router = renderAt('/maternite/accouchements/d1')
-    expect(await screen.findByText('Réglé (facture FAC-2026-000008)')).toBeInTheDocument()
+    expect(await screen.findByText('Payé (facture FAC-2026-000008)')).toBeInTheDocument()
     service.getDeliveryBilling.mockResolvedValue({ status: 'NOT_BILLABLE', invoice_number: null })
     service.getDelivery.mockResolvedValue(deliveryDetail({ ...born, id: 'd2' }, { newborns: [baby()] }))
     await router.navigate('/maternite/accouchements/d2')
-    expect(await screen.findByText(/Pas de forfait d’accouchement \(césarienne facturée par le bloc/)).toBeInTheDocument()
+    expect(await screen.findByText(/Pas de forfait d’accouchement \(césarienne : forfait du bloc/)).toBeInTheDocument()
+  })
+
+  it('libellés du forfait : dispense distinguée du paiement', () => {
+    expect(billingLabel({ status: 'WAIVED', invoice_number: 'F1', waived_in_full: true })).toBe('Dispensé (facture F1)')
+    expect(billingLabel({ status: 'WAIVED', invoice_number: 'F1', waived_in_full: false })).toBe('Réglé, en partie par dispense (facture F1)')
+    expect(billingLabel({ status: 'WAIVER_PENDING', invoice_number: 'F2' })).toBe('Dispense demandée, en attente de décision (facture F2)')
+  })
+
+  it('avant la sortie : rappel si le forfait n’est pas réglé', async () => {
+    loginAs(SAGE_FEMME)
+    service.getDelivery.mockResolvedValue(deliveryDetail(
+      { status: 'DELIVERED', delivered_at: '2026-12-13T10:00:00Z', delivery_mode: 'VAGINAL', place_of_birth: 'FACILITY',
+        gestational_age_weeks: 39, delivered_by: 'u-sf', recorded_at: '2026-12-13T10:30:00Z' }, { newborns: [baby()] }))
+    renderAt('/maternite/accouchements/d1')
+    expect(await screen.findByText(/orientez la famille vers la caisse avant la sortie/)).toBeInTheDocument()
   })
 
   it('le choix de l’accoucheur liste ceux qui ont le droit d’enregistrer une naissance', async () => {

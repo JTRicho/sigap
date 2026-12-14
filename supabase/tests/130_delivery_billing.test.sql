@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(60);
+select plan(66);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -199,16 +199,20 @@ select is(pg_temp.to_bill(), '{}'::text[], 'plus rien à facturer');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001008');
 select is(public.delivery_billing(pg_temp.did('HOUNKPÈ')),
-          jsonb_build_object('status', 'PAID', 'invoice_number', (pg_temp.inv('HOUNKPÈ')).invoice_number),
+          jsonb_build_object('status', 'PAID', 'invoice_number', (pg_temp.inv('HOUNKPÈ')).invoice_number,
+                             'waived_in_full', false),
           'la sage-femme voit que le forfait est payé');
-select is(public.delivery_billing(pg_temp.did('AGOSSOU')) ->> 'status', 'DUE', 'forfait en attente de dispense : à payer');
+select is(public.delivery_billing(pg_temp.did('AGOSSOU')) ->> 'status', 'WAIVER_PENDING',
+          'la sage-femme voit qu''une dispense attend la décision');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001013');
 select lives_ok($$select public.decide_invoice_waiver(w.id, true, 50000, 'Accordé')
                   from public.invoice_waivers w where w.invoice_id = (pg_temp.inv('AGOSSOU')).id$$,
                 'le médecin-chef accorde la dispense totale');
 select pg_temp.login('00000000-0000-4000-8000-000000001008');
-select is(public.delivery_billing(pg_temp.did('AGOSSOU')) ->> 'status', 'PAID', 'dispense totale : forfait réglé');
+select is(public.delivery_billing(pg_temp.did('AGOSSOU')) - 'invoice_number',
+          jsonb_build_object('status', 'WAIVED', 'waived_in_full', true),
+          'dispense totale : « dispensé », pas « payé »');
 
 -- Annulation par le directeur financier, forfait désactivé ---------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
@@ -243,6 +247,34 @@ select lives_ok($$select public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.m
                 'il se facture à nouveau');
 select is((select count(*)::int from public.invoices where delivery_id = pg_temp.did('HOUNKPÈ')), 2,
           'deux factures : une annulée, une payée');
+
+-- Catalogue : un forfait d'accouchement ne devient pas un forfait du bloc --------------
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select throws_ok($$select public.save_catalog_item(c.id, c.code, c.name, 'SURGERY', c.unit_price, 0, true, c.updated_at)
+                   from public.service_catalog c where c.code = 'ACC-VBA'$$, '22023',
+                 'Ce forfait d''accouchement ne peut pas être rangé dans le bloc opératoire.',
+                 'un forfait d''accouchement ne passe pas dans la catégorie du bloc');
+reset role;
+select throws_ok($$update public.delivery_forfaits set service_catalog_id = (select id from public.service_catalog where code = 'CHIR-CESAR')
+                   where delivery_mode = 'VAGINAL'$$, '22023', 'Un forfait du bloc ne peut pas servir de forfait d''accouchement.',
+                 'un forfait du bloc ne sert pas de forfait d''accouchement');
+set local role authenticated;
+
+-- Sortie sans paiement : en tête de la liste de la caisse ----------------------------
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.cancel_invoice((pg_temp.inv('AGOSSOU')).id, 'Dispense accordée par erreur')$$,
+                'facture dispensée annulée : AGOSSOU redevient à facturer');
+select pg_temp.login('00000000-0000-4000-8000-000000001008');
+select lives_ok($$select public.discharge_delivery(pg_temp.did('ADJOVI'), (pg_temp.deliv('ADJOVI')).updated_at, 'HOME',
+                    jsonb_build_array(jsonb_build_object('newborn_id', n.id, 'outcome', 'WITH_MOTHER')))
+                  from public.newborns n where n.delivery_id = pg_temp.did('ADJOVI')$$, 'ADJOVI sortie (pas de forfait)');
+select lives_ok($$select public.discharge_delivery(pg_temp.did('AGOSSOU'), (pg_temp.deliv('AGOSSOU')).updated_at, 'HOME',
+                    jsonb_build_array(jsonb_build_object('newborn_id', n.id, 'outcome', 'WITH_MOTHER')))
+                  from public.newborns n where n.delivery_id = pg_temp.did('AGOSSOU')$$, 'AGOSSOU sortie sans avoir payé');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select ok((select t.discharged_at is not null and t.discharge_destination = 'HOME'
+           from public.deliveries_to_bill('00000000-0000-4000-8000-000000000101') t
+           where t.delivery_id = pg_temp.did('AGOSSOU')), 'la caisse voit qu''elle est sortie');
 
 -- Personnel de la maternité, selon la permission --------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001008');

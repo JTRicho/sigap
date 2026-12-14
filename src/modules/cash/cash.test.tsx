@@ -523,6 +523,7 @@ const DELIVERY_TO_BILL: DeliveryToBill = {
   delivery_id: 'ac1', delivery_number: 'ACC-2026-000001', delivery_mode: 'VAGINAL', delivered_at: '2026-12-14T05:10:00Z',
   patient_id: 'p1', patient_number: 'PAT-2026-000001', patient_name: 'HOUNKPÈ Aïcha', service_id: 'c10',
   service_name: 'Forfait accouchement voie basse', unit_price: 35000, tax_rate: 0, service_active: true,
+  discharged_at: null, discharge_destination: null,
 }
 
 describe('forfaits d’accouchement', () => {
@@ -530,11 +531,14 @@ describe('forfaits d’accouchement', () => {
     loginAs(CAISSIER)
     service.getMyOpenSession.mockResolvedValue(SESSION)
     service.listDeliveriesToBill.mockResolvedValue([DELIVERY_TO_BILL, { ...DELIVERY_TO_BILL, delivery_id: 'ac2',
-      delivery_number: 'ACC-2026-000002', delivery_mode: 'ASSISTED', service_active: false }])
+      delivery_number: 'ACC-2026-000002', delivery_mode: 'ASSISTED', service_active: false },
+      { ...DELIVERY_TO_BILL, delivery_id: 'ac3', delivery_number: 'ACC-2026-000003', discharged_at: '2026-12-14T09:00:00Z',
+        discharge_destination: 'DECEASED' }])
     renderAt('/caisse')
     expect(await screen.findByRole('link', { name: /^Facturer\s*ACC-2026-000001$/ }))
       .toHaveAttribute('href', '/caisse/facturer?patient=p1&accouchement=ac1')
     expect(screen.getByText(/voie basse assistée/)).toBeInTheDocument()
+    expect(screen.getByText(/Mère décédée : voir avec la direction/)).toBeInTheDocument()
     expect(screen.getByText(/Forfait désactivé au catalogue/)).toBeInTheDocument()
     expect(service.listDeliveriesToBill).toHaveBeenCalledWith('f1')
   })
@@ -570,7 +574,7 @@ describe('forfaits d’accouchement', () => {
     service.requestWaiver.mockResolvedValue({ invoice_id: 'i7', invoice_number: 'FAC-2026-000007', total_amount: 35000, waiver_id: 'w7' })
     service.getInvoiceDue.mockResolvedValue(due())
     const router = renderAt('/caisse/facturer?patient=p1&accouchement=ac1')
-    await userEvent.click(await screen.findByRole('button', { name: 'Le patient ne peut pas payer : demander une dispense' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'La patiente ne peut pas payer : demander une dispense' }))
     await userEvent.click(screen.getByLabelText('Patient sans ressources'))
     await userEvent.type(screen.getByLabelText('Situation du patient (lue par le responsable)'), 'Famille sans ressources')
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande au responsable' }))
@@ -582,7 +586,7 @@ describe('forfaits d’accouchement', () => {
     loginAs(CAISSIER)
     service.getMyOpenSession.mockResolvedValue(SESSION)
     renderAt('/caisse/facturer?patient=p1&accouchement=ac1')
-    expect(await screen.findByText(/Cet accouchement n’est plus à facturer/)).toBeInTheDocument()
+    expect(await screen.findByText(/Cet accouchement n’est pas \(ou plus\) à facturer/)).toBeInTheDocument()
     expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
   })
 
