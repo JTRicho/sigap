@@ -15,23 +15,23 @@ beforeEach(() => {
 describe('forfait du bloc', () => {
   it('encaissement : passe par bill_surgery, sans lignes ni venue', async () => {
     await createInvoiceAndPay({ patientId: 'p1', facilityId: 'f1', lines: [{ serviceId: 'c9', quantity: 1 }],
-                                paymentMethodId: 'm1', amountReceived: 200000, expectedTotal: 200000, requestId: 'r1',
+                                paymentMethodId: 'm1', amountReceived: 200000, expectedTotal: 200000, expectedPatientAmount: 40000, requestId: 'r1',
                                 surgeryId: 'sg1' })
     expect(rpc).toHaveBeenCalledWith('bill_surgery', {
       p_surgery_id: 'sg1', p_payment_method_id: 'm1', p_amount_received: 200000, p_reference: undefined,
-      p_expected_total: 200000, p_request_id: 'r1',
+      p_expected_total: 200000, p_expected_patient_amount: 40000, p_request_id: 'r1',
     })
   })
   it('dispense : passe par request_surgery_waiver', async () => {
     await requestWaiver({ patientId: 'p1', facilityId: 'f1', lines: [{ serviceId: 'c9', quantity: 1 }], reason: 'INDIGENT',
-                          comment: 'Sans ressources', expectedTotal: 200000, requestId: 'r2', surgeryId: 'sg1' })
+                          comment: 'Sans ressources', expectedTotal: 200000, expectedPatientAmount: 200000, requestId: 'r2', surgeryId: 'sg1' })
     expect(rpc).toHaveBeenCalledWith('request_surgery_waiver', {
-      p_surgery_id: 'sg1', p_reason_type: 'INDIGENT', p_comment: 'Sans ressources', p_expected_total: 200000, p_request_id: 'r2',
+      p_surgery_id: 'sg1', p_reason_type: 'INDIGENT', p_comment: 'Sans ressources', p_expected_total: 200000, p_expected_patient_amount: 200000, p_request_id: 'r2',
     })
   })
   it('sans intervention : facture ordinaire', async () => {
     await createInvoiceAndPay({ patientId: 'p1', facilityId: 'f1', lines: [{ serviceId: 'c1', quantity: 2 }],
-                                paymentMethodId: 'm1', expectedTotal: 10000, requestId: 'r3' })
+                                paymentMethodId: 'm1', expectedTotal: 10000, expectedPatientAmount: 10000, requestId: 'r3' })
     expect(rpc.mock.calls[0][0]).toBe('create_invoice_and_pay')
   })
 })
@@ -39,18 +39,18 @@ describe('forfait du bloc', () => {
 describe('forfait d’accouchement', () => {
   it('encaissement : passe par bill_delivery', async () => {
     await createInvoiceAndPay({ patientId: 'p1', facilityId: 'f1', lines: [{ serviceId: 'c10', quantity: 1 }],
-                                paymentMethodId: 'm1', amountReceived: 35000, expectedTotal: 35000, requestId: 'r4',
+                                paymentMethodId: 'm1', amountReceived: 35000, expectedTotal: 35000, expectedPatientAmount: 35000, requestId: 'r4',
                                 deliveryId: 'ac1' })
     expect(rpc).toHaveBeenCalledWith('bill_delivery', {
       p_delivery_id: 'ac1', p_payment_method_id: 'm1', p_amount_received: 35000, p_reference: undefined,
-      p_expected_total: 35000, p_request_id: 'r4',
+      p_expected_total: 35000, p_expected_patient_amount: 35000, p_request_id: 'r4',
     })
   })
   it('dispense : passe par request_delivery_waiver', async () => {
     await requestWaiver({ patientId: 'p1', facilityId: 'f1', lines: [], reason: 'EMERGENCY', comment: 'Urgence',
-                          expectedTotal: 35000, requestId: 'r5', deliveryId: 'ac1' })
+                          expectedTotal: 35000, expectedPatientAmount: 35000, requestId: 'r5', deliveryId: 'ac1' })
     expect(rpc).toHaveBeenCalledWith('request_delivery_waiver', {
-      p_delivery_id: 'ac1', p_reason_type: 'EMERGENCY', p_comment: 'Urgence', p_expected_total: 35000, p_request_id: 'r5',
+      p_delivery_id: 'ac1', p_reason_type: 'EMERGENCY', p_comment: 'Urgence', p_expected_total: 35000, p_expected_patient_amount: 35000, p_request_id: 'r5',
     })
   })
 })

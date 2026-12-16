@@ -146,6 +146,8 @@ export interface InvoiceAndPayInput {
   reference?: string
   /** Total affiché : la base refuse (40001) si un prix a changé entre-temps. */
   expectedTotal: number
+  /** Part du patient affichée : la base refuse (40001) si la carte ou ses taux ont changé entre-temps. */
+  expectedPatientAmount: number
   /** Identifiant de la demande : un double envoi rend la même facture. */
   requestId: string
   /** Forfait du bloc : la base facture la ligne du forfait de cette intervention (lines ignorées). */
@@ -162,6 +164,7 @@ export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<Pa
       p_amount_received: input.amountReceived,
       p_reference: input.reference?.trim() || undefined,
       p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
       p_request_id: input.requestId,
     })
     if (error) throw toServiceError(error)
@@ -174,6 +177,7 @@ export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<Pa
       p_amount_received: input.amountReceived,
       p_reference: input.reference?.trim() || undefined,
       p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
       p_request_id: input.requestId,
     })
     if (error) throw toServiceError(error)
@@ -189,6 +193,7 @@ export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<Pa
     p_reference: input.reference?.trim() || undefined,
     p_complete_ticket_id: input.ticketId,
     p_expected_total: input.expectedTotal,
+    p_expected_patient_amount: input.expectedPatientAmount,
     p_request_id: input.requestId,
   })
   if (error) throw toServiceError(error)
@@ -206,11 +211,22 @@ export async function quoteInvoice(patientId: string, facilityId: string, lines:
   return data as unknown as InvoiceQuote
 }
 
-const INSURER_SELECT = 'insurer:insurers(code, name), card:patient_insurances(card_number)'
-type InsurerEmbed = { insurer: { code: string; name: string } | null; card: { card_number: string } | null }
+const INSURER_SELECT = 'insurer:insurers(code, name), card:patient_insurances(card_number, policy_number, subscriber_name)'
+type InsurerEmbed = {
+  insurer: { code: string; name: string } | null
+  card: { card_number: string; policy_number: string | null; subscriber_name: string | null } | null
+}
 
 function toInsurer(row: InsurerEmbed): InvoiceInsurer | null {
-  return row.insurer ? { code: row.insurer.code, name: row.insurer.name, cardNumber: row.card?.card_number ?? null } : null
+  return row.insurer
+    ? {
+        code: row.insurer.code,
+        name: row.insurer.name,
+        cardNumber: row.card?.card_number ?? null,
+        policyNumber: row.card?.policy_number ?? null,
+        subscriberName: row.card?.subscriber_name ?? null,
+      }
+    : null
 }
 
 type ReceiptRow = Receipt['invoice'] & InsurerEmbed & {
@@ -352,6 +368,8 @@ export interface WaiverRequestInput {
   reason: WaiverReason
   comment: string
   expectedTotal: number
+  /** Part du patient affichée (contrôlée par la base, comme le total). */
+  expectedPatientAmount: number
   requestId: string
   /** Forfait du bloc : la base facture la ligne du forfait de cette intervention (lines ignorées). */
   surgeryId?: string
@@ -366,6 +384,7 @@ export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRe
       p_reason_type: input.reason,
       p_comment: input.comment,
       p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
       p_request_id: input.requestId,
     })
     if (error) throw toServiceError(error)
@@ -377,6 +396,7 @@ export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRe
       p_reason_type: input.reason,
       p_comment: input.comment,
       p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
       p_request_id: input.requestId,
     })
     if (error) throw toServiceError(error)
@@ -390,6 +410,7 @@ export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRe
     p_comment: input.comment,
     p_encounter_id: input.encounterId,
     p_expected_total: input.expectedTotal,
+    p_expected_patient_amount: input.expectedPatientAmount,
     p_request_id: input.requestId,
   })
   if (error) throw toServiceError(error)

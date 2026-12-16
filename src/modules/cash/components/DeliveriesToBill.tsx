@@ -31,7 +31,7 @@ export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
               <th className="py-1.5 pr-3 font-medium">Accouchement</th>
               <th className="py-1.5 pr-3 font-medium">Patiente</th>
               <th className="py-1.5 pr-3 font-medium">Forfait</th>
-              <th className="py-1.5 pr-3 text-right font-medium">Montant</th>
+              <th className="py-1.5 pr-3 text-right font-medium" title="Patient assuré : sa part est calculée à l’écran de facturation">Tarif non assuré</th>
               <th className="py-1.5"><span className="sr-only">Action</span></th>
             </tr>
           </thead>

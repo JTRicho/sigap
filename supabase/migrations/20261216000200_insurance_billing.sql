@@ -60,9 +60,9 @@ returns table (
   price_type     text,
   unit_price     integer,
   tax_rate       numeric,
-  line_total     integer,
+  line_total     bigint,
   coverage_rate  numeric,
-  insurer_amount integer
+  insurer_amount bigint
 )
 language sql
 stable
@@ -71,10 +71,12 @@ set search_path = ''
 as $$
   select case when p_insurance_id is null then 'UNINSURED' else 'INSURED' end,
          pr.price, c.tax_rate, t.total, r.rate,
-         floor(t.total * r.rate / 100)::integer
+         floor(t.total * r.rate / 100)::bigint
   from public.service_catalog c
   cross join lateral (select case when p_insurance_id is null then c.unit_price else c.insured_price end as price) pr
-  cross join lateral (select p_quantity * pr.price + round(p_quantity * pr.price * c.tax_rate / 100)::integer as total) t
+  -- Calcul en bigint : le plafond de la facture est contrôlé par l'appelant, sans erreur de dépassement.
+  cross join lateral (select p_quantity::bigint * pr.price
+                             + round(p_quantity::bigint * pr.price * c.tax_rate / 100)::bigint as total) t
   cross join lateral (
     select coalesce((select x.coverage_rate from public.patient_insurance_rates x
                      where x.patient_insurance_id = p_insurance_id and x.category = c.category), 0) as rate
@@ -89,9 +91,27 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_card  uuid;
+  v_check uuid;
 begin
-  new.patient_insurance_id := app.applicable_patient_insurance(new.patient_id, new.invoice_date);
-  new.insurer_id := (select pi.insurer_id from public.patient_insurances pi where pi.id = new.patient_insurance_id);
+  -- La carte retenue est verrouillée (partagé) jusqu'à la fin de la facture : une correction,
+  -- une annulation ou un changement de taux en cours attend la facture (puis est refusé, la
+  -- carte étant facturée), et la facture attend une modification déjà commencée. Après
+  -- l'attente, la carte applicable est relue : si elle a changé, on recommence.
+  for i in 1..5 loop
+    v_card := app.applicable_patient_insurance(new.patient_id, new.invoice_date);
+    exit when v_card is null;
+    perform 1 from public.patient_insurances pi where pi.id = v_card for share;
+    v_check := app.applicable_patient_insurance(new.patient_id, new.invoice_date);
+    exit when v_check is not distinct from v_card;
+    v_card := null;
+  end loop;
+  if v_card is null and app.applicable_patient_insurance(new.patient_id, new.invoice_date) is not null then
+    raise exception 'La carte d''assurance du patient est en cours de modification : réessayez.' using errcode = '40001';
+  end if;
+  new.patient_insurance_id := v_card;
+  new.insurer_id := (select pi.insurer_id from public.patient_insurances pi where pi.id = v_card);
   new.insurer_amount := 0;
   return new;
 end;
@@ -227,8 +247,12 @@ $$;
 -- -----------------------------------------------------------------------------
 -- create_invoice_and_pay et request_invoice_waiver (redéfinies, sinon identiques à
 -- 20261213001600) : le patient paie sa part seulement ; part nulle = pas d'encaissement ni de dispense.
+-- Nouveau paramètre p_expected_patient_amount : la part du patient affichée ; si elle a changé
+-- (carte, taux, prix), refus 40001 comme pour le total. Plafond calculé sur les prix réellement
+-- appliqués (tarif assuré ou non).
 -- -----------------------------------------------------------------------------
-create or replace function public.create_invoice_and_pay(
+drop function public.create_invoice_and_pay(uuid, uuid, jsonb, uuid, uuid, integer, text, uuid, integer, uuid);
+create function public.create_invoice_and_pay(
   p_patient_id         uuid,
   p_facility_id        uuid,
   p_items              jsonb,
@@ -238,7 +262,8 @@ create or replace function public.create_invoice_and_pay(
   p_reference          text    default null,
   p_complete_ticket_id uuid    default null,
   p_expected_total     integer default null,
-  p_request_id         uuid    default null
+  p_request_id         uuid    default null,
+  p_expected_patient_amount integer default null
 )
 returns jsonb
 language plpgsql
@@ -251,6 +276,7 @@ declare
   v_encounter_id uuid := p_encounter_id;
   v_encounter    public.encounters;
   v_method       public.payment_methods;
+  v_price        record;
   v_invoice      public.invoices;
   v_payment      public.payments;
   v_item         jsonb;
@@ -353,23 +379,8 @@ begin
   if not found or not v_method.is_active then
     raise exception 'Choisissez un mode de paiement valide.' using errcode = '22023';
   end if;
-  if v_method.requires_reference and v_reference is null then
-    raise exception 'Saisissez la référence de la transaction (%).', v_method.name using errcode = '22023';
-  end if;
-  if length(coalesce(v_reference, '')) > 100 then
-    raise exception 'La référence ne doit pas dépasser 100 caractères.' using errcode = '22023';
-  end if;
-  if v_reference is not null then
-    select p.payment_number into v_used from public.payments p
-    where p.organization_id = v_org and p.payment_method_id = v_method.id and p.status = 'COMPLETED'
-      and upper(p.reference) = upper(v_reference);
-    if found then
-      raise exception 'Cette référence a déjà été utilisée (%).', v_used using errcode = '22023';
-    end if;
-  end if;
-  if v_method.method_type <> 'CASH' and p_amount_received is not null then
-    raise exception 'Le montant remis ne se saisit que pour les espèces.' using errcode = '22023';
-  end if;
+  -- Référence et montant remis : contrôlés après le calcul des parts (rien à encaisser si la
+  -- part du patient est nulle).
 
   -- Lignes
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
@@ -410,8 +421,10 @@ begin
     if v_qty is null or v_qty not between 1 and 100 then
       raise exception 'Quantité invalide pour « % » (1 à 100).', v_service.name using errcode = '22023';
     end if;
-    -- Plafond avant tout calcul en entier (pas d'erreur technique de dépassement).
-    v_total := v_total + v_qty::bigint * v_service.unit_price * (100 + v_service.tax_rate) / 100;
+    -- Plafond sur le prix réellement appliqué (tarif assuré ou non), calculé en bigint avant
+    -- l'écriture de la ligne (pas d'erreur technique de dépassement).
+    select * into v_price from app.price_line(v_invoice.patient_insurance_id, v_service.id, v_qty);
+    v_total := v_total + v_price.line_total;
     if v_total > 100000000 then
       raise exception 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).' using errcode = '22023';
     end if;
@@ -437,6 +450,30 @@ begin
   if p_expected_total is not null and p_expected_total <> v_invoice.total_amount then
     raise exception 'Les prix ont changé depuis l''affichage : vérifiez le nouveau total (% FCFA).',
       v_invoice.total_amount using errcode = '40001';
+  end if;
+  if p_expected_patient_amount is not null and p_expected_patient_amount <> v_invoice.patient_amount then
+    raise exception 'La part du patient a changé depuis l''affichage (carte ou taux modifiés) : vérifiez la nouvelle part (% FCFA).',
+      v_invoice.patient_amount using errcode = '40001';
+  end if;
+  -- Mode de paiement : référence et montant remis, seulement s'il y a quelque chose à encaisser.
+  if v_invoice.patient_amount > 0 then
+    if v_method.requires_reference and v_reference is null then
+      raise exception 'Saisissez la référence de la transaction (%).', v_method.name using errcode = '22023';
+    end if;
+    if length(coalesce(v_reference, '')) > 100 then
+      raise exception 'La référence ne doit pas dépasser 100 caractères.' using errcode = '22023';
+    end if;
+    if v_reference is not null then
+      select p.payment_number into v_used from public.payments p
+      where p.organization_id = v_org and p.payment_method_id = v_method.id and p.status = 'COMPLETED'
+        and upper(p.reference) = upper(v_reference);
+      if found then
+        raise exception 'Cette référence a déjà été utilisée (%).', v_used using errcode = '22023';
+      end if;
+    end if;
+    if v_method.method_type <> 'CASH' and p_amount_received is not null then
+      raise exception 'Le montant remis ne se saisit que pour les espèces.' using errcode = '22023';
+    end if;
   end if;
   -- Le patient ne paie que sa part (le reste est dû par l'assureur).
   if v_invoice.patient_amount > 0 and v_method.method_type = 'CASH'
@@ -482,8 +519,10 @@ exception when unique_violation then
     using errcode = '22023';
 end;
 $$;
+comment on function public.create_invoice_and_pay is 'Facture (tarif assuré ou non selon la carte valide) et encaisse la part du patient dans la session ouverte (billing.create + payment.create) ; peut terminer le passage à la caisse.';
 
-create or replace function public.request_invoice_waiver(
+drop function public.request_invoice_waiver(uuid, uuid, jsonb, text, text, uuid, integer, uuid);
+create function public.request_invoice_waiver(
   p_patient_id     uuid,
   p_facility_id    uuid,
   p_items          jsonb,
@@ -491,7 +530,8 @@ create or replace function public.request_invoice_waiver(
   p_comment        text,
   p_encounter_id   uuid    default null,
   p_expected_total integer default null,
-  p_request_id     uuid    default null
+  p_request_id     uuid    default null,
+  p_expected_patient_amount integer default null
 )
 returns jsonb
 language plpgsql
@@ -499,6 +539,7 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_price        record;
   v_org          uuid := app.current_organization_id();
   v_session      public.cash_sessions;
   v_encounter_id uuid := p_encounter_id;
@@ -621,7 +662,8 @@ begin
     if v_qty is null or v_qty not between 1 and 100 then
       raise exception 'Quantité invalide pour « % » (1 à 100).', v_service.name using errcode = '22023';
     end if;
-    v_total := v_total + v_qty::bigint * v_service.unit_price * (100 + v_service.tax_rate) / 100;
+    select * into v_price from app.price_line(v_invoice.patient_insurance_id, v_service.id, v_qty);
+    v_total := v_total + v_price.line_total;
     if v_total > 100000000 then
       raise exception 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).' using errcode = '22023';
     end if;
@@ -644,13 +686,17 @@ begin
   if v_invoice.total_amount = 0 then
     raise exception 'Le total de la facture est nul : aucune dispense à demander.' using errcode = '22023';
   end if;
-  if v_invoice.patient_amount = 0 then
-    raise exception 'La part du patient est nulle (prise en charge à 100 %%) : aucune dispense à demander.'
-      using errcode = '22023';
-  end if;
   if p_expected_total is not null and p_expected_total <> v_invoice.total_amount then
     raise exception 'Les prix ont changé depuis l''affichage : vérifiez le nouveau total (% FCFA).',
       v_invoice.total_amount using errcode = '40001';
+  end if;
+  if p_expected_patient_amount is not null and p_expected_patient_amount <> v_invoice.patient_amount then
+    raise exception 'La part du patient a changé depuis l''affichage (carte ou taux modifiés) : vérifiez la nouvelle part (% FCFA).',
+      v_invoice.patient_amount using errcode = '40001';
+  end if;
+  if v_invoice.patient_amount = 0 then
+    raise exception 'La part du patient est nulle (prise en charge à 100 %%) : aucune dispense à demander.'
+      using errcode = '22023';
   end if;
 
   insert into public.invoice_waivers (organization_id, facility_id, invoice_id, reason_type, request_comment,
@@ -666,6 +712,7 @@ exception when unique_violation then
   raise exception 'Cette demande vient d''être enregistrée par un autre poste.' using errcode = '22023';
 end;
 $$;
+comment on function public.request_invoice_waiver is 'Le caissier facture sans encaisser et demande une dispense sur la part du patient (billing.create + payment.create).';
 
 -- -----------------------------------------------------------------------------
 -- Une carte portée sur une facture non annulée ne se corrige ni ne s'annule plus :
@@ -703,7 +750,10 @@ begin
     end if;
     return new;
   end if;
-  -- Taux de la carte
+  -- Taux de la carte : la carte est d'abord verrouillée, pour attendre une facture en cours
+  -- (qui la tient en partagé) et voir ensuite si elle est facturée.
+  perform 1 from public.patient_insurances pi
+  where pi.id = coalesce(new.patient_insurance_id, old.patient_insurance_id) for update;
   if app.card_is_billed(coalesce(new.patient_insurance_id, old.patient_insurance_id)) then
     raise exception 'Cette carte figure déjà sur une facture : saisissez une nouvelle carte au lieu de la corriger.'
       using errcode = '22023';
@@ -772,6 +822,9 @@ begin
     end if;
     select * into v_line from app.price_line(v_insurance, v_service.id, v_qty);
     v_total := v_total + v_line.line_total;
+    if v_total > 100000000 then
+      raise exception 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).' using errcode = '22023';
+    end if;
     v_insurer := v_insurer + v_line.insurer_amount;
     v_lines := v_lines || jsonb_build_object(
       'service_id', v_service.id, 'quantity', v_qty, 'price_type', v_line.price_type,
@@ -811,7 +864,8 @@ begin
   where i.id = p_invoice_id and i.organization_id = app.current_organization_id()
   for update;
   if not found or v_invoice.facility_id not in (select app.current_facility_ids())
-     or not app.has_permission('billing.create', v_invoice.facility_id) then
+     or not (app.has_permission('billing.create', v_invoice.facility_id)
+             or app.has_permission('billing.validate', v_invoice.facility_id)) then
     raise exception 'Vous n''avez pas le droit de modifier cette facture.' using errcode = '42501';
   end if;
   if v_invoice.status = 'CANCELLED' then
@@ -823,13 +877,21 @@ begin
   if length(v_number) > 50 then
     raise exception 'N° de bon de prise en charge trop long (50 caractères au plus).' using errcode = '22023';
   end if;
+  -- Une fois noté, le n° ne se change (ou ne s'efface) que par un responsable qui valide les
+  -- factures (le changement est tracé dans le journal).
+  if v_invoice.prior_authorization_number is not null
+     and v_number is distinct from v_invoice.prior_authorization_number
+     and not app.has_permission('billing.validate', v_invoice.facility_id) then
+    raise exception 'Le n° de bon de prise en charge est déjà noté : seul le directeur financier peut le corriger.'
+      using errcode = '42501';
+  end if;
   update public.invoices set prior_authorization_number = v_number where id = p_invoice_id
   returning * into v_invoice;
   return v_invoice;
 end;
 $$;
 comment on function public.set_invoice_prior_authorization is
-  'Note (ou efface) le n° de bon de prise en charge d''une facture assurée (billing.create).';
+  'Note le n° de bon de prise en charge d''une facture assurée (billing.create) ; le corriger ensuite demande billing.validate.';
 
 -- -----------------------------------------------------------------------------
 -- insurer_receivables : montants dus par chaque assureur (factures non annulées), en lecture.
@@ -845,22 +907,227 @@ returns table (
   insurer_amount bigint,
   patient_amount bigint
 )
-language sql
+language plpgsql
 stable
+security definer
 set search_path = ''
 as $$
+begin
+  -- Réservé aux responsables (gestion des assurances ou tableaux de bord, toute l'organisation).
+  if app.current_organization_id() is null
+     or not (app.has_org_permission('insurance.manage') or app.has_org_permission('report.view')) then
+    raise exception 'Vous n''avez pas accès aux montants dus par les assureurs.' using errcode = '42501';
+  end if;
+  return query
   select ins.id, ins.code::text, ins.name::text, count(*)::integer, sum(i.total_amount)::bigint,
          sum(i.insurer_amount)::bigint, sum(i.patient_amount)::bigint
   from public.invoices i
   join public.insurers ins on ins.id = i.insurer_id
-  where i.status <> 'CANCELLED'
+  where i.organization_id = app.current_organization_id()
+    and i.status <> 'CANCELLED'
     and (p_from is null or i.invoice_date >= p_from)
     and (p_to is null or i.invoice_date <= p_to)
   group by ins.id, ins.code, ins.name
-  order by sum(i.insurer_amount) desc, ins.code
+  order by sum(i.insurer_amount) desc, ins.code;
+end;
 $$;
 comment on function public.insurer_receivables is
-  'Montants dus par assureur sur les factures non annulées (RLS des factures : billing.view).';
+  'Montants dus par assureur sur les factures non annulées (insurance.manage ou report.view sur toute l''organisation).';
+
+-- -----------------------------------------------------------------------------
+-- Forfaits du bloc et d'accouchement : même contrôle de la part du patient affichée.
+-- (redéfinies, sinon identiques à 20261213001400 et 20261213001600)
+-- -----------------------------------------------------------------------------
+drop function public.bill_surgery(uuid, uuid, integer, text, integer, uuid);
+create function public.bill_surgery(
+  p_surgery_id        uuid,
+  p_payment_method_id uuid,
+  p_amount_received   integer default null,
+  p_reference         text    default null,
+  p_expected_total    integer default null,
+  p_request_id        uuid    default null,
+  p_expected_patient_amount integer default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row    public.surgeries;
+  v_result jsonb;
+begin
+  v_row := app.lock_surgery_for_billing(p_surgery_id, p_request_id);
+  perform set_config('sigap.billing_surgery_id', v_row.id::text, true);
+  v_result := public.create_invoice_and_pay(
+    p_patient_id        => v_row.patient_id,
+    p_facility_id       => v_row.facility_id,
+    p_items             => app.surgery_forfait_items(v_row),
+    p_payment_method_id => p_payment_method_id,
+    p_amount_received   => p_amount_received,
+    p_reference         => p_reference,
+    p_expected_total    => p_expected_total,
+    p_request_id        => p_request_id,
+    p_expected_patient_amount => p_expected_patient_amount);
+  perform set_config('sigap.billing_surgery_id', '', true);
+  return v_result || jsonb_build_object('surgery_id', v_row.id);
+end;
+$$;
+comment on function public.bill_surgery is
+  'Encaisse la part du patient sur le forfait d''une intervention programmée (billing.create + payment.create), une seule facture par intervention.';
+
+drop function public.request_surgery_waiver(uuid, text, text, integer, uuid);
+create function public.request_surgery_waiver(
+  p_surgery_id     uuid,
+  p_reason_type    text,
+  p_comment        text,
+  p_expected_total integer default null,
+  p_request_id     uuid    default null,
+  p_expected_patient_amount integer default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row    public.surgeries;
+  v_result jsonb;
+begin
+  v_row := app.lock_surgery_for_billing(p_surgery_id, p_request_id);
+  perform set_config('sigap.billing_surgery_id', v_row.id::text, true);
+  v_result := public.request_invoice_waiver(
+    p_patient_id     => v_row.patient_id,
+    p_facility_id    => v_row.facility_id,
+    p_items          => app.surgery_forfait_items(v_row),
+    p_reason_type    => p_reason_type,
+    p_comment        => p_comment,
+    p_expected_total => p_expected_total,
+    p_request_id     => p_request_id,
+    p_expected_patient_amount => p_expected_patient_amount);
+  perform set_config('sigap.billing_surgery_id', '', true);
+  return v_result || jsonb_build_object('surgery_id', v_row.id);
+end;
+$$;
+comment on function public.request_surgery_waiver is
+  'Facture le forfait d''une intervention sans encaisser et demande une dispense sur la part du patient (billing.create + payment.create).';
+
+drop function public.bill_delivery(uuid, uuid, integer, text, integer, uuid);
+create function public.bill_delivery(
+  p_delivery_id       uuid,
+  p_payment_method_id uuid,
+  p_amount_received   integer default null,
+  p_reference         text    default null,
+  p_expected_total    integer default null,
+  p_request_id        uuid    default null,
+  p_expected_patient_amount integer default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row    public.deliveries;
+  v_result jsonb;
+begin
+  v_row := app.lock_delivery_for_billing(p_delivery_id, p_request_id);
+  perform set_config('sigap.billing_delivery_id', v_row.id::text, true);
+  v_result := public.create_invoice_and_pay(
+    p_patient_id        => v_row.patient_id,
+    p_facility_id       => v_row.facility_id,
+    p_items             => app.delivery_forfait_items(v_row),
+    p_payment_method_id => p_payment_method_id,
+    p_amount_received   => p_amount_received,
+    p_reference         => p_reference,
+    p_expected_total    => p_expected_total,
+    p_request_id        => p_request_id,
+    p_expected_patient_amount => p_expected_patient_amount);
+  perform set_config('sigap.billing_delivery_id', '', true);
+  return v_result || jsonb_build_object('delivery_id', v_row.id);
+end;
+$$;
+comment on function public.bill_delivery is
+  'Encaisse la part de la patiente sur le forfait d''un accouchement par voie basse (billing.create + payment.create), une seule facture par accouchement.';
+
+drop function public.request_delivery_waiver(uuid, text, text, integer, uuid);
+create function public.request_delivery_waiver(
+  p_delivery_id    uuid,
+  p_reason_type    text,
+  p_comment        text,
+  p_expected_total integer default null,
+  p_request_id     uuid    default null,
+  p_expected_patient_amount integer default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row    public.deliveries;
+  v_result jsonb;
+begin
+  v_row := app.lock_delivery_for_billing(p_delivery_id, p_request_id);
+  perform set_config('sigap.billing_delivery_id', v_row.id::text, true);
+  v_result := public.request_invoice_waiver(
+    p_patient_id     => v_row.patient_id,
+    p_facility_id    => v_row.facility_id,
+    p_items          => app.delivery_forfait_items(v_row),
+    p_reason_type    => p_reason_type,
+    p_comment        => p_comment,
+    p_expected_total => p_expected_total,
+    p_request_id     => p_request_id,
+    p_expected_patient_amount => p_expected_patient_amount);
+  perform set_config('sigap.billing_delivery_id', '', true);
+  return v_result || jsonb_build_object('delivery_id', v_row.id);
+end;
+$$;
+comment on function public.request_delivery_waiver is
+  'Facture le forfait d''un accouchement sans encaisser et demande une dispense sur la part de la patiente (billing.create + payment.create).';
+
+-- delivery_billing (redéfinie) : dispense totale = dispense de toute la part de la patiente.
+create or replace function public.delivery_billing(p_delivery_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_row     public.deliveries;
+  v_invoice public.invoices;
+  v_waived  integer;
+  v_pending boolean;
+begin
+  select d.* into v_row from public.deliveries d
+  where d.id = p_delivery_id and d.organization_id = app.current_organization_id();
+  if not found or v_row.facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('maternity.view', v_row.facility_id) then
+    raise exception 'Cet accouchement est introuvable.' using errcode = 'P0002';
+  end if;
+  select i.* into v_invoice from public.invoices i
+  where i.delivery_id = p_delivery_id and i.status <> 'CANCELLED';
+  if found then
+    select coalesce(sum(w.amount) filter (where w.status = 'GRANTED'), 0)::int,
+           bool_or(w.status = 'REQUESTED')
+      into v_waived, v_pending
+    from public.invoice_waivers w where w.invoice_id = v_invoice.id;
+    return jsonb_build_object(
+      'status', case when v_invoice.status = 'PAID' and v_waived > 0 then 'WAIVED'
+                     when v_invoice.status = 'PAID' then 'PAID'
+                     when coalesce(v_pending, false) then 'WAIVER_PENDING'
+                     else 'DUE' end,
+      'invoice_number', v_invoice.invoice_number,
+      'waived_in_full', v_waived > 0 and v_waived >= v_invoice.patient_amount);
+  end if;
+  if v_row.status not in ('DELIVERED', 'CLOSED') or v_row.delivery_mode = 'CESAREAN'
+     or v_row.place_of_birth <> 'FACILITY' then
+    return jsonb_build_object('status', 'NOT_BILLABLE', 'invoice_number', null);
+  end if;
+  return jsonb_build_object('status', 'NOT_BILLED', 'invoice_number', null);
+end;
+$$;
 
 -- -----------------------------------------------------------------------------
 -- Droits d'exécution
@@ -877,9 +1144,21 @@ revoke all on function
   app.protect_billed_card(),
   public.quote_invoice(uuid, uuid, jsonb),
   public.set_invoice_prior_authorization(uuid, text),
-  public.insurer_receivables(date, date)
+  public.insurer_receivables(date, date),
+  public.create_invoice_and_pay(uuid, uuid, jsonb, uuid, uuid, integer, text, uuid, integer, uuid, integer),
+  public.request_invoice_waiver(uuid, uuid, jsonb, text, text, uuid, integer, uuid, integer),
+  public.bill_surgery(uuid, uuid, integer, text, integer, uuid, integer),
+  public.request_surgery_waiver(uuid, text, text, integer, uuid, integer),
+  public.bill_delivery(uuid, uuid, integer, text, integer, uuid, integer),
+  public.request_delivery_waiver(uuid, text, text, integer, uuid, integer)
   from public, anon;
 grant execute on function
+  public.create_invoice_and_pay(uuid, uuid, jsonb, uuid, uuid, integer, text, uuid, integer, uuid, integer),
+  public.request_invoice_waiver(uuid, uuid, jsonb, text, text, uuid, integer, uuid, integer),
+  public.bill_surgery(uuid, uuid, integer, text, integer, uuid, integer),
+  public.request_surgery_waiver(uuid, text, text, integer, uuid, integer),
+  public.bill_delivery(uuid, uuid, integer, text, integer, uuid, integer),
+  public.request_delivery_waiver(uuid, text, text, integer, uuid, integer),
   public.quote_invoice(uuid, uuid, jsonb),
   public.set_invoice_prior_authorization(uuid, text),
   public.insurer_receivables(date, date)

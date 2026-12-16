@@ -2023,10 +2023,10 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "bill_delivery":
-{ Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
 "bill_surgery":
-{ Args: { "p_amount_received"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
+{ Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
                            },
 "caesareans_for_delivery":
 { Args: { "p_delivery_id": string }; Returns: {
@@ -2438,7 +2438,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "create_invoice_and_pay":
-{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id"?: string,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
 "create_patient":
 { Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_facility_id": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_phone"?: string }; Returns: {
@@ -2978,10 +2978,10 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "request_delivery_waiver":
-{ Args: { "p_comment": string,"p_delivery_id": string,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_invoice_waiver":
-{ Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_surgery":
 { Args: { "p_encounter_id"?: string,"p_facility_id": string,"p_indication": string,"p_notes"?: string,"p_patient_id": string,"p_procedure_id": string,"p_urgency": string }; Returns: {
@@ -3028,7 +3028,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "request_surgery_waiver":
-{ Args: { "p_comment": string,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
+{ Args: { "p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
                            },
 "request_waiver_for_invoice":
 { Args: { "p_comment": string,"p_invoice_id": string,"p_reason_type": string }; Returns: {

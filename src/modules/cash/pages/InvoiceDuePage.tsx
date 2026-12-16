@@ -21,6 +21,7 @@ import {
 } from '../hooks/useCash'
 import type { InvoiceDue, PaymentMethod, Waiver } from '../types'
 import { InsuranceShares } from '../components/InsuranceShares'
+import { InsuranceCardDetails, InvoiceLines } from '../components/InvoiceLines'
 
 interface Flow {
   ticketId?: string
@@ -310,24 +311,12 @@ export function InvoiceDuePage() {
                 Facture <span className="font-mono">{data.invoice.invoice_number}</span> · {formatDayTime(data.invoice.issued_at)}
               </p>
             </div>
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 text-slate-600">
-                <tr>
-                  <th className="py-1.5 pr-3 font-medium">Acte</th>
-                  <th className="py-1.5 pr-3 text-center font-medium">Quantité</th>
-                  <th className="py-1.5 text-right font-medium">Montant</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.items.map((i) => (
-                  <tr key={i.id}>
-                    <td className="py-1.5 pr-3">{i.description}</td>
-                    <td className="py-1.5 pr-3 text-center">{i.quantity}</td>
-                    <td className="py-1.5 text-right font-mono">{formatFcfa(i.line_total)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {data.insurer && (
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+                <InsuranceCardDetails insurer={data.insurer} priorAuthorization={data.invoice.prior_authorization_number} />
+              </dl>
+            )}
+            <InvoiceLines items={data.items} insured={data.insurer !== null} cellClass="py-1.5 pr-3" className="w-full text-left text-sm" />
             <WaiverHistory waivers={data.waivers} />
           </div>
           <section aria-labelledby="reste" className="space-y-4 rounded-sm border border-slate-200 p-4">

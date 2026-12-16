@@ -57,6 +57,9 @@ export interface InvoiceInsurer {
   code: string
   name: string
   cardNumber: string | null
+  policyNumber?: string | null
+  /** Entreprise ou personne qui a souscrit le contrat (assuré principal). */
+  subscriberName?: string | null
 }
 
 /** Ligne du devis de la caisse (prix et parts calculés par la base). */

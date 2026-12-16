@@ -244,9 +244,12 @@ describe('facturer et encaisser', () => {
       new ServiceError('Les prix ont changé depuis l’affichage : vérifiez le nouveau total (6000 FCFA).', '40001'))
     renderAt('/caisse/facturer?patient=p1')
     await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '5000')
+    const quotesBefore = service.quoteInvoice.mock.calls.length
     await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Les prix ont changé')
     expect(screen.getByLabelText('Montant remis (FCFA)')).toHaveValue('5000')
+    // Le devis est recalculé pour afficher le nouveau montant.
+    await waitFor(() => expect(service.quoteInvoice.mock.calls.length).toBeGreaterThan(quotesBefore))
   })
 
   it('sans session ouverte : renvoie vers l’ouverture de session', async () => {
@@ -282,7 +285,7 @@ describe('reçu', () => {
     expect(screen.getByText(/Monnaie à rendre/).textContent?.replace(/\s/g, ' ')).toBe('Monnaie à rendre : 800 FCFA')
     await userEvent.click(screen.getByRole('button', { name: 'Encaisser et envoyer à : Consultation' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i1'))
-    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ amountReceived: 2000, expectedTotal: 6000 })
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ amountReceived: 2000, expectedTotal: 6000, expectedPatientAmount: 1200 })
   })
 
   it('prise en charge à 100 % : rien à encaisser, pas de dispense', async () => {
@@ -305,7 +308,7 @@ describe('reçu', () => {
     expect(screen.queryByRole('button', { name: /demander une dispense/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
     await waitFor(() => expect(service.createInvoiceAndPay).toHaveBeenCalled())
-    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ amountReceived: undefined, expectedTotal: 6000 })
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ amountReceived: undefined, expectedTotal: 6000, expectedPatientAmount: 0 })
   })
 
   it('patient assuré sans carte valide : la caisse annonce le tarif non assuré', async () => {
@@ -320,16 +323,40 @@ describe('reçu', () => {
   it('le reçu d’une facture assurée montre la part assureur et la part patient', async () => {
     loginAs(CAISSIER)
     service.getReceipt.mockResolvedValue({
-      insurer: { code: 'ASD', name: 'Assurances Santé Démo', cardNumber: 'ASD-000123' },
+      insurer: { code: 'ASD', name: 'Assurances Santé Démo', cardNumber: 'ASD-000123', policyNumber: 'POL-77',
+                 subscriberName: 'SONEB' },
       invoice: { id: 'i1', invoice_number: 'FAC-2026-000001', issued_at: '2026-12-13T08:00:00Z', status: 'PAID',
-                 total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 4800, patient_amount: 1200 },
-      items: [], patient: null, issuedByName: null, waivedAmount: 0,
+                 total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 4800, patient_amount: 1200,
+                 prior_authorization_number: 'BPC-1' },
+      items: [{ id: 'l1', line_number: 1, description: 'Consultation générale', quantity: 1, line_total: 6000,
+                coverage_rate: 80, patient_amount: 1200 }],
+      patient: null, issuedByName: null, waivedAmount: 0,
       payment: { payment_number: 'PAY-2026-000001', amount: 1200, amount_received: 2000, change_given: 800,
                  reference: null, method_name: 'Espèces', status: 'COMPLETED' },
     } as unknown as Receipt)
     renderAt('/caisse/recu/i1')
     expect((await screen.findByText('Part assureur (ASD · carte ASD-000123)')).nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('− 4 800 FCFA')
-    expect(screen.getByText('Part patient').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('1 200 FCFA')
+    expect(screen.getByText('Part patient', { selector: 'dt' }).nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('1 200 FCFA')
+    // Feuille de soins : assureur, police, souscripteur, bon, taux par ligne, signature.
+    expect(screen.getByText('Assurances Santé Démo (ASD) · tarif assuré')).toBeInTheDocument()
+    expect(screen.getByText('POL-77')).toBeInTheDocument()
+    expect(screen.getByText('SONEB')).toBeInTheDocument()
+    expect(screen.getByText('BPC-1')).toBeInTheDocument()
+    expect(screen.getByText('80 %')).toBeInTheDocument()
+    expect(screen.getByText('Signature de l’assuré')).toBeInTheDocument()
+  })
+
+  it('le reçu d’une prise en charge à 100 % le dit dans son titre', async () => {
+    loginAs(CAISSIER)
+    service.getReceipt.mockResolvedValue({
+      insurer: { code: 'GPS', name: 'Groupe Prévoyance Santé', cardNumber: 'GPS-1' },
+      invoice: { id: 'i2', invoice_number: 'FAC-2026-000002', issued_at: '2026-12-13T08:00:00Z', status: 'PAID',
+                 total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 6000, patient_amount: 0,
+                 prior_authorization_number: null },
+      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+    } as unknown as Receipt)
+    renderAt('/caisse/recu/i2')
+    expect(await screen.findByText('Prise en charge 100 % — à la charge de Groupe Prévoyance Santé')).toBeInTheDocument()
   })
 
   it('affiche le détail et la monnaie rendue', async () => {

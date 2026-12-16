@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(43);
+select plan(53);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -85,10 +85,17 @@ select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), 
                                                         p_amount_received => 1000, p_expected_total => 7500)$$,
                  '22023', 'Le montant remis doit couvrir la part du patient (1500 FCFA).',
                  'les espèces remises doivent couvrir la part du patient');
+select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
+                                                        pg_temp.items('CONS-GEN,INJ'), pg_temp.mid('MTN'),
+                                                        p_reference => 'MTN-1', p_expected_total => 7500,
+                                                        p_expected_patient_amount => 7500)$$,
+                 '40001', 'La part du patient a changé depuis l''affichage (carte ou taux modifiés) : vérifiez la nouvelle part (1500 FCFA).',
+                 'même total mais part patient différente de celle affichée : refusé');
 create temporary table r1 on commit drop as
 select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
                                      pg_temp.items('CONS-GEN,INJ'), pg_temp.mid('CASH'),
-                                     p_amount_received => 2000, p_expected_total => 7500) as r;
+                                     p_amount_received => 2000, p_expected_total => 7500,
+                                     p_expected_patient_amount => 1500) as r;
 select is((select array[(r ->> 'total_amount')::integer, (r ->> 'insurer_amount')::integer,
                         (r ->> 'patient_amount')::integer, (r ->> 'change_given')::integer] from r1),
           array[7500, 6000, 1500, 500], 'encaissé : 1 500 pour le patient, monnaie 500');
@@ -127,16 +134,21 @@ select throws_ok($$select public.request_invoice_waiver(pg_temp.pid('KPADONOU'),
                  'pas de dispense quand la part patient est nulle');
 create temporary table r2 on commit drop as
 select public.create_invoice_and_pay(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
-                                     pg_temp.items('CONS-GEN'), pg_temp.mid('CASH'), p_expected_total => 6000) as r;
-select is((select r ->> 'payment_id' from r2), null, 'aucun paiement enregistré');
+                                     pg_temp.items('CONS-GEN'), pg_temp.mid('MTN'), p_expected_total => 6000,
+                                     p_expected_patient_amount => 0) as r;
+select is((select r ->> 'payment_id' from r2), null, 'aucun paiement enregistré (mode MTN choisi sans référence : sans objet)');
 select is((pg_temp.inv('KPADONOU')).status::text, 'PAID', 'facture réglée (part patient nulle)');
 select is(array[(pg_temp.inv('KPADONOU')).insurer_amount, (pg_temp.inv('KPADONOU')).patient_amount], array[6000, 0],
           'tout pour l''assureur');
 
 -- Dispense sur la part patient.
+select throws_ok($$select public.request_invoice_waiver(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
+                                                        pg_temp.items('INJ'), 'INDIGENT', 'Sans ressources',
+                                                        p_expected_total => 1500, p_expected_patient_amount => 1500)$$,
+                 '40001', null, 'dispense : part patient affichée différente, refusée');
 select lives_ok($$select public.request_invoice_waiver(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
                                                        pg_temp.items('INJ'), 'INDIGENT', 'Sans ressources',
-                                                       p_expected_total => 1500)$$,
+                                                       p_expected_total => 1500, p_expected_patient_amount => 300)$$,
                 'dispense demandée pour une patiente assurée');
 select is(pg_temp.balance((pg_temp.inv('HOUNSOU')).id), 300, 'reste à payer = part patient (300)');
 select pg_temp.login('00000000-0000-4000-8000-000000001009');  -- directeur financier
@@ -175,14 +187,47 @@ select lives_ok($$select public.set_invoice_prior_authorization((pg_temp.inv('KP
 select is((pg_temp.inv('KPADONOU')).prior_authorization_number::text, 'BPC-2026-01', 'en majuscules, sans espaces autour');
 select throws_ok($$select public.set_invoice_prior_authorization((pg_temp.inv('DOSSOU')).id, 'X')$$, '22023',
                  'Cette facture n''est pas prise en charge par une assurance.', 'seulement sur une facture assurée');
+select throws_ok($$select public.set_invoice_prior_authorization((pg_temp.inv('KPADONOU')).id, 'BPC-2026-02')$$, '42501',
+                 'Le n° de bon de prise en charge est déjà noté : seul le directeur financier peut le corriger.',
+                 'une fois noté, le caissier ne le change plus');
+select pg_temp.login('00000000-0000-4000-8000-000000001009');
+select lives_ok($$select public.set_invoice_prior_authorization((pg_temp.inv('KPADONOU')).id, 'BPC-2026-02')$$,
+                'le directeur financier le corrige');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
 
 -- Montants dus par assureur.
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select is((select array_agg(format('%s:%s:%s', r.insurer_code, r.invoice_count, r.insurer_amount) order by r.insurer_code)
            from public.insurer_receivables() r),
           array['ASD:2:7200', 'GPS:1:6000'], 'montants dus : ASD 6 000 + 1 200, GPS 6 000');
-select pg_temp.login('00000000-0000-4000-8000-000000001002');  -- accueil : pas billing.view
-select is((select count(*)::integer from public.insurer_receivables()), 0, 'sans accès aux factures : rien');
+select pg_temp.login('00000000-0000-4000-8000-000000001011');  -- comptable
+select is((select count(*)::integer from public.insurer_receivables()), 2, 'le comptable les voit aussi');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');  -- caissier
+select throws_ok($$select * from public.insurer_receivables()$$, '42501', null, 'pas le caissier');
+select pg_temp.login('00000000-0000-4000-8000-000000001002');  -- accueil
+select throws_ok($$select * from public.insurer_receivables()$$, '42501', null, 'ni l''accueil');
+
+-- Carte valable jusqu'à aujourd'hui inclus : tarif assuré.
+select lives_ok($$select public.add_patient_insurance(pg_temp.pid('AGOSSOU'), pg_temp.ins('ASD'), 'ASD-LASTDAY',
+                                                      current_date - 30, current_date)$$,
+                'carte qui expire ce soir');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select is((public.quote_invoice(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',
+                                pg_temp.items('CONS-GEN')) ->> 'patient_amount')::integer, 1200,
+          'le dernier jour de validité, la carte s''applique');
+
+-- Plafond calculé sur le tarif réellement appliqué (assuré), sans erreur de dépassement.
+reset role;
+update public.service_catalog set insured_price = 60000000 where code = 'INJ';
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select throws_ok($$select public.quote_invoice(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
+                                               ('[{"service_id": "' || pg_temp.sid('INJ') || '", "quantity": 100}]')::jsonb)$$,
+                 '22023', 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).', 'devis : plafond au tarif assuré');
+select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
+                                                        ('[{"service_id": "' || pg_temp.sid('INJ') || '", "quantity": 2}]')::jsonb,
+                                                        pg_temp.mid('CASH'), p_amount_received => 100000000)$$,
+                 '22023', 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).', 'facture : plafond au tarif assuré');
 
 -- Lignes et carte figées, même pour le propriétaire de la base.
 reset role;

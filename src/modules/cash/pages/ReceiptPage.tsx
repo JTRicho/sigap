@@ -10,6 +10,7 @@ import { safeReturn } from '../components/cashPaths'
 import { formatFcfa } from '../components/money'
 import { useReceipt } from '../hooks/useCash'
 import { InsuranceShares } from '../components/InsuranceShares'
+import { InsuranceCardDetails, InvoiceLines } from '../components/InvoiceLines'
 
 
 const timeFormat = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: DEMO_TIMEZONE })
@@ -54,7 +55,9 @@ export function ReceiptPage() {
             <p className="mt-2 text-lg font-semibold">
               {data.invoice.status === 'CANCELLED'
                 ? 'Facture annulée'
-                : data.payment
+                : data.insurer && data.invoice.patient_amount === 0
+                  ? `Prise en charge 100 % — à la charge de ${data.insurer.name}`
+                  : data.payment
                   ? 'Reçu de paiement'
                   : data.invoice.status === 'PAID' && data.waivedAmount > 0
                     ? 'Facture réglée par dispense'
@@ -74,25 +77,9 @@ export function ReceiptPage() {
               </>
             )}
             <dt className="text-slate-600">Statut</dt><dd>{STATUS_LABELS[data.invoice.status] ?? data.invoice.status}</dd>
+            <InsuranceCardDetails insurer={data.insurer} priorAuthorization={data.invoice.prior_authorization_number} />
           </dl>
-          <table className="w-full border-y border-slate-300 text-left">
-            <thead className="text-slate-600">
-              <tr>
-                <th className="py-1 font-medium">Acte</th>
-                <th className="py-1 text-center font-medium">Qté</th>
-                <th className="py-1 text-right font-medium">Montant</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((i) => (
-                <tr key={i.id}>
-                  <td className="py-0.5">{i.description}</td>
-                  <td className="py-0.5 text-center">{i.quantity}</td>
-                  <td className="py-0.5 text-right font-mono">{formatFcfa(i.line_total)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <InvoiceLines items={data.items} insured={data.insurer !== null} cellClass="py-0.5" className="w-full border-y border-slate-300 text-left" />
           <dl className="grid grid-cols-[1fr_auto] gap-y-0.5">
             {data.invoice.tax_amount > 0 && (
               <>
@@ -139,6 +126,12 @@ export function ReceiptPage() {
             {data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
             {data.issuedByName && <p>Caissier : {data.issuedByName}</p>}
             {data.invoice.status === 'PAID' && <p className="mt-2">Merci de conserver ce reçu.</p>}
+            {data.insurer && data.invoice.status !== 'CANCELLED' && (
+              <div className="mt-6 grid grid-cols-2 gap-6 text-left">
+                <p className="border-t border-slate-400 pt-1">Signature de l’assuré</p>
+                <p className="border-t border-slate-400 pt-1">Cachet de la clinique</p>
+              </div>
+            )}
           </footer>
         </article>
       )}
