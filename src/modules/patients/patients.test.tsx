@@ -6,6 +6,9 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import * as patientService from './services/patientService'
+import * as insuranceService from '@/modules/insurance/services/insuranceService'
+import type { InsuranceStatus, PatientCard } from '@/modules/insurance/types'
+import { validateCard } from '@/modules/insurance/components/validateCard'
 import type { Patient } from './types'
 import { validatePatientForm } from './components/validatePatientForm'
 import { EMPTY_PATIENT_FORM } from './types'
@@ -27,6 +30,20 @@ vi.mock('./services/patientService', async (importOriginal) => {
   }
 })
 
+vi.mock('@/modules/insurance/services/insuranceService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/insurance/services/insuranceService')>()
+  return {
+    ...original,
+    listInsurers: vi.fn(),
+    getInsuranceStatus: vi.fn(),
+    listPatientCards: vi.fn(),
+    addCard: vi.fn(),
+    updateCard: vi.fn(),
+    cancelCard: vi.fn(),
+    setInsuranceType: vi.fn(),
+  }
+})
+
 // La fiche patient affiche l'encadré « Venue du jour » du module File d'attente.
 vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/queue/services/queueService')>()
@@ -34,6 +51,7 @@ vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
 })
 
 const auth = vi.mocked(authService)
+const insurance = vi.mocked(insuranceService)
 const service = vi.mocked(patientService)
 
 const ACCUEIL: UserContext = {
@@ -96,7 +114,37 @@ beforeEach(() => {
   service.searchPatients.mockResolvedValue([])
   service.findDuplicates.mockResolvedValue([])
   service.getPatient.mockResolvedValue({ patient: AICHA, contact: null })
+  insurance.listInsurers.mockResolvedValue([
+    { id: 'ins1', code: 'ASD', name: 'Assurances Santé Démo', is_active: true, rates: { CONSULTATION: 80, LABORATORY: 70 } },
+    { id: 'ins2', code: 'OLD', name: 'Ancienne Mutuelle', is_active: false, rates: {} },
+  ])
+  insurance.getInsuranceStatus.mockResolvedValue(UNINSURED_STATUS)
+  insurance.listPatientCards.mockResolvedValue([])
+  insurance.addCard.mockResolvedValue(undefined)
 })
+
+const UNINSURED_STATUS: InsuranceStatus = {
+  insurance_type: 'UNINSURED', state: 'UNINSURED', patient_insurance_id: null, insurer_code: null, insurer_name: null,
+  card_number: null, valid_from: null, valid_to: null, days_left: null, next_valid_from: null,
+}
+const EXPIRED_STATUS: InsuranceStatus = {
+  insurance_type: 'INSURED', state: 'EXPIRED', patient_insurance_id: 'pi1', insurer_code: 'ASD',
+  insurer_name: 'Assurances Santé Démo', card_number: 'ASD-1', valid_from: '2025-01-01', valid_to: '2026-11-10',
+  days_left: -36, next_valid_from: null,
+}
+const EXPIRED_CARD = {
+  id: 'pi1', patient_id: 'p1', insurer_id: 'ins1', card_number: 'ASD-1', policy_number: 'POL-9', subscriber_name: 'SONEB',
+  valid_from: '2025-01-01', valid_to: '2026-11-10', status: 'ACTIVE', updated_at: '2026-01-01T00:00:00Z',
+  cancel_reason: null, insurer: { code: 'ASD', name: 'Assurances Santé Démo' }, rates: { CONSULTATION: 80 },
+} as unknown as PatientCard
+
+/** Remplit la carte (assureur ASD, dates, taux proposés par l'assureur). */
+async function fillCard() {
+  await userEvent.selectOptions(screen.getByLabelText('Compagnie d’assurance *'), 'ins1')
+  await userEvent.type(screen.getByLabelText('N° de carte *'), 'ASD-777')
+  await userEvent.type(screen.getByLabelText('Date d’effet *'), '2026-01-01')
+  await userEvent.type(screen.getByLabelText('Fin de validité *'), '2030-12-31')
+}
 
 describe('liste des patients', () => {
   it('affiche les derniers patients avec leur âge', async () => {
@@ -170,6 +218,121 @@ describe('création', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le patient' }))
     expect(await screen.findByRole('alert')).toHaveTextContent("Le numéro de téléphone n'est pas valide.")
   })
+})
+
+describe('création d’un patient assuré', () => {
+  async function fillPatient() {
+    await userEvent.type(await screen.findByLabelText('Nom *'), 'Hounkpè')
+    await userEvent.type(screen.getByLabelText('Prénom *'), 'Aïcha')
+    await userEvent.click(screen.getByRole('radio', { name: 'Féminin' }))
+    await userEvent.type(screen.getByLabelText('Ou âge estimé (en années)'), '36')
+  }
+
+  it('« Assuré(e) » ouvre la carte ; les taux de l’assureur sont proposés ; le dossier puis la carte sont enregistrés', async () => {
+    loginAs(ACCUEIL)
+    service.createPatient.mockResolvedValue(AICHA)
+    const router = renderAt('/patients/nouveau')
+    await fillPatient()
+    expect(screen.queryByLabelText('N° de carte *')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Assuré(e)' }))
+    await screen.findByRole('option', { name: 'Assurances Santé Démo (ASD)' })
+    // Un assureur suspendu n'est pas proposé pour une nouvelle carte.
+    expect(screen.queryByRole('option', { name: /Ancienne Mutuelle/ })).not.toBeInTheDocument()
+    await fillCard()
+    expect(screen.getByLabelText('Consultation')).toHaveValue('80')
+    expect(screen.getByLabelText('Laboratoire')).toHaveValue('70')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le patient' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/patients/p1'))
+    const [patientId, card] = insurance.addCard.mock.calls[0]
+    expect(patientId).toBe('p1')
+    expect(card).toMatchObject({ insurerId: 'ins1', cardNumber: 'ASD-777', validFrom: '2026-01-01', validTo: '2030-12-31' })
+  })
+
+  it('carte incomplète : rien n’est enregistré, le curseur va sur le champ', async () => {
+    loginAs(ACCUEIL)
+    renderAt('/patients/nouveau')
+    await fillPatient()
+    await userEvent.click(screen.getByRole('radio', { name: 'Assuré(e)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le patient' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choisissez l’assureur.')
+    expect(screen.getByLabelText('Compagnie d’assurance *')).toHaveFocus()
+    expect(service.createPatient).not.toHaveBeenCalled()
+  })
+
+  it('carte refusée par la base : le dossier est créé et la fiche reprend la carte avec le message', async () => {
+    loginAs(ACCUEIL)
+    service.createPatient.mockResolvedValue(AICHA)
+    insurance.addCard.mockRejectedValue(new Error('Cette carte est déjà enregistrée pour un autre patient.'))
+    const router = renderAt('/patients/nouveau')
+    await fillPatient()
+    await userEvent.click(screen.getByRole('radio', { name: 'Assuré(e)' }))
+    await screen.findByRole('option', { name: 'Assurances Santé Démo (ASD)' })
+    await fillCard()
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le patient' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/patients/p1'))
+    expect(await screen.findByText(/La carte n’a pas été enregistrée : Cette carte est déjà enregistrée/)).toBeInTheDocument()
+    expect(screen.getByLabelText('N° de carte *')).toHaveValue('ASD-777')
+  })
+})
+
+describe('assurance sur la fiche patient', () => {
+  it('carte expirée : l’accueil est alerté et peut saisir la nouvelle carte, qui remplace l’ancienne', async () => {
+    loginAs(ACCUEIL)
+    service.getPatient.mockResolvedValue({ patient: { ...AICHA, insurance_type: 'INSURED' }, contact: null })
+    insurance.getInsuranceStatus.mockResolvedValue(EXPIRED_STATUS)
+    insurance.listPatientCards.mockResolvedValue([EXPIRED_CARD])
+    renderAt('/patients/p1')
+    expect(await screen.findByText(/Carte expirée depuis le 10\/11\/2026/)).toHaveTextContent('le patient paie le tarif non assuré')
+    expect(screen.getByText('POL-9')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Nouvelle carte' }))
+    // Même assureur et mêmes taux proposés ; n° et dates à ressaisir.
+    await waitFor(() => expect(screen.getByLabelText('Compagnie d’assurance *')).toHaveValue('ins1'))
+    expect(screen.getByLabelText('N° de carte *')).toHaveValue('')
+    expect(screen.getByLabelText('Consultation')).toHaveValue('80')
+    await userEvent.type(screen.getByLabelText('N° de carte *'), 'ASD-2')
+    await userEvent.type(screen.getByLabelText('Date d’effet *'), '2026-12-01')
+    await userEvent.type(screen.getByLabelText('Fin de validité *'), '2027-12-31')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la carte' }))
+    await waitFor(() => expect(insurance.addCard).toHaveBeenCalled())
+    expect(insurance.addCard.mock.calls[0][0]).toBe('p1')
+    expect(insurance.addCard.mock.calls[0][2]).toBe('pi1')
+  })
+
+  it('le caissier voit l’état de la carte mais ne la modifie pas', async () => {
+    loginAs(CAISSIER)
+    service.getPatient.mockResolvedValue({ patient: { ...AICHA, insurance_type: 'INSURED' }, contact: null })
+    insurance.getInsuranceStatus.mockResolvedValue(EXPIRED_STATUS)
+    insurance.listPatientCards.mockResolvedValue([EXPIRED_CARD])
+    renderAt('/patients/p1')
+    expect(await screen.findByText(/Carte expirée/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Nouvelle carte' })).not.toBeInTheDocument()
+  })
+
+  it('annuler une carte demande un motif', async () => {
+    loginAs(ACCUEIL)
+    service.getPatient.mockResolvedValue({ patient: { ...AICHA, insurance_type: 'INSURED' }, contact: null })
+    insurance.getInsuranceStatus.mockResolvedValue(EXPIRED_STATUS)
+    insurance.listPatientCards.mockResolvedValue([EXPIRED_CARD])
+    insurance.cancelCard.mockResolvedValue(undefined)
+    renderAt('/patients/p1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler la carte' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler la carte' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Indiquez pourquoi la carte est annulée.')
+    await userEvent.type(screen.getByLabelText('Motif *'), 'Erreur de patient')
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler la carte' }))
+    await waitFor(() => expect(insurance.cancelCard).toHaveBeenCalledWith(EXPIRED_CARD, 'Erreur de patient'))
+  })
+})
+
+describe('validateCard', () => {
+  const ok = { insurerId: 'i', cardNumber: 'C1', policyNumber: '', subscriberName: '', validFrom: '2026-01-01',
+               validTo: '2026-12-31', rates: { CONSULTATION: '80', LABORATORY: '' } }
+  it('accepte une carte complète', () => expect(validateCard(ok, '2026-12-16')).toBeNull())
+  it('refuse une carte déjà expirée', () => expect(validateCard({ ...ok, validTo: '2026-12-15' }, '2026-12-16')?.field).toBe('validTo'))
+  it('refuse une fin avant l’effet', () => expect(validateCard({ ...ok, validFrom: '2027-01-01' }, '2026-12-16')?.field).toBe('validTo'))
+  it('exige au moins un taux', () => expect(validateCard({ ...ok, rates: { CONSULTATION: '0' } }, '2026-12-16')?.message).toMatch(/au moins un taux/))
+  it('refuse un taux au-delà de 100 %', () =>
+    expect(validateCard({ ...ok, rates: { CONSULTATION: '120' } }, '2026-12-16')?.field).toBe('rate.CONSULTATION'))
 })
 
 describe('fiche patient', () => {
