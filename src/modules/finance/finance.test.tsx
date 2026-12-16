@@ -85,7 +85,7 @@ const PAYMENTS: SessionPayment[] = [
 ]
 
 function item(id: string, code: string, name: string, price: number, active = true): CatalogItem {
-  return { id, organization_id: 'o1', code, name, category: 'CONSULTATION', unit_price: price, tax_rate: 0,
+  return { id, organization_id: 'o1', code, name, category: 'CONSULTATION', unit_price: price, insured_price: price, tax_rate: 0,
            is_active: active, created_at: '', created_by: null, updated_at: `2026-12-13T08:00:00.00000${id.length}Z`, updated_by: null }
 }
 

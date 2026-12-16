@@ -90,16 +90,18 @@ p as (
 -- L'administrateur a une affectation sur toute l'organisation ; les autres, sur le site de Cotonou.
 insert into public.user_roles (user_id, role_id, facility_id)
 select ids.id, r.id,
-       -- Rôles d'organisation : l'administrateur, et le directeur financier (catalogue des prix commun).
-       case when ids.role_code in ('ADMIN_SYSTEME', 'DIRECTEUR_FINANCIER') then null
+       -- Rôles d'organisation : l'administrateur, et ceux qui gèrent le catalogue des prix et les assureurs,
+       -- communs à toute l'organisation (directeur financier, directeur, comptable).
+       case when ids.role_code in ('ADMIN_SYSTEME', 'DIRECTEUR_FINANCIER', 'DIRECTEUR', 'COMPTABLE') then null
             else '00000000-0000-4000-8000-000000000101'::uuid end
 from ids
 join p on p.id = ids.id
 join public.roles r on r.code = ids.role_code;
 
--- Le médecin-chef garde son rôle de médecin et reçoit en plus le rôle MEDECIN_CHEF (dispenses de paiement).
+-- Le médecin-chef garde son rôle de médecin et reçoit en plus le rôle MEDECIN_CHEF (dispenses de paiement,
+-- prix et assureurs), sur toute l'organisation car le catalogue des prix est commun.
 insert into public.user_roles (user_id, role_id, facility_id)
-select '00000000-0000-4000-8000-000000001013', r.id, '00000000-0000-4000-8000-000000000101'
+select '00000000-0000-4000-8000-000000001013', r.id, null
 from public.roles r where r.code = 'MEDECIN_CHEF';
 
 -- -----------------------------------------------------------------------------
@@ -313,3 +315,58 @@ insert into public.delivery_forfaits (organization_id, delivery_mode, service_ca
 select '00000000-0000-4000-8000-000000000001', v.mode, sc.id
 from (values ('VAGINAL', 'ACC-VB'), ('ASSISTED', 'ACC-VBA')) as v (mode, code)
 join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = v.code;
+
+-- -----------------------------------------------------------------------------
+-- Assurances : tarif assuré (FICTIF) de quelques actes, assureurs de démonstration (FICTIFS)
+-- et cartes : HOUNSOU (patiente assurée ajoutée ici, carte valide), DOSSOU (carte expirée).
+-- Les autres actes gardent tarif assuré = tarif non assuré.
+-- -----------------------------------------------------------------------------
+update public.service_catalog c set insured_price = v.insured_price
+from (values ('CONS-GEN', 6000), ('CONS-CTL', 3500), ('CPN', 3500), ('PANS', 2500), ('INJ', 1500))
+  as v (code, insured_price)
+where c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
+
+insert into public.insurers (organization_id, code, name, correspondent_name, correspondent_phone, address, phone, email)
+values
+  ('00000000-0000-4000-8000-000000000001', 'ASD', 'Assurances Santé Démo (fictif)', 'Dr Codjo Démo',
+   '+229 01 90 00 00 01', 'Haie Vive, Cotonou', '+229 01 90 00 00 00', 'contact@asd.example'),
+  ('00000000-0000-4000-8000-000000000001', 'MSL', 'Mutuelle Santé Lumière (fictif)', 'Dr Afi Exemple',
+   '+229 01 91 00 00 01', 'Jéricho, Cotonou', '+229 01 91 00 00 00', 'contact@msl.example'),
+  ('00000000-0000-4000-8000-000000000001', 'GPS', 'Groupe Prévoyance Santé (fictif)', null,
+   null, 'Ganhi, Cotonou', '+229 01 92 00 00 00', null);
+
+insert into public.insurer_default_rates (organization_id, insurer_id, category, coverage_rate)
+select i.organization_id, i.id, v.category, v.rate
+from (values
+  ('ASD', 'CONSULTATION', 80), ('ASD', 'NURSING', 80), ('ASD', 'PROCEDURE', 80), ('ASD', 'SURGERY', 80),
+  ('ASD', 'MATERNITY', 80), ('ASD', 'LABORATORY', 70), ('ASD', 'IMAGING', 70), ('ASD', 'HOSPITALIZATION', 80),
+  ('MSL', 'CONSULTATION', 70), ('MSL', 'NURSING', 70), ('MSL', 'MATERNITY', 100), ('MSL', 'SURGERY', 60),
+  ('GPS', 'CONSULTATION', 90), ('GPS', 'SURGERY', 90), ('GPS', 'MATERNITY', 90), ('GPS', 'HOSPITALIZATION', 90)
+) as v (code, category, rate)
+join public.insurers i on i.organization_id = '00000000-0000-4000-8000-000000000001' and i.code = v.code;
+
+insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date, birth_place,
+                             nationality, marital_status, occupation, phone, address, insurance_type)
+values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'HOUNSOU', 'Bernadette', 'F',
+        '1988-02-21', 'Cotonou', 'Béninoise', 'MARRIED', 'Comptable', '+229 01 94 31 75 20', 'Gbégamey, Cotonou',
+        'INSURED');
+
+update public.patients set insurance_type = 'INSURED'
+where organization_id = '00000000-0000-4000-8000-000000000001' and last_name = 'DOSSOU';
+
+insert into public.patient_insurances (organization_id, patient_id, insurer_id, card_number, policy_number,
+                                       subscriber_name, valid_from, valid_to)
+select p.organization_id, p.id, i.id, v.card, v.policy, v.subscriber, v.valid_from, v.valid_to
+from (values
+  ('HOUNSOU', 'ASD', 'ASD-000123', 'POL-2026-0042', 'Société Béninoise de Démo (fictif)',
+   current_date - 180, current_date + 185),
+  ('DOSSOU',  'MSL', 'MSL-778899', 'POL-ENS-0007',  'Amicale des enseignants (fictif)',
+   current_date - 400, current_date - 35)
+) as v (last_name, insurer_code, card, policy, subscriber, valid_from, valid_to)
+join public.patients p on p.organization_id = '00000000-0000-4000-8000-000000000001' and p.last_name = v.last_name
+join public.insurers i on i.organization_id = p.organization_id and i.code = v.insurer_code;
+
+insert into public.patient_insurance_rates (organization_id, patient_insurance_id, category, coverage_rate)
+select pi.organization_id, pi.id, r.category, r.coverage_rate
+from public.patient_insurances pi
+join public.insurer_default_rates r on r.insurer_id = pi.insurer_id;

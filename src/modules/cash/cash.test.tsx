@@ -74,7 +74,7 @@ const PATIENT = {
 } as Patient
 
 function item(id: string, code: string, name: string, price: number): CatalogItem {
-  return { id, organization_id: 'o1', code, name, category: 'CONSULTATION', unit_price: price, tax_rate: 0,
+  return { id, organization_id: 'o1', code, name, category: 'CONSULTATION', unit_price: price, insured_price: price, tax_rate: 0,
            is_active: true, created_at: '', created_by: null, updated_at: '', updated_by: null }
 }
 const CATALOG = [item('c1', 'CONS-GEN', 'Consultation générale', 5000), item('c2', 'INJ', 'Injection', 1000)]

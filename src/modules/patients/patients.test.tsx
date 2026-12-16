@@ -67,6 +67,7 @@ const AICHA: Patient = {
   blood_group: 'O+',
   photo_path: null,
   status: 'ACTIVE',
+  insurance_type: 'UNINSURED',
   search_text: 'hounkpe aicha',
   created_at: '2026-12-13T07:00:00Z',
   created_by: 'u-accueil',

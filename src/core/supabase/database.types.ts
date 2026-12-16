@@ -561,6 +561,46 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"insurer_default_rates": {
+                  Row: {
+                    "category": string,"coverage_rate": number,"created_at": string,"created_by": string | null,"insurer_id": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "category": string,"coverage_rate": number,"created_at"?: string,"created_by"?: string | null,"insurer_id": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "category"?: string,"coverage_rate"?: number,"created_at"?: string,"created_by"?: string | null,"insurer_id"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "insurer_default_rates_insurer_same_org"
+      columns: ["insurer_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "insurers"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"insurers": {
+                  Row: {
+                    "address": string | null,"code": string,"correspondent_email": string | null,"correspondent_name": string | null,"correspondent_phone": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"phone": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"code": string,"correspondent_email"?: string | null,"correspondent_name"?: string | null,"correspondent_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"code"?: string,"correspondent_email"?: string | null,"correspondent_name"?: string | null,"correspondent_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "insurers_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"invoice_items": {
                   Row: {
                     "created_at": string,"created_by": string | null,"description": string,"facility_id": string,"id": string,"invoice_id": string,"line_number": number,"line_subtotal": number | null,"line_total": number | null,"organization_id": string,"quantity": number,"service_id": string,"tax_amount": number | null,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
@@ -937,16 +977,86 @@ isOneToOne: false
       referencedColumns: ["id","organization_id"]
     }
                   ]
-                },"patients": {
+                },"patient_insurance_rates": {
                   Row: {
-                    "address": string | null,"birth_date": string,"birth_date_is_estimated": boolean,"birth_place": string | null,"blood_group": string | null,"created_at": string,"created_by": string | null,"email": string | null,"facility_id": string,"first_name": string,"gender": string,"id": string,"last_name": string,"marital_status": string | null,"middle_name": string | null,"nationality": string | null,"occupation": string | null,"organization_id": string,"patient_number": string,"phone": string | null,"photo_path": string | null,"search_text": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                    "category": string,"coverage_rate": number,"created_at": string,"created_by": string | null,"organization_id": string,"patient_insurance_id": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"birth_date": string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id": string,"first_name": string,"gender": string,"id"?: string,"last_name": string,"marital_status"?: string | null,"middle_name"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id": string,"patient_number": string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "category": string,"coverage_rate": number,"created_at"?: string,"created_by"?: string | null,"organization_id": string,"patient_insurance_id": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"birth_date"?: string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id"?: string,"first_name"?: string,"gender"?: string,"id"?: string,"last_name"?: string,"marital_status"?: string | null,"middle_name"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id"?: string,"patient_number"?: string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "category"?: string,"coverage_rate"?: number,"created_at"?: string,"created_by"?: string | null,"organization_id"?: string,"patient_insurance_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patient_insurance_rates_card_same_org"
+      columns: ["patient_insurance_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patient_insurances"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"patient_insurances": {
+                  Row: {
+                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"card_number": string,"created_at": string,"created_by": string | null,"id": string,"insurer_id": string,"organization_id": string,"patient_id": string,"policy_number": string | null,"replaced_at": string | null,"replaced_by": string | null,"replaces_id": string | null,"status": string,"subscriber_name": string | null,"updated_at": string,"updated_by": string | null,"valid_from": string,"valid_to": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"card_number": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insurer_id": string,"organization_id": string,"patient_id": string,"policy_number"?: string | null,"replaced_at"?: string | null,"replaced_by"?: string | null,"replaces_id"?: string | null,"status"?: string,"subscriber_name"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"valid_from": string,"valid_to": string
+                  }
+                  Update: {
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"card_number"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insurer_id"?: string,"organization_id"?: string,"patient_id"?: string,"policy_number"?: string | null,"replaced_at"?: string | null,"replaced_by"?: string | null,"replaces_id"?: string | null,"status"?: string,"subscriber_name"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"valid_from"?: string,"valid_to"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patient_insurances_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_insurances_insurer_same_org"
+      columns: ["insurer_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "insurers"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "patient_insurances_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_insurances_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "patient_insurances_replaced_by_fkey"
+      columns: ["replaced_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_insurances_replaces_same_org"
+      columns: ["replaces_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patient_insurances"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"patients": {
+                  Row: {
+                    "address": string | null,"birth_date": string,"birth_date_is_estimated": boolean,"birth_place": string | null,"blood_group": string | null,"created_at": string,"created_by": string | null,"email": string | null,"facility_id": string,"first_name": string,"gender": string,"id": string,"insurance_type": string,"last_name": string,"marital_status": string | null,"middle_name": string | null,"nationality": string | null,"occupation": string | null,"organization_id": string,"patient_number": string,"phone": string | null,"photo_path": string | null,"search_text": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"birth_date": string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id": string,"first_name": string,"gender": string,"id"?: string,"insurance_type"?: string,"last_name": string,"marital_status"?: string | null,"middle_name"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id": string,"patient_number": string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"birth_date"?: string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id"?: string,"first_name"?: string,"gender"?: string,"id"?: string,"insurance_type"?: string,"last_name"?: string,"marital_status"?: string | null,"middle_name"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id"?: string,"patient_number"?: string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1379,14 +1489,14 @@ isOneToOne: false
                   ]
                 },"service_catalog": {
                   Row: {
-                    "category": string,"code": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
+                    "category": string,"code": string,"created_at": string,"created_by": string | null,"id": string,"insured_price": number,"is_active": boolean,"name": string,"organization_id": string,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"tax_rate"?: number,"unit_price": number,"updated_at"?: string,"updated_by"?: string | null
+                    "category"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insured_price": number,"is_active"?: boolean,"name": string,"organization_id": string,"tax_rate"?: number,"unit_price": number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "category"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"tax_rate"?: number,"unit_price"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "category"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insured_price"?: number,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"tax_rate"?: number,"unit_price"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1805,6 +1915,35 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"add_patient_insurance":
+{ Args: { "p_card_number": string,"p_insurer_id": string,"p_patient_id": string,"p_policy_number"?: string,"p_rates"?: Json,"p_replaces_id"?: string,"p_subscriber_name"?: string,"p_valid_from": string,"p_valid_to": string }; Returns: {
+              "cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"card_number": string,
+"created_at": string,
+"created_by": string | null,
+"id": string,
+"insurer_id": string,
+"organization_id": string,
+"patient_id": string,
+"policy_number": string | null,
+"replaced_at": string | null,
+"replaced_by": string | null,
+"replaces_id": string | null,
+"status": string,
+"subscriber_name": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"valid_from": string,
+"valid_to": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patient_insurances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "add_surgery_addendum":
 { Args: { "p_content": string,"p_document": string,"p_surgery_id": string }; Returns: {
               "author_id": string,
@@ -2049,6 +2188,35 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_patient_insurance":
+{ Args: { "p_expected_updated_at": string,"p_insurance_id": string,"p_reason": string }; Returns: {
+              "cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"card_number": string,
+"created_at": string,
+"created_by": string | null,
+"id": string,
+"insurer_id": string,
+"organization_id": string,
+"patient_id": string,
+"policy_number": string | null,
+"replaced_at": string | null,
+"replaced_by": string | null,
+"replaces_id": string | null,
+"status": string,
+"subscriber_name": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"valid_from": string,
+"valid_to": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patient_insurances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "cancel_surgery":
 { Args: { "p_reason": string,"p_surgery_id": string }; Returns: {
               "aborted_reason": string | null,
@@ -2093,6 +2261,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"catalog_item_history":
+{ Args: { "p_service_id": string }; Returns: {
+              "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"user_name": string
+            }[]
+                           },
 "close_cash_session":
 { Args: { "p_counted_cash": number,"p_notes"?: string,"p_session_id": string }; Returns: {
               "cash_difference": number | null,
@@ -2264,6 +2437,7 @@ isOneToOne: false
 "first_name": string,
 "gender": string,
 "id": string,
+"insurance_type": string,
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
@@ -2380,6 +2554,7 @@ isOneToOne: false
 "first_name": string,
 "gender": string,
 "id": string,
+"insurance_type": string,
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
@@ -2430,6 +2605,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"insurer_history":
+{ Args: { "p_insurer_id": string }; Returns: {
+              "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"table_name": string,"user_name": string
+            }[]
+                           },
 "maternity_staff":
 { Args: { "p_facility_id": string,"p_permission"?: string }; Returns: {
               "display_name": string,"user_id": string
@@ -2494,6 +2674,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"patient_insurance_status":
+{ Args: { "p_patient_id": string }; Returns: {
+              "card_number": string,"days_left": number,"insurance_type": string,"insurer_code": string,"insurer_id": string,"insurer_name": string,"next_valid_from": string,"patient_insurance_id": string,"state": string,"valid_from": string,"valid_to": string
+            }[]
+                           },
 "pay_invoice_balance":
 { Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_invoice_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
                            },
@@ -2906,12 +3091,13 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "save_catalog_item":
-{ Args: { "p_category": string,"p_code": string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_tax_rate"?: number,"p_unit_price": number }; Returns: {
+{ Args: { "p_category": string,"p_code": string,"p_expected_updated_at"?: string,"p_id": string,"p_insured_price"?: number,"p_is_active"?: boolean,"p_name": string,"p_tax_rate"?: number,"p_unit_price": number }; Returns: {
               "category": string,
 "code": string,
 "created_at": string,
 "created_by": string | null,
 "id": string,
+"insured_price": number,
 "is_active": boolean,
 "name": string,
 "organization_id": string,
@@ -2952,6 +3138,30 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "consultations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_insurer":
+{ Args: { "p_address"?: string,"p_code": string,"p_correspondent_email"?: string,"p_correspondent_name"?: string,"p_correspondent_phone"?: string,"p_default_rates"?: Json,"p_email"?: string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_phone"?: string }; Returns: {
+              "address": string | null,
+"code": string,
+"correspondent_email": string | null,
+"correspondent_name": string | null,
+"correspondent_phone": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"phone": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "insurers"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -3040,6 +3250,7 @@ isOneToOne: false
 "first_name": string,
 "gender": string,
 "id": string,
+"insurance_type": string,
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
@@ -3059,6 +3270,41 @@ isOneToOne: false
         to: "patients"
         isOneToOne: false
         isSetofReturn: true
+      } },
+"set_patient_insurance_type":
+{ Args: { "p_expected_updated_at": string,"p_insurance_type": string,"p_patient_id": string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_date_is_estimated": boolean,
+"birth_place": string | null,
+"blood_group": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"facility_id": string,
+"first_name": string,
+"gender": string,
+"id": string,
+"insurance_type": string,
+"last_name": string,
+"marital_status": string | null,
+"middle_name": string | null,
+"nationality": string | null,
+"occupation": string | null,
+"organization_id": string,
+"patient_number": string,
+"phone": string | null,
+"photo_path": string | null,
+"search_text": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patients"
+        isOneToOne: true
+        isSetofReturn: false
       } },
 "sign_anesthesia_record":
 { Args: { "p_expected_updated_at": string,"p_surgery_id": string }; Returns: {
@@ -3348,6 +3594,7 @@ isOneToOne: false
 "first_name": string,
 "gender": string,
 "id": string,
+"insurance_type": string,
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
@@ -3365,6 +3612,35 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "patients"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"update_patient_insurance":
+{ Args: { "p_card_number": string,"p_expected_updated_at": string,"p_insurance_id": string,"p_policy_number"?: string,"p_rates"?: Json,"p_subscriber_name"?: string,"p_valid_from": string,"p_valid_to": string }; Returns: {
+              "cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"card_number": string,
+"created_at": string,
+"created_by": string | null,
+"id": string,
+"insurer_id": string,
+"organization_id": string,
+"patient_id": string,
+"policy_number": string | null,
+"replaced_at": string | null,
+"replaced_by": string | null,
+"replaces_id": string | null,
+"status": string,
+"subscriber_name": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"valid_from": string,
+"valid_to": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patient_insurances"
         isOneToOne: true
         isSetofReturn: false
       } },
