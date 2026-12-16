@@ -10,7 +10,7 @@ import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import * as queueService from '@/modules/queue/services/queueService'
 import * as cashService from './services/cashService'
-import type { CashSession, CatalogItem, DeliveryToBill, InvoiceDue, PaymentMethod, Receipt, SurgeryToBill, Waiver } from './types'
+import type { CashSession, CatalogItem, DeliveryToBill, InvoiceDue, LabOrderToBill, PaymentMethod, Receipt, SurgeryToBill, Waiver } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -43,6 +43,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     requestWaiverForInvoice: vi.fn(),
     listSurgeriesToBill: vi.fn(),
     listDeliveriesToBill: vi.fn(),
+    listLabOrdersToBill: vi.fn(),
     quoteInvoice: vi.fn(),
   }
 })
@@ -117,7 +118,7 @@ beforeEach(() => {
   service.listCatalog.mockResolvedValue(CATALOG)
   // Devis par défaut : patient non assuré, prix du catalogue.
   service.quoteInvoice.mockImplementation(async (_patientId, _facilityId, lines) => {
-    const known = [...CATALOG, FORFAIT, ACC_FORFAIT]
+    const known = [...CATALOG, FORFAIT, ACC_FORFAIT, LAB_GE, LAB_NFS]
     const priced = lines.map((l) => {
       const c = known.find((k) => k.id === l.serviceId)!
       const total = l.quantity * c.unit_price
@@ -133,6 +134,7 @@ beforeEach(() => {
   service.getEncounterOpenInvoice.mockResolvedValue(null)
   service.listSurgeriesToBill.mockResolvedValue([])
   service.listDeliveriesToBill.mockResolvedValue([])
+  service.listLabOrdersToBill.mockResolvedValue([])
 })
 
 describe('session de caisse', () => {
@@ -750,5 +752,106 @@ describe('forfaits d’accouchement', () => {
     renderAt('/caisse/facturer?patient=p1')
     const select = await screen.findByLabelText('Ajouter un acte')
     expect(select).not.toHaveTextContent('Forfait accouchement voie basse')
+  })
+})
+
+const LAB_GE = { ...item('c20', 'LAB-GE', 'Goutte épaisse', 2000), category: 'LABORATORY', forfait: true }
+const LAB_NFS = { ...item('c21', 'LAB-NFS', 'Numération formule sanguine', 3500), category: 'LABORATORY', forfait: true }
+const LAB_TO_BILL: LabOrderToBill = {
+  lab_order_id: 'lo1', order_number: 'LAB-2026-000001', priority: 'ROUTINE', status: 'REQUESTED',
+  requested_at: '2026-12-16T08:00:00Z', patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc',
+  prescriber_name: 'Dr Mensah',
+  items: [
+    { service_id: 'c20', name: 'Goutte épaisse', unit_price: 2000, insured_price: null, tax_rate: 0, service_active: true },
+    { service_id: 'c21', name: 'Numération formule sanguine', unit_price: 3500, insured_price: null, tax_rate: 0, service_active: true },
+  ],
+}
+
+describe('examens à encaisser', () => {
+  it('la caisse liste les demandes d’examens, urgentes signalées', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listLabOrdersToBill.mockResolvedValue([
+      { ...LAB_TO_BILL, lab_order_id: 'lo2', order_number: 'LAB-2026-000002', priority: 'URGENT', status: 'IN_PROGRESS' },
+      LAB_TO_BILL,
+    ])
+    renderAt('/caisse')
+    expect(await screen.findByRole('link', { name: /^Encaisser\s*LAB-2026-000001$/ }))
+      .toHaveAttribute('href', '/caisse/facturer?patient=p1&examens=lo1')
+    expect(screen.getByText('Urgent')).toBeInTheDocument()
+    expect(screen.getByText(/Déjà prélevé en urgence/)).toBeInTheDocument()
+    expect(screen.getAllByText('5 500 FCFA')).toHaveLength(2)
+    expect(service.listLabOrdersToBill).toHaveBeenCalledWith('f1')
+  })
+
+  it('examen désactivé au catalogue : pas d’encaissement', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listLabOrdersToBill.mockResolvedValue([{ ...LAB_TO_BILL,
+      items: [LAB_TO_BILL.items[0], { ...LAB_TO_BILL.items[1], service_active: false }] }])
+    renderAt('/caisse')
+    expect(await screen.findByText(/Examen désactivé au catalogue/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Encaisser/ })).not.toBeInTheDocument()
+  })
+
+  it('encaisse les examens de la demande, lignes fixes, puis montre le reçu', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, LAB_GE, LAB_NFS])
+    service.listLabOrdersToBill.mockResolvedValue([LAB_TO_BILL])
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i7', invoice_number: 'FAC-2026-000007', status: 'PAID', payment_id: 'y7',
+      payment_number: 'PAY-2026-000007', total_amount: 5500, amount_received: 6000, change_given: 500,
+    })
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse/facturer?patient=p1&examens=lo1')
+    expect(await screen.findByText('Examens de la demande LAB-2026-000001')).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'Goutte épaisse' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'Numération formule sanguine' })).toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: 'Consultation générale' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Ajouter un acte')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retirer/ })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '6000')
+    expect(await screen.findByText('Monnaie à rendre : 500 FCFA')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i7'))
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({
+      patientId: 'p1', labOrderId: 'lo1', expectedTotal: 5500, amountReceived: 6000,
+      lines: [{ serviceId: 'c20', quantity: 1 }, { serviceId: 'c21', quantity: 1 }],
+    })
+    expect(service.createInvoiceAndPay.mock.calls[0][0].surgeryId).toBeUndefined()
+  })
+
+  it('dispense demandée pour des examens', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, LAB_GE, LAB_NFS])
+    service.listLabOrdersToBill.mockResolvedValue([LAB_TO_BILL])
+    service.requestWaiver.mockResolvedValue({ invoice_id: 'i8', invoice_number: 'FAC-2026-000008', total_amount: 5500, waiver_id: 'w8' })
+    service.getInvoiceDue.mockResolvedValue(due())
+    const router = renderAt('/caisse/facturer?patient=p1&examens=lo1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Le patient ne peut pas payer : demander une dispense' }))
+    await userEvent.click(screen.getByLabelText('Urgence'))
+    await userEvent.type(screen.getByLabelText('Situation du patient (lue par le responsable)'), 'Paludisme grave, famille absente')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande au responsable' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/factures/i8'))
+    expect(service.requestWaiver.mock.calls[0][0]).toMatchObject({ labOrderId: 'lo1', reason: 'EMERGENCY', expectedTotal: 5500 })
+  })
+
+  it('demande déjà encaissée ou annulée : rien à encaisser', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    renderAt('/caisse/facturer?patient=p1&examens=lo1')
+    expect(await screen.findByText(/ne sont pas \(ou plus\) à encaisser/)).toBeInTheDocument()
+    expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
+  })
+
+  it('un examen n’apparaît jamais dans « Ajouter un acte »', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, LAB_GE])
+    renderAt('/caisse/facturer?patient=p1')
+    const select = await screen.findByLabelText('Ajouter un acte')
+    expect(select).not.toHaveTextContent('Goutte épaisse')
   })
 })

@@ -56,7 +56,7 @@ export async function listForPatient(patientId: string): Promise<SurgerySummary[
 export async function getSurgery(id: string): Promise<SurgeryDetail | null> {
   const supabase = getSupabase()
   const [surgery, team, assessments, checks, anesthesia, report, addenda] = await Promise.all([
-    supabase.from('surgeries').select('*, patient:patients(id, last_name, first_name, patient_number, gender), '
+    supabase.from('surgeries').select('*, patient:patients(id, last_name, first_name, patient_number, gender, status), '
       + 'procedure:surgical_procedures(code, name, specialty, is_caesarean, default_duration_minutes), room:operating_rooms(name), '
       + 'requester:profiles!surgeries_requested_by_fkey(display_name), surgeon:profiles!surgeries_surgeon_id_fkey(display_name), '
       + 'anesthetist:profiles!surgeries_anesthetist_id_fkey(display_name), '

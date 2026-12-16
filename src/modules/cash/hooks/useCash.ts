@@ -13,6 +13,7 @@ export const cashKeys = {
   receipt: (invoiceId: string) => ['cash', 'receipt', invoiceId] as const,
   surgeriesToBill: (facilityId: string) => ['cash', 'surgeries-to-bill', facilityId] as const,
   deliveriesToBill: (facilityId: string) => ['cash', 'deliveries-to-bill', facilityId] as const,
+  labOrdersToBill: (facilityId: string) => ['cash', 'lab-orders-to-bill', facilityId] as const,
   quote: (patientId: string, facilityId: string, lines: DraftLine[]) =>
     ['cash', 'quote', patientId, facilityId, lines.map((l) => `${l.serviceId}x${l.quantity}`).join(',')] as const,
 }
@@ -61,6 +62,16 @@ export function useSessionPayments(sessionId: string, refetchInterval: number | 
 
 export function useCatalog() {
   return useQuery({ queryKey: cashKeys.catalog, queryFn: service.listCatalog })
+}
+
+/** Demandes d'examens à encaisser (urgentes d'abord). */
+export function useLabOrdersToBill(facilityId: string) {
+  return useQuery({
+    queryKey: cashKeys.labOrdersToBill(facilityId),
+    queryFn: () => service.listLabOrdersToBill(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
 }
 
 /** Forfaits du bloc à facturer (rafraîchis toutes les minutes : le bloc programme pendant ce temps). */
@@ -132,6 +143,7 @@ export function useInvoiceAndPay() {
         queryClient.invalidateQueries({ queryKey: ['billing'] }),
         queryClient.invalidateQueries({ queryKey: ['surgery'] }),
         queryClient.invalidateQueries({ queryKey: ['maternity'] }),
+        queryClient.invalidateQueries({ queryKey: ['lab'] }),
       ]),
     onError: (error) => {
       // Un prix, la carte ou ses taux ont changé entre-temps (40001) : on recharge le catalogue
@@ -211,6 +223,7 @@ function useInvalidateBilling() {
       queryClient.invalidateQueries({ queryKey: ['waivers'] }),
       queryClient.invalidateQueries({ queryKey: ['surgery'] }),
       queryClient.invalidateQueries({ queryKey: ['maternity'] }),
+      queryClient.invalidateQueries({ queryKey: ['lab'] }),
     ])
 }
 

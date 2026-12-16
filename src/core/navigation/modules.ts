@@ -10,6 +10,7 @@ export type ModuleColor =
   | 'finance'
   | 'surgery'
   | 'maternity'
+  | 'lab'
   | 'report'
   | 'admin'
 
@@ -125,6 +126,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'baby',
     anyOf: ['maternity.view'],
     description: 'Suivi des grossesses, consultations prénatales et accouchements.',
+  },
+  {
+    key: 'lab',
+    label: 'Laboratoire',
+    shortLabel: 'labo',
+    path: '/laboratoire',
+    color: 'lab',
+    icon: 'flask',
+    anyOf: ['lab.view'],
+    description: 'Demandes d’examens, prélèvements, saisie et validation des résultats.',
   },
   {
     key: 'report',

@@ -20,6 +20,7 @@ import type {
   SessionPayment,
   SurgeryToBill,
   DeliveryToBill,
+  LabOrderToBill,
 } from '../types'
 
 /** Session ouverte de l'utilisateur connecté (au plus une), sinon null. */
@@ -111,16 +112,17 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
 export async function listCatalog(): Promise<CatalogItem[]> {
   const { data, error } = await getSupabase()
     .from('service_catalog')
-    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id)')
+    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id)')
     .eq('is_active', true)
     .order('category')
     .order('name')
   if (error) throw toServiceError(error)
   // Lien un-à-un (objet ou null) ou un-à-plusieurs (tableau) selon la relation.
   const linked = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined)
-  return data.map(({ delivery_forfaits, surgical_procedures, ...item }) => ({
+  // Forfaits et examens de laboratoire : facturés seulement depuis leur dossier (jamais ajoutés à la main).
+  return data.map(({ delivery_forfaits, surgical_procedures, lab_tests, ...item }) => ({
     ...item,
-    forfait: item.category === 'SURGERY' || linked(delivery_forfaits) || linked(surgical_procedures),
+    forfait: item.category === 'SURGERY' || linked(delivery_forfaits) || linked(surgical_procedures) || linked(lab_tests),
   }))
 }
 
@@ -154,12 +156,27 @@ export interface InvoiceAndPayInput {
   surgeryId?: string
   /** Forfait d'accouchement : la base facture le forfait du mode d'accouchement (lines ignorées). */
   deliveryId?: string
+  /** Demande d'examens : la base facture un acte par examen demandé (lines ignorées). */
+  labOrderId?: string
 }
 
 export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<PaymentResult> {
   if (input.surgeryId) {
     const { data, error } = await getSupabase().rpc('bill_surgery', {
       p_surgery_id: input.surgeryId,
+      p_payment_method_id: input.paymentMethodId,
+      p_amount_received: input.amountReceived,
+      p_reference: input.reference?.trim() || undefined,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as PaymentResult
+  }
+  if (input.labOrderId) {
+    const { data, error } = await getSupabase().rpc('bill_lab_order', {
+      p_order_id: input.labOrderId,
       p_payment_method_id: input.paymentMethodId,
       p_amount_received: input.amountReceived,
       p_reference: input.reference?.trim() || undefined,
@@ -375,12 +392,26 @@ export interface WaiverRequestInput {
   surgeryId?: string
   /** Forfait d'accouchement : la base facture le forfait du mode d'accouchement (lines ignorées). */
   deliveryId?: string
+  /** Demande d'examens : la base facture un acte par examen demandé (lines ignorées). */
+  labOrderId?: string
 }
 
 export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRequestResult> {
   if (input.surgeryId) {
     const { data, error } = await getSupabase().rpc('request_surgery_waiver', {
       p_surgery_id: input.surgeryId,
+      p_reason_type: input.reason,
+      p_comment: input.comment,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as WaiverRequestResult
+  }
+  if (input.labOrderId) {
+    const { data, error } = await getSupabase().rpc('request_lab_order_waiver', {
+      p_order_id: input.labOrderId,
       p_reason_type: input.reason,
       p_comment: input.comment,
       p_expected_total: input.expectedTotal,
@@ -463,6 +494,13 @@ export async function listDeliveriesToBill(facilityId: string): Promise<Delivery
   const { data, error } = await getSupabase().rpc('deliveries_to_bill', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
   return data
+}
+
+/** Demandes d'examens à encaisser dans l'établissement (urgentes d'abord). */
+export async function listLabOrdersToBill(facilityId: string): Promise<LabOrderToBill[]> {
+  const { data, error } = await getSupabase().rpc('lab_orders_to_bill', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data as unknown as LabOrderToBill[]
 }
 
 /**

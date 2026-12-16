@@ -1,0 +1,27 @@
+import { Outlet, type RouteObject } from 'react-router'
+import { RequirePermission } from '@/core/auth/RequirePermission'
+import { LabHomePage } from './pages/LabHomePage'
+import { LabOrderPage } from './pages/LabOrderPage'
+import { LabRequestPage } from './pages/LabRequestPage'
+
+/** Routes du module Laboratoire (sous /laboratoire). */
+export const labRoutes: RouteObject = {
+  path: 'laboratoire',
+  element: (
+    <RequirePermission anyOf={['lab.view']} what="l’espace du laboratoire">
+      <Outlet />
+    </RequirePermission>
+  ),
+  children: [
+    { index: true, element: <LabHomePage /> },
+    {
+      path: 'demande',
+      element: (
+        <RequirePermission anyOf={['lab.request']} what="la demande d’examens">
+          <LabRequestPage />
+        </RequirePermission>
+      ),
+    },
+    { path: 'demandes/:orderId', element: <LabOrderPage /> },
+  ],
+}
