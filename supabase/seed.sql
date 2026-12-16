@@ -37,7 +37,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif (13 comptes ; le médecin-chef est un médecin avec un rôle en plus).
+-- Comptes de démonstration : un par rôle actif (14 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -55,7 +55,8 @@ with demo (n, username, display_name, role_code) as (
     (11, 'comptable',   'Marc Comptable',        'COMPTABLE'),
     (12, 'directeur',   'Mme Ahouandjinou Directrice', 'DIRECTEUR'),
     -- Médecin-chef : un médecin généraliste qui a EN PLUS le rôle MEDECIN_CHEF (ajouté plus bas).
-    (13, 'medecinchef', 'Dr Kpadonou Médecin-chef', 'MEDECIN_GENERALISTE')
+    (13, 'medecinchef', 'Dr Kpadonou Médecin-chef', 'MEDECIN_GENERALISTE'),
+    (14, 'laborantin',  'Inès Laboratoire',      'LABORANTIN')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -370,3 +371,169 @@ insert into public.patient_insurance_rates (organization_id, patient_insurance_i
 select pi.organization_id, pi.id, r.category, r.coverage_rate
 from public.patient_insurances pi
 join public.insurer_default_rates r on r.insurer_id = pi.insurer_id;
+
+-- -----------------------------------------------------------------------------
+-- Laboratoire : numéros LAB / PRL, 25 examens courants (prix FICTIFS) avec leurs paramètres
+-- et des valeurs normales de DÉMONSTRATION (références usuelles, à faire relire par un
+-- biologiste avant tout usage réel). Âges en jours : nouveau-né < 29, enfant < 5479 (15 ans).
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'LAB_ORDER',  'LAB'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'LAB_SAMPLE', 'PRL');
+
+create temporary table seed_lab_tests (code text, name text, section text, sample_type text, price int,
+                                       turnaround int, display_order int) on commit drop;
+insert into seed_lab_tests values
+  ('NFS',    'Numération formule sanguine (NFS)',      'HEMATOLOGY',   'BLOOD_EDTA',     4000,  60, 10),
+  ('VS',     'Vitesse de sédimentation (VS)',          'HEMATOLOGY',   'BLOOD_CITRATE',  1000,  90, 20),
+  ('GSRH',   'Groupe sanguin et rhésus',               'HEMATOLOGY',   'BLOOD_EDTA',     2000,  30, 30),
+  ('EHB',    'Électrophorèse de l''hémoglobine',       'HEMATOLOGY',   'BLOOD_EDTA',     6000, 1440, 40),
+  ('EMMEL',  'Test d''Emmel (falciformation)',         'HEMATOLOGY',   'BLOOD_EDTA',     1500, 1440, 50),
+  ('GE',     'Goutte épaisse (paludisme)',             'PARASITOLOGY', 'CAPILLARY',      1500,  60, 60),
+  ('TDR',    'TDR paludisme',                          'PARASITOLOGY', 'CAPILLARY',      1500,  20, 70),
+  ('KAOP',   'Examen des selles (KAOP)',               'PARASITOLOGY', 'STOOL',          1500, 120, 80),
+  ('GLY',    'Glycémie à jeun',                        'BIOCHEMISTRY', 'BLOOD_FLUORIDE', 1500,  30, 90),
+  ('CREA',   'Créatininémie',                          'BIOCHEMISTRY', 'BLOOD_DRY',      2500,  90, 100),
+  ('UREE',   'Urémie',                                 'BIOCHEMISTRY', 'BLOOD_DRY',      2500,  90, 110),
+  ('TRANS',  'Transaminases (ASAT, ALAT)',             'BIOCHEMISTRY', 'BLOOD_DRY',      5000,  90, 120),
+  ('CRP',    'Protéine C réactive (CRP)',              'BIOCHEMISTRY', 'BLOOD_DRY',      4000,  60, 130),
+  ('IONO',   'Ionogramme sanguin (Na, K, Cl)',         'BIOCHEMISTRY', 'BLOOD_DRY',      7500, 120, 140),
+  ('CHOL',   'Cholestérol total',                      'BIOCHEMISTRY', 'BLOOD_DRY',      2500,  90, 150),
+  ('TG',     'Triglycérides',                          'BIOCHEMISTRY', 'BLOOD_DRY',      2500,  90, 160),
+  ('URIC',   'Acide urique',                           'BIOCHEMISTRY', 'BLOOD_DRY',      2500,  90, 170),
+  ('VIH',    'Sérologie VIH',                          'SEROLOGY',     'BLOOD_DRY',      3000,  60, 180),
+  ('AGHBS',  'Antigène HBs (hépatite B)',              'SEROLOGY',     'BLOOD_DRY',      3000,  60, 190),
+  ('VHC',    'Sérologie hépatite C',                   'SEROLOGY',     'BLOOD_DRY',      4000,  60, 200),
+  ('SYPH',   'Sérologie syphilis (BW / TPHA)',         'SEROLOGY',     'BLOOD_DRY',      2500,  60, 210),
+  ('WIDAL',  'Sérodiagnostic de Widal',                'SEROLOGY',     'BLOOD_DRY',      3000, 120, 220),
+  ('BHCG',   'Test de grossesse (bêta-hCG)',           'HORMONOLOGY',  'BLOOD_DRY',      3000,  60, 230),
+  ('BU',     'Bandelette urinaire',                    'URINE',        'URINE',          1000,  15, 240),
+  ('ECBU',   'Examen cytobactériologique des urines (ECBU)', 'MICROBIOLOGY', 'URINE',     6000, 4320, 250);
+
+insert into public.service_catalog (organization_id, code, name, category, unit_price)
+select '00000000-0000-4000-8000-000000000001', 'LAB-' || t.code, t.name, 'LABORATORY', t.price
+from seed_lab_tests t;
+
+insert into public.lab_tests (organization_id, code, name, section, sample_type, service_catalog_id,
+                              turnaround_minutes, display_order)
+select '00000000-0000-4000-8000-000000000001', t.code, t.name, t.section, t.sample_type, c.id, t.turnaround,
+       t.display_order
+from seed_lab_tests t
+join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'LAB-' || t.code;
+
+create temporary table seed_lab_params (test text, code text, name text, result_type text, unit text, decimals int,
+                                        choices text[], normal text[], required boolean, display_order int)
+  on commit drop;
+insert into seed_lab_params values
+  ('NFS',   'HB',    'Hémoglobine',              'NUMERIC', 'g/dL',     1, null, null, true, 1),
+  ('NFS',   'HT',    'Hématocrite',              'NUMERIC', '%',        1, null, null, true, 2),
+  ('NFS',   'GR',    'Globules rouges',          'NUMERIC', '10⁶/µL',   2, null, null, true, 3),
+  ('NFS',   'VGM',   'VGM',                      'NUMERIC', 'fL',       1, null, null, true, 4),
+  ('NFS',   'TCMH',  'TCMH',                     'NUMERIC', 'pg',       1, null, null, true, 5),
+  ('NFS',   'CCMH',  'CCMH',                     'NUMERIC', 'g/dL',     1, null, null, true, 6),
+  ('NFS',   'GB',    'Globules blancs',          'NUMERIC', '10³/µL',   1, null, null, true, 7),
+  ('NFS',   'NEUT',  'Neutrophiles',             'NUMERIC', '%',        0, null, null, true, 8),
+  ('NFS',   'LYMPH', 'Lymphocytes',              'NUMERIC', '%',        0, null, null, true, 9),
+  ('NFS',   'MONO',  'Monocytes',                'NUMERIC', '%',        0, null, null, true, 10),
+  ('NFS',   'EOS',   'Éosinophiles',             'NUMERIC', '%',        0, null, null, true, 11),
+  ('NFS',   'PLQ',   'Plaquettes',               'NUMERIC', '10³/µL',   0, null, null, true, 12),
+  ('VS',    'VS1',   'VS 1re heure',             'NUMERIC', 'mm',       0, null, null, true, 1),
+  ('GSRH',  'ABO',   'Groupe ABO',               'CHOICE',  null,       0, '{A,B,AB,O}', null, true, 1),
+  ('GSRH',  'RH',    'Rhésus (D)',               'CHOICE',  null,       0, '{Positif,Négatif}', null, true, 2),
+  ('EHB',   'PHENO', 'Phénotype hémoglobinique', 'CHOICE',  null,       0, '{AA,AS,AC,SS,SC,CC,Autre}', '{AA}', true, 1),
+  ('EMMEL', 'RES',   'Résultat',                 'CHOICE',  null,       0, '{Négatif,Positif}', '{Négatif}', true, 1),
+  ('GE',    'RES',   'Résultat',                 'CHOICE',  null,       0, '{Négatif,Positif}', '{Négatif}', true, 1),
+  ('GE',    'ESP',   'Espèce',                   'CHOICE',  null,       0, '{P. falciparum,P. malariae,P. ovale,P. vivax}', null, false, 2),
+  ('GE',    'DENS',  'Densité parasitaire',      'NUMERIC', '/µL',      0, null, null, false, 3),
+  ('TDR',   'RES',   'Résultat',                 'CHOICE',  null,       0, '{Négatif,Positif}', '{Négatif}', true, 1),
+  ('KAOP',  'RES',   'Résultat',                 'CHOICE',  null,       0, '{Absence de parasites,Présence de parasites}', '{Absence de parasites}', true, 1),
+  ('KAOP',  'PARA',  'Parasites observés',       'TEXT',    null,       0, null, null, false, 2),
+  ('GLY',   'GLY',   'Glycémie',                 'NUMERIC', 'g/L',      2, null, null, true, 1),
+  ('CREA',  'CREA',  'Créatinine',               'NUMERIC', 'mg/L',     1, null, null, true, 1),
+  ('UREE',  'UREE',  'Urée',                     'NUMERIC', 'g/L',      2, null, null, true, 1),
+  ('TRANS', 'ASAT',  'ASAT (TGO)',               'NUMERIC', 'UI/L',     0, null, null, true, 1),
+  ('TRANS', 'ALAT',  'ALAT (TGP)',               'NUMERIC', 'UI/L',     0, null, null, true, 2),
+  ('CRP',   'CRP',   'CRP',                      'NUMERIC', 'mg/L',     1, null, null, true, 1),
+  ('IONO',  'NA',    'Sodium (Na⁺)',             'NUMERIC', 'mmol/L',   0, null, null, true, 1),
+  ('IONO',  'K',     'Potassium (K⁺)',           'NUMERIC', 'mmol/L',   1, null, null, true, 2),
+  ('IONO',  'CL',    'Chlore (Cl⁻)',             'NUMERIC', 'mmol/L',   0, null, null, true, 3),
+  ('CHOL',  'CHOL',  'Cholestérol total',        'NUMERIC', 'g/L',      2, null, null, true, 1),
+  ('TG',    'TG',    'Triglycérides',            'NUMERIC', 'g/L',      2, null, null, true, 1),
+  ('URIC',  'URIC',  'Acide urique',             'NUMERIC', 'mg/L',     1, null, null, true, 1),
+  ('VIH',   'RES',   'Résultat',                 'CHOICE',  null,       0, '{Négatif,Positif,Indéterminé}', '{Négatif}', true, 1),
+  ('AGHBS', 'RES',   'Résultat',                 'CHOICE',  null,       0, '{Négatif,Positif}', '{Négatif}', true, 1),
+  ('VHC',   'RES',   'Résultat',                 'CHOICE',  null,       0, '{Négatif,Positif}', '{Négatif}', true, 1),
+  ('SYPH',  'BW',    'BW (VDRL/RPR)',            'CHOICE',  null,       0, '{Négatif,Positif}', '{Négatif}', true, 1),
+  ('SYPH',  'TPHA',  'TPHA',                     'CHOICE',  null,       0, '{Négatif,Positif}', '{Négatif}', true, 2),
+  ('WIDAL', 'TO',    'Antigène O (TO)',          'CHOICE',  null,       0, '{Négatif,1/80,1/160,1/320,1/640 ou plus}', '{Négatif,1/80}', true, 1),
+  ('WIDAL', 'TH',    'Antigène H (TH)',          'CHOICE',  null,       0, '{Négatif,1/80,1/160,1/320,1/640 ou plus}', '{Négatif,1/80}', true, 2),
+  ('BHCG',  'RES',   'Résultat',                 'CHOICE',  null,       0, '{Négatif,Positif}', null, true, 1),
+  ('BU',    'PROT',  'Protéines',                'CHOICE',  null,       0, '{Négatif,Traces,+,++,+++}', '{Négatif}', true, 1),
+  ('BU',    'GLU',   'Glucose',                  'CHOICE',  null,       0, '{Négatif,Traces,+,++,+++}', '{Négatif}', true, 2),
+  ('BU',    'SANG',  'Sang',                     'CHOICE',  null,       0, '{Négatif,Traces,+,++,+++}', '{Négatif}', true, 3),
+  ('BU',    'LEU',   'Leucocytes',               'CHOICE',  null,       0, '{Négatif,Traces,+,++,+++}', '{Négatif}', true, 4),
+  ('BU',    'NIT',   'Nitrites',                 'CHOICE',  null,       0, '{Négatif,Positif}', '{Négatif}', true, 5),
+  ('ECBU',  'LEU',   'Leucocytes',               'NUMERIC', '/mm³',     0, null, null, true, 1),
+  ('ECBU',  'HEM',   'Hématies',                 'NUMERIC', '/mm³',     0, null, null, true, 2),
+  ('ECBU',  'CULT',  'Culture',                  'CHOICE',  null,       0, '{Stérile,Positive,Contaminée}', '{Stérile}', true, 3),
+  ('ECBU',  'GERME', 'Germe identifié',          'TEXT',    null,       0, null, null, false, 4),
+  ('ECBU',  'ATB',   'Antibiogramme',            'TEXT',    null,       0, null, null, false, 5);
+
+insert into public.lab_test_parameters (organization_id, lab_test_id, code, name, result_type, unit, decimals,
+                                        choices, normal_choices, is_required, display_order)
+select t.organization_id, t.id, p.code, p.name, p.result_type, p.unit, p.decimals, p.choices, p.normal, p.required,
+       p.display_order
+from seed_lab_params p
+join public.lab_tests t on t.organization_id = '00000000-0000-4000-8000-000000000001' and t.code = p.test;
+
+create temporary table seed_lab_ranges (test text, param text, sex char(1), age_min int, age_max int,
+                                        low numeric, high numeric, critical_low numeric, critical_high numeric)
+  on commit drop;
+insert into seed_lab_ranges values
+  ('NFS', 'HB',    null,    0,   29, 14,   22,   7,    null),
+  ('NFS', 'HB',    null,   29, 5479, 11,   14.5, 6,    null),
+  ('NFS', 'HB',    'M',  5479, null, 13,   17,   6,    20),
+  ('NFS', 'HB',    'F',  5479, null, 12,   16,   6,    20),
+  ('NFS', 'HT',    null,    0,   29, 42,   65,   null, null),
+  ('NFS', 'HT',    null,   29, 5479, 33,   43,   null, null),
+  ('NFS', 'HT',    'M',  5479, null, 40,   54,   null, null),
+  ('NFS', 'HT',    'F',  5479, null, 36,   48,   null, null),
+  ('NFS', 'GR',    'M',  5479, null, 4.5,  5.9,  null, null),
+  ('NFS', 'GR',    'F',  5479, null, 4.0,  5.2,  null, null),
+  ('NFS', 'VGM',   null, 5479, null, 80,   100,  null, null),
+  ('NFS', 'TCMH',  null, 5479, null, 27,   32,   null, null),
+  ('NFS', 'CCMH',  null,    0, null, 32,   36,   null, null),
+  ('NFS', 'GB',    null,    0,   29, 9,    30,   null, null),
+  ('NFS', 'GB',    null,   29, 5479, 5,    15,   null, null),
+  ('NFS', 'GB',    null, 5479, null, 4,    10,   1,    30),
+  ('NFS', 'NEUT',  null, 5479, null, 40,   75,   null, null),
+  ('NFS', 'LYMPH', null, 5479, null, 20,   45,   null, null),
+  ('NFS', 'MONO',  null, 5479, null, 2,    10,   null, null),
+  ('NFS', 'EOS',   null, 5479, null, 1,    6,    null, null),
+  ('NFS', 'PLQ',   null,    0, null, 150,  400,  50,   1000),
+  ('VS',  'VS1',   'M',  5479, null, null, 15,   null, null),
+  ('VS',  'VS1',   'F',  5479, null, null, 20,   null, null),
+  ('GLY', 'GLY',   null,    0, null, 0.70, 1.10, 0.40, 4.00),
+  ('CREA','CREA',  null,   29, 5479, 2,    7,    null, null),
+  ('CREA','CREA',  'M',  5479, null, 7,    13,   null, 100),
+  ('CREA','CREA',  'F',  5479, null, 5,    11,   null, 100),
+  ('UREE','UREE',  null, 5479, null, 0.15, 0.45, null, 2.00),
+  ('TRANS','ASAT', null, 5479, null, null, 40,   null, null),
+  ('TRANS','ALAT', null, 5479, null, null, 40,   null, null),
+  ('CRP', 'CRP',   null,    0, null, null, 6,    null, null),
+  ('IONO','NA',    null,    0, null, 135,  145,  120,  160),
+  ('IONO','K',     null,    0, null, 3.5,  5.0,  2.5,  6.5),
+  ('IONO','CL',    null,    0, null, 98,   107,  null, null),
+  ('CHOL','CHOL',  null, 5479, null, null, 2.00, null, null),
+  ('TG',  'TG',    null, 5479, null, null, 1.50, null, null),
+  ('URIC','URIC',  'M',  5479, null, 35,   70,   null, null),
+  ('URIC','URIC',  'F',  5479, null, 25,   60,   null, null),
+  ('ECBU','LEU',   null,    0, null, null, 10,   null, null),
+  ('ECBU','HEM',   null,    0, null, null, 10,   null, null);
+
+insert into public.lab_reference_ranges (organization_id, parameter_id, sex, age_min_days, age_max_days, low, high,
+                                         critical_low, critical_high)
+select p.organization_id, p.id, r.sex, r.age_min, r.age_max, r.low, r.high, r.critical_low, r.critical_high
+from seed_lab_ranges r
+join public.lab_tests t on t.organization_id = '00000000-0000-4000-8000-000000000001' and t.code = r.test
+join public.lab_test_parameters p on p.lab_test_id = t.id and p.code = r.param;

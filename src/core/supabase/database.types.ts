@@ -697,14 +697,14 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"delivery_id": string | null,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"insurer_amount": number,"insurer_id": string | null,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"organization_id": string,"patient_amount": number | null,"patient_id": string,"patient_insurance_id": string | null,"prior_authorization_number": string | null,"request_id": string | null,"status": string,"subtotal": number,"surgery_id": string | null,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
+                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"delivery_id": string | null,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"insurer_amount": number,"insurer_id": string | null,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"lab_order_id": string | null,"organization_id": string,"patient_amount": number | null,"patient_id": string,"patient_insurance_id": string | null,"prior_authorization_number": string | null,"request_id": string | null,"status": string,"subtotal": number,"surgery_id": string | null,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"organization_id": string,"patient_amount"?: never,"patient_id": string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"lab_order_id"?: string | null,"organization_id": string,"patient_amount"?: never,"patient_id": string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"organization_id"?: string,"patient_amount"?: never,"patient_id"?: string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"lab_order_id"?: string | null,"organization_id"?: string,"patient_amount"?: never,"patient_id"?: string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -750,6 +750,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "invoices_lab_order_same_facility"
+      columns: ["lab_order_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "lab_orders"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
       foreignKeyName: "invoices_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -773,6 +779,284 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "surgeries"
       referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
+                },"lab_order_items": {
+                  Row: {
+                    "correction_reason": string | null,"created_at": string,"created_by": string | null,"entered_at": string | null,"entered_by": string | null,"facility_id": string,"id": string,"lab_order_id": string,"lab_test_id": string,"organization_id": string,"result_comment": string | null,"sample_id": string | null,"status": string,"updated_at": string,"updated_by": string | null,"validated_at": string | null,"validated_by": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id": string,"id"?: string,"lab_order_id": string,"lab_test_id": string,"organization_id": string,"result_comment"?: string | null,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
+                  }
+                  Update: {
+                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id"?: string,"id"?: string,"lab_order_id"?: string,"lab_test_id"?: string,"organization_id"?: string,"result_comment"?: string | null,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lab_order_items_entered_by_fkey"
+      columns: ["entered_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_order_items_order"
+      columns: ["lab_order_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "lab_orders"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "lab_order_items_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_order_items_sample_same_order"
+      columns: ["sample_id","lab_order_id"]
+isOneToOne: false
+      referencedRelation: "lab_samples"
+      referencedColumns: ["id","lab_order_id"]
+    },{
+      foreignKeyName: "lab_order_items_test_same_org"
+      columns: ["lab_test_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "lab_tests"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "lab_order_items_validated_by_fkey"
+      columns: ["validated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"lab_orders": {
+                  Row: {
+                    "antenatal_visit_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"clinical_info": string | null,"completed_at": string | null,"consultation_id": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"order_number": string,"organization_id": string,"patient_id": string,"prescriber_id": string,"priority": string,"request_id": string | null,"requested_at": string,"results_seen_at": string | null,"results_seen_by": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"clinical_info"?: string | null,"completed_at"?: string | null,"consultation_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"order_number": string,"organization_id": string,"patient_id": string,"prescriber_id": string,"priority"?: string,"request_id"?: string | null,"requested_at"?: string,"results_seen_at"?: string | null,"results_seen_by"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"clinical_info"?: string | null,"completed_at"?: string | null,"consultation_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"order_number"?: string,"organization_id"?: string,"patient_id"?: string,"prescriber_id"?: string,"priority"?: string,"request_id"?: string | null,"requested_at"?: string,"results_seen_at"?: string | null,"results_seen_by"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lab_orders_antenatal_visit_fk"
+      columns: ["antenatal_visit_id"]
+isOneToOne: false
+      referencedRelation: "antenatal_visits"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_orders_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_orders_consultation_coherent"
+      columns: ["consultation_id","facility_id","organization_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id","facility_id","organization_id","patient_id"]
+    },{
+      foreignKeyName: "lab_orders_encounter_coherent"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "lab_orders_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "lab_orders_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_orders_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "lab_orders_prescriber_id_fkey"
+      columns: ["prescriber_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_orders_results_seen_by_fkey"
+      columns: ["results_seen_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_orders_surgery_fk"
+      columns: ["surgery_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"lab_reference_ranges": {
+                  Row: {
+                    "age_max_days": number | null,"age_min_days": number,"created_at": string,"created_by": string | null,"critical_high": number | null,"critical_low": number | null,"high": number | null,"id": string,"low": number | null,"organization_id": string,"parameter_id": string,"sex": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "age_max_days"?: number | null,"age_min_days"?: number,"created_at"?: string,"created_by"?: string | null,"critical_high"?: number | null,"critical_low"?: number | null,"high"?: number | null,"id"?: string,"low"?: number | null,"organization_id": string,"parameter_id": string,"sex"?: string | null
+                  }
+                  Update: {
+                    "age_max_days"?: number | null,"age_min_days"?: number,"created_at"?: string,"created_by"?: string | null,"critical_high"?: number | null,"critical_low"?: number | null,"high"?: number | null,"id"?: string,"low"?: number | null,"organization_id"?: string,"parameter_id"?: string,"sex"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lab_reference_ranges_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_reference_ranges_parameter_id_fkey"
+      columns: ["parameter_id"]
+isOneToOne: false
+      referencedRelation: "lab_test_parameters"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"lab_results": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"critical_high": number | null,"critical_low": number | null,"entered_at": string,"entered_by": string,"facility_id": string,"flag": string | null,"id": string,"is_abnormal": boolean | null,"lab_order_item_id": string,"organization_id": string,"parameter_id": string,"reference_high": number | null,"reference_low": number | null,"reference_text": string | null,"unit": string | null,"value_numeric": number | null,"value_text": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"critical_high"?: number | null,"critical_low"?: number | null,"entered_at"?: string,"entered_by": string,"facility_id": string,"flag"?: string | null,"id"?: string,"is_abnormal"?: never,"lab_order_item_id": string,"organization_id": string,"parameter_id": string,"reference_high"?: number | null,"reference_low"?: number | null,"reference_text"?: string | null,"unit"?: string | null,"value_numeric"?: number | null,"value_text"?: string | null,"version": number
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"critical_high"?: number | null,"critical_low"?: number | null,"entered_at"?: string,"entered_by"?: string,"facility_id"?: string,"flag"?: string | null,"id"?: string,"is_abnormal"?: never,"lab_order_item_id"?: string,"organization_id"?: string,"parameter_id"?: string,"reference_high"?: number | null,"reference_low"?: number | null,"reference_text"?: string | null,"unit"?: string | null,"value_numeric"?: number | null,"value_text"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lab_results_entered_by_fkey"
+      columns: ["entered_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_results_item"
+      columns: ["lab_order_item_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "lab_order_items"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "lab_results_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_results_parameter_id_fkey"
+      columns: ["parameter_id"]
+isOneToOne: false
+      referencedRelation: "lab_test_parameters"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"lab_samples": {
+                  Row: {
+                    "collected_at": string,"collected_by": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"lab_order_id": string,"organization_id": string,"reject_reason": string | null,"rejected_at": string | null,"rejected_by": string | null,"sample_number": string,"sample_type": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "collected_at": string,"collected_by": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"lab_order_id": string,"organization_id": string,"reject_reason"?: string | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"sample_number": string,"sample_type": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "collected_at"?: string,"collected_by"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"lab_order_id"?: string,"organization_id"?: string,"reject_reason"?: string | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"sample_number"?: string,"sample_type"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lab_samples_collected_by_fkey"
+      columns: ["collected_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_samples_order"
+      columns: ["lab_order_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "lab_orders"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "lab_samples_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_samples_rejected_by_fkey"
+      columns: ["rejected_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"lab_test_parameters": {
+                  Row: {
+                    "choices": (string)[] | null,"code": string,"created_at": string,"created_by": string | null,"decimals": number,"display_order": number,"id": string,"is_active": boolean,"is_required": boolean,"lab_test_id": string,"name": string,"normal_choices": (string)[] | null,"organization_id": string,"result_type": string,"unit": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "choices"?: (string)[] | null,"code": string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id": string,"name": string,"normal_choices"?: (string)[] | null,"organization_id": string,"result_type": string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "choices"?: (string)[] | null,"code"?: string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id"?: string,"name"?: string,"normal_choices"?: (string)[] | null,"organization_id"?: string,"result_type"?: string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lab_test_parameters_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_test_parameters_test_same_org"
+      columns: ["lab_test_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "lab_tests"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"lab_tests": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lab_tests_catalog_same_org"
+      columns: ["service_catalog_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "service_catalog"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "lab_tests_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
     }
                   ]
                 },"maternity_addenda": {
@@ -2025,6 +2309,9 @@ isOneToOne: false
 "bill_delivery":
 { Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
+"bill_lab_order":
+{ Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_order_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+                           },
 "bill_surgery":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
                            },
@@ -2185,6 +2472,7 @@ isOneToOne: false
 "invoice_number": string,
 "issued_at": string,
 "issued_by": string,
+"lab_order_id": string | null,
 "organization_id": string,
 "patient_amount": number | null,
 "patient_id": string,
@@ -2202,6 +2490,40 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "invoices"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"cancel_lab_order":
+{ Args: { "p_order_id": string,"p_reason": string }; Returns: {
+              "antenatal_visit_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"clinical_info": string | null,
+"completed_at": string | null,
+"consultation_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"order_number": string,
+"organization_id": string,
+"patient_id": string,
+"prescriber_id": string,
+"priority": string,
+"request_id": string | null,
+"requested_at": string,
+"results_seen_at": string | null,
+"results_seen_by": string | null,
+"status": string,
+"surgery_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_orders"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -2354,6 +2676,31 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"collect_lab_samples":
+{ Args: { "p_order_id": string,"p_samples": Json }; Returns: {
+              "collected_at": string,
+"collected_by": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"lab_order_id": string,
+"organization_id": string,
+"reject_reason": string | null,
+"rejected_at": string | null,
+"rejected_by": string | null,
+"sample_number": string,
+"sample_type": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "lab_samples"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "complete_safety_check":
 { Args: { "p_completed_at"?: string,"p_items": Json,"p_notes"?: string,"p_phase": string,"p_surgery_id": string }; Returns: {
               "completed_at": string,
@@ -2403,6 +2750,33 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"correct_lab_results":
+{ Args: { "p_comment": string,"p_expected_updated_at": string,"p_item_id": string,"p_reason": string,"p_values": Json }; Returns: {
+              "correction_reason": string | null,
+"created_at": string,
+"created_by": string | null,
+"entered_at": string | null,
+"entered_by": string | null,
+"facility_id": string,
+"id": string,
+"lab_order_id": string,
+"lab_test_id": string,
+"organization_id": string,
+"result_comment": string | null,
+"sample_id": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"validated_at": string | null,
+"validated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_order_items"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -2557,6 +2931,33 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"enter_lab_results":
+{ Args: { "p_comment": string,"p_expected_updated_at": string,"p_item_id": string,"p_values": Json }; Returns: {
+              "correction_reason": string | null,
+"created_at": string,
+"created_by": string | null,
+"entered_at": string | null,
+"entered_by": string | null,
+"facility_id": string,
+"id": string,
+"lab_order_id": string,
+"lab_test_id": string,
+"organization_id": string,
+"result_comment": string | null,
+"sample_id": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"validated_at": string | null,
+"validated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "find_patient_duplicates":
 { Args: { "p_birth_date"?: string,"p_first_name": string,"p_last_name": string,"p_phone"?: string }; Returns: {
               "address": string | null,
@@ -2632,6 +3033,53 @@ isOneToOne: false
               "insurer_amount": number,"insurer_code": string,"insurer_id": string,"insurer_name": string,"invoice_count": number,"patient_amount": number,"total_amount": number
             }[]
                            },
+"lab_order_billing":
+{ Args: { "p_order_id": string }; Returns: Json
+                           },
+"lab_orders_to_bill":
+{ Args: { "p_facility_id": string }; Returns: {
+              "items": Json,"lab_order_id": string,"order_number": string,"patient_id": string,"patient_name": string,"patient_number": string,"prescriber_name": string,"priority": string,"requested_at": string,"status": string
+            }[]
+                           },
+"lab_worklist":
+{ Args: { "p_facility_id": string,"p_since"?: string }; Returns: {
+              "can_collect": boolean,"collected_count": number,"completed_at": string,"entered_count": number,"lab_order_id": string,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"pending_count": number,"prescriber_name": string,"priority": string,"requested_at": string,"status": string,"validated_count": number
+            }[]
+                           },
+"mark_lab_results_seen":
+{ Args: { "p_order_id": string }; Returns: {
+              "antenatal_visit_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"clinical_info": string | null,
+"completed_at": string | null,
+"consultation_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"order_number": string,
+"organization_id": string,
+"patient_id": string,
+"prescriber_id": string,
+"priority": string,
+"request_id": string | null,
+"requested_at": string,
+"results_seen_at": string | null,
+"results_seen_by": string | null,
+"status": string,
+"surgery_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "maternity_staff":
 { Args: { "p_facility_id": string,"p_permission"?: string }; Returns: {
               "display_name": string,"user_id": string
@@ -2977,11 +3425,73 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"reject_lab_sample":
+{ Args: { "p_reason": string,"p_sample_id": string }; Returns: {
+              "collected_at": string,
+"collected_by": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"lab_order_id": string,
+"organization_id": string,
+"reject_reason": string | null,
+"rejected_at": string | null,
+"rejected_by": string | null,
+"sample_number": string,
+"sample_type": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_samples"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "request_delivery_waiver":
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_invoice_waiver":
 { Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+                           },
+"request_lab_order":
+{ Args: { "p_antenatal_visit_id"?: string,"p_clinical_info"?: string,"p_consultation_id"?: string,"p_facility_id": string,"p_patient_id": string,"p_priority"?: string,"p_request_id"?: string,"p_surgery_id"?: string,"p_test_ids": (string)[] }; Returns: {
+              "antenatal_visit_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"clinical_info": string | null,
+"completed_at": string | null,
+"consultation_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"order_number": string,
+"organization_id": string,
+"patient_id": string,
+"prescriber_id": string,
+"priority": string,
+"request_id": string | null,
+"requested_at": string,
+"results_seen_at": string | null,
+"results_seen_by": string | null,
+"status": string,
+"surgery_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"request_lab_order_waiver":
+{ Args: { "p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_order_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_surgery":
 { Args: { "p_encounter_id"?: string,"p_facility_id": string,"p_indication": string,"p_notes"?: string,"p_patient_id": string,"p_procedure_id": string,"p_urgency": string }; Returns: {
@@ -3190,6 +3700,55 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_lab_parameter":
+{ Args: { "p_choices"?: (string)[],"p_code": string,"p_decimals"?: number,"p_display_order"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_is_required"?: boolean,"p_lab_test_id": string,"p_name": string,"p_normal_choices"?: (string)[],"p_result_type": string,"p_unit"?: string }; Returns: {
+              "choices": (string)[] | null,
+"code": string,
+"created_at": string,
+"created_by": string | null,
+"decimals": number,
+"display_order": number,
+"id": string,
+"is_active": boolean,
+"is_required": boolean,
+"lab_test_id": string,
+"name": string,
+"normal_choices": (string)[] | null,
+"organization_id": string,
+"result_type": string,
+"unit": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_test_parameters"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_lab_test":
+{ Args: { "p_code": string,"p_display_order"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_sample_type": string,"p_section": string,"p_service_catalog_id": string,"p_turnaround_minutes"?: number }; Returns: {
+              "code": string,
+"created_at": string,
+"created_by": string | null,
+"display_order": number,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"sample_type": string,
+"section": string,
+"service_catalog_id": string,
+"turnaround_minutes": number | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_tests"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "save_operative_report":
 { Args: { "p_complications"?: string,"p_expected_updated_at": string,"p_findings"?: string,"p_postoperative_orders"?: string,"p_procedure_performed": string,"p_specimens"?: string,"p_surgery_id": string,"p_technique": string }; Returns: {
               "complications": string | null,
@@ -3316,6 +3875,7 @@ isOneToOne: false
 "invoice_number": string,
 "issued_at": string,
 "issued_by": string,
+"lab_order_id": string | null,
 "organization_id": string,
 "patient_amount": number | null,
 "patient_id": string,
@@ -3335,6 +3895,27 @@ isOneToOne: false
         to: "invoices"
         isOneToOne: true
         isSetofReturn: false
+      } },
+"set_lab_reference_ranges":
+{ Args: { "p_parameter_id": string,"p_ranges": Json }; Returns: {
+              "age_max_days": number | null,
+"age_min_days": number,
+"created_at": string,
+"created_by": string | null,
+"critical_high": number | null,
+"critical_low": number | null,
+"high": number | null,
+"id": string,
+"low": number | null,
+"organization_id": string,
+"parameter_id": string,
+"sex": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "lab_reference_ranges"
+        isOneToOne: false
+        isSetofReturn: true
       } },
 "set_patient_insurance_type":
 { Args: { "p_expected_updated_at": string,"p_insurance_type": string,"p_patient_id": string }; Returns: {
@@ -3777,6 +4358,33 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "cash_sessions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"validate_lab_results":
+{ Args: { "p_expected_updated_at": string,"p_item_id": string }; Returns: {
+              "correction_reason": string | null,
+"created_at": string,
+"created_by": string | null,
+"entered_at": string | null,
+"entered_by": string | null,
+"facility_id": string,
+"id": string,
+"lab_order_id": string,
+"lab_test_id": string,
+"organization_id": string,
+"result_comment": string | null,
+"sample_id": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"validated_at": string | null,
+"validated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_order_items"
         isOneToOne: true
         isSetofReturn: false
       } },
