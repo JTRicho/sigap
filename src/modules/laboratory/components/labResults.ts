@@ -1,11 +1,36 @@
+import { todayIso } from '@/core/format/dates'
 import type { LabRange, LabResultFlag } from '../types'
 
-/** Âge en jours à une date (comme la base : date du jour moins date de naissance). */
+function isoDayNumber(iso: string): number {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
+  return Date.UTC(y, m - 1, d) / 86_400_000
+}
+
+/**
+ * Âge en jours au prélèvement (comme la base : jour du prélèvement au Bénin moins date de
+ * naissance), ou aujourd'hui si rien n'est encore prélevé.
+ */
 export function ageInDays(birthDate: string | null, at: Date = new Date()): number | null {
   if (!birthDate) return null
-  const birth = new Date(`${birthDate}T00:00:00`)
-  const day = new Date(at.getFullYear(), at.getMonth(), at.getDate())
-  return Math.max(0, Math.round((day.getTime() - birth.getTime()) / 86_400_000))
+  return Math.max(0, isoDayNumber(todayIso(at)) - isoDayNumber(birthDate))
+}
+
+/** Signalement d'une valeur numérique saisie (même règle que la base), ou null. */
+export function numericFlag(raw: string, range: LabRange | null): LabResultFlag | null {
+  const text = raw.trim().replace(',', '.')
+  if (!range || text === '' || !/^-?\d+(\.\d+)?$/.test(text)) return null
+  const v = Number(text)
+  if (range.critical_low !== null && v < range.critical_low) return 'CRITICAL_LOW'
+  if (range.critical_high !== null && v > range.critical_high) return 'CRITICAL_HIGH'
+  if (range.low !== null && v < range.low) return 'LOW'
+  if (range.high !== null && v > range.high) return 'HIGH'
+  return 'NORMAL'
+}
+
+/** Signalement d'un choix saisi (hors des valeurs normales = anormal), ou null. */
+export function choiceFlag(value: string, normal: string[] | null): LabResultFlag | null {
+  if (!value || !normal?.length) return null
+  return normal.includes(value) ? 'NORMAL' : 'ABNORMAL'
 }
 
 /**
@@ -39,8 +64,8 @@ export const FLAG_LABELS: Record<LabResultFlag, string> = {
   NORMAL: '',
   LOW: 'Bas',
   HIGH: 'Élevé',
-  CRITICAL_LOW: 'Critique (bas)',
-  CRITICAL_HIGH: 'Critique (élevé)',
+  CRITICAL_LOW: 'Critique bas',
+  CRITICAL_HIGH: 'Critique haut',
   ABNORMAL: 'Anormal',
 }
 

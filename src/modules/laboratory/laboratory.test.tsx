@@ -324,6 +324,13 @@ describe('laboratoire', () => {
     expect(screen.getByText('LAB-2026-000003')).toBeInTheDocument()
     expect(screen.queryByText('LAB-2026-000001')).not.toBeInTheDocument()
     expect(service.getWorklist).toHaveBeenCalledWith('f1', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/))
+    // « À faire » ne mélange pas ce qui attend le paiement (LAB-…003) ; recherche par nom ou numéro.
+    await user.click(screen.getByRole('tab', { name: /À faire/ }))
+    expect(screen.queryByText('LAB-2026-000003')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/H, \d+ ans/).length).toBeGreaterThan(0)
+    await user.type(screen.getByRole('searchbox'), '000004')
+    expect(screen.getByText('LAB-2026-000004')).toBeInTheDocument()
+    expect(screen.queryByText('LAB-2026-000001')).not.toBeInTheDocument()
   })
 
   it('le prescripteur garde l’accueil (pas la liste de travail)', async () => {
@@ -340,20 +347,22 @@ describe('laboratoire', () => {
     renderAt('/laboratoire/demandes/lo1')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('checkbox', { name: /tube violet/ }))
-    await user.click(screen.getByRole('button', { name: 'Enregistrer le prélèvement' }))
+    expect(screen.getByText(/Vérifiez l’identité du patient/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer 1 tube prélevé' }))
     await waitFor(() => expect(service.collectSamples).toHaveBeenCalled())
     const [orderId, samples] = service.collectSamples.mock.calls[0]
     expect(orderId).toBe('lo1')
     expect(samples).toHaveLength(1)
     expect(samples[0].sample_type).toBe('CAPILLARY')
-    expect(samples[0].collected_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\+01:00$/)
+    // Heure laissée vide : l'heure de l'enregistrement.
+    expect(Math.abs(Date.parse(samples[0].collected_at) - Date.now())).toBeLessThan(60_000)
   })
 
   it('demande non payée (normale) : pas de prélèvement', async () => {
     loginAs(LABORANTIN)
     renderAt('/laboratoire/demandes/lo1')
     expect(await screen.findByText(/le patient passe d’abord à la caisse/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Enregistrer le prélèvement' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Enregistrer .* prélevé/ })).not.toBeInTheDocument()
   })
 
   it('saisit et valide dans la foulée, avec la norme du patient affichée', async () => {
@@ -366,12 +375,20 @@ describe('laboratoire', () => {
     renderAt('/laboratoire/demandes/lo1')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /Saisir les résultats/ }))
-    expect(screen.getByText('Normes : 13 – 17 g/dL')).toBeInTheDocument()
+    expect(screen.getByText('Valeurs de référence : 13 – 17 g/dL')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Enregistrer et valider' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Résultats incomplets : Hémoglobine.')
     await user.type(screen.getByLabelText('Hémoglobine (g/dL)'), '6,5')
+    // Signalement dès la frappe.
+    expect(screen.getByText('Critique bas')).toBeInTheDocument()
     await user.type(screen.getByLabelText(/Commentaire/), 'Contrôlé deux fois')
     await user.click(screen.getByRole('button', { name: 'Enregistrer et valider' }))
+    // Confirmation : patient, valeurs hors normes, appel du prescripteur.
+    const confirm = screen.getByRole('group', { name: 'Confirmer la validation' })
+    expect(confirm).toHaveTextContent('DOSSOU')
+    expect(confirm).toHaveTextContent('Valeur critique : prévenez tout de suite Dr Mensah par téléphone.')
+    expect(service.enterResults).not.toHaveBeenCalled()
+    await user.click(within(confirm).getByRole('button', { name: 'Valider' }))
     await waitFor(() => expect(service.validateResults).toHaveBeenCalledWith('i2', 'v2'))
     expect(service.enterResults).toHaveBeenCalledWith('i2', [{ parameter_id: 'pa-hb', value: '6,5' }], 'Contrôlé deux fois',
       '2026-12-16T09:00:00.123456+00:00')
@@ -390,7 +407,8 @@ describe('laboratoire', () => {
     service.correctResults.mockResolvedValue()
     renderAt('/laboratoire/demandes/lo1')
     const user = userEvent.setup()
-    expect(await screen.findByText('Critique (bas)')).toBeInTheDocument()
+    expect(await screen.findByText('Critique bas')).toBeInTheDocument()
+    expect(screen.getByText('Valeur critique : Numération formule sanguine.')).toBeInTheDocument()
     expect(screen.getByText('6,5 g/dL')).toBeInTheDocument()
     expect(screen.getByText('13 – 17')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Corriger/ }))
@@ -401,6 +419,8 @@ describe('laboratoire', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Indiquez le motif de la correction.')
     await user.type(screen.getByLabelText('Motif de la correction'), 'Erreur de saisie')
     await user.click(screen.getByRole('button', { name: 'Enregistrer la correction' }))
+    expect(service.correctResults).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Valider la correction' }))
     await waitFor(() => expect(service.correctResults).toHaveBeenCalledWith('i2', [{ parameter_id: 'pa-hb', value: '9,5' }], '',
       'Erreur de saisie', '2026-12-16T09:00:00.123456+00:00'))
   })
@@ -428,11 +448,11 @@ describe('laboratoire', () => {
     service.rejectSample.mockResolvedValue()
     renderAt('/laboratoire/demandes/lo1')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /Refuser ce tube/ }))
-    await user.click(screen.getByRole('button', { name: 'Refuser le tube' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez le motif du refus.')
-    await user.type(screen.getByLabelText(/Motif du refus du tube/), 'Hémolysé')
-    await user.click(screen.getByRole('button', { name: 'Refuser le tube' }))
+    await user.click(await screen.findByRole('button', { name: /Non conforme/ }))
+    await user.click(screen.getByRole('button', { name: 'Confirmer : non conforme' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez pourquoi le prélèvement n’est pas conforme.')
+    await user.type(screen.getByLabelText(/n’est-il pas conforme/), 'Hémolysé')
+    await user.click(screen.getByRole('button', { name: 'Confirmer : non conforme' }))
     await waitFor(() => expect(service.rejectSample).toHaveBeenCalledWith('s1', 'Hémolysé'))
   })
 

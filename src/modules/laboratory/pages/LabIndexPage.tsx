@@ -6,5 +6,6 @@ import { LabWorklistPage } from './LabWorklistPage'
 export function LabIndexPage() {
   const collect = useCan('lab.collect')
   const enter = useCan('lab.enter_result')
-  return collect || enter ? <LabWorklistPage /> : <LabHomePage />
+  const validate = useCan('lab.validate')
+  return collect || enter || validate ? <LabWorklistPage /> : <LabHomePage />
 }

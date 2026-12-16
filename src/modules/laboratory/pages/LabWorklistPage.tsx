@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
-import { formatDayTime, todayIso } from '@/core/format/dates'
+import { formatAge, formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { BILLING_LABELS } from '../components/labDisplay'
 import { labOrderPath } from '../components/labPaths'
@@ -12,7 +12,9 @@ import type { LabBillingStatus, LabOrderStatus, LabPriority, LabWorklistRow } fr
 type Filter = 'todo' | 'collect' | 'enter' | 'validate' | 'payment' | 'done'
 
 const FILTERS: { key: Filter; label: string; test: (r: LabWorklistRow) => boolean }[] = [
-  { key: 'todo', label: 'À faire', test: (r) => r.status !== 'COMPLETED' },
+  // Le travail faisable tout de suite : ce qui n'attend que le paiement a son propre onglet.
+  { key: 'todo', label: 'À faire', test: (r) => r.status !== 'COMPLETED'
+    && (r.collected_count > 0 || r.entered_count > 0 || (r.pending_count > 0 && r.can_collect)) },
   { key: 'collect', label: 'À prélever', test: (r) => r.pending_count > 0 && r.can_collect },
   { key: 'enter', label: 'À saisir', test: (r) => r.collected_count > 0 },
   { key: 'validate', label: 'À valider', test: (r) => r.entered_count > 0 },
@@ -26,8 +28,20 @@ function todo(r: LabWorklistRow): string[] {
   if (r.pending_count > 0) out.push(r.can_collect ? `${r.pending_count} à prélever` : `${r.pending_count} attendent le paiement`)
   if (r.collected_count > 0) out.push(`${r.collected_count} à saisir`)
   if (r.entered_count > 0) out.push(`${r.entered_count} à valider`)
-  if (out.length === 0 && r.status === 'COMPLETED') out.push('Terminée')
+  if (r.not_done_count > 0) out.push(`${r.not_done_count} non réalisé${r.not_done_count > 1 ? 's' : ''}`)
+  if (r.status === 'COMPLETED' && r.not_done_count === 0) out.push('Terminée')
   return out
+}
+
+function sexAge(r: LabWorklistRow): string {
+  const sex = r.patient_gender === 'F' ? 'F' : r.patient_gender === 'M' ? 'H' : ''
+  const age = r.patient_birth_date ? formatAge(r.patient_birth_date) : ''
+  return [sex, age].filter(Boolean).join(', ')
+}
+
+/** Recherche sans accents ni casse, sur le nom, le n° de dossier ou le n° de demande. */
+function normalize(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 }
 
 /** Liste de travail du laboratoire : urgentes d'abord, puis par heure de demande. */
@@ -35,10 +49,13 @@ export function LabWorklistPage() {
   const { user } = useAuth()
   const [since, setSince] = useState(() => todayIso())
   const [filter, setFilter] = useState<Filter>('todo')
+  const [search, setSearch] = useState('')
   const worklist = useWorklist(user?.facilityId ?? '', since)
   const rows = worklist.data ?? []
   const current = FILTERS.find((f) => f.key === filter)!
-  const shown = rows.filter(current.test)
+  const q = normalize(search.trim())
+  const shown = rows.filter(current.test).filter((r) => !q
+    || normalize(`${r.patient_name} ${r.patient_number} ${r.order_number}`).includes(q))
 
   return (
     <ModulePage color="lab" title="Laboratoire : liste de travail" icon="flask">
@@ -55,6 +72,12 @@ export function LabWorklistPage() {
             )
           })}
         </div>
+        <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2 text-sm">
+          <span className="font-semibold text-(--mod)">Rechercher</span>
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} maxLength={60}
+            placeholder="Nom, n° de dossier ou de demande" className="w-72 rounded-sm border border-slate-300 px-2 py-1" />
+        </label>
         {filter === 'done' && (
           <label className="flex items-center gap-2 text-sm">
             <span className="font-semibold text-(--mod)">Terminées depuis le</span>
@@ -62,6 +85,7 @@ export function LabWorklistPage() {
               className="rounded-sm border border-slate-300 px-2 py-1" />
           </label>
         )}
+        </div>
         {worklist.isPending ? (
           <p className="text-slate-600">Chargement…</p>
         ) : worklist.isError ? (
@@ -88,8 +112,10 @@ export function LabWorklistPage() {
                     <span className="block text-xs text-slate-600">{formatDayTime(r.requested_at)} · {r.prescriber_name}</span>
                   </td>
                   <td className="py-1.5 pr-3">
-                    {r.patient_name}
-                    <span className="block font-mono text-xs text-slate-600">{r.patient_number}</span>
+                    <Link to={labOrderPath(r.lab_order_id, '/laboratoire')} className="hover:underline">{r.patient_name}</Link>
+                    <span className="block text-xs text-slate-600">
+                      <span className="font-mono">{r.patient_number}</span>{sexAge(r) ? ` · ${sexAge(r)}` : ''}
+                    </span>
                   </td>
                   <td className="py-1.5 pr-3">
                     <span className={r.payment === 'PAID' || r.payment === 'WAIVED' ? 'text-slate-700' : 'font-semibold text-amber-900'}>

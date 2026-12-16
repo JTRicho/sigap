@@ -11,27 +11,32 @@ interface Props {
   /** Payée, dispensée ou urgente : le prélèvement est permis. */
   canCollect: boolean
   waitingReason: string
+  /** « NOM Prénom, PAT-…, Féminin, 38 ans » : à vérifier avant de piquer. */
+  patientLine: string
 }
 
 /** Prélèvement : un tube par type, pour les examens encore « à prélever ». */
-export function CollectSection({ orderId, items, canCollect, waitingReason }: Props) {
+export function CollectSection({ orderId, items, canCollect, waitingReason, patientLine }: Props) {
   const collect = useCollectSamples()
   const pending = items.filter((i) => i.status === 'PENDING')
   const types = [...new Set(pending.map((i) => i.test.sample_type))]
   // Tubes décochés (les autres sont proposés d'office, y compris ceux à reprélever plus tard).
   const [unchecked, setUnchecked] = useState<string[]>([])
-  const [at, setAt] = useState(() => isoToLocalInput(new Date().toISOString()))
+  // Heure laissée vide = maintenant, au moment d'enregistrer (la page peut rester ouverte longtemps).
+  const [at, setAt] = useState('')
+  const [maxAt] = useState(() => isoToLocalInput(new Date(Date.now() + 3_600_000).toISOString()))
   const [error, setError] = useState<string | null>(null)
   if (pending.length === 0) return null
+  const chosenCount = types.filter((t) => !unchecked.includes(t)).length
 
   function submit() {
     const chosen = types.filter((t) => !unchecked.includes(t))
     if (chosen.length === 0) return setError('Cochez au moins un tube.')
-    if (!at) return setError('Indiquez l’heure du prélèvement.')
     setError(null)
+    const collectedAt = at ? localInputToIso(at) : new Date().toISOString()
     collect.mutate(
-      { orderId, samples: chosen.map((sample_type) => ({ sample_type, collected_at: localInputToIso(at) })) },
-      { onSuccess: () => setUnchecked([]) },
+      { orderId, samples: chosen.map((sample_type) => ({ sample_type, collected_at: collectedAt })) },
+      { onSuccess: () => { setUnchecked([]); setAt('') } },
     )
   }
 
@@ -58,13 +63,15 @@ export function CollectSection({ orderId, items, canCollect, waitingReason }: Pr
             ))}
           </fieldset>
           <label className="block max-w-xs text-sm">
-            <span className="mb-1 block font-semibold text-(--mod)">Heure du prélèvement</span>
+            <span className="mb-1 block font-semibold text-(--mod)">Heure du prélèvement, si ce n’est pas maintenant</span>
             <input type="datetime-local" value={at} disabled={collect.isPending} onChange={(e) => setAt(e.target.value)}
+              max={maxAt}
               className="w-full rounded-sm border border-slate-300 px-2 py-1.5" />
           </label>
+          {patientLine && <p className="text-sm">Vérifiez l’identité du patient : <span className="font-semibold">{patientLine}</span>.</p>}
           {(error ?? collect.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? collect.error?.message}</p>}
           <Button type="submit" variant="module" disabled={collect.isPending}>
-            {collect.isPending ? 'Enregistrement…' : 'Enregistrer le prélèvement'}
+            {collect.isPending ? 'Enregistrement…' : `Enregistrer ${chosenCount} tube${chosenCount > 1 ? 's' : ''} prélevé${chosenCount > 1 ? 's' : ''}`}
           </Button>
         </form>
       )}

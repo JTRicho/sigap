@@ -19,7 +19,7 @@ export const SAMPLE_LABELS: Record<string, string> = {
   BLOOD_DRY: 'tube sec',
   BLOOD_CITRATE: 'tube citrate',
   BLOOD_FLUORIDE: 'tube fluorure',
-  CAPILLARY: 'piqûre au doigt',
+  CAPILLARY: 'sang capillaire (doigt)',
   URINE: 'urines',
   STOOL: 'selles',
   SWAB: 'écouvillon',

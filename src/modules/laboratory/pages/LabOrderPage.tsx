@@ -7,10 +7,10 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { CollectSection } from '../components/CollectSection'
-import { ItemCard } from '../components/ItemCard'
+import { ItemCard, type LabPatientInfo } from '../components/ItemCard'
 import { BILLING_LABELS } from '../components/labDisplay'
 import { safeReturn } from '../components/labPaths'
-import { ageInDays } from '../components/labResults'
+import { isCritical } from '../components/labResults'
 import { OrderStatusBadge, PriorityBadge } from '../components/Parts'
 import { SamplesSection } from '../components/SamplesSection'
 import { TextAreaField } from '../components/TextAreaField'
@@ -65,10 +65,22 @@ export function LabOrderPage() {
   const billed = !billing.isSuccess || billing.data.status !== 'NOT_BILLED'
   const paid = billing.isSuccess && (billing.data.status === 'PAID' || billing.data.status === 'WAIVED')
   const active = order !== undefined && order.status !== 'CANCELLED'
-  const patientInfo = { gender: patient?.gender ?? null, ageDays: ageInDays(patient?.birth_date ?? null) }
+  const patientInfo: LabPatientInfo = {
+    name: patient ? patientFullName(patient) : '…',
+    number: patient?.patient_number ?? '',
+    sexAge: patient ? patientSexAge(patient) : '',
+    gender: patient?.gender ?? null,
+    birthDate: patient?.birth_date ?? null,
+    prescriberName: data?.prescriber_name ?? null,
+  }
+  const sampleTimes = new Map((data?.samples ?? []).map((s) => [s.id, s.collected_at]))
+  const criticalTests = items.filter((i) => i.status === 'VALIDATED'
+    && i.results.some((r) => r.version === i.version && isCritical(r.flag))).map((i) => i.test.name)
+  // Le patient reste dans le bandeau pendant la saisie : pas de résultat sur le mauvais dossier.
+  const title = order ? `Demande ${order.order_number}${patient ? ` — ${patientFullName(patient)} (${patientSexAge(patient)})` : ''}` : 'Demande d’examens'
 
   return (
-    <ModulePage color="lab" title={order ? `Demande d’examens ${order.order_number}` : 'Demande d’examens'} icon="flask">
+    <ModulePage color="lab" title={title} icon="flask">
       {isPending ? (
         <p className="text-slate-600">Chargement…</p>
       ) : isError && !data ? (
@@ -86,6 +98,11 @@ export function LabOrderPage() {
                 <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
               </p>
             </div>
+          )}
+          {criticalTests.length > 0 && (
+            <p role="status" className="rounded-sm bg-red-700 px-3 py-2 text-sm font-semibold text-white">
+              Valeur critique : {criticalTests.join(', ')}.
+            </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge status={order.status as LabOrderStatus} />
@@ -121,6 +138,7 @@ export function LabOrderPage() {
           {canCollect && active && billing.isSuccess && (
             <CollectSection
               orderId={order.id}
+              patientLine={patient ? `${patientFullName(patient)}, ${patient.patient_number}, ${patientSexAge(patient)}` : ''}
               items={items}
               canCollect={order.priority === 'URGENT' || paid}
               waitingReason={billing.data.status === 'WAIVER_PENDING'
@@ -134,7 +152,10 @@ export function LabOrderPage() {
           <section aria-labelledby="lab-items">
             <h3 id="lab-items" className="mb-1 font-semibold text-(--mod)">Examens demandés</h3>
             <ul className="divide-y divide-slate-200 rounded-sm border border-slate-200">
-              {items.map((i) => <ItemCard key={`${i.id}-${i.updated_at}`} item={i} patient={patientInfo} active={active} />)}
+              {items.map((i) => (
+                <ItemCard key={i.id} item={i} patient={patientInfo} active={active}
+                  collectedAt={i.sample_id ? (sampleTimes.get(i.sample_id) ?? null) : null} />
+              ))}
             </ul>
             {active && order.status !== 'COMPLETED' && (
               <p className="mt-1 text-xs text-slate-600">Les résultats s’affichent pour le prescripteur dès qu’ils sont validés.</p>
