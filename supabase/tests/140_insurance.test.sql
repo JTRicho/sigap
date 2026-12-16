@@ -127,7 +127,7 @@ select throws_ok($$select public.save_catalog_item(null, 'LOC', 'Local', 'OTHER'
 
 -- Cartes des patients ---------------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001004');  -- caissier : voit, ne modifie pas
-select is((pg_temp.card('AGOSSOU')).card_number::text, 'ASD-000123', 'le caissier voit la carte du patient');
+select is((pg_temp.card('HOUNSOU')).card_number::text, 'ASD-000123', 'le caissier voit la carte du patient');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('KPADONOU'), (pg_temp.ins('ASD')).id, 'C1',
                                                        current_date, current_date + 30)$$,
                  '42501', 'Vous n''avez pas le droit de modifier ce patient.', 'le caissier ne saisit pas de carte');
@@ -245,9 +245,9 @@ select is((pg_temp.card('KPADONOU')).id, (select id from k_old), 'la carte qu''e
 
 -- Carte applicable à une date (servira à la caisse).
 reset role;
-select is(app.applicable_patient_insurance(pg_temp.pid('AGOSSOU'), current_date), (pg_temp.card('AGOSSOU')).id,
+select is(app.applicable_patient_insurance(pg_temp.pid('HOUNSOU'), current_date), (pg_temp.card('HOUNSOU')).id,
           'carte valide aujourd''hui : applicable');
-select is(app.applicable_patient_insurance(pg_temp.pid('AGOSSOU'), current_date + 400), null,
+select is(app.applicable_patient_insurance(pg_temp.pid('HOUNSOU'), current_date + 400), null,
           'après la fin de validité : tarif non assuré');
 select is(app.applicable_patient_insurance(pg_temp.pid('DOSSOU'), current_date), null,
           'avant la date d''effet : tarif non assuré');
@@ -259,23 +259,23 @@ set local role authenticated;
 
 -- Non assuré / annulation.
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
-select lives_ok($$select public.set_patient_insurance_type(pg_temp.pid('AGOSSOU'), (pg_temp.patient('AGOSSOU')).updated_at,
+select lives_ok($$select public.set_patient_insurance_type(pg_temp.pid('HOUNSOU'), (pg_temp.patient('HOUNSOU')).updated_at,
                                                            'UNINSURED')$$, 'l''accueil marque le patient non assuré');
-select is(pg_temp.state('AGOSSOU'), 'UNINSURED', 'non assuré');
-select is((pg_temp.card('AGOSSOU')).status::text, 'ACTIVE', 'la carte reste enregistrée');
-select throws_ok($$select public.set_patient_insurance_type(pg_temp.pid('AGOSSOU'), now() - interval '1 day', 'INSURED')$$,
+select is(pg_temp.state('HOUNSOU'), 'UNINSURED', 'non assuré');
+select is((pg_temp.card('HOUNSOU')).status::text, 'ACTIVE', 'la carte reste enregistrée');
+select throws_ok($$select public.set_patient_insurance_type(pg_temp.pid('HOUNSOU'), now() - interval '1 day', 'INSURED')$$,
                  '40001', null, 'type refusé si la fiche a changé entre-temps');
-select throws_ok($$select public.set_patient_insurance_type(pg_temp.pid('AGOSSOU'), (pg_temp.patient('AGOSSOU')).updated_at,
+select throws_ok($$select public.set_patient_insurance_type(pg_temp.pid('HOUNSOU'), (pg_temp.patient('HOUNSOU')).updated_at,
                                                             'MAYBE')$$, '22023', null, 'type inconnu refusé');
-select lives_ok($$select public.set_patient_insurance_type(pg_temp.pid('AGOSSOU'), (pg_temp.patient('AGOSSOU')).updated_at,
+select lives_ok($$select public.set_patient_insurance_type(pg_temp.pid('HOUNSOU'), (pg_temp.patient('HOUNSOU')).updated_at,
                                                            'INSURED')$$, 'de nouveau assuré');
-select throws_ok($$select public.cancel_patient_insurance((pg_temp.card('AGOSSOU')).id, (pg_temp.card('AGOSSOU')).updated_at,
+select throws_ok($$select public.cancel_patient_insurance((pg_temp.card('HOUNSOU')).id, (pg_temp.card('HOUNSOU')).updated_at,
                                                           '  ')$$, '22023', null,
                  'motif d''annulation obligatoire');
-select lives_ok($$select public.cancel_patient_insurance((pg_temp.card('AGOSSOU')).id, (pg_temp.card('AGOSSOU')).updated_at,
+select lives_ok($$select public.cancel_patient_insurance((pg_temp.card('HOUNSOU')).id, (pg_temp.card('HOUNSOU')).updated_at,
                                                          'Carte saisie sur le mauvais dossier')$$,
                 'annulation d''une carte saisie par erreur');
-select is(pg_temp.state('AGOSSOU'), 'NO_CARD', 'assuré sans carte active : signalé');
+select is(pg_temp.state('HOUNSOU'), 'NO_CARD', 'assuré sans carte active : signalé');
 
 -- Lecture : sans patient.view, pas de carte.
 select pg_temp.login('00000000-0000-4000-8000-000000001001');  -- administrateur système

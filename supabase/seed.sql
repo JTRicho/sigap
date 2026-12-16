@@ -318,7 +318,7 @@ join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-
 
 -- -----------------------------------------------------------------------------
 -- Assurances : tarif assuré (FICTIF) de quelques actes, assureurs de démonstration (FICTIFS)
--- et cartes : AGOSSOU (carte valide), DOSSOU (carte expirée).
+-- et cartes : HOUNSOU (patiente assurée ajoutée ici, carte valide), DOSSOU (carte expirée).
 -- Les autres actes gardent tarif assuré = tarif non assuré.
 -- -----------------------------------------------------------------------------
 update public.service_catalog c set insured_price = v.insured_price
@@ -345,14 +345,20 @@ from (values
 ) as v (code, category, rate)
 join public.insurers i on i.organization_id = '00000000-0000-4000-8000-000000000001' and i.code = v.code;
 
+insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date, birth_place,
+                             nationality, marital_status, occupation, phone, address, insurance_type)
+values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'HOUNSOU', 'Bernadette', 'F',
+        '1988-02-21', 'Cotonou', 'Béninoise', 'MARRIED', 'Comptable', '+229 01 94 31 75 20', 'Gbégamey, Cotonou',
+        'INSURED');
+
 update public.patients set insurance_type = 'INSURED'
-where organization_id = '00000000-0000-4000-8000-000000000001' and last_name in ('AGOSSOU', 'DOSSOU');
+where organization_id = '00000000-0000-4000-8000-000000000001' and last_name = 'DOSSOU';
 
 insert into public.patient_insurances (organization_id, patient_id, insurer_id, card_number, policy_number,
                                        subscriber_name, valid_from, valid_to)
 select p.organization_id, p.id, i.id, v.card, v.policy, v.subscriber, v.valid_from, v.valid_to
 from (values
-  ('AGOSSOU', 'ASD', 'ASD-000123', 'POL-2026-0042', 'Société Béninoise de Démo (fictif)',
+  ('HOUNSOU', 'ASD', 'ASD-000123', 'POL-2026-0042', 'Société Béninoise de Démo (fictif)',
    current_date - 180, current_date + 185),
   ('DOSSOU',  'MSL', 'MSL-778899', 'POL-ENS-0007',  'Amicale des enseignants (fictif)',
    current_date - 400, current_date - 35)
