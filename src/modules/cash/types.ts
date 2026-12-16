@@ -4,7 +4,11 @@ type Tables = Database['public']['Tables']
 type Functions = Database['public']['Functions']
 export type CashSession = Tables['cash_sessions']['Row']
 export type CashRegister = Tables['cash_registers']['Row']
-export type CatalogItem = Tables['service_catalog']['Row']
+/**
+ * Acte du catalogue. forfait (rempli par la caisse) : forfait du bloc ou d'accouchement, qui se facture seulement depuis
+ * son intervention ou son accouchement (jamais ajouté à la main).
+ */
+export type CatalogItem = Tables['service_catalog']['Row'] & { forfait?: boolean }
 export type PaymentMethod = Tables['payment_methods']['Row']
 export type Invoice = Tables['invoices']['Row']
 export type InvoiceItem = Tables['invoice_items']['Row']
@@ -114,4 +118,28 @@ export type SurgeryToBill = Omit<SurgeryToBillRow, 'service_id' | 'service_name'
   unit_price: number | null
   tax_rate: number | null
   service_active: boolean | null
+}
+
+/** Forfait d'accouchement à facturer : voie basse née dans l'établissement, sans facture non annulée. */
+type DeliveryToBillRow = Functions['deliveries_to_bill']['Returns'][number]
+/** Mode sans forfait au catalogue : colonnes du forfait vides. */
+export type DeliveryToBill = Omit<DeliveryToBillRow, 'service_id' | 'service_name' | 'unit_price' | 'tax_rate' | 'service_active'
+  | 'discharged_at' | 'discharge_destination'> & {
+  /** Sortie de la mère (null : encore hospitalisée). */
+  discharged_at: string | null
+  discharge_destination: string | null
+  service_id: string | null
+  service_name: string | null
+  unit_price: number | null
+  tax_rate: number | null
+  service_active: boolean | null
+}
+
+/** Forfait facturé depuis son dossier : une seule ligne fixe (ni ajout, ni retrait, ni quantité). */
+export interface ForfaitToBill {
+  kind: 'surgery' | 'delivery'
+  /** Intervention ou accouchement. */
+  id: string
+  number: string
+  serviceId: string | null
 }

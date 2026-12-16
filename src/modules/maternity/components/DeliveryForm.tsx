@@ -68,7 +68,7 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
   const { user } = useAuth()
   const d = detail.delivery
   const record = useRecordDelivery(d.id)
-  const staff = useMaternityStaff(user?.facilityId ?? '')
+  const staff = useMaternityStaff(user?.facilityId ?? '', 'maternity.record_delivery')
   const inFlight = useRef(false)
   const preg = detail.pregnancy
   const ga = preg ? gestationalAgeDays(preg.lmp_date, preg.expected_due_date, todayIso()) : null

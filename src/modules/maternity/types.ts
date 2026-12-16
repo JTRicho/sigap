@@ -114,3 +114,14 @@ export interface Caesarean {
   status: string
   patient_in_room_at: string | null
 }
+
+/** État du forfait d'accouchement (delivery_billing) : la maternité ne lit pas les factures. */
+export interface DeliveryBilling {
+  status: 'NOT_BILLABLE' | 'NOT_BILLED' | 'DUE' | 'WAIVER_PENDING' | 'PAID' | 'WAIVED'
+  invoice_number: string | null
+  /** WAIVED : dispense totale (sinon une partie a été payée). */
+  waived_in_full?: boolean
+}
+
+/** Liste du personnel : référent (suivi de grossesse) ou accoucheur (enregistrer une naissance). */
+export type StaffPermission = 'maternity.follow_pregnancy' | 'maternity.record_delivery'

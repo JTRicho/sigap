@@ -1,5 +1,5 @@
 import type {
-  CancelType, DeliveryMode, DeliveryStatus, DischargeDestination, EndType, NewbornOutcome, Perineum, PlaceOfBirth,
+  CancelType, DeliveryBilling, DeliveryMode, DeliveryStatus, DischargeDestination, EndType, NewbornOutcome, Perineum, PlaceOfBirth,
   PregnancyStatus, Presentation, ScreeningResult, Sex, StillbirthType, UrineProtein,
 } from '../types'
 
@@ -228,4 +228,16 @@ export function pregnancyFlagsLine(
 ): string {
   return [formatGestationalAge(gestationalAgeDays(p.lmp_date, p.expected_due_date, on)) || 'terme inconnu',
           formatGravidaParity(p.gravida, p.parity)].filter(Boolean).join(' · ')
+}
+
+/** État du forfait d'accouchement, en clair pour l'équipe de la maternité. */
+export function billingLabel(b: DeliveryBilling): string {
+  switch (b.status) {
+    case 'PAID': return `Payé (facture ${b.invoice_number ?? ''})`
+    case 'WAIVED': return `${b.waived_in_full ? 'Dispensé' : 'Réglé, en partie par dispense'} (facture ${b.invoice_number ?? ''})`
+    case 'WAIVER_PENDING': return `Dispense demandée, en attente de décision (facture ${b.invoice_number ?? ''})`
+    case 'DUE': return `Facturé (${b.invoice_number ?? ''}), pas encore réglé`
+    case 'NOT_BILLED': return 'Pas encore facturé : la caisse le voit dans « Forfaits d’accouchement à facturer »'
+    default: return 'Pas de forfait d’accouchement (césarienne : forfait du bloc ; naissance hors de la clinique : soins facturés à l’acte)'
+  }
 }

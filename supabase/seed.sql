@@ -299,3 +299,17 @@ from generate_series(1, 5) as n;
 insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PREGNANCY', 'GRO'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'DELIVERY',  'ACC');
+
+-- -----------------------------------------------------------------------------
+-- Maternité : forfaits d'accouchement par voie basse (prix FICTIFS, à remplacer). Ils se
+-- facturent seulement depuis l'accouchement (caisse : « Forfaits d'accouchement à facturer »).
+-- La césarienne est facturée par le forfait du bloc (CHIR-CESAR).
+-- -----------------------------------------------------------------------------
+insert into public.service_catalog (organization_id, code, name, category, unit_price) values
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VB',  'Forfait accouchement voie basse',          'MATERNITY', 35000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA', 'Forfait accouchement voie basse assistée', 'MATERNITY', 50000);
+
+insert into public.delivery_forfaits (organization_id, delivery_mode, service_catalog_id)
+select '00000000-0000-4000-8000-000000000001', v.mode, sc.id
+from (values ('VAGINAL', 'ACC-VB'), ('ASSISTED', 'ACC-VBA')) as v (mode, code)
+join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = v.code;

@@ -17,6 +17,7 @@ import type {
   Receipt,
   SessionPayment,
   SurgeryToBill,
+  DeliveryToBill,
 } from '../types'
 
 /** Session ouverte de l'utilisateur connecté (au plus une), sinon null. */
@@ -108,12 +109,17 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
 export async function listCatalog(): Promise<CatalogItem[]> {
   const { data, error } = await getSupabase()
     .from('service_catalog')
-    .select('*')
+    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id)')
     .eq('is_active', true)
     .order('category')
     .order('name')
   if (error) throw toServiceError(error)
-  return data
+  // Lien un-à-un (objet ou null) ou un-à-plusieurs (tableau) selon la relation.
+  const linked = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined)
+  return data.map(({ delivery_forfaits, surgical_procedures, ...item }) => ({
+    ...item,
+    forfait: item.category === 'SURGERY' || linked(delivery_forfaits) || linked(surgical_procedures),
+  }))
 }
 
 export async function listPaymentMethods(): Promise<PaymentMethod[]> {
@@ -142,12 +148,26 @@ export interface InvoiceAndPayInput {
   requestId: string
   /** Forfait du bloc : la base facture la ligne du forfait de cette intervention (lines ignorées). */
   surgeryId?: string
+  /** Forfait d'accouchement : la base facture le forfait du mode d'accouchement (lines ignorées). */
+  deliveryId?: string
 }
 
 export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<PaymentResult> {
   if (input.surgeryId) {
     const { data, error } = await getSupabase().rpc('bill_surgery', {
       p_surgery_id: input.surgeryId,
+      p_payment_method_id: input.paymentMethodId,
+      p_amount_received: input.amountReceived,
+      p_reference: input.reference?.trim() || undefined,
+      p_expected_total: input.expectedTotal,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as PaymentResult
+  }
+  if (input.deliveryId) {
+    const { data, error } = await getSupabase().rpc('bill_delivery', {
+      p_delivery_id: input.deliveryId,
       p_payment_method_id: input.paymentMethodId,
       p_amount_received: input.amountReceived,
       p_reference: input.reference?.trim() || undefined,
@@ -313,12 +333,25 @@ export interface WaiverRequestInput {
   requestId: string
   /** Forfait du bloc : la base facture la ligne du forfait de cette intervention (lines ignorées). */
   surgeryId?: string
+  /** Forfait d'accouchement : la base facture le forfait du mode d'accouchement (lines ignorées). */
+  deliveryId?: string
 }
 
 export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRequestResult> {
   if (input.surgeryId) {
     const { data, error } = await getSupabase().rpc('request_surgery_waiver', {
       p_surgery_id: input.surgeryId,
+      p_reason_type: input.reason,
+      p_comment: input.comment,
+      p_expected_total: input.expectedTotal,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as WaiverRequestResult
+  }
+  if (input.deliveryId) {
+    const { data, error } = await getSupabase().rpc('request_delivery_waiver', {
+      p_delivery_id: input.deliveryId,
       p_reason_type: input.reason,
       p_comment: input.comment,
       p_expected_total: input.expectedTotal,
@@ -378,6 +411,13 @@ export async function payInvoiceBalance(input: PayBalanceInput): Promise<Balance
 /** Forfaits du bloc à facturer dans l'établissement (interventions programmées non facturées). */
 export async function listSurgeriesToBill(facilityId: string): Promise<SurgeryToBill[]> {
   const { data, error } = await getSupabase().rpc('surgeries_to_bill', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Forfaits d'accouchement à facturer dans l'établissement (voies basses nées ici, non facturées). */
+export async function listDeliveriesToBill(facilityId: string): Promise<DeliveryToBill[]> {
+  const { data, error } = await getSupabase().rpc('deliveries_to_bill', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
   return data
 }

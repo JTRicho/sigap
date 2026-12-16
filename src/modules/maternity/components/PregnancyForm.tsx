@@ -22,7 +22,7 @@ interface Props {
 /** Saisie des dates, de la gestité/parité et du risque d'une grossesse. */
 export function PregnancyForm({ initial, submitLabel, pending, serverError, onSubmit, onCancel }: Props) {
   const { user } = useAuth()
-  const staff = useMaternityStaff(user?.facilityId ?? '')
+  const staff = useMaternityStaff(user?.facilityId ?? '', 'maternity.follow_pregnancy')
   const inFlight = useRef(false)
   const [lmp, setLmp] = useState(initial?.lmp_date ?? '')
   const [edd, setEdd] = useState(initial?.due_date_is_estimated ? '' : (initial?.expected_due_date ?? ''))

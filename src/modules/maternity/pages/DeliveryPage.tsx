@@ -6,13 +6,13 @@ import { AddendaSection, type AddendumTarget } from '../components/AddendaSectio
 import { DeliveryForm } from '../components/DeliveryForm'
 import { CancelAdmissionSection, DischargeSection, LaborSection } from '../components/LaborSections'
 import {
-  CANCEL_TYPE_LABELS, deliveryAlerts, DESTINATION_LABELS, formatGestationalAge, formatGravidaParity, formatYesNo,
+  billingLabel, CANCEL_TYPE_LABELS, deliveryAlerts, DESTINATION_LABELS, formatGestationalAge, formatGravidaParity, formatYesNo,
   gestationalAgeDays, isLowBirthWeight, MODE_LABELS, NEWBORN_OUTCOME_LABELS, PERINEUM_LABELS, PLACE_LABELS,
   PRESENTATION_LABELS, SCREENING_LABELS, SEX_LABELS, STILLBIRTH_LABELS,
 } from '../components/maternityDisplay'
 import { DeliveryBadge, Field, HighRiskBadge, Notice, Section } from '../components/Parts'
 import { HivStatus } from '../components/HivBadge'
-import { useDelivery } from '../hooks/useMaternity'
+import { useDelivery, useDeliveryBilling } from '../hooks/useMaternity'
 import type {
   CancelType, DeliveryDetail, DeliveryMode, DeliveryStatus, DischargeDestination, NewbornOutcome, NewbornWithRecord,
   Perineum, PlaceOfBirth, Presentation, ScreeningResult, Sex, StillbirthType,
@@ -78,6 +78,27 @@ function NewbornsTable({ newborns }: { newborns: NewbornWithRecord[] }) {
 }
 
 /** Dossier d'accouchement : admission, travail, naissance, nouveau-nés, sortie. */
+/** Où en est le forfait d'accouchement (la césarienne est facturée par le bloc). */
+function BillingField({ deliveryId }: { deliveryId: string }) {
+  const billing = useDeliveryBilling(deliveryId, true)
+  const value = billing.isPending ? 'Chargement…' : billing.isError || !billing.data ? 'État indisponible' : billingLabel(billing.data)
+  return <Field label="Forfait d’accouchement" value={value} />
+}
+
+/** Avant la sortie : rappel (non bloquant) si le forfait n'est pas réglé. */
+function UnpaidDischargeNotice({ deliveryId }: { deliveryId: string }) {
+  const billing = useDeliveryBilling(deliveryId, true)
+  const s = billing.data?.status
+  if (s !== 'NOT_BILLED' && s !== 'DUE' && s !== 'WAIVER_PENDING') return null
+  return (
+    <p role="note" className="rounded-sm bg-amber-50 px-2 py-1 text-sm font-semibold text-amber-900">
+      {s === 'WAIVER_PENDING'
+        ? 'Forfait d’accouchement : dispense en attente de décision.'
+        : 'Forfait d’accouchement non réglé : orientez la famille vers la caisse avant la sortie.'}
+    </p>
+  )
+}
+
 export function DeliveryPage() {
   const { deliveryId = '' } = useParams()
   const canDeliver = useCan('maternity.record_delivery')
@@ -179,6 +200,7 @@ export function DeliveryPage() {
               {d.surgery_id && (
                 <Field label="Césarienne" value={<Link to={`/bloc/${d.surgery_id}`} className="underline">voir l’intervention</Link>} />
               )}
+              <BillingField deliveryId={d.id} />
               <div className="sm:col-span-3"><Field label="Complications" value={d.complications} /></div>
               <div className="sm:col-span-3"><Field label="Remarques" value={d.delivery_notes} /></div>
             </dl>
@@ -186,6 +208,7 @@ export function DeliveryPage() {
           </Section>
         )}
 
+        {canDeliver && status === 'DELIVERED' && <UnpaidDischargeNotice deliveryId={d.id} />}
         {canDeliver && status === 'DELIVERED' && <DischargeSection delivery={d} newborns={data.newborns} onDone={reload} />}
 
         {status === 'CLOSED' && (

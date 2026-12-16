@@ -4,7 +4,7 @@ import type {
   AddendumDocument, AntenatalVisit, Caesarean, CancelType, CloseOutcome, Delivery, DeliveryDetail, DeliveryMode,
   DeliveryRoom, DeliverySummary, DischargeDestination, EndType, MaternityAddendum, NewbornOutcome, NewbornWithRecord,
   PatientRef, Perineum, PlaceOfBirth, Pregnancy, PregnancyDetail, PregnancyFlags, PregnancySummary, Presentation, RiskLevel,
-  ScreeningResult, StaffMember, UrineProtein,
+  ScreeningResult, StaffMember, StaffPermission, DeliveryBilling, UrineProtein,
 } from '../types'
 
 type Name = { display_name: string } | null
@@ -212,10 +212,17 @@ export async function listRooms(facilityId: string): Promise<DeliveryRoom[]> {
   return data
 }
 
-export async function listStaff(facilityId: string): Promise<StaffMember[]> {
-  const { data, error } = await getSupabase().rpc('maternity_staff', { p_facility_id: facilityId })
+export async function listStaff(facilityId: string, permission: StaffPermission): Promise<StaffMember[]> {
+  const { data, error } = await getSupabase().rpc('maternity_staff', { p_facility_id: facilityId, p_permission: permission })
   if (error) throw toServiceError(error)
   return data
+}
+
+/** Où en est le forfait d'accouchement (la maternité ne lit pas les factures). */
+export async function getDeliveryBilling(deliveryId: string): Promise<DeliveryBilling> {
+  const { data, error } = await getSupabase().rpc('delivery_billing', { p_delivery_id: deliveryId })
+  if (error) throw toServiceError(error)
+  return data as unknown as DeliveryBilling
 }
 
 export async function listCaesareans(deliveryId: string): Promise<Caesarean[]> {
