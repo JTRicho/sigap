@@ -17,9 +17,13 @@ export function insuranceMessage(s: InsuranceStatus): { tone: keyof typeof TONES
     case 'VALID':
       return { tone: 'ok', text: `Assuré(e) : ${card}, valable jusqu’au ${formatDate(s.valid_to)}. Tarif assuré.${next}` }
     case 'EXPIRING':
+      // Nouvelle carte déjà saisie : rien à demander au patient.
+      if (s.next_valid_from) {
+        return { tone: 'ok', text: `${card} : expire le ${formatDate(s.valid_to)}.${next}` }
+      }
       return {
         tone: 'warn',
-        text: `${card} : expire le ${formatDate(s.valid_to)} (dans ${s.days_left} jour${s.days_left === 1 ? '' : 's'}). Demandez la nouvelle carte au patient.${next}`,
+        text: `${card} : expire le ${formatDate(s.valid_to)} (dans ${s.days_left} jour${s.days_left === 1 ? '' : 's'}). Demandez la nouvelle carte au patient.`,
       }
     case 'EXPIRED':
       return {

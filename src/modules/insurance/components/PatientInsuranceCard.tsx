@@ -27,7 +27,15 @@ export interface PendingCard {
   error: string
 }
 
-type Mode = { kind: 'view' } | { kind: 'add' } | { kind: 'edit'; card: PatientCard } | { kind: 'cancel'; card: PatientCard }
+type Mode =
+  | { kind: 'view' }
+  | { kind: 'add' }
+  | { kind: 'edit'; card: PatientCard }
+  | { kind: 'cancel'; card: PatientCard }
+  | { kind: 'uninsure' }
+
+/** N° de carte comparé sans espaces ni tirets (comme la base pour les doublons). */
+const normalize = (n: string) => n.toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 function ratesText(rates: Rates): string {
   // Ordre du catalogue (consultation, soins, actes…), catégories couvertes seulement.
@@ -52,12 +60,17 @@ export function PatientInsuranceCard({ patient, pending }: { patient: Patient; p
   const canUpdate = useCan('patient.update')
   const status = useInsuranceStatus(patient.id)
   const cards = usePatientCards(patient.id)
-  const [mode, setMode] = useState<Mode>(pending ? { kind: 'add' } : { kind: 'view' })
-  const insurers = useInsurers(mode.kind === 'add' || mode.kind === 'edit')
+  const editable = canUpdate && patient.status !== 'DECEASED'
+  const [rawMode, setMode] = useState<Mode>(pending && editable ? { kind: 'add' } : { kind: 'view' })
+  // L'utilisateur a ouvert lui-même un formulaire depuis l'arrivée sur la fiche.
+  const [opened, setOpened] = useState(false)
+  const insurers = useInsurers(editable)
   const [draft, setDraft] = useState<CardDraft>(pending?.draft ?? EMPTY_CARD_DRAFT)
   const [reason, setReason] = useState('')
   const [problem, setProblem] = useState<{ field: CardField | null; message: string } | null>(
-    pending ? { field: null, message: `La carte n’a pas été enregistrée : ${pending.error}` } : null,
+    pending
+      ? { field: null, message: `La carte n’a pas été enregistrée : ${pending.error} Le patient reste non assuré tant que sa carte n’est pas enregistrée.` }
+      : null,
   )
   const formRef = useRef<HTMLFormElement>(null)
   const errorId = useId()
@@ -69,9 +82,15 @@ export function PatientInsuranceCard({ patient, pending }: { patient: Patient; p
   const active = cards.data?.find((c) => c.status === 'ACTIVE') ?? null
   const others = cards.data?.filter((c) => c.status !== 'ACTIVE') ?? []
   const insured = patient.insurance_type === 'INSURED'
-  const editable = canUpdate && patient.status !== 'DECEASED'
   const busy = add.isPending || update.isPending || cancel.isPending || setType.isPending
   const mutationError = [add.error, update.error, cancel.error, setType.error].find((e) => e) ?? null
+
+  // Carte reprise après une coupure réseau alors qu'elle avait bien été enregistrée : pas de second envoi.
+  const savedAnyway = pending && active && active.insurer_id === pending.draft.insurerId
+    && normalize(active.card_number) === normalize(pending.draft.cardNumber)
+  const skipPending = Boolean(savedAnyway) && !opened
+  const mode: Mode = skipPending && rawMode.kind === 'add' ? { kind: 'view' } : rawMode
+  const shownInfo = skipPending ? 'La carte a bien été enregistrée.' : null
 
   function reset() {
     add.reset()
@@ -83,22 +102,28 @@ export function PatientInsuranceCard({ patient, pending }: { patient: Patient; p
 
   function open(next: Mode) {
     reset()
+    setOpened(true)
     setMode(next)
-    if (next.kind === 'add') setDraft(active ? { ...cardToDraft(active), cardNumber: '', validFrom: '', validTo: '' } : EMPTY_CARD_DRAFT)
+    if (next.kind === 'add') {
+      // Même assureur et mêmes taux que la carte en cours (sauf assureur suspendu) ; n° et dates à ressaisir.
+      const sameInsurer = active && insurers.data?.find((i) => i.id === active.insurer_id)?.is_active !== false
+      setDraft(active && sameInsurer ? { ...cardToDraft(active), cardNumber: '', validFrom: '', validTo: '' } : EMPTY_CARD_DRAFT)
+    }
     if (next.kind === 'edit') setDraft(cardToDraft(next.card))
     if (next.kind === 'cancel') setReason('')
   }
 
   function submitCard(e: FormEvent) {
     e.preventDefault()
-    const found = validateCard(draft, todayIso())
+    // Correction d'une carte déjà expirée (faute de frappe) : la date passée est acceptée.
+    const found = validateCard(draft, todayIso(), { allowExpired: mode.kind === 'edit' })
     setProblem(found)
     if (found) {
       formRef.current?.querySelector<HTMLElement>(`[name="card.${found.field}"]`)?.focus()
       return
     }
     const done = () => setMode({ kind: 'view' })
-    if (mode.kind === 'edit') update.mutate({ card: mode.card, draft }, { onSuccess: done })
+    if (mode.kind === 'edit') update.mutate({ card: mode.card, draft }, { onSuccess: done, onError: backOnConflict })
     else add.mutate({ draft, replacesId: active?.id }, { onSuccess: done })
   }
 
@@ -106,10 +131,15 @@ export function PatientInsuranceCard({ patient, pending }: { patient: Patient; p
     e.preventDefault()
     if (mode.kind !== 'cancel') return
     if (!reason.trim()) return setProblem({ field: null, message: 'Indiquez pourquoi la carte est annulée.' })
-    cancel.mutate({ card: mode.card, reason }, { onSuccess: () => setMode({ kind: 'view' }) })
+    cancel.mutate({ card: mode.card, reason }, { onSuccess: () => setMode({ kind: 'view' }), onError: backOnConflict })
   }
 
-  const error = problem?.message ?? mutationError?.message ?? null
+  // Carte modifiée ailleurs entre-temps : retour à la carte rechargée (sinon chaque essai serait refusé).
+  function backOnConflict(e: Error) {
+    if (e instanceof ServiceError && e.code === '40001') setMode({ kind: 'view' })
+  }
+
+  const error = (skipPending ? null : problem?.message) ?? mutationError?.message ?? null
   const conflict = mutationError instanceof ServiceError && mutationError.code === '40001'
 
   return (
@@ -131,8 +161,7 @@ export function PatientInsuranceCard({ patient, pending }: { patient: Patient; p
               <Button type="button" variant="outline" onClick={() => open({ kind: 'cancel', card: active })}>Annuler la carte</Button>
             )}
             {insured && (
-              <Button type="button" variant="outline" disabled={busy}
-                onClick={() => { reset(); setType.mutate({ expectedUpdatedAt: patient.updated_at, type: 'UNINSURED' }) }}>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => open({ kind: 'uninsure' })}>
                 Passer en non assuré
               </Button>
             )}
@@ -179,6 +208,21 @@ export function PatientInsuranceCard({ patient, pending }: { patient: Patient; p
         </form>
       )}
 
+      {mode.kind === 'uninsure' && (
+        <div className="space-y-3 border-t border-slate-200 pt-3">
+          <p className="text-sm text-slate-700">
+            Le patient paiera le tarif non assuré. Sa carte reste enregistrée mais ne sera plus appliquée.
+          </p>
+          <div className="flex gap-3">
+            <Button type="button" variant="module" disabled={busy}
+              onClick={() => setType.mutate({ expectedUpdatedAt: patient.updated_at, type: 'UNINSURED' }, { onSettled: () => setMode({ kind: 'view' }) })}>
+              Confirmer : non assuré
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setMode({ kind: 'view' })}>Retour</Button>
+          </div>
+        </div>
+      )}
+
       {mode.kind === 'cancel' && (
         <form onSubmit={submitCancel} noValidate className="space-y-3 border-t border-slate-200 pt-3">
           <p className="text-sm text-slate-700">
@@ -192,6 +236,8 @@ export function PatientInsuranceCard({ patient, pending }: { patient: Patient; p
           </div>
         </form>
       )}
+
+      {mode.kind === 'view' && shownInfo && <p role="status" className="text-sm text-emerald-800">{shownInfo}</p>}
 
       {mode.kind === 'view' && error && (
         <p role="alert" className="rounded-sm border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">

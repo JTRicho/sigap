@@ -324,7 +324,37 @@ describe('assurance sur la fiche patient', () => {
   })
 })
 
+describe('assurance : confirmations et cas particuliers', () => {
+  it('« Passer en non assuré » demande une confirmation', async () => {
+    loginAs(ACCUEIL)
+    service.getPatient.mockResolvedValue({ patient: { ...AICHA, insurance_type: 'INSURED' }, contact: null })
+    insurance.getInsuranceStatus.mockResolvedValue(EXPIRED_STATUS)
+    insurance.listPatientCards.mockResolvedValue([EXPIRED_CARD])
+    insurance.setInsuranceType.mockResolvedValue(undefined)
+    renderAt('/patients/p1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Passer en non assuré' }))
+    expect(insurance.setInsuranceType).not.toHaveBeenCalled()
+    expect(screen.getByText(/paiera le tarif non assuré/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmer : non assuré' }))
+    await waitFor(() => expect(insurance.setInsuranceType).toHaveBeenCalledWith('p1', AICHA.updated_at, 'UNINSURED'))
+  })
+
+  it('carte bientôt expirée mais déjà renouvelée : rien à demander au patient', async () => {
+    loginAs(ACCUEIL)
+    service.getPatient.mockResolvedValue({ patient: { ...AICHA, insurance_type: 'INSURED' }, contact: null })
+    insurance.getInsuranceStatus.mockResolvedValue({ ...EXPIRED_STATUS, state: 'EXPIRING', valid_to: '2026-12-20', days_left: 4,
+                                                     next_valid_from: '2026-12-21' })
+    renderAt('/patients/p1')
+    const banner = await screen.findByText(/expire le 20\/12\/2026/)
+    expect(banner).toHaveTextContent('Une nouvelle carte prend le relais le 21/12/2026.')
+    expect(banner).not.toHaveTextContent('Demandez')
+  })
+})
+
 describe('validateCard', () => {
+  it('refuse plus de 2 décimales', () =>
+    expect(validateCard({ insurerId: 'i', cardNumber: 'C', policyNumber: '', subscriberName: '', validFrom: '2026-01-01',
+                          validTo: '2027-01-01', rates: { CONSULTATION: '80.555' } }, '2026-12-16')?.field).toBe('rate.CONSULTATION'))
   const ok = { insurerId: 'i', cardNumber: 'C1', policyNumber: '', subscriberName: '', validFrom: '2026-01-01',
                validTo: '2026-12-31', rates: { CONSULTATION: '80', LABORATORY: '' } }
   it('accepte une carte complète', () => expect(validateCard(ok, '2026-12-16')).toBeNull())

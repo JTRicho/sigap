@@ -220,7 +220,7 @@ export function PatientForm({
             <div className="flex flex-wrap gap-x-4 gap-y-1 py-1">
               {([[false, 'Non assuré(e)'], [true, 'Assuré(e)']] as const).map(([value, label]) => (
                 <label key={label} className="inline-flex items-center gap-1.5 text-slate-800">
-                  <input type="radio" name="insuranceType" checked={insured === value} onChange={() => setInsured(value)}
+                  <input type="radio" name="insuranceType" checked={insured === value} onChange={() => { setInsured(value); setCardProblem(null) }}
                     className="size-4 accent-(--mod)" />
                   {label}
                 </label>
