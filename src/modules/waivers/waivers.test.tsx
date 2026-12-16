@@ -49,7 +49,7 @@ function item(over: Partial<WaiverCase> = {}): WaiverCase {
     id: 'w1', invoice_id: 'i1', reason_type: 'INDIGENT', request_comment: 'Famille sans revenus',
     requested_by: 'u-caisse', requested_at: '2026-12-13T09:00:00Z', requested_by_name: 'Bella Caisse',
     status: 'REQUESTED', amount: null, decided_at: null, decided_by_name: null, decision_note: null,
-    invoice_number: 'FAC-2026-000001', invoice_total: 5000, invoice_status: 'ISSUED', invoice_issued_by: 'u-caisse', balance_due: 5000,
+    invoice_number: 'FAC-2026-000001', invoice_total: 5000, invoice_insurer_amount: 0, invoice_status: 'ISSUED', invoice_issued_by: 'u-caisse', balance_due: 5000,
     patient_name: 'DOSSOU Jean-Marc', patient_number: 'PAT-2026-000002', ...over,
   }
 }
@@ -86,6 +86,14 @@ describe('dispenses à décider', () => {
     await waitFor(() =>
       expect(service.decideWaiver).toHaveBeenCalledWith({ waiverId: 'w1', grant: true, amount: 3000, note: 'Aide partielle' }))
     expect(await screen.findByText(/Dispense de 3.000 FCFA accordée pour DOSSOU Jean-Marc/)).toBeInTheDocument()
+  })
+
+  it('facture assurée : montre la part assureur, la dispense ne porte que sur la part patient', async () => {
+    loginAs(MEDECIN_CHEF)
+    service.listPendingWaivers.mockResolvedValue([item({ invoice_total: 10000, invoice_insurer_amount: 8000, balance_due: 2000 })])
+    renderAt('/dispenses')
+    expect(await screen.findByText(/dont part assureur 8\u202f?\s?000 FCFA/)).toBeInTheDocument()
+    expect(screen.getByText(/Reste à payer : 2\u202f?\s?000 FCFA/)).toBeInTheDocument()
   })
 
   it('refuse sans montant ; le motif est obligatoire', async () => {

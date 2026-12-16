@@ -464,3 +464,15 @@ export async function listDeliveriesToBill(facilityId: string): Promise<Delivery
   if (error) throw toServiceError(error)
   return data
 }
+
+/**
+ * Note (ou corrige) le n° de bon de prise en charge d'une facture assurée.
+ * Une fois noté, seul un responsable qui valide les factures peut le changer ou l'effacer.
+ */
+export async function setPriorAuthorization(invoiceId: string, number: string): Promise<void> {
+  const { error } = await getSupabase().rpc('set_invoice_prior_authorization', {
+    p_invoice_id: invoiceId,
+    p_number: number.trim(),
+  })
+  if (error) throw toServiceError(error)
+}

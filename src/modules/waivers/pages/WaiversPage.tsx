@@ -65,6 +65,7 @@ function PendingCard({ item, userId, onNotice, onDecided }: { item: WaiverCase; 
           <p>
             <span className="font-semibold">{WAIVER_REASON_LABELS[item.reason_type]}</span> · facture{' '}
             <span className="font-mono">{item.invoice_number}</span> de {formatFcfa(item.invoice_total)}
+            {item.invoice_insurer_amount > 0 && <>, dont part assureur {formatFcfa(item.invoice_insurer_amount)}</>}
           </p>
           <p className="text-lg font-semibold">Reste à payer : {formatFcfa(item.balance_due)}</p>
           <p className="text-slate-700">« {item.request_comment} »</p>

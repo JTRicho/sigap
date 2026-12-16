@@ -7,6 +7,7 @@ type Row = Parameters<typeof toWaiver>[0] & {
   invoice: {
     invoice_number: string
     total_amount: number
+    insurer_amount: number
     status: string
     issued_by: string
     patient: { last_name: string; first_name: string; patient_number: string } | null
@@ -27,6 +28,7 @@ async function withBalances(rows: Row[]): Promise<WaiverCase[]> {
       ...toWaiver(waiver),
       invoice_number: invoice?.invoice_number ?? '',
       invoice_total: invoice?.total_amount ?? 0,
+      invoice_insurer_amount: invoice?.insurer_amount ?? 0,
       invoice_status: invoice?.status ?? '',
       invoice_issued_by: invoice?.issued_by ?? null,
       balance_due: balances.get(r.invoice_id) ?? 0,
@@ -37,7 +39,7 @@ async function withBalances(rows: Row[]): Promise<WaiverCase[]> {
 }
 
 const CASE_SELECT = `${WAIVER_SELECT},
-  invoice:invoices(invoice_number, total_amount, status, issued_by, patient:patients(last_name, first_name, patient_number))`
+  invoice:invoices(invoice_number, total_amount, insurer_amount, status, issued_by, patient:patients(last_name, first_name, patient_number))`
 
 /** Demandes en attente, de la plus ancienne à la plus récente (premier arrivé, premier servi). */
 export async function listPendingWaivers(): Promise<WaiverCase[]> {

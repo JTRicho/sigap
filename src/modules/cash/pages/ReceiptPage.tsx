@@ -11,6 +11,7 @@ import { formatFcfa } from '../components/money'
 import { useReceipt } from '../hooks/useCash'
 import { InsuranceShares } from '../components/InsuranceShares'
 import { InsuranceCardDetails, InvoiceLines } from '../components/InvoiceLines'
+import { PriorAuthorizationForm } from '../components/PriorAuthorizationForm'
 
 
 const timeFormat = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: DEMO_TIMEZONE })
@@ -48,6 +49,7 @@ export function ReceiptPage() {
       ) : !data ? (
         <p className="text-slate-700">Cette facture est introuvable.</p>
       ) : (
+        <>
         <article className="sigap-print mx-auto max-w-md space-y-4 text-sm text-slate-900">
           <header className="text-center">
             <p className="text-base font-semibold">{DEMO_FACILITY_NAME}</p>
@@ -134,6 +136,12 @@ export function ReceiptPage() {
             )}
           </footer>
         </article>
+        {data.insurer && data.invoice.status !== 'CANCELLED' && (
+          <div className="mx-auto mt-4 max-w-md">
+            <PriorAuthorizationForm invoiceId={data.invoice.id} current={data.invoice.prior_authorization_number} />
+          </div>
+        )}
+        </>
       )}
     </ModulePage>
   )

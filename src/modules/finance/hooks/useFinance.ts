@@ -7,6 +7,10 @@ export const financeKeys = {
   sessions: ['finance', 'sessions'] as const,
   session: (id: string) => ['finance', 'session', id] as const,
   catalog: ['finance', 'catalog'] as const,
+  catalogHistory: (id: string) => ['finance', 'catalog-history', id] as const,
+  insurers: ['finance', 'insurers'] as const,
+  insurerHistory: (id: string) => ['finance', 'insurer-history', id] as const,
+  receivables: (from: string, to: string) => ['finance', 'receivables', from, to] as const,
 }
 
 export function useSessions() {
@@ -75,7 +79,9 @@ export function useSaveCatalogItem() {
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: financeKeys.catalog }),
+        queryClient.invalidateQueries({ queryKey: ['finance', 'catalog-history'] }),
         queryClient.invalidateQueries({ queryKey: ['cash', 'catalog'] }),
+        queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
       ]),
     onError: (error) => {
       // Modifié entre-temps : on recharge pour que le prochain essai parte de la bonne version.
@@ -83,5 +89,55 @@ export function useSaveCatalogItem() {
         return queryClient.invalidateQueries({ queryKey: financeKeys.catalog })
       }
     },
+  })
+}
+
+export function useCatalogHistory(serviceId: string | null) {
+  return useQuery({
+    queryKey: financeKeys.catalogHistory(serviceId ?? ''),
+    queryFn: () => service.catalogItemHistory(serviceId!),
+    enabled: serviceId !== null,
+  })
+}
+
+export function useInsurerList(enabled = true) {
+  return useQuery({ queryKey: financeKeys.insurers, queryFn: service.listInsurers, enabled })
+}
+
+export function useInsurerHistory(insurerId: string | null) {
+  return useQuery({
+    queryKey: financeKeys.insurerHistory(insurerId ?? ''),
+    queryFn: () => service.insurerHistory(insurerId!),
+    enabled: insurerId !== null,
+  })
+}
+
+export function useSaveInsurer() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: service.InsurerInput) => service.saveInsurer(input),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeKeys.insurers }),
+        queryClient.invalidateQueries({ queryKey: ['finance', 'insurer-history'] }),
+        // Liste déroulante de l'accueil et devis de la caisse (assureur suspendu).
+        queryClient.invalidateQueries({ queryKey: ['insurance'] }),
+        queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
+        // Nom ou code changé : les montants dus l'affichent.
+        queryClient.invalidateQueries({ queryKey: ['finance', 'receivables'] }),
+      ]),
+    onError: (error) => {
+      if (error instanceof ServiceError && error.code === '40001') {
+        return queryClient.invalidateQueries({ queryKey: financeKeys.insurers })
+      }
+    },
+  })
+}
+
+export function useInsurerReceivables(from: string, to: string, enabled = true) {
+  return useQuery({
+    queryKey: financeKeys.receivables(from, to),
+    queryFn: () => service.insurerReceivables(from, to),
+    enabled,
   })
 }

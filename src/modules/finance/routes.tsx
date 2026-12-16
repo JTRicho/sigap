@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { CatalogPage } from './pages/CatalogPage'
 import { FinanceIndex } from './pages/FinanceIndex'
+import { InsurersPage } from './pages/InsurersPage'
 import { SessionDetailPage } from './pages/SessionDetailPage'
 
 /** Routes du module Finances (sous /finances) : contrôle de la caisse et catalogue des prix. */
@@ -25,6 +26,14 @@ export const financeRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['billing.manage_prices']} what="le catalogue des prix">
           <CatalogPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'assureurs',
+      element: (
+        <RequirePermission anyOf={['insurance.manage']} what="la gestion des assureurs">
+          <InsurersPage />
         </RequirePermission>
       ),
     },

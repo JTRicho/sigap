@@ -255,3 +255,18 @@ export function usePayInvoiceBalance() {
   const invalidate = useInvalidateBilling()
   return useMutation({ mutationFn: (input: service.PayBalanceInput) => service.payInvoiceBalance(input), onSuccess: invalidate, onError: invalidate })
 }
+
+/** N° de bon de prise en charge : recharge le reçu, la facture à payer et les montants dus par assureur. */
+export function useSetPriorAuthorization() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ invoiceId, number }: { invoiceId: string; number: string }) =>
+      service.setPriorAuthorization(invoiceId, number),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: cashKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['billing'] }),
+        queryClient.invalidateQueries({ queryKey: ['finance', 'receivables'] }),
+      ]),
+  })
+}
