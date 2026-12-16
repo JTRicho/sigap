@@ -20,6 +20,8 @@ select col_is_unique('public', 'patients', array['organization_id', 'patient_num
 
 -- Les patients de démo du seed sont retirés pour ce test (tout est annulé à la fin).
 delete from public.patient_contacts;
+delete from public.patient_insurance_rates;
+delete from public.patient_insurances;
 delete from public.patients;
 
 set local role authenticated;
