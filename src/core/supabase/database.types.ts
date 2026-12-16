@@ -783,19 +783,25 @@ isOneToOne: false
                   ]
                 },"lab_order_items": {
                   Row: {
-                    "correction_reason": string | null,"created_at": string,"created_by": string | null,"entered_at": string | null,"entered_by": string | null,"facility_id": string,"id": string,"lab_order_id": string,"lab_test_id": string,"organization_id": string,"result_comment": string | null,"sample_id": string | null,"status": string,"updated_at": string,"updated_by": string | null,"validated_at": string | null,"validated_by": string | null,"version": number
+                    "correction_reason": string | null,"created_at": string,"created_by": string | null,"entered_at": string | null,"entered_by": string | null,"facility_id": string,"id": string,"lab_order_id": string,"lab_test_id": string,"not_done_at": string | null,"not_done_by": string | null,"not_done_reason": string | null,"organization_id": string,"sample_id": string | null,"status": string,"updated_at": string,"updated_by": string | null,"validated_at": string | null,"validated_by": string | null,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id": string,"id"?: string,"lab_order_id": string,"lab_test_id": string,"organization_id": string,"result_comment"?: string | null,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
+                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id": string,"id"?: string,"lab_order_id": string,"lab_test_id": string,"not_done_at"?: string | null,"not_done_by"?: string | null,"not_done_reason"?: string | null,"organization_id": string,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
                   }
                   Update: {
-                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id"?: string,"id"?: string,"lab_order_id"?: string,"lab_test_id"?: string,"organization_id"?: string,"result_comment"?: string | null,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
+                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id"?: string,"id"?: string,"lab_order_id"?: string,"lab_test_id"?: string,"not_done_at"?: string | null,"not_done_by"?: string | null,"not_done_reason"?: string | null,"organization_id"?: string,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
                   }
                   Relationships: [
                     {
       foreignKeyName: "lab_order_items_entered_by_fkey"
       columns: ["entered_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "lab_order_items_not_done_by_fkey"
+      columns: ["not_done_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -928,6 +934,32 @@ isOneToOne: false
       columns: ["parameter_id"]
 isOneToOne: false
       referencedRelation: "lab_test_parameters"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"lab_result_notes": {
+                  Row: {
+                    "comment": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"lab_order_item_id": string,"organization_id": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "comment": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"lab_order_item_id": string,"organization_id": string,"version": number
+                  }
+                  Update: {
+                    "comment"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"lab_order_item_id"?: string,"organization_id"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lab_result_notes_item"
+      columns: ["lab_order_item_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "lab_order_items"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "lab_result_notes_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
                   ]
@@ -2764,8 +2796,10 @@ isOneToOne: false
 "id": string,
 "lab_order_id": string,
 "lab_test_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
 "organization_id": string,
-"result_comment": string | null,
 "sample_id": string | null,
 "status": string,
 "updated_at": string,
@@ -2942,8 +2976,10 @@ isOneToOne: false
 "id": string,
 "lab_order_id": string,
 "lab_test_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
 "organization_id": string,
-"result_comment": string | null,
 "sample_id": string | null,
 "status": string,
 "updated_at": string,
@@ -3043,9 +3079,38 @@ isOneToOne: false
                            },
 "lab_worklist":
 { Args: { "p_facility_id": string,"p_since"?: string }; Returns: {
-              "can_collect": boolean,"collected_count": number,"completed_at": string,"entered_count": number,"lab_order_id": string,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"pending_count": number,"prescriber_name": string,"priority": string,"requested_at": string,"status": string,"validated_count": number
+              "can_collect": boolean,"collected_count": number,"completed_at": string,"entered_count": number,"lab_order_id": string,"not_done_count": number,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"pending_count": number,"prescriber_name": string,"priority": string,"requested_at": string,"status": string,"validated_count": number
             }[]
                            },
+"mark_lab_item_not_done":
+{ Args: { "p_item_id": string,"p_reason": string }; Returns: {
+              "correction_reason": string | null,
+"created_at": string,
+"created_by": string | null,
+"entered_at": string | null,
+"entered_by": string | null,
+"facility_id": string,
+"id": string,
+"lab_order_id": string,
+"lab_test_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
+"organization_id": string,
+"sample_id": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"validated_at": string | null,
+"validated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lab_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "mark_lab_results_seen":
 { Args: { "p_order_id": string }; Returns: {
               "antenatal_visit_id": string | null,
@@ -4372,8 +4437,10 @@ isOneToOne: false
 "id": string,
 "lab_order_id": string,
 "lab_test_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
 "organization_id": string,
-"result_comment": string | null,
 "sample_id": string | null,
 "status": string,
 "updated_at": string,

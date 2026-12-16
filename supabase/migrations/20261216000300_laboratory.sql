@@ -145,8 +145,9 @@ create table public.lab_reference_ranges (
   constraint lab_reference_ranges_bounds check (
     (low is not null or high is not null)
     and (low is null or high is null or low <= high)
-    and (critical_low is null or low is null or critical_low <= low)
-    and (critical_high is null or high is null or critical_high >= high))
+    and (critical_low is null or critical_low <= coalesce(low, high))
+    and (critical_high is null or critical_high >= coalesce(high, low))
+    and (critical_low is null or critical_high is null or critical_low < critical_high))
 );
 comment on table public.lab_reference_ranges is
   'Valeurs normales d''un paramètre numérique, par sexe et tranche d''âge ; seuils d''alerte facultatifs.';
@@ -250,17 +251,20 @@ create table public.lab_order_items (
   lab_order_id      uuid          not null,
   lab_test_id       uuid          not null,
   status            varchar(20)   not null default 'PENDING'
-                      check (status in ('PENDING', 'COLLECTED', 'ENTERED', 'VALIDATED')),
+                      check (status in ('PENDING', 'COLLECTED', 'ENTERED', 'VALIDATED', 'NOT_DONE')),
   -- Prélèvement en cours d'utilisation (non refusé).
   sample_id         uuid,
   -- Version des résultats en cours (1, puis +1 à chaque correction après validation).
   version           smallint      not null default 1 check (version between 1 and 100),
-  result_comment    varchar(1000),
   entered_at        timestamptz,
   entered_by        uuid          references public.profiles (id),
   validated_at      timestamptz,
   validated_by      uuid          references public.profiles (id),
   correction_reason varchar(500),
+  -- Examen non réalisé (réactif manquant, panne, tube perdu…) : motif obligatoire.
+  not_done_reason   varchar(500),
+  not_done_at       timestamptz,
+  not_done_by       uuid          references public.profiles (id),
   created_at        timestamptz   not null default now(),
   created_by        uuid          default auth.uid(),
   updated_at        timestamptz   not null default now(),
@@ -273,7 +277,9 @@ create table public.lab_order_items (
     foreign key (lab_test_id, organization_id) references public.lab_tests (id, organization_id),
   constraint lab_order_items_sample_same_order
     foreign key (sample_id, lab_order_id) references public.lab_samples (id, lab_order_id),
-  constraint lab_order_items_sample_coherent check ((status = 'PENDING') = (sample_id is null)),
+  constraint lab_order_items_sample_coherent check (status = 'NOT_DONE' or (status = 'PENDING') = (sample_id is null)),
+  constraint lab_order_items_not_done_coherent
+    check ((status = 'NOT_DONE') = (not_done_at is not null and not_done_by is not null and not_done_reason is not null)),
   constraint lab_order_items_entered_coherent
     check ((status in ('ENTERED', 'VALIDATED')) = (entered_at is not null and entered_by is not null)),
   constraint lab_order_items_validated_coherent
@@ -281,7 +287,7 @@ create table public.lab_order_items (
   constraint lab_order_items_correction_coherent check ((version > 1) = (correction_reason is not null))
 );
 comment on table public.lab_order_items is
-  'Examen demandé : PENDING → COLLECTED → ENTERED → VALIDATED (corrections : nouvelle version).';
+  'Examen demandé : PENDING → COLLECTED → ENTERED → VALIDATED (corrections : nouvelle version) ; NOT_DONE (non réalisé, motif).';
 create index lab_order_items_order_idx on public.lab_order_items (lab_order_id);
 create index lab_order_items_status_idx on public.lab_order_items (facility_id, status);
 
@@ -304,7 +310,8 @@ create table public.lab_results (
   -- NORMAL, LOW, HIGH, CRITICAL_LOW, CRITICAL_HIGH, ABNORMAL (choix hors des valeurs normales) ;
   -- vide : pas de norme connue.
   flag              varchar(20)   check (flag in ('NORMAL', 'LOW', 'HIGH', 'CRITICAL_LOW', 'CRITICAL_HIGH', 'ABNORMAL')),
-  is_abnormal       boolean       generated always as (coalesce(flag <> 'NORMAL', false)) stored,
+  -- Vide quand aucune norme ne s'applique (« pas de norme », jamais « normal »).
+  is_abnormal       boolean       generated always as (flag <> 'NORMAL') stored,
   entered_at        timestamptz   not null default now(),
   entered_by        uuid          not null references public.profiles (id),
   created_at        timestamptz   not null default now(),
@@ -318,6 +325,25 @@ create table public.lab_results (
 comment on table public.lab_results is
   'Valeur d''un paramètre pour une version des résultats d''un examen ; normes recopiées, anomalie calculée.';
 create index lab_results_item_idx on public.lab_results (lab_order_item_id, version);
+
+-- Commentaire du laboratoire pour une version des résultats d'un examen (mêmes règles de lecture
+-- que les résultats : caché au prescripteur tant que la version n'est pas validée).
+create table public.lab_result_notes (
+  id                uuid primary key default gen_random_uuid(),
+  organization_id   uuid          not null references public.organizations (id),
+  facility_id       uuid          not null,
+  lab_order_item_id uuid          not null,
+  version           smallint      not null check (version between 1 and 100),
+  comment           varchar(1000) not null check (btrim(comment) <> ''),
+  created_at        timestamptz   not null default now(),
+  created_by        uuid          default auth.uid(),
+  constraint lab_result_notes_unique unique (lab_order_item_id, version),
+  constraint lab_result_notes_item
+    foreign key (lab_order_item_id, facility_id, organization_id)
+    references public.lab_order_items (id, facility_id, organization_id)
+);
+comment on table public.lab_result_notes is
+  'Commentaire du laboratoire sur une version des résultats d''un examen (lu comme les résultats).';
 
 -- -----------------------------------------------------------------------------
 -- Déclencheurs : created_by, updated_at, numéros LAB / PRL, audit (module « lab »)
@@ -338,7 +364,7 @@ begin
                       for each row execute function app.set_updated_at()', t);
   end loop;
   foreach t in array array['lab_tests', 'lab_test_parameters', 'lab_reference_ranges', 'lab_orders', 'lab_samples',
-                           'lab_order_items', 'lab_results'] loop
+                           'lab_order_items', 'lab_results', 'lab_result_notes'] loop
     execute format('create trigger audit after insert or update or delete on public.%I
                       for each row execute function app.audit_row(''lab'')', t);
   end loop;
@@ -347,6 +373,8 @@ $$;
 create trigger set_created_by before insert on public.lab_reference_ranges
   for each row execute function app.set_created_by();
 create trigger set_created_by before insert on public.lab_results
+  for each row execute function app.set_created_by();
+create trigger set_created_by before insert on public.lab_result_notes
   for each row execute function app.set_created_by();
 
 -- Un examen est relié à un acte de la catégorie LABORATORY, et cet acte n'en change plus
@@ -396,7 +424,7 @@ begin
   if tg_table_name = 'lab_reference_ranges' then
     return coalesce(new, old);
   end if;
-  if tg_table_name = 'lab_results' then
+  if tg_table_name in ('lab_results', 'lab_result_notes') then
     if tg_op = 'UPDATE' then
       raise exception 'Un résultat ne se modifie pas : saisissez-le de nouveau ou corrigez-le.' using errcode = '22023';
     end if;
@@ -428,7 +456,7 @@ declare
   t text;
 begin
   foreach t in array array['lab_tests', 'lab_test_parameters', 'lab_reference_ranges', 'lab_orders', 'lab_samples',
-                           'lab_order_items', 'lab_results'] loop
+                           'lab_order_items', 'lab_results', 'lab_result_notes'] loop
     execute format('create trigger guard_lab before update or delete on public.%I
                       for each row execute function app.guard_lab()', t);
     execute format('create trigger guard_truncate before truncate on public.%I
@@ -448,6 +476,7 @@ alter table public.lab_orders enable row level security;
 alter table public.lab_samples enable row level security;
 alter table public.lab_order_items enable row level security;
 alter table public.lab_results enable row level security;
+alter table public.lab_result_notes enable row level security;
 
 create policy lab_tests_select on public.lab_tests
   for select to authenticated
@@ -475,14 +504,22 @@ create policy lab_results_select on public.lab_results
               or exists (select 1 from public.lab_order_items i
                          where i.id = lab_order_item_id
                            and (i.status = 'VALIDATED' or lab_results.version < i.version))));
+create policy lab_result_notes_select on public.lab_result_notes
+  for select to authenticated
+  using (organization_id = (select app.current_organization_id())
+         and app.has_permission('lab.view', facility_id)
+         and (app.has_permission('lab.enter_result', facility_id)
+              or exists (select 1 from public.lab_order_items i
+                         where i.id = lab_order_item_id
+                           and (i.status = 'VALIDATED' or lab_result_notes.version < i.version))));
 
 revoke all on public.lab_tests, public.lab_test_parameters, public.lab_reference_ranges, public.lab_orders,
-  public.lab_samples, public.lab_order_items, public.lab_results from anon;
+  public.lab_samples, public.lab_order_items, public.lab_results, public.lab_result_notes from anon;
 revoke insert, update, delete, truncate, references, trigger on public.lab_tests, public.lab_test_parameters,
-  public.lab_reference_ranges, public.lab_orders, public.lab_samples, public.lab_order_items, public.lab_results
-  from authenticated;
+  public.lab_reference_ranges, public.lab_orders, public.lab_samples, public.lab_order_items, public.lab_results,
+  public.lab_result_notes from authenticated;
 grant select on public.lab_tests, public.lab_test_parameters, public.lab_reference_ranges, public.lab_orders,
-  public.lab_samples, public.lab_order_items, public.lab_results to authenticated;
+  public.lab_samples, public.lab_order_items, public.lab_results, public.lab_result_notes to authenticated;
 
 -- Journal d'audit : le laboratoire n'y est visible qu'avec lab.view.
 drop policy audit_logs_select on public.audit_logs;
@@ -499,7 +536,10 @@ create policy audit_logs_select on public.audit_logs
          and (table_name not in ('anesthesia_assessments', 'anesthesia_records')
               or app.has_scoped_permission('anesthesia.view', facility_id))
          and (module <> 'maternity' or app.has_scoped_permission('maternity.view', facility_id))
-         and (module <> 'lab' or app.has_scoped_permission('lab.view', facility_id)));
+         and (module <> 'lab' or app.has_scoped_permission('lab.view', facility_id))
+         -- Résultats et commentaires (y compris non validés) : seulement le laboratoire.
+         and (table_name not in ('lab_results', 'lab_result_notes')
+              or app.has_scoped_permission('lab.enter_result', facility_id)));
 
 -- -----------------------------------------------------------------------------
 -- Lien facture → demande d'examens (même mécanisme que le bloc et l'accouchement)
@@ -631,6 +671,10 @@ begin
     raise exception 'Cette demande d''examens est introuvable.' using errcode = 'P0002';
   end if;
   if not app.has_permission(p_permission, v_row.facility_id) then
+    -- Sans aucun accès au laboratoire : même réponse que pour une demande inexistante.
+    if not app.has_permission('lab.view', v_row.facility_id) and p_permission <> 'billing.create' then
+      raise exception 'Cette demande d''examens est introuvable.' using errcode = 'P0002';
+    end if;
     raise exception '%', p_denied using errcode = '42501';
   end if;
   select o.* into v_row from public.lab_orders o where o.id = p_order_id for update;
@@ -681,12 +725,14 @@ begin
   if v_row.status = 'CANCELLED' then
     return v_row;
   end if;
-  select count(*), count(*) filter (where i.status = 'VALIDATED'), bool_or(i.status <> 'PENDING')
+  -- Un examen non réalisé ne compte pas : la demande se termine avec les autres.
+  select count(*) filter (where i.status <> 'NOT_DONE'), count(*) filter (where i.status = 'VALIDATED'),
+         bool_or(i.status <> 'PENDING')
     into v_total, v_validated, v_started
   from public.lab_order_items i where i.lab_order_id = p_order_id;
   v_started := coalesce(v_started, false)
                or exists (select 1 from public.lab_samples s where s.lab_order_id = p_order_id);
-  v_status := case when v_total > 0 and v_validated = v_total then 'COMPLETED'
+  v_status := case when v_validated = v_total and (v_total > 0 or v_started) then 'COMPLETED'
                    when v_validated > 0 then 'PARTIAL'
                    when v_started then 'IN_PROGRESS'
                    else 'REQUESTED' end;
@@ -714,7 +760,7 @@ as $$
     and (r.sex is null or r.sex = p_sex)
     and p_age_days >= r.age_min_days
     and (r.age_max_days is null or p_age_days < r.age_max_days)
-  order by (r.sex is not null) desc, coalesce(r.age_max_days, 100000) - r.age_min_days, r.age_min_days desc
+  order by coalesce(r.age_max_days, 100000) - r.age_min_days, (r.sex is not null) desc, r.age_min_days desc
   limit 1
 $$;
 revoke all on function app.lab_reference_range(uuid, text, integer) from public;
@@ -784,10 +830,10 @@ begin
     if v_param.result_type = 'NUMERIC' then
       begin
         v_num := replace(btrim(v_raw #>> '{}'), ',', '.')::numeric;
-      exception when invalid_text_representation then
+      exception when invalid_text_representation or numeric_value_out_of_range then
         raise exception '« % » : saisissez un nombre.', v_param.name using errcode = '22023';
       end;
-      if v_num < 0 or v_num >= 10000000000 then
+      if v_num is null or v_num = 'NaN'::numeric or abs(v_num) >= 10000000000 then
         raise exception '« % » : valeur impossible.', v_param.name using errcode = '22023';
       end if;
       if v_num <> round(v_num, v_param.decimals) then
@@ -849,6 +895,24 @@ begin
 end;
 $$;
 revoke all on function app.check_lab_values_complete(public.lab_order_items, integer) from public;
+
+-- Commentaire d'une version des résultats (remplace celui d'une saisie non validée).
+create or replace function app.write_lab_note(p_item public.lab_order_items, p_version integer, p_comment text)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_comment text := app.optional_text(p_comment, 1000, 'Commentaire');
+begin
+  delete from public.lab_result_notes n where n.lab_order_item_id = p_item.id and n.version = p_version;
+  if v_comment is not null then
+    insert into public.lab_result_notes (organization_id, facility_id, lab_order_item_id, version, comment)
+    values (p_item.organization_id, p_item.facility_id, p_item.id, p_version, v_comment);
+  end if;
+end;
+$$;
+revoke all on function app.write_lab_note(public.lab_order_items, integer, text) from public;
 
 -- =============================================================================
 -- Demande d'examens (prescripteur)
@@ -957,6 +1021,10 @@ begin
     if not v_test.is_active then
       raise exception 'L''examen « % » n''est plus proposé.', v_test.name using errcode = '22023';
     end if;
+    if not exists (select 1 from public.lab_test_parameters pa where pa.lab_test_id = v_test.id and pa.is_active) then
+      raise exception 'L''examen « % » n''a pas encore de paramètre de résultat : prévenez le laboratoire.', v_test.name
+        using errcode = '22023';
+    end if;
     insert into public.lab_order_items (organization_id, facility_id, lab_order_id, lab_test_id)
     values (v_org, p_facility_id, v_row.id, v_test.id);
   end loop;
@@ -1005,10 +1073,10 @@ begin
   if v_row.status <> 'REQUESTED' or exists (select 1 from public.lab_samples s where s.lab_order_id = v_row.id) then
     raise exception 'Un prélèvement a déjà été fait : la demande ne s''annule plus.' using errcode = '22023';
   end if;
-  -- Verrou sur ses factures : un encaissement simultané attend, ou l'annulation le voit.
+  -- Toute nouvelle facture passe par le verrou de la demande (pris ci-dessus) : pas de verrou
+  -- sur la facture, sinon interblocage avec une dispense décidée au même moment.
   select i.invoice_number into v_number from public.invoices i
-  where i.lab_order_id = v_row.id and i.status <> 'CANCELLED'
-  for update;
+  where i.lab_order_id = v_row.id and i.status <> 'CANCELLED';
   if found then
     raise exception 'Cette demande est facturée (%) : le directeur financier doit d''abord annuler la facture.', v_number
       using errcode = '22023';
@@ -1092,7 +1160,7 @@ $$;
 revoke all on function app.lock_lab_order_for_billing(uuid, uuid) from public;
 
 -- Lignes de la facture : un acte par examen demandé (prix lu au moment de la facture).
-create or replace function app.lab_order_billing_items(p_order public.lab_orders)
+create or replace function app.lab_order_billing_items(p_order public.lab_orders, p_request_id uuid)
 returns jsonb
 language plpgsql
 stable
@@ -1102,6 +1170,13 @@ declare
   v_name  text;
   v_items jsonb;
 begin
+  -- Demande déjà facturée (double clic) : la fonction de caisse rend la même facture sans lire
+  -- les lignes ; un acte désactivé entre-temps ne fait pas échouer le rejeu.
+  if p_request_id is not null
+     and exists (select 1 from public.invoices i where i.organization_id = p_order.organization_id
+                 and i.request_id = p_request_id) then
+    return '[]'::jsonb;
+  end if;
   select c.name into v_name
   from public.lab_order_items i join public.lab_tests t on t.id = i.lab_test_id
   join public.service_catalog c on c.id = t.service_catalog_id
@@ -1118,7 +1193,7 @@ begin
   return v_items;
 end;
 $$;
-revoke all on function app.lab_order_billing_items(public.lab_orders) from public;
+revoke all on function app.lab_order_billing_items(public.lab_orders, uuid) from public;
 
 -- bill_lab_order : le caissier encaisse la part du patient pour une demande d'examens, dans SA
 -- session ouverte (mêmes contrôles que create_invoice_and_pay). La facture n'a pas de venue.
@@ -1145,7 +1220,7 @@ begin
   v_result := public.create_invoice_and_pay(
     p_patient_id        => v_row.patient_id,
     p_facility_id       => v_row.facility_id,
-    p_items             => app.lab_order_billing_items(v_row),
+    p_items             => app.lab_order_billing_items(v_row, p_request_id),
     p_payment_method_id => p_payment_method_id,
     p_amount_received   => p_amount_received,
     p_reference         => p_reference,
@@ -1183,7 +1258,7 @@ begin
   v_result := public.request_invoice_waiver(
     p_patient_id     => v_row.patient_id,
     p_facility_id    => v_row.facility_id,
-    p_items          => app.lab_order_billing_items(v_row),
+    p_items          => app.lab_order_billing_items(v_row, p_request_id),
     p_reason_type    => p_reason_type,
     p_comment        => p_comment,
     p_expected_total => p_expected_total,
@@ -1386,15 +1461,22 @@ begin
   if length(v_reason) > 500 then
     raise exception 'Motif : 500 caractères au plus.' using errcode = '22023';
   end if;
-  if exists (select 1 from public.lab_order_items i where i.sample_id = v_sample.id and i.status = 'VALIDATED') then
-    raise exception 'Un examen de ce prélèvement est déjà validé : faites une correction.' using errcode = '22023';
+  if not exists (select 1 from public.lab_order_items i
+                 where i.sample_id = v_sample.id and i.status in ('COLLECTED', 'ENTERED')) then
+    raise exception 'Tous les examens de ce prélèvement sont déjà validés.' using errcode = '22023';
   end if;
+  -- Les examens déjà validés gardent leurs résultats ; les autres sont à reprélever.
   delete from public.lab_results r
   using public.lab_order_items i
-  where i.sample_id = v_sample.id and r.lab_order_item_id = i.id and r.version = i.version;
+  where i.sample_id = v_sample.id and i.status in ('COLLECTED', 'ENTERED')
+    and r.lab_order_item_id = i.id and r.version = i.version;
+  delete from public.lab_result_notes n
+  using public.lab_order_items i
+  where i.sample_id = v_sample.id and i.status in ('COLLECTED', 'ENTERED')
+    and n.lab_order_item_id = i.id and n.version = i.version;
   update public.lab_order_items
-     set status = 'PENDING', sample_id = null, entered_at = null, entered_by = null, result_comment = null
-   where sample_id = v_sample.id;
+     set status = 'PENDING', sample_id = null, entered_at = null, entered_by = null
+   where sample_id = v_sample.id and status in ('COLLECTED', 'ENTERED');
   update public.lab_samples
      set status = 'REJECTED', rejected_at = now(), rejected_by = auth.uid(), reject_reason = v_reason
    where id = v_sample.id
@@ -1425,6 +1507,9 @@ declare
   v_item public.lab_order_items;
 begin
   v_item := app.lock_lab_item(p_item_id, 'lab.enter_result', 'Vous n''avez pas le droit de saisir des résultats.');
+  if v_item.status = 'NOT_DONE' then
+    raise exception 'Cet examen est noté non réalisé.' using errcode = '22023';
+  end if;
   if v_item.status = 'PENDING' then
     raise exception 'Cet examen n''est pas encore prélevé.' using errcode = '22023';
   end if;
@@ -1437,9 +1522,9 @@ begin
   if app.write_lab_values(v_item, v_item.version, p_values) = 0 then
     raise exception 'Saisissez au moins un résultat.' using errcode = '22023';
   end if;
+  perform app.write_lab_note(v_item, v_item.version, p_comment);
   update public.lab_order_items
-     set status = 'ENTERED', entered_at = now(), entered_by = auth.uid(),
-         result_comment = app.optional_text(p_comment, 1000, 'Commentaire')
+     set status = 'ENTERED', entered_at = now(), entered_by = auth.uid()
    where id = v_item.id
   returning * into v_item;
   perform app.refresh_lab_order_status(v_item.lab_order_id);
@@ -1522,9 +1607,9 @@ begin
     raise exception 'Saisissez au moins un résultat.' using errcode = '22023';
   end if;
   perform app.check_lab_values_complete(v_item, v_item.version + 1);
+  perform app.write_lab_note(v_item, v_item.version + 1, p_comment);
   update public.lab_order_items
      set version = version + 1, correction_reason = v_reason,
-         result_comment = app.optional_text(p_comment, 1000, 'Commentaire'),
          entered_at = now(), entered_by = auth.uid(), validated_at = now(), validated_by = auth.uid()
    where id = v_item.id
   returning * into v_item;
@@ -1537,6 +1622,49 @@ end;
 $$;
 comment on function public.correct_lab_results is
   'Corrige des résultats validés : nouvelle version validée avec motif, anciennes lisibles (lab.validate).';
+
+-- mark_lab_item_not_done : un examen ne peut pas être réalisé (réactif manquant, panne, tube
+-- perdu…) : motif obligatoire ; la demande se termine sans lui. Le remboursement éventuel passe
+-- par le directeur financier (annulation de la facture), comme aujourd'hui.
+create or replace function public.mark_lab_item_not_done(p_item_id uuid, p_reason text)
+returns public.lab_order_items
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_item   public.lab_order_items;
+  v_reason text := app.clean_text(p_reason);
+begin
+  v_item := app.lock_lab_item(p_item_id, 'lab.validate', 'Vous n''avez pas le droit de noter un examen non réalisé.');
+  if v_item.status in ('VALIDATED', 'NOT_DONE') then
+    raise exception '%', case v_item.status when 'VALIDATED' then 'Cet examen est déjà validé.'
+                                            else 'Cet examen est déjà noté non réalisé.' end
+      using errcode = '22023';
+  end if;
+  if v_reason is null then
+    raise exception 'Indiquez pourquoi l''examen n''a pas été réalisé.' using errcode = '22023';
+  end if;
+  if length(v_reason) > 500 then
+    raise exception 'Motif : 500 caractères au plus.' using errcode = '22023';
+  end if;
+  delete from public.lab_results r where r.lab_order_item_id = v_item.id and r.version = v_item.version;
+  delete from public.lab_result_notes n where n.lab_order_item_id = v_item.id and n.version = v_item.version;
+  update public.lab_order_items
+     set status = 'NOT_DONE', entered_at = null, entered_by = null,
+         not_done_reason = v_reason, not_done_at = now(), not_done_by = auth.uid()
+   where id = v_item.id
+  returning * into v_item;
+  update public.lab_orders set results_seen_at = null, results_seen_by = null
+  where id = v_item.lab_order_id and results_seen_at is not null;
+  perform app.refresh_lab_order_status(v_item.lab_order_id);
+  perform app.emit_event('lab.item_not_done', 'lab_order', v_item.lab_order_id, v_item.facility_id,
+                         jsonb_build_object('item_id', v_item.id));
+  return v_item;
+end;
+$$;
+comment on function public.mark_lab_item_not_done is
+  'Note un examen non réalisé avec un motif ; la demande se termine sans lui (lab.validate).';
 
 -- lab_worklist : liste de travail du laboratoire (lab.view) : demandes en cours, et terminées
 -- depuis p_since (par défaut aujourd'hui). Urgentes d'abord, puis par heure de demande.
@@ -1561,7 +1689,8 @@ returns table (
   pending_count   integer,
   collected_count integer,
   entered_count   integer,
-  validated_count integer
+  validated_count integer,
+  not_done_count  integer
 )
 language plpgsql
 stable
@@ -1599,7 +1728,8 @@ begin
          (count(*) filter (where i.status = 'PENDING'))::int,
          (count(*) filter (where i.status = 'COLLECTED'))::int,
          (count(*) filter (where i.status = 'ENTERED'))::int,
-         (count(*) filter (where i.status = 'VALIDATED'))::int
+         (count(*) filter (where i.status = 'VALIDATED'))::int,
+         (count(*) filter (where i.status = 'NOT_DONE'))::int
   from pay
   join public.lab_orders o on o.id = pay.id
   join public.patients pa on pa.id = o.patient_id
@@ -1681,6 +1811,12 @@ begin
     if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
       raise exception 'Cet examen a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
     end if;
+    -- Changer l'acte relié change le prix : réservé à ceux qui gèrent les prix.
+    if p_service_catalog_id is distinct from v_row.service_catalog_id
+       and not app.has_org_permission('billing.manage_prices') then
+      raise exception 'Seule la direction financière peut changer l''acte (le prix) relié à un examen.'
+        using errcode = '42501';
+    end if;
     update public.lab_tests
        set code = v_code, name = v_name, section = p_section, sample_type = p_sample_type,
            service_catalog_id = p_service_catalog_id, turnaround_minutes = p_turnaround_minutes,
@@ -1730,6 +1866,7 @@ declare
   v_unit    text := app.clean_text(p_unit);
   v_choices text[];
   v_normal  text[];
+  v_old_unit text;
 begin
   if v_code is null or v_code !~ '^[A-Z][A-Z0-9_-]*$' or length(v_code) > 30 then
     raise exception 'Code : lettres majuscules, chiffres, tiret (30 caractères au plus).' using errcode = '22023';
@@ -1777,6 +1914,15 @@ begin
     if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
       raise exception 'Ce paramètre a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
     end if;
+    v_old_unit := v_row.unit;
+    if not coalesce(p_is_active, true) and v_row.is_active
+       and not exists (select 1 from public.lab_test_parameters o
+                       where o.lab_test_id = p_lab_test_id and o.id <> p_id and o.is_active)
+       and exists (select 1 from public.lab_order_items i
+                   where i.lab_test_id = p_lab_test_id and i.status in ('PENDING', 'COLLECTED', 'ENTERED')) then
+      raise exception 'C''est le dernier paramètre de cet examen et des demandes sont en cours : ajoutez d''abord un autre paramètre.'
+        using errcode = '22023';
+    end if;
     if p_result_type is distinct from v_row.result_type
        and exists (select 1 from public.lab_results r where r.parameter_id = p_id) then
       raise exception 'Ce paramètre a déjà des résultats : son type ne change plus (désactivez-le et créez-en un autre).'
@@ -1791,7 +1937,8 @@ begin
      where id = p_id
     returning * into v_row;
   end if;
-  if p_result_type <> 'NUMERIC' then
+  -- Les normes ne valent que pour un nombre dans cette unité.
+  if p_result_type <> 'NUMERIC' or (p_id is not null and v_unit is distinct from v_old_unit) then
     delete from public.lab_reference_ranges r where r.parameter_id = v_row.id;
   end if;
   return v_row;
@@ -1838,7 +1985,8 @@ begin
               (v_r ->> 'age_max_days')::int, (v_r ->> 'low')::numeric, (v_r ->> 'high')::numeric,
               (v_r ->> 'critical_low')::numeric, (v_r ->> 'critical_high')::numeric);
     end loop;
-  exception when check_violation or invalid_text_representation or numeric_value_out_of_range then
+  exception when check_violation or invalid_text_representation or numeric_value_out_of_range
+              or string_data_right_truncation then
     raise exception 'Valeurs normales invalides : bornes (basse ≤ haute, alertes au-delà), âges en jours.'
       using errcode = '22023';
   end;
@@ -2341,7 +2489,8 @@ revoke all on function
   app.write_lab_values(public.lab_order_items, integer, jsonb),
   app.check_lab_values_complete(public.lab_order_items, integer),
   app.lock_lab_order_for_billing(uuid, uuid),
-  app.lab_order_billing_items(public.lab_orders),
+  app.lab_order_billing_items(public.lab_orders, uuid),
+  app.write_lab_note(public.lab_order_items, integer, text),
   app.check_lab_catalog_right(),
   public.request_lab_order(uuid, uuid, uuid[], text, text, uuid, uuid, uuid, uuid),
   public.cancel_lab_order(uuid, text),
@@ -2355,6 +2504,7 @@ revoke all on function
   public.enter_lab_results(uuid, jsonb, text, timestamptz),
   public.validate_lab_results(uuid, timestamptz),
   public.correct_lab_results(uuid, jsonb, text, text, timestamptz),
+  public.mark_lab_item_not_done(uuid, text),
   public.lab_worklist(uuid, date),
   public.save_lab_test(uuid, uuid, text, text, text, text, integer, integer, boolean, timestamptz),
   public.save_lab_parameter(uuid, uuid, text, text, text, text, integer, text[], text[], boolean, integer, boolean,
@@ -2374,6 +2524,7 @@ grant execute on function
   public.enter_lab_results(uuid, jsonb, text, timestamptz),
   public.validate_lab_results(uuid, timestamptz),
   public.correct_lab_results(uuid, jsonb, text, text, timestamptz),
+  public.mark_lab_item_not_done(uuid, text),
   public.lab_worklist(uuid, date),
   public.save_lab_test(uuid, uuid, text, text, text, text, integer, integer, boolean, timestamptz),
   public.save_lab_parameter(uuid, uuid, text, text, text, text, integer, text[], text[], boolean, integer, boolean,

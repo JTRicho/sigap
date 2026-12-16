@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(111);
+select plan(124);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -86,6 +86,8 @@ insert into public.consultations (id, organization_id, facility_id, patient_id, 
 values ('c0000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001',
         '00000000-0000-4000-8000-000000000101', pg_temp.pid('DOSSOU'), 'e0000000-0000-4000-8000-000000000001',
         'CON-TEST-1', '00000000-0000-4000-8000-000000001005');
+insert into public.service_catalog (organization_id, code, name, category, unit_price)
+values ('00000000-0000-4000-8000-000000000001', 'LAB-NOUV', 'Nouvel examen', 'LABORATORY', 100);
 insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date, status)
 values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'DÉCÉDÉ', 'Test', 'M',
         '1970-01-01', 'DECEASED');
@@ -244,8 +246,8 @@ select is(pg_temp.flag('DOSSOU', 'GLY', 'GLY'), 'HIGH', '1,32 g/L : haut');
 select is((select count(*)::int from public.lab_results
            where lab_order_item_id = (pg_temp.item('DOSSOU', 'GLY')).id), 1, 'la ressaisie remplace la valeur');
 select lives_ok($$select public.enter_lab_results((pg_temp.item('DOSSOU', 'NFS')).id,
-                    jsonb_build_array(pg_temp.v('NFS', 'HB', '9.5')), null, (pg_temp.item('DOSSOU', 'NFS')).updated_at)$$,
-                'NFS saisie en partie');
+                    jsonb_build_array(pg_temp.v('NFS', 'HB', '9.5')), 'Anémie à contrôler', (pg_temp.item('DOSSOU', 'NFS')).updated_at)$$,
+                'NFS saisie en partie, avec un commentaire');
 select is(pg_temp.flag('DOSSOU', 'NFS', 'HB'), 'LOW', 'homme adulte, Hb 9,5 g/dL : bas');
 select is((select reference_low from public.lab_results
            where lab_order_item_id = (pg_temp.item('DOSSOU', 'NFS')).id), 13.0::numeric,
@@ -256,6 +258,7 @@ select throws_like($$select public.validate_lab_results((pg_temp.item('DOSSOU', 
 
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select is_empty($$select 1 from public.lab_results$$, 'le médecin ne voit pas les résultats non validés');
+select is_empty($$select 1 from public.lab_result_notes$$, 'ni le commentaire d''un résultat non validé');
 select throws_ok($$select public.validate_lab_results((pg_temp.item('DOSSOU', 'GLY')).id,
                                                       (pg_temp.item('DOSSOU', 'GLY')).updated_at)$$,
                  '42501', 'Vous n''avez pas le droit de valider des résultats.', 'le médecin ne valide pas');
@@ -268,7 +271,7 @@ select is((pg_temp.ord('DOSSOU')).status::text, 'PARTIAL', 'demande : résultats
 select throws_ok($$select public.enter_lab_results((pg_temp.item('DOSSOU', 'GLY')).id,
                      jsonb_build_array(pg_temp.v('GLY', 'GLY', '1.00')), null, (pg_temp.item('DOSSOU', 'GLY')).updated_at)$$,
                  '22023', 'Cet examen est déjà validé : faites une correction.', 'un résultat validé ne se ressaisit pas');
-select lives_ok($$select public.enter_lab_results((pg_temp.item('DOSSOU', 'NFS')).id, pg_temp.full_nfs('9.5'), null,
+select lives_ok($$select public.enter_lab_results((pg_temp.item('DOSSOU', 'NFS')).id, pg_temp.full_nfs('9.5'), 'Anémie à contrôler',
                                                   (pg_temp.item('DOSSOU', 'NFS')).updated_at),
                          public.validate_lab_results((pg_temp.item('DOSSOU', 'NFS')).id,
                                                      (pg_temp.item('DOSSOU', 'NFS')).updated_at)$$,
@@ -279,10 +282,20 @@ select ok((pg_temp.ord('DOSSOU')).completed_at is not null, 'heure de fin notée
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select is((select count(*)::int from public.lab_results r join public.lab_order_items i on i.id = r.lab_order_item_id
            where i.lab_order_id = (pg_temp.ord('DOSSOU')).id), 13, 'le médecin voit les 13 valeurs validées');
+select is((select comment::text from public.lab_result_notes
+           where lab_order_item_id = (pg_temp.item('DOSSOU', 'NFS')).id), 'Anémie à contrôler',
+          'commentaire lisible une fois validé');
 select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('HOUNSOU')).id)$$, '22023',
                  'Aucun résultat validé pour cette demande.', 'rien à marquer vu sans résultat validé');
 select lives_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id)$$, 'le médecin a vu les résultats');
 select is((pg_temp.ord('DOSSOU')).results_seen_by, '00000000-0000-4000-8000-000000001005'::uuid, 'vu par le médecin');
+
+select pg_temp.login('00000000-0000-4000-8000-000000001014');
+select throws_ok($$select public.reject_lab_sample((pg_temp.item('DOSSOU', 'NFS')).sample_id, 'Tube perdu')$$, '22023',
+                 'Tous les examens de ce prélèvement sont déjà validés.', 'tube aux examens tous validés : pas de refus');
+select pg_temp.login('00000000-0000-4000-8000-000000001004');
+select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id)$$, 'P0002',
+                 'Cette demande d''examens est introuvable.', 'sans accès au laboratoire : demande « introuvable »');
 
 -- Correction après validation ----------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001014');
@@ -332,6 +345,19 @@ select lives_ok($$select public.enter_lab_results((pg_temp.item('HOUNSOU', 'VIH'
                 'sérologie et test de grossesse saisis');
 select is(pg_temp.flag('HOUNSOU', 'VIH', 'RES'), 'ABNORMAL', 'VIH positif : anormal');
 select is(pg_temp.flag('HOUNSOU', 'BHCG', 'RES'), null, 'grossesse positive : pas d''anomalie signalée');
+select is((select is_abnormal from public.lab_results
+           where lab_order_item_id = (pg_temp.item('HOUNSOU', 'BHCG')).id), null::boolean,
+          'sans norme, l''anomalie est « inconnue », pas « normale »');
+select throws_ok($$select public.mark_lab_item_not_done((pg_temp.item('HOUNSOU', 'NFS')).id, '')$$, '22023',
+                 'Indiquez pourquoi l''examen n''a pas été réalisé.', 'non réalisé : motif obligatoire');
+select lives_ok($$select public.mark_lab_item_not_done((pg_temp.item('HOUNSOU', 'NFS')).id, 'Automate en panne')$$,
+                'NFS notée non réalisée');
+select lives_ok($$select public.validate_lab_results((pg_temp.item('HOUNSOU', 'VIH')).id,
+                                                     (pg_temp.item('HOUNSOU', 'VIH')).updated_at),
+                         public.validate_lab_results((pg_temp.item('HOUNSOU', 'BHCG')).id,
+                                                     (pg_temp.item('HOUNSOU', 'BHCG')).updated_at)$$,
+                'les deux autres examens validés');
+select is((pg_temp.ord('HOUNSOU')).status::text, 'COMPLETED', 'la demande se termine sans l''examen non réalisé');
 
 -- Liste de travail ----------------------------------------------------------------------
 select is((select array_agg(w.patient_number::text order by w.ord)
@@ -371,6 +397,24 @@ select lives_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY
                     '[{"age_max_days":5479,"low":0.6,"high":1.0},{"age_min_days":5479,"low":0.7,"high":1.1,"critical_low":0.4}]')$$,
                 'le laborantin change les normes de la glycémie');
 select is(pg_temp.flag('DOSSOU', 'GLY', 'GLY', 2), 'NORMAL', 'un ancien résultat ne change pas');
+select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY'), '[{"high":6,"critical_low":10}]')$$,
+                 '22023', 'Valeurs normales invalides : bornes (basse ≤ haute, alertes au-delà), âges en jours.',
+                 'seuil d''alerte incohérent refusé');
+select throws_ok($$select public.save_lab_test(t.id, (select id from public.service_catalog where code = 'LAB-NOUV'),
+                                               t.code, t.name, t.section, t.sample_type, t.turnaround_minutes,
+                                               t.display_order, true, t.updated_at)
+                   from public.lab_tests t where t.code = 'GLY'$$, '42501',
+                 'Seule la direction financière peut changer l''acte (le prix) relié à un examen.',
+                 'le laborantin ne change pas le prix d''un examen');
+select lives_ok($$select public.save_lab_test(null, (select id from public.service_catalog where code = 'LAB-NOUV'),
+                                              'NOUV', 'Nouvel examen', 'OTHER', 'BLOOD_DRY')$$,
+                'le laborantin crée un examen sur un acte préparé par la finance');
+select pg_temp.login('00000000-0000-4000-8000-000000001005');
+select throws_ok($$select public.request_lab_order(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+                                                   array[pg_temp.tid('NOUV')])$$, '22023',
+                 'L''examen « Nouvel examen » n''a pas encore de paramètre de résultat : prévenez le laboratoire.',
+                 'un examen sans paramètre ne se demande pas');
+select pg_temp.login('00000000-0000-4000-8000-000000001014');
 select throws_ok($$select public.save_lab_test(null, (select id from public.service_catalog where code = 'CONS-GEN'),
                                                'TEST', 'Examen test', 'OTHER', 'OTHER')$$, '22023',
                  'Reliez l''examen à un acte de la catégorie « Laboratoire » du catalogue des prix.',
