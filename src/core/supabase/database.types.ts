@@ -603,14 +603,14 @@ isOneToOne: false
                   ]
                 },"invoice_items": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"description": string,"facility_id": string,"id": string,"invoice_id": string,"line_number": number,"line_subtotal": number | null,"line_total": number | null,"organization_id": string,"quantity": number,"service_id": string,"tax_amount": number | null,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
+                    "coverage_rate": number,"created_at": string,"created_by": string | null,"description": string,"facility_id": string,"id": string,"insurer_amount": number,"invoice_id": string,"line_number": number,"line_subtotal": number | null,"line_total": number | null,"organization_id": string,"patient_amount": number | null,"price_type": string,"quantity": number,"service_id": string,"tax_amount": number | null,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"description": string,"facility_id": string,"id"?: string,"invoice_id": string,"line_number": number,"line_subtotal"?: never,"line_total"?: never,"organization_id": string,"quantity": number,"service_id": string,"tax_amount"?: never,"tax_rate"?: number,"unit_price": number,"updated_at"?: string,"updated_by"?: string | null
+                    "coverage_rate"?: number,"created_at"?: string,"created_by"?: string | null,"description": string,"facility_id": string,"id"?: string,"insurer_amount"?: number,"invoice_id": string,"line_number": number,"line_subtotal"?: never,"line_total"?: never,"organization_id": string,"patient_amount"?: never,"price_type"?: string,"quantity": number,"service_id": string,"tax_amount"?: never,"tax_rate"?: number,"unit_price": number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"description"?: string,"facility_id"?: string,"id"?: string,"invoice_id"?: string,"line_number"?: number,"line_subtotal"?: never,"line_total"?: never,"organization_id"?: string,"quantity"?: number,"service_id"?: string,"tax_amount"?: never,"tax_rate"?: number,"unit_price"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "coverage_rate"?: number,"created_at"?: string,"created_by"?: string | null,"description"?: string,"facility_id"?: string,"id"?: string,"insurer_amount"?: number,"invoice_id"?: string,"line_number"?: number,"line_subtotal"?: never,"line_total"?: never,"organization_id"?: string,"patient_amount"?: never,"price_type"?: string,"quantity"?: number,"service_id"?: string,"tax_amount"?: never,"tax_rate"?: number,"unit_price"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -697,14 +697,14 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"delivery_id": string | null,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id": string | null,"status": string,"subtotal": number,"surgery_id": string | null,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
+                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"delivery_id": string | null,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"insurer_amount": number,"insurer_id": string | null,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"organization_id": string,"patient_amount": number | null,"patient_id": string,"patient_insurance_id": string | null,"prior_authorization_number": string | null,"request_id": string | null,"status": string,"subtotal": number,"surgery_id": string | null,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"organization_id": string,"patient_id": string,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"organization_id": string,"patient_amount"?: never,"patient_id": string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"organization_id"?: string,"patient_id"?: string,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"organization_id"?: string,"patient_amount"?: never,"patient_id"?: string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -730,6 +730,18 @@ isOneToOne: false
       columns: ["facility_id","organization_id"]
 isOneToOne: false
       referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "invoices_insurance_same_org"
+      columns: ["patient_insurance_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patient_insurances"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "invoices_insurer_same_org"
+      columns: ["insurer_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "insurers"
       referencedColumns: ["id","organization_id"]
     },{
       foreignKeyName: "invoices_issued_by_fkey"
@@ -1822,7 +1834,7 @@ isOneToOne: false
           Views: {
             "invoice_balances": {
                   Row: {
-                    "amount_paid": number | null,"amount_waived": number | null,"balance_due": number | null,"facility_id": string,"invoice_id": string,"status": string,"total_amount": number
+                    "amount_paid": number | null,"amount_waived": number | null,"balance_due": number | null,"facility_id": string,"insurer_amount": number,"invoice_id": string,"patient_amount": number | null,"status": string,"total_amount": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -2011,10 +2023,10 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "bill_delivery":
-{ Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
 "bill_surgery":
-{ Args: { "p_amount_received"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
+{ Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
                            },
 "caesareans_for_delivery":
 { Args: { "p_delivery_id": string }; Returns: {
@@ -2167,12 +2179,17 @@ isOneToOne: false
 "exchange_rate": number,
 "facility_id": string,
 "id": string,
+"insurer_amount": number,
+"insurer_id": string | null,
 "invoice_date": string,
 "invoice_number": string,
 "issued_at": string,
 "issued_by": string,
 "organization_id": string,
+"patient_amount": number | null,
 "patient_id": string,
+"patient_insurance_id": string | null,
+"prior_authorization_number": string | null,
 "request_id": string | null,
 "status": string,
 "subtotal": number,
@@ -2421,7 +2438,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "create_invoice_and_pay":
-{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id"?: string,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
 "create_patient":
 { Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_facility_id": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_phone"?: string }; Returns: {
@@ -2610,6 +2627,11 @@ isOneToOne: false
               "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"table_name": string,"user_name": string
             }[]
                            },
+"insurer_receivables":
+{ Args: { "p_from"?: string,"p_to"?: string }; Returns: {
+              "insurer_amount": number,"insurer_code": string,"insurer_id": string,"insurer_name": string,"invoice_count": number,"patient_amount": number,"total_amount": number
+            }[]
+                           },
 "maternity_staff":
 { Args: { "p_facility_id": string,"p_permission"?: string }; Returns: {
               "display_name": string,"user_id": string
@@ -2686,6 +2708,9 @@ isOneToOne: false
 { Args: { "p_facility_id": string }; Returns: {
               "arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
             }[]
+                           },
+"quote_invoice":
+{ Args: { "p_facility_id": string,"p_items": Json,"p_patient_id": string }; Returns: Json
                            },
 "record_anesthesia_assessment":
 { Args: { "p_airway_notes"?: string,"p_allergies"?: string,"p_asa_class": number,"p_current_treatments"?: string,"p_decision": string,"p_decision_notes"?: string,"p_fasting_confirmed": boolean,"p_mallampati": number,"p_medical_history"?: string,"p_surgery_id": string }; Returns: {
@@ -2953,10 +2978,10 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "request_delivery_waiver":
-{ Args: { "p_comment": string,"p_delivery_id": string,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_invoice_waiver":
-{ Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_surgery":
 { Args: { "p_encounter_id"?: string,"p_facility_id": string,"p_indication": string,"p_notes"?: string,"p_patient_id": string,"p_procedure_id": string,"p_urgency": string }; Returns: {
@@ -3003,7 +3028,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "request_surgery_waiver":
-{ Args: { "p_comment": string,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
+{ Args: { "p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
                            },
 "request_waiver_for_invoice":
 { Args: { "p_comment": string,"p_invoice_id": string,"p_reason_type": string }; Returns: {
@@ -3270,6 +3295,46 @@ isOneToOne: false
         to: "patients"
         isOneToOne: false
         isSetofReturn: true
+      } },
+"set_invoice_prior_authorization":
+{ Args: { "p_invoice_id": string,"p_number": string }; Returns: {
+              "cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"cash_session_id": string,
+"created_at": string,
+"created_by": string | null,
+"currency_code": string,
+"delivery_id": string | null,
+"encounter_id": string | null,
+"exchange_rate": number,
+"facility_id": string,
+"id": string,
+"insurer_amount": number,
+"insurer_id": string | null,
+"invoice_date": string,
+"invoice_number": string,
+"issued_at": string,
+"issued_by": string,
+"organization_id": string,
+"patient_amount": number | null,
+"patient_id": string,
+"patient_insurance_id": string | null,
+"prior_authorization_number": string | null,
+"request_id": string | null,
+"status": string,
+"subtotal": number,
+"surgery_id": string | null,
+"tax_amount": number,
+"total_amount": number,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "invoices"
+        isOneToOne: true
+        isSetofReturn: false
       } },
 "set_patient_insurance_type":
 { Args: { "p_expected_updated_at": string,"p_insurance_type": string,"p_patient_id": string }; Returns: {

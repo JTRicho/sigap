@@ -7,12 +7,12 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
-import { draftTotal, formatFcfa, lineTotal, parseAmount } from '../components/money'
+import { formatFcfa, parseAmount } from '../components/money'
 import { invoiceDuePath, isTicketError } from '../components/cashPaths'
 import { useOpenEncounter } from '@/modules/queue/hooks/useQueues'
 import { WaiverFields } from '../components/WaiverFields'
 import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
-import { useCatalog, useDeliveriesToBill, useEncounterOpenInvoice, useInvoiceAndPay, useMyOpenSession, usePaymentMethods, useRequestWaiver, useSurgeriesToBill } from '../hooks/useCash'
+import { useCatalog, useDeliveriesToBill, useEncounterOpenInvoice, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useSurgeriesToBill } from '../hooks/useCash'
 import type { CatalogItem, DraftLine, ForfaitToBill, PaymentMethod } from '../types'
 
 /** Acte proposé d'office : la consultation générale. */
@@ -90,7 +90,13 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
 
   const method = methods.find((m) => m.id === methodId)
   const isCash = method?.method_type === 'CASH'
-  const total = draftTotal(lines, catalog)
+  // Prix, taux et parts calculés par la base (tarif assuré si la carte est valide aujourd'hui).
+  const quote = useInvoiceQuote(patientId, facilityId, lines)
+  const q = quote.data
+  const quoteReady = q !== undefined && !quote.isPlaceholderData && !quote.isFetching && q.lines.length === lines.length
+  const insured = q?.insurance ?? null
+  const total = q?.total_amount ?? 0
+  const toPay = q?.patient_amount ?? 0
   const received = parseAmount(receivedText)
   // Les forfaits se facturent seulement depuis leur intervention ou leur accouchement.
   const available = forfait ? [] : catalog.filter((c) => !c.forfait && !lines.some((l) => l.serviceId === c.id))
@@ -109,11 +115,12 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
       return setLocalError('Un acte n’est plus proposé et a été retiré : vérifiez le total.')
     }
     if (lines.length === 0) return setLocalError('Ajoutez au moins un acte.')
+    if (!quoteReady) return setLocalError('Calcul du montant en cours : réessayez dans un instant.')
     if (!method) return setLocalError('Choisissez le mode de paiement.')
-    if (isCash && (received === null || received < total)) {
-      return setLocalError(`Saisissez le montant remis par le patient (au moins ${formatFcfa(total)}).`)
+    if (toPay > 0 && isCash && (received === null || received < toPay)) {
+      return setLocalError(`Saisissez le montant remis par le patient (au moins ${formatFcfa(toPay)}).`)
     }
-    if (method.requires_reference && !reference.trim()) {
+    if (toPay > 0 && method.requires_reference && !reference.trim()) {
       return setLocalError(`Saisissez la référence de la transaction ${method.name}.`)
     }
     setLocalError(null)
@@ -126,9 +133,10 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         ticketId: useTicket ? ticketId : undefined,
         lines,
         paymentMethodId: method.id,
-        amountReceived: isCash ? (received ?? undefined) : undefined,
-        reference: method.requires_reference ? reference : undefined,
+        amountReceived: isCash && toPay > 0 ? (received ?? undefined) : undefined,
+        reference: method.requires_reference && toPay > 0 ? reference : undefined,
         expectedTotal: total,
+        expectedPatientAmount: toPay,
         requestId,
         surgeryId: forfait?.kind === 'surgery' ? forfait.id : undefined,
         deliveryId: forfait?.kind === 'delivery' ? forfait.id : undefined,
@@ -148,6 +156,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
       return setLocalError('Un acte n’est plus proposé et a été retiré : vérifiez le total.')
     }
     if (lines.length === 0) return setLocalError('Ajoutez au moins un acte.')
+    if (!quoteReady) return setLocalError('Calcul du montant en cours : réessayez dans un instant.')
     const draftError = waiverDraftError(waiver)
     if (draftError || !waiver.reason) return setLocalError(draftError)
     setLocalError(null)
@@ -160,6 +169,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         reason: waiver.reason,
         comment: waiver.comment,
         expectedTotal: total,
+        expectedPatientAmount: toPay,
         requestId: waiverRequestId,
         surgeryId: forfait?.kind === 'surgery' ? forfait.id : undefined,
         deliveryId: forfait?.kind === 'delivery' ? forfait.id : undefined,
@@ -184,12 +194,22 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
     setToAdd('')
   }
 
-  const serverError = pay.error?.message
+  const serverError = pay.error?.message ?? quote.error?.message
   const submitLabel = useTicket ? (nextName ? `Encaisser et envoyer à : ${nextName}` : 'Encaisser et terminer le passage') : 'Encaisser'
   return (
     <form onSubmit={mode === 'pay' ? submit : submitWaiver} noValidate className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <section aria-labelledby="actes" className="space-y-3">
         <h3 id="actes" className="font-semibold text-(--mod)">{forfait ? `Forfait ${forfait.kind === 'surgery' ? 'de l’intervention' : 'de l’accouchement'} ${forfait.number}` : 'Actes facturés'}</h3>
+        {insured ? (
+          <p className="rounded-sm border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
+            Assuré(e) : <strong>{insured.insurer_name}</strong> ({insured.insurer_code}), carte <span className="font-mono">{insured.card_number}</span>.
+            Tarif assuré appliqué ; le patient paie sa part.
+          </p>
+        ) : q?.insured_without_valid_card ? (
+          <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            Patient assuré sans carte valide aujourd’hui : <strong>tarif non assuré appliqué</strong>. S’il a une nouvelle carte, l’accueil peut la saisir sur sa fiche.
+          </p>
+        ) : null}
         {lines.length === 0 ? (
           <p className="text-slate-600">Aucun acte : ajoutez-en un ci-dessous.</p>
         ) : (
@@ -200,6 +220,8 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
                 <th className="py-1.5 pr-3 text-right font-medium">Prix</th>
                 <th className="py-1.5 pr-3 text-center font-medium">Quantité</th>
                 <th className="py-1.5 pr-3 text-right font-medium">Total</th>
+                {insured && <th className="py-1.5 pr-3 text-right font-medium">Prise en charge</th>}
+                {insured && <th className="py-1.5 pr-3 text-right font-medium">Part patient</th>}
                 <th className="py-1.5"><span className="sr-only">Retirer</span></th>
               </tr>
             </thead>
@@ -207,10 +229,11 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
               {lines.map((line) => {
                 const item = catalog.find((c) => c.id === line.serviceId)
                 if (!item) return null
+                const priced = q?.lines.find((l) => l.service_id === line.serviceId && l.quantity === line.quantity)
                 return (
                   <tr key={line.serviceId}>
                     <td className="py-1.5 pr-3">{item.name}</td>
-                    <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(item.unit_price)}</td>
+                    <td className="py-1.5 pr-3 text-right font-mono">{priced ? formatFcfa(priced.unit_price) : '…'}</td>
                     <td className="py-1.5 pr-3">
                       {forfait ? <p className="text-center font-mono">1</p> : (
                       <div className="flex items-center justify-center gap-1">
@@ -224,7 +247,9 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
                       </div>
                       )}
                     </td>
-                    <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(lineTotal(item, line.quantity))}</td>
+                    <td className="py-1.5 pr-3 text-right font-mono">{priced ? formatFcfa(priced.line_total) : '…'}</td>
+                    {insured && <td className="py-1.5 pr-3 text-right font-mono">{priced ? `${priced.coverage_rate} %` : '…'}</td>}
+                    {insured && <td className="py-1.5 pr-3 text-right font-mono">{priced ? formatFcfa(priced.patient_amount) : '…'}</td>}
                     <td className="py-1.5 text-right">
                       {!forfait && (
                       <button type="button" onClick={() => setLines((ls) => ls.filter((l) => l.serviceId !== line.serviceId))}
@@ -247,21 +272,21 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
               className="flex-1"
               value={toAdd}
               onChange={(e) => setToAdd(e.target.value)}
-              options={available.map((c) => ({ value: c.id, label: `${c.name} — ${formatFcfa(c.unit_price)}` }))}
+              options={available.map((c) => ({ value: c.id, label: `${c.name} — ${formatFcfa(insured ? c.insured_price : c.unit_price)}` }))}
               placeholder="— choisir un acte —"
             />
             <Button variant="dark" disabled={!toAdd} onClick={addLine}>Ajouter</Button>
           </div>
         )}
-        <p className="text-xs text-slate-600">Les prix viennent du catalogue de la clinique et ne se modifient pas ici.</p>
+        <p className="text-xs text-slate-600">Les prix viennent du catalogue de la clinique et ne se modifient pas ici{insured ? ' (tarif assuré)' : ''}.</p>
       </section>
 
       {mode === 'waiver' ? (
         <section aria-labelledby="dispense" className="space-y-4 rounded-sm border border-slate-200 p-4">
           <h3 id="dispense" className="font-semibold text-(--mod)">Demander une dispense</h3>
           <div>
-            <p className="text-sm text-slate-600">Montant de la facture</p>
-            <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{formatFcfa(total)}</p>
+            <p className="text-sm text-slate-600">{insured ? 'Part du patient' : 'Montant de la facture'}</p>
+            <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{quoteReady ? formatFcfa(toPay) : 'Calcul…'}</p>
           </div>
           <p className="text-sm text-slate-700">
             La facture est enregistrée sans encaissement. Un responsable (médecin-chef, directeur ou directeur
@@ -272,7 +297,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
             <p role="alert" className="text-sm text-red-800">{localError ?? askWaiver.error?.message}</p>
           )}
           <div className="flex flex-col gap-2">
-            <Button type="submit" variant="module" disabled={askWaiver.isPending || lines.length === 0}>
+            <Button type="submit" variant="module" disabled={askWaiver.isPending || lines.length === 0 || !quoteReady}>
               {askWaiver.isPending ? 'Envoi en cours…' : 'Envoyer la demande au responsable'}
             </Button>
             {!askWaiver.isPending && <Button variant="outline" onClick={() => switchMode('pay')}>Revenir au paiement</Button>}
@@ -281,10 +306,20 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
       ) : (
       <section aria-labelledby="paiement" className="space-y-4 rounded-sm border border-slate-200 p-4">
         <h3 id="paiement" className="sr-only">Paiement</h3>
+        {insured && quoteReady && (
+          <dl className="grid grid-cols-[1fr_auto] gap-y-0.5 text-sm">
+            <dt>Total de la facture</dt><dd className="text-right font-mono">{formatFcfa(total)}</dd>
+            <dt>Part assureur ({insured.insurer_code})</dt><dd className="text-right font-mono">− {formatFcfa(q.insurer_amount)}</dd>
+          </dl>
+        )}
         <div>
-          <p className="text-sm text-slate-600">Total à payer</p>
-          <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{formatFcfa(total)}</p>
+          <p className="text-sm text-slate-600">{insured ? 'Part du patient à payer' : 'Total à payer'}</p>
+          <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{lines.length === 0 ? formatFcfa(0) : quoteReady ? formatFcfa(toPay) : 'Calcul…'}</p>
         </div>
+        {quoteReady && toPay === 0 && lines.length > 0 ? (
+          <p className="text-sm text-slate-700">Prise en charge à 100 % : rien à encaisser. Validez pour enregistrer la facture.</p>
+        ) : (
+        <>
         <fieldset>
           <legend className="mb-1 text-sm font-semibold text-(--mod)">Mode de paiement</legend>
           <div className="space-y-1">
@@ -301,25 +336,27 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
           <div className="space-y-1">
             <TextField label="Montant remis (FCFA)" inputMode="numeric" autoComplete="off" value={receivedText}
               onChange={(e) => setReceivedText(e.target.value)} />
-            <p aria-live="polite" className={`min-h-5 text-sm font-semibold ${received === null || received >= total ? 'text-slate-900' : 'text-amber-900'}`}>
-              {received === null ? '' : received >= total ? `Monnaie à rendre : ${formatFcfa(received - total)}` : `Il manque ${formatFcfa(total - received)}.`}
+            <p aria-live="polite" className={`min-h-5 text-sm font-semibold ${received === null || received >= toPay ? 'text-slate-900' : 'text-amber-900'}`}>
+              {received === null || !quoteReady ? '' : received >= toPay ? `Monnaie à rendre : ${formatFcfa(received - toPay)}` : `Il manque ${formatFcfa(toPay - received)}.`}
             </p>
           </div>
         ) : method?.requires_reference ? (
           <TextField label="Référence de la transaction" autoComplete="off" maxLength={100} value={reference}
             onChange={(e) => setReference(e.target.value)} />
         ) : null}
+        </>
+        )}
 
         {(localError ?? serverError) && <p role="alert" className="text-sm text-red-800">{localError ?? serverError}</p>}
         <div className="flex flex-col gap-2">
-          <Button type="submit" variant="module" disabled={pay.isPending || lines.length === 0}>
+          <Button type="submit" variant="module" disabled={pay.isPending || lines.length === 0 || !quoteReady}>
             {pay.isPending ? 'Encaissement en cours…' : submitLabel}
           </Button>
           {/* Le passage n'a pas pu être terminé (patient remis en attente…) : on peut encaisser sans toucher à la file. */}
           {useTicket && isTicketError(serverError) && (
             <Button variant="outline" onClick={() => { pay.reset(); setWithoutTicket(true) }}>Encaisser sans terminer le passage</Button>
           )}
-          {!pay.isPending && (
+          {!pay.isPending && !(quoteReady && toPay === 0) && (
             <Button variant="outline" onClick={() => switchMode('waiver')}>{forfait?.kind === 'delivery' ? 'La patiente' : 'Le patient'} ne peut pas payer : demander une dispense</Button>
           )}
           {!pay.isPending && <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>}

@@ -1,7 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ServiceError } from '@/core/data/serviceError'
 import * as service from '../services/cashService'
-import type { WaiverReason } from '../types'
+import type { DraftLine, WaiverReason } from '../types'
 
 export const cashKeys = {
   all: ['cash'] as const,
@@ -13,6 +13,24 @@ export const cashKeys = {
   receipt: (invoiceId: string) => ['cash', 'receipt', invoiceId] as const,
   surgeriesToBill: (facilityId: string) => ['cash', 'surgeries-to-bill', facilityId] as const,
   deliveriesToBill: (facilityId: string) => ['cash', 'deliveries-to-bill', facilityId] as const,
+  quote: (patientId: string, facilityId: string, lines: DraftLine[]) =>
+    ['cash', 'quote', patientId, facilityId, lines.map((l) => `${l.serviceId}x${l.quantity}`).join(',')] as const,
+}
+
+/**
+ * Devis de la facture en préparation (tarif assuré ou non, parts patient / assureur).
+ * L'ancien devis reste affiché pendant le recalcul (isPlaceholderData).
+ */
+export function useInvoiceQuote(patientId: string, facilityId: string, lines: DraftLine[]) {
+  return useQuery({
+    queryKey: cashKeys.quote(patientId, facilityId, lines),
+    queryFn: () => service.quoteInvoice(patientId, facilityId, lines),
+    enabled: patientId !== '' && facilityId !== '' && lines.length > 0,
+    placeholderData: keepPreviousData,
+    // Toujours relu : la carte du patient ou un prix a pu changer depuis le dernier calcul.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  })
 }
 
 export function useMyOpenSession(userId: string) {
@@ -116,9 +134,13 @@ export function useInvoiceAndPay() {
         queryClient.invalidateQueries({ queryKey: ['maternity'] }),
       ]),
     onError: (error) => {
-      // Un prix a changé entre-temps (40001) : on recharge le catalogue pour afficher le nouveau total.
-      if (error instanceof ServiceError && error.code === '40001') {
-        return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
+      // Un prix, la carte ou ses taux ont changé entre-temps (40001) : on recharge le catalogue
+      // et le devis pour afficher le nouveau total et la nouvelle part du patient.
+      if (error instanceof ServiceError && (error.code === '40001' || error.code === '40P01')) {
+        return Promise.all([
+          queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
+          queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
+        ])
       }
       // Forfait refusé (déjà facturé ailleurs, intervention annulée…) : les listes de la caisse se mettent à jour.
       if (error instanceof ServiceError && error.code === '22023') {
@@ -203,8 +225,11 @@ export function useRequestWaiver() {
         void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
         void queryClient.invalidateQueries({ queryKey: ['cash', 'deliveries-to-bill'] })
       }
-      if (error instanceof ServiceError && error.code === '40001') {
-        return queryClient.invalidateQueries({ queryKey: cashKeys.catalog })
+      if (error instanceof ServiceError && (error.code === '40001' || error.code === '40P01')) {
+        return Promise.all([
+          queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
+          queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
+        ])
       }
     },
   })
