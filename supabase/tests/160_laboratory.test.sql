@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(124);
+select plan(125);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -20,6 +20,10 @@ $$;
 create function pg_temp.par(p_test text, p_code text) returns uuid language sql security definer as $$
   select p.id from public.lab_test_parameters p join public.lab_tests t on t.id = p.lab_test_id
   where t.code = p_test and p.code = p_code
+$$;
+-- Version d'un paramètre (pour set_lab_reference_ranges).
+create function pg_temp.pver(p_test text, p_code text) returns timestamptz language sql security definer as $$
+  select p.updated_at from public.lab_test_parameters p where p.id = pg_temp.par(p_test, p_code)
 $$;
 -- Dernière demande du patient (lue sans RLS).
 create function pg_temp.ord(p_last_name text) returns public.lab_orders language sql security definer as $$
@@ -63,7 +67,7 @@ create function pg_temp.full_nfs(p_hb text) returns jsonb language sql as $$
                ('GB', '7.2'), ('NEUT', '60'), ('LYMPH', '30'), ('MONO', '6'), ('EOS', '3'), ('PLQ', '250'))
     as v (code, val)
 $$;
-grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.tid(text), pg_temp.par(text, text),
+grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.tid(text), pg_temp.par(text, text), pg_temp.pver(text, text),
   pg_temp.ord(text), pg_temp.item(text, text), pg_temp.flag(text, text, text, int), pg_temp.v(text, text, text),
   pg_temp.mid(text), pg_temp.register(), pg_temp.inv(text), pg_temp.to_bill(), pg_temp.pnum(text),
   pg_temp.full_nfs(text) to authenticated;
@@ -385,21 +389,24 @@ select is(pg_temp.to_bill(), '{}'::text[], 'plus rien à encaisser');
 
 -- Catalogue -----------------------------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
-select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY'), '[]')$$, '42501',
+select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY'), '[]', pg_temp.pver('GLY', 'GLY'))$$, '42501',
                  'Vous n''avez pas le droit de gérer le catalogue du laboratoire.', 'le médecin ne gère pas les normes');
 select pg_temp.login('00000000-0000-4000-8000-000000001014');
 select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY'),
-                     '[{"low":0.7,"high":1.1},{"age_min_days":5479,"low":0.7,"high":1.26}]')$$, '22023',
+                     '[{"low":0.7,"high":1.1},{"age_min_days":5479,"low":0.7,"high":1.26}]', pg_temp.pver('GLY', 'GLY'))$$, '22023',
                  'Deux tranches d''âge se chevauchent pour le même sexe.', 'tranches qui se chevauchent refusées');
-select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('VIH', 'RES'), '[{"low":0,"high":1}]')$$, '22023',
-                 'Les valeurs normales ne concernent qu''un paramètre numérique.', 'pas de norme pour un choix');
+select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('VIH', 'RES'), '[{"low":0,"high":1}]', pg_temp.pver('VIH', 'RES'))$$, '22023',
+                 'Les valeurs de référence ne concernent qu''un paramètre numérique.', 'pas de norme pour un choix');
 select lives_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY'),
-                    '[{"age_max_days":5479,"low":0.6,"high":1.0},{"age_min_days":5479,"low":0.7,"high":1.1,"critical_low":0.4}]')$$,
+                    '[{"age_max_days":5479,"low":0.6,"high":1.0},{"age_min_days":5479,"low":0.7,"high":1.1,"critical_low":0.4}]', pg_temp.pver('GLY', 'GLY'))$$,
                 'le laborantin change les normes de la glycémie');
 select is(pg_temp.flag('DOSSOU', 'GLY', 'GLY', 2), 'NORMAL', 'un ancien résultat ne change pas');
-select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY'), '[{"high":6,"critical_low":10}]')$$,
-                 '22023', 'Valeurs normales invalides : bornes (basse ≤ haute, alertes au-delà), âges en jours.',
+select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY'), '[{"high":6,"critical_low":10}]', pg_temp.pver('GLY', 'GLY'))$$,
+                 '22023', 'Valeurs de référence invalides : bornes (min ≤ max, seuils critiques au-delà), âges en jours.',
                  'seuil d''alerte incohérent refusé');
+select throws_ok($$select public.set_lab_reference_ranges(pg_temp.par('GLY', 'GLY'), '[{"low":0.7,"high":1.1}]',
+                     '2000-01-01'::timestamptz)$$, '40001', 'Ce paramètre a été modifié entre-temps. Rechargez-le.',
+                 'valeurs de référence : version périmée refusée');
 select throws_ok($$select public.save_lab_test(t.id, (select id from public.service_catalog where code = 'LAB-NOUV'),
                                                t.code, t.name, t.section, t.sample_type, t.turnaround_minutes,
                                                t.display_order, true, t.updated_at)

@@ -3962,7 +3962,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "set_lab_reference_ranges":
-{ Args: { "p_parameter_id": string,"p_ranges": Json }; Returns: {
+{ Args: { "p_expected_updated_at": string,"p_parameter_id": string,"p_ranges": Json }; Returns: {
               "age_max_days": number | null,
 "age_min_days": number,
 "created_at": string,

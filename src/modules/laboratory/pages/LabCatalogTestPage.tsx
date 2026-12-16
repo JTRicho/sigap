@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { formatFcfa } from '@/modules/cash/components/money'
-import { durationText, rangeSummary, RESULT_TYPE_LABELS } from '../components/catalog/catalogUtils'
+import { coverageGaps, durationText, rangeSummary, RESULT_TYPE_LABELS } from '../components/catalog/catalogUtils'
 import { ParameterForm } from '../components/catalog/ParameterForm'
 import { RangesEditor } from '../components/catalog/RangesEditor'
 import { TestForm } from '../components/catalog/TestForm'
@@ -13,6 +13,9 @@ import { useLabCatalog } from '../hooks/useLab'
 import type { LabCatalogParameter, LabResultType } from '../types'
 
 type Panel = { kind: 'none' } | { kind: 'test' } | { kind: 'newParam' } | { kind: 'param' | 'ranges'; id: string }
+
+// Chaque ouverture d'un formulaire le remonte (clé) ; une relecture des données pendant la saisie ne l'efface pas.
+let openCount = 0
 
 function parameterDetail(p: LabCatalogParameter): string {
   if (p.result_type === 'NUMERIC') return [p.unit, p.decimals === 0 ? 'sans décimale' : `${p.decimals} décimale${p.decimals > 1 ? 's' : ''}`].filter(Boolean).join(' · ')
@@ -28,7 +31,9 @@ export function LabCatalogTestPage() {
   const { testId = '' } = useParams()
   const catalog = useLabCatalog()
   const test = catalog.data?.find((t) => t.id === testId)
-  const [panel, setPanel] = useState<Panel>({ kind: 'none' })
+  const [panel, setPanelState] = useState<Panel>({ kind: 'none' })
+  const [formKey, setFormKey] = useState(0)
+  const setPanel = (p: Panel) => { setFormKey(++openCount); setPanelState(p) }
   const close = () => setPanel({ kind: 'none' })
   const nextOrder = test ? Math.max(0, ...test.parameters.map((p) => p.display_order)) + 1 : 1
 
@@ -50,7 +55,7 @@ export function LabCatalogTestPage() {
             <Link to="/laboratoire/catalogue" className="ml-auto text-sm underline">Retour au catalogue</Link>
           </div>
           {panel.kind === 'test' ? (
-            <TestForm key={test.updated_at} test={test} onCancel={close} onSaved={close} />
+            <TestForm key={formKey} test={test} onCancel={close} onSaved={close} />
           ) : (
             <div className="flex flex-wrap items-start gap-4">
               <dl className="grid flex-1 grid-cols-[12rem_1fr] gap-y-1 text-sm">
@@ -101,15 +106,20 @@ export function LabCatalogTestPage() {
                       p.ranges.length === 0 ? (
                         p.is_active && <p className="text-sm text-amber-900">Pas de valeurs de référence : le résultat ne sera pas signalé.</p>
                       ) : (
-                        <ul className="text-sm text-slate-700">
-                          {p.ranges.map((r) => <li key={r.id}>{rangeSummary(r, (n) => formatNumber(n))}</li>)}
-                        </ul>
+                        <>
+                          <ul className="text-sm text-slate-700">
+                            {p.ranges.map((r) => <li key={r.id}>{rangeSummary(r, (n) => formatNumber(n))}</li>)}
+                          </ul>
+                          {p.is_active && coverageGaps(p.ranges).length > 0 && (
+                            <p className="text-sm text-amber-900">Non couvert (résultat jamais signalé) : {coverageGaps(p.ranges).join(' ; ')}.</p>
+                          )}
+                        </>
                       )
                     )}
                     {panel.kind === 'param' && panel.id === p.id && (
-                      <ParameterForm key={p.updated_at} testId={test.id} parameter={p} nextOrder={nextOrder} onDone={close} />
+                      <ParameterForm key={formKey} testId={test.id} parameter={p} nextOrder={nextOrder} onDone={close} />
                     )}
-                    {panel.kind === 'ranges' && panel.id === p.id && <RangesEditor key={p.updated_at} parameter={p} onDone={close} />}
+                    {panel.kind === 'ranges' && panel.id === p.id && <RangesEditor key={formKey} parameter={p} onDone={close} />}
                   </li>
                 ))}
               </ul>

@@ -326,10 +326,11 @@ export async function saveLabParameter(input: LabParameterInput): Promise<{ id: 
   return { id: data.id }
 }
 
-export async function setLabReferenceRanges(parameterId: string, ranges: LabRangeInput[]): Promise<void> {
+export async function setLabReferenceRanges(parameterId: string, ranges: LabRangeInput[], expectedUpdatedAt: string): Promise<void> {
   const { error } = await getSupabase().rpc('set_lab_reference_ranges', {
     p_parameter_id: parameterId,
     p_ranges: ranges as unknown as Json,
+    p_expected_updated_at: expectedUpdatedAt,
   })
   if (error) throw toServiceError(error)
 }

@@ -36,6 +36,10 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
   const [order, setOrder] = useState(String(test?.display_order ?? 0))
   const [isActive, setIsActive] = useState(test?.is_active ?? true)
   const [error, setError] = useState<string | null>(null)
+  const [confirmed, setConfirmed] = useState(false)
+  // Version lue à l'ouverture : un enregistrement fait entre-temps par un autre est signalé (40001).
+  const [baseVersion] = useState(test?.updated_at)
+  const withdraws = test !== null && test.is_active && !isActive
   const actLocked = test !== null && !canManagePrices
 
   // Actes libres (ou celui de cet examen) ; un acte déjà relié à un autre examen n'est pas proposé.
@@ -59,6 +63,7 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
     if (orderValue === undefined || orderValue === null || orderValue > 9999) return setError('Ordre d’affichage : un nombre entre 0 et 9999.')
     const minutes = delayValue === null ? null : delayValue * DURATION_MINUTES[delayUnit]
     if (minutes !== null && (minutes < 5 || minutes > 43200)) return setError('Délai de rendu : entre 5 minutes et 30 jours.')
+    if (withdraws && !confirmed) return setError('Cochez la case de confirmation avant d’enregistrer.')
     setError(null)
     save.mutateAsync({
       id: test?.id,
@@ -70,7 +75,7 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
       turnaroundMinutes: minutes,
       displayOrder: orderValue,
       isActive,
-      expectedUpdatedAt: test?.updated_at,
+      expectedUpdatedAt: baseVersion,
     }).then((r) => onSaved(r.id), () => undefined)
   }
 
@@ -109,6 +114,15 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
           Proposé aux prescripteurs (décochez pour ne plus le proposer ; les demandes passées restent lisibles)
         </label>
       </fieldset>
+      {withdraws && (
+        <div className="space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          <p className="font-semibold">Les prescripteurs ne pourront plus le demander. Les demandes déjà faites restent à traiter au laboratoire.</p>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-(--mod)" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            J’ai compris, retirer l’examen
+          </label>
+        </div>
+      )}
       {(error ?? save.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? save.error?.message}</p>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>{save.isPending ? 'Enregistrement…' : 'Enregistrer l’examen'}</Button>

@@ -29,19 +29,29 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
   const [order, setOrder] = useState(String(parameter?.display_order ?? nextOrder))
   const [isActive, setIsActive] = useState(parameter?.is_active ?? true)
   const [error, setError] = useState<string | null>(null)
+  const [confirmed, setConfirmed] = useState(false)
+  // Version lue à l'ouverture : un enregistrement fait entre-temps par un autre est signalé (40001).
+  const [baseVersion] = useState(parameter?.updated_at)
   const choices = [...new Set(choicesText.split('\n').map((c) => c.trim()).filter(Boolean))]
   const hasRanges = (parameter?.ranges.length ?? 0) > 0
   const unitChanged = parameter !== null && (unit.trim() || null) !== parameter.unit
   const typeChanged = parameter !== null && type !== parameter.result_type
+  const erasesRanges = hasRanges && (unitChanged || typeChanged)
+  const deactivates = parameter !== null && parameter.is_active && !isActive
+  const needsConfirm = erasesRanges || deactivates
+  const lostNormal = type === 'CHOICE' ? (parameter?.normal_choices ?? []).filter((n) => !choices.includes(n)) : []
+  const noNormal = type === 'CHOICE' && choices.length > 0 && !normal.some((n) => choices.includes(n))
 
   function submit(e: FormEvent) {
     e.preventDefault()
     const orderValue = parseWhole(order)
     if (!code.trim()) return setError('Indiquez le code du paramètre (ex. HB).')
     if (!name.trim()) return setError('Indiquez le nom du paramètre.')
+    if (!type) return setError('Choisissez le type de résultat.')
     if (type === 'CHOICE' && (choices.length < 2 || choices.length > 20)) return setError('Liste de choix : de 2 à 20 choix, un par ligne.')
     if (type === 'CHOICE' && choices.some((c) => c.length > 50)) return setError('Chaque choix : 50 caractères au plus.')
     if (orderValue === undefined || orderValue === null || orderValue > 9999) return setError('Ordre d’affichage : un nombre entre 0 et 9999.')
+    if (needsConfirm && !confirmed) return setError('Cochez la case de confirmation avant d’enregistrer.')
     setError(null)
     const keptNormal = normal.filter((n) => choices.includes(n))
     save.mutateAsync({
@@ -57,7 +67,7 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
       isRequired,
       displayOrder: orderValue,
       isActive,
-      expectedUpdatedAt: parameter?.updated_at,
+      expectedUpdatedAt: baseVersion,
     }).then(onDone, () => undefined)
   }
 
@@ -90,7 +100,16 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
                   {c}
                 </label>
               ))}
-              <p className="mt-0.5 text-xs text-slate-600">Les autres choix seront signalés « Anormal ».</p>
+              {noNormal ? (
+                <p className="mt-0.5 text-sm font-semibold text-amber-900">Aucune valeur normale cochée : aucun résultat ne sera signalé.</p>
+              ) : (
+                <p className="mt-0.5 text-xs text-slate-600">Les autres choix seront signalés « Anormal ».</p>
+              )}
+              {lostNormal.length > 0 && (
+                <p className="mt-0.5 text-sm text-amber-900">
+                  {lostNormal.map((n) => `« ${n} »`).join(', ')} {lostNormal.length > 1 ? 'étaient des valeurs normales et ne sont' : 'était une valeur normale et n’est'} plus dans la liste.
+                </p>
+              )}
             </div>
           </>
         )}
@@ -103,10 +122,21 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
           Utilisé (décochez pour ne plus le saisir)
         </label>
       </fieldset>
-      {hasRanges && (unitChanged || typeChanged) && (
-        <p className="text-sm font-semibold text-amber-900">
-          Changer {typeChanged ? 'le type' : 'l’unité'} efface les valeurs de référence de ce paramètre : il faudra les ressaisir.
-        </p>
+      {needsConfirm && (
+        <div className="space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          {erasesRanges && (
+            <p className="font-semibold">
+              Changer {typeChanged ? 'le type' : 'l’unité'} efface les {parameter?.ranges.length} ligne(s) de valeurs de référence de ce paramètre : il faudra les ressaisir.
+            </p>
+          )}
+          {deactivates && (
+            <p className="font-semibold">Ce paramètre ne sera plus saisi, y compris sur les examens en cours qui ne sont pas encore saisis.</p>
+          )}
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-(--mod)" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            J’ai compris, enregistrer quand même
+          </label>
+        </div>
       )}
       {(error ?? save.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? save.error?.message}</p>}
       <div className="flex gap-2">

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { Button } from '@/core/ui/Button'
 import { formatFcfa } from '@/modules/cash/components/money'
+import { coverageGaps } from '../components/catalog/catalogUtils'
 import { TestForm } from '../components/catalog/TestForm'
 import { SAMPLE_LABELS, SECTION_LABELS, SECTION_ORDER } from '../components/labDisplay'
 import { useLabCatalog } from '../hooks/useLab'
@@ -58,7 +59,9 @@ export function LabCatalogPage() {
                 <tbody className="divide-y divide-slate-100">
                   {tests.filter((t) => t.section === s).map((t) => {
                     const active = t.parameters.filter((p) => p.is_active).length
-                    const missingRanges = t.parameters.some((p) => p.is_active && p.result_type === 'NUMERIC' && p.ranges.length === 0)
+                    const numeric = t.parameters.filter((p) => p.is_active && p.result_type === 'NUMERIC')
+                    const missingRanges = numeric.some((p) => p.ranges.length === 0)
+                    const gapCount = numeric.filter((p) => coverageGaps(p.ranges).length > 0).length
                     return (
                       <tr key={t.id} className={t.is_active ? '' : 'text-slate-500'}>
                         <td className="py-1.5 pr-3 font-mono">{t.code}</td>
@@ -72,8 +75,11 @@ export function LabCatalogPage() {
                         <td className="py-1.5 pr-3">
                           {active === 0 ? <span className="font-semibold text-amber-900">aucun</span> : active}
                           {missingRanges && <span className="block text-xs text-amber-900">valeurs de référence à compléter</span>}
+                          {!missingRanges && gapCount > 0 && <span className="block text-xs text-amber-900">âges ou sexe non couverts</span>}
                         </td>
-                        <td className="py-1.5">{t.is_active ? 'Proposé' : 'Retiré'}</td>
+                        <td className="py-1.5">
+                          {!t.is_active ? 'Retiré' : active === 0 ? <span className="font-semibold text-amber-900">À compléter</span> : 'Proposé'}
+                        </td>
                       </tr>
                     )
                   })}

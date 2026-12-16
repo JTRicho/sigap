@@ -535,6 +535,8 @@ describe('catalogue du laboratoire', () => {
     expect(await screen.findByText('Tous, moins de 29 jours : 14 – 22 (critique < 7)')).toBeInTheDocument()
     expect(screen.getByText('Hommes, 15 ans et plus : 13 – 17 (critique < 7 ou > 20)')).toBeInTheDocument()
     expect(screen.getByText('1 heure')).toBeInTheDocument()
+    // Garçons de 29 jours à 15 ans et patients sans sexe adultes : pas de ligne.
+    expect(screen.getByText(/Non couvert \(résultat jamais signalé\) : hommes : de 29 jours à moins de 15 ans/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Valeurs de référence.*Hémoglobine/ }))
     // Femmes adultes : 12 – 16.
     await user.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
@@ -542,18 +544,53 @@ describe('catalogue du laboratoire', () => {
     const from = screen.getAllByLabelText('À partir de (âge)')[2]
     await user.clear(from)
     await user.type(from, '15')
-    await user.type(screen.getByLabelText('Borne basse, ligne 3'), '12')
-    await user.type(screen.getByLabelText('Borne haute, ligne 3'), '11')
+    await user.type(screen.getByLabelText('Normale min, ligne 3'), '12')
+    await user.type(screen.getByLabelText('Normale max, ligne 3'), '11')
     await user.click(screen.getByRole('button', { name: 'Enregistrer les valeurs de référence' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Ligne 3 : la borne basse dépasse la borne haute.')
-    await user.clear(screen.getByLabelText('Borne haute, ligne 3'))
-    await user.type(screen.getByLabelText('Borne haute, ligne 3'), '16')
+    expect(screen.getByRole('alert')).toHaveTextContent('Ligne 3 : la normale min dépasse la normale max.')
+    await user.clear(screen.getByLabelText('Normale max, ligne 3'))
+    await user.type(screen.getByLabelText('Normale max, ligne 3'), '16')
+    // Essai : une femme de 30 ans à 11,5 → ligne 3, Bas.
+    await user.selectOptions(screen.getByLabelText('Essai : sexe'), 'F')
+    await user.type(screen.getByLabelText('Essai : âge'), '30')
+    await user.type(screen.getByLabelText('Essai : valeur'), '11,5')
+    expect(screen.getByText('Ligne 3 : Bas')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Enregistrer les valeurs de référence' }))
     await waitFor(() => expect(service.setLabReferenceRanges).toHaveBeenCalledWith('pa-hb', [
       { sex: null, age_min_days: 0, age_max_days: 29, low: 14, high: 22, critical_low: 7, critical_high: null },
       { sex: 'M', age_min_days: 5479, age_max_days: null, low: 13, high: 17, critical_low: 7, critical_high: 20 },
       { sex: 'F', age_min_days: 5479, age_max_days: null, low: 12, high: 16, critical_low: null, critical_high: null },
-    ]))
+    ], 'u-hb'))
+  })
+
+  it('refuse deux lignes du même sexe qui se chevauchent, en les nommant', async () => {
+    setup()
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Valeurs de référence.*Hémoglobine/ }))
+    await user.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
+    await user.selectOptions(screen.getByLabelText('Sexe, ligne 3'), 'M')
+    await user.type(screen.getByLabelText('Normale min, ligne 3'), '12')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les valeurs de référence' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Lignes 2 et 3 : même sexe et âges qui se chevauchent.')
+    expect(service.setLabReferenceRanges).not.toHaveBeenCalled()
+  })
+
+  it('changer l’unité d’un paramètre qui a des valeurs de référence demande une confirmation', async () => {
+    setup()
+    service.saveLabParameter.mockResolvedValue({ id: 'pa-hb' })
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Modifier.*Hémoglobine/ }))
+    await user.clear(screen.getByLabelText('Unité (facultatif)'))
+    await user.type(screen.getByLabelText('Unité (facultatif)'), 'g/L')
+    expect(screen.getByText(/efface les 2 ligne\(s\) de valeurs de référence/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le paramètre' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Cochez la case de confirmation')
+    await user.click(screen.getByRole('checkbox', { name: /J’ai compris/ }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le paramètre' }))
+    await waitFor(() => expect(service.saveLabParameter).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'pa-hb', unit: 'g/L', expectedUpdatedAt: 'u-hb' }), expect.anything()))
   })
 
   it('ajoute un paramètre « liste de choix » avec ses valeurs normales', async () => {
@@ -566,6 +603,7 @@ describe('catalogue du laboratoire', () => {
     await user.type(screen.getByLabelText('Nom du paramètre'), 'Aspect')
     await user.selectOptions(screen.getByLabelText('Type de résultat'), 'CHOICE')
     await user.type(screen.getByLabelText('Choix possibles (un par ligne)'), 'Clair{enter}Trouble')
+    expect(screen.getByText('Aucune valeur normale cochée : aucun résultat ne sera signalé.')).toBeInTheDocument()
     await user.click(screen.getByRole('checkbox', { name: 'Clair' }))
     await user.click(screen.getByRole('button', { name: 'Enregistrer le paramètre' }))
     await waitFor(() => expect(service.saveLabParameter).toHaveBeenCalledWith(expect.objectContaining({

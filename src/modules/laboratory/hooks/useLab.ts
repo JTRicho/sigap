@@ -126,5 +126,6 @@ export function useSaveLabParameter() {
   return useLabMutation(service.saveLabParameter)
 }
 export function useSetLabRanges() {
-  return useLabMutation((i: { parameterId: string; ranges: LabRangeInput[] }) => service.setLabReferenceRanges(i.parameterId, i.ranges))
+  return useLabMutation((i: { parameterId: string; ranges: LabRangeInput[]; updatedAt: string }) =>
+    service.setLabReferenceRanges(i.parameterId, i.ranges, i.updatedAt))
 }

@@ -86,3 +86,41 @@ export function rangeSummary(r: LabRange, fmt: (n: number) => string): string {
   const alerts = [r.critical_low !== null ? `< ${fmt(r.critical_low)}` : '', r.critical_high !== null ? `> ${fmt(r.critical_high)}` : ''].filter(Boolean)
   return `${who}, ${age} : ${bounds}${alerts.length ? ` (critique ${alerts.join(' ou ')})` : ''}`
 }
+
+type AgeBand = { sex: string | null; age_min_days: number; age_max_days: number | null }
+
+/** Tranches d'âge [début, fin[ non couvertes par les lignes données (fin null = sans limite). */
+function uncovered(rows: AgeBand[]): [number, number | null][] {
+  const bands = rows.map((r) => [r.age_min_days, r.age_max_days ?? Infinity] as const).sort((a, b) => a[0] - b[0])
+  const gaps: [number, number | null][] = []
+  let cur = 0
+  for (const [a, b] of bands) {
+    if (a > cur) gaps.push([cur, a])
+    cur = Math.max(cur, b)
+  }
+  if (cur !== Infinity) gaps.push([cur, null])
+  return gaps
+}
+
+function span([a, b]: [number, number | null]): string {
+  if (b === null) return a === 0 ? 'tout âge' : `${ageText(a)} et plus`
+  return a === 0 ? `moins de ${ageText(b)}` : `de ${ageText(a)} à moins de ${ageText(b)}`
+}
+
+/**
+ * Patients pour qui aucune ligne ne s'applique (leur résultat ne sera jamais signalé) :
+ * par sexe, et pour un patient dont le sexe n'est pas renseigné (seules les lignes « Tous » valent).
+ */
+export function coverageGaps(rows: AgeBand[]): string[] {
+  if (rows.length === 0) return []
+  const text = (rs: AgeBand[]) => uncovered(rs).map(span).join(', ')
+  const men = text(rows.filter((r) => r.sex === null || r.sex === 'M'))
+  const women = text(rows.filter((r) => r.sex === null || r.sex === 'F'))
+  const unknown = text(rows.filter((r) => r.sex === null))
+  if (men === women && women === unknown) return men ? [`tous : ${men}`] : []
+  return [
+    men && `hommes : ${men}`,
+    women && `femmes : ${women}`,
+    unknown && `sexe non renseigné : ${unknown}`,
+  ].filter(Boolean) as string[]
+}
