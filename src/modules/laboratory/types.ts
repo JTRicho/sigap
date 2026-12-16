@@ -113,3 +113,69 @@ export interface LabValueInput {
   parameter_id: string
   value: string
 }
+
+// -----------------------------------------------------------------------------
+// Catalogue du laboratoire (examens, paramètres, valeurs de référence)
+// -----------------------------------------------------------------------------
+export type LabResultType = 'NUMERIC' | 'CHOICE' | 'TEXT'
+
+export interface LabCatalogParameter extends LabParameter {
+  ranges: LabRange[]
+}
+
+/** Examen du catalogue avec son acte de prix et ses paramètres (actifs ou non). */
+export interface LabCatalogTest extends Omit<Tables['lab_tests']['Row'], 'section'> {
+  section: LabSection
+  service: { id: string; code: string; name: string; unit_price: number; tax_rate: number; is_active: boolean } | null
+  parameters: LabCatalogParameter[]
+}
+
+/** Acte « Laboratoire » du catalogue des prix, et l'examen qui l'utilise déjà. */
+export interface LabServiceChoice {
+  id: string
+  code: string
+  name: string
+  unit_price: number
+  tax_rate: number
+  is_active: boolean
+  used_by_test_id: string | null
+}
+
+export interface LabTestInput {
+  id?: string
+  serviceCatalogId: string
+  code: string
+  name: string
+  section: LabSection
+  sampleType: string
+  turnaroundMinutes: number | null
+  displayOrder: number
+  isActive: boolean
+  expectedUpdatedAt?: string
+}
+
+export interface LabParameterInput {
+  id?: string
+  labTestId: string
+  code: string
+  name: string
+  resultType: LabResultType
+  unit: string | null
+  decimals: number
+  choices: string[] | null
+  normalChoices: string[] | null
+  isRequired: boolean
+  displayOrder: number
+  isActive: boolean
+  expectedUpdatedAt?: string
+}
+
+export interface LabRangeInput {
+  sex: 'M' | 'F' | null
+  age_min_days: number
+  age_max_days: number | null
+  low: number | null
+  high: number | null
+  critical_low: number | null
+  critical_high: number | null
+}

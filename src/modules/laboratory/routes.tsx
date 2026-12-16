@@ -1,5 +1,7 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
+import { LabCatalogPage } from './pages/LabCatalogPage'
+import { LabCatalogTestPage } from './pages/LabCatalogTestPage'
 import { LabIndexPage } from './pages/LabIndexPage'
 import { LabOrderPage } from './pages/LabOrderPage'
 import { LabRequestPage } from './pages/LabRequestPage'
@@ -23,5 +25,17 @@ export const labRoutes: RouteObject = {
       ),
     },
     { path: 'demandes/:orderId', element: <LabOrderPage /> },
+    {
+      path: 'catalogue',
+      element: (
+        <RequirePermission anyOf={['lab.manage_catalog']} what="le catalogue du laboratoire">
+          <Outlet />
+        </RequirePermission>
+      ),
+      children: [
+        { index: true, element: <LabCatalogPage /> },
+        { path: ':testId', element: <LabCatalogTestPage /> },
+      ],
+    },
   ],
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatAge, formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { BILLING_LABELS } from '../components/labDisplay'
@@ -50,6 +50,7 @@ export function LabWorklistPage() {
   const [since, setSince] = useState(() => todayIso())
   const [filter, setFilter] = useState<Filter>('todo')
   const [search, setSearch] = useState('')
+  const canManageCatalog = useCan('lab.manage_catalog')
   const worklist = useWorklist(user?.facilityId ?? '', since)
   const rows = worklist.data ?? []
   const current = FILTERS.find((f) => f.key === filter)!
@@ -78,6 +79,7 @@ export function LabWorklistPage() {
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} maxLength={60}
             placeholder="Nom, n° de dossier ou de demande" className="w-72 rounded-sm border border-slate-300 px-2 py-1" />
         </label>
+        {canManageCatalog && <Link to="/laboratoire/catalogue" className="ml-auto text-sm underline">Catalogue des examens</Link>}
         {filter === 'done' && (
           <label className="flex items-center gap-2 text-sm">
             <span className="font-semibold text-(--mod)">Terminées depuis le</span>
