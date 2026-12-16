@@ -1,5 +1,5 @@
-import { useEffect, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { formatDate, formatTimestampDate } from '@/core/format/dates'
 import { Icon } from '@/core/ui/Icon'
@@ -11,6 +11,7 @@ import { PatientSurgeriesCard } from '@/modules/surgery/components/PatientSurger
 import { PatientMaternityCard } from '@/modules/maternity/components/PatientMaternityCard'
 import { PatientEncounterCard } from '@/modules/queue/components/PatientEncounterCard'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
+import { PatientInsuranceCard, type PendingCard } from '@/modules/insurance/components/PatientInsuranceCard'
 import { patientFullName, patientOpenRecord, patientSexAge } from '../components/patientDisplay'
 import { usePatient } from '../hooks/usePatients'
 import { MARITAL_STATUS_LABELS, PATIENT_STATUS_LABELS } from '../types'
@@ -40,6 +41,14 @@ export function PatientRecordPage() {
   const canUpdate = useCan('patient.update')
   const { open, close } = useOpenRecords()
   const patient = data?.patient
+  // Carte refusée à la création du dossier : reprise dans l'encadré Assurance.
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [pendingCard] = useState(() => (location.state as { pendingCard?: PendingCard } | null)?.pendingCard ?? null)
+  // Lue une seule fois : un rechargement de la page ne la ressort pas.
+  useEffect(() => {
+    if (location.state) navigate(location.pathname, { replace: true, state: null })
+  }, [location.state, location.pathname, navigate])
 
   useEffect(() => {
     if (patient) open(patientOpenRecord(patient))
@@ -96,6 +105,7 @@ export function PatientRecordPage() {
             </div>
           </div>
 
+          <PatientInsuranceCard patient={patient} pending={pendingCard} />
           {patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
           <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />
           <PatientConsultationsCard patientId={patient.id} />

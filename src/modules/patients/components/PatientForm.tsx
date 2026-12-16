@@ -15,6 +15,10 @@ import {
   type PatientFormValues,
 } from '../types'
 import { patientFullName } from './patientDisplay'
+import { CardFields } from '@/modules/insurance/components/CardFields'
+import { validateCard, type CardField } from '@/modules/insurance/components/validateCard'
+import { useInsurers } from '@/modules/insurance/hooks/useInsurance'
+import { EMPTY_CARD_DRAFT, type CardDraft } from '@/modules/insurance/types'
 
 interface PatientFormProps {
   initialValues: PatientFormValues
@@ -24,7 +28,10 @@ interface PatientFormProps {
   cancelTo: string
   submitting: boolean
   serverError: string | null
-  onSubmit: (values: PatientFormValues) => void
+  /** Création : type de patient (assuré ou non) et première carte d'assurance. */
+  withInsurance?: boolean
+  /** card : la carte saisie si le patient est assuré, sinon null. */
+  onSubmit: (values: PatientFormValues, card: CardDraft | null) => void
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -44,8 +51,14 @@ export function PatientForm({
   cancelTo,
   submitting,
   serverError,
+  withInsurance = false,
   onSubmit,
 }: PatientFormProps) {
+  const [insured, setInsured] = useState(false)
+  const [card, setCard] = useState<CardDraft>(EMPTY_CARD_DRAFT)
+  const [cardProblem, setCardProblem] = useState<{ field: CardField; message: string } | null>(null)
+  const insurers = useInsurers(withInsurance && insured)
+  const typeGroupId = useId()
   const [values, setValues] = useState(initialValues)
   const [ageInput, setAgeInput] = useState('')
   const [problem, setProblem] = useState<FormProblem | null>(null)
@@ -81,14 +94,21 @@ export function PatientForm({
     const found = validatePatientForm(values, today)
     setProblem(found)
     if (found) {
+      setCardProblem(null)
       // Le curseur va directement sur le champ à corriger.
       formRef.current?.querySelector<HTMLElement>(`[name="${found.field}"]`)?.focus()
       return
     }
-    onSubmit(values)
+    const cardFound = withInsurance && insured ? validateCard(card, today) : null
+    setCardProblem(cardFound)
+    if (cardFound) {
+      formRef.current?.querySelector<HTMLElement>(`[name="card.${cardFound.field}"]`)?.focus()
+      return
+    }
+    onSubmit(values, withInsurance && insured ? card : null)
   }
 
-  const error = problem?.message ?? serverError
+  const error = problem?.message ?? cardProblem?.message ?? serverError
   const possibleDuplicates = checkDuplicates ? (duplicates.data ?? []) : []
 
   return (
@@ -191,6 +211,30 @@ export function PatientForm({
         <TextField label="E-mail" type="email" value={values.email} onChange={(e) => set('email', e.target.value)} />
         <TextField label="Adresse (quartier, ville)" value={values.address} onChange={(e) => set('address', e.target.value)} />
       </Section>
+
+      {withInsurance && (
+        <fieldset className="border-t border-slate-200 pt-4">
+          <legend className="pr-3 text-base font-semibold text-slate-800">Assurance</legend>
+          <div role="radiogroup" aria-labelledby={typeGroupId} className="mt-2">
+            <p id={typeGroupId} className="mb-1 text-sm font-semibold text-(--mod)">Type de patient *</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 py-1">
+              {([[false, 'Non assuré(e)'], [true, 'Assuré(e)']] as const).map(([value, label]) => (
+                <label key={label} className="inline-flex items-center gap-1.5 text-slate-800">
+                  <input type="radio" name="insuranceType" checked={insured === value} onChange={() => { setInsured(value); setCardProblem(null) }}
+                    className="size-4 accent-(--mod)" />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
+          {insured && (
+            <div className="mt-3">
+              <CardFields draft={card} onChange={setCard} insurers={insurers.data ?? []}
+                invalidField={cardProblem?.field ?? null} errorId={errorId} />
+            </div>
+          )}
+        </fieldset>
+      )}
 
       <Section title="Personne à prévenir">
         <TextField label="Nom complet" {...fieldProps('contactName')} value={values.contactName} onChange={(e) => set('contactName', e.target.value)} />
