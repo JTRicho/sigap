@@ -1,7 +1,7 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { CashSession, CatalogItem, Invoice } from '@/modules/cash/types'
-import type { SessionSummary } from '../types'
+import type { ChangeEntry, Insurer, InsurerReceivable, SessionSummary } from '../types'
 
 const SESSION_SELECT = `*,
   cashier:profiles!cash_sessions_cashier_id_fkey(display_name),
@@ -105,6 +105,8 @@ export interface CatalogItemInput {
   name: string
   category: string
   unitPrice: number
+  /** Tarif assuré (FCFA). */
+  insuredPrice: number
   taxRate: number
   isActive: boolean
   /** Date de modification lue : la base refuse (40001) si l'acte a changé entre-temps. */
@@ -119,10 +121,84 @@ export async function saveCatalogItem(input: CatalogItemInput): Promise<CatalogI
     p_name: input.name,
     p_category: input.category,
     p_unit_price: input.unitPrice,
+    p_insured_price: input.insuredPrice,
     p_tax_rate: input.taxRate,
     p_is_active: input.isActive,
     p_expected_updated_at: input.expectedUpdatedAt,
   })
   if (error) throw toServiceError(error)
   return data
+}
+
+/** Historique des prix d'un acte (date, heure, auteur, avant / après). */
+export async function catalogItemHistory(serviceId: string): Promise<ChangeEntry[]> {
+  const { data, error } = await getSupabase().rpc('catalog_item_history', { p_service_id: serviceId })
+  if (error) throw toServiceError(error)
+  return (data ?? []) as ChangeEntry[]
+}
+
+/** Assureurs (actifs et suspendus), avec leurs taux habituels. */
+export async function listInsurers(): Promise<Insurer[]> {
+  const { data, error } = await getSupabase()
+    .from('insurers')
+    .select('*, rates:insurer_default_rates(category, coverage_rate)')
+    .order('name')
+  if (error) throw toServiceError(error)
+  return data.map(({ rates, ...i }) => ({
+    ...i,
+    rates: Object.fromEntries(((rates ?? []) as { category: string; coverage_rate: number }[]).map((r) => [r.category, Number(r.coverage_rate)])),
+  })) as Insurer[]
+}
+
+export interface InsurerInput {
+  id?: string
+  code: string
+  name: string
+  correspondentName: string
+  correspondentPhone: string
+  correspondentEmail: string
+  address: string
+  phone: string
+  email: string
+  isActive: boolean
+  /** Tous les taux habituels (une catégorie absente n'est pas couverte). */
+  rates: Record<string, number>
+  expectedUpdatedAt?: string
+}
+
+const opt = (v: string) => (v.trim() === '' ? undefined : v.trim())
+
+export async function saveInsurer(input: InsurerInput): Promise<void> {
+  const { error } = await getSupabase().rpc('save_insurer', {
+    // Nouvel assureur : p_id vide (null), pas absent, sinon la fonction est introuvable.
+    p_id: input.id ?? (null as unknown as string),
+    p_code: input.code.trim().toUpperCase(),
+    p_name: input.name.trim(),
+    p_correspondent_name: opt(input.correspondentName),
+    p_correspondent_phone: opt(input.correspondentPhone),
+    p_correspondent_email: opt(input.correspondentEmail),
+    p_address: opt(input.address),
+    p_phone: opt(input.phone),
+    p_email: opt(input.email),
+    p_is_active: input.isActive,
+    p_default_rates: input.rates,
+    p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function insurerHistory(insurerId: string): Promise<ChangeEntry[]> {
+  const { data, error } = await getSupabase().rpc('insurer_history', { p_insurer_id: insurerId })
+  if (error) throw toServiceError(error)
+  return (data ?? []) as ChangeEntry[]
+}
+
+/** Montants dus par chaque assureur (factures non annulées), sur une période facultative. */
+export async function insurerReceivables(from: string, to: string): Promise<InsurerReceivable[]> {
+  const { data, error } = await getSupabase().rpc('insurer_receivables', {
+    p_from: from || undefined,
+    p_to: to || undefined,
+  })
+  if (error) throw toServiceError(error)
+  return (data ?? []) as InsurerReceivable[]
 }

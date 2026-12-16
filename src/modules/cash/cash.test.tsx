@@ -38,6 +38,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     requestWaiver: vi.fn(),
     getInvoiceDue: vi.fn(),
     payInvoiceBalance: vi.fn(),
+    setPriorAuthorization: vi.fn(),
     withdrawWaiver: vi.fn(),
     requestWaiverForInvoice: vi.fn(),
     listSurgeriesToBill: vi.fn(),
@@ -357,6 +358,42 @@ describe('reçu', () => {
     } as unknown as Receipt)
     renderAt('/caisse/recu/i2')
     expect(await screen.findByText('Prise en charge 100 % — à la charge de Groupe Prévoyance Santé')).toBeInTheDocument()
+  })
+
+  it('le caissier note le n° de bon de prise en charge, puis ne peut plus le changer', async () => {
+    loginAs(CAISSIER)
+    const receipt = {
+      insurer: { code: 'GPS', name: 'Groupe Prévoyance Santé', cardNumber: 'GPS-1' },
+      invoice: { id: 'i2', invoice_number: 'FAC-2026-000002', issued_at: '2026-12-13T08:00:00Z', status: 'PAID',
+                 total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 6000, patient_amount: 0,
+                 prior_authorization_number: null },
+      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+    } as unknown as Receipt
+    service.getReceipt.mockResolvedValueOnce(receipt).mockResolvedValue(
+      { ...receipt, invoice: { ...receipt.invoice, prior_authorization_number: 'BPC-77' } } as Receipt)
+    service.setPriorAuthorization.mockResolvedValue()
+    renderAt('/caisse/recu/i2')
+    await userEvent.click(await screen.findByRole('button', { name: 'Noter le n° de bon de prise en charge' }))
+    await userEvent.type(screen.getByLabelText('N° de bon de prise en charge'), 'bpc-77')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.setPriorAuthorization).toHaveBeenCalledWith('i2', 'bpc-77'))
+    expect(await screen.findByText('BPC-77')).toBeInTheDocument()
+    expect(screen.getByText(/adressez-vous au directeur financier/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /bon de prise en charge/ })).not.toBeInTheDocument()
+  })
+
+  it('pas de saisie de bon sur une facture sans assurance ou annulée', async () => {
+    loginAs(CAISSIER)
+    service.getReceipt.mockResolvedValue({
+      insurer: { code: 'GPS', name: 'Groupe Prévoyance Santé', cardNumber: 'GPS-1' },
+      invoice: { id: 'i3', invoice_number: 'FAC-2026-000003', issued_at: '2026-12-13T08:00:00Z', status: 'CANCELLED',
+                 total_amount: 6000, tax_amount: 0, cancel_reason: 'Erreur', insurer_amount: 6000, patient_amount: 0,
+                 prior_authorization_number: null },
+      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+    } as unknown as Receipt)
+    renderAt('/caisse/recu/i3')
+    expect(await screen.findByText('Facture annulée')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /bon de prise en charge/ })).not.toBeInTheDocument()
   })
 
   it('affiche le détail et la monnaie rendue', async () => {

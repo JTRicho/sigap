@@ -10,10 +10,12 @@ export function FinanceTabs() {
   const canForceClose = useCan('cash.force_close')
   const canSessions = canValidate || canForceClose
   const canPrices = useCan('billing.manage_prices')
+  const canInsurers = useCan('insurance.manage')
   return (
     <nav aria-label="Finances" className="flex gap-1">
       {canSessions && <NavLink to="/finances" end className={tabClass}>Sessions de caisse</NavLink>}
       {canPrices && <NavLink to="/finances/catalogue" className={tabClass}>Catalogue des prix</NavLink>}
+      {canInsurers && <NavLink to="/finances/assureurs" className={tabClass}>Assureurs</NavLink>}
     </nav>
   )
 }

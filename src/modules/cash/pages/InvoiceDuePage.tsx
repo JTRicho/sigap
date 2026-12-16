@@ -22,6 +22,7 @@ import {
 import type { InvoiceDue, PaymentMethod, Waiver } from '../types'
 import { InsuranceShares } from '../components/InsuranceShares'
 import { InsuranceCardDetails, InvoiceLines } from '../components/InvoiceLines'
+import { PriorAuthorizationForm } from '../components/PriorAuthorizationForm'
 
 interface Flow {
   ticketId?: string
@@ -315,6 +316,9 @@ export function InvoiceDuePage() {
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
                 <InsuranceCardDetails insurer={data.insurer} priorAuthorization={data.invoice.prior_authorization_number} />
               </dl>
+            )}
+            {data.insurer && data.invoice.status !== 'CANCELLED' && (
+              <PriorAuthorizationForm invoiceId={data.invoice.id} current={data.invoice.prior_authorization_number} />
             )}
             <InvoiceLines items={data.items} insured={data.insurer !== null} cellClass="py-1.5 pr-3" className="w-full text-left text-sm" />
             <WaiverHistory waivers={data.waivers} />

@@ -9,7 +9,7 @@ import { ServiceError } from '@/core/data/serviceError'
 import * as cashService from '@/modules/cash/services/cashService'
 import type { CatalogItem, SessionPayment } from '@/modules/cash/types'
 import * as financeService from './services/financeService'
-import type { SessionSummary } from './types'
+import type { Insurer, SessionSummary } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -30,6 +30,11 @@ vi.mock('./services/financeService', async (importOriginal) => {
     cancelInvoice: vi.fn(),
     listFullCatalog: vi.fn(),
     saveCatalogItem: vi.fn(),
+    catalogItemHistory: vi.fn(),
+    listInsurers: vi.fn(),
+    saveInsurer: vi.fn(),
+    insurerHistory: vi.fn(),
+    insurerReceivables: vi.fn(),
   }
 })
 
@@ -323,7 +328,7 @@ describe('catalogue des prix', () => {
     renderAt('/finances/catalogue')
     expect(await screen.findByText('retiré')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Modifier Consultation générale' }))
-    const price = screen.getByLabelText('Prix (FCFA)')
+    const price = screen.getByLabelText('Prix non assuré (FCFA)')
     await userEvent.clear(price)
     await userEvent.type(price, '6 000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
@@ -344,7 +349,7 @@ describe('catalogue des prix', () => {
     await userEvent.type(screen.getByLabelText('Code'), 'ecg')
     expect(screen.getByLabelText('Code')).toHaveValue('ECG')
     await userEvent.type(screen.getByLabelText('Libellé'), 'Électrocardiogramme')
-    await userEvent.type(screen.getByLabelText('Prix (FCFA)'), '8000')
+    await userEvent.type(screen.getByLabelText('Prix non assuré (FCFA)'), '8000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({
       id: undefined, code: 'ECG', unitPrice: 8000, expectedUpdatedAt: undefined,
@@ -362,12 +367,12 @@ describe('catalogue des prix', () => {
       .mockResolvedValueOnce({ ...newer, unit_price: 6000 })
     renderAt('/finances/catalogue')
     await userEvent.click(await screen.findByRole('button', { name: 'Modifier Consultation générale' }))
-    const price = screen.getByLabelText('Prix (FCFA)')
+    const price = screen.getByLabelText('Prix non assuré (FCFA)')
     await userEvent.clear(price)
     await userEvent.type(price, '6000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    expect(await screen.findByText(/modifié par quelqu’un d’autre \(prix actuel : 5 500 FCFA/)).toBeInTheDocument()
-    expect(screen.getByLabelText('Prix (FCFA)')).toHaveValue('6000')
+    expect(await screen.findByText(/modifié par quelqu’un d’autre \(prix actuels : non assuré 5 500 FCFA/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Prix non assuré (FCFA)')).toHaveValue('6000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(service.saveCatalogItem).toHaveBeenLastCalledWith(expect.objectContaining({
       unitPrice: 6000, expectedUpdatedAt: newer.updated_at,
@@ -393,5 +398,136 @@ describe('catalogue des prix', () => {
     await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({
       taxRate: 18.5, isActive: false,
     })))
+  })
+})
+
+describe('catalogue : tarif assuré et historique', () => {
+  it('enregistre les deux prix ; prix assuré vide = même prix', async () => {
+    loginAs(DF)
+    const cons = item('c1', 'CONS-GEN', 'Consultation générale', 5000)
+    service.listFullCatalog.mockResolvedValue([{ ...cons, insured_price: 4000 }])
+    service.saveCatalogItem.mockResolvedValue(cons)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier Consultation générale' }))
+    const insured = screen.getByLabelText('Prix assuré (FCFA)')
+    expect(insured).toHaveValue('4000')
+    await userEvent.clear(insured)
+    await userEvent.type(insured, '4 500')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({ unitPrice: 5000, insuredPrice: 4500 })))
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier Consultation générale' }))
+    await userEvent.clear(screen.getByLabelText('Prix assuré (FCFA)'))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenLastCalledWith(expect.objectContaining({ unitPrice: 5000, insuredPrice: 5000 })))
+  })
+
+  it('montre qui a changé un prix, quand, avant et après', async () => {
+    loginAs(DF)
+    service.listFullCatalog.mockResolvedValue([item('c1', 'CONS-GEN', 'Consultation générale', 5000)])
+    service.catalogItemHistory.mockResolvedValue([
+      { occurred_at: '2026-12-16T09:15:00Z', action: 'UPDATE', user_name: 'Directeur Finances', changed_fields: ['insured_price'],
+        old_values: { insured_price: 5000 }, new_values: { insured_price: 4000 } },
+    ])
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: 'Historique de Consultation générale' }))
+    const box = await screen.findByRole('region', { name: 'Historique des prix : Consultation générale' })
+    expect(await within(box).findByText(/Prix assuré : 5\u202f?\s?000 FCFA → 4\u202f?\s?000 FCFA/)).toBeInTheDocument()
+    expect(within(box).getByText('Directeur Finances')).toBeInTheDocument()
+    expect(service.catalogItemHistory).toHaveBeenCalledWith('c1')
+  })
+})
+
+describe('assureurs', () => {
+  const MANAGER: UserContext = { ...DF, permissions: [...DF.permissions, 'insurance.manage'] }
+  const ASD: Insurer = {
+    id: 'a1', code: 'ASD', name: 'Assurance Santé Démo', correspondent_name: 'Dr KOUDOU', correspondent_phone: '+229 01 00 00 00',
+    correspondent_email: null, address: 'Cotonou', phone: null, email: null, is_active: true, updated_at: '2026-12-16T08:00:00Z',
+    rates: { CONSULTATION: 80, LABORATORY: 70.5 },
+  }
+
+  beforeEach(() => {
+    service.insurerReceivables.mockResolvedValue([])
+  })
+
+  it('un rôle qui ne gère que les assureurs arrive sur la liste des assureurs', async () => {
+    loginAs({ ...DF, permissions: ['insurance.manage'] })
+    service.listInsurers.mockResolvedValue([ASD])
+    renderAt('/finances')
+    expect(await screen.findByText(/Taux habituels : Consultation 80 % · Laboratoire 70,5 %/)).toBeInTheDocument()
+  })
+
+  it('ajoute un assureur avec ses taux habituels', async () => {
+    loginAs(MANAGER)
+    service.listInsurers.mockResolvedValue([])
+    service.saveInsurer.mockResolvedValue()
+    renderAt('/finances/assureurs')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter un assureur' }))
+    await userEvent.type(screen.getByLabelText('Code / sigle'), 'nsia')
+    await userEvent.type(screen.getByLabelText('Nom complet'), 'NSIA Assurances')
+    await userEvent.type(screen.getByLabelText('Consultation'), '150')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('entre 0 et 100')
+    await userEvent.clear(screen.getByLabelText('Consultation'))
+    await userEvent.type(screen.getByLabelText('Consultation'), '80')
+    await userEvent.type(screen.getByLabelText('Laboratoire'), '70,5')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveInsurer).toHaveBeenCalledWith(expect.objectContaining({
+      id: undefined, name: 'NSIA Assurances', isActive: true, rates: { CONSULTATION: 80, LABORATORY: 70.5 }, expectedUpdatedAt: undefined,
+    })))
+    expect(await screen.findByText('« NSIA Assurances » ajouté à la liste des assureurs.')).toBeInTheDocument()
+  })
+
+  it('modifie un assureur en envoyant la version lue et montre un conflit', async () => {
+    loginAs(MANAGER)
+    const newer = { ...ASD, phone: '+229 21 00 00 00', updated_at: '2026-12-16T09:30:00Z' }
+    service.listInsurers.mockResolvedValueOnce([ASD]).mockResolvedValue([newer])
+    service.saveInsurer.mockRejectedValueOnce(new ServiceError('Modifié entre-temps.', '40001')).mockResolvedValueOnce()
+    renderAt('/finances/assureurs')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier Assurance Santé Démo' }))
+    expect(screen.getByLabelText('Consultation')).toHaveValue('80')
+    await userEvent.click(screen.getByLabelText(/Assureur actif/))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveInsurer).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'a1', isActive: false, rates: { CONSULTATION: 80, LABORATORY: 70.5 }, expectedUpdatedAt: ASD.updated_at,
+    })))
+    expect(await screen.findByRole('alert')).toHaveTextContent('modifié par quelqu’un d’autre')
+    // La saisie est gardée et le nouvel envoi porte la version à jour.
+    expect(screen.getByLabelText(/Assureur actif/)).not.toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveInsurer).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: 'a1', isActive: false, expectedUpdatedAt: newer.updated_at,
+    })))
+  })
+
+  it('historique d’un assureur, y compris ses taux', async () => {
+    loginAs(MANAGER)
+    service.listInsurers.mockResolvedValue([ASD])
+    service.insurerHistory.mockResolvedValue([
+      { occurred_at: '2026-12-16T10:00:00Z', table_name: 'insurer_default_rates', action: 'UPDATE', user_name: 'Comptable Démo',
+        changed_fields: ['coverage_rate'], old_values: { category: 'CONSULTATION', coverage_rate: 70 }, new_values: { category: 'CONSULTATION', coverage_rate: 80 } },
+      { occurred_at: '2026-12-16T09:00:00Z', table_name: 'insurers', action: 'UPDATE', user_name: 'Comptable Démo',
+        changed_fields: ['phone'], old_values: { phone: null }, new_values: { phone: '+229 21 00 00 00' } },
+    ])
+    renderAt('/finances/assureurs')
+    await userEvent.click(await screen.findByRole('button', { name: 'Historique de Assurance Santé Démo' }))
+    expect(await screen.findByText('Taux Consultation : 70 % → 80 %')).toBeInTheDocument()
+    expect(screen.getByText('Téléphone : (vide) → +229 21 00 00 00')).toBeInTheDocument()
+  })
+
+  it('montants dus par assureur sur une période', async () => {
+    loginAs(MANAGER)
+    service.listInsurers.mockResolvedValue([ASD])
+    service.insurerReceivables.mockResolvedValue([
+      { insurer_id: 'a1', insurer_code: 'ASD', insurer_name: 'Assurance Santé Démo', invoice_count: 3,
+        total_amount: 15000, insurer_amount: 12000, patient_amount: 3000 },
+    ])
+    renderAt('/finances/assureurs')
+    const section = (await screen.findByRole('heading', { name: 'Montants dus par les assureurs' })).closest('section')!
+    expect(await within(section).findByText('Total dû')).toBeInTheDocument()
+    expect(within(section).getAllByText(/12\u202f?\s?000 FCFA/)).toHaveLength(2)
+    await userEvent.type(within(section).getByLabelText('Du'), '2026-12-01')
+    await waitFor(() => expect(service.insurerReceivables).toHaveBeenLastCalledWith('2026-12-01', ''))
+    await userEvent.type(within(section).getByLabelText('Au'), '2026-11-01')
+    expect(await within(section).findByRole('alert')).toHaveTextContent('doit précéder')
   })
 })

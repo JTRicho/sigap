@@ -24,3 +24,41 @@ export const CATALOG_CATEGORIES: { value: string; label: string }[] = [
 export function categoryLabel(code: string): string {
   return CATALOG_CATEGORIES.find((c) => c.value === code)?.label ?? code
 }
+
+/** Une modification tracée (journal d'audit) : quand, qui, quoi. */
+export interface ChangeEntry {
+  occurred_at: string
+  /** Table modifiée (assureur ou ses taux), quand l'historique en mélange plusieurs. */
+  table_name?: string
+  action: string
+  user_name: string
+  changed_fields: string[] | null
+  old_values: Record<string, unknown> | null
+  new_values: Record<string, unknown> | null
+}
+
+export interface Insurer {
+  id: string
+  code: string
+  name: string
+  correspondent_name: string | null
+  correspondent_phone: string | null
+  correspondent_email: string | null
+  address: string | null
+  phone: string | null
+  email: string | null
+  is_active: boolean
+  updated_at: string
+  /** Taux habituels proposés pour une nouvelle carte, par catégorie (%). */
+  rates: Record<string, number>
+}
+
+export interface InsurerReceivable {
+  insurer_id: string
+  insurer_code: string
+  insurer_name: string
+  invoice_count: number
+  total_amount: number
+  insurer_amount: number
+  patient_amount: number
+}
