@@ -136,7 +136,7 @@ export function useInvoiceAndPay() {
     onError: (error) => {
       // Un prix, la carte ou ses taux ont changé entre-temps (40001) : on recharge le catalogue
       // et le devis pour afficher le nouveau total et la nouvelle part du patient.
-      if (error instanceof ServiceError && error.code === '40001') {
+      if (error instanceof ServiceError && (error.code === '40001' || error.code === '40P01')) {
         return Promise.all([
           queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
@@ -225,7 +225,7 @@ export function useRequestWaiver() {
         void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
         void queryClient.invalidateQueries({ queryKey: ['cash', 'deliveries-to-bill'] })
       }
-      if (error instanceof ServiceError && error.code === '40001') {
+      if (error instanceof ServiceError && (error.code === '40001' || error.code === '40P01')) {
         return Promise.all([
           queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),

@@ -99,6 +99,9 @@ begin
   -- une annulation ou un changement de taux en cours attend la facture (puis est refusé, la
   -- carte étant facturée), et la facture attend une modification déjà commencée. Après
   -- l'attente, la carte applicable est relue : si elle a changé, on recommence.
+  -- Même ordre de verrous que les fonctions sur les cartes (patient, puis carte) : sinon la clé
+  -- étrangère vers le patient, prise en fin d'insertion, pourrait se croiser avec elles.
+  perform 1 from public.patients p where p.id = new.patient_id for key share;
   for i in 1..5 loop
     v_card := app.applicable_patient_insurance(new.patient_id, new.invoice_date);
     exit when v_card is null;
