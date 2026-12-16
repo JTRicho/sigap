@@ -5,8 +5,9 @@ export const labKeys = {
   all: ['lab'] as const,
   tests: ['lab', 'tests'] as const,
   patient: (patientId: string) => ['lab', 'patient', patientId] as const,
-  order: (orderId: string) => ['lab', 'order', orderId] as const,
   billing: (orderId: string) => ['lab', 'billing', orderId] as const,
+  detail: (orderId: string) => ['lab', 'detail', orderId] as const,
+  worklist: (facilityId: string, since: string) => ['lab', 'worklist', facilityId, since] as const,
 }
 
 /** Catalogue des examens : change rarement. */
@@ -20,10 +21,6 @@ export function usePatientLabOrders(patientId: string, enabled: boolean) {
     queryFn: () => service.listForPatient(patientId),
     enabled: enabled && patientId !== '',
   })
-}
-
-export function useLabOrder(orderId: string) {
-  return useQuery({ queryKey: labKeys.order(orderId), queryFn: () => service.getLabOrder(orderId), enabled: orderId !== '' })
 }
 
 /** Où en est le paiement (à payer, payé, dispensé…). */
@@ -55,5 +52,57 @@ export function useCancelLabOrder() {
   return useMutation({
     mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) => service.cancelLabOrder(orderId, reason),
     onSuccess: invalidate,
+  })
+}
+
+/** Liste de travail : rafraîchie toutes les 30 secondes (les demandes arrivent pendant ce temps). */
+export function useWorklist(facilityId: string, since: string) {
+  return useQuery({
+    queryKey: labKeys.worklist(facilityId, since),
+    queryFn: () => service.getWorklist(facilityId, since || undefined),
+    enabled: facilityId !== '',
+    refetchInterval: 30_000,
+  })
+}
+
+export function useOrderDetail(orderId: string) {
+  return useQuery({ queryKey: labKeys.detail(orderId), queryFn: () => service.getOrderDetail(orderId), enabled: orderId !== '' })
+}
+
+function useLabMutation<T>(fn: (input: T) => Promise<unknown>) {
+  const invalidate = useInvalidate()
+  // Après un conflit (40001) ou un refus, on relit aussi la demande pour montrer son état réel.
+  return useMutation({ mutationFn: fn, onSettled: invalidate })
+}
+
+export function useCollectSamples() {
+  return useLabMutation((i: { orderId: string; samples: { sample_type: string; collected_at: string }[] }) =>
+    service.collectSamples(i.orderId, i.samples))
+}
+export function useRejectSample() {
+  return useLabMutation((i: { sampleId: string; reason: string }) => service.rejectSample(i.sampleId, i.reason))
+}
+export function useMarkNotDone() {
+  return useLabMutation((i: { itemId: string; reason: string }) => service.markNotDone(i.itemId, i.reason))
+}
+export function useValidateResults() {
+  return useLabMutation((i: { itemId: string; updatedAt: string }) => service.validateResults(i.itemId, i.updatedAt))
+}
+
+/** Saisie (et validation dans la foulée si demandé), ou correction d'un examen validé. */
+export function useSaveResults() {
+  return useLabMutation(async (i: {
+    itemId: string
+    values: { parameter_id: string; value: string }[]
+    comment: string
+    updatedAt: string
+    validate: boolean
+    correctionReason?: string
+  }) => {
+    if (i.correctionReason !== undefined) {
+      return service.correctResults(i.itemId, i.values, i.comment, i.correctionReason, i.updatedAt)
+    }
+    const saved = await service.enterResults(i.itemId, i.values, i.comment, i.updatedAt)
+    if (i.validate) await service.validateResults(i.itemId, saved.updated_at)
   })
 }

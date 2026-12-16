@@ -1,6 +1,9 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
-import type { LabItemStatus, LabOrder, LabOrderBilling, LabOrderRow, LabOrigin, LabPriority, LabSection, LabTestChoice } from '../types'
+import type {
+  LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
+  LabSampleRow, LabSection, LabTestChoice, LabValueInput, LabWorklistRow,
+} from '../types'
 
 const ORDER_SELECT =
   '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), '
@@ -103,14 +106,149 @@ export async function listForPatient(patientId: string): Promise<LabOrder[]> {
   return (data as unknown as OrderJoin[]).map(toOrder)
 }
 
-export async function getLabOrder(orderId: string): Promise<LabOrder | null> {
-  const { data, error } = await getSupabase().from('lab_orders').select(ORDER_SELECT).eq('id', orderId).maybeSingle()
-  if (error) throw toServiceError(error)
-  return data ? toOrder(data as unknown as OrderJoin) : null
-}
-
 export async function getLabOrderBilling(orderId: string): Promise<LabOrderBilling> {
   const { data, error } = await getSupabase().rpc('lab_order_billing', { p_order_id: orderId })
   if (error) throw toServiceError(error)
   return data as unknown as LabOrderBilling
+}
+
+// ---------------------------------------------------------------------------
+// Laboratoire : liste de travail, prélèvements, résultats
+// ---------------------------------------------------------------------------
+
+export async function getWorklist(facilityId: string, since?: string): Promise<LabWorklistRow[]> {
+  const { data, error } = await getSupabase().rpc('lab_worklist', { p_facility_id: facilityId, p_since: since })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+const DETAIL_SELECT =
+  '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), '
+  + 'lab_samples(*, collector:profiles!lab_samples_collected_by_fkey(display_name)), '
+  + 'lab_order_items(id, status, version, updated_at, sample_id, entered_at, validated_at, correction_reason, not_done_reason, '
+  + 'enterer:profiles!lab_order_items_entered_by_fkey(display_name), validator:profiles!lab_order_items_validated_by_fkey(display_name), '
+  + 'lab_tests(id, code, name, sample_type, display_order, lab_test_parameters(*, lab_reference_ranges(*))))'
+
+interface DetailJoin extends LabOrderRow {
+  prescriber: { display_name: string } | null
+  lab_samples: (LabSampleRow & { collector: { display_name: string } | null })[]
+  lab_order_items: {
+    id: string
+    status: string
+    version: number
+    updated_at: string
+    sample_id: string | null
+    entered_at: string | null
+    validated_at: string | null
+    correction_reason: string | null
+    not_done_reason: string | null
+    enterer: { display_name: string } | null
+    validator: { display_name: string } | null
+    lab_tests: {
+      id: string
+      code: string
+      name: string
+      sample_type: string
+      display_order: number
+      lab_test_parameters: (LabParameter & { lab_reference_ranges: LabRange[] })[]
+    }
+  }[]
+}
+
+/** Demande complète : examens, paramètres et normes, prélèvements, résultats et commentaires lisibles. */
+export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | null> {
+  const supabase = getSupabase()
+  const { data, error } = await supabase.from('lab_orders').select(DETAIL_SELECT).eq('id', orderId).maybeSingle()
+  if (error) throw toServiceError(error)
+  if (!data) return null
+  const row = data as unknown as DetailJoin
+  const itemIds = row.lab_order_items.map((i) => i.id)
+  const [results, notes] = await Promise.all([
+    supabase.from('lab_results').select('*').in('lab_order_item_id', itemIds).order('version'),
+    supabase.from('lab_result_notes').select('*').in('lab_order_item_id', itemIds).order('version'),
+  ])
+  if (results.error) throw toServiceError(results.error)
+  if (notes.error) throw toServiceError(notes.error)
+  const { prescriber, lab_samples, lab_order_items, ...order } = row
+  const items: LabItemDetail[] = lab_order_items
+    .map((i) => ({
+      id: i.id,
+      status: i.status as LabItemStatus,
+      version: i.version,
+      updated_at: i.updated_at,
+      sample_id: i.sample_id,
+      entered_at: i.entered_at,
+      entered_by_name: i.enterer?.display_name ?? null,
+      validated_at: i.validated_at,
+      validated_by_name: i.validator?.display_name ?? null,
+      correction_reason: i.correction_reason,
+      not_done_reason: i.not_done_reason,
+      test: {
+        id: i.lab_tests.id,
+        code: i.lab_tests.code,
+        name: i.lab_tests.name,
+        sample_type: i.lab_tests.sample_type,
+        display_order: i.lab_tests.display_order,
+      },
+      parameters: [...i.lab_tests.lab_test_parameters]
+        .sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name, 'fr'))
+        .map(({ lab_reference_ranges, ...p }) => ({ ...p, ranges: lab_reference_ranges })),
+      results: results.data.filter((r) => r.lab_order_item_id === i.id),
+      notes: notes.data.filter((n) => n.lab_order_item_id === i.id),
+    }))
+    .sort((a, b) => a.test.display_order - b.test.display_order || a.test.name.localeCompare(b.test.name, 'fr'))
+  return {
+    order,
+    prescriber_name: prescriber?.display_name ?? null,
+    items,
+    samples: lab_samples
+      .map(({ collector, ...s }) => ({ ...s, collector_name: collector?.display_name ?? null }))
+      .sort((a, b) => a.collected_at.localeCompare(b.collected_at)),
+  }
+}
+
+export async function collectSamples(orderId: string, samples: { sample_type: string; collected_at: string }[]): Promise<void> {
+  const { error } = await getSupabase().rpc('collect_lab_samples', { p_order_id: orderId, p_samples: samples })
+  if (error) throw toServiceError(error)
+}
+
+export async function rejectSample(sampleId: string, reason: string): Promise<void> {
+  const { error } = await getSupabase().rpc('reject_lab_sample', { p_sample_id: sampleId, p_reason: reason.trim() })
+  if (error) throw toServiceError(error)
+}
+
+/** Rend l'examen mis à jour (son nouvel updated_at sert à valider juste après). */
+export async function enterResults(itemId: string, values: LabValueInput[], comment: string, expectedUpdatedAt: string): Promise<{ updated_at: string }> {
+  const { data, error } = await getSupabase().rpc('enter_lab_results', {
+    p_item_id: itemId,
+    p_values: values,
+    // Pas de valeur par défaut côté base : null (jamais absent), sinon la fonction est introuvable.
+    p_comment: comment.trim() || null,
+    p_expected_updated_at: expectedUpdatedAt,
+  } as never)
+  if (error) throw toServiceError(error)
+  return data as { updated_at: string }
+}
+
+export async function validateResults(itemId: string, expectedUpdatedAt: string): Promise<void> {
+  const { error } = await getSupabase().rpc('validate_lab_results', { p_item_id: itemId, p_expected_updated_at: expectedUpdatedAt })
+  if (error) throw toServiceError(error)
+}
+
+export async function correctResults(itemId: string, values: LabValueInput[], comment: string, reason: string,
+  expectedUpdatedAt: string): Promise<void> {
+  const { error } = await getSupabase().rpc('correct_lab_results', {
+    p_item_id: itemId,
+    p_values: values,
+    // Pas de valeur par défaut côté base : null (jamais absent), sinon la fonction est introuvable.
+    p_comment: comment.trim() || null,
+    p_reason: reason.trim(),
+    p_expected_updated_at: expectedUpdatedAt,
+  } as never)
+  if (error) throw toServiceError(error)
+}
+
+export async function markNotDone(itemId: string, reason: string): Promise<void> {
+  const { error } = await getSupabase().rpc('mark_lab_item_not_done', { p_item_id: itemId, p_reason: reason.trim() })
+  if (error) throw toServiceError(error)
 }

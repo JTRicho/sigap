@@ -6,14 +6,18 @@ import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
-import { BILLING_LABELS, ITEM_STATUS_LABELS } from '../components/labDisplay'
+import { CollectSection } from '../components/CollectSection'
+import { ItemCard, type LabPatientInfo } from '../components/ItemCard'
+import { BILLING_LABELS } from '../components/labDisplay'
 import { safeReturn } from '../components/labPaths'
+import { isCritical } from '../components/labResults'
 import { OrderStatusBadge, PriorityBadge } from '../components/Parts'
+import { SamplesSection } from '../components/SamplesSection'
 import { TextAreaField } from '../components/TextAreaField'
-import { useCancelLabOrder, useLabOrder, useLabOrderBilling } from '../hooks/useLab'
-import type { LabOrder, LabOrderStatus, LabPriority } from '../types'
+import { useCancelLabOrder, useLabOrderBilling, useOrderDetail } from '../hooks/useLab'
+import type { LabOrderRow, LabOrderStatus, LabPriority } from '../types'
 
-function CancelForm({ order, onDone }: { order: LabOrder; onDone: () => void }) {
+function CancelForm({ order, onDone }: { order: LabOrderRow; onDone: () => void }) {
   const cancel = useCancelLabOrder()
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -39,33 +43,52 @@ function CancelForm({ order, onDone }: { order: LabOrder; onDone: () => void }) 
   )
 }
 
-/** Détail d'une demande d'examens : examens, état, paiement ; annulation avant prélèvement. */
+/**
+ * Détail d'une demande d'examens. Prescripteur : examens, paiement, résultats validés, annulation
+ * avant prélèvement. Laboratoire : prélèvement, refus d'un tube, saisie, validation, correction.
+ */
 export function LabOrderPage() {
   const { orderId = '' } = useParams()
   const [params] = useSearchParams()
-  const { data: order, isPending, isError, error } = useLabOrder(orderId)
-  const billing = useLabOrderBilling(orderId, order !== undefined && order !== null)
+  const { data, isPending, isError, error } = useOrderDetail(orderId)
+  const order = data?.order
+  const billing = useLabOrderBilling(orderId, order !== undefined)
   const canRequest = useCan('lab.request')
   const canCollect = useCan('lab.collect')
   const canCancel = canRequest || canCollect
-  const patient = usePatient(order?.patient_id ?? '').data?.patient
   const [cancelling, setCancelling] = useState(false)
+  const patient = usePatient(order?.patient_id ?? '').data?.patient
   const backTo = safeReturn(params.get('retour'), order ? `/patients/${order.patient_id}` : '/patients')
-  // Annulation possible avant tout prélèvement et tant que rien n'est facturé (sinon : la caisse d'abord).
-  const cancellable = order?.status === 'REQUESTED' && order.items.every((i) => i.status === 'PENDING')
-  // Tant que l'état du paiement n'est pas connu, on ne propose pas l'annulation.
+  const items = data?.items ?? []
+  const cancellable = order?.status === 'REQUESTED' && items.every((i) => i.status === 'PENDING')
+  // Tant que l'état du paiement n'est pas connu, on ne propose ni l'annulation ni le prélèvement.
   const billed = !billing.isSuccess || billing.data.status !== 'NOT_BILLED'
+  const paid = billing.isSuccess && (billing.data.status === 'PAID' || billing.data.status === 'WAIVED')
+  const active = order !== undefined && order.status !== 'CANCELLED'
+  const patientInfo: LabPatientInfo = {
+    name: patient ? patientFullName(patient) : '…',
+    number: patient?.patient_number ?? '',
+    sexAge: patient ? patientSexAge(patient) : '',
+    gender: patient?.gender ?? null,
+    birthDate: patient?.birth_date ?? null,
+    prescriberName: data?.prescriber_name ?? null,
+  }
+  const sampleTimes = new Map((data?.samples ?? []).map((s) => [s.id, s.collected_at]))
+  const criticalTests = items.filter((i) => i.status === 'VALIDATED'
+    && i.results.some((r) => r.version === i.version && isCritical(r.flag))).map((i) => i.test.name)
+  // Le patient reste dans le bandeau pendant la saisie : pas de résultat sur le mauvais dossier.
+  const title = order ? `Demande ${order.order_number}${patient ? ` — ${patientFullName(patient)} (${patientSexAge(patient)})` : ''}` : 'Demande d’examens'
 
   return (
-    <ModulePage color="lab" title={order ? `Demande d’examens ${order.order_number}` : 'Demande d’examens'} icon="flask">
+    <ModulePage color="lab" title={title} icon="flask">
       {isPending ? (
         <p className="text-slate-600">Chargement…</p>
-      ) : isError ? (
+      ) : isError && !data ? (
         <p role="alert" className="text-red-800">{error.message}</p>
-      ) : !order ? (
+      ) : !data || !order ? (
         <p className="text-slate-700">Cette demande d’examens est introuvable.</p>
       ) : (
-        <div className="max-w-3xl space-y-4">
+        <div className="max-w-4xl space-y-4">
           {patient && (
             <div>
               <h2 className="text-2xl font-light text-(--mod)">
@@ -76,6 +99,11 @@ export function LabOrderPage() {
               </p>
             </div>
           )}
+          {criticalTests.length > 0 && (
+            <p role="status" className="rounded-sm bg-red-700 px-3 py-2 text-sm font-semibold text-white">
+              Valeur critique : {criticalTests.join(', ')}.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge status={order.status as LabOrderStatus} />
             <PriorityBadge priority={order.priority as LabPriority} />
@@ -83,7 +111,7 @@ export function LabOrderPage() {
           </div>
           <dl className="grid grid-cols-[12rem_1fr] gap-y-1 text-sm">
             <dt className="text-slate-600">Demandée le</dt>
-            <dd>{formatDayTime(order.requested_at)}{order.prescriber_name ? ` par ${order.prescriber_name}` : ''}</dd>
+            <dd>{formatDayTime(order.requested_at)}{data.prescriber_name ? ` par ${data.prescriber_name}` : ''}</dd>
             {order.clinical_info && (<><dt className="text-slate-600">Renseignements cliniques</dt><dd className="whitespace-pre-line">{order.clinical_info}</dd></>)}
             {order.status !== 'CANCELLED' && (
               <>
@@ -107,19 +135,30 @@ export function LabOrderPage() {
             )}
           </dl>
 
+          {canCollect && active && billing.isSuccess && (
+            <CollectSection
+              orderId={order.id}
+              patientLine={patient ? `${patientFullName(patient)}, ${patient.patient_number}, ${patientSexAge(patient)}` : ''}
+              items={items}
+              canCollect={order.priority === 'URGENT' || paid}
+              waitingReason={billing.data.status === 'WAIVER_PENDING'
+                ? 'Dispense demandée, en attente de la décision : prélèvement après la décision.'
+                : 'Pas encore payée : le patient passe d’abord à la caisse.'}
+            />
+          )}
+
+          <SamplesSection samples={data.samples} items={items} canReject={canCollect && active} />
+
           <section aria-labelledby="lab-items">
             <h3 id="lab-items" className="mb-1 font-semibold text-(--mod)">Examens demandés</h3>
-            <ul className="divide-y divide-slate-100 rounded-sm border border-slate-200 text-sm">
-              {order.items.map((i) => (
-                <li key={i.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
-                  <span className="flex-1">{i.test_name}</span>
-                  <span className="text-slate-700">{order.status === 'CANCELLED' ? '—' : ITEM_STATUS_LABELS[i.status]}</span>
-                  {i.status === 'NOT_DONE' && i.not_done_reason && <span className="w-full text-xs text-slate-600">{i.not_done_reason}</span>}
-                </li>
+            <ul className="divide-y divide-slate-200 rounded-sm border border-slate-200">
+              {items.map((i) => (
+                <ItemCard key={i.id} item={i} patient={patientInfo} active={active}
+                  collectedAt={i.sample_id ? (sampleTimes.get(i.sample_id) ?? null) : null} />
               ))}
             </ul>
-            {order.status !== 'CANCELLED' && (
-              <p className="mt-1 text-xs text-slate-600">Les résultats s’afficheront ici dès que le laboratoire les aura validés.</p>
+            {active && order.status !== 'COMPLETED' && (
+              <p className="mt-1 text-xs text-slate-600">Les résultats s’affichent pour le prescripteur dès qu’ils sont validés.</p>
             )}
           </section>
 
