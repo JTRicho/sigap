@@ -1,6 +1,6 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
-import { LabHomePage } from './pages/LabHomePage'
+import { LabIndexPage } from './pages/LabIndexPage'
 import { LabOrderPage } from './pages/LabOrderPage'
 import { LabRequestPage } from './pages/LabRequestPage'
 
@@ -13,7 +13,7 @@ export const labRoutes: RouteObject = {
     </RequirePermission>
   ),
   children: [
-    { index: true, element: <LabHomePage /> },
+    { index: true, element: <LabIndexPage /> },
     {
       path: 'demande',
       element: (

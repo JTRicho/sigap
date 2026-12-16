@@ -30,7 +30,7 @@ export const ORDER_STATUS_LABELS: Record<LabOrderStatus, string> = {
   REQUESTED: 'Demandée',
   IN_PROGRESS: 'En cours au laboratoire',
   PARTIAL: 'Résultats partiels',
-  COMPLETED: 'Résultats complets',
+  COMPLETED: 'Terminée',
   CANCELLED: 'Annulée',
 }
 export const ORDER_STATUS_TONES: Record<LabOrderStatus, string> = {
