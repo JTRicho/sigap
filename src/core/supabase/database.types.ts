@@ -999,14 +999,14 @@ isOneToOne: false
                   ]
                 },"patient_insurances": {
                   Row: {
-                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"card_number": string,"created_at": string,"created_by": string | null,"id": string,"insurer_id": string,"organization_id": string,"patient_id": string,"policy_number": string | null,"replaced_at": string | null,"replaced_by": string | null,"status": string,"subscriber_name": string | null,"updated_at": string,"updated_by": string | null,"valid_from": string,"valid_to": string
+                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"card_number": string,"created_at": string,"created_by": string | null,"id": string,"insurer_id": string,"organization_id": string,"patient_id": string,"policy_number": string | null,"replaced_at": string | null,"replaced_by": string | null,"replaces_id": string | null,"status": string,"subscriber_name": string | null,"updated_at": string,"updated_by": string | null,"valid_from": string,"valid_to": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"card_number": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insurer_id": string,"organization_id": string,"patient_id": string,"policy_number"?: string | null,"replaced_at"?: string | null,"replaced_by"?: string | null,"status"?: string,"subscriber_name"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"valid_from": string,"valid_to": string
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"card_number": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insurer_id": string,"organization_id": string,"patient_id": string,"policy_number"?: string | null,"replaced_at"?: string | null,"replaced_by"?: string | null,"replaces_id"?: string | null,"status"?: string,"subscriber_name"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"valid_from": string,"valid_to": string
                   }
                   Update: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"card_number"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insurer_id"?: string,"organization_id"?: string,"patient_id"?: string,"policy_number"?: string | null,"replaced_at"?: string | null,"replaced_by"?: string | null,"status"?: string,"subscriber_name"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"valid_from"?: string,"valid_to"?: string
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"card_number"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insurer_id"?: string,"organization_id"?: string,"patient_id"?: string,"policy_number"?: string | null,"replaced_at"?: string | null,"replaced_by"?: string | null,"replaces_id"?: string | null,"status"?: string,"subscriber_name"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"valid_from"?: string,"valid_to"?: string
                   }
                   Relationships: [
                     {
@@ -1039,6 +1039,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_insurances_replaces_same_org"
+      columns: ["replaces_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patient_insurances"
+      referencedColumns: ["id","organization_id"]
     }
                   ]
                 },"patients": {
@@ -1924,6 +1930,7 @@ isOneToOne: false
 "policy_number": string | null,
 "replaced_at": string | null,
 "replaced_by": string | null,
+"replaces_id": string | null,
 "status": string,
 "subscriber_name": string | null,
 "updated_at": string,
@@ -2182,7 +2189,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "cancel_patient_insurance":
-{ Args: { "p_insurance_id": string,"p_reason": string }; Returns: {
+{ Args: { "p_expected_updated_at": string,"p_insurance_id": string,"p_reason": string }; Returns: {
               "cancel_reason": string | null,
 "cancelled_at": string | null,
 "cancelled_by": string | null,
@@ -2196,6 +2203,7 @@ isOneToOne: false
 "policy_number": string | null,
 "replaced_at": string | null,
 "replaced_by": string | null,
+"replaces_id": string | null,
 "status": string,
 "subscriber_name": string | null,
 "updated_at": string,
@@ -2668,7 +2676,7 @@ isOneToOne: false
       } },
 "patient_insurance_status":
 { Args: { "p_patient_id": string }; Returns: {
-              "card_number": string,"days_left": number,"insurance_type": string,"insurer_code": string,"insurer_id": string,"insurer_name": string,"patient_insurance_id": string,"state": string,"valid_from": string,"valid_to": string
+              "card_number": string,"days_left": number,"insurance_type": string,"insurer_code": string,"insurer_id": string,"insurer_name": string,"next_valid_from": string,"patient_insurance_id": string,"state": string,"valid_from": string,"valid_to": string
             }[]
                            },
 "pay_invoice_balance":
@@ -3608,7 +3616,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "update_patient_insurance":
-{ Args: { "p_card_number": string,"p_expected_updated_at": string,"p_insurance_id": string,"p_insurer_id": string,"p_policy_number"?: string,"p_rates"?: Json,"p_subscriber_name"?: string,"p_valid_from": string,"p_valid_to": string }; Returns: {
+{ Args: { "p_card_number": string,"p_expected_updated_at": string,"p_insurance_id": string,"p_policy_number"?: string,"p_rates"?: Json,"p_subscriber_name"?: string,"p_valid_from": string,"p_valid_to": string }; Returns: {
               "cancel_reason": string | null,
 "cancelled_at": string | null,
 "cancelled_by": string | null,
@@ -3622,6 +3630,7 @@ isOneToOne: false
 "policy_number": string | null,
 "replaced_at": string | null,
 "replaced_by": string | null,
+"replaces_id": string | null,
 "status": string,
 "subscriber_name": string | null,
 "updated_at": string,

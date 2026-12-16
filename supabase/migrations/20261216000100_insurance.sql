@@ -135,6 +135,7 @@ create table public.patient_insurances (
   status          varchar(20)  not null default 'ACTIVE' check (status in ('ACTIVE', 'REPLACED', 'CANCELLED')),
   replaced_at     timestamptz,
   replaced_by     uuid         references public.profiles (id),
+  replaces_id     uuid,
   cancelled_at    timestamptz,
   cancelled_by    uuid         references public.profiles (id),
   cancel_reason   varchar(200),
@@ -147,6 +148,8 @@ create table public.patient_insurances (
     foreign key (patient_id, organization_id) references public.patients (id, organization_id),
   constraint patient_insurances_insurer_same_org
     foreign key (insurer_id, organization_id) references public.insurers (id, organization_id),
+  constraint patient_insurances_replaces_same_org
+    foreign key (replaces_id, organization_id) references public.patient_insurances (id, organization_id),
   constraint patient_insurances_dates check (valid_to >= valid_from),
   constraint patient_insurances_replaced_coherent
     check ((status = 'REPLACED') = (replaced_at is not null)),
@@ -156,11 +159,15 @@ create table public.patient_insurances (
 );
 comment on table public.patient_insurances is
   'Cartes d''assurance d''un patient. Une seule ACTIVE ; une nouvelle carte remplace l''ancienne (REPLACED), qui reste pour l''historique.';
+comment on column public.patient_insurances.replaces_id is 'Carte que celle-ci a remplacée (reste appliquée jusqu''à la date d''effet de la nouvelle).';
 comment on column public.patient_insurances.subscriber_name is 'Entité souscriptrice (employeur, association…) qui a souscrit la police.';
 create unique index patient_insurances_one_active on public.patient_insurances (patient_id) where status = 'ACTIVE';
--- Une même carte ne peut pas être active sur deux dossiers (doublon de patient probable).
+-- Une même carte ne peut pas être active sur deux dossiers (doublon de patient probable) ;
+-- comparaison sans espaces, tirets ni points (« ASD 123 » = « ASD-123 »).
 create unique index patient_insurances_card_active
-  on public.patient_insurances (insurer_id, upper(card_number)) where status = 'ACTIVE';
+  on public.patient_insurances (insurer_id, regexp_replace(upper(card_number), '[^A-Z0-9]', '', 'g'))
+  where status = 'ACTIVE';
+create index patient_insurances_replaces_idx on public.patient_insurances (replaces_id);
 create index patient_insurances_insurer_idx on public.patient_insurances (insurer_id);
 
 -- Taux de prise en charge propres à la carte, par catégorie d'actes.
@@ -365,6 +372,10 @@ begin
   if p_valid_from < date '2000-01-01' or p_valid_to > date '2100-12-31' then
     raise exception 'Dates de validité invalides.' using errcode = '22023';
   end if;
+  if p_valid_to > p_valid_from + interval '5 years' then
+    raise exception 'Une carte valable plus de 5 ans est sans doute une erreur de saisie : vérifiez les dates.'
+      using errcode = '22023';
+  end if;
 end;
 $$;
 
@@ -471,7 +482,10 @@ comment on function public.save_insurer is
 -- add_patient_insurance : saisit la carte d'un patient (patient.update).
 -- S'il a déjà une carte active, elle est REMPLACÉE : l'écran envoie son identifiant
 -- (p_replaces_id) pour ne pas remplacer une carte qu'il n'a pas vue (sinon 40001).
--- p_rates vide (null) = taux habituels de l'assureur. Le patient devient « assuré ».
+-- Renouvellement saisi en avance : l'ancienne carte reste appliquée jusqu'à la date d'effet
+-- de la nouvelle (voir app.applicable_patient_insurance).
+-- p_rates vide (null) = taux habituels de l'assureur. Au moins un taux doit être > 0.
+-- Une carte déjà expirée est refusée. Le patient devient « assuré ».
 -- -----------------------------------------------------------------------------
 create or replace function public.add_patient_insurance(
   p_patient_id      uuid,
@@ -507,13 +521,22 @@ begin
     raise exception 'Ce patient est décédé : on ne lui ajoute pas de carte.' using errcode = '22023';
   end if;
 
-  select i.* into v_insurer from public.insurers i where i.id = p_insurer_id and i.organization_id = v_org;
+  -- Verrou partagé : une désactivation simultanée de l'assureur attend la fin de cet ajout.
+  select i.* into v_insurer from public.insurers i
+  where i.id = p_insurer_id and i.organization_id = v_org
+  for share;
   if not found or not v_insurer.is_active then
     raise exception 'Choisissez un assureur actif de la liste.' using errcode = '22023';
   end if;
   perform app.validate_insurance_card(p_card_number, p_policy_number, p_subscriber_name, p_valid_from, p_valid_to);
+  if p_valid_to < app.org_today(v_org) then
+    raise exception 'Cette carte est déjà expirée : elle ne peut pas être appliquée.' using errcode = '22023';
+  end if;
   v_rates := case when p_rates is null then app.insurer_rates_json(v_insurer.id)
                   else app.clean_coverage_rates(p_rates) end;
+  if v_rates = '{}'::jsonb then
+    raise exception 'Indiquez au moins un taux de prise en charge supérieur à 0 %%.' using errcode = '22023';
+  end if;
 
   select pi.* into v_current from public.patient_insurances pi
   where pi.patient_id = p_patient_id and pi.status = 'ACTIVE';
@@ -531,9 +554,10 @@ begin
   end if;
 
   insert into public.patient_insurances (organization_id, patient_id, insurer_id, card_number, policy_number,
-                                         subscriber_name, valid_from, valid_to)
+                                         subscriber_name, valid_from, valid_to, replaces_id)
   values (v_org, p_patient_id, v_insurer.id, upper(app.clean_text(p_card_number)),
-          app.clean_text(p_policy_number), app.clean_text(p_subscriber_name), p_valid_from, p_valid_to)
+          app.clean_text(p_policy_number), app.clean_text(p_subscriber_name), p_valid_from, p_valid_to,
+          v_current.id)
   returning * into v_insurance;
   perform app.replace_patient_insurance_rates(v_insurance, v_rates);
 
@@ -552,19 +576,19 @@ comment on function public.add_patient_insurance is
   'Saisit la carte d''assurance d''un patient (patient.update) ; remplace la carte active (p_replaces_id). Le patient devient assuré.';
 
 -- -----------------------------------------------------------------------------
--- update_patient_insurance : corrige la carte ACTIVE (faute de frappe, taux).
--- Une nouvelle carte se saisit avec add_patient_insurance (remplacement), pas ici.
+-- update_patient_insurance : corrige une faute de frappe sur la carte ACTIVE (numéros,
+-- souscripteur, dates, taux). Changer d'assureur = nouvelle carte (add_patient_insurance).
+-- p_rates vide (null) = taux inchangés.
 -- -----------------------------------------------------------------------------
 create or replace function public.update_patient_insurance(
   p_insurance_id        uuid,
   p_expected_updated_at timestamptz,
-  p_insurer_id          uuid,
   p_card_number         text,
   p_valid_from          date,
   p_valid_to            date,
   p_policy_number       text  default null,
   p_subscriber_name     text  default null,
-  p_rates               jsonb default '{}'::jsonb
+  p_rates               jsonb default null
 )
 returns public.patient_insurances
 language plpgsql
@@ -586,6 +610,9 @@ begin
   if v_insurance.id is null or not app.has_permission('patient.update', v_patient.facility_id) then
     raise exception 'Vous n''avez pas le droit de modifier cette carte.' using errcode = '42501';
   end if;
+  if v_patient.status = 'DECEASED' then
+    raise exception 'Ce patient est décédé : sa carte ne se modifie plus.' using errcode = '22023';
+  end if;
   if v_insurance.status <> 'ACTIVE' then
     raise exception 'Seule la carte active se corrige.' using errcode = '22023';
   end if;
@@ -593,21 +620,23 @@ begin
     raise exception 'Cette carte a été modifiée entre-temps. Rechargez la fiche avant d''enregistrer.'
       using errcode = '40001';
   end if;
-  if p_insurer_id is distinct from v_insurance.insurer_id
-     and not exists (select 1 from public.insurers i
-                     where i.id = p_insurer_id and i.organization_id = v_org and i.is_active) then
-    raise exception 'Choisissez un assureur actif de la liste.' using errcode = '22023';
-  end if;
   perform app.validate_insurance_card(p_card_number, p_policy_number, p_subscriber_name, p_valid_from, p_valid_to);
-  v_rates := app.clean_coverage_rates(p_rates);
+  if p_rates is not null then
+    v_rates := app.clean_coverage_rates(p_rates);
+    if v_rates = '{}'::jsonb then
+      raise exception 'Indiquez au moins un taux de prise en charge supérieur à 0 %%.' using errcode = '22023';
+    end if;
+  end if;
 
   update public.patient_insurances
-  set insurer_id = p_insurer_id, card_number = upper(app.clean_text(p_card_number)),
+  set card_number = upper(app.clean_text(p_card_number)),
       policy_number = app.clean_text(p_policy_number), subscriber_name = app.clean_text(p_subscriber_name),
       valid_from = p_valid_from, valid_to = p_valid_to
   where id = p_insurance_id
   returning * into v_insurance;
-  perform app.replace_patient_insurance_rates(v_insurance, v_rates);
+  if v_rates is not null then
+    perform app.replace_patient_insurance_rates(v_insurance, v_rates);
+  end if;
 
   perform app.emit_event('patient.insurance_updated', 'patient', v_patient.id, v_patient.facility_id,
                          jsonb_build_object('patient_insurance_id', v_insurance.id));
@@ -617,12 +646,17 @@ exception when unique_violation then
 end;
 $$;
 comment on function public.update_patient_insurance is
-  'Corrige la carte active d''un patient et ses taux (patient.update). Refus 40001 si modifiée entre-temps.';
+  'Corrige la carte active d''un patient (numéros, souscripteur, dates, taux ; patient.update). Refus 40001 si modifiée entre-temps.';
 
 -- -----------------------------------------------------------------------------
--- cancel_patient_insurance : annule une carte saisie par erreur (motif obligatoire).
+-- cancel_patient_insurance : annule la carte active saisie par erreur (motif obligatoire).
+-- Si elle remplaçait une carte, celle-ci redevient la carte active.
 -- -----------------------------------------------------------------------------
-create or replace function public.cancel_patient_insurance(p_insurance_id uuid, p_reason text)
+create or replace function public.cancel_patient_insurance(
+  p_insurance_id        uuid,
+  p_expected_updated_at timestamptz,
+  p_reason              text
+)
 returns public.patient_insurances
 language plpgsql
 security definer
@@ -646,6 +680,10 @@ begin
   if v_insurance.status <> 'ACTIVE' then
     raise exception 'Seule la carte active s''annule.' using errcode = '22023';
   end if;
+  if p_expected_updated_at is null or v_insurance.updated_at <> p_expected_updated_at then
+    raise exception 'Cette carte a été modifiée entre-temps. Rechargez la fiche avant d''enregistrer.'
+      using errcode = '40001';
+  end if;
   if v_reason is null or length(v_reason) > 200 then
     raise exception 'Indiquez le motif de l''annulation (200 caractères au plus).' using errcode = '22023';
   end if;
@@ -654,13 +692,22 @@ begin
   set status = 'CANCELLED', cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = v_reason
   where id = p_insurance_id
   returning * into v_insurance;
+  if v_insurance.replaces_id is not null then
+    update public.patient_insurances
+    set status = 'ACTIVE', replaced_at = null, replaced_by = null
+    where id = v_insurance.replaces_id and status = 'REPLACED';
+  end if;
 
   perform app.emit_event('patient.insurance_cancelled', 'patient', v_patient.id, v_patient.facility_id,
                          jsonb_build_object('patient_insurance_id', v_insurance.id));
   return v_insurance;
+exception when unique_violation then
+  raise exception 'L''ancienne carte ne peut pas redevenir active : elle est déjà active sur un autre dossier.'
+    using errcode = '22023';
 end;
 $$;
-comment on function public.cancel_patient_insurance is 'Annule la carte active d''un patient saisie par erreur (patient.update), motif obligatoire.';
+comment on function public.cancel_patient_insurance is
+  'Annule la carte active saisie par erreur (patient.update, motif obligatoire, 40001) ; la carte qu''elle remplaçait redevient active.';
 
 -- -----------------------------------------------------------------------------
 -- set_patient_insurance_type : marque le patient assuré ou non assuré (patient.update).
@@ -704,8 +751,11 @@ $$;
 comment on function public.set_patient_insurance_type is 'Marque un patient assuré ou non assuré (patient.update). Refus 40001 si fiche modifiée entre-temps.';
 
 -- -----------------------------------------------------------------------------
--- Carte applicable à une date : carte ACTIVE, patient « assuré », date dans la validité.
--- Sert à la caisse (tranche suivante). NULL = tarif non assuré.
+-- Carte applicable à une date (NULL = tarif non assuré) : patient « assuré », assureur actif,
+-- date dans la validité de la carte, et
+--   * la carte ACTIVE ;
+--   * sinon la carte qu'elle a REMPLACÉE, tant que la nouvelle n'est pas encore en vigueur
+--     (renouvellement saisi en avance).
 -- -----------------------------------------------------------------------------
 create or replace function app.applicable_patient_insurance(p_patient_id uuid, p_on date)
 returns uuid
@@ -714,23 +764,32 @@ stable
 security definer
 set search_path = ''
 as $$
-  select pi.id
-  from public.patient_insurances pi
-  join public.patients p on p.id = pi.patient_id
-  join public.insurers i on i.id = pi.insurer_id
-  where pi.patient_id = p_patient_id
-    and pi.status = 'ACTIVE'
-    and p.insurance_type = 'INSURED'
-    and p_on between pi.valid_from and pi.valid_to
+  select c.id
+  from public.patient_insurances a
+  join public.patients p on p.id = a.patient_id and p.insurance_type = 'INSURED'
+  cross join lateral (
+    select a.id, a.insurer_id, 1 as rank where p_on between a.valid_from and a.valid_to
+    union all
+    select o.id, o.insurer_id, 2 from public.patient_insurances o
+    where o.id = a.replaces_id and o.status = 'REPLACED'
+      and p_on < a.valid_from and p_on between o.valid_from and o.valid_to
+  ) c
+  join public.insurers i on i.id = c.insurer_id and i.is_active
+  where a.patient_id = p_patient_id and a.status = 'ACTIVE'
+  order by c.rank
+  limit 1
 $$;
 
 -- -----------------------------------------------------------------------------
 -- patient_insurance_status : état de l'assurance d'un patient pour les bandeaux de l'accueil.
---   UNINSURED  : patient non assuré ;
---   NO_CARD    : marqué assuré mais sans carte active ;
---   NOT_YET    : la carte n'est pas encore en vigueur ;
---   VALID      : carte valide ; EXPIRING : valide mais expire dans 15 jours ou moins ;
---   EXPIRED    : carte expirée.
+--   UNINSURED        : patient non assuré ;
+--   NO_CARD          : marqué assuré mais sans carte active ;
+--   INSURER_INACTIVE : l'assureur de la carte est désactivé (tarif non assuré) ;
+--   NOT_YET          : la carte n'est pas encore en vigueur (et aucune ancienne carte ne couvre aujourd'hui) ;
+--   VALID            : carte valide ; EXPIRING : valide mais expire dans 15 jours ou moins ;
+--   EXPIRED          : carte expirée.
+-- Les colonnes décrivent la carte appliquée aujourd'hui (l'ancienne pendant un renouvellement
+-- saisi en avance), sinon la carte active ; next_valid_from = début de la carte suivante.
 -- SECURITY INVOKER : la RLS s'applique (patient.view).
 -- -----------------------------------------------------------------------------
 create or replace function public.patient_insurance_status(p_patient_id uuid)
@@ -744,7 +803,8 @@ returns table (
   card_number          text,
   valid_from           date,
   valid_to             date,
-  days_left            integer
+  days_left            integer,
+  next_valid_from      date
 )
 language sql
 stable
@@ -753,22 +813,31 @@ as $$
   select p.insurance_type::text,
          case
            when p.insurance_type = 'UNINSURED' then 'UNINSURED'
-           when pi.id is null then 'NO_CARD'
-           when t.today < pi.valid_from then 'NOT_YET'
-           when t.today > pi.valid_to then 'EXPIRED'
-           when pi.valid_to - t.today <= 15 then 'EXPIRING'
+           when a.id is null then 'NO_CARD'
+           when not i.is_active then 'INSURER_INACTIVE'
+           when t.today < c.valid_from then 'NOT_YET'
+           when t.today > c.valid_to then 'EXPIRED'
+           when c.valid_to - t.today <= 15 then 'EXPIRING'
            else 'VALID'
          end,
-         pi.id, i.id, i.code::text, i.name::text, pi.card_number::text, pi.valid_from, pi.valid_to,
-         case when pi.id is not null then pi.valid_to - t.today end
+         c.id, i.id, i.code::text, i.name::text, c.card_number::text, c.valid_from, c.valid_to,
+         case when c.id is not null then c.valid_to - t.today end,
+         case when c.id is distinct from a.id then a.valid_from end
   from public.patients p
   cross join lateral (select app.org_today(p.organization_id) as today) t
-  left join public.patient_insurances pi on pi.patient_id = p.id and pi.status = 'ACTIVE'
-  left join public.insurers i on i.id = pi.insurer_id
+  left join public.patient_insurances a on a.patient_id = p.id and a.status = 'ACTIVE'
+  left join lateral (
+    select o.* from public.patient_insurances o
+    where o.id = a.replaces_id and o.status = 'REPLACED'
+      and t.today < a.valid_from and t.today between o.valid_from and o.valid_to
+  ) prev on true
+  left join lateral (select coalesce(prev.id, a.id) as id) pick on true
+  left join public.patient_insurances c on c.id = pick.id
+  left join public.insurers i on i.id = c.insurer_id
   where p.id = p_patient_id
 $$;
 comment on function public.patient_insurance_status is
-  'État de l''assurance d''un patient (UNINSURED, NO_CARD, NOT_YET, VALID, EXPIRING ≤ 15 j, EXPIRED) pour les bandeaux.';
+  'État de l''assurance d''un patient (UNINSURED, NO_CARD, INSURER_INACTIVE, NOT_YET, VALID, EXPIRING ≤ 15 j, EXPIRED) pour les bandeaux.';
 
 -- -----------------------------------------------------------------------------
 -- Historique (journal d'audit) des prix d'un acte et d'un assureur, pour ceux qui les gèrent
@@ -942,8 +1011,8 @@ revoke all on function
   app.applicable_patient_insurance(uuid, date),
   public.save_insurer(uuid, text, text, text, text, text, text, text, text, boolean, jsonb, timestamptz),
   public.add_patient_insurance(uuid, uuid, text, date, date, text, text, jsonb, uuid),
-  public.update_patient_insurance(uuid, timestamptz, uuid, text, date, date, text, text, jsonb),
-  public.cancel_patient_insurance(uuid, text),
+  public.update_patient_insurance(uuid, timestamptz, text, date, date, text, text, jsonb),
+  public.cancel_patient_insurance(uuid, timestamptz, text),
   public.set_patient_insurance_type(uuid, timestamptz, text),
   public.patient_insurance_status(uuid),
   public.catalog_item_history(uuid),
@@ -955,8 +1024,8 @@ grant execute on function app.service_categories() to authenticated, service_rol
 grant execute on function
   public.save_insurer(uuid, text, text, text, text, text, text, text, text, boolean, jsonb, timestamptz),
   public.add_patient_insurance(uuid, uuid, text, date, date, text, text, jsonb, uuid),
-  public.update_patient_insurance(uuid, timestamptz, uuid, text, date, date, text, text, jsonb),
-  public.cancel_patient_insurance(uuid, text),
+  public.update_patient_insurance(uuid, timestamptz, text, date, date, text, text, jsonb),
+  public.cancel_patient_insurance(uuid, timestamptz, text),
   public.set_patient_insurance_type(uuid, timestamptz, text),
   public.patient_insurance_status(uuid),
   public.catalog_item_history(uuid),
