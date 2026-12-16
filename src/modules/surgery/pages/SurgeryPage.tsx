@@ -13,6 +13,7 @@ import { ScheduleForm } from '../components/ScheduleForm'
 import { formatDuration, TEAM_ROLE_LABELS, URGENCY_LABELS } from '../components/surgeryDisplay'
 import { useCancelSurgery, useSurgery, useSurgeryBilling } from '../hooks/useSurgery'
 import type { SurgeryDetail, SurgeryStatus, TeamRole, Urgency } from '../types'
+import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 
 function CancelForm({ surgeryId }: { surgeryId: string }) {
   const cancel = useCancelSurgery(surgeryId)
@@ -140,6 +141,11 @@ export function SurgeryPage() {
           </div>
           {data.patient && <p className="-mt-3 font-mono text-sm text-slate-700">{data.patient.patient_number}</p>}
           <Summary detail={data} />
+          {data.patient && (
+            <LabOrdersCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'}
+              origin={s.status === 'CANCELLED' ? {} : { surgeryId: s.id }} filter={(o) => o.surgery_id === s.id}
+              title="Examens pour cette intervention" />
+          )}
 
           {beforeStart && canSchedule && (
             <Section title={s.status === 'SCHEDULED' ? 'Reprogrammer' : 'Programmer'}>

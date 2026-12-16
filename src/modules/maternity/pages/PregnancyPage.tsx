@@ -15,6 +15,7 @@ import { ScreeningSection } from '../components/ScreeningSection'
 import { VisitsSection } from '../components/VisitsSection'
 import { useCompleteTicket, usePregnancy, useUpdatePregnancy } from '../hooks/useMaternity'
 import type { EndType, PregnancyDetail, PregnancyStatus, RiskLevel } from '../types'
+import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 
 /** Fin du passage au poste de consultation, une fois la CPN enregistrée. */
 function PassageBanner({ ticketId, visitDone }: { ticketId: string; visitDone: boolean }) {
@@ -112,6 +113,8 @@ export function PregnancyPage() {
     ? data.visits.map((v) => ({ document: 'ANTENATAL_VISIT', documentId: v.id, label: `CPN ${v.visit_number} du ${formatDayTime(v.visited_at)}` }))
     : []
   const visitNumber = new Map(data.visits.map((v) => [v.id, v.visit_number]))
+  const lastVisit = data.visits.reduce<(typeof data.visits)[number] | undefined>(
+    (last, v) => (!last || v.visited_at > last.visited_at ? v : last), undefined)
   const deliveryNumber = new Map(data.deliveries.map((d) => [d.id, d.delivery_number]))
 
   return (
@@ -157,6 +160,17 @@ export function PregnancyPage() {
           startOpen={passage && !visitDone}
           onRecorded={() => void refetch()}
         />
+
+        {data.patient && (
+          <LabOrdersCard
+            patientId={data.patient.id}
+            deceased={data.patient.status === 'DECEASED'}
+            title="Examens prénatals"
+            // Demande rattachée à la dernière CPN ; la liste montre les examens de toutes les CPN de cette grossesse.
+            origin={lastVisit && ongoing ? { antenatalVisitId: lastVisit.id } : {}}
+            filter={(o) => o.antenatal_visit_id !== null && visitNumber.has(o.antenatal_visit_id)}
+          />
+        )}
 
         <ScreeningSection
           pregnancy={p}

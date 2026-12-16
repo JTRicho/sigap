@@ -24,6 +24,8 @@ export interface PatientRef {
   first_name: string
   patient_number: string
   gender: string
+  /** Lu seulement dans le détail d'une intervention. */
+  status?: string
 }
 
 /** Ligne de liste (tableau du bloc, fiche patient). */

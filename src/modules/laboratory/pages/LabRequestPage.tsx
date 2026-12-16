@@ -1,0 +1,207 @@
+import { useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useAuth } from '@/core/auth/useAuth'
+import { Button } from '@/core/ui/Button'
+import { ModulePage } from '@/core/ui/ModulePage'
+import { TextField } from '@/core/ui/TextField'
+import { formatFcfa } from '@/modules/cash/components/money'
+import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
+import { usePatient } from '@/modules/patients/hooks/usePatients'
+import { SAMPLE_LABELS, SECTION_LABELS, SECTION_ORDER, formatTurnaround } from '../components/labDisplay'
+import { labOrderPath, safeReturn } from '../components/labPaths'
+import { TextAreaField } from '../components/TextAreaField'
+import { useLabTests, useRequestLabOrder } from '../hooks/useLab'
+import type { LabOrigin, LabPriority, LabTestChoice } from '../types'
+
+/** Sans accents ni majuscules, pour la recherche. */
+function normalize(s: string): string {
+  return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+}
+
+/**
+ * Demande d'examens pour un patient : ?patient=… et, au plus, ?consultation=… / ?cpn=… / ?intervention=…
+ * (la demande y est rattachée). ?retour=… : écran où revenir.
+ */
+export function LabRequestPage() {
+  const [params] = useSearchParams()
+  const patientId = params.get('patient') ?? ''
+  const origin: LabOrigin = {
+    consultationId: params.get('consultation') ?? undefined,
+    antenatalVisitId: params.get('cpn') ?? undefined,
+    surgeryId: params.get('intervention') ?? undefined,
+  }
+  const backTo = safeReturn(params.get('retour'), patientId ? `/patients/${patientId}` : '/patients')
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const patientQuery = usePatient(patientId)
+  const tests = useLabTests()
+  const request = useRequestLabOrder()
+  const inFlight = useRef(false)
+  // Un identifiant par écran : un double clic ou une coupure réseau ne créent qu'une demande.
+  const [requestId] = useState(() => crypto.randomUUID())
+  const [selected, setSelected] = useState<string[]>([])
+  const [search, setSearch] = useState('')
+  const [priority, setPriority] = useState<LabPriority>('ROUTINE')
+  const [clinicalInfo, setClinicalInfo] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+  const patient = patientQuery.data?.patient
+
+  const all = useMemo(() => tests.data ?? [], [tests.data])
+  const groups = useMemo(() => {
+    const q = normalize(search.trim())
+    const shown = q ? all.filter((t) => normalize(`${t.name} ${t.code}`).includes(q)) : all
+    return SECTION_ORDER.map((section) => ({ section, tests: shown.filter((t) => t.section === section) }))
+      .filter((g) => g.tests.length > 0)
+  }, [all, search])
+  const chosen = selected.map((id) => all.find((t) => t.id === id)).filter((t): t is LabTestChoice => t !== undefined)
+  const total = chosen.reduce((sum, t) => sum + (t.price ?? 0), 0)
+
+  function toggle(id: string) {
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+  }
+
+  function submit() {
+    if (inFlight.current || !patient || !user?.facilityId) return
+    if (chosen.length === 0) return setFormError('Cochez au moins un examen.')
+    if (chosen.length > 30) return setFormError('Une demande ne peut pas dépasser 30 examens.')
+    setFormError(null)
+    inFlight.current = true
+    request
+      .mutateAsync({
+        patientId: patient.id,
+        facilityId: user.facilityId,
+        testIds: chosen.map((t) => t.id),
+        priority,
+        clinicalInfo,
+        origin,
+        requestId,
+      })
+      .then((o) => navigate(labOrderPath(o.id, backTo), { replace: true }), () => undefined)
+      .finally(() => { inFlight.current = false })
+  }
+
+  return (
+    <ModulePage color="lab" title="Demander des examens" icon="flask">
+      {!patientId ? (
+        <p className="text-slate-700">
+          Ouvrez d’abord le dossier du patient (menu <Link to="/patients" className="underline">Patients</Link>), puis
+          « Demander des examens ».
+        </p>
+      ) : patientQuery.isPending ? (
+        <p className="text-slate-600">Chargement…</p>
+      ) : patientQuery.isError ? (
+        <p role="alert" className="text-red-800">{patientQuery.error.message}</p>
+      ) : !patient ? (
+        <p className="text-slate-700">Ce patient est introuvable.</p>
+      ) : patient.status === 'DECEASED' ? (
+        <p className="text-slate-700">Ce patient est enregistré comme décédé : aucune demande d’examens n’est possible.</p>
+      ) : (
+        <form className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" noValidate onSubmit={(e) => { e.preventDefault(); submit() }}>
+          <div className="min-w-0 space-y-4">
+            <div>
+              <h2 className="text-2xl font-light text-(--mod)">
+                <Link to={`/patients/${patient.id}`} className="hover:underline">{patientFullName(patient)}</Link>
+              </h2>
+              <p className="text-sm text-slate-700">
+                <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
+              </p>
+            </div>
+            <TextField label="Rechercher un examen" type="search" autoComplete="off" value={search}
+              placeholder="ex. goutte épaisse, NFS, glycémie" onChange={(e) => setSearch(e.target.value)} className="max-w-md" />
+            {tests.isPending ? (
+              <p className="text-slate-600">Chargement des examens…</p>
+            ) : tests.isError ? (
+              <p role="alert" className="text-red-800">{tests.error.message}</p>
+            ) : groups.length === 0 ? (
+              <p className="text-slate-600">{all.length === 0 ? 'Aucun examen n’est encore proposé : prévenez le laboratoire.' : 'Aucun examen ne correspond à la recherche.'}</p>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {groups.map((g) => (
+                  <fieldset key={g.section} className="rounded-sm border border-slate-200 p-3">
+                    <legend className="px-1 text-sm font-semibold text-(--mod)">{SECTION_LABELS[g.section]}</legend>
+                    <ul className="space-y-1">
+                      {g.tests.map((t) => (
+                        <li key={t.id}>
+                          <label className="flex cursor-pointer items-start gap-2 rounded-sm px-1 py-0.5 text-sm hover:bg-slate-50">
+                            <input type="checkbox" className="mt-1 size-4 accent-(--mod)" checked={selected.includes(t.id)}
+                              disabled={request.isPending} onChange={() => toggle(t.id)} />
+                            <span className="flex-1">
+                              <span className="text-slate-900">{t.name}</span>
+                              <span className="block text-xs text-slate-600">
+                                {SAMPLE_LABELS[t.sample_type] ?? t.sample_type}
+                                {t.turnaround_minutes ? ` · résultat en ${formatTurnaround(t.turnaround_minutes)} environ` : ''}
+                              </span>
+                            </span>
+                            <span className="font-mono text-xs text-slate-700">{t.price === null ? '—' : formatFcfa(t.price)}</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </fieldset>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <aside className="space-y-4 self-start rounded-sm border border-slate-200 p-4 lg:sticky lg:top-0">
+            <section aria-labelledby="lab-selection">
+              <h3 id="lab-selection" className="font-semibold text-(--mod)">
+                {chosen.length === 0 ? 'Aucun examen coché' : chosen.length === 1 ? '1 examen coché' : `${chosen.length} examens cochés`}
+              </h3>
+              {chosen.length > 0 && (
+                <ul className="mt-1 space-y-0.5 text-sm">
+                  {chosen.map((t) => (
+                    <li key={t.id} className="flex items-center gap-2">
+                      <span className="flex-1">{t.name}</span>
+                      <button type="button" onClick={() => toggle(t.id)} disabled={request.isPending}
+                        className="rounded-sm px-1 text-xs text-(--mod) underline hover:bg-slate-100">
+                        Retirer<span className="sr-only"> {t.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {chosen.length > 0 && (
+                <p className="mt-2 text-sm text-slate-700">
+                  Total indicatif : <strong className="font-mono">{formatFcfa(total)}</strong>
+                  <span className="block text-xs text-slate-600">Tarif non assuré. Un patient assuré paie seulement sa part, calculée à la caisse.</span>
+                </p>
+              )}
+            </section>
+            <fieldset disabled={request.isPending}>
+              <legend className="mb-1 text-sm font-semibold text-(--mod)">Priorité</legend>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="radio" name="priority" className="accent-(--mod)" checked={priority === 'ROUTINE'} onChange={() => setPriority('ROUTINE')} />
+                Normale
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="radio" name="priority" className="accent-(--mod)" checked={priority === 'URGENT'} onChange={() => setPriority('URGENT')} />
+                Urgente
+              </label>
+              {priority === 'URGENT' && (
+                <p className="mt-1 text-xs text-slate-700">Le laboratoire peut prélever tout de suite, avant le passage à la caisse.</p>
+              )}
+            </fieldset>
+            <TextAreaField label="Renseignements cliniques (facultatif)" maxLength={1000} value={clinicalInfo}
+              disabled={request.isPending} placeholder="ex. fièvre depuis 3 jours, sous traitement…"
+              onChange={(e) => setClinicalInfo(e.target.value)} />
+            {(formError ?? request.error?.message) && (
+              <p role="alert" className="text-sm text-red-800">{formError ?? request.error?.message}</p>
+            )}
+            <div className="flex flex-col gap-2">
+              <Button type="submit" variant="module" disabled={request.isPending || chosen.length === 0}>
+                {request.isPending ? 'Envoi en cours…' : 'Envoyer la demande au laboratoire'}
+              </Button>
+              {!request.isPending && <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>}
+            </div>
+            <p className="text-xs text-slate-600">
+              {priority === 'URGENT'
+                ? 'Le patient passe ensuite à la caisse pour régler les examens.'
+                : 'Le patient passe d’abord à la caisse, puis au laboratoire pour le prélèvement.'}
+            </p>
+          </aside>
+        </form>
+      )}
+    </ModulePage>
+  )
+}

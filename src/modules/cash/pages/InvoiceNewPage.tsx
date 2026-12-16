@@ -12,8 +12,14 @@ import { invoiceDuePath, isTicketError } from '../components/cashPaths'
 import { useOpenEncounter } from '@/modules/queue/hooks/useQueues'
 import { WaiverFields } from '../components/WaiverFields'
 import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
-import { useCatalog, useDeliveriesToBill, useEncounterOpenInvoice, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useSurgeriesToBill } from '../hooks/useCash'
+import { useCatalog, useDeliveriesToBill, useLabOrdersToBill, useEncounterOpenInvoice, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useSurgeriesToBill } from '../hooks/useCash'
 import type { CatalogItem, DraftLine, ForfaitToBill, PaymentMethod } from '../types'
+
+const FORFAIT_TITLES: Record<ForfaitToBill['kind'], (n: string) => string> = {
+  surgery: (n) => `Forfait de l’intervention ${n}`,
+  delivery: (n) => `Forfait de l’accouchement ${n}`,
+  lab: (n) => `Examens de la demande ${n}`,
+}
 
 /** Acte proposé d'office : la consultation générale. */
 const DEFAULT_SERVICE_CODE = 'CONS-GEN'
@@ -68,7 +74,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const pay = useInvoiceAndPay()
   const defaultItem = catalog.find((c) => c.code === DEFAULT_SERVICE_CODE)
   const [lines, setLines] = useState<DraftLine[]>(
-    forfait ? (forfait.serviceId ? [{ serviceId: forfait.serviceId, quantity: 1 }] : []) : defaultItem ? [{ serviceId: defaultItem.id, quantity: 1 }] : [],
+    forfait ? forfait.serviceIds.map((serviceId) => ({ serviceId, quantity: 1 })) : defaultItem ? [{ serviceId: defaultItem.id, quantity: 1 }] : [],
   )
   const [methodId, setMethodId] = useState(methods.find((m) => m.method_type === 'CASH')?.id ?? methods[0]?.id ?? '')
   const [receivedText, setReceivedText] = useState('')
@@ -98,7 +104,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const total = q?.total_amount ?? 0
   const toPay = q?.patient_amount ?? 0
   const received = parseAmount(receivedText)
-  // Les forfaits se facturent seulement depuis leur intervention ou leur accouchement.
+  // Les forfaits et les examens se facturent seulement depuis leur intervention, accouchement ou demande.
   const available = forfait ? [] : catalog.filter((c) => !c.forfait && !lines.some((l) => l.serviceId === c.id))
   const useTicket = ticketId !== undefined && !withoutTicket
 
@@ -140,6 +146,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         requestId,
         surgeryId: forfait?.kind === 'surgery' ? forfait.id : undefined,
         deliveryId: forfait?.kind === 'delivery' ? forfait.id : undefined,
+        labOrderId: forfait?.kind === 'lab' ? forfait.id : undefined,
       })
       .then((r) => {
         forgetRequestId(storageKey)
@@ -173,6 +180,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         requestId: waiverRequestId,
         surgeryId: forfait?.kind === 'surgery' ? forfait.id : undefined,
         deliveryId: forfait?.kind === 'delivery' ? forfait.id : undefined,
+        labOrderId: forfait?.kind === 'lab' ? forfait.id : undefined,
       })
       .then((r) => {
         forgetRequestId(waiverKey)
@@ -199,7 +207,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   return (
     <form onSubmit={mode === 'pay' ? submit : submitWaiver} noValidate className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <section aria-labelledby="actes" className="space-y-3">
-        <h3 id="actes" className="font-semibold text-(--mod)">{forfait ? `Forfait ${forfait.kind === 'surgery' ? 'de l’intervention' : 'de l’accouchement'} ${forfait.number}` : 'Actes facturés'}</h3>
+        <h3 id="actes" className="font-semibold text-(--mod)">{forfait ? FORFAIT_TITLES[forfait.kind](forfait.number) : 'Actes facturés'}</h3>
         {insured ? (
           <p className="rounded-sm border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
             Assuré(e) : <strong>{insured.insurer_name}</strong> ({insured.insurer_code}), carte <span className="font-mono">{insured.card_number}</span>.
@@ -372,6 +380,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
  * Depuis la file : ?patient=…&venue=…&ticket=…&suite=Consultation → encaisse et envoie à la suite.
  * Forfait du bloc : ?patient=…&intervention=… → une seule ligne, le forfait de l'intervention.
  * Forfait d'accouchement : ?patient=…&accouchement=… → le forfait du mode d'accouchement.
+ * Examens : ?patient=…&examens=… → un acte par examen de la demande.
  */
 export function InvoiceNewPage() {
   const [params] = useSearchParams()
@@ -381,21 +390,26 @@ export function InvoiceNewPage() {
   const nextName = params.get('suite')
   const surgeryId = params.get('intervention') ?? ''
   const deliveryId = surgeryId ? '' : (params.get('accouchement') ?? '')
-  const forfaitId = surgeryId || deliveryId
+  const labOrderId = surgeryId || deliveryId ? '' : (params.get('examens') ?? '')
+  const forfaitId = surgeryId || deliveryId || labOrderId
   const { user } = useAuth()
   const session = useMyOpenSession(user?.userId ?? '')
   // Liste de l'établissement de la session de caisse (c'est là que la base facture).
   const sessionFacility = session.data?.facility_id ?? ''
   const surgeries = useSurgeriesToBill(surgeryId ? sessionFacility : '')
   const deliveries = useDeliveriesToBill(deliveryId ? sessionFacility : '')
-  const toBill = surgeryId ? surgeries : deliveries
+  const labOrders = useLabOrdersToBill(labOrderId ? sessionFacility : '')
+  const toBill = surgeryId ? surgeries : deliveryId ? deliveries : labOrders
   const surgeryFound = surgeries.data?.find((t) => t.surgery_id === surgeryId && t.patient_id === patientId)
   const deliveryFound = deliveries.data?.find((t) => t.delivery_id === deliveryId && t.patient_id === patientId)
+  const labFound = labOrders.data?.find((t) => t.lab_order_id === labOrderId && t.patient_id === patientId)
   const foundRow: ForfaitToBill | undefined = surgeryFound
-    ? { kind: 'surgery', id: surgeryFound.surgery_id, number: surgeryFound.surgery_number, serviceId: surgeryFound.service_id }
+    ? { kind: 'surgery', id: surgeryFound.surgery_id, number: surgeryFound.surgery_number, serviceIds: surgeryFound.service_id ? [surgeryFound.service_id] : [] }
     : deliveryFound
-      ? { kind: 'delivery', id: deliveryFound.delivery_id, number: deliveryFound.delivery_number, serviceId: deliveryFound.service_id }
-      : undefined
+      ? { kind: 'delivery', id: deliveryFound.delivery_id, number: deliveryFound.delivery_number, serviceIds: deliveryFound.service_id ? [deliveryFound.service_id] : [] }
+      : labFound
+        ? { kind: 'lab', id: labFound.lab_order_id, number: labFound.order_number, serviceIds: labFound.items.map((i) => i.service_id) }
+        : undefined
   // Gardée une fois trouvée : la ligne ne disparaît pas de l'écran quand la liste est rafraîchie
   // (pendant l'encaissement) ; si un autre poste l'a facturée entre-temps, la base le dira.
   const [keptRow, setKeptRow] = useState<ForfaitToBill | undefined>(undefined)
@@ -438,12 +452,16 @@ export function InvoiceNewPage() {
         </p>
       ) : forfaitId && !forfaitRow ? (
         <p className="text-slate-700">
-          {surgeryId ? 'Cette intervention n’est plus à facturer (déjà facturée ou annulée).' : 'Cet accouchement n’est pas (ou plus) à facturer dans votre établissement.'}{' '}
+          {surgeryId ? 'Cette intervention n’est plus à facturer (déjà facturée ou annulée).'
+            : deliveryId ? 'Cet accouchement n’est pas (ou plus) à facturer dans votre établissement.'
+              : 'Ces examens ne sont pas (ou plus) à encaisser dans votre établissement (déjà facturés ou demande annulée).'}{' '}
           <Link to="/caisse" className="font-medium text-(--mod) underline">Revenir à la caisse</Link>
         </p>
-      ) : forfaitRow && !catalog.data?.some((c) => c.id === forfaitRow.serviceId) ? (
+      ) : forfaitRow && (forfaitRow.serviceIds.length === 0 || !forfaitRow.serviceIds.every((id) => catalog.data?.some((c) => c.id === id))) ? (
         <p className="text-slate-700">
-          Le forfait {forfaitRow.kind === 'surgery' ? 'de cette intervention' : 'de cet accouchement'} n’est plus au catalogue des prix : prévenez le directeur financier.
+          {forfaitRow.kind === 'lab'
+            ? 'Un examen de cette demande n’est plus au catalogue des prix'
+            : `Le forfait ${forfaitRow.kind === 'surgery' ? 'de cette intervention' : 'de cet accouchement'} n’est plus au catalogue des prix`} : prévenez le directeur financier.
         </p>
       ) : (
         <div className="space-y-5">

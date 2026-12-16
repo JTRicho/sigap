@@ -171,11 +171,32 @@ export type DeliveryToBill = Omit<DeliveryToBillRow, 'service_id' | 'service_nam
   service_active: boolean | null
 }
 
-/** Forfait facturé depuis son dossier : une seule ligne fixe (ni ajout, ni retrait, ni quantité). */
+/** Examen d'une demande à encaisser (prix lus dans le catalogue des prix). */
+export interface LabOrderToBillItem {
+  service_id: string
+  name: string
+  unit_price: number
+  insured_price: number | null
+  tax_rate: number
+  service_active: boolean
+}
+
+/** Demande d'examens sans facture : urgentes d'abord. */
+type LabOrderToBillRow = Functions['lab_orders_to_bill']['Returns'][number]
+export type LabOrderToBill = Omit<LabOrderToBillRow, 'items' | 'prescriber_name'> & {
+  prescriber_name: string | null
+  items: LabOrderToBillItem[]
+}
+
+/**
+ * Facture préparée depuis son dossier : forfait du bloc ou d'accouchement (une ligne), ou demande
+ * d'examens (une ligne par examen). Lignes fixes : ni ajout, ni retrait, ni quantité.
+ */
 export interface ForfaitToBill {
-  kind: 'surgery' | 'delivery'
-  /** Intervention ou accouchement. */
+  kind: 'surgery' | 'delivery' | 'lab'
+  /** Intervention, accouchement ou demande d'examens. */
   id: string
   number: string
-  serviceId: string | null
+  /** Actes facturés (vide : forfait absent du catalogue). */
+  serviceIds: string[]
 }
