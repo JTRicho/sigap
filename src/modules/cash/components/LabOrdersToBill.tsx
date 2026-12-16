@@ -12,7 +12,8 @@ export function LabOrdersToBill({ facilityId }: { facilityId: string }) {
   const list = toBill.data ?? []
   return (
     <section aria-labelledby="examens-a-encaisser">
-      <h2 id="examens-a-encaisser" className="mb-2 font-semibold text-(--mod)">Examens à encaisser</h2>
+      <h2 id="examens-a-encaisser" className="font-semibold text-(--mod)">Examens à encaisser</h2>
+      <p className="mb-2 text-sm text-slate-600">Patient assuré : il paie seulement sa part, affichée en cliquant sur « Encaisser ».</p>
       {toBill.isPending ? (
         <p className="text-slate-600">Chargement…</p>
       ) : toBill.isError ? (
@@ -26,7 +27,7 @@ export function LabOrdersToBill({ facilityId }: { facilityId: string }) {
               <th className="py-1.5 pr-3 font-medium">Demande</th>
               <th className="py-1.5 pr-3 font-medium">Patient</th>
               <th className="py-1.5 pr-3 font-medium">Examens</th>
-              <th className="py-1.5 pr-3 text-right font-medium" title="Patient assuré : sa part est calculée à l’écran de facturation">Tarif non assuré</th>
+              <th className="py-1.5 pr-3 text-right font-medium">Prix non assuré</th>
               <th className="py-1.5"><span className="sr-only">Action</span></th>
             </tr>
           </thead>

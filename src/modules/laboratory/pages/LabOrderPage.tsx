@@ -53,7 +53,8 @@ export function LabOrderPage() {
   const backTo = safeReturn(params.get('retour'), order ? `/patients/${order.patient_id}` : '/patients')
   // Annulation possible avant tout prélèvement et tant que rien n'est facturé (sinon : la caisse d'abord).
   const cancellable = order?.status === 'REQUESTED' && order.items.every((i) => i.status === 'PENDING')
-  const billed = billing.data && billing.data.status !== 'NOT_BILLED'
+  // Tant que l'état du paiement n'est pas connu, on ne propose pas l'annulation.
+  const billed = !billing.isSuccess || billing.data.status !== 'NOT_BILLED'
 
   return (
     <ModulePage color="lab" title={order ? `Demande d’examens ${order.order_number}` : 'Demande d’examens'} icon="flask">
@@ -80,10 +81,10 @@ export function LabOrderPage() {
             <PriorityBadge priority={order.priority as LabPriority} />
             <Link to={backTo} className="ml-auto text-sm underline">Retour</Link>
           </div>
-          <dl className="grid grid-cols-[10rem_1fr] gap-y-1 text-sm">
+          <dl className="grid grid-cols-[12rem_1fr] gap-y-1 text-sm">
             <dt className="text-slate-600">Demandée le</dt>
             <dd>{formatDayTime(order.requested_at)}{order.prescriber_name ? ` par ${order.prescriber_name}` : ''}</dd>
-            {order.clinical_info && (<><dt className="text-slate-600">Renseignements</dt><dd className="whitespace-pre-line">{order.clinical_info}</dd></>)}
+            {order.clinical_info && (<><dt className="text-slate-600">Renseignements cliniques</dt><dd className="whitespace-pre-line">{order.clinical_info}</dd></>)}
             {order.status !== 'CANCELLED' && (
               <>
                 <dt className="text-slate-600">Paiement</dt>
@@ -123,7 +124,7 @@ export function LabOrderPage() {
           </section>
 
           {canCancel && cancellable && (
-            billed ? (
+            billing.isPending ? null : billed ? (
               <p className="text-sm text-slate-700">
                 Pour annuler cette demande, la facture doit d’abord être annulée par le directeur financier.
               </p>

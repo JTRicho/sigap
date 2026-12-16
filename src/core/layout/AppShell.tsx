@@ -29,7 +29,7 @@ export function AppShell() {
     <QueryProvider key={userId}>
       <OpenRecordsProvider userId={userId}>
         <div className="flex h-dvh overflow-hidden bg-shell text-shell-text">
-          <nav aria-label="Menu principal" className="flex w-24 shrink-0 flex-col items-center gap-2.5 py-4">
+          <nav aria-label="Menu principal" className="flex w-24 shrink-0 flex-col items-center gap-2 py-4">
             <RailTile
               to="/"
               end
@@ -41,7 +41,7 @@ export function AppShell() {
             <DateTile />
             <div className="my-0.5 h-px w-12 shrink-0 bg-shell-tile" aria-hidden="true" />
             {/* Seule la liste des modules défile : la déconnexion reste toujours visible. */}
-            <div className="flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-y-auto">
+            <div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto">
               {modules.map((m) => (
                 <RailTile
                   key={m.key}

@@ -167,7 +167,10 @@ export function PregnancyPage() {
             deceased={data.patient.status === 'DECEASED'}
             title="Examens prénatals"
             // Demande rattachée à la dernière CPN ; la liste montre les examens de toutes les CPN de cette grossesse.
-            origin={lastVisit && ongoing ? { antenatalVisitId: lastVisit.id } : {}}
+            // Sans CPN (ou grossesse terminée) : demander depuis la fiche de la patiente.
+            origin={lastVisit ? { antenatalVisitId: lastVisit.id } : {}}
+            canRequestHere={ongoing && lastVisit !== undefined}
+            note={lastVisit ? `La demande sera rattachée à la CPN ${lastVisit.visit_number} du ${formatDayTime(lastVisit.visited_at)}.` : undefined}
             filter={(o) => o.antenatal_visit_id !== null && visitNumber.has(o.antenatal_visit_id)}
           />
         )}

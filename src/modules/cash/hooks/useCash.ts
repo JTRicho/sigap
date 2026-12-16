@@ -64,7 +64,6 @@ export function useCatalog() {
   return useQuery({ queryKey: cashKeys.catalog, queryFn: service.listCatalog })
 }
 
-/** Forfaits du bloc à facturer (rafraîchis toutes les minutes : le bloc programme pendant ce temps). */
 /** Demandes d'examens à encaisser (urgentes d'abord). */
 export function useLabOrdersToBill(facilityId: string) {
   return useQuery({
@@ -75,6 +74,7 @@ export function useLabOrdersToBill(facilityId: string) {
   })
 }
 
+/** Forfaits du bloc à facturer (rafraîchis toutes les minutes : le bloc programme pendant ce temps). */
 export function useSurgeriesToBill(facilityId: string) {
   return useQuery({
     queryKey: cashKeys.surgeriesToBill(facilityId),

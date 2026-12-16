@@ -224,3 +224,37 @@ describe('suivi de la demande', () => {
     expect(screen.queryByRole('button', { name: 'Annuler la demande' })).not.toBeInTheDocument()
   })
 })
+
+describe('après les relectures', () => {
+  it('signale un examen déjà demandé et pas encore rendu', async () => {
+    loginAs(MEDECIN)
+    service.listForPatient.mockResolvedValue([ORDER])
+    renderAt('/laboratoire/demande?patient=p1')
+    const user = userEvent.setup()
+    expect(await screen.findAllByText('Déjà demandé, en attente (LAB-2026-000001)')).toHaveLength(2)
+    await user.click(screen.getByRole('checkbox', { name: /Goutte épaisse/ }))
+    expect(screen.getByRole('status')).toHaveTextContent('Le patient paierait deux fois')
+  })
+
+  it('après un refus, une sélection modifiée repart avec un nouvel identifiant', async () => {
+    loginAs(MEDECIN)
+    service.requestLabOrder.mockRejectedValueOnce(new ServiceError('Refus', '22023')).mockResolvedValue({ ...ORDER, id: 'lo9' })
+    renderAt('/laboratoire/demande?patient=p1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('checkbox', { name: /Glycémie/ }))
+    await user.click(screen.getByRole('button', { name: 'Envoyer la demande au laboratoire' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refus')
+    await user.click(screen.getByRole('checkbox', { name: /Goutte épaisse/ }))
+    await user.click(screen.getByRole('button', { name: 'Envoyer la demande au laboratoire' }))
+    await waitFor(() => expect(service.requestLabOrder).toHaveBeenCalledTimes(2))
+    expect(service.requestLabOrder.mock.calls[1][0].requestId).not.toBe(service.requestLabOrder.mock.calls[0][0].requestId)
+  })
+
+  it('n’affiche pas « Annuler » tant que l’état du paiement n’est pas connu', async () => {
+    loginAs(MEDECIN)
+    service.getLabOrderBilling.mockReturnValue(new Promise(() => {}))
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText('Fièvre depuis 3 jours')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Annuler la demande' })).not.toBeInTheDocument()
+  })
+})

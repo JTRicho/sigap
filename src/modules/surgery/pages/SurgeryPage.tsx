@@ -143,7 +143,7 @@ export function SurgeryPage() {
           <Summary detail={data} />
           {data.patient && (
             <LabOrdersCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'}
-              origin={s.status === 'CANCELLED' ? {} : { surgeryId: s.id }} filter={(o) => o.surgery_id === s.id}
+              origin={{ surgeryId: s.id }} canRequestHere={s.status !== 'CANCELLED'} filter={(o) => o.surgery_id === s.id}
               title="Examens pour cette intervention" />
           )}
 

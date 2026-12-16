@@ -20,6 +20,10 @@ interface Props {
   origin?: LabOrigin
   /** Demandes à montrer (par défaut : celles de l'origine, ou toutes). */
   filter?: (order: LabOrder) => boolean
+  /** Faux : pas de nouvelle demande depuis cet encadré (intervention annulée, pas de CPN…). */
+  canRequestHere?: boolean
+  /** Phrase sous le titre (ex. à quelle CPN la demande sera rattachée). */
+  note?: string
   title?: string
 }
 
@@ -27,24 +31,26 @@ interface Props {
  * Encadré « Laboratoire » : demandes d'examens du patient (ou de l'origine donnée) et bouton
  * « Demander des examens ». Visible avec le droit de voir les examens.
  */
-export function LabOrdersCard({ patientId, deceased, origin = {}, filter, title = 'Laboratoire' }: Props) {
+export function LabOrdersCard({ patientId, deceased, origin = {}, filter, canRequestHere = true, note, title = 'Laboratoire' }: Props) {
   const canView = useCan('lab.view')
   const canRequest = useCan('lab.request')
   const location = useLocation()
   const { data, isPending, isError, error } = usePatientLabOrders(patientId, canView)
   if (!canView) return null
   const here = `${location.pathname}${location.search}`
-  const orders = (data ?? []).filter((o) => (filter ? filter(o) : matchesOrigin(o, origin))).slice(0, 10)
+  const matching = (data ?? []).filter((o) => (filter ? filter(o) : matchesOrigin(o, origin)))
+  const orders = matching.slice(0, 10)
   return (
     <section aria-labelledby={`lab-card-${patientId}`} className="rounded-sm border border-slate-200 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 id={`lab-card-${patientId}`} className="text-base font-semibold text-slate-800">{title}</h3>
-        {canRequest && !deceased && (
+        {canRequest && !deceased && canRequestHere && (
           <Link to={labRequestPath(patientId, origin, here)} className="ml-auto text-sm text-(--mod) underline">
             Demander des examens
           </Link>
         )}
       </div>
+      {note && canRequest && !deceased && canRequestHere && <p className="text-xs text-slate-600">{note}</p>}
       {isPending ? (
         <p className="mt-2 text-sm text-slate-600">Chargement…</p>
       ) : isError ? (
@@ -64,6 +70,11 @@ export function LabOrdersCard({ patientId, deceased, origin = {}, filter, title 
               <p className="text-slate-700">{o.items.map((i) => i.test_name).join(', ')}</p>
             </li>
           ))}
+          {matching.length > orders.length && (
+            <li className="py-1.5 text-xs text-slate-600">
+              Les 10 plus récentes sont affichées ({matching.length - orders.length} plus anciennes).
+            </li>
+          )}
         </ul>
       )}
     </section>

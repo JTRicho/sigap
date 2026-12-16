@@ -44,7 +44,7 @@ export const ORDER_STATUS_TONES: Record<LabOrderStatus, string> = {
 export const ITEM_STATUS_LABELS: Record<LabItemStatus, string> = {
   PENDING: 'À prélever',
   COLLECTED: 'Prélevé',
-  ENTERED: 'En cours d’analyse',
+  ENTERED: 'Résultat en attente de validation',
   VALIDATED: 'Résultat validé',
   NOT_DONE: 'Non réalisé',
 }

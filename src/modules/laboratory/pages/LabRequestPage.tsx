@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
+import { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
@@ -10,7 +11,7 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { SAMPLE_LABELS, SECTION_LABELS, SECTION_ORDER, formatTurnaround } from '../components/labDisplay'
 import { labOrderPath, safeReturn } from '../components/labPaths'
 import { TextAreaField } from '../components/TextAreaField'
-import { useLabTests, useRequestLabOrder } from '../hooks/useLab'
+import { useLabTests, usePatientLabOrders, useRequestLabOrder } from '../hooks/useLab'
 import type { LabOrigin, LabPriority, LabTestChoice } from '../types'
 
 /** Sans accents ni majuscules, pour la recherche. */
@@ -38,7 +39,10 @@ export function LabRequestPage() {
   const request = useRequestLabOrder()
   const inFlight = useRef(false)
   // Un identifiant par écran : un double clic ou une coupure réseau ne créent qu'une demande.
-  const [requestId] = useState(() => crypto.randomUUID())
+  // Après un refus, une saisie modifiée repart avec un nouvel identifiant (sinon la base rendrait
+  // une demande déjà enregistrée au lieu de la nouvelle sélection).
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID())
+  const openOrders = usePatientLabOrders(patientId, true)
   const [selected, setSelected] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [priority, setPriority] = useState<LabPriority>('ROUTINE')
@@ -55,8 +59,28 @@ export function LabRequestPage() {
   }, [all, search])
   const chosen = selected.map((id) => all.find((t) => t.id === id)).filter((t): t is LabTestChoice => t !== undefined)
   const total = chosen.reduce((sum, t) => sum + (t.price ?? 0), 0)
+  const unpriced = chosen.some((t) => t.price === null)
+  // Examens déjà demandés et pas encore rendus : évite de faire payer deux fois le patient.
+  const pending = new Map<string, string>()
+  for (const o of openOrders.data ?? []) {
+    if (o.status === 'CANCELLED' || o.status === 'COMPLETED') continue
+    for (const i of o.items) {
+      if (i.status !== 'VALIDATED' && i.status !== 'NOT_DONE' && !pending.has(i.test_code)) pending.set(i.test_code, o.order_number)
+    }
+  }
+  const duplicates = chosen.filter((t) => pending.has(t.code))
+
+  function edited() {
+    // Refus de la base seulement (code connu) : après une coupure réseau, la demande a peut-être été
+    // enregistrée ; on garde l'identifiant pour ne pas la créer deux fois.
+    if (request.error instanceof ServiceError && request.error.code !== null) {
+      request.reset()
+      setRequestId(crypto.randomUUID())
+    }
+  }
 
   function toggle(id: string) {
+    edited()
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
   }
 
@@ -127,6 +151,9 @@ export function LabRequestPage() {
                               disabled={request.isPending} onChange={() => toggle(t.id)} />
                             <span className="flex-1">
                               <span className="text-slate-900">{t.name}</span>
+                              {pending.has(t.code) && (
+                                <span className="block text-xs font-semibold text-amber-900">Déjà demandé, en attente ({pending.get(t.code)})</span>
+                              )}
                               <span className="block text-xs text-slate-600">
                                 {SAMPLE_LABELS[t.sample_type] ?? t.sample_type}
                                 {t.turnaround_minutes ? ` · résultat en ${formatTurnaround(t.turnaround_minutes)} environ` : ''}
@@ -148,6 +175,12 @@ export function LabRequestPage() {
               <h3 id="lab-selection" className="font-semibold text-(--mod)">
                 {chosen.length === 0 ? 'Aucun examen coché' : chosen.length === 1 ? '1 examen coché' : `${chosen.length} examens cochés`}
               </h3>
+              {duplicates.length > 0 && (
+                <p role="status" className="mt-1 rounded-sm border border-amber-300 bg-amber-50 px-2 py-1 text-sm text-amber-950">
+                  Déjà demandé et pas encore rendu : {duplicates.map((t) => `${t.name} (${pending.get(t.code)})`).join(', ')}.
+                  Le patient paierait deux fois : décochez si ce n’est pas voulu.
+                </p>
+              )}
               {chosen.length > 0 && (
                 <ul className="mt-1 space-y-0.5 text-sm">
                   {chosen.map((t) => (
@@ -164,18 +197,21 @@ export function LabRequestPage() {
               {chosen.length > 0 && (
                 <p className="mt-2 text-sm text-slate-700">
                   Total indicatif : <strong className="font-mono">{formatFcfa(total)}</strong>
-                  <span className="block text-xs text-slate-600">Tarif non assuré. Un patient assuré paie seulement sa part, calculée à la caisse.</span>
+                  <span className="block text-xs text-slate-600">
+                    Tarif non assuré. Un patient assuré paie seulement sa part, calculée à la caisse.
+                    {unpriced && ' Un examen coché n’a pas de prix au catalogue : prévenez le directeur financier.'}
+                  </span>
                 </p>
               )}
             </section>
             <fieldset disabled={request.isPending}>
               <legend className="mb-1 text-sm font-semibold text-(--mod)">Priorité</legend>
               <label className="flex items-center gap-2 text-sm">
-                <input type="radio" name="priority" className="accent-(--mod)" checked={priority === 'ROUTINE'} onChange={() => setPriority('ROUTINE')} />
+                <input type="radio" name="priority" className="accent-(--mod)" checked={priority === 'ROUTINE'} onChange={() => { edited(); setPriority('ROUTINE') }} />
                 Normale
               </label>
               <label className="flex items-center gap-2 text-sm">
-                <input type="radio" name="priority" className="accent-(--mod)" checked={priority === 'URGENT'} onChange={() => setPriority('URGENT')} />
+                <input type="radio" name="priority" className="accent-(--mod)" checked={priority === 'URGENT'} onChange={() => { edited(); setPriority('URGENT') }} />
                 Urgente
               </label>
               {priority === 'URGENT' && (
@@ -184,7 +220,7 @@ export function LabRequestPage() {
             </fieldset>
             <TextAreaField label="Renseignements cliniques (facultatif)" maxLength={1000} value={clinicalInfo}
               disabled={request.isPending} placeholder="ex. fièvre depuis 3 jours, sous traitement…"
-              onChange={(e) => setClinicalInfo(e.target.value)} />
+              onChange={(e) => { edited(); setClinicalInfo(e.target.value) }} />
             {(formError ?? request.error?.message) && (
               <p role="alert" className="text-sm text-red-800">{formError ?? request.error?.message}</p>
             )}
