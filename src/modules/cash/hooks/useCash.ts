@@ -1,7 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ServiceError } from '@/core/data/serviceError'
 import * as service from '../services/cashService'
-import type { WaiverReason } from '../types'
+import type { DraftLine, WaiverReason } from '../types'
 
 export const cashKeys = {
   all: ['cash'] as const,
@@ -13,6 +13,22 @@ export const cashKeys = {
   receipt: (invoiceId: string) => ['cash', 'receipt', invoiceId] as const,
   surgeriesToBill: (facilityId: string) => ['cash', 'surgeries-to-bill', facilityId] as const,
   deliveriesToBill: (facilityId: string) => ['cash', 'deliveries-to-bill', facilityId] as const,
+  quote: (patientId: string, facilityId: string, lines: DraftLine[]) =>
+    ['cash', 'quote', patientId, facilityId, lines.map((l) => `${l.serviceId}x${l.quantity}`).join(',')] as const,
+}
+
+/**
+ * Devis de la facture en préparation (tarif assuré ou non, parts patient / assureur).
+ * L'ancien devis reste affiché pendant le recalcul (isPlaceholderData).
+ */
+export function useInvoiceQuote(patientId: string, facilityId: string, lines: DraftLine[]) {
+  return useQuery({
+    queryKey: cashKeys.quote(patientId, facilityId, lines),
+    queryFn: () => service.quoteInvoice(patientId, facilityId, lines),
+    enabled: patientId !== '' && facilityId !== '' && lines.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  })
 }
 
 export function useMyOpenSession(userId: string) {

@@ -52,7 +52,39 @@ export interface PaymentResult {
 }
 
 /** Tout ce qu'il faut pour imprimer un reçu. */
+/** Assureur d'une facture assurée, et la carte présentée. */
+export interface InvoiceInsurer {
+  code: string
+  name: string
+  cardNumber: string | null
+}
+
+/** Ligne du devis de la caisse (prix et parts calculés par la base). */
+export interface InvoiceQuoteLine {
+  service_id: string
+  quantity: number
+  price_type: 'INSURED' | 'UNINSURED'
+  unit_price: number
+  tax_rate: number
+  line_total: number
+  coverage_rate: number
+  insurer_amount: number
+  patient_amount: number
+}
+
+/** Réponse de quote_invoice. */
+export interface InvoiceQuote {
+  insurance: { patient_insurance_id: string; insurer_code: string; insurer_name: string; card_number: string; valid_to: string } | null
+  lines: InvoiceQuoteLine[]
+  total_amount: number
+  insurer_amount: number
+  patient_amount: number
+  /** Patient marqué assuré mais sans carte valide aujourd'hui : tarif non assuré. */
+  insured_without_valid_card: boolean
+}
+
 export interface Receipt {
+  insurer: InvoiceInsurer | null
   invoice: Invoice
   items: InvoiceItem[]
   patient: { last_name: string; first_name: string; middle_name: string | null; patient_number: string } | null
@@ -83,6 +115,7 @@ export interface Waiver {
 
 /** Facture encore à payer (ou réglée) avec son reste à payer et ses dispenses. */
 export interface InvoiceDue {
+  insurer: InvoiceInsurer | null
   invoice: Invoice
   items: InvoiceItem[]
   patient: Receipt['patient']

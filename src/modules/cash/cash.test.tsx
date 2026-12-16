@@ -42,6 +42,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     requestWaiverForInvoice: vi.fn(),
     listSurgeriesToBill: vi.fn(),
     listDeliveriesToBill: vi.fn(),
+    quoteInvoice: vi.fn(),
   }
 })
 vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
@@ -113,6 +114,19 @@ beforeEach(() => {
   service.listRegisters.mockResolvedValue([{ id: 'r1', organization_id: 'o1', facility_id: 'f1', code: 'CAISSE-1',
     name: 'Caisse principale', is_active: true, created_at: '', created_by: null, updated_at: '', updated_by: null }])
   service.listCatalog.mockResolvedValue(CATALOG)
+  // Devis par défaut : patient non assuré, prix du catalogue.
+  service.quoteInvoice.mockImplementation(async (_patientId, _facilityId, lines) => {
+    const known = [...CATALOG, FORFAIT, ACC_FORFAIT]
+    const priced = lines.map((l) => {
+      const c = known.find((k) => k.id === l.serviceId)!
+      const total = l.quantity * c.unit_price
+      return { service_id: c.id, quantity: l.quantity, price_type: 'UNINSURED' as const, unit_price: c.unit_price, tax_rate: 0,
+               line_total: total, coverage_rate: 0, insurer_amount: 0, patient_amount: total }
+    })
+    const total = priced.reduce((sum, l) => sum + l.line_total, 0)
+    return { insurance: null, lines: priced, total_amount: total, insurer_amount: 0, patient_amount: total,
+             insured_without_valid_card: false }
+  })
   service.listPaymentMethods.mockResolvedValue(METHODS)
   service.listSessionPayments.mockResolvedValue([])
   service.getEncounterOpenInvoice.mockResolvedValue(null)
@@ -244,6 +258,80 @@ describe('facturer et encaisser', () => {
 })
 
 describe('reçu', () => {
+  it('patient assuré : tarif assuré, parts affichées, le patient paie sa part', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.quoteInvoice.mockResolvedValue({
+      insurance: { patient_insurance_id: 'pi1', insurer_code: 'ASD', insurer_name: 'Assurances Santé Démo', card_number: 'ASD-000123', valid_to: '2027-06-19' },
+      lines: [{ service_id: 'c1', quantity: 1, price_type: 'INSURED', unit_price: 6000, tax_rate: 0, line_total: 6000,
+                coverage_rate: 80, insurer_amount: 4800, patient_amount: 1200 }],
+      total_amount: 6000, insurer_amount: 4800, patient_amount: 1200, insured_without_valid_card: false,
+    })
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i1', invoice_number: 'FAC-2026-000001', status: 'PAID', payment_id: 'y1',
+      payment_number: 'PAY-2026-000001', total_amount: 6000, amount_received: 2000, change_given: 800,
+    })
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    expect(await screen.findByText(/Assuré\(e\) :/)).toHaveTextContent('Assurances Santé Démo (ASD), carte ASD-000123')
+    expect(await screen.findByText('Part du patient à payer')).toBeInTheDocument()
+    expect(screen.getByText('Part du patient à payer').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('1 200 FCFA')
+    expect(screen.getByText('Part assureur (ASD)').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('− 4 800 FCFA')
+    expect(screen.getByRole('cell', { name: '80 %' })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '2000')
+    expect(screen.getByText(/Monnaie à rendre/).textContent?.replace(/\s/g, ' ')).toBe('Monnaie à rendre : 800 FCFA')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser et envoyer à : Consultation' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i1'))
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ amountReceived: 2000, expectedTotal: 6000 })
+  })
+
+  it('prise en charge à 100 % : rien à encaisser, pas de dispense', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.quoteInvoice.mockResolvedValue({
+      insurance: { patient_insurance_id: 'pi1', insurer_code: 'GPS', insurer_name: 'Groupe Prévoyance Santé', card_number: 'GPS-1', valid_to: '2027-06-19' },
+      lines: [{ service_id: 'c1', quantity: 1, price_type: 'INSURED', unit_price: 6000, tax_rate: 0, line_total: 6000,
+                coverage_rate: 100, insurer_amount: 6000, patient_amount: 0 }],
+      total_amount: 6000, insurer_amount: 6000, patient_amount: 0, insured_without_valid_card: false,
+    })
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i1', invoice_number: 'FAC-2026-000001', status: 'PAID', payment_id: null as unknown as string,
+      payment_number: null as unknown as string, total_amount: 6000, amount_received: null, change_given: null,
+    })
+    service.getReceipt.mockResolvedValue(null)
+    renderAt('/caisse/facturer?patient=p1')
+    expect(await screen.findByText(/Prise en charge à 100 %/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Montant remis (FCFA)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /demander une dispense/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(service.createInvoiceAndPay).toHaveBeenCalled())
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ amountReceived: undefined, expectedTotal: 6000 })
+  })
+
+  it('patient assuré sans carte valide : la caisse annonce le tarif non assuré', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    const base = await service.quoteInvoice('p1', 'f1', [{ serviceId: 'c1', quantity: 1 }])
+    service.quoteInvoice.mockResolvedValue({ ...base, insured_without_valid_card: true })
+    renderAt('/caisse/facturer?patient=p1')
+    expect(await screen.findByText(/sans carte valide aujourd’hui/)).toHaveTextContent('tarif non assuré appliqué')
+  })
+
+  it('le reçu d’une facture assurée montre la part assureur et la part patient', async () => {
+    loginAs(CAISSIER)
+    service.getReceipt.mockResolvedValue({
+      insurer: { code: 'ASD', name: 'Assurances Santé Démo', cardNumber: 'ASD-000123' },
+      invoice: { id: 'i1', invoice_number: 'FAC-2026-000001', issued_at: '2026-12-13T08:00:00Z', status: 'PAID',
+                 total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 4800, patient_amount: 1200 },
+      items: [], patient: null, issuedByName: null, waivedAmount: 0,
+      payment: { payment_number: 'PAY-2026-000001', amount: 1200, amount_received: 2000, change_given: 800,
+                 reference: null, method_name: 'Espèces', status: 'COMPLETED' },
+    } as unknown as Receipt)
+    renderAt('/caisse/recu/i1')
+    expect((await screen.findByText('Part assureur (ASD · carte ASD-000123)')).nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('− 4 800 FCFA')
+    expect(screen.getByText('Part patient').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('1 200 FCFA')
+  })
+
   it('affiche le détail et la monnaie rendue', async () => {
     loginAs(CAISSIER)
     const receipt = {
@@ -279,6 +367,7 @@ function waiver(over: Partial<Waiver> = {}): Waiver {
 }
 function due(over: Partial<InvoiceDue> = {}, status = 'ISSUED'): InvoiceDue {
   return {
+    insurer: null,
     invoice: { id: 'i9', invoice_number: 'FAC-2026-000009', issued_at: '2026-12-13T09:00:00Z', status,
                total_amount: 5000, tax_amount: 0 } as InvoiceDue['invoice'],
     items: [{ id: 'l1', line_number: 1, description: 'Consultation générale', quantity: 1, line_total: 5000 }] as InvoiceDue['items'],

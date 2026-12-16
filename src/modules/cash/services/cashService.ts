@@ -3,7 +3,9 @@ import { getSupabase } from '@/core/supabase/client'
 import type {
   BalancePaymentResult,
   InvoiceDue,
+  InvoiceInsurer,
   InvoiceItem,
+  InvoiceQuote,
   Waiver,
   WaiverReason,
   WaiverRequestResult,
@@ -193,7 +195,25 @@ export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<Pa
   return data as unknown as PaymentResult
 }
 
-type ReceiptRow = Receipt['invoice'] & {
+/** Devis de la caisse : prix (tarif assuré ou non) et parts patient / assureur calculés par la base. */
+export async function quoteInvoice(patientId: string, facilityId: string, lines: DraftLine[]): Promise<InvoiceQuote> {
+  const { data, error } = await getSupabase().rpc('quote_invoice', {
+    p_patient_id: patientId,
+    p_facility_id: facilityId,
+    p_items: lines.map((l) => ({ service_id: l.serviceId, quantity: l.quantity })),
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as InvoiceQuote
+}
+
+const INSURER_SELECT = 'insurer:insurers(code, name), card:patient_insurances(card_number)'
+type InsurerEmbed = { insurer: { code: string; name: string } | null; card: { card_number: string } | null }
+
+function toInsurer(row: InsurerEmbed): InvoiceInsurer | null {
+  return row.insurer ? { code: row.insurer.code, name: row.insurer.name, cardNumber: row.card?.card_number ?? null } : null
+}
+
+type ReceiptRow = Receipt['invoice'] & InsurerEmbed & {
   items: Receipt['items']
   patient: Receipt['patient']
   issuer: { display_name: string } | null
@@ -209,16 +229,17 @@ export async function getReceipt(invoiceId: string): Promise<Receipt | null> {
              patient:patients(last_name, first_name, middle_name, patient_number),
              issuer:profiles!invoices_issued_by_fkey(display_name),
              allocations:payment_allocations(payment:payments(*, method:payment_methods(name))),
-             waivers:invoice_waivers(status, amount)`)
+             waivers:invoice_waivers(status, amount), ${INSURER_SELECT}`)
     .eq('id', invoiceId)
     .maybeSingle()
   if (error) throw toServiceError(error)
   if (!data) return null
-  const { items, patient, issuer, allocations, waivers, ...invoice } = data as unknown as ReceiptRow
+  const { items, patient, issuer, allocations, waivers, insurer, card, ...invoice } = data as unknown as ReceiptRow
   // Le paiement en cours d'abord (un paiement annulé ne cache pas un paiement du reste).
   const payments = allocations.map((a) => a.payment).filter((p) => p !== null)
   const payment = payments.find((p) => p.status === 'COMPLETED') ?? payments[0] ?? null
   return {
+    insurer: toInsurer({ insurer, card }),
     invoice,
     items: [...items].sort((a, b) => a.line_number - b.line_number),
     patient,
@@ -289,7 +310,7 @@ export async function getEncounterOpenInvoice(encounterId: string): Promise<stri
   return data?.id ?? null
 }
 
-type InvoiceDueRow = Invoice & {
+type InvoiceDueRow = Invoice & InsurerEmbed & {
   items: InvoiceItem[]
   patient: Receipt['patient']
   waivers: WaiverRow[]
@@ -302,7 +323,7 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
       .from('invoices')
       .select(`*, items:invoice_items(*),
                patient:patients(last_name, first_name, middle_name, patient_number),
-               waivers:invoice_waivers(${WAIVER_SELECT})`)
+               waivers:invoice_waivers(${WAIVER_SELECT}), ${INSURER_SELECT}`)
       .eq('id', invoiceId)
       .maybeSingle(),
     getSupabase().from('invoice_balances').select('amount_paid, amount_waived, balance_due').eq('invoice_id', invoiceId).maybeSingle(),
@@ -310,8 +331,9 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
   if (invoiceRes.error) throw toServiceError(invoiceRes.error)
   if (balanceRes.error) throw toServiceError(balanceRes.error)
   if (!invoiceRes.data || !balanceRes.data) return null
-  const { items, patient, waivers, ...invoice } = invoiceRes.data as unknown as InvoiceDueRow
+  const { items, patient, waivers, insurer, card, ...invoice } = invoiceRes.data as unknown as InvoiceDueRow
   return {
+    insurer: toInsurer({ insurer, card }),
     invoice,
     items: [...items].sort((a, b) => a.line_number - b.line_number),
     patient,

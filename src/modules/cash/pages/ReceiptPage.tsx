@@ -9,6 +9,7 @@ import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { safeReturn } from '../components/cashPaths'
 import { formatFcfa } from '../components/money'
 import { useReceipt } from '../hooks/useCash'
+import { InsuranceShares } from '../components/InsuranceShares'
 
 
 const timeFormat = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: DEMO_TIMEZONE })
@@ -100,6 +101,7 @@ export function ReceiptPage() {
             )}
             <dt className="font-semibold">Total</dt>
             <dd className="text-right font-mono text-base font-semibold">{formatFcfa(data.invoice.total_amount)}</dd>
+            <InsuranceShares insurer={data.insurer} insurerAmount={data.invoice.insurer_amount} patientAmount={data.invoice.patient_amount} />
             {data.waivedAmount > 0 && (
               <>
                 <dt>Dispense de paiement accordée</dt>
@@ -110,7 +112,7 @@ export function ReceiptPage() {
               <>
                 <dt className="font-semibold">Reste à payer</dt>
                 <dd className="text-right font-mono font-semibold">
-                  {formatFcfa(data.invoice.total_amount - data.waivedAmount - (data.payment?.status === 'COMPLETED' ? data.payment.amount : 0))}
+                  {formatFcfa((data.invoice.patient_amount ?? data.invoice.total_amount) - data.waivedAmount - (data.payment?.status === 'COMPLETED' ? data.payment.amount : 0))}
                 </dd>
               </>
             )}

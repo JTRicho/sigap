@@ -20,6 +20,7 @@ import {
   useWithdrawWaiver,
 } from '../hooks/useCash'
 import type { InvoiceDue, PaymentMethod, Waiver } from '../types'
+import { InsuranceShares } from '../components/InsuranceShares'
 
 interface Flow {
   ticketId?: string
@@ -332,6 +333,7 @@ export function InvoiceDuePage() {
           <section aria-labelledby="reste" className="space-y-4 rounded-sm border border-slate-200 p-4">
             <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-sm">
               <dt>Total</dt><dd className="text-right font-mono">{formatFcfa(data.invoice.total_amount)}</dd>
+              <InsuranceShares insurer={data.insurer} insurerAmount={data.invoice.insurer_amount} patientAmount={data.invoice.patient_amount} />
               {data.amountWaived > 0 && (<><dt>Dispensé</dt><dd className="text-right font-mono">− {formatFcfa(data.amountWaived)}</dd></>)}
               {data.amountPaid > 0 && (<><dt>Déjà payé</dt><dd className="text-right font-mono">− {formatFcfa(data.amountPaid)}</dd></>)}
             </dl>
