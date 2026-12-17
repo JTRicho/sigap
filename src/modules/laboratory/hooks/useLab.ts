@@ -6,7 +6,7 @@ export const labKeys = {
   all: ['lab'] as const,
   tests: ['lab', 'tests'] as const,
   patient: (patientId: string) => ['lab', 'patient', patientId] as const,
-  pendingTests: (patientId: string, facilityId: string) => ['lab', 'pending-tests', patientId, facilityId] as const,
+  pendingTests: (patientId: string, facilityId: string, testIds: string[]) => ['lab', 'pending-tests', patientId, facilityId, testIds] as const,
   billing: (orderId: string) => ['lab', 'billing', orderId] as const,
   detail: (orderId: string) => ['lab', 'detail', orderId] as const,
   worklist: (facilityId: string, since: string) => ['lab', 'worklist', facilityId, since] as const,
@@ -21,11 +21,12 @@ export function useLabTests(enabled = true) {
 }
 
 /** Examens du patient demandés et pas encore rendus (pour l'accueil, qui ne lit pas les demandes). */
-export function usePendingLabTests(patientId: string, facilityId: string, enabled: boolean) {
+export function usePendingLabTests(patientId: string, facilityId: string, testIds: string[], enabled: boolean) {
+  const ids = [...testIds].sort()
   return useQuery({
-    queryKey: labKeys.pendingTests(patientId, facilityId),
-    queryFn: () => service.listPendingTests(patientId, facilityId),
-    enabled: enabled && patientId !== '' && facilityId !== '',
+    queryKey: labKeys.pendingTests(patientId, facilityId, ids),
+    queryFn: () => service.listPendingTests(patientId, facilityId, ids),
+    enabled: enabled && patientId !== '' && facilityId !== '' && ids.length > 0,
   })
 }
 

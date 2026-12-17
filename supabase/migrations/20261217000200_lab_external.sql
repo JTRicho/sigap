@@ -8,6 +8,7 @@ alter table public.lab_orders alter column prescriber_id drop not null;
 alter table public.lab_orders
   add column external_prescriber varchar(150),
   add column external_origin     varchar(150),
+  add column external_contact    varchar(50),
   add constraint lab_orders_one_prescriber
     check (num_nonnulls(prescriber_id, external_prescriber) = 1),
   add constraint lab_orders_external_no_source
@@ -15,10 +16,12 @@ alter table public.lab_orders
            or (num_nonnulls(consultation_id, antenatal_visit_id, surgery_id, encounter_id) = 0
                and results_seen_at is null)),
   add constraint lab_orders_origin_external
-    check (external_origin is null or external_prescriber is not null);
+    check ((external_origin is null and external_contact is null) or external_prescriber is not null);
 comment on column public.lab_orders.external_prescriber is
   'Médecin extérieur qui a rédigé l''ordonnance (patient venu seulement pour des examens). Vide si prescrit dans la clinique.';
 comment on column public.lab_orders.external_origin is 'Établissement ou cabinet du prescripteur extérieur (facultatif).';
+comment on column public.lab_orders.external_contact is
+  'Téléphone du prescripteur extérieur, pour lui signaler une valeur critique (facultatif).';
 
 insert into public.permissions (code, module, action, description) values
   ('lab.request_external', 'lab', 'request_external',
@@ -31,12 +34,14 @@ join public.permissions p on p.code = v.perm;
 
 -- request_external_lab_order : l'accueil saisit l'ordonnance extérieure. Pas de venue, pas de
 -- consultation : la demande part à la caisse et au laboratoire, comme les autres.
+-- « Urgente » ouvre le prélèvement avant paiement : seul le laboratoire (lab.collect) en décide.
 create function public.request_external_lab_order(
   p_patient_id    uuid,
   p_facility_id   uuid,
   p_test_ids      uuid[],
   p_prescriber    text,
   p_origin        text    default null,
+  p_contact       text    default null,
   p_priority      text    default 'ROUTINE',
   p_clinical_info text    default null,
   p_request_id    uuid    default null
@@ -65,7 +70,7 @@ begin
     select o.* into v_row from public.lab_orders o where o.organization_id = v_org and o.request_id = p_request_id;
     if found then
       if v_row.created_by is distinct from auth.uid() or v_row.patient_id is distinct from p_patient_id
-         or v_row.external_prescriber is null then
+         or v_row.facility_id is distinct from p_facility_id or v_row.external_prescriber is null then
         raise exception 'Cette demande a déjà servi pour d''autres examens.' using errcode = '22023';
       end if;
       return v_row;
@@ -85,6 +90,9 @@ begin
   if p_priority is null or p_priority not in ('ROUTINE', 'URGENT') then
     raise exception 'Priorité : normale ou urgente.' using errcode = '22023';
   end if;
+  if p_priority = 'URGENT' and not app.has_permission('lab.collect', p_facility_id) then
+    raise exception 'Seul le laboratoire marque une ordonnance extérieure « urgente ».' using errcode = '42501';
+  end if;
   if p_test_ids is null or cardinality(p_test_ids) = 0 then
     raise exception 'Choisissez au moins un examen.' using errcode = '22023';
   end if;
@@ -97,9 +105,9 @@ begin
   end if;
 
   insert into public.lab_orders (organization_id, facility_id, patient_id, prescriber_id, external_prescriber,
-                                 external_origin, priority, clinical_info, request_id)
+                                 external_origin, external_contact, priority, clinical_info, request_id)
   values (v_org, p_facility_id, p_patient_id, null, v_prescriber, app.optional_text(p_origin, 150, 'Établissement'),
-          p_priority, app.optional_text(p_clinical_info, 1000, 'Renseignements cliniques'), p_request_id)
+          app.optional_text(p_contact, 50, 'Téléphone du prescripteur'), p_priority, app.optional_text(p_clinical_info, 1000, 'Renseignements cliniques'), p_request_id)
   returning * into v_row;
 
   foreach v_id in array p_test_ids loop
@@ -127,14 +135,15 @@ end;
 $$;
 comment on function public.request_external_lab_order is
   'Enregistre une demande d''examens sur ordonnance extérieure (lab.request_external) : à payer à la caisse, puis au laboratoire.';
-revoke all on function public.request_external_lab_order(uuid, uuid, uuid[], text, text, text, text, uuid) from public, anon;
-grant execute on function public.request_external_lab_order(uuid, uuid, uuid[], text, text, text, text, uuid)
+revoke all on function public.request_external_lab_order(uuid, uuid, uuid[], text, text, text, text, text, uuid) from public, anon;
+grant execute on function public.request_external_lab_order(uuid, uuid, uuid[], text, text, text, text, text, uuid)
   to authenticated, service_role;
 
 
--- lab_pending_tests : examens déjà demandés et pas encore rendus pour un patient (sans aucun
--- résultat), pour éviter à l'accueil de faire payer deux fois le même examen.
-create function public.lab_pending_tests(p_patient_id uuid, p_facility_id uuid)
+-- lab_pending_tests : parmi les examens cochés, ceux déjà demandés et pas encore rendus pour ce
+-- patient (sans aucun résultat), pour éviter à l'accueil de faire payer deux fois le même examen.
+-- Seulement les examens cochés : l'accueil n'apprend rien des autres demandes du patient.
+create function public.lab_pending_tests(p_patient_id uuid, p_facility_id uuid, p_test_ids uuid[])
 returns table (lab_test_id uuid, order_number varchar)
 language plpgsql
 stable
@@ -152,13 +161,132 @@ begin
   where o.patient_id = p_patient_id and o.facility_id = p_facility_id
     and o.organization_id = app.current_organization_id()
     and o.status not in ('CANCELLED', 'COMPLETED') and i.status not in ('VALIDATED', 'NOT_DONE')
+    and i.lab_test_id = any (coalesce(p_test_ids, '{}'))
   order by i.lab_test_id, o.requested_at;
 end;
 $$;
 comment on function public.lab_pending_tests is
   'Examens d''un patient demandés et pas encore rendus (lab.request_external ou lab.view) : numéro de demande seulement.';
-revoke all on function public.lab_pending_tests(uuid, uuid) from public, anon;
-grant execute on function public.lab_pending_tests(uuid, uuid) to authenticated, service_role;
+revoke all on function public.lab_pending_tests(uuid, uuid, uuid[]) from public, anon;
+grant execute on function public.lab_pending_tests(uuid, uuid, uuid[]) to authenticated, service_role;
+
+-- request_lab_order : un identifiant de demande déjà pris par une ordonnance extérieure (sans
+-- prescripteur) est refusé, au lieu de rendre cette demande.
+create or replace function public.request_lab_order(
+  p_patient_id         uuid,
+  p_facility_id        uuid,
+  p_test_ids           uuid[],
+  p_priority           text    default 'ROUTINE',
+  p_clinical_info      text    default null,
+  p_consultation_id    uuid    default null,
+  p_antenatal_visit_id uuid    default null,
+  p_surgery_id         uuid    default null,
+  p_request_id         uuid    default null
+)
+returns public.lab_orders
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org       uuid := app.current_organization_id();
+  v_patient   public.patients;
+  v_row       public.lab_orders;
+  v_encounter uuid;
+  v_test      public.lab_tests;
+  v_id        uuid;
+begin
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('lab.request', p_facility_id) then
+    raise exception 'Vous n''avez pas le droit de demander des examens dans cet établissement.' using errcode = '42501';
+  end if;
+
+  -- Même demande déjà enregistrée (double clic, réseau coupé) : même résultat, rien de plus.
+  if p_request_id is not null then
+    select o.* into v_row from public.lab_orders o where o.organization_id = v_org and o.request_id = p_request_id;
+    if found then
+      if v_row.prescriber_id is distinct from auth.uid() or v_row.patient_id is distinct from p_patient_id then
+        raise exception 'Cette demande a déjà servi pour d''autres examens.' using errcode = '22023';
+      end if;
+      return v_row;
+    end if;
+  end if;
+
+  select p.* into v_patient from public.patients p where p.id = p_patient_id and p.organization_id = v_org;
+  if not found then
+    raise exception 'Ce patient est introuvable.' using errcode = 'P0002';
+  end if;
+  if v_patient.status = 'DECEASED' then
+    raise exception 'Ce patient est enregistré comme décédé : pas de nouvelle demande d''examens.' using errcode = '22023';
+  end if;
+  if p_priority is null or p_priority not in ('ROUTINE', 'URGENT') then
+    raise exception 'Priorité : normale ou urgente.' using errcode = '22023';
+  end if;
+  if p_test_ids is null or cardinality(p_test_ids) = 0 then
+    raise exception 'Choisissez au moins un examen.' using errcode = '22023';
+  end if;
+  if cardinality(p_test_ids) > 30 then
+    raise exception 'Une demande ne peut pas dépasser 30 examens.' using errcode = '22023';
+  end if;
+  if array_position(p_test_ids, null) is not null
+     or (select count(distinct t) from unnest(p_test_ids) t) <> cardinality(p_test_ids) then
+    raise exception 'Chaque examen ne se demande qu''une fois.' using errcode = '22023';
+  end if;
+  if num_nonnulls(p_consultation_id, p_antenatal_visit_id, p_surgery_id) > 1 then
+    raise exception 'Une demande vient d''une seule consultation, CPN ou intervention.' using errcode = '22023';
+  end if;
+
+  -- Origine : même patient, même établissement ; la venue suit.
+  if p_consultation_id is not null then
+    select c.encounter_id into v_encounter from public.consultations c
+    where c.id = p_consultation_id and c.patient_id = p_patient_id and c.facility_id = p_facility_id;
+    if not found then
+      raise exception 'Cette consultation ne correspond pas à ce patient.' using errcode = '22023';
+    end if;
+  elsif p_antenatal_visit_id is not null then
+    select v.encounter_id into v_encounter from public.antenatal_visits v
+    where v.id = p_antenatal_visit_id and v.patient_id = p_patient_id and v.facility_id = p_facility_id;
+    if not found then
+      raise exception 'Cette consultation prénatale ne correspond pas à cette patiente.' using errcode = '22023';
+    end if;
+  elsif p_surgery_id is not null then
+    perform 1 from public.surgeries s
+    where s.id = p_surgery_id and s.patient_id = p_patient_id and s.facility_id = p_facility_id
+      and s.status <> 'CANCELLED';
+    if not found then
+      raise exception 'Cette intervention ne correspond pas à ce patient ou a été annulée.' using errcode = '22023';
+    end if;
+  end if;
+
+  insert into public.lab_orders (organization_id, facility_id, patient_id, encounter_id, consultation_id,
+                                 antenatal_visit_id, surgery_id, prescriber_id, priority, clinical_info, request_id)
+  values (v_org, p_facility_id, p_patient_id, v_encounter, p_consultation_id, p_antenatal_visit_id, p_surgery_id,
+          auth.uid(), p_priority, app.optional_text(p_clinical_info, 1000, 'Renseignements cliniques'), p_request_id)
+  returning * into v_row;
+
+  foreach v_id in array p_test_ids loop
+    select t.* into v_test from public.lab_tests t where t.id = v_id and t.organization_id = v_org;
+    if not found then
+      raise exception 'Cet examen est introuvable.' using errcode = 'P0002';
+    end if;
+    if not v_test.is_active then
+      raise exception 'L''examen « % » n''est plus proposé.', v_test.name using errcode = '22023';
+    end if;
+    if not exists (select 1 from public.lab_test_parameters pa where pa.lab_test_id = v_test.id and pa.is_active) then
+      raise exception 'L''examen « % » n''a pas encore de paramètre de résultat : prévenez le laboratoire.', v_test.name
+        using errcode = '22023';
+    end if;
+    insert into public.lab_order_items (organization_id, facility_id, lab_order_id, lab_test_id)
+    values (v_org, p_facility_id, v_row.id, v_test.id);
+  end loop;
+
+  perform app.emit_event('lab.order_requested', 'lab_order', v_row.id, v_row.facility_id, '{}'::jsonb);
+  return v_row;
+exception when unique_violation then
+  -- Deux envois simultanés de la même demande.
+  raise exception 'Cette demande vient d''être enregistrée. Rechargez.' using errcode = '40001';
+end;
+$$;
 
 -- Caisse et liste de travail : le prescripteur extérieur s'affiche « Dr X (extérieur) ».
 create or replace function public.lab_orders_to_bill(p_facility_id uuid)

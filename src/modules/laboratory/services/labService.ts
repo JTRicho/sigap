@@ -117,6 +117,7 @@ export interface ExternalLabRequestInput {
   clinicalInfo: string
   prescriber: string
   origin: string
+  contact: string
   requestId: string
 }
 
@@ -128,6 +129,7 @@ export async function requestExternalLabOrder(input: ExternalLabRequestInput): P
     p_test_ids: input.testIds,
     p_prescriber: input.prescriber.trim(),
     p_origin: input.origin.trim() || undefined,
+    p_contact: input.contact.trim() || undefined,
     p_priority: input.priority,
     p_clinical_info: input.clinicalInfo.trim() || undefined,
     p_request_id: input.requestId,
@@ -136,8 +138,8 @@ export async function requestExternalLabOrder(input: ExternalLabRequestInput): P
   return data
 }
 
-export async function listPendingTests(patientId: string, facilityId: string): Promise<{ lab_test_id: string; order_number: string }[]> {
-  const { data, error } = await getSupabase().rpc('lab_pending_tests', { p_patient_id: patientId, p_facility_id: facilityId })
+export async function listPendingTests(patientId: string, facilityId: string, testIds: string[]): Promise<{ lab_test_id: string; order_number: string }[]> {
+  const { data, error } = await getSupabase().rpc('lab_pending_tests', { p_patient_id: patientId, p_facility_id: facilityId, p_test_ids: testIds })
   if (error) throw toServiceError(error)
   return data ?? []
 }

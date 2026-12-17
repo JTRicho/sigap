@@ -839,14 +839,14 @@ isOneToOne: false
                   ]
                 },"lab_orders": {
                   Row: {
-                    "antenatal_visit_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"clinical_info": string | null,"completed_at": string | null,"consultation_id": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"external_origin": string | null,"external_prescriber": string | null,"facility_id": string,"id": string,"order_number": string,"organization_id": string,"patient_id": string,"prescriber_id": string | null,"priority": string,"request_id": string | null,"requested_at": string,"results_seen_at": string | null,"results_seen_by": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
+                    "antenatal_visit_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"clinical_info": string | null,"completed_at": string | null,"consultation_id": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"external_contact": string | null,"external_origin": string | null,"external_prescriber": string | null,"facility_id": string,"id": string,"order_number": string,"organization_id": string,"patient_id": string,"prescriber_id": string | null,"priority": string,"request_id": string | null,"requested_at": string,"results_seen_at": string | null,"results_seen_by": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"clinical_info"?: string | null,"completed_at"?: string | null,"consultation_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"external_origin"?: string | null,"external_prescriber"?: string | null,"facility_id": string,"id"?: string,"order_number": string,"organization_id": string,"patient_id": string,"prescriber_id"?: string | null,"priority"?: string,"request_id"?: string | null,"requested_at"?: string,"results_seen_at"?: string | null,"results_seen_by"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"clinical_info"?: string | null,"completed_at"?: string | null,"consultation_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"external_contact"?: string | null,"external_origin"?: string | null,"external_prescriber"?: string | null,"facility_id": string,"id"?: string,"order_number": string,"organization_id": string,"patient_id": string,"prescriber_id"?: string | null,"priority"?: string,"request_id"?: string | null,"requested_at"?: string,"results_seen_at"?: string | null,"results_seen_by"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"clinical_info"?: string | null,"completed_at"?: string | null,"consultation_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"external_origin"?: string | null,"external_prescriber"?: string | null,"facility_id"?: string,"id"?: string,"order_number"?: string,"organization_id"?: string,"patient_id"?: string,"prescriber_id"?: string | null,"priority"?: string,"request_id"?: string | null,"requested_at"?: string,"results_seen_at"?: string | null,"results_seen_by"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"clinical_info"?: string | null,"completed_at"?: string | null,"consultation_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"external_contact"?: string | null,"external_origin"?: string | null,"external_prescriber"?: string | null,"facility_id"?: string,"id"?: string,"order_number"?: string,"organization_id"?: string,"patient_id"?: string,"prescriber_id"?: string | null,"priority"?: string,"request_id"?: string | null,"requested_at"?: string,"results_seen_at"?: string | null,"results_seen_by"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -2537,6 +2537,7 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "encounter_id": string | null,
+"external_contact": string | null,
 "external_origin": string | null,
 "external_prescriber": string | null,
 "facility_id": string,
@@ -3080,7 +3081,7 @@ isOneToOne: false
             }[]
                            },
 "lab_pending_tests":
-{ Args: { "p_facility_id": string,"p_patient_id": string }; Returns: {
+{ Args: { "p_facility_id": string,"p_patient_id": string,"p_test_ids": (string)[] }; Returns: {
               "lab_test_id": string,"order_number": string
             }[]
                            },
@@ -3130,6 +3131,7 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "encounter_id": string | null,
+"external_contact": string | null,
 "external_origin": string | null,
 "external_prescriber": string | null,
 "facility_id": string,
@@ -3528,7 +3530,7 @@ isOneToOne: false
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_external_lab_order":
-{ Args: { "p_clinical_info"?: string,"p_facility_id": string,"p_origin"?: string,"p_patient_id": string,"p_prescriber": string,"p_priority"?: string,"p_request_id"?: string,"p_test_ids": (string)[] }; Returns: {
+{ Args: { "p_clinical_info"?: string,"p_contact"?: string,"p_facility_id": string,"p_origin"?: string,"p_patient_id": string,"p_prescriber": string,"p_priority"?: string,"p_request_id"?: string,"p_test_ids": (string)[] }; Returns: {
               "antenatal_visit_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -3539,6 +3541,7 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "encounter_id": string | null,
+"external_contact": string | null,
 "external_origin": string | null,
 "external_prescriber": string | null,
 "facility_id": string,
@@ -3578,6 +3581,7 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "encounter_id": string | null,
+"external_contact": string | null,
 "external_origin": string | null,
 "external_prescriber": string | null,
 "facility_id": string,

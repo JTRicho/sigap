@@ -65,7 +65,7 @@ export function LabOrdersCard({ patientId, deceased, origin = {}, filter, canReq
         )}
         {showExternal && (
           <Link to={labExternalPath(patientId, here)} className={`${canRequest && canRequestHere ? '' : 'ml-auto '}text-sm text-(--mod) underline`}>
-            Ordonnance extérieure
+            Examens sur ordonnance extérieure
           </Link>
         )}
       </div>

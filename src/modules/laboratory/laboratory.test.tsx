@@ -64,7 +64,7 @@ const ORDER: LabOrder = {
   encounter_id: null, consultation_id: 'c1', antenatal_visit_id: null, surgery_id: null, prescriber_id: 'u-med',
   priority: 'ROUTINE', clinical_info: 'Fièvre depuis 3 jours', status: 'REQUESTED', requested_at: '2026-12-16T08:00:00Z',
   completed_at: null, cancelled_at: null, cancelled_by: null, cancel_reason: null, results_seen_at: null, results_seen_by: null,
-  external_prescriber: null, external_origin: null, request_id: null, created_at: '', created_by: null, updated_at: '', updated_by: null,
+  external_prescriber: null, external_origin: null, external_contact: null, request_id: null, created_at: '', created_by: null, updated_at: '', updated_by: null,
   prescriber_name: 'Dr Mensah',
   critical: false,
   items: [
@@ -760,12 +760,24 @@ describe('patient venu seulement pour des examens', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Indiquez le nom du médecin qui a rédigé l’ordonnance.')
     await user.type(screen.getByLabelText('Médecin prescripteur (nom sur l’ordonnance)'), 'Dr Agbo')
     await user.type(screen.getByLabelText('Établissement ou cabinet (facultatif)'), 'Cabinet Les Palmiers')
+    expect(screen.queryByRole('radio', { name: 'Urgente' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la demande' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Vérifiez que le nom et l’âge')
+    await user.click(screen.getByRole('checkbox', { name: /sont bien ceux de ce patient/ }))
     await user.click(screen.getByRole('button', { name: 'Enregistrer la demande' }))
     expect(await screen.findByText('Demande LAB-2026-000009 enregistrée.')).toBeInTheDocument()
     expect(screen.getByText(/Envoyez le patient à la caisse/)).toBeInTheDocument()
+    expect(service.listPendingTests).toHaveBeenCalledWith('p1', 'f1', ['t-ge'])
     expect(service.requestExternalLabOrder).toHaveBeenCalledWith(expect.objectContaining({
-      patientId: 'p1', facilityId: 'f1', testIds: ['t-ge'], prescriber: 'Dr Agbo', origin: 'Cabinet Les Palmiers', priority: 'ROUTINE',
+      patientId: 'p1', facilityId: 'f1', testIds: ['t-ge'], prescriber: 'Dr Agbo', origin: 'Cabinet Les Palmiers', contact: '', priority: 'ROUTINE',
     }), expect.anything())
+  })
+
+  it('l’accueil n’ouvre pas les demandes du laboratoire', async () => {
+    loginAs(ACCUEIL)
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText(/Votre rôle ne donne pas accès à ces demandes d’examens/)).toBeInTheDocument()
+    expect(service.getOrderDetail).not.toHaveBeenCalled()
   })
 
   it('le médecin n’a pas la saisie d’ordonnance extérieure', async () => {

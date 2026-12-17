@@ -16,7 +16,14 @@ export const labRoutes: RouteObject = {
     </RequirePermission>
   ),
   children: [
-    { index: true, element: <LabIndexPage /> },
+    {
+      index: true,
+      element: (
+        <RequirePermission anyOf={['lab.view']} what="l’espace du laboratoire">
+          <LabIndexPage />
+        </RequirePermission>
+      ),
+    },
     {
       path: 'demande',
       element: (
@@ -36,7 +43,7 @@ export const labRoutes: RouteObject = {
     {
       path: 'demandes/:orderId',
       element: (
-        <RequirePermission anyOf={['lab.view']} what="les demandes d’examens">
+        <RequirePermission anyOf={['lab.view']} what="ces demandes d’examens">
           <Outlet />
         </RequirePermission>
       ),

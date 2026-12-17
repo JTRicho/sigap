@@ -42,6 +42,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
   const externalRequest = useRequestExternalLabOrder()
   const request = external ? externalRequest : internalRequest
   const canView = useCan('lab.view')
+  const canCollect = useCan('lab.collect')
   const inFlight = useRef(false)
   // Un identifiant par écran : un double clic ou une coupure réseau ne créent qu'une demande.
   // Après un refus, une saisie modifiée repart avec un nouvel identifiant (sinon la base rendrait
@@ -49,7 +50,6 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
   // L'accueil ne lit pas les demandes : pas d'avertissement « déjà demandé » pour lui.
   const openOrders = usePatientLabOrders(patientId, canView)
-  const pendingTests = usePendingLabTests(patientId, user?.facilityId ?? '', !canView)
   const [selected, setSelected] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [priority, setPriority] = useState<LabPriority>('ROUTINE')
@@ -57,6 +57,8 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
   const [formError, setFormError] = useState<string | null>(null)
   const [prescriber, setPrescriber] = useState('')
   const [originName, setOriginName] = useState('')
+  const [contact, setContact] = useState('')
+  const [identityChecked, setIdentityChecked] = useState(false)
   const [done, setDone] = useState<LabOrderRow | null>(null)
   const patient = patientQuery.data?.patient
 
@@ -68,6 +70,8 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
       .filter((g) => g.tests.length > 0)
   }, [all, search])
   const chosen = selected.map((id) => all.find((t) => t.id === id)).filter((t): t is LabTestChoice => t !== undefined)
+  // Accueil (sans lecture des demandes) : la base dit seulement lesquels des examens cochés sont déjà en attente.
+  const pendingTests = usePendingLabTests(patientId, user?.facilityId ?? '', selected, !canView)
   const total = chosen.reduce((sum, t) => sum + (t.price ?? 0), 0)
   const unpriced = chosen.some((t) => t.price === null)
   // Examens déjà demandés et pas encore rendus : évite de faire payer deux fois le patient.
@@ -103,11 +107,12 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
     if (chosen.length === 0) return setFormError('Cochez au moins un examen.')
     if (chosen.length > 30) return setFormError('Une demande ne peut pas dépasser 30 examens.')
     if (external && prescriber.trim().length < 3) return setFormError('Indiquez le nom du médecin qui a rédigé l’ordonnance.')
+    if (external && !identityChecked) return setFormError('Vérifiez que le nom et l’âge sur l’ordonnance sont bien ceux de ce patient.')
     setFormError(null)
     inFlight.current = true
     const common = { patientId: patient.id, facilityId: user.facilityId, testIds: chosen.map((t) => t.id), priority, clinicalInfo, requestId }
     const sent = external
-      ? externalRequest.mutateAsync({ ...common, prescriber, origin: originName })
+      ? externalRequest.mutateAsync({ ...common, prescriber, origin: originName, contact })
       : internalRequest.mutateAsync({ ...common, origin })
     sent
       .then((o) => (canView ? navigate(labOrderPath(o.id, backTo), { replace: true }) : setDone(o)), () => undefined)
@@ -125,6 +130,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
               : 'Envoyez le patient à la caisse pour régler les examens, puis au laboratoire pour le prélèvement.'}
           </p>
           <p className="text-sm text-slate-700">La caisse retrouve la demande dans « Examens à encaisser ».</p>
+          <p className="text-sm text-slate-700">Erreur de saisie ? Demandez au laboratoire d’annuler la demande {done.order_number}.</p>
           <Link to={backTo} className="inline-block text-sm font-medium text-(--mod) underline">Retour au dossier du patient</Link>
         </div>
       ) : !patientId ? (
@@ -232,8 +238,23 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
                   placeholder="ex. Dr Agbo" onChange={(e) => { edited(); setPrescriber(e.target.value) }} />
                 <TextField label="Établissement ou cabinet (facultatif)" autoComplete="off" value={originName} maxLength={150}
                   placeholder="ex. Cabinet Les Palmiers, Cotonou" onChange={(e) => { edited(); setOriginName(e.target.value) }} />
+                <TextField label="Téléphone du prescripteur (conseillé)" type="tel" autoComplete="off" value={contact} maxLength={50}
+                  placeholder="pour signaler une valeur critique" onChange={(e) => { edited(); setContact(e.target.value) }} />
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1 size-4 accent-(--mod)" checked={identityChecked}
+                    onChange={(e) => setIdentityChecked(e.target.checked)} />
+                  <span>Le nom et l’âge écrits sur l’ordonnance sont bien ceux de ce patient ({patientFullName(patient)}, {patientSexAge(patient)}).</span>
+                </label>
+                {pendingTests.isError && (
+                  <p role="alert" className="text-xs text-red-800">Impossible de vérifier les examens déjà demandés : demandez au patient.</p>
+                )}
               </fieldset>
             )}
+            {external && !canCollect ? (
+              <p className="text-xs text-slate-700">
+                Urgence : envoyez le patient au laboratoire avec son ordonnance, c’est le laboratoire qui décide de l’urgence.
+              </p>
+            ) : (
             <fieldset disabled={request.isPending}>
               <legend className="mb-1 text-sm font-semibold text-(--mod)">Priorité</legend>
               <label className="flex items-center gap-2 text-sm">
@@ -248,6 +269,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
                 <p className="mt-1 text-xs text-slate-700">Le laboratoire peut prélever tout de suite, avant le passage à la caisse.</p>
               )}
             </fieldset>
+            )}
             <TextAreaField label="Renseignements cliniques (facultatif)" maxLength={1000} value={clinicalInfo}
               disabled={request.isPending} placeholder="ex. fièvre depuis 3 jours, sous traitement…"
               onChange={(e) => { edited(); setClinicalInfo(e.target.value) }} />
