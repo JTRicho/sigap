@@ -11,7 +11,7 @@ import { LabRequestPage } from './pages/LabRequestPage'
 export const labRoutes: RouteObject = {
   path: 'laboratoire',
   element: (
-    <RequirePermission anyOf={['lab.view']} what="l’espace du laboratoire">
+    <RequirePermission anyOf={['lab.view', 'lab.request_external']} what="l’espace du laboratoire">
       <Outlet />
     </RequirePermission>
   ),
@@ -25,8 +25,26 @@ export const labRoutes: RouteObject = {
         </RequirePermission>
       ),
     },
-    { path: 'demandes/:orderId', element: <LabOrderPage /> },
-    { path: 'demandes/:orderId/compte-rendu', element: <LabReportPage /> },
+    {
+      path: 'ordonnance-exterieure',
+      element: (
+        <RequirePermission anyOf={['lab.request_external']} what="la saisie d’une ordonnance extérieure">
+          <LabRequestPage external />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'demandes/:orderId',
+      element: (
+        <RequirePermission anyOf={['lab.view']} what="les demandes d’examens">
+          <Outlet />
+        </RequirePermission>
+      ),
+      children: [
+        { index: true, element: <LabOrderPage /> },
+        { path: 'compte-rendu', element: <LabReportPage /> },
+      ],
+    },
     {
       path: 'catalogue',
       element: (

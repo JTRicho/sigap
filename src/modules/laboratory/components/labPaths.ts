@@ -23,3 +23,8 @@ export function labOrderPath(orderId: string, backTo?: string): string {
 export function labReportPath(orderId: string, orderBack?: string): string {
   return `/laboratoire/demandes/${orderId}/compte-rendu?retour=${encodeURIComponent(labOrderPath(orderId, orderBack))}`
 }
+
+/** Saisie d'une ordonnance extérieure (patient venu seulement pour des examens). */
+export function labExternalPath(patientId: string, backTo: string): string {
+  return `/laboratoire/ordonnance-exterieure?${new URLSearchParams({ patient: patientId, retour: backTo }).toString()}`
+}

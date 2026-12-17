@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -11,8 +11,8 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { SAMPLE_LABELS, SECTION_LABELS, SECTION_ORDER, formatTurnaround } from '../components/labDisplay'
 import { labOrderPath, safeReturn } from '../components/labPaths'
 import { TextAreaField } from '../components/TextAreaField'
-import { useLabTests, usePatientLabOrders, useRequestLabOrder } from '../hooks/useLab'
-import type { LabOrigin, LabPriority, LabTestChoice } from '../types'
+import { useLabTests, usePatientLabOrders, usePendingLabTests, useRequestExternalLabOrder, useRequestLabOrder } from '../hooks/useLab'
+import type { LabOrderRow, LabOrigin, LabPriority, LabTestChoice } from '../types'
 
 /** Sans accents ni majuscules, pour la recherche. */
 function normalize(s: string): string {
@@ -22,8 +22,10 @@ function normalize(s: string): string {
 /**
  * Demande d'examens pour un patient : ?patient=… et, au plus, ?consultation=… / ?cpn=… / ?intervention=…
  * (la demande y est rattachée). ?retour=… : écran où revenir.
+ * external : ordonnance d'un médecin extérieur, saisie par l'accueil ou le laboratoire (patient venu
+ * seulement pour des examens) ; le nom du prescripteur est demandé.
  */
-export function LabRequestPage() {
+export function LabRequestPage({ external = false }: { external?: boolean }) {
   const [params] = useSearchParams()
   const patientId = params.get('patient') ?? ''
   const origin: LabOrigin = {
@@ -36,18 +38,26 @@ export function LabRequestPage() {
   const navigate = useNavigate()
   const patientQuery = usePatient(patientId)
   const tests = useLabTests()
-  const request = useRequestLabOrder()
+  const internalRequest = useRequestLabOrder()
+  const externalRequest = useRequestExternalLabOrder()
+  const request = external ? externalRequest : internalRequest
+  const canView = useCan('lab.view')
   const inFlight = useRef(false)
   // Un identifiant par écran : un double clic ou une coupure réseau ne créent qu'une demande.
   // Après un refus, une saisie modifiée repart avec un nouvel identifiant (sinon la base rendrait
   // une demande déjà enregistrée au lieu de la nouvelle sélection).
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
-  const openOrders = usePatientLabOrders(patientId, true)
+  // L'accueil ne lit pas les demandes : pas d'avertissement « déjà demandé » pour lui.
+  const openOrders = usePatientLabOrders(patientId, canView)
+  const pendingTests = usePendingLabTests(patientId, user?.facilityId ?? '', !canView)
   const [selected, setSelected] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [priority, setPriority] = useState<LabPriority>('ROUTINE')
   const [clinicalInfo, setClinicalInfo] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
+  const [prescriber, setPrescriber] = useState('')
+  const [originName, setOriginName] = useState('')
+  const [done, setDone] = useState<LabOrderRow | null>(null)
   const patient = patientQuery.data?.patient
 
   const all = useMemo(() => tests.data ?? [], [tests.data])
@@ -67,6 +77,10 @@ export function LabRequestPage() {
     for (const i of o.items) {
       if (i.status !== 'VALIDATED' && i.status !== 'NOT_DONE' && !pending.has(i.test_code)) pending.set(i.test_code, o.order_number)
     }
+  }
+  for (const p of pendingTests.data ?? []) {
+    const code = all.find((t) => t.id === p.lab_test_id)?.code
+    if (code && !pending.has(code)) pending.set(code, p.order_number)
   }
   const duplicates = chosen.filter((t) => pending.has(t.code))
 
@@ -88,25 +102,32 @@ export function LabRequestPage() {
     if (inFlight.current || !patient || !user?.facilityId) return
     if (chosen.length === 0) return setFormError('Cochez au moins un examen.')
     if (chosen.length > 30) return setFormError('Une demande ne peut pas dépasser 30 examens.')
+    if (external && prescriber.trim().length < 3) return setFormError('Indiquez le nom du médecin qui a rédigé l’ordonnance.')
     setFormError(null)
     inFlight.current = true
-    request
-      .mutateAsync({
-        patientId: patient.id,
-        facilityId: user.facilityId,
-        testIds: chosen.map((t) => t.id),
-        priority,
-        clinicalInfo,
-        origin,
-        requestId,
-      })
-      .then((o) => navigate(labOrderPath(o.id, backTo), { replace: true }), () => undefined)
+    const common = { patientId: patient.id, facilityId: user.facilityId, testIds: chosen.map((t) => t.id), priority, clinicalInfo, requestId }
+    const sent = external
+      ? externalRequest.mutateAsync({ ...common, prescriber, origin: originName })
+      : internalRequest.mutateAsync({ ...common, origin })
+    sent
+      .then((o) => (canView ? navigate(labOrderPath(o.id, backTo), { replace: true }) : setDone(o)), () => undefined)
       .finally(() => { inFlight.current = false })
   }
 
   return (
-    <ModulePage color="lab" title="Demander des examens" icon="flask">
-      {!patientId ? (
+    <ModulePage color="lab" title={external ? 'Examens sur ordonnance extérieure' : 'Demander des examens'} icon="flask">
+      {done ? (
+        <div role="status" className="max-w-xl space-y-3">
+          <p className="text-lg font-semibold text-(--mod)">Demande {done.order_number} enregistrée.</p>
+          <p className="text-slate-800">
+            {done.priority === 'URGENT'
+              ? 'Demande urgente : envoyez le patient au laboratoire. Il réglera ensuite à la caisse.'
+              : 'Envoyez le patient à la caisse pour régler les examens, puis au laboratoire pour le prélèvement.'}
+          </p>
+          <p className="text-sm text-slate-700">La caisse retrouve la demande dans « Examens à encaisser ».</p>
+          <Link to={backTo} className="inline-block text-sm font-medium text-(--mod) underline">Retour au dossier du patient</Link>
+        </div>
+      ) : !patientId ? (
         <p className="text-slate-700">
           Ouvrez d’abord le dossier du patient (menu <Link to="/patients" className="underline">Patients</Link>), puis
           « Demander des examens ».
@@ -204,6 +225,15 @@ export function LabRequestPage() {
                 </p>
               )}
             </section>
+            {external && (
+              <fieldset disabled={request.isPending} className="space-y-2">
+                <legend className="mb-1 text-sm font-semibold text-(--mod)">Ordonnance</legend>
+                <TextField label="Médecin prescripteur (nom sur l’ordonnance)" autoComplete="off" value={prescriber} maxLength={150}
+                  placeholder="ex. Dr Agbo" onChange={(e) => { edited(); setPrescriber(e.target.value) }} />
+                <TextField label="Établissement ou cabinet (facultatif)" autoComplete="off" value={originName} maxLength={150}
+                  placeholder="ex. Cabinet Les Palmiers, Cotonou" onChange={(e) => { edited(); setOriginName(e.target.value) }} />
+              </fieldset>
+            )}
             <fieldset disabled={request.isPending}>
               <legend className="mb-1 text-sm font-semibold text-(--mod)">Priorité</legend>
               <label className="flex items-center gap-2 text-sm">
@@ -226,7 +256,7 @@ export function LabRequestPage() {
             )}
             <div className="flex flex-col gap-2">
               <Button type="submit" variant="module" disabled={request.isPending || chosen.length === 0}>
-                {request.isPending ? 'Envoi en cours…' : 'Envoyer la demande au laboratoire'}
+                {request.isPending ? 'Envoi en cours…' : external ? 'Enregistrer la demande' : 'Envoyer la demande au laboratoire'}
               </Button>
               {!request.isPending && <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>}
             </div>
