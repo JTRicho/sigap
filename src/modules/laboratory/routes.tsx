@@ -4,6 +4,7 @@ import { LabCatalogPage } from './pages/LabCatalogPage'
 import { LabCatalogTestPage } from './pages/LabCatalogTestPage'
 import { LabIndexPage } from './pages/LabIndexPage'
 import { LabOrderPage } from './pages/LabOrderPage'
+import { LabReportPage } from './pages/LabReportPage'
 import { LabRequestPage } from './pages/LabRequestPage'
 
 /** Routes du module Laboratoire (sous /laboratoire). */
@@ -25,6 +26,7 @@ export const labRoutes: RouteObject = {
       ),
     },
     { path: 'demandes/:orderId', element: <LabOrderPage /> },
+    { path: 'demandes/:orderId/compte-rendu', element: <LabReportPage /> },
     {
       path: 'catalogue',
       element: (

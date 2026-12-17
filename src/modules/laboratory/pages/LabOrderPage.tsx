@@ -9,10 +9,11 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { CollectSection } from '../components/CollectSection'
 import { ItemCard, type LabPatientInfo } from '../components/ItemCard'
 import { BILLING_LABELS } from '../components/labDisplay'
-import { safeReturn } from '../components/labPaths'
+import { labReportPath, safeReturn } from '../components/labPaths'
 import { isCritical } from '../components/labResults'
 import { OrderStatusBadge, PriorityBadge } from '../components/Parts'
 import { SamplesSection } from '../components/SamplesSection'
+import { SeenPanel } from '../components/SeenPanel'
 import { TextAreaField } from '../components/TextAreaField'
 import { useCancelLabOrder, useLabOrderBilling, useOrderDetail } from '../hooks/useLab'
 import type { LabOrderRow, LabOrderStatus, LabPriority } from '../types'
@@ -107,7 +108,11 @@ export function LabOrderPage() {
           <div className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge status={order.status as LabOrderStatus} />
             <PriorityBadge priority={order.priority as LabPriority} />
-            <Link to={backTo} className="ml-auto text-sm underline">Retour</Link>
+            {items.some((i) => i.status === 'VALIDATED') && (
+              <Link to={labReportPath(order.id, params.get('retour') ?? undefined)}
+                className="ml-auto text-sm text-(--mod) underline">Compte rendu à imprimer</Link>
+            )}
+            <Link to={backTo} className={`${items.some((i) => i.status === 'VALIDATED') ? '' : 'ml-auto '}text-sm underline`}>Retour</Link>
           </div>
           <dl className="grid grid-cols-[12rem_1fr] gap-y-1 text-sm">
             <dt className="text-slate-600">Demandée le</dt>
@@ -134,6 +139,8 @@ export function LabOrderPage() {
               </>
             )}
           </dl>
+
+          <SeenPanel order={order} seenByName={data.seen_by_name} />
 
           {canCollect && active && billing.isSuccess && (
             <CollectSection

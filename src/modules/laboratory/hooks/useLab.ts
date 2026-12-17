@@ -10,6 +10,7 @@ export const labKeys = {
   detail: (orderId: string) => ['lab', 'detail', orderId] as const,
   worklist: (facilityId: string, since: string) => ['lab', 'worklist', facilityId, since] as const,
   catalog: ['lab', 'catalog'] as const,
+  toSee: (facilityId: string, prescriberId: string | null) => ['lab', 'to-see', facilityId, prescriberId] as const,
   services: ['lab', 'services'] as const,
 }
 
@@ -128,4 +129,20 @@ export function useSaveLabParameter() {
 export function useSetLabRanges() {
   return useLabMutation((i: { parameterId: string; ranges: LabRangeInput[]; updatedAt: string }) =>
     service.setLabReferenceRanges(i.parameterId, i.ranges, i.updatedAt))
+}
+
+// -----------------------------------------------------------------------------
+// Retour au prescripteur
+// -----------------------------------------------------------------------------
+/** Résultats à voir : relu toutes les minutes. */
+export function useResultsToSee(facilityId: string, prescriberId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: labKeys.toSee(facilityId, prescriberId),
+    queryFn: () => service.listResultsToSee(facilityId, prescriberId),
+    enabled: enabled && facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+export function useMarkResultsSeen() {
+  return useLabMutation((orderId: string) => service.markResultsSeen(orderId))
 }

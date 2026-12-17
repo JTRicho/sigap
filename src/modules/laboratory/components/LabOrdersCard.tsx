@@ -65,6 +65,10 @@ export function LabOrdersCard({ patientId, deceased, origin = {}, filter, canReq
                 <Link to={labOrderPath(o.id, here)} className="font-mono text-(--mod) underline">{o.order_number}</Link>
                 <span className="text-slate-600">{formatDayTime(o.requested_at)}</span>
                 <PriorityBadge priority={o.priority as LabPriority} />
+                {o.critical && <span className="rounded-sm bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">Valeur critique</span>}
+                {(o.status === 'PARTIAL' || o.status === 'COMPLETED') && !o.results_seen_at && (
+                  <span className="rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">Résultats à voir</span>
+                )}
                 <span className="ml-auto"><OrderStatusBadge status={o.status as LabOrderStatus} /></span>
               </div>
               <p className="text-slate-700">{o.items.map((i) => i.test_name).join(', ')}</p>

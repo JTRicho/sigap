@@ -2,29 +2,39 @@ import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
 import type {
-  LabCatalogTest, LabParameterInput, LabRangeInput, LabServiceChoice, LabTestInput,
+  LabCatalogTest, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
   LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
   LabSampleRow, LabSection, LabTestChoice, LabValueInput, LabWorklistRow,
 } from '../types'
 
 const ORDER_SELECT =
   '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), '
-  + 'lab_order_items(id, status, not_done_reason, lab_tests(name, code, display_order))'
+  + 'lab_order_items(id, status, version, not_done_reason, lab_tests(name, code, display_order), lab_results(flag, version))'
 
 interface OrderJoin extends LabOrderRow {
   prescriber: { display_name: string } | null
   lab_order_items: {
     id: string
     status: string
+    version: number
     not_done_reason: string | null
     lab_tests: { name: string; code: string; display_order: number } | null
+    lab_results: { flag: string | null; version: number }[]
   }[]
+}
+
+const CRITICAL = new Set(['CRITICAL_LOW', 'CRITICAL_HIGH'])
+
+/** Une valeur critique dans la version validée d'un examen (seules les versions validées sont lisibles). */
+function hasCritical(items: OrderJoin['lab_order_items']): boolean {
+  return items.some((i) => i.status === 'VALIDATED' && i.lab_results.some((r) => r.version === i.version && CRITICAL.has(r.flag ?? '')))
 }
 
 function toOrder({ prescriber, lab_order_items, ...row }: OrderJoin): LabOrder {
   return {
     ...row,
     prescriber_name: prescriber?.display_name ?? null,
+    critical: hasCritical(lab_order_items),
     items: [...lab_order_items]
       .sort((a, b) => (a.lab_tests?.display_order ?? 0) - (b.lab_tests?.display_order ?? 0)
         || (a.lab_tests?.name ?? '').localeCompare(b.lab_tests?.name ?? '', 'fr'))
@@ -125,7 +135,7 @@ export async function getWorklist(facilityId: string, since?: string): Promise<L
 }
 
 const DETAIL_SELECT =
-  '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), '
+  '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), seen_by:profiles!lab_orders_results_seen_by_fkey(display_name), '
   + 'lab_samples(*, collector:profiles!lab_samples_collected_by_fkey(display_name)), '
   + 'lab_order_items(id, status, version, updated_at, sample_id, entered_at, validated_at, correction_reason, not_done_reason, '
   + 'enterer:profiles!lab_order_items_entered_by_fkey(display_name), validator:profiles!lab_order_items_validated_by_fkey(display_name), '
@@ -133,6 +143,7 @@ const DETAIL_SELECT =
 
 interface DetailJoin extends LabOrderRow {
   prescriber: { display_name: string } | null
+  seen_by: { display_name: string } | null
   lab_samples: (LabSampleRow & { collector: { display_name: string } | null })[]
   lab_order_items: {
     id: string
@@ -171,7 +182,7 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
   ])
   if (results.error) throw toServiceError(results.error)
   if (notes.error) throw toServiceError(notes.error)
-  const { prescriber, lab_samples, lab_order_items, ...order } = row
+  const { prescriber, seen_by, lab_samples, lab_order_items, ...order } = row
   const items: LabItemDetail[] = lab_order_items
     .map((i) => ({
       id: i.id,
@@ -202,11 +213,72 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
   return {
     order,
     prescriber_name: prescriber?.display_name ?? null,
+    seen_by_name: seen_by?.display_name ?? null,
     items,
     samples: lab_samples
       .map(({ collector, ...s }) => ({ ...s, collector_name: collector?.display_name ?? null }))
       .sort((a, b) => a.collected_at.localeCompare(b.collected_at)),
   }
+}
+
+// ---------------------------------------------------------------------------
+// Retour au prescripteur
+// ---------------------------------------------------------------------------
+
+const TO_SEE_SELECT =
+  'id, order_number, priority, status, requested_at, completed_at, updated_at, prescriber_id, '
+  + 'prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), '
+  + 'patient:patients!lab_orders_patient_same_org(id, last_name, first_name, patient_number), '
+  + 'lab_order_items(id, status, version, lab_tests(name, display_order), lab_results(flag, version))'
+
+interface ToSeeJoin {
+  id: string
+  order_number: string
+  priority: string
+  status: string
+  requested_at: string
+  completed_at: string | null
+  updated_at: string
+  prescriber_id: string
+  prescriber: { display_name: string } | null
+  patient: { id: string; last_name: string; first_name: string; patient_number: string } | null
+  lab_order_items: (OrderJoin['lab_order_items'][number] & { lab_tests: { name: string; display_order: number } | null })[]
+}
+
+/**
+ * Demandes dont des résultats validés n'ont pas encore été vus : celles du prescripteur, ou toutes
+ * celles de l'établissement. Les valeurs critiques d'abord, puis les plus récentes.
+ */
+export async function listResultsToSee(facilityId: string, prescriberId: string | null): Promise<LabResultsToSee[]> {
+  let query = getSupabase().from('lab_orders').select(TO_SEE_SELECT)
+    .eq('facility_id', facilityId).in('status', ['PARTIAL', 'COMPLETED']).is('results_seen_at', null)
+  if (prescriberId) query = query.eq('prescriber_id', prescriberId)
+  const { data, error } = await query.order('updated_at', { ascending: false }).limit(200)
+  if (error) throw toServiceError(error)
+  return (data as unknown as ToSeeJoin[])
+    .map((o) => {
+      const items = [...o.lab_order_items].sort((a, b) => (a.lab_tests?.display_order ?? 0) - (b.lab_tests?.display_order ?? 0))
+      return {
+        id: o.id,
+        order_number: o.order_number,
+        priority: o.priority as LabPriority,
+        status: o.status,
+        requested_at: o.requested_at,
+        updated_at: o.updated_at,
+        prescriber_id: o.prescriber_id,
+        prescriber_name: o.prescriber?.display_name ?? null,
+        patient: o.patient,
+        validated_tests: items.filter((i) => i.status === 'VALIDATED').map((i) => i.lab_tests?.name ?? ''),
+        pending_count: items.filter((i) => i.status !== 'VALIDATED' && i.status !== 'NOT_DONE').length,
+        critical: hasCritical(items),
+      }
+    })
+    .sort((a, b) => Number(b.critical) - Number(a.critical))
+}
+
+export async function markResultsSeen(orderId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('mark_lab_results_seen', { p_order_id: orderId })
+  if (error) throw toServiceError(error)
 }
 
 export async function collectSamples(orderId: string, samples: { sample_type: string; collected_at: string }[]): Promise<void> {
