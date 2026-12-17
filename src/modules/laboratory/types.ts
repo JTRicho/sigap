@@ -196,6 +196,7 @@ export interface LabResultsToSee {
   prescriber_name: string | null
   patient: { id: string; last_name: string; first_name: string; patient_number: string } | null
   validated_tests: string[]
+  not_done_tests: string[]
   /** Examens pas encore rendus (ni validés ni « non réalisés »). */
   pending_count: number
   critical: boolean

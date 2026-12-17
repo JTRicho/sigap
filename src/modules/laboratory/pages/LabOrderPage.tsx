@@ -108,11 +108,11 @@ export function LabOrderPage() {
           <div className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge status={order.status as LabOrderStatus} />
             <PriorityBadge priority={order.priority as LabPriority} />
-            {items.some((i) => i.status === 'VALIDATED') && (
+            {items.some((i) => i.status === 'VALIDATED' || i.status === 'NOT_DONE') && (
               <Link to={labReportPath(order.id, params.get('retour') ?? undefined)}
                 className="ml-auto text-sm text-(--mod) underline">Compte rendu à imprimer</Link>
             )}
-            <Link to={backTo} className={`${items.some((i) => i.status === 'VALIDATED') ? '' : 'ml-auto '}text-sm underline`}>Retour</Link>
+            <Link to={backTo} className={`${items.some((i) => i.status === 'VALIDATED' || i.status === 'NOT_DONE') ? '' : 'ml-auto '}text-sm underline`}>Retour</Link>
           </div>
           <dl className="grid grid-cols-[12rem_1fr] gap-y-1 text-sm">
             <dt className="text-slate-600">Demandée le</dt>
@@ -140,7 +140,7 @@ export function LabOrderPage() {
             )}
           </dl>
 
-          <SeenPanel order={order} seenByName={data.seen_by_name} />
+          <SeenPanel order={order} items={items} seenByName={data.seen_by_name} prescriberName={data.prescriber_name} />
 
           {canCollect && active && billing.isSuccess && (
             <CollectSection

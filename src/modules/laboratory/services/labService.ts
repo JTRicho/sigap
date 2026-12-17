@@ -249,13 +249,16 @@ interface ToSeeJoin {
  * Demandes dont des résultats validés n'ont pas encore été vus : celles du prescripteur, ou toutes
  * celles de l'établissement. Les valeurs critiques d'abord, puis les plus récentes.
  */
-export async function listResultsToSee(facilityId: string, prescriberId: string | null): Promise<LabResultsToSee[]> {
+const TO_SEE_LIMIT = 200
+
+export async function listResultsToSee(facilityId: string, prescriberId: string | null): Promise<{ rows: LabResultsToSee[]; truncated: boolean }> {
   let query = getSupabase().from('lab_orders').select(TO_SEE_SELECT)
     .eq('facility_id', facilityId).in('status', ['PARTIAL', 'COMPLETED']).is('results_seen_at', null)
   if (prescriberId) query = query.eq('prescriber_id', prescriberId)
-  const { data, error } = await query.order('updated_at', { ascending: false }).limit(200)
+  const { data, error } = await query.order('updated_at', { ascending: false }).limit(TO_SEE_LIMIT + 1)
   if (error) throw toServiceError(error)
-  return (data as unknown as ToSeeJoin[])
+  const rows = data as unknown as ToSeeJoin[]
+  const result: LabResultsToSee[] = rows.slice(0, TO_SEE_LIMIT)
     .map((o) => {
       const items = [...o.lab_order_items].sort((a, b) => (a.lab_tests?.display_order ?? 0) - (b.lab_tests?.display_order ?? 0))
       return {
@@ -269,15 +272,23 @@ export async function listResultsToSee(facilityId: string, prescriberId: string 
         prescriber_name: o.prescriber?.display_name ?? null,
         patient: o.patient,
         validated_tests: items.filter((i) => i.status === 'VALIDATED').map((i) => i.lab_tests?.name ?? ''),
+        not_done_tests: items.filter((i) => i.status === 'NOT_DONE').map((i) => i.lab_tests?.name ?? ''),
         pending_count: items.filter((i) => i.status !== 'VALIDATED' && i.status !== 'NOT_DONE').length,
         critical: hasCritical(items),
       }
     })
-    .sort((a, b) => Number(b.critical) - Number(a.critical))
+    // Tri stable : critiques, puis urgentes, puis les plus récentes (ordre de la base).
+    .sort((a, b) => Number(b.critical) - Number(a.critical)
+      || Number(b.priority === 'URGENT') - Number(a.priority === 'URGENT'))
+  return { rows: result, truncated: rows.length > TO_SEE_LIMIT }
 }
 
-export async function markResultsSeen(orderId: string): Promise<void> {
-  const { error } = await getSupabase().rpc('mark_lab_results_seen', { p_order_id: orderId })
+/**
+ * Le médecin a vu les résultats : il renvoie l'état des examens rendus qu'il a lus (refus 40001 si
+ * le laboratoire a validé, corrigé ou noté « non réalisé » un examen entre-temps).
+ */
+export async function markResultsSeen(orderId: string, seen: { id: string; status: string; version: number }[]): Promise<void> {
+  const { error } = await getSupabase().rpc('mark_lab_results_seen', { p_order_id: orderId, p_seen: seen })
   if (error) throw toServiceError(error)
 }
 

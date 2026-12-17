@@ -127,7 +127,7 @@ beforeEach(() => {
   service.listForPatient.mockResolvedValue([])
   service.getOrderDetail.mockResolvedValue(detail())
   service.getLabOrderBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
-  service.listResultsToSee.mockResolvedValue([])
+  service.listResultsToSee.mockResolvedValue({ rows: [], truncated: false })
 })
 
 describe('aides', () => {
@@ -627,12 +627,12 @@ describe('retour des résultats au médecin', () => {
 
   it('l’accueil liste les résultats à voir, valeurs critiques signalées', async () => {
     loginAs(MEDECIN)
-    service.listResultsToSee.mockResolvedValue([{
+    service.listResultsToSee.mockResolvedValue({ truncated: false, rows: [{
       id: 'lo1', order_number: 'LAB-2026-000001', priority: 'ROUTINE', status: 'PARTIAL', requested_at: '2026-12-16T08:00:00Z',
       updated_at: '2026-12-16T10:00:00Z', prescriber_id: 'u-med', prescriber_name: 'Dr Mensah',
       patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Jean-Marc', patient_number: 'PAT-2026-000002' },
-      validated_tests: ['Numération formule sanguine'], pending_count: 1, critical: true,
-    }])
+      validated_tests: ['Numération formule sanguine'], not_done_tests: [], pending_count: 1, critical: true,
+    }] })
     renderAt('/laboratoire')
     const user = userEvent.setup()
     expect(await screen.findByRole('link', { name: 'LAB-2026-000001' })).toHaveAttribute('href',
@@ -640,7 +640,7 @@ describe('retour des résultats au médecin', () => {
     expect(screen.getByText('Valeur critique')).toBeInTheDocument()
     expect(screen.getByText('1 examen encore en cours')).toBeInTheDocument()
     expect(service.listResultsToSee).toHaveBeenCalledWith('f1', 'u-med')
-    await user.click(screen.getByRole('tab', { name: 'Toute la clinique' }))
+    await user.click(screen.getByRole('button', { name: 'Toute la clinique' }))
     await waitFor(() => expect(service.listResultsToSee).toHaveBeenCalledWith('f1', null))
     expect(await screen.findByRole('columnheader', { name: 'Prescripteur' })).toBeInTheDocument()
   })
@@ -654,7 +654,45 @@ describe('retour des résultats au médecin', () => {
     expect(await screen.findByText('Résultats disponibles.')).toBeInTheDocument()
     expect(screen.getByText('Critique bas')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'J’ai vu les résultats' }))
-    await waitFor(() => expect(service.markResultsSeen).toHaveBeenCalledWith('lo1'))
+    await waitFor(() => expect(service.markResultsSeen).toHaveBeenCalledWith('lo1', [
+      { id: 'i2', status: 'VALIDATED', version: 1 }, { id: 'i1', status: 'NOT_DONE', version: 1 },
+    ]))
+  })
+
+  it('un autre médecin que le prescripteur confirme d’abord', async () => {
+    loginAs({ ...MEDECIN, userId: 'u-garde', displayName: 'Dr Garde' })
+    service.getOrderDetail.mockResolvedValue(validatedDetail())
+    service.markResultsSeen.mockRejectedValue(new ServiceError('Le laboratoire a rendu ou corrigé des résultats entre-temps : relisez la demande.', '40001'))
+    renderAt('/laboratoire/demandes/lo1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'J’ai vu les résultats' }))
+    expect(service.markResultsSeen).not.toHaveBeenCalled()
+    expect(screen.getByText(/Vous n’êtes pas le prescripteur \(Dr Mensah\)/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Confirmer : j’ai vu les résultats' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('relisez la demande')
+  })
+
+  it('compte rendu partiel et rectifié : signalés en tête', async () => {
+    loginAs(MEDECIN)
+    service.getOrderDetail.mockResolvedValue(detail({ status: 'PARTIAL' }, [
+      itemOf({ id: 'i2', status: 'VALIDATED', version: 2, sample_id: 's1', test: NFS_TEST, parameters: [HB_PARAM] as never,
+               results: [{ ...HB_RESULT, version: 2 }] as never, correction_reason: 'Erreur de saisie',
+               validated_at: '2026-12-16T10:00:00Z', validated_by_name: 'Inès Laboratoire' }),
+      itemOf({ id: 'i1', status: 'COLLECTED', sample_id: 's1' }),
+    ]))
+    renderAt('/laboratoire/demandes/lo1/compte-rendu')
+    expect(await screen.findByText('COMPTE RENDU PARTIEL : 1 examen en attente de résultat.')).toBeInTheDocument()
+    expect(screen.getByText(/Compte rendu rectifié/)).toBeInTheDocument()
+  })
+
+  it('aucun examen réalisé : message adapté, compte rendu possible', async () => {
+    loginAs(MEDECIN)
+    service.getOrderDetail.mockResolvedValue(detail({ status: 'COMPLETED' }, [
+      itemOf({ id: 'i1', status: 'NOT_DONE', not_done_reason: 'Réactif en rupture' }),
+    ]))
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText('Aucun examen n’a pu être réalisé (motifs ci-dessous).')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Compte rendu à imprimer' })).toBeInTheDocument()
   })
 
   it('résultats déjà vus : date et nom, plus de bouton', async () => {

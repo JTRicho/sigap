@@ -144,5 +144,6 @@ export function useResultsToSee(facilityId: string, prescriberId: string | null,
   })
 }
 export function useMarkResultsSeen() {
-  return useLabMutation((orderId: string) => service.markResultsSeen(orderId))
+  return useLabMutation(({ orderId, seen }: { orderId: string; seen: { id: string; status: string; version: number }[] }) =>
+    service.markResultsSeen(orderId, seen))
 }

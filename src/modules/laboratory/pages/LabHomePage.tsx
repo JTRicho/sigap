@@ -16,16 +16,16 @@ export function LabHomePage() {
   const canRequest = useCan('lab.request')
   const [all, setAll] = useState(false)
   const toSee = useResultsToSee(user?.facilityId ?? '', all ? null : (user?.userId ?? null), canRequest)
-  const rows = toSee.data ?? []
+  const rows = toSee.data?.rows ?? []
 
   return (
     <ModulePage color="lab" title="Laboratoire : résultats à voir" icon="flask">
       <div className="max-w-5xl space-y-4">
         {canRequest ? (
           <>
-            <div role="tablist" aria-label="Quelles demandes" className="flex flex-wrap gap-2">
+            <div role="group" aria-label="Quelles demandes" className="flex flex-wrap gap-2">
               {[{ key: false, label: 'Mes demandes' }, { key: true, label: 'Toute la clinique' }].map((t) => (
-                <button key={String(t.key)} type="button" role="tab" aria-selected={all === t.key} onClick={() => setAll(t.key)}
+                <button key={String(t.key)} type="button" aria-pressed={all === t.key} onClick={() => setAll(t.key)}
                   className={`min-h-9 rounded-sm border px-3 text-sm font-medium ${all === t.key ? 'border-(--mod) bg-(--mod) text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}>
                   {t.label}
                 </button>
@@ -39,6 +39,7 @@ export function LabHomePage() {
               <p className="text-slate-700">Aucun résultat en attente de lecture.</p>
             ) : (
               <table className="w-full text-left text-sm">
+                <caption className="sr-only">Demandes dont les résultats n’ont pas encore été vus, valeurs critiques et urgences en tête</caption>
                 <thead className="border-b border-slate-200 text-slate-600">
                   <tr>
                     <th className="py-1.5 pr-3 font-medium">Patient</th>
@@ -66,6 +67,9 @@ export function LabHomePage() {
                       </td>
                       <td className="py-1.5 pr-3">
                         {r.validated_tests.join(', ')}
+                        {r.not_done_tests.length > 0 && (
+                          <span className="block text-xs text-slate-700">Non réalisé : {r.not_done_tests.join(', ')}</span>
+                        )}
                         {r.pending_count > 0 && <span className="block text-xs text-slate-600">{r.pending_count} examen{r.pending_count > 1 ? 's' : ''} encore en cours</span>}
                       </td>
                       {all && <td className="py-1.5">{r.prescriber_name ?? ''}</td>}
@@ -73,6 +77,11 @@ export function LabHomePage() {
                   ))}
                 </tbody>
               </table>
+            )}
+            {toSee.data?.truncated && (
+              <p className="text-sm font-semibold text-amber-900">
+                Seules les 200 demandes les plus récentes sont affichées : marquez les résultats lus comme vus pour voir les plus anciennes.
+              </p>
             )}
             <p className="text-sm text-slate-700">
               Ouvrez une demande pour lire les résultats, puis cliquez sur « J’ai vu les résultats ». Pour demander des examens,

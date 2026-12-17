@@ -11,9 +11,9 @@ import { SAMPLE_LABELS } from '../components/labDisplay'
 import { labOrderPath, safeReturn } from '../components/labPaths'
 import { FLAG_LABELS, formatBounds, formatNumber, isCritical } from '../components/labResults'
 import { useOrderDetail } from '../hooks/useLab'
-import type { LabItemDetail, LabResultFlag } from '../types'
+import type { LabItemDetail, LabResultFlag, LabSample } from '../types'
 
-function ItemReport({ item }: { item: LabItemDetail }) {
+function ItemReport({ item, sample }: { item: LabItemDetail; sample: LabSample | undefined }) {
   const params = new Map(item.parameters.map((p) => [p.id, p]))
   const rows = item.results.filter((r) => r.version === item.version)
     .sort((a, b) => (params.get(a.parameter_id)?.display_order ?? 0) - (params.get(b.parameter_id)?.display_order ?? 0))
@@ -21,6 +21,11 @@ function ItemReport({ item }: { item: LabItemDetail }) {
   return (
     <section className="break-inside-avoid space-y-1">
       <h3 className="border-b border-slate-400 font-semibold">{item.test.name}</h3>
+      {sample && item.status !== 'NOT_DONE' && (
+        <p className="text-xs text-slate-700">
+          Prélèvement {sample.sample_number} : {SAMPLE_LABELS[sample.sample_type] ?? sample.sample_type}, le {formatDayTime(sample.collected_at)}
+        </p>
+      )}
       {item.status === 'NOT_DONE' ? (
         <p>Non réalisé{item.not_done_reason ? ` : ${item.not_done_reason}` : ''}.</p>
       ) : item.status !== 'VALIDATED' ? (
@@ -72,19 +77,22 @@ export function LabReportPage() {
   const { user } = useAuth()
   const [printedAt] = useState(() => new Date().toISOString())
   const { data, isPending, isError, error } = useOrderDetail(orderId)
-  const patient = usePatient(data?.order.patient_id ?? '').data?.patient
   const backTo = safeReturn(search.get('retour'), labOrderPath(orderId))
   const order = data?.order
-  const firstCollected = data?.samples.filter((s) => s.status !== 'REJECTED').map((s) => s.collected_at).sort()[0]
-  const samples = [...new Set((data?.samples ?? []).filter((s) => s.status !== 'REJECTED').map((s) => SAMPLE_LABELS[s.sample_type] ?? s.sample_type))]
-  const anyValidated = data?.items.some((i) => i.status === 'VALIDATED') ?? false
+  const patientQuery = usePatient(data?.order.patient_id ?? '')
+  const patient = patientQuery.data?.patient
+  const samples = new Map((data?.samples ?? []).map((s) => [s.id, s]))
+  const items = data?.items ?? []
+  const anyDone = items.some((i) => i.status === 'VALIDATED' || i.status === 'NOT_DONE')
+  const pending = items.filter((i) => i.status !== 'VALIDATED' && i.status !== 'NOT_DONE').length
+  const amended = items.some((i) => i.status === 'VALIDATED' && i.version > 1)
 
   return (
     <ModulePage
       color="lab"
       title="Compte rendu d’examens"
       icon="flask"
-      actions={anyValidated ? <Button variant="ghost" onClick={() => window.print()}>Imprimer</Button> : undefined}
+      actions={anyDone && patient ? <Button variant="ghost" onClick={() => window.print()}>Imprimer</Button> : undefined}
       footer={<Link to={backTo} className="text-sm font-medium text-(--mod) underline">Retour à la demande</Link>}
     >
       {isPending ? (
@@ -93,8 +101,12 @@ export function LabReportPage() {
         <p role="alert" className="text-red-800">{error.message}</p>
       ) : !data || !order ? (
         <p className="text-slate-700">Cette demande d’examens est introuvable.</p>
-      ) : !anyValidated ? (
+      ) : !anyDone ? (
         <p className="text-slate-700">Aucun résultat validé pour l’instant : rien à imprimer.</p>
+      ) : patientQuery.isError ? (
+        <p role="alert" className="text-red-800">Le dossier du patient est illisible : impression impossible. {patientQuery.error.message}</p>
+      ) : !patient ? (
+        <p className="text-slate-600">Chargement du patient…</p>
       ) : (
         <article className="sigap-print mx-auto max-w-2xl space-y-4 text-sm text-slate-900">
           <header className="flex flex-wrap justify-between gap-2 border-b-2 border-slate-800 pb-2">
@@ -108,24 +120,29 @@ export function LabReportPage() {
               {order.priority === 'URGENT' && <p className="font-semibold">URGENT</p>}
             </div>
           </header>
+          {pending > 0 && (
+            <p className="border-2 border-slate-800 px-2 py-1 font-semibold">
+              COMPTE RENDU PARTIEL : {pending} examen{pending > 1 ? 's' : ''} en attente de résultat.
+            </p>
+          )}
+          {amended && (
+            <p className="border-2 border-slate-800 px-2 py-1 font-semibold">
+              Compte rendu rectifié : il annule et remplace le compte rendu précédent.
+            </p>
+          )}
           <dl className="grid grid-cols-[10rem_1fr] gap-y-0.5">
             <dt className="text-slate-600">Patient</dt>
-            <dd className="font-semibold">{patient ? `${patientFullName(patient)} (${patient.patient_number})` : '…'}</dd>
-            {patient && (
-              <>
-                <dt className="text-slate-600">Sexe, âge</dt>
-                <dd>{patientSexAge(patient)}{patient.birth_date ? `, né(e) le ${formatDate(patient.birth_date)}${patient.birth_date_is_estimated ? ' (estimé)' : ''}` : ''}</dd>
-              </>
-            )}
+            <dd className="font-semibold">{patientFullName(patient)} ({patient.patient_number})</dd>
+            <dt className="text-slate-600">Sexe, âge</dt>
+            <dd>{patientSexAge(patient)}{patient.birth_date ? `, né(e) le ${formatDate(patient.birth_date)}${patient.birth_date_is_estimated ? ' (estimé)' : ''}` : ''}</dd>
             <dt className="text-slate-600">Prescripteur</dt><dd>{data.prescriber_name ?? '—'}</dd>
             <dt className="text-slate-600">Demandé le</dt><dd>{formatDayTime(order.requested_at)}</dd>
-            {firstCollected && (<><dt className="text-slate-600">Prélevé le</dt><dd>{formatDayTime(firstCollected)} ({samples.join(', ')})</dd></>)}
             {order.clinical_info && (<><dt className="text-slate-600">Renseignements</dt><dd className="whitespace-pre-line">{order.clinical_info}</dd></>)}
           </dl>
-          {data.items.map((i) => <ItemReport key={i.id} item={i} />)}
+          {items.map((i) => <ItemReport key={i.id} item={i} sample={i.sample_id ? samples.get(i.sample_id) : undefined} />)}
           <footer className="border-t border-slate-400 pt-2 text-xs text-slate-700">
             Imprimé le {formatDayTime(printedAt)}{user?.displayName ? ` par ${user.displayName}` : ''}.
-            Les valeurs de référence sont celles du jour de la saisie.
+            Valeurs de référence adaptées au sexe et à l’âge du patient à la date de l’analyse.
           </footer>
         </article>
       )}
