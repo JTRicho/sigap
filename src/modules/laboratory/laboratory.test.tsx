@@ -29,7 +29,7 @@ vi.mock('./services/labService', async (importOriginal) => {
     getOrderDetail: vi.fn(), getLabOrderBilling: vi.fn(), getWorklist: vi.fn(), collectSamples: vi.fn(), rejectSample: vi.fn(),
     enterResults: vi.fn(), validateResults: vi.fn(), correctResults: vi.fn(), markNotDone: vi.fn(),
     listLabCatalog: vi.fn(), listLabServices: vi.fn(), saveLabTest: vi.fn(), saveLabParameter: vi.fn(), setLabReferenceRanges: vi.fn(),
-    listResultsToSee: vi.fn(), markResultsSeen: vi.fn(),
+    listResultsToSee: vi.fn(), markResultsSeen: vi.fn(), requestExternalLabOrder: vi.fn(), listPendingTests: vi.fn(),
   }
 })
 
@@ -64,7 +64,7 @@ const ORDER: LabOrder = {
   encounter_id: null, consultation_id: 'c1', antenatal_visit_id: null, surgery_id: null, prescriber_id: 'u-med',
   priority: 'ROUTINE', clinical_info: 'Fièvre depuis 3 jours', status: 'REQUESTED', requested_at: '2026-12-16T08:00:00Z',
   completed_at: null, cancelled_at: null, cancelled_by: null, cancel_reason: null, results_seen_at: null, results_seen_by: null,
-  request_id: null, created_at: '', created_by: null, updated_at: '', updated_by: null,
+  external_prescriber: null, external_origin: null, external_contact: null, request_id: null, created_at: '', created_by: null, updated_at: '', updated_by: null,
   prescriber_name: 'Dr Mensah',
   critical: false,
   items: [
@@ -128,6 +128,7 @@ beforeEach(() => {
   service.getOrderDetail.mockResolvedValue(detail())
   service.getLabOrderBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
   service.listResultsToSee.mockResolvedValue({ rows: [], truncated: false })
+  service.listPendingTests.mockResolvedValue([])
 })
 
 describe('aides', () => {
@@ -735,3 +736,68 @@ function cleanupAndRender(path: string) {
   cleanup()
   renderAt(path)
 }
+
+describe('patient venu seulement pour des examens', () => {
+  const ACCUEIL: UserContext = {
+    ...BASE_USER, userId: 'u-acc', displayName: 'Awa Accueil', permissions: ['patient.view', 'lab.request_external'],
+  }
+
+  it('l’accueil saisit l’ordonnance extérieure puis envoie le patient à la caisse', async () => {
+    loginAs(ACCUEIL)
+    service.requestExternalLabOrder.mockResolvedValue({ ...ORDER, id: 'lo9', order_number: 'LAB-2026-000009', prescriber_id: null,
+      external_prescriber: 'Dr Agbo', consultation_id: null } as never)
+    service.listPendingTests.mockResolvedValue([{ lab_test_id: 't-ge', order_number: 'LAB-2026-000004' }])
+    renderAt('/patients/p1')
+    const card = (await screen.findByRole('heading', { name: 'Laboratoire' })).closest('section')!
+    const link = within(card).getByRole('link', { name: 'Examens sur ordonnance extérieure' })
+    expect(link).toHaveAttribute('href', `/laboratoire/ordonnance-exterieure?patient=p1&retour=${encodeURIComponent('/patients/p1')}`)
+    expect(service.listForPatient).not.toHaveBeenCalled()
+    const user = userEvent.setup()
+    await user.click(link)
+    await user.click(await screen.findByRole('checkbox', { name: /Goutte épaisse/ }))
+    expect(await screen.findByText(/Déjà demandé et pas encore rendu : Goutte épaisse \(LAB-2026-000004\)/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la demande' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez le nom du médecin qui a rédigé l’ordonnance.')
+    await user.type(screen.getByLabelText('Médecin prescripteur (nom sur l’ordonnance)'), 'Dr Agbo')
+    await user.type(screen.getByLabelText('Établissement ou cabinet (facultatif)'), 'Cabinet Les Palmiers')
+    expect(screen.queryByRole('radio', { name: 'Urgente' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la demande' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Vérifiez que le nom et l’âge')
+    await user.click(screen.getByRole('checkbox', { name: /sont bien ceux de ce patient/ }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la demande' }))
+    expect(await screen.findByText('Demande LAB-2026-000009 enregistrée.')).toBeInTheDocument()
+    expect(screen.getByText(/Envoyez le patient à la caisse/)).toBeInTheDocument()
+    expect(service.listPendingTests).toHaveBeenCalledWith('p1', 'f1', ['t-ge'])
+    expect(service.requestExternalLabOrder).toHaveBeenCalledWith(expect.objectContaining({
+      patientId: 'p1', facilityId: 'f1', testIds: ['t-ge'], prescriber: 'Dr Agbo', origin: 'Cabinet Les Palmiers', contact: '', priority: 'ROUTINE',
+    }), expect.anything())
+  })
+
+  it('l’accueil n’ouvre pas les demandes du laboratoire', async () => {
+    loginAs(ACCUEIL)
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText(/Votre rôle ne donne pas accès à ces demandes d’examens/)).toBeInTheDocument()
+    expect(service.getOrderDetail).not.toHaveBeenCalled()
+  })
+
+  it('le médecin n’a pas la saisie d’ordonnance extérieure', async () => {
+    loginAs(MEDECIN)
+    service.listForPatient.mockResolvedValue([])
+    renderAt('/patients/p1')
+    const card = (await screen.findByRole('heading', { name: 'Laboratoire' })).closest('section')!
+    expect(within(card).queryByRole('link', { name: /extérieure/ })).not.toBeInTheDocument()
+  })
+
+  it('ordonnance extérieure : pas de « vu », compte rendu à remettre au patient', async () => {
+    loginAs(MEDECIN)
+    const d = detail({ status: 'COMPLETED', prescriber_id: null, external_prescriber: 'Dr Agbo' } as never, [
+      itemOf({ id: 'i1', status: 'NOT_DONE', not_done_reason: 'Réactif en rupture' }),
+    ])
+    d.prescriber_name = 'Dr Agbo (extérieur)'
+    service.getOrderDetail.mockResolvedValue(d)
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText(/Ordonnance extérieure : imprimez le compte rendu/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'J’ai vu les résultats' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Dr Agbo \(extérieur\)/)).toBeInTheDocument()
+  })
+})

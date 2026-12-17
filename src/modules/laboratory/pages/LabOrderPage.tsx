@@ -72,7 +72,10 @@ export function LabOrderPage() {
     sexAge: patient ? patientSexAge(patient) : '',
     gender: patient?.gender ?? null,
     birthDate: patient?.birth_date ?? null,
-    prescriberName: data?.prescriber_name ?? null,
+    // Ordonnance extérieure : le médecin extérieur (son téléphone s'il est connu), à défaut le patient.
+    prescriberName: order?.external_prescriber
+      ? `${order.external_prescriber}${order.external_contact ? ` au ${order.external_contact}` : ''}, ou à défaut le patient${patient?.phone ? ` au ${patient.phone}` : ''},`
+      : (data?.prescriber_name ?? null),
   }
   const sampleTimes = new Map((data?.samples ?? []).map((s) => [s.id, s.collected_at]))
   const criticalTests = items.filter((i) => i.status === 'VALIDATED'
@@ -117,6 +120,7 @@ export function LabOrderPage() {
           <dl className="grid grid-cols-[12rem_1fr] gap-y-1 text-sm">
             <dt className="text-slate-600">Demandée le</dt>
             <dd>{formatDayTime(order.requested_at)}{data.prescriber_name ? ` par ${data.prescriber_name}` : ''}</dd>
+            {order.external_contact && (<><dt className="text-slate-600">Téléphone du prescripteur</dt><dd>{order.external_contact}</dd></>)}
             {order.clinical_info && (<><dt className="text-slate-600">Renseignements cliniques</dt><dd className="whitespace-pre-line">{order.clinical_info}</dd></>)}
             {order.status !== 'CANCELLED' && (
               <>
@@ -165,7 +169,11 @@ export function LabOrderPage() {
               ))}
             </ul>
             {active && order.status !== 'COMPLETED' && (
-              <p className="mt-1 text-xs text-slate-600">Les résultats s’affichent pour le prescripteur dès qu’ils sont validés.</p>
+              <p className="mt-1 text-xs text-slate-600">
+                {order.prescriber_id
+                  ? 'Les résultats s’affichent pour le prescripteur dès qu’ils sont validés.'
+                  : 'Ordonnance extérieure : le compte rendu sera remis au patient.'}
+              </p>
             )}
           </section>
 

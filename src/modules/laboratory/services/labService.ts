@@ -30,10 +30,18 @@ function hasCritical(items: OrderJoin['lab_order_items']): boolean {
   return items.some((i) => i.status === 'VALIDATED' && i.lab_results.some((r) => r.version === i.version && CRITICAL.has(r.flag ?? '')))
 }
 
+/** Nom du prescripteur : un médecin de la clinique, ou le médecin extérieur de l'ordonnance. */
+export function prescriberLabel(row: { external_prescriber: string | null; external_origin?: string | null },
+  prescriber: { display_name: string } | null): string | null {
+  if (prescriber) return prescriber.display_name
+  if (!row.external_prescriber) return null
+  return `${row.external_prescriber} (extérieur${row.external_origin ? `, ${row.external_origin}` : ''})`
+}
+
 function toOrder({ prescriber, lab_order_items, ...row }: OrderJoin): LabOrder {
   return {
     ...row,
-    prescriber_name: prescriber?.display_name ?? null,
+    prescriber_name: prescriberLabel(row, prescriber),
     critical: hasCritical(lab_order_items),
     items: [...lab_order_items]
       .sort((a, b) => (a.lab_tests?.display_order ?? 0) - (b.lab_tests?.display_order ?? 0)
@@ -99,6 +107,41 @@ export async function requestLabOrder(input: LabRequestInput): Promise<LabOrderR
   })
   if (error) throw toServiceError(error)
   return data
+}
+
+export interface ExternalLabRequestInput {
+  patientId: string
+  facilityId: string
+  testIds: string[]
+  priority: LabPriority
+  clinicalInfo: string
+  prescriber: string
+  origin: string
+  contact: string
+  requestId: string
+}
+
+/** Ordonnance d'un médecin extérieur, saisie par l'accueil ou le laboratoire. */
+export async function requestExternalLabOrder(input: ExternalLabRequestInput): Promise<LabOrderRow> {
+  const { data, error } = await getSupabase().rpc('request_external_lab_order', {
+    p_patient_id: input.patientId,
+    p_facility_id: input.facilityId,
+    p_test_ids: input.testIds,
+    p_prescriber: input.prescriber.trim(),
+    p_origin: input.origin.trim() || undefined,
+    p_contact: input.contact.trim() || undefined,
+    p_priority: input.priority,
+    p_clinical_info: input.clinicalInfo.trim() || undefined,
+    p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function listPendingTests(patientId: string, facilityId: string, testIds: string[]): Promise<{ lab_test_id: string; order_number: string }[]> {
+  const { data, error } = await getSupabase().rpc('lab_pending_tests', { p_patient_id: patientId, p_facility_id: facilityId, p_test_ids: testIds })
+  if (error) throw toServiceError(error)
+  return data ?? []
 }
 
 export async function cancelLabOrder(orderId: string, reason: string): Promise<void> {
@@ -212,7 +255,7 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
     .sort((a, b) => a.test.display_order - b.test.display_order || a.test.name.localeCompare(b.test.name, 'fr'))
   return {
     order,
-    prescriber_name: prescriber?.display_name ?? null,
+    prescriber_name: prescriberLabel(order, prescriber),
     seen_by_name: seen_by?.display_name ?? null,
     items,
     samples: lab_samples
@@ -254,7 +297,8 @@ const TO_SEE_LIMIT = 200
 export async function listResultsToSee(facilityId: string, prescriberId: string | null): Promise<{ rows: LabResultsToSee[]; truncated: boolean }> {
   let query = getSupabase().from('lab_orders').select(TO_SEE_SELECT)
     .eq('facility_id', facilityId).in('status', ['PARTIAL', 'COMPLETED']).is('results_seen_at', null)
-  if (prescriberId) query = query.eq('prescriber_id', prescriberId)
+  // Ordonnances extérieures : aucun médecin de la clinique à prévenir (compte rendu remis au patient).
+  query = prescriberId ? query.eq('prescriber_id', prescriberId) : query.not('prescriber_id', 'is', null)
   const { data, error } = await query.order('updated_at', { ascending: false }).limit(TO_SEE_LIMIT + 1)
   if (error) throw toServiceError(error)
   const rows = data as unknown as ToSeeJoin[]
@@ -268,7 +312,7 @@ export async function listResultsToSee(facilityId: string, prescriberId: string 
         status: o.status,
         requested_at: o.requested_at,
         updated_at: o.updated_at,
-        prescriber_id: o.prescriber_id,
+        prescriber_id: o.prescriber_id as string,
         prescriber_name: o.prescriber?.display_name ?? null,
         patient: o.patient,
         validated_tests: items.filter((i) => i.status === 'VALIDATED').map((i) => i.lab_tests?.name ?? ''),

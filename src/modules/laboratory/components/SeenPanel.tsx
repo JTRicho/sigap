@@ -23,6 +23,14 @@ export function SeenPanel({ order, items, seenByName, prescriberName }: {
   const seen = useMarkResultsSeen()
   const [confirming, setConfirming] = useState(false)
   if (order.status !== 'PARTIAL' && order.status !== 'COMPLETED') return null
+  if (!order.prescriber_id) {
+    return (
+      <p className="text-sm text-slate-700">
+        Ordonnance extérieure : imprimez le compte rendu et remettez-le au patient
+        {order.status === 'PARTIAL' ? ' quand tous les examens seront rendus' : ''}.
+      </p>
+    )
+  }
   const notPrescriber = order.prescriber_id !== user?.userId
 
   if (order.results_seen_at) {

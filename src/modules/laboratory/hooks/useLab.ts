@@ -6,6 +6,7 @@ export const labKeys = {
   all: ['lab'] as const,
   tests: ['lab', 'tests'] as const,
   patient: (patientId: string) => ['lab', 'patient', patientId] as const,
+  pendingTests: (patientId: string, facilityId: string, testIds: string[]) => ['lab', 'pending-tests', patientId, facilityId, testIds] as const,
   billing: (orderId: string) => ['lab', 'billing', orderId] as const,
   detail: (orderId: string) => ['lab', 'detail', orderId] as const,
   worklist: (facilityId: string, since: string) => ['lab', 'worklist', facilityId, since] as const,
@@ -17,6 +18,16 @@ export const labKeys = {
 /** Catalogue des examens : change rarement. */
 export function useLabTests(enabled = true) {
   return useQuery({ queryKey: labKeys.tests, queryFn: service.listLabTests, enabled, staleTime: 600_000 })
+}
+
+/** Examens du patient demandés et pas encore rendus (pour l'accueil, qui ne lit pas les demandes). */
+export function usePendingLabTests(patientId: string, facilityId: string, testIds: string[], enabled: boolean) {
+  const ids = [...testIds].sort()
+  return useQuery({
+    queryKey: labKeys.pendingTests(patientId, facilityId, ids),
+    queryFn: () => service.listPendingTests(patientId, facilityId, ids),
+    enabled: enabled && patientId !== '' && facilityId !== '' && ids.length > 0,
+  })
 }
 
 export function usePatientLabOrders(patientId: string, enabled: boolean) {
@@ -44,6 +55,11 @@ function useInvalidate() {
       // Liste « Examens à encaisser » de la caisse.
       queryClient.invalidateQueries({ queryKey: ['cash'] }),
     ])
+}
+
+export function useRequestExternalLabOrder() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.requestExternalLabOrder, onSuccess: invalidate })
 }
 
 export function useRequestLabOrder() {

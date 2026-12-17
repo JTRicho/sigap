@@ -3,7 +3,7 @@ import { useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { usePatientLabOrders } from '../hooks/useLab'
 import type { LabOrder, LabOrderStatus, LabOrigin, LabPriority } from '../types'
-import { labOrderPath, labRequestPath } from './labPaths'
+import { labExternalPath, labOrderPath, labRequestPath } from './labPaths'
 import { OrderStatusBadge, PriorityBadge } from './Parts'
 
 function matchesOrigin(o: LabOrder, origin: LabOrigin): boolean {
@@ -34,10 +34,24 @@ interface Props {
 export function LabOrdersCard({ patientId, deceased, origin = {}, filter, canRequestHere = true, note, title = 'Laboratoire' }: Props) {
   const canView = useCan('lab.view')
   const canRequest = useCan('lab.request')
+  const canExternal = useCan('lab.request_external')
   const location = useLocation()
   const { data, isPending, isError, error } = usePatientLabOrders(patientId, canView)
-  if (!canView) return null
   const here = `${location.pathname}${location.search}`
+  // Ordonnance extérieure : seulement depuis le dossier du patient (pas depuis une consultation, une CPN…).
+  const showExternal = canExternal && !deceased && !origin.consultationId && !origin.antenatalVisitId && !origin.surgeryId && !filter
+  if (!canView) {
+    if (!showExternal) return null
+    return (
+      <section aria-labelledby={`lab-card-${patientId}`} className="rounded-sm border border-slate-200 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id={`lab-card-${patientId}`} className="text-base font-semibold text-slate-800">{title}</h3>
+          <Link to={labExternalPath(patientId, here)} className="ml-auto text-sm text-(--mod) underline">Examens sur ordonnance extérieure</Link>
+        </div>
+        <p className="text-xs text-slate-600">Patient venu seulement pour des examens, avec l’ordonnance d’un autre médecin.</p>
+      </section>
+    )
+  }
   const matching = (data ?? []).filter((o) => (filter ? filter(o) : matchesOrigin(o, origin)))
   const orders = matching.slice(0, 10)
   return (
@@ -47,6 +61,11 @@ export function LabOrdersCard({ patientId, deceased, origin = {}, filter, canReq
         {canRequest && !deceased && canRequestHere && (
           <Link to={labRequestPath(patientId, origin, here)} className="ml-auto text-sm text-(--mod) underline">
             Demander des examens
+          </Link>
+        )}
+        {showExternal && (
+          <Link to={labExternalPath(patientId, here)} className={`${canRequest && canRequestHere ? '' : 'ml-auto '}text-sm text-(--mod) underline`}>
+            Examens sur ordonnance extérieure
           </Link>
         )}
       </div>
