@@ -28,6 +28,7 @@ vi.mock('./services/labService', async (importOriginal) => {
     listLabTests: vi.fn(), requestLabOrder: vi.fn(), cancelLabOrder: vi.fn(), listForPatient: vi.fn(),
     getOrderDetail: vi.fn(), getLabOrderBilling: vi.fn(), getWorklist: vi.fn(), collectSamples: vi.fn(), rejectSample: vi.fn(),
     enterResults: vi.fn(), validateResults: vi.fn(), correctResults: vi.fn(), markNotDone: vi.fn(),
+    listLabCatalog: vi.fn(), listLabServices: vi.fn(), saveLabTest: vi.fn(), saveLabParameter: vi.fn(), setLabReferenceRanges: vi.fn(),
   }
 })
 
@@ -463,5 +464,150 @@ describe('laboratoire', () => {
     renderAt('/laboratoire/demandes/lo1')
     expect(await screen.findByText('Résultat en attente de validation')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Saisir|Valider|Corriger|Non réalisé|prélèvement/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('catalogue du laboratoire', () => {
+  const CATALOG_TEST = {
+    id: 't-nfs', organization_id: 'o1', code: 'NFS', name: 'Numération formule sanguine', section: 'HEMATOLOGY',
+    sample_type: 'BLOOD_EDTA', service_catalog_id: 'sc-nfs', turnaround_minutes: 60, display_order: 10, is_active: true,
+    created_at: '', created_by: null, updated_at: 'u-test', updated_by: null,
+    service: { id: 'sc-nfs', code: 'LAB-NFS', name: 'NFS', unit_price: 4000, tax_rate: 0, is_active: true },
+    parameters: [{ ...HB_PARAM, updated_at: 'u-hb', ranges: [
+      { ...HB_PARAM.ranges[0], id: 'r0', sex: null, age_min_days: 0, age_max_days: 29, low: 14, high: 22, critical_low: 7, critical_high: null },
+      { ...HB_PARAM.ranges[0], age_min_days: 5479 },
+    ] }],
+  }
+
+  function setup() {
+    loginAs(LABORANTIN)
+    service.listLabCatalog.mockResolvedValue([CATALOG_TEST] as never)
+    service.listLabServices.mockResolvedValue([
+      { id: 'sc-nfs', code: 'LAB-NFS', name: 'NFS', unit_price: 4000, tax_rate: 0, is_active: true, used_by_test_id: 't-nfs' },
+      { id: 'sc-new', code: 'LAB-FER', name: 'Ferritine', unit_price: 6000, tax_rate: 0, is_active: true, used_by_test_id: null },
+    ])
+  }
+
+  it('le prescripteur n’a pas accès au catalogue', async () => {
+    loginAs(MEDECIN)
+    renderAt('/laboratoire/catalogue')
+    expect(await screen.findByText(/le catalogue du laboratoire/)).toBeInTheDocument()
+    expect(service.listLabCatalog).not.toHaveBeenCalled()
+  })
+
+  it('liste les examens et crée un examen relié à un acte libre', async () => {
+    setup()
+    service.saveLabTest.mockResolvedValue({ id: 't-fer' })
+    renderAt('/laboratoire/catalogue')
+    const user = userEvent.setup()
+    expect(await screen.findByRole('link', { name: 'Numération formule sanguine' })).toBeInTheDocument()
+    expect(screen.getByText('4 000 FCFA')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Nouvel examen' }))
+    await user.type(screen.getByLabelText('Code'), 'fer')
+    await user.type(screen.getByLabelText('Nom de l’examen'), 'Ferritine')
+    await user.selectOptions(screen.getByLabelText('Rubrique'), 'BIOCHEMISTRY')
+    await user.selectOptions(screen.getByLabelText('Prélèvement'), 'BLOOD_DRY')
+    const act = screen.getByLabelText(/Acte du catalogue des prix/)
+    // L'acte déjà relié à la NFS n'est pas proposé.
+    expect(within(act).queryByText(/LAB-NFS/)).not.toBeInTheDocument()
+    await user.selectOptions(act, 'sc-new')
+    await user.type(screen.getByLabelText('Délai de rendu (facultatif)'), '2')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’examen' }))
+    await waitFor(() => expect(service.saveLabTest).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'FER', name: 'Ferritine', section: 'BIOCHEMISTRY', sampleType: 'BLOOD_DRY', serviceCatalogId: 'sc-new', turnaroundMinutes: 120,
+    }), expect.anything()))
+  })
+
+  it('l’acte (le prix) d’un examen existant est verrouillé sans droit sur les prix', async () => {
+    setup()
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Modifier l’examen' }))
+    expect(screen.getByLabelText(/Acte du catalogue des prix/)).toBeDisabled()
+    expect(screen.getByText(/Seule la direction financière/)).toBeInTheDocument()
+  })
+
+  it('affiche les valeurs de référence en clair et les remplace', async () => {
+    setup()
+    service.setLabReferenceRanges.mockResolvedValue()
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    expect(await screen.findByText('Tous, moins de 29 jours : 14 – 22 (critique < 7)')).toBeInTheDocument()
+    expect(screen.getByText('Hommes, 15 ans et plus : 13 – 17 (critique < 7 ou > 20)')).toBeInTheDocument()
+    expect(screen.getByText('1 heure')).toBeInTheDocument()
+    // Garçons de 29 jours à 15 ans et patients sans sexe adultes : pas de ligne.
+    expect(screen.getByText(/Non couvert \(résultat jamais signalé\) : hommes : de 29 jours à moins de 15 ans/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Valeurs de référence.*Hémoglobine/ }))
+    // Femmes adultes : 12 – 16.
+    await user.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
+    await user.selectOptions(screen.getByLabelText('Sexe, ligne 3'), 'F')
+    const from = screen.getAllByLabelText('À partir de (âge)')[2]
+    await user.clear(from)
+    await user.type(from, '15')
+    await user.type(screen.getByLabelText('Normale min, ligne 3'), '12')
+    await user.type(screen.getByLabelText('Normale max, ligne 3'), '11')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les valeurs de référence' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Ligne 3 : la normale min dépasse la normale max.')
+    await user.clear(screen.getByLabelText('Normale max, ligne 3'))
+    await user.type(screen.getByLabelText('Normale max, ligne 3'), '16')
+    // Essai : une femme de 30 ans à 11,5 → ligne 3, Bas.
+    await user.selectOptions(screen.getByLabelText('Essai : sexe'), 'F')
+    await user.type(screen.getByLabelText('Essai : âge'), '30')
+    await user.type(screen.getByLabelText('Essai : valeur'), '11,5')
+    expect(screen.getByText('Ligne 3 : Bas')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les valeurs de référence' }))
+    await waitFor(() => expect(service.setLabReferenceRanges).toHaveBeenCalledWith('pa-hb', [
+      { sex: null, age_min_days: 0, age_max_days: 29, low: 14, high: 22, critical_low: 7, critical_high: null },
+      { sex: 'M', age_min_days: 5479, age_max_days: null, low: 13, high: 17, critical_low: 7, critical_high: 20 },
+      { sex: 'F', age_min_days: 5479, age_max_days: null, low: 12, high: 16, critical_low: null, critical_high: null },
+    ], 'u-hb'))
+  })
+
+  it('refuse deux lignes du même sexe qui se chevauchent, en les nommant', async () => {
+    setup()
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Valeurs de référence.*Hémoglobine/ }))
+    await user.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
+    await user.selectOptions(screen.getByLabelText('Sexe, ligne 3'), 'M')
+    await user.type(screen.getByLabelText('Normale min, ligne 3'), '12')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les valeurs de référence' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Lignes 2 et 3 : même sexe et âges qui se chevauchent.')
+    expect(service.setLabReferenceRanges).not.toHaveBeenCalled()
+  })
+
+  it('changer l’unité d’un paramètre qui a des valeurs de référence demande une confirmation', async () => {
+    setup()
+    service.saveLabParameter.mockResolvedValue({ id: 'pa-hb' })
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Modifier.*Hémoglobine/ }))
+    await user.clear(screen.getByLabelText('Unité (facultatif)'))
+    await user.type(screen.getByLabelText('Unité (facultatif)'), 'g/L')
+    expect(screen.getByText(/efface les 2 ligne\(s\) de valeurs de référence/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le paramètre' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Cochez la case de confirmation')
+    await user.click(screen.getByRole('checkbox', { name: /J’ai compris/ }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le paramètre' }))
+    await waitFor(() => expect(service.saveLabParameter).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'pa-hb', unit: 'g/L', expectedUpdatedAt: 'u-hb' }), expect.anything()))
+  })
+
+  it('ajoute un paramètre « liste de choix » avec ses valeurs normales', async () => {
+    setup()
+    service.saveLabParameter.mockResolvedValue({ id: 'pa-new' })
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Ajouter un paramètre' }))
+    await user.type(screen.getByLabelText('Code'), 'aspect')
+    await user.type(screen.getByLabelText('Nom du paramètre'), 'Aspect')
+    await user.selectOptions(screen.getByLabelText('Type de résultat'), 'CHOICE')
+    await user.type(screen.getByLabelText('Choix possibles (un par ligne)'), 'Clair{enter}Trouble')
+    expect(screen.getByText('Aucune valeur normale cochée : aucun résultat ne sera signalé.')).toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: 'Clair' }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le paramètre' }))
+    await waitFor(() => expect(service.saveLabParameter).toHaveBeenCalledWith(expect.objectContaining({
+      labTestId: 't-nfs', code: 'ASPECT', resultType: 'CHOICE', choices: ['Clair', 'Trouble'], normalChoices: ['Clair'], unit: null, displayOrder: 2,
+    }), expect.anything()))
   })
 })

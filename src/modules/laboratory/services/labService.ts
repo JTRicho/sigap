@@ -1,6 +1,8 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
+import type { Json } from '@/core/supabase/database.types'
 import type {
+  LabCatalogTest, LabParameterInput, LabRangeInput, LabServiceChoice, LabTestInput,
   LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
   LabSampleRow, LabSection, LabTestChoice, LabValueInput, LabWorklistRow,
 } from '../types'
@@ -250,5 +252,85 @@ export async function correctResults(itemId: string, values: LabValueInput[], co
 
 export async function markNotDone(itemId: string, reason: string): Promise<void> {
   const { error } = await getSupabase().rpc('mark_lab_item_not_done', { p_item_id: itemId, p_reason: reason.trim() })
+  if (error) throw toServiceError(error)
+}
+
+// -----------------------------------------------------------------------------
+// Catalogue du laboratoire
+// -----------------------------------------------------------------------------
+const CATALOG_SELECT = '*, service:service_catalog(id, code, name, unit_price, tax_rate, is_active), lab_test_parameters(*, lab_reference_ranges(*))'
+
+/** Tous les examens (actifs ou non), avec paramètres et valeurs de référence, triés. */
+export async function listLabCatalog(): Promise<LabCatalogTest[]> {
+  const { data, error } = await getSupabase().from('lab_tests').select(CATALOG_SELECT).order('display_order').order('name')
+  if (error) throw toServiceError(error)
+  return data.map(({ lab_test_parameters, ...t }) => ({
+    ...t,
+    section: t.section as LabSection,
+    parameters: [...lab_test_parameters]
+      .sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name))
+      .map(({ lab_reference_ranges, ...p }) => ({
+        ...p,
+        ranges: [...lab_reference_ranges].sort((a, b) => (a.sex ?? '').localeCompare(b.sex ?? '') || a.age_min_days - b.age_min_days),
+      })),
+  }))
+}
+
+/** Actes « Laboratoire » du catalogue des prix, pour relier un examen à son prix. */
+export async function listLabServices(): Promise<LabServiceChoice[]> {
+  const sb = getSupabase()
+  const [services, tests] = await Promise.all([
+    sb.from('service_catalog').select('id, code, name, unit_price, tax_rate, is_active').eq('category', 'LABORATORY').order('name'),
+    sb.from('lab_tests').select('id, service_catalog_id'),
+  ])
+  if (services.error) throw toServiceError(services.error)
+  if (tests.error) throw toServiceError(tests.error)
+  const usedBy = new Map(tests.data.map((t) => [t.service_catalog_id, t.id]))
+  return services.data.map((s) => ({ ...s, used_by_test_id: usedBy.get(s.id) ?? null }))
+}
+
+export async function saveLabTest(input: LabTestInput): Promise<{ id: string }> {
+  const { data, error } = await getSupabase().rpc('save_lab_test', {
+    p_id: input.id ?? (null as unknown as string),
+    p_service_catalog_id: input.serviceCatalogId,
+    p_code: input.code,
+    p_name: input.name,
+    p_section: input.section,
+    p_sample_type: input.sampleType,
+    p_turnaround_minutes: input.turnaroundMinutes ?? (null as unknown as number),
+    p_display_order: input.displayOrder,
+    p_is_active: input.isActive,
+    p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+  return { id: data.id }
+}
+
+export async function saveLabParameter(input: LabParameterInput): Promise<{ id: string }> {
+  const { data, error } = await getSupabase().rpc('save_lab_parameter', {
+    p_id: input.id ?? (null as unknown as string),
+    p_lab_test_id: input.labTestId,
+    p_code: input.code,
+    p_name: input.name,
+    p_result_type: input.resultType,
+    p_unit: input.unit ?? (null as unknown as string),
+    p_decimals: input.decimals,
+    p_choices: input.choices ?? (null as unknown as string[]),
+    p_normal_choices: input.normalChoices ?? (null as unknown as string[]),
+    p_is_required: input.isRequired,
+    p_display_order: input.displayOrder,
+    p_is_active: input.isActive,
+    p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+  return { id: data.id }
+}
+
+export async function setLabReferenceRanges(parameterId: string, ranges: LabRangeInput[], expectedUpdatedAt: string): Promise<void> {
+  const { error } = await getSupabase().rpc('set_lab_reference_ranges', {
+    p_parameter_id: parameterId,
+    p_ranges: ranges as unknown as Json,
+    p_expected_updated_at: expectedUpdatedAt,
+  })
   if (error) throw toServiceError(error)
 }

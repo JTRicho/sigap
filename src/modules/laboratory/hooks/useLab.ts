@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/labService'
+import type { LabRangeInput } from '../types'
 
 export const labKeys = {
   all: ['lab'] as const,
@@ -8,6 +9,8 @@ export const labKeys = {
   billing: (orderId: string) => ['lab', 'billing', orderId] as const,
   detail: (orderId: string) => ['lab', 'detail', orderId] as const,
   worklist: (facilityId: string, since: string) => ['lab', 'worklist', facilityId, since] as const,
+  catalog: ['lab', 'catalog'] as const,
+  services: ['lab', 'services'] as const,
 }
 
 /** Catalogue des examens : change rarement. */
@@ -69,7 +72,7 @@ export function useOrderDetail(orderId: string) {
   return useQuery({ queryKey: labKeys.detail(orderId), queryFn: () => service.getOrderDetail(orderId), enabled: orderId !== '' })
 }
 
-function useLabMutation<T>(fn: (input: T) => Promise<unknown>) {
+function useLabMutation<T, R = unknown>(fn: (input: T) => Promise<R>) {
   const invalidate = useInvalidate()
   // Après un conflit (40001) ou un refus, on relit aussi la demande pour montrer son état réel.
   return useMutation({ mutationFn: fn, onSettled: invalidate })
@@ -105,4 +108,24 @@ export function useSaveResults() {
     const saved = await service.enterResults(i.itemId, i.values, i.comment, i.updatedAt)
     if (i.validate) await service.validateResults(i.itemId, saved.updated_at)
   })
+}
+
+// -----------------------------------------------------------------------------
+// Catalogue du laboratoire
+// -----------------------------------------------------------------------------
+export function useLabCatalog() {
+  return useQuery({ queryKey: labKeys.catalog, queryFn: service.listLabCatalog })
+}
+export function useLabServices(enabled = true) {
+  return useQuery({ queryKey: labKeys.services, queryFn: service.listLabServices, enabled })
+}
+export function useSaveLabTest() {
+  return useLabMutation(service.saveLabTest)
+}
+export function useSaveLabParameter() {
+  return useLabMutation(service.saveLabParameter)
+}
+export function useSetLabRanges() {
+  return useLabMutation((i: { parameterId: string; ranges: LabRangeInput[]; updatedAt: string }) =>
+    service.setLabReferenceRanges(i.parameterId, i.ranges, i.updatedAt))
 }
