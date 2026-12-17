@@ -18,3 +18,8 @@ export function labRequestPath(patientId: string, origin: LabOrigin, backTo: str
 export function labOrderPath(orderId: string, backTo?: string): string {
   return backTo ? `/laboratoire/demandes/${orderId}?retour=${encodeURIComponent(backTo)}` : `/laboratoire/demandes/${orderId}`
 }
+
+/** Compte rendu imprimable d'une demande ; le retour ramène à la demande. */
+export function labReportPath(orderId: string, orderBack?: string): string {
+  return `/laboratoire/demandes/${orderId}/compte-rendu?retour=${encodeURIComponent(labOrderPath(orderId, orderBack))}`
+}

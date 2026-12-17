@@ -24,6 +24,8 @@ export type LabOrderRow = Tables['lab_orders']['Row']
 /** Demande d'examens avec ses lignes, telle que l'affichent le dossier et le détail. */
 export interface LabOrder extends LabOrderRow {
   prescriber_name: string | null
+  /** Une valeur critique dans un résultat validé. */
+  critical: boolean
   items: LabOrderItem[]
 }
 
@@ -104,6 +106,8 @@ export interface LabItemDetail {
 export interface LabOrderDetail {
   order: LabOrderRow
   prescriber_name: string | null
+  /** Qui a marqué les résultats comme vus. */
+  seen_by_name: string | null
   items: LabItemDetail[]
   samples: LabSample[]
 }
@@ -178,4 +182,22 @@ export interface LabRangeInput {
   high: number | null
   critical_low: number | null
   critical_high: number | null
+}
+
+/** Demande dont des résultats validés attendent d'être vus par un médecin. */
+export interface LabResultsToSee {
+  id: string
+  order_number: string
+  priority: LabPriority
+  status: string
+  requested_at: string
+  updated_at: string
+  prescriber_id: string
+  prescriber_name: string | null
+  patient: { id: string; last_name: string; first_name: string; patient_number: string } | null
+  validated_tests: string[]
+  not_done_tests: string[]
+  /** Examens pas encore rendus (ni validés ni « non réalisés »). */
+  pending_count: number
+  critical: boolean
 }

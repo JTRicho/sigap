@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -29,6 +29,7 @@ vi.mock('./services/labService', async (importOriginal) => {
     getOrderDetail: vi.fn(), getLabOrderBilling: vi.fn(), getWorklist: vi.fn(), collectSamples: vi.fn(), rejectSample: vi.fn(),
     enterResults: vi.fn(), validateResults: vi.fn(), correctResults: vi.fn(), markNotDone: vi.fn(),
     listLabCatalog: vi.fn(), listLabServices: vi.fn(), saveLabTest: vi.fn(), saveLabParameter: vi.fn(), setLabReferenceRanges: vi.fn(),
+    listResultsToSee: vi.fn(), markResultsSeen: vi.fn(),
   }
 })
 
@@ -65,6 +66,7 @@ const ORDER: LabOrder = {
   completed_at: null, cancelled_at: null, cancelled_by: null, cancel_reason: null, results_seen_at: null, results_seen_by: null,
   request_id: null, created_at: '', created_by: null, updated_at: '', updated_by: null,
   prescriber_name: 'Dr Mensah',
+  critical: false,
   items: [
     { id: 'i1', status: 'PENDING', test_name: 'Goutte épaisse', test_code: 'GE', not_done_reason: null },
     { id: 'i2', status: 'PENDING', test_name: 'Numération formule sanguine', test_code: 'NFS', not_done_reason: null },
@@ -97,9 +99,9 @@ function itemOf(over: Partial<LabItemDetail> = {}): LabItemDetail {
 }
 
 function detail(over: Partial<LabOrder> = {}, items?: LabItemDetail[]): LabOrderDetail {
-  const { prescriber_name, items: _ignored, ...order } = { ...ORDER, ...over }
+  const { prescriber_name, items: _ignored, critical: _c, ...order } = { ...ORDER, ...over }
   return {
-    order, prescriber_name, samples: [],
+    order, prescriber_name, seen_by_name: null, samples: [],
     items: items ?? [itemOf(), itemOf({ id: 'i2', test: NFS_TEST, parameters: [HB_PARAM] as never })],
   }
 }
@@ -125,6 +127,7 @@ beforeEach(() => {
   service.listForPatient.mockResolvedValue([])
   service.getOrderDetail.mockResolvedValue(detail())
   service.getLabOrderBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
+  service.listResultsToSee.mockResolvedValue({ rows: [], truncated: false })
 })
 
 describe('aides', () => {
@@ -611,3 +614,124 @@ describe('catalogue du laboratoire', () => {
     }), expect.anything()))
   })
 })
+
+describe('retour des résultats au médecin', () => {
+  const HB_RESULT = { id: 'res1', organization_id: 'o1', facility_id: 'f1', lab_order_item_id: 'i2', parameter_id: 'pa-hb', version: 1,
+    value_numeric: 6.5, value_text: null, unit: 'g/dL', reference_low: 13, reference_high: 17, critical_low: 7, critical_high: 20,
+    reference_text: null, flag: 'CRITICAL_LOW', is_abnormal: true, entered_at: '', entered_by: 'u-lab', created_at: '', created_by: null }
+  const validatedDetail = (over: Partial<LabOrder> = {}) => detail({ status: 'COMPLETED', ...over }, [
+    itemOf({ id: 'i2', status: 'VALIDATED', sample_id: 's1', test: NFS_TEST, parameters: [HB_PARAM] as never, results: [HB_RESULT] as never,
+             validated_at: '2026-12-16T10:00:00Z', validated_by_name: 'Inès Laboratoire' }),
+    itemOf({ id: 'i1', status: 'NOT_DONE', not_done_reason: 'Réactif en rupture' }),
+  ])
+
+  it('l’accueil liste les résultats à voir, valeurs critiques signalées', async () => {
+    loginAs(MEDECIN)
+    service.listResultsToSee.mockResolvedValue({ truncated: false, rows: [{
+      id: 'lo1', order_number: 'LAB-2026-000001', priority: 'ROUTINE', status: 'PARTIAL', requested_at: '2026-12-16T08:00:00Z',
+      updated_at: '2026-12-16T10:00:00Z', prescriber_id: 'u-med', prescriber_name: 'Dr Mensah',
+      patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Jean-Marc', patient_number: 'PAT-2026-000002' },
+      validated_tests: ['Numération formule sanguine'], not_done_tests: [], pending_count: 1, critical: true,
+    }] })
+    renderAt('/laboratoire')
+    const user = userEvent.setup()
+    expect(await screen.findByRole('link', { name: 'LAB-2026-000001' })).toHaveAttribute('href',
+      `/laboratoire/demandes/lo1?retour=${encodeURIComponent('/laboratoire')}`)
+    expect(screen.getByText('Valeur critique')).toBeInTheDocument()
+    expect(screen.getByText('1 examen encore en cours')).toBeInTheDocument()
+    expect(service.listResultsToSee).toHaveBeenCalledWith('f1', 'u-med')
+    await user.click(screen.getByRole('button', { name: 'Toute la clinique' }))
+    await waitFor(() => expect(service.listResultsToSee).toHaveBeenCalledWith('f1', null))
+    expect(await screen.findByRole('columnheader', { name: 'Prescripteur' })).toBeInTheDocument()
+  })
+
+  it('le médecin indique qu’il a vu les résultats', async () => {
+    loginAs(MEDECIN)
+    service.getOrderDetail.mockResolvedValue(validatedDetail())
+    service.markResultsSeen.mockResolvedValue()
+    renderAt('/laboratoire/demandes/lo1')
+    const user = userEvent.setup()
+    expect(await screen.findByText('Résultats disponibles.')).toBeInTheDocument()
+    expect(screen.getByText('Critique bas')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'J’ai vu les résultats' }))
+    await waitFor(() => expect(service.markResultsSeen).toHaveBeenCalledWith('lo1', [
+      { id: 'i2', status: 'VALIDATED', version: 1 }, { id: 'i1', status: 'NOT_DONE', version: 1 },
+    ]))
+  })
+
+  it('un autre médecin que le prescripteur confirme d’abord', async () => {
+    loginAs({ ...MEDECIN, userId: 'u-garde', displayName: 'Dr Garde' })
+    service.getOrderDetail.mockResolvedValue(validatedDetail())
+    service.markResultsSeen.mockRejectedValue(new ServiceError('Le laboratoire a rendu ou corrigé des résultats entre-temps : relisez la demande.', '40001'))
+    renderAt('/laboratoire/demandes/lo1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'J’ai vu les résultats' }))
+    expect(service.markResultsSeen).not.toHaveBeenCalled()
+    expect(screen.getByText(/Vous n’êtes pas le prescripteur \(Dr Mensah\)/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Confirmer : j’ai vu les résultats' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('relisez la demande')
+  })
+
+  it('compte rendu partiel et rectifié : signalés en tête', async () => {
+    loginAs(MEDECIN)
+    service.getOrderDetail.mockResolvedValue(detail({ status: 'PARTIAL' }, [
+      itemOf({ id: 'i2', status: 'VALIDATED', version: 2, sample_id: 's1', test: NFS_TEST, parameters: [HB_PARAM] as never,
+               results: [{ ...HB_RESULT, version: 2 }] as never, correction_reason: 'Erreur de saisie',
+               validated_at: '2026-12-16T10:00:00Z', validated_by_name: 'Inès Laboratoire' }),
+      itemOf({ id: 'i1', status: 'COLLECTED', sample_id: 's1' }),
+    ]))
+    renderAt('/laboratoire/demandes/lo1/compte-rendu')
+    expect(await screen.findByText('COMPTE RENDU PARTIEL : 1 examen en attente de résultat.')).toBeInTheDocument()
+    expect(screen.getByText(/Compte rendu rectifié/)).toBeInTheDocument()
+  })
+
+  it('aucun examen réalisé : message adapté, compte rendu possible', async () => {
+    loginAs(MEDECIN)
+    service.getOrderDetail.mockResolvedValue(detail({ status: 'COMPLETED' }, [
+      itemOf({ id: 'i1', status: 'NOT_DONE', not_done_reason: 'Réactif en rupture' }),
+    ]))
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText('Aucun examen n’a pu être réalisé (motifs ci-dessous).')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Compte rendu à imprimer' })).toBeInTheDocument()
+  })
+
+  it('résultats déjà vus : date et nom, plus de bouton', async () => {
+    loginAs(MEDECIN)
+    const d = validatedDetail({ results_seen_at: '2026-12-16T11:00:00Z', results_seen_by: 'u-med' })
+    d.seen_by_name = 'Dr Mensah'
+    service.getOrderDetail.mockResolvedValue(d)
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText(/Résultats vus le .* par Dr Mensah\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'J’ai vu les résultats' })).not.toBeInTheDocument()
+  })
+
+  it('le compte rendu imprimable reprend les résultats validés et les examens non réalisés', async () => {
+    loginAs(MEDECIN)
+    service.getOrderDetail.mockResolvedValue(validatedDetail())
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByRole('link', { name: 'Compte rendu à imprimer' })).toHaveAttribute('href',
+      `/laboratoire/demandes/lo1/compte-rendu?retour=${encodeURIComponent('/laboratoire/demandes/lo1')}`)
+    cleanupAndRender('/laboratoire/demandes/lo1/compte-rendu')
+    expect(await screen.findByRole('button', { name: 'Imprimer' })).toBeInTheDocument()
+    const report = document.querySelector('article.sigap-print') as HTMLElement
+    expect(await within(report).findByText(/DOSSOU.*\(PAT-2026-000002\)/)).toBeInTheDocument()
+    expect(within(report).getByText('6,5 g/dL')).toBeInTheDocument()
+    expect(within(report).getByText(/Critique bas/)).toBeInTheDocument()
+    expect(within(report).getByText('Non réalisé : Réactif en rupture.')).toBeInTheDocument()
+    expect(within(report).getByText(/Imprimé le .* par Dr Mensah/)).toBeInTheDocument()
+  })
+
+  it('la fiche patient signale les résultats à voir et les valeurs critiques', async () => {
+    loginAs(MEDECIN)
+    service.listForPatient.mockResolvedValue([{ ...ORDER, status: 'COMPLETED', critical: true }])
+    renderAt('/patients/p1')
+    const card = (await screen.findByRole('heading', { name: 'Laboratoire' })).closest('section')!
+    expect(await within(card).findByText('Valeur critique')).toBeInTheDocument()
+    expect(within(card).getByText('Résultats à voir')).toBeInTheDocument()
+  })
+})
+
+function cleanupAndRender(path: string) {
+  cleanup()
+  renderAt(path)
+}

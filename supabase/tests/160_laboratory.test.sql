@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(125);
+select plan(127);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -67,6 +67,14 @@ create function pg_temp.full_nfs(p_hb text) returns jsonb language sql as $$
                ('GB', '7.2'), ('NEUT', '60'), ('LYMPH', '30'), ('MONO', '6'), ('EOS', '3'), ('PLQ', '250'))
     as v (code, val)
 $$;
+create function pg_temp.seen(p_last_name text) returns jsonb language sql security definer as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'status', i.status, 'version', i.version)), '[]')
+  from public.lab_order_items i where i.lab_order_id = (pg_temp.ord(p_last_name)).id and i.status in ('VALIDATED', 'NOT_DONE')
+$$;
+create function pg_temp.ev_count(p_type text, p_id uuid) returns int language sql security definer as $$
+  select count(*)::int from public.domain_events where event_type = p_type and entity_id = p_id
+$$;
+grant execute on function pg_temp.seen(text), pg_temp.ev_count(text, uuid) to authenticated;
 grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.tid(text), pg_temp.par(text, text), pg_temp.pver(text, text),
   pg_temp.ord(text), pg_temp.item(text, text), pg_temp.flag(text, text, text, int), pg_temp.v(text, text, text),
   pg_temp.mid(text), pg_temp.register(), pg_temp.inv(text), pg_temp.to_bill(), pg_temp.pnum(text),
@@ -289,21 +297,24 @@ select is((select count(*)::int from public.lab_results r join public.lab_order_
 select is((select comment::text from public.lab_result_notes
            where lab_order_item_id = (pg_temp.item('DOSSOU', 'NFS')).id), 'Anémie à contrôler',
           'commentaire lisible une fois validé');
-select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('HOUNSOU')).id)$$, '22023',
+select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('HOUNSOU')).id, '[]')$$, '22023',
                  'Aucun résultat validé pour cette demande.', 'rien à marquer vu sans résultat validé');
-select lives_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id)$$, 'le médecin a vu les résultats');
+select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id, '[]')$$, '40001', null,
+                 'résultats rendus depuis la lecture : « vu » refusé');
+select lives_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id, pg_temp.seen('DOSSOU'))$$, 'le médecin a vu les résultats');
+select is(pg_temp.ev_count('lab.results_seen', (pg_temp.ord('DOSSOU')).id), 1, '« vu » tracé par un événement');
 select is((pg_temp.ord('DOSSOU')).results_seen_by, '00000000-0000-4000-8000-000000001005'::uuid, 'vu par le médecin');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001014');
 select throws_ok($$select public.reject_lab_sample((pg_temp.item('DOSSOU', 'NFS')).sample_id, 'Tube perdu')$$, '22023',
                  'Tous les examens de ce prélèvement sont déjà validés.', 'tube aux examens tous validés : pas de refus');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
-select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id)$$, 'P0002',
+select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id, '[]')$$, 'P0002',
                  'Cette demande d''examens est introuvable.', 'sans accès au laboratoire : demande « introuvable »');
 
 -- Correction après validation ----------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001014');
-select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id)$$, '42501',
+select throws_ok($$select public.mark_lab_results_seen((pg_temp.ord('DOSSOU')).id, '[]')$$, '42501',
                  'Vous n''avez pas le droit de marquer ces résultats comme vus.', 'seul un prescripteur marque « vu »');
 select throws_ok($$select public.correct_lab_results((pg_temp.item('DOSSOU', 'GLY')).id,
                      jsonb_build_array(pg_temp.v('GLY', 'GLY', '1.03')), null, ' ', (pg_temp.item('DOSSOU', 'GLY')).updated_at)$$,

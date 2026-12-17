@@ -3112,7 +3112,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "mark_lab_results_seen":
-{ Args: { "p_order_id": string }; Returns: {
+{ Args: { "p_order_id": string,"p_seen": Json }; Returns: {
               "antenatal_visit_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
