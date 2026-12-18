@@ -37,7 +37,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif (14 comptes ; le médecin-chef est un médecin avec un rôle en plus).
+-- Comptes de démonstration : un par rôle actif (15 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -56,7 +56,8 @@ with demo (n, username, display_name, role_code) as (
     (12, 'directeur',   'Mme Ahouandjinou Directrice', 'DIRECTEUR'),
     -- Médecin-chef : un médecin généraliste qui a EN PLUS le rôle MEDECIN_CHEF (ajouté plus bas).
     (13, 'medecinchef', 'Dr Kpadonou Médecin-chef', 'MEDECIN_GENERALISTE'),
-    (14, 'laborantin',  'Inès Laboratoire',      'LABORANTIN')
+    (14, 'laborantin',  'Inès Laboratoire',      'LABORANTIN'),
+    (15, 'pharmacien',  'Dr Agossou Pharmacien', 'PHARMACIEN')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -341,6 +342,7 @@ select i.organization_id, i.id, v.category, v.rate
 from (values
   ('ASD', 'CONSULTATION', 80), ('ASD', 'NURSING', 80), ('ASD', 'PROCEDURE', 80), ('ASD', 'SURGERY', 80),
   ('ASD', 'MATERNITY', 80), ('ASD', 'LABORATORY', 70), ('ASD', 'IMAGING', 70), ('ASD', 'HOSPITALIZATION', 80),
+  ('ASD', 'PHARMACY', 80),
   ('MSL', 'CONSULTATION', 70), ('MSL', 'NURSING', 70), ('MSL', 'MATERNITY', 100), ('MSL', 'SURGERY', 60),
   ('GPS', 'CONSULTATION', 90), ('GPS', 'SURGERY', 90), ('GPS', 'MATERNITY', 90), ('GPS', 'HOSPITALIZATION', 90)
 ) as v (code, category, rate)
@@ -558,3 +560,94 @@ select p.organization_id, p.id, r.sex, r.age_min, r.age_max, r.low, r.high, r.cr
 from seed_lab_ranges r
 join public.lab_tests t on t.organization_id = '00000000-0000-4000-8000-000000000001' and t.code = r.test
 join public.lab_test_parameters p on p.lab_test_id = t.id and p.code = r.param;
+
+-- -----------------------------------------------------------------------------
+-- Pharmacie : numéro REC, produits de DÉMONSTRATION (prix FICTIFS, catégorie PHARMACY du
+-- catalogue des prix) et une première livraison. Dates relatives au jour du chargement : un
+-- lot périmé (à sortir), un lot qui périme bientôt, un produit sous son stock minimum, un
+-- produit à usage interne seulement (sans prix de vente).
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PHARMACY_RECEIPT', 'REC');
+
+create temporary table seed_pharmacy (code text, name text, product_type text, form text, strength text, unit text,
+  medication text, price int, insured_price int, rx boolean, min_stock int, max_stock int);
+insert into seed_pharmacy values
+  ('PARA-500',    'Paracétamol 500 mg',                 'MEDICATION', 'comprimé',   '500 mg',     'comprimé',  'PARA-500',     25,   30, false, 500, 5000),
+  ('IBU-400',     'Ibuprofène 400 mg',                  'MEDICATION', 'comprimé',   '400 mg',     'comprimé',  'IBU-400',      50,   60, false, 200, 2000),
+  ('ACT-AL',      'Artéméther + luméfantrine 20/120 mg', 'MEDICATION', 'comprimé',  '20/120 mg',  'boîte de 24', 'ACT-AL',   2500, 3000, true,   20,  200),
+  ('ARTESUN-INJ', 'Artésunate 60 mg injectable',        'MEDICATION', 'injectable', '60 mg',      'flacon',    'ARTESUN-INJ', 1500, 1800, true,   30,  300),
+  ('AMOX-500',    'Amoxicilline 500 mg',                'MEDICATION', 'gélule',     '500 mg',     'gélule',    'AMOX-500',     60,   75, true,  300, 3000),
+  ('CEFTRI-1G',   'Ceftriaxone 1 g injectable',         'MEDICATION', 'injectable', '1 g',        'flacon',    'CEFTRI-1G',  1200, 1500, true,   40,  400),
+  ('GENTA-80',    'Gentamicine 80 mg injectable',       'MEDICATION', 'injectable', '80 mg',      'ampoule',   'GENTA-80',    300,  350, true,   50,  500),
+  ('METRO-500',   'Métronidazole 500 mg',               'MEDICATION', 'comprimé',   '500 mg',     'comprimé',  'METRO-500',    40,   50, true,  200, 2000),
+  ('SRO',         'Sels de réhydratation orale',        'MEDICATION', 'sachet',     null,         'sachet',    'SRO',         200,  250, false, 100, 1000),
+  ('OMEP-20',     'Oméprazole 20 mg',                   'MEDICATION', 'gélule',     '20 mg',      'gélule',    'OMEP-20',      50,   60, false, 200, 2000),
+  ('METOC-10',    'Métoclopramide 10 mg',               'MEDICATION', 'comprimé',   '10 mg',      'comprimé',  'METOC-10',     40,   50, true,  100, 1000),
+  ('FER-FOL',     'Fer + acide folique',                'MEDICATION', 'comprimé',   '200/0,4 mg', 'comprimé',  'FER-FOL',      20,   25, false, 300, 3000),
+  ('RL-500',      'Ringer lactate 500 ml',              'MEDICATION', 'soluté',     '500 ml',     'flacon',    null,          800, 1000, true,   50,  500),
+  ('SG5-500',     'Sérum glucosé 5 % 500 ml',           'MEDICATION', 'soluté',     '500 ml',     'flacon',    null,          700,  900, true,   50,  500),
+  ('SERING-5',    'Seringue 5 ml',                      'CONSUMABLE', null,         null,         'seringue',  null,          100,  125, false, 500, 5000),
+  ('CATH-22G',    'Cathéter court 22 G',                'CONSUMABLE', null,         null,         'cathéter',  null,          500,  600, false, 100, 1000),
+  ('PERF-SET',    'Perfuseur',                          'CONSUMABLE', null,         null,         'perfuseur', null,          400,  500, false, 100, 1000),
+  ('GANTS-EX',    'Gants d''examen',                    'CONSUMABLE', null,         null,         'paire',     null,          100,  125, false, 500, 5000),
+  ('COMP-10',     'Compresses stériles 10 x 10',        'CONSUMABLE', null,         null,         'sachet',    null,          150,  200, false, 200, 2000),
+  -- Usage interne seulement (pas de prix de vente).
+  ('ALCOOL-1L',   'Alcool à 70° 1 litre',               'CONSUMABLE', null,         null,         'flacon',    null,         null, null, false,  10,  100);
+
+insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price)
+select '00000000-0000-4000-8000-000000000001', 'PH-' || s.code, s.name, 'PHARMACY', s.price, s.insured_price
+from seed_pharmacy s where s.price is not null;
+
+insert into public.pharmacy_products (organization_id, code, name, product_type, form, strength, dispensing_unit,
+                                      medication_id, service_catalog_id, requires_prescription, minimum_stock,
+                                      maximum_stock)
+select '00000000-0000-4000-8000-000000000001', s.code, s.name, s.product_type, s.form, s.strength, s.unit, m.id, c.id,
+       s.rx, s.min_stock, s.max_stock
+from seed_pharmacy s
+left join public.medications m on m.organization_id = '00000000-0000-4000-8000-000000000001' and m.code = s.medication
+left join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'PH-' || s.code;
+
+insert into public.pharmacy_receipts (organization_id, facility_id, supplier_name, delivery_note_number, received_on,
+                                      received_by)
+values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101',
+        'Grossiste Démo (fictif)', 'BL-2026-0001', current_date - 30, '00000000-0000-4000-8000-000000001015');
+
+create temporary table seed_pharmacy_lots (code text, lot text, expiry date, qty int, cost int);
+insert into seed_pharmacy_lots values
+  ('PARA-500',    'PA2601', current_date + 540, 3000, 10),
+  ('PARA-500',    'PA2507', current_date + 45,   400, 10),   -- périme bientôt
+  ('IBU-400',     'IB2602', current_date + 600, 1000, 20),
+  ('ACT-AL',      'AL2603', current_date + 400,   60, 1500),
+  ('ARTESUN-INJ', 'AS2604', current_date + 365,  100, 900),
+  ('AMOX-500',    'AM2605', current_date + 500, 1500, 30),
+  ('CEFTRI-1G',   'CE2606', current_date + 420,  120, 700),
+  ('GENTA-80',    'GE2512', current_date - 10,    20, 150),   -- périmé, à sortir du stock
+  ('GENTA-80',    'GE2607', current_date + 380,  200, 150),
+  ('METRO-500',   'ME2608', current_date + 450, 1000, 15),
+  ('SRO',         'SR2609', current_date + 700,   60, 100),   -- sous le minimum (100)
+  ('OMEP-20',     'OM2610', current_date + 480,  800, 20),
+  ('FER-FOL',     'FF2611', current_date + 520, 1500, 8),
+  ('RL-500',      'RL2612', current_date + 600,  150, 450),
+  ('SG5-500',     'SG2613', current_date + 600,  150, 400),
+  ('SERING-5',    'SE2614', current_date + 900, 2000, 40),
+  ('CATH-22G',    'CA2615', current_date + 900,  300, 250),
+  ('PERF-SET',    'PF2616', current_date + 900,  300, 200),
+  ('GANTS-EX',    'GA2617', current_date + 800, 2000, 50),
+  ('COMP-10',     'CO2618', current_date + 800,  600, 80),
+  ('ALCOOL-1L',   'AC2619', current_date + 700,   30, 1500);
+
+insert into public.pharmacy_batches (organization_id, facility_id, product_id, batch_number, expiry_date)
+select p.organization_id, '00000000-0000-4000-8000-000000000101', p.id, l.lot, l.expiry
+from seed_pharmacy_lots l
+join public.pharmacy_products p on p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = l.code;
+
+insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id, movement_type, quantity,
+                                             unit_cost, receipt_id, performed_by, performed_at)
+select b.organization_id, b.facility_id, b.id, b.product_id, 'RECEIPT', l.qty, l.cost, r.id,
+       '00000000-0000-4000-8000-000000001015', now() - interval '30 days'
+from seed_pharmacy_lots l
+join public.pharmacy_products p on p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = l.code
+join public.pharmacy_batches b on b.product_id = p.id and b.batch_number = l.lot
+cross join public.pharmacy_receipts r
+where r.delivery_note_number = 'BL-2026-0001';
