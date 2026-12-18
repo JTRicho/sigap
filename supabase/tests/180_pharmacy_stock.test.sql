@@ -64,8 +64,9 @@ select ok((select is_active from public.roles where code = 'PHARMACIEN'), 'le r�
 select is((select array_agg(p.code::text order by p.code) from public.role_permissions rp
            join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
            where r.code = 'PHARMACIEN'),
-          array['pharmacy.manage_catalog', 'pharmacy.manage_stock', 'pharmacy.receive', 'pharmacy.view'],
-          'droits du pharmacien (rien sur les patients ni la caisse)');
+          array['patient.view', 'pharmacy.dispense', 'pharmacy.manage_catalog', 'pharmacy.manage_stock',
+                'pharmacy.receive', 'pharmacy.view'],
+          'droits du pharmacien (rien sur la caisse ; patient.view pour les demandes individualisées)');
 select ok(not ('PHARMACY' = any (app.service_categories())), 'pas de catégorie Pharmacie au catalogue des prix');
 select hasnt_column('public', 'pharmacy_products', 'service_catalog_id', 'un produit n''a pas de prix de vente');
 select is((select count(*)::int from public.pharmacy_products), 22, '22 produits de démonstration');
@@ -694,8 +695,8 @@ select throws_ok($$insert into public.pharmacy_stock_movements (organization_id,
                    select organization_id, facility_id, id, product_id, 'ISSUE_SERVICE', -1,
                           '00000000-0000-4000-8000-000000001015'
                    from public.pharmacy_batches where id = (pg_temp.batch('OMEP-20', 'OMEP-Q')).id$$,
-                 '22023', 'Le lot OMEP-Q est bloqué ou périmé : il ne sort pas pour les soins.',
-                 'jamais de sortie pour les soins d''un lot en quarantaine');
+                 '23514', null,
+                 'une sortie pour les soins vient toujours d''une remise (le lot bloqué est testé en 190)');
 select throws_ok($$update public.pharmacy_receipts set invoice_number = 'Autre'$$,
                  '22023', 'Une réception enregistrée ne se modifie pas : annulez-la puis saisissez-la de nouveau.',
                  'une réception ne se modifie pas');
