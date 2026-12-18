@@ -1906,11 +1906,11 @@ isOneToOne: false
       referencedRelation: "pharmacy_receipts"
       referencedColumns: ["id","facility_id"]
     },{
-      foreignKeyName: "pharmacy_stock_movements_request_item_id_fkey"
-      columns: ["request_item_id"]
+      foreignKeyName: "pharmacy_stock_movements_request_item"
+      columns: ["request_item_id","product_id"]
 isOneToOne: false
       referencedRelation: "pharmacy_request_items"
-      referencedColumns: ["id"]
+      referencedColumns: ["id","product_id"]
     }
                   ]
                 },"pharmacy_suppliers": {
@@ -3028,7 +3028,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "cancel_pharmacy_request":
-{ Args: { "p_id": string,"p_reason": string }; Returns: {
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "close_reason": string | null,
 "closed_at": string | null,
 "closed_by": string | null,

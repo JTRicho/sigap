@@ -30,7 +30,10 @@ from (values
   ('ANESTHESISTE',        'pharmacy.request'),
   ('SAGE_FEMME',          'pharmacy.request'),
   ('GYNECOLOGUE',         'pharmacy.request'),
-  ('LABORANTIN',          'pharmacy.request')
+  ('LABORANTIN',          'pharmacy.request'),
+  -- Rôles pas encore actifs, prévus par la note (§13) : prêts le jour de leur activation.
+  ('INFIRMIER',           'pharmacy.request'),
+  ('URGENTISTE',          'pharmacy.request')
 ) as v (role_code, permission_code)
 join public.roles r on r.code = v.role_code
 join public.permissions p on p.code = v.permission_code
@@ -57,10 +60,11 @@ create table public.pharmacy_requests (
   delivery_id     uuid          references public.deliveries (id),
   -- SUBMITTED envoyée ; CHANGES_REQUESTED quantités à revoir par le demandeur ; APPROVED validée
   -- (en tout ou partie), rien remis ; PARTIALLY_SERVED remise commencée ; SERVED tout l'autorisé
-  -- remis ; REFUSED refusée ; CANCELLED annulée par le demandeur ; CLOSED reliquat abandonné.
+  -- remis ; REFUSED refusée ; UNAVAILABLE rien d'autorisé faute de stock (rupture) ; CANCELLED
+  -- annulée par le demandeur ; CLOSED reliquat abandonné.
   status          varchar(20)   not null default 'SUBMITTED'
                     check (status in ('SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'PARTIALLY_SERVED', 'SERVED',
-                                      'REFUSED', 'CANCELLED', 'CLOSED')),
+                                      'REFUSED', 'UNAVAILABLE', 'CANCELLED', 'CLOSED')),
   reviewed_by     uuid          references public.profiles (id),
   reviewed_at     timestamptz,
   review_note     varchar(500),
@@ -119,6 +123,7 @@ create table public.pharmacy_request_items (
   updated_by          uuid,
   constraint pharmacy_request_items_line_unique unique (request_id, line_no),
   constraint pharmacy_request_items_product_unique unique (request_id, product_id),
+  constraint pharmacy_request_items_id_product unique (id, product_id),
   constraint pharmacy_request_items_product_same_org
     foreign key (product_id, organization_id) references public.pharmacy_products (id, organization_id),
   constraint pharmacy_request_items_authorized
@@ -163,12 +168,19 @@ create index pharmacy_handovers_request_idx on public.pharmacy_handovers (reques
 -- Mouvements : une sortie pour les soins vient d'une remise et d'une ligne de demande.
 alter table public.pharmacy_stock_movements
   add column handover_id     uuid,
-  add column request_item_id uuid references public.pharmacy_request_items (id),
+  add column request_item_id uuid,
   add constraint pharmacy_stock_movements_handover
     foreign key (handover_id, facility_id) references public.pharmacy_handovers (id, facility_id),
+  -- Le produit du mouvement est celui de la ligne de demande.
+  add constraint pharmacy_stock_movements_request_item
+    foreign key (request_item_id, product_id) references public.pharmacy_request_items (id, product_id),
   add constraint pharmacy_stock_movements_issue_link
-    check ((movement_type in ('ISSUE_SERVICE', 'ISSUE_PATIENT'))
-           = (handover_id is not null and request_item_id is not null));
+    check (num_nonnulls(handover_id, request_item_id)
+           = case when movement_type in ('ISSUE_SERVICE', 'ISSUE_PATIENT') then 2 else 0 end);
+-- Une remise n'est pas une administration : ISSUE_PATIENT = sortie remise au service POUR un
+-- patient (demande individualisée) ; la consommation réelle viendra des administrations.
+comment on column public.pharmacy_stock_movements.request_item_id is
+  'Ligne de demande servie (sorties ISSUE_SERVICE / ISSUE_PATIENT, qui sont des remises au service, pas des administrations).';
 create index pharmacy_stock_movements_item_idx on public.pharmacy_stock_movements (request_item_id);
 
 -- -----------------------------------------------------------------------------
@@ -200,7 +212,8 @@ $$;
 
 -- Verrou en base : rien ne s'efface (sauf les lignes d'une demande encore à examiner, que le
 -- demandeur réécrit) ; une remise ne se modifie pas ; la quantité servie d'une ligne est toujours
--- la somme de ses sorties ; le produit d'une ligne ne change pas.
+-- la somme de ses sorties ; le produit d'une ligne ne change pas. Les autres champs ne changent
+-- que par les fonctions ci-dessous (aucune écriture directe n'est accordée).
 create or replace function app.guard_pharmacy_requests()
 returns trigger
 language plpgsql
@@ -261,19 +274,42 @@ $$;
 -- Lecture : demandes de l'établissement pour qui demande, examine ou suit le stock ; une demande
 -- pour un patient seulement avec patient.view. Écriture par les fonctions.
 -- -----------------------------------------------------------------------------
-create or replace function app.can_read_pharmacy_request(p_facility_id uuid, p_patient_id uuid)
+-- Le pharmacien et ceux qui suivent la pharmacie voient les demandes de l'établissement ; un
+-- demandeur ne voit que les siennes (une demande pour un patient peut porter un motif sensible).
+create or replace function app.can_read_pharmacy_request(p_facility_id uuid, p_patient_id uuid, p_requested_by uuid)
 returns boolean
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select (app.has_permission('pharmacy.request', p_facility_id) or app.has_permission('pharmacy.dispense', p_facility_id)
-          or app.has_permission('pharmacy.view', p_facility_id))
-     and (p_patient_id is null or app.has_permission('patient.view'))
+  select p_facility_id in (select app.current_facility_ids())
+     and (app.has_permission('pharmacy.dispense', p_facility_id) or app.has_permission('pharmacy.view', p_facility_id)
+          or (p_requested_by = auth.uid() and app.has_permission('pharmacy.request', p_facility_id)))
+     and (p_patient_id is null or app.has_permission('patient.view', p_facility_id))
 $$;
-revoke all on function app.can_read_pharmacy_request(uuid, uuid) from public;
-grant execute on function app.can_read_pharmacy_request(uuid, uuid) to authenticated;
+revoke all on function app.can_read_pharmacy_request(uuid, uuid, uuid) from public;
+grant execute on function app.can_read_pharmacy_request(uuid, uuid, uuid) to authenticated;
+
+-- Un autre utilisateur a-t-il cette permission dans cet établissement (affectation active) ?
+create or replace function app.user_has_permission(p_user_id uuid, p_permission text, p_facility_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.user_roles ur
+    join public.roles r on r.id = ur.role_id and r.is_active
+    join public.profiles pr on pr.id = ur.user_id and pr.status = 'ACTIVE'
+    join public.role_permissions rp on rp.role_id = r.id
+    join public.permissions pm on pm.id = rp.permission_id
+    where ur.user_id = p_user_id and pm.code = p_permission and ur.status = 'ACTIVE'
+      and (ur.facility_id is null or ur.facility_id = p_facility_id)
+      and ur.valid_from <= now() and (ur.valid_to is null or ur.valid_to > now()))
+$$;
+revoke all on function app.user_has_permission(uuid, text, uuid) from public;
 
 alter table public.pharmacy_requests enable row level security;
 alter table public.pharmacy_request_items enable row level security;
@@ -282,7 +318,7 @@ alter table public.pharmacy_handovers enable row level security;
 create policy pharmacy_requests_select on public.pharmacy_requests
   for select to authenticated
   using (organization_id = (select app.current_organization_id())
-         and app.can_read_pharmacy_request(facility_id, patient_id));
+         and app.can_read_pharmacy_request(facility_id, patient_id, requested_by));
 create policy pharmacy_request_items_select on public.pharmacy_request_items
   for select to authenticated
   using (organization_id = (select app.current_organization_id())
@@ -296,6 +332,29 @@ revoke all on public.pharmacy_requests, public.pharmacy_request_items, public.ph
 revoke insert, update, delete, truncate, references, trigger on public.pharmacy_requests,
   public.pharmacy_request_items, public.pharmacy_handovers from authenticated;
 grant select on public.pharmacy_requests, public.pharmacy_request_items, public.pharmacy_handovers to authenticated;
+
+-- Journal d'audit : une demande peut porter un patient et un motif ; il faut aussi patient.view
+-- (sinon identique à 20261218000100).
+drop policy audit_logs_select on public.audit_logs;
+create policy audit_logs_select on public.audit_logs
+  for select to authenticated
+  using (organization_id = (select app.current_organization_id())
+         and app.has_scoped_permission('audit.view', facility_id)
+         and (module not in ('patient', 'queue') or (select app.has_permission('patient.view')))
+         and (module <> 'vitals' or app.has_scoped_permission('vitals.view', facility_id))
+         and (module <> 'billing' or app.has_scoped_permission('billing.view', facility_id))
+         and (table_name <> 'payments' or app.has_scoped_permission('payment.view', facility_id))
+         and (module <> 'consultation' or app.has_scoped_permission('consultation.view', facility_id))
+         and (module <> 'surgery' or app.has_scoped_permission('surgery.view', facility_id))
+         and (table_name not in ('anesthesia_assessments', 'anesthesia_records')
+              or app.has_scoped_permission('anesthesia.view', facility_id))
+         and (module <> 'maternity' or app.has_scoped_permission('maternity.view', facility_id))
+         and (module <> 'lab' or app.has_scoped_permission('lab.view', facility_id))
+         and (table_name not in ('lab_results', 'lab_result_notes')
+              or app.has_scoped_permission('lab.enter_result', facility_id))
+         and (module <> 'pharmacy' or app.has_scoped_permission('pharmacy.view', facility_id))
+         and (table_name not in ('pharmacy_requests', 'pharmacy_request_items')
+              or (select app.has_permission('patient.view'))));
 
 -- -----------------------------------------------------------------------------
 -- Aides internes
@@ -342,8 +401,8 @@ declare
 begin
   select r.* into v_row from public.pharmacy_requests r
   where r.id = p_id and r.organization_id = app.current_organization_id();
-  if not found or v_row.facility_id not in (select app.current_facility_ids())
-     or not app.can_read_pharmacy_request(v_row.facility_id, v_row.patient_id) or auth.uid() is null then
+  if not found or auth.uid() is null
+     or not app.can_read_pharmacy_request(v_row.facility_id, v_row.patient_id, v_row.requested_by) then
     raise exception 'Cette demande est introuvable.' using errcode = 'P0002';
   end if;
   select r.* into v_row from public.pharmacy_requests r where r.id = p_id for update;
@@ -526,6 +585,16 @@ begin
                                                   and e.facility_id = p_facility_id) then
     raise exception 'Cette venue n''est pas celle de ce patient dans cet établissement.' using errcode = '22023';
   end if;
+  if p_encounter_id is not null and exists (select 1 from public.encounters e
+                                            where e.id = p_encounter_id and e.status = 'CANCELLED') then
+    raise exception 'Cette venue a été annulée.' using errcode = '22023';
+  end if;
+  if p_encounter_id is not null and p_surgery_id is not null
+     and exists (select 1 from public.surgeries s
+                 where s.id = p_surgery_id and s.encounter_id is distinct from p_encounter_id
+                   and s.encounter_id is not null) then
+    raise exception 'Cette intervention n''a pas été demandée pendant cette venue.' using errcode = '22023';
+  end if;
   if num_nonnulls(p_surgery_id, p_delivery_id) > 1 then
     raise exception 'Rattachez la demande à une intervention OU à un accouchement.' using errcode = '22023';
   end if;
@@ -594,7 +663,8 @@ begin
   delete from public.pharmacy_request_items where request_id = v_row.id;
   perform set_config('sigap.pharmacy_request_edit', '', true);
   update public.pharmacy_requests
-     set reason = v_reason, priority = coalesce(p_priority, priority), status = 'SUBMITTED'
+     set reason = v_reason, priority = coalesce(p_priority, priority), status = 'SUBMITTED',
+         reviewed_by = null, reviewed_at = null, review_note = null
    where id = v_row.id
   returning * into v_row;
   perform app.write_pharmacy_request_items(v_row, p_lines);
@@ -606,7 +676,7 @@ comment on function public.update_pharmacy_request is
   'Le demandeur revoit sa demande avant examen, ou après une demande de modification (pharmacy.request).';
 
 -- cancel_pharmacy_request : le demandeur annule sa demande tant que rien n'a été remis.
-create or replace function public.cancel_pharmacy_request(p_id uuid, p_reason text)
+create or replace function public.cancel_pharmacy_request(p_id uuid, p_reason text, p_expected_updated_at timestamptz)
 returns public.pharmacy_requests
 language plpgsql
 security definer
@@ -620,10 +690,14 @@ begin
   if v_row.requested_by <> auth.uid() or not app.has_permission('pharmacy.request', v_row.facility_id) then
     raise exception 'Seul le demandeur peut annuler sa demande.' using errcode = '42501';
   end if;
+  if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
+    raise exception 'Cette demande a été modifiée entre-temps. Rechargez-la.' using errcode = '40001';
+  end if;
   if v_row.status not in ('SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED') then
     raise exception 'Cette demande ne s''annule plus (%).',
       case v_row.status when 'PARTIALLY_SERVED' then 'remise commencée' when 'SERVED' then 'déjà servie'
-                        when 'REFUSED' then 'refusée' else 'déjà close' end using errcode = '22023';
+                        when 'REFUSED' then 'refusée' when 'UNAVAILABLE' then 'produits en rupture'
+                        else 'déjà close' end using errcode = '22023';
   end if;
   if v_reason is null then
     raise exception 'Indiquez pourquoi vous annulez la demande.' using errcode = '22023';
@@ -646,7 +720,8 @@ comment on function public.cancel_pharmacy_request is 'Le demandeur annule sa de
 --   * APPROVE : p_items = [{"item_id", "quantity", "decision" (REFUSED ou UNAVAILABLE quand la
 --     quantité est 0), "note"}] pour CHAQUE ligne ; la décision d'une ligne se déduit de la
 --     quantité (tout = validée, une partie = partielle, motif obligatoire) ; au moins une ligne
---     autorisée ; jamais plus que le disponible (utilisable moins réservé) ;
+--     autorisée ; jamais plus que le disponible (utilisable moins réservé). Si rien n'est
+--     autorisé et qu'au moins une ligne est en rupture, la demande est close « en rupture » ;
 --   * REFUSE : motif obligatoire, toutes les lignes refusées ;
 --   * REQUEST_CHANGES : le demandeur revoit les quantités (motif obligatoire).
 create or replace function public.review_pharmacy_request(
@@ -671,6 +746,7 @@ declare
   v_dnote    text;
   v_free     bigint;
   v_count    integer := 0;
+  v_unavail  integer := 0;
 begin
   v_row := app.lock_pharmacy_request(p_id);
   if not app.has_permission('pharmacy.dispense', v_row.facility_id) then
@@ -695,7 +771,7 @@ begin
     end if;
     if p_decision = 'REFUSE' then
       update public.pharmacy_request_items
-         set quantity_authorized = 0, decision = 'REFUSED', decision_note = v_note
+         set quantity_authorized = 0, decision = 'REFUSED', decision_note = 'Demande refusée (voir le motif).'
        where request_id = v_row.id;
     end if;
     update public.pharmacy_requests
@@ -712,6 +788,15 @@ begin
   if p_items is null or jsonb_typeof(p_items) <> 'array' then
     raise exception 'Indiquez la quantité autorisée pour chaque produit.' using errcode = '22023';
   end if;
+  if exists (select 1 from jsonb_array_elements(p_items) l
+             where jsonb_typeof(l.value) <> 'object'
+                or not exists (select 1 from public.pharmacy_request_items i
+                               where i.request_id = v_row.id and i.id::text = l.value ->> 'item_id'))
+     or (select count(*) from jsonb_array_elements(p_items))
+        <> (select count(distinct l.value ->> 'item_id') from jsonb_array_elements(p_items) l) then
+    raise exception 'Décision illisible : une ligne est inconnue ou figure deux fois. Rechargez la demande.'
+      using errcode = '22023';
+  end if;
   -- Lignes dans un ordre fixe ; produits verrouillés en partage (une suspension attend).
   for v_item in
     select i.*, p.name as product_name, p.dispensing_unit, p.status as product_status
@@ -719,7 +804,7 @@ begin
     join public.pharmacy_products p on p.id = i.product_id
     where i.request_id = v_row.id
     order by i.product_id
-    for update of i
+    for update of i for share of p
   loop
     select l.value into v_line from jsonb_array_elements(p_items) l
     where l.value ->> 'item_id' = v_item.id::text limit 1;
@@ -728,7 +813,7 @@ begin
         using errcode = '22023';
     end if;
     v_qty := app.jsonb_int(v_line -> 'quantity');
-    if v_qty is null or v_qty > v_item.quantity_requested then
+    if v_qty is null or v_qty < 0 or v_qty > v_item.quantity_requested then
       raise exception 'Ligne % (%) : quantité autorisée entre 0 et % (la quantité demandée).', v_item.line_no,
         v_item.product_name, v_item.quantity_requested using errcode = '22023';
     end if;
@@ -768,16 +853,21 @@ begin
     update public.pharmacy_request_items
        set quantity_authorized = v_qty, decision = v_decision, decision_note = v_dnote
      where id = v_item.id;
+    if v_decision = 'UNAVAILABLE' then
+      v_unavail := v_unavail + 1;
+    end if;
     v_line := null;
   end loop;
-  if v_count = 0 then
+  if v_count = 0 and v_unavail = 0 then
     raise exception 'Aucun produit autorisé : refusez la demande avec un motif.' using errcode = '22023';
   end if;
   update public.pharmacy_requests
-     set status = 'APPROVED', reviewed_by = auth.uid(), reviewed_at = now(), review_note = v_note
+     set status = case when v_count = 0 then 'UNAVAILABLE' else 'APPROVED' end,
+         reviewed_by = auth.uid(), reviewed_at = now(), review_note = v_note
    where id = v_row.id
   returning * into v_row;
-  perform app.emit_event('pharmacy.request_approved', 'pharmacy_request', v_row.id, v_row.facility_id, '{}'::jsonb);
+  perform app.emit_event(case when v_count = 0 then 'pharmacy.request_unavailable' else 'pharmacy.request_approved' end,
+                         'pharmacy_request', v_row.id, v_row.facility_id, '{}'::jsonb);
   return v_row;
 end;
 $$;
@@ -819,11 +909,16 @@ begin
   if not app.has_permission('pharmacy.dispense', v_row.facility_id) then
     raise exception 'Vous n''avez pas le droit de remettre des produits dans cet établissement.' using errcode = '42501';
   end if;
+  if v_row.requested_by = auth.uid() then
+    raise exception 'Vous ne pouvez pas servir votre propre demande.' using errcode = '42501';
+  end if;
   if p_request_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended('pharmacy_handover:' || p_request_id::text, 0));
     select h.* into v_handover from public.pharmacy_handovers h
     where h.organization_id = v_row.organization_id and h.client_request_id = p_request_id;
     if v_handover.id is not null then
-      if v_handover.handed_by <> auth.uid() or v_handover.request_id <> v_row.id then
+      if v_handover.handed_by <> auth.uid() or v_handover.request_id <> v_row.id
+         or v_handover.received_by is distinct from p_received_by then
         raise exception 'Cette opération a déjà été enregistrée avec d''autres données.' using errcode = '22023';
       end if;
       return v_handover;
@@ -833,14 +928,19 @@ begin
     raise exception 'Cette demande n''est pas à servir (elle doit être validée, et pas encore entièrement servie).'
       using errcode = '22023';
   end if;
+  -- Reçoit : un soignant de l'établissement (qui peut demander à la pharmacie, ou aide-soignant),
+  -- jamais quelqu'un de la pharmacie.
   if p_received_by is null or p_received_by = auth.uid()
      or not exists (select 1 from public.profiles pr
-                    join public.user_roles ur on ur.user_id = pr.id and ur.status = 'ACTIVE'
-                      and (ur.facility_id is null or ur.facility_id = v_row.facility_id)
-                      and ur.valid_from <= now() and (ur.valid_to is null or ur.valid_to > now())
-                    where pr.id = p_received_by and pr.organization_id = v_row.organization_id
-                      and pr.status = 'ACTIVE') then
-    raise exception 'Indiquez la personne du service qui reçoit les produits (pas vous-même).' using errcode = '22023';
+                    where pr.id = p_received_by and pr.organization_id = v_row.organization_id and pr.status = 'ACTIVE')
+     or not (app.user_has_permission(p_received_by, 'pharmacy.request', v_row.facility_id)
+             or exists (select 1 from public.user_roles ur join public.roles r on r.id = ur.role_id and r.is_active
+                        where ur.user_id = p_received_by and r.code = 'AIDE_SOIGNANT' and ur.status = 'ACTIVE'
+                          and (ur.facility_id is null or ur.facility_id = v_row.facility_id)
+                          and ur.valid_from <= now() and (ur.valid_to is null or ur.valid_to > now())))
+     or app.user_has_permission(p_received_by, 'pharmacy.dispense', v_row.facility_id) then
+    raise exception 'Indiquez le soignant du service qui reçoit les produits (pas quelqu''un de la pharmacie).'
+      using errcode = '22023';
   end if;
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'Indiquez au moins un produit remis.' using errcode = '22023';
@@ -852,9 +952,14 @@ begin
   returning * into v_handover;
   v_type := case when v_row.patient_id is null then 'ISSUE_SERVICE' else 'ISSUE_PATIENT' end;
 
+  if exists (select 1 from jsonb_array_elements(p_items) l where jsonb_typeof(l.value) <> 'object') then
+    raise exception 'Remise illisible.' using errcode = '22023';
+  end if;
+  -- Lignes dans l'ordre des produits (comme l'examen) : deux remises simultanées ne s'interbloquent pas.
   for v_line in
     select l.value as line, l.n from jsonb_array_elements(p_items) with ordinality as l (value, n)
-    order by l.value ->> 'item_id'
+    left join public.pharmacy_request_items i on i.request_id = v_row.id and i.id::text = l.value ->> 'item_id'
+    order by i.product_id nulls first, l.n
   loop
     select i.*, p.name as product_name, p.dispensing_unit into v_item
     from public.pharmacy_request_items i join public.pharmacy_products p on p.id = i.product_id
@@ -874,9 +979,11 @@ begin
         using errcode = '22023';
     end if;
     -- FEFO : lots disponibles, non périmés, du plus proche de la péremption au plus lointain.
+    perform pg_advisory_xact_lock(hashtextextended('pharmacy_stock:' || v_row.facility_id::text || ':'
+                                                   || v_item.product_id::text, 0));
     v_left := v_qty;
     for v_batch in
-      select b.id, b.quantity_available from public.pharmacy_batches b
+      select b.id, b.quantity_available, b.unit_cost from public.pharmacy_batches b
       where b.facility_id = v_row.facility_id and b.product_id = v_item.product_id and b.status = 'AVAILABLE'
         and b.expiry_date >= app.org_today(v_row.organization_id) and b.quantity_available > 0
       order by b.expiry_date, b.created_at, b.id
@@ -884,10 +991,11 @@ begin
     loop
       exit when v_left = 0;
       v_take := least(v_left, v_batch.quantity_available);
+      -- Coût du lot au moment de la sortie (coût réel par service).
       insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id, movement_type,
-                                                   quantity, performed_by, handover_id, request_item_id)
-      values (v_row.organization_id, v_row.facility_id, v_batch.id, v_item.product_id, v_type, -v_take, auth.uid(),
-              v_handover.id, v_item.id);
+                                                   quantity, unit_cost, performed_by, handover_id, request_item_id)
+      values (v_row.organization_id, v_row.facility_id, v_batch.id, v_item.product_id, v_type, -v_take,
+              v_batch.unit_cost, auth.uid(), v_handover.id, v_item.id);
       v_left := v_left - v_take;
     end loop;
     if v_left > 0 then
@@ -952,16 +1060,16 @@ revoke all on function
   public.pharmacy_availability(uuid),
   public.submit_pharmacy_request(uuid, uuid, text, jsonb, text, uuid, uuid, uuid, uuid, uuid),
   public.update_pharmacy_request(uuid, text, jsonb, timestamptz, text),
-  public.cancel_pharmacy_request(uuid, text),
+  public.cancel_pharmacy_request(uuid, text, timestamptz),
   public.review_pharmacy_request(uuid, text, timestamptz, jsonb, text),
   public.serve_pharmacy_request(uuid, jsonb, uuid, uuid),
   public.close_pharmacy_request(uuid, text)
-  from public, anon;
+  from public, anon, service_role;
 grant execute on function
   public.pharmacy_availability(uuid),
   public.submit_pharmacy_request(uuid, uuid, text, jsonb, text, uuid, uuid, uuid, uuid, uuid),
   public.update_pharmacy_request(uuid, text, jsonb, timestamptz, text),
-  public.cancel_pharmacy_request(uuid, text),
+  public.cancel_pharmacy_request(uuid, text, timestamptz),
   public.review_pharmacy_request(uuid, text, timestamptz, jsonb, text),
   public.serve_pharmacy_request(uuid, jsonb, uuid, uuid),
   public.close_pharmacy_request(uuid, text)

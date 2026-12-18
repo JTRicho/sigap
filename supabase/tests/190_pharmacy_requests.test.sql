@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(94);
+select plan(102);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -61,7 +61,8 @@ grant all on t to authenticated;
 select is((select array_agg(r.code::text order by r.code) from public.role_permissions rp
            join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
            where p.code = 'pharmacy.request'),
-          array['ANESTHESISTE', 'CHIRURGIEN', 'GYNECOLOGUE', 'LABORANTIN', 'MEDECIN_GENERALISTE', 'SAGE_FEMME'],
+          array['ANESTHESISTE', 'CHIRURGIEN', 'GYNECOLOGUE', 'INFIRMIER', 'LABORANTIN', 'MEDECIN_GENERALISTE', 'SAGE_FEMME',
+                'URGENTISTE'],
           'les soignants qui prescrivent ou prélèvent demandent à la pharmacie');
 select is((select array_agg(r.code::text order by r.code) from public.role_permissions rp
            join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
@@ -149,7 +150,7 @@ select is((select priority from public.pharmacy_requests where id = (select v fr
 -- Modification par le demandeur -------------------------------------------------------------
 select throws_ok(format($$select public.update_pharmacy_request(%L, 'x', jsonb_build_array(pg_temp.line('SRO', 1)),
                           now())$$, (select v from t where k = 'A')),
-                 '42501', 'Seul le demandeur peut modifier sa demande.', 'seul le demandeur modifie');
+                 'P0002', 'Cette demande est introuvable.', 'un autre demandeur ne voit ni ne modifie la demande');
 select pg_temp.login('1005');
 select throws_ok(format($$select public.update_pharmacy_request(%L, 'x', jsonb_build_array(pg_temp.line('SRO', 1)),
                           now() - interval '1 day')$$, (select v from t where k = 'A')),
@@ -246,9 +247,11 @@ select lives_ok(format($$select public.update_pharmacy_request(%L, 'Antibiotique
                 'la sage-femme revoit la quantité');
 select is((select status from public.pharmacy_requests where id = (select v from t where k = 'C')), 'SUBMITTED',
           'la demande repart à l''examen');
-select lives_ok(format($$select public.cancel_pharmacy_request(%L, 'Patiente transférée')$$, (select v from t where k = 'C')),
+select lives_ok(format($$select public.cancel_pharmacy_request(%L, 'Patiente transférée', %L)$$, (select v from t where k = 'C'),
+                       (select updated_at from public.pharmacy_requests where id = (select v from t where k = 'C'))),
                 'la demandeuse annule sa demande');
-select throws_ok(format($$select public.cancel_pharmacy_request(%L, 'x')$$, (select v from t where k = 'C')),
+select throws_ok(format($$select public.cancel_pharmacy_request(%L, 'x', %L)$$, (select v from t where k = 'C'),
+                        (select updated_at from public.pharmacy_requests where id = (select v from t where k = 'C'))),
                  '22023', null, 'une demande annulée ne s''annule pas deux fois');
 
 -- Refus de la demande B.
@@ -272,12 +275,36 @@ select pg_temp.login('1001');
 select throws_ok(format($$select public.review_pharmacy_request(%L, 'APPROVE', now())$$, (select v from t where k = 'D')),
                  'P0002', null, 'l''administrateur ne voit même pas la demande');
 
+select pg_temp.login('1015');
+select throws_ok(format($$select public.review_pharmacy_request(%L, 'APPROVE', %L, jsonb_build_array(
+                     jsonb_build_object('item_id', (pg_temp.item(%L, 'GANTS-EX')).id, 'quantity', 1),
+                     jsonb_build_object('item_id', gen_random_uuid(), 'quantity', 1)))$$,
+                        (select v from t where k = 'D'),
+                        (select updated_at from public.pharmacy_requests where id = (select v from t where k = 'D')),
+                        (select v from t where k = 'D')),
+                 '22023', null, 'une ligne inconnue dans la décision est refusée');
+select throws_ok(format($$select public.review_pharmacy_request(%L, 'APPROVE', %L, jsonb_build_array(
+                     jsonb_build_object('item_id', (pg_temp.item(%L, 'GANTS-EX')).id, 'quantity', -1, 'note', 'x')))$$,
+                        (select v from t where k = 'D'),
+                        (select updated_at from public.pharmacy_requests where id = (select v from t where k = 'D')),
+                        (select v from t where k = 'D')),
+                 '22023', null, 'quantité autorisée négative refusée');
+select lives_ok(format($$select public.review_pharmacy_request(%L, 'APPROVE', %L, jsonb_build_array(
+                     jsonb_build_object('item_id', (pg_temp.item(%L, 'GANTS-EX')).id, 'quantity', 0,
+                                        'decision', 'UNAVAILABLE', 'note', 'Rupture')))$$,
+                        (select v from t where k = 'D'),
+                        (select updated_at from public.pharmacy_requests where id = (select v from t where k = 'D')),
+                        (select v from t where k = 'D')),
+                'tout en rupture : la demande n''est pas refusée');
+select is((select status from public.pharmacy_requests where id = (select v from t where k = 'D')), 'UNAVAILABLE',
+          'demande close « en rupture », distincte d''un refus');
+
 -- Remise ----------------------------------------------------------------------------------
 select pg_temp.login('1015');
 select throws_ok(format($$select public.serve_pharmacy_request(%L, jsonb_build_array(
                      jsonb_build_object('item_id', (pg_temp.item(%L, 'PARA-500')).id, 'quantity', 10)),
                      '00000000-0000-4000-8000-000000001015')$$, (select v from t where k = 'A'), (select v from t where k = 'A')),
-                 '22023', 'Indiquez la personne du service qui reçoit les produits (pas vous-même).',
+                 '22023', 'Indiquez le soignant du service qui reçoit les produits (pas quelqu''un de la pharmacie).',
                  'le pharmacien ne se remet pas les produits à lui-même');
 select throws_ok(format($$select public.serve_pharmacy_request(%L, jsonb_build_array(
                      jsonb_build_object('item_id', (pg_temp.item(%L, 'PARA-500')).id, 'quantity', 501)),
@@ -287,6 +314,10 @@ select throws_ok(format($$select public.serve_pharmacy_request(%L, jsonb_build_a
                      jsonb_build_object('item_id', (pg_temp.item(%L, 'SRO')).id, 'quantity', 1)),
                      '00000000-0000-4000-8000-000000001003')$$, (select v from t where k = 'A'), (select v from t where k = 'A')),
                  '22023', null, 'une ligne en rupture ne se sert pas');
+select throws_ok(format($$select public.serve_pharmacy_request(%L, jsonb_build_array(
+                     jsonb_build_object('item_id', (pg_temp.item(%L, 'PARA-500')).id, 'quantity', 10)),
+                     '00000000-0000-4000-8000-000000001002')$$, (select v from t where k = 'A'), (select v from t where k = 'A')),
+                 '22023', null, 'l''accueil ne reçoit pas les produits d''un service');
 -- Paracétamol : 450 remis (FEFO : 400 du lot qui périme en premier, 50 du suivant) ;
 -- gentamicine : 40 (le lot périmé est écarté).
 insert into t (k, v) select 'H1', (public.serve_pharmacy_request((select v from t where k = 'A'), jsonb_build_array(
@@ -304,6 +335,9 @@ select is((select array_agg(distinct movement_type::text) from public.pharmacy_s
           'demande générale : sortie vers le service');
 select is((select count(*)::int from public.pharmacy_stock_movements where handover_id = (select v from t where k = 'H1')),
           3, 'un mouvement par lot');
+select is((select count(*)::int from public.pharmacy_stock_movements m join public.pharmacy_batches b on b.id = m.batch_id
+           where m.handover_id = (select v from t where k = 'H1') and m.unit_cost is not distinct from b.unit_cost), 3,
+          'le coût du lot est gardé sur chaque sortie');
 select is((select status from public.pharmacy_requests where id = (select v from t where k = 'A')), 'PARTIALLY_SERVED',
           'remise partielle');
 select is((select array_agg(quantity_requested || '/' || quantity_authorized || '/' || quantity_served order by line_no)
@@ -314,10 +348,12 @@ select is((public.serve_pharmacy_request((select v from t where k = 'A'), '[]', 
                                          '00000000-0000-4000-8000-00000000b001')).id,
           (select v from t where k = 'H1'), 'rejeu de la remise : rien ne sort deux fois');
 select is(pg_temp.lot('PARA-L1'), 2950, 'toujours 2950 après le rejeu');
-select throws_ok(format($$select public.cancel_pharmacy_request(%L, 'x')$$, (select v from t where k = 'A')),
+select throws_ok(format($$select public.cancel_pharmacy_request(%L, 'x', %L)$$, (select v from t where k = 'A'),
+                        (select updated_at from public.pharmacy_requests where id = (select v from t where k = 'A'))),
                  '42501', null, 'le pharmacien n''annule pas la demande d''un autre');
 select pg_temp.login('1005');
-select throws_ok(format($$select public.cancel_pharmacy_request(%L, 'x')$$, (select v from t where k = 'A')),
+select throws_ok(format($$select public.cancel_pharmacy_request(%L, 'x', %L)$$, (select v from t where k = 'A'),
+                        (select updated_at from public.pharmacy_requests where id = (select v from t where k = 'A'))),
                  '22023', null, 'une remise commencée ne s''annule plus');
 
 -- Clôture du reliquat.
@@ -380,7 +416,11 @@ select is((select count(*)::int from public.pharmacy_requests), 0, 'l''accueil n
 select pg_temp.login('1009');
 select ok((select count(*)::int from public.pharmacy_requests) >= 5, 'le directeur financier suit les demandes');
 select pg_temp.login('1005');
-select ok((select count(*)::int from public.pharmacy_handovers) >= 2, 'le demandeur voit les remises');
+select is((select count(*)::int from public.pharmacy_handovers), 1, 'le médecin voit la remise de sa demande');
+select is((select count(*)::int from public.pharmacy_requests), 2, 'le médecin ne voit que ses demandes');
+select pg_temp.login('1014');
+select is((select count(*)::int from public.pharmacy_requests), 1,
+          'la laborantine ne voit pas les demandes des autres (patients, motifs)');
 
 -- Verrous en base -------------------------------------------------------------------------
 reset role;
