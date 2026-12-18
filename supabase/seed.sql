@@ -573,15 +573,16 @@ insert into public.pharmacy_responsibles (organization_id, facility_id, pharmaci
                                           starts_on, designated_by)
 values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101',
         '00000000-0000-4000-8000-000000001015', 'ONPB-DEMO-0001 (fictif)', 'Docteur en pharmacie',
-        current_date - 20, '00000000-0000-4000-8000-000000001001');
+        app.org_today('00000000-0000-4000-8000-000000000001') - 20, '00000000-0000-4000-8000-000000001001');
 
 insert into public.pharmacy_suppliers (organization_id, name, supplier_type, address, phone, contact_name,
-                                       authorization_reference, authorization_expires_on, status)
+                                       authorization_reference, authorization_expires_on, status, approved_by, approved_at)
 values
   ('00000000-0000-4000-8000-000000000001', 'Grossiste Démo (fictif)', 'WHOLESALER', 'Cotonou (adresse fictive)',
-   '+229 00 00 00 00', 'M. Représentant Démo', 'AGR-DEMO-2026-01 (fictif)', current_date + 365, 'APPROVED'),
+   '+229 00 00 00 00', 'M. Représentant Démo', 'AGR-DEMO-2026-01 (fictif)', app.org_today('00000000-0000-4000-8000-000000000001') + 365, 'APPROVED',
+   '00000000-0000-4000-8000-000000001015', now() - interval '60 days'),
   ('00000000-0000-4000-8000-000000000001', 'Centrale Démo (fictive)', 'CENTRAL_PURCHASING', null, null, null,
-   null, null, 'PENDING');
+   null, null, 'PENDING', null, null);
 
 create temporary table seed_pharmacy (code text, name text, category text, inn text, form text, strength text,
   unit text, medication text, rx boolean, storage text, min_stock int, max_stock int);
@@ -628,36 +629,36 @@ where p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = v.
 insert into public.pharmacy_receipts (organization_id, facility_id, supplier_id, invoice_number, delivery_note_number,
                                       received_on, received_by)
 select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', s.id, 'FAC-DEMO-0001',
-       'BL-2026-0001', current_date - 30, '00000000-0000-4000-8000-000000001015'
+       'BL-2026-0001', app.org_today('00000000-0000-4000-8000-000000000001') - 30, '00000000-0000-4000-8000-000000001015'
 from public.pharmacy_suppliers s where s.name = 'Grossiste Démo (fictif)';
 
 create temporary table seed_pharmacy_lots (code text, lot text, expiry date, qty int, cost int, quarantine boolean);
 insert into seed_pharmacy_lots values
-  ('PARA-500',    'PARA-L1', current_date + 540, 3000, 10, false),
-  ('PARA-500',    'PARA-L2', current_date + 45,   400, 10, false),   -- périme bientôt
-  ('IBU-400',     'IBU-L1', current_date + 600, 1000, 20, false),
-  ('ACT-AL',      'ACT-L1', current_date + 400,   60, 1500, false),
-  ('ARTESUN-INJ', 'ASU-L1', current_date + 365,  100, 900, false),
-  ('AMOX-500',    'AMOX-L1', current_date + 500, 1500, 30, false),
-  ('CEFTRI-1G',   'CEF-L1', current_date + 420,  120, 700, false),
-  ('CEFTRI-1G',   'CEF-L2', current_date + 700,   50, 700, true),    -- en quarantaine (contrôle à réception)
+  ('PARA-500',    'PARA-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 540, 3000, 10, false),
+  ('PARA-500',    'PARA-L2', app.org_today('00000000-0000-4000-8000-000000000001') + 45,   400, 10, false),   -- périme bientôt
+  ('IBU-400',     'IBU-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 600, 1000, 20, false),
+  ('ACT-AL',      'ACT-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 400,   60, 1500, false),
+  ('ARTESUN-INJ', 'ASU-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 365,  100, 900, false),
+  ('AMOX-500',    'AMOX-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 500, 1500, 30, false),
+  ('CEFTRI-1G',   'CEF-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 420,  120, 700, false),
+  ('CEFTRI-1G',   'CEF-L2', app.org_today('00000000-0000-4000-8000-000000000001') + 700,   50, 700, true),    -- en quarantaine (contrôle à réception)
   -- Lot périmé à sortir (cas de démonstration : un pharmacien n'accepterait pas une telle livraison).
-  ('GENTA-80',    'GENTA-L1', current_date - 10,    20, 150, false),
-  ('GENTA-80',    'GENTA-L2', current_date + 380,  200, 150, false),
-  ('METRO-500',   'METRO-L1', current_date + 450, 1000, 15, false),
-  ('SRO',         'SRO-L1', current_date + 700,   60, 100, false),   -- sous le minimum (100)
-  ('OMEP-20',     'OMEP-L1', current_date + 480,  800, 20, false),
-  ('FER-FOL',     'FER-L1', current_date + 520, 1500, 8, false),
-  ('OCYTO-5',     'OCY-L1', current_date + 300,  120, 250, false),
-  ('RL-500',      'RL-L1', current_date + 600,  150, 450, false),
-  ('SG5-500',     'SG5-L1', current_date + 600,  150, 400, false),
-  ('SERING-5',    'SER-L1', current_date + 900, 2000, 40, false),
-  ('CATH-22G',    'CATH-L1', current_date + 900,  300, 250, false),
-  ('PERF-SET',    'PERF-L1', current_date + 900,  300, 200, false),
-  ('GANTS-EX',    'GANT-L1', current_date + 800, 2000, 50, false),
-  ('COMP-10',     'COMP-L1', current_date + 800,  600, 80, false),
-  ('ALCOOL-1L',   'ALC-L1', current_date + 700,   30, 1500, false),
-  ('BANDE-GLY',   'GLY-L1', current_date + 250,  300, 120, false);
+  ('GENTA-80',    'GENTA-L1', app.org_today('00000000-0000-4000-8000-000000000001') - 10,    20, 150, false),
+  ('GENTA-80',    'GENTA-L2', app.org_today('00000000-0000-4000-8000-000000000001') + 380,  200, 150, false),
+  ('METRO-500',   'METRO-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 450, 1000, 15, false),
+  ('SRO',         'SRO-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 700,   60, 100, false),   -- sous le minimum (100)
+  ('OMEP-20',     'OMEP-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 480,  800, 20, false),
+  ('FER-FOL',     'FER-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 520, 1500, 8, false),
+  ('OCYTO-5',     'OCY-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 300,  120, 250, false),
+  ('RL-500',      'RL-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 600,  150, 450, false),
+  ('SG5-500',     'SG5-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 600,  150, 400, false),
+  ('SERING-5',    'SER-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 900, 2000, 40, false),
+  ('CATH-22G',    'CATH-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 900,  300, 250, false),
+  ('PERF-SET',    'PERF-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 900,  300, 200, false),
+  ('GANTS-EX',    'GANT-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 800, 2000, 50, false),
+  ('COMP-10',     'COMP-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 800,  600, 80, false),
+  ('ALCOOL-1L',   'ALC-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 700,   30, 1500, false),
+  ('BANDE-GLY',   'GLY-L1', app.org_today('00000000-0000-4000-8000-000000000001') + 250,  300, 120, false);
 
 insert into public.pharmacy_batches (organization_id, facility_id, product_id, batch_number, expiry_date, receipt_id,
                                      supplier_id, status, status_reason, status_changed_at, status_changed_by)

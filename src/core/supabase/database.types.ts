@@ -1753,17 +1753,23 @@ isOneToOne: false
                   ]
                 },"pharmacy_suppliers": {
                   Row: {
-                    "address": string | null,"authorization_expires_on": string | null,"authorization_reference": string | null,"contact_name": string | null,"contact_phone": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"name": string,"notes": string | null,"organization_id": string,"phone": string | null,"status": string,"status_reason": string | null,"supplier_type": string,"tax_id": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"approved_at": string | null,"approved_by": string | null,"authorization_expires_on": string | null,"authorization_reference": string | null,"contact_name": string | null,"contact_phone": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"name": string,"notes": string | null,"organization_id": string,"phone": string | null,"status": string,"status_reason": string | null,"supplier_type": string,"tax_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"name": string,"notes"?: string | null,"organization_id": string,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type": string,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"name": string,"notes"?: string | null,"organization_id": string,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type": string,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"name"?: string,"notes"?: string | null,"organization_id"?: string,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type"?: string,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"name"?: string,"notes"?: string | null,"organization_id"?: string,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type"?: string,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "pharmacy_suppliers_approved_by_fkey"
+      columns: ["approved_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "pharmacy_suppliers_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -4330,6 +4336,8 @@ isOneToOne: false
 "save_pharmacy_supplier":
 { Args: { "p_address"?: string,"p_authorization_expires_on"?: string,"p_authorization_reference"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_email"?: string,"p_expected_updated_at"?: string,"p_id": string,"p_name": string,"p_notes"?: string,"p_phone"?: string,"p_status": string,"p_status_reason"?: string,"p_supplier_type": string,"p_tax_id"?: string }; Returns: {
               "address": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
 "authorization_expires_on": string | null,
 "authorization_reference": string | null,
 "contact_name": string | null,
