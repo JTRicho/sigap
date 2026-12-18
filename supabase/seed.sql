@@ -575,7 +575,7 @@ create temporary table seed_pharmacy (code text, name text, product_type text, f
 insert into seed_pharmacy values
   ('PARA-500',    'Paracétamol 500 mg',                 'MEDICATION', 'comprimé',   '500 mg',     'comprimé',  'PARA-500',     25,   30, false, 500, 5000),
   ('IBU-400',     'Ibuprofène 400 mg',                  'MEDICATION', 'comprimé',   '400 mg',     'comprimé',  'IBU-400',      50,   60, false, 200, 2000),
-  ('ACT-AL',      'Artéméther + luméfantrine 20/120 mg', 'MEDICATION', 'comprimé',  '20/120 mg',  'boîte de 24', 'ACT-AL',   2500, 3000, true,   20,  200),
+  ('ACT-AL',      'Artéméther + luméfantrine 20/120 mg, adulte 24 cp', 'MEDICATION', 'comprimé', '20/120 mg', 'plaquette de 24', 'ACT-AL', 2500, 3000, true, 20, 200),
   ('ARTESUN-INJ', 'Artésunate 60 mg injectable',        'MEDICATION', 'injectable', '60 mg',      'flacon',    'ARTESUN-INJ', 1500, 1800, true,   30,  300),
   ('AMOX-500',    'Amoxicilline 500 mg',                'MEDICATION', 'gélule',     '500 mg',     'gélule',    'AMOX-500',     60,   75, true,  300, 3000),
   ('CEFTRI-1G',   'Ceftriaxone 1 g injectable',         'MEDICATION', 'injectable', '1 g',        'flacon',    'CEFTRI-1G',  1200, 1500, true,   40,  400),
@@ -608,6 +608,14 @@ from seed_pharmacy s
 left join public.medications m on m.organization_id = '00000000-0000-4000-8000-000000000001' and m.code = s.medication
 left join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'PH-' || s.code;
 
+-- Conditionnements d'achat : la réception peut se saisir en boîtes ou en cartons.
+update public.pharmacy_products p set purchase_unit = v.purchase_unit, units_per_purchase_unit = v.units
+from (values ('PARA-500', 'boîte de 1000', 1000), ('AMOX-500', 'boîte de 100', 100), ('IBU-400', 'boîte de 100', 100),
+             ('METRO-500', 'boîte de 100', 100), ('SERING-5', 'carton de 100', 100), ('GANTS-EX', 'boîte de 50', 50),
+             ('RL-500', 'carton de 20', 20))
+  as v (code, purchase_unit, units)
+where p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = v.code;
+
 insert into public.pharmacy_receipts (organization_id, facility_id, supplier_name, delivery_note_number, received_on,
                                       received_by)
 values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101',
@@ -615,27 +623,28 @@ values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000
 
 create temporary table seed_pharmacy_lots (code text, lot text, expiry date, qty int, cost int);
 insert into seed_pharmacy_lots values
-  ('PARA-500',    'PA2601', current_date + 540, 3000, 10),
-  ('PARA-500',    'PA2507', current_date + 45,   400, 10),   -- périme bientôt
-  ('IBU-400',     'IB2602', current_date + 600, 1000, 20),
-  ('ACT-AL',      'AL2603', current_date + 400,   60, 1500),
-  ('ARTESUN-INJ', 'AS2604', current_date + 365,  100, 900),
-  ('AMOX-500',    'AM2605', current_date + 500, 1500, 30),
-  ('CEFTRI-1G',   'CE2606', current_date + 420,  120, 700),
-  ('GENTA-80',    'GE2512', current_date - 10,    20, 150),   -- périmé, à sortir du stock
-  ('GENTA-80',    'GE2607', current_date + 380,  200, 150),
-  ('METRO-500',   'ME2608', current_date + 450, 1000, 15),
-  ('SRO',         'SR2609', current_date + 700,   60, 100),   -- sous le minimum (100)
-  ('OMEP-20',     'OM2610', current_date + 480,  800, 20),
-  ('FER-FOL',     'FF2611', current_date + 520, 1500, 8),
-  ('RL-500',      'RL2612', current_date + 600,  150, 450),
-  ('SG5-500',     'SG2613', current_date + 600,  150, 400),
-  ('SERING-5',    'SE2614', current_date + 900, 2000, 40),
-  ('CATH-22G',    'CA2615', current_date + 900,  300, 250),
-  ('PERF-SET',    'PF2616', current_date + 900,  300, 200),
-  ('GANTS-EX',    'GA2617', current_date + 800, 2000, 50),
-  ('COMP-10',     'CO2618', current_date + 800,  600, 80),
-  ('ALCOOL-1L',   'AC2619', current_date + 700,   30, 1500);
+  ('PARA-500',    'PARA-L1', current_date + 540, 3000, 10),
+  ('PARA-500',    'PARA-L2', current_date + 45,   400, 10),   -- périme bientôt
+  ('IBU-400',     'IBU-L1', current_date + 600, 1000, 20),
+  ('ACT-AL',      'ACT-L1', current_date + 400,   60, 1500),
+  ('ARTESUN-INJ', 'ASU-L1', current_date + 365,  100, 900),
+  ('AMOX-500',    'AMOX-L1', current_date + 500, 1500, 30),
+  ('CEFTRI-1G',   'CEF-L1', current_date + 420,  120, 700),
+  -- Lot périmé à sortir (cas de démonstration : un pharmacien n'accepterait pas une telle livraison).
+  ('GENTA-80',    'GENTA-L1', current_date - 10,    20, 150),
+  ('GENTA-80',    'GENTA-L2', current_date + 380,  200, 150),
+  ('METRO-500',   'METRO-L1', current_date + 450, 1000, 15),
+  ('SRO',         'SRO-L1', current_date + 700,   60, 100),   -- sous le minimum (100)
+  ('OMEP-20',     'OMEP-L1', current_date + 480,  800, 20),
+  ('FER-FOL',     'FER-L1', current_date + 520, 1500, 8),
+  ('RL-500',      'RL-L1', current_date + 600,  150, 450),
+  ('SG5-500',     'SG5-L1', current_date + 600,  150, 400),
+  ('SERING-5',    'SER-L1', current_date + 900, 2000, 40),
+  ('CATH-22G',    'CATH-L1', current_date + 900,  300, 250),
+  ('PERF-SET',    'PERF-L1', current_date + 900,  300, 200),
+  ('GANTS-EX',    'GANT-L1', current_date + 800, 2000, 50),
+  ('COMP-10',     'COMP-L1', current_date + 800,  600, 80),
+  ('ALCOOL-1L',   'ALC-L1', current_date + 700,   30, 1500);
 
 insert into public.pharmacy_batches (organization_id, facility_id, product_id, batch_number, expiry_date)
 select p.organization_id, '00000000-0000-4000-8000-000000000101', p.id, l.lot, l.expiry
