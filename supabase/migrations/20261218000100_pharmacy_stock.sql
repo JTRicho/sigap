@@ -317,15 +317,19 @@ as $$
 declare
   v_batch public.pharmacy_batches;
   v_unit  text;
+  v_total bigint;
 begin
   select b.* into v_batch from public.pharmacy_batches b where b.id = new.batch_id for update;
-  if v_batch.quantity_available + new.quantity < 0 then
+  -- Solde = somme des mouvements (juste aussi quand une instruction insère plusieurs mouvements
+  -- du même lot : les déclencheurs AFTER voient alors déjà toutes les lignes).
+  select coalesce(sum(m.quantity), 0) into v_total from public.pharmacy_stock_movements m where m.batch_id = new.batch_id;
+  if v_total < 0 then
     select p.dispensing_unit into v_unit from public.pharmacy_products p where p.id = new.product_id;
     raise exception 'Stock insuffisant dans le lot % : % % disponible(s).', v_batch.batch_number,
       v_batch.quantity_available, v_unit using errcode = '22023';
   end if;
   update public.pharmacy_batches
-     set quantity_available = quantity_available + new.quantity,
+     set quantity_available = v_total,
          unit_cost = case when new.movement_type = 'RECEIPT' and new.unit_cost is not null then new.unit_cost
                           else unit_cost end
    where id = new.batch_id;
@@ -390,8 +394,11 @@ begin
     raise exception 'La quantité d''un lot ne change que par un mouvement de stock.' using errcode = '22023';
   end if;
   if new.unit_cost is distinct from old.unit_cost
+     and new.unit_cost is not null
      and not exists (select 1 from public.pharmacy_stock_movements m
-                     where m.batch_id = old.id and m.movement_type = 'RECEIPT' and m.unit_cost = new.unit_cost) then
+                     join public.pharmacy_receipts r on r.id = m.receipt_id
+                     where m.batch_id = old.id and m.movement_type = 'RECEIPT' and m.unit_cost = new.unit_cost
+                       and r.cancelled_at is null) then
     raise exception 'Le coût d''achat d''un lot vient de ses réceptions.' using errcode = '22023';
   end if;
   return new;
@@ -541,13 +548,13 @@ as $$
 declare
   v text := btrim(coalesce(p_text, ''));
 begin
-  if v ~ '^\d{4}-\d{2}-\d{2}$' then
+  if v ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
     return make_date(substr(v, 1, 4)::int, substr(v, 6, 2)::int, substr(v, 9, 2)::int);
-  elsif v ~ '^\d{2}/\d{2}/\d{4}$' then
+  elsif v ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' then
     return make_date(substr(v, 7, 4)::int, substr(v, 4, 2)::int, substr(v, 1, 2)::int);
-  elsif v ~ '^\d{4}-\d{2}$' then
+  elsif v ~ '^[0-9]{4}-[0-9]{2}$' then
     return (make_date(substr(v, 1, 4)::int, substr(v, 6, 2)::int, 1) + interval '1 month' - interval '1 day')::date;
-  elsif v ~ '^\d{2}/\d{4}$' then
+  elsif v ~ '^[0-9]{2}/[0-9]{4}$' then
     return (make_date(substr(v, 4, 4)::int, substr(v, 1, 2)::int, 1) + interval '1 month' - interval '1 day')::date;
   end if;
   return null;
@@ -565,8 +572,8 @@ language sql
 immutable
 set search_path = ''
 as $$
-  select case when jsonb_typeof(p_value) = 'number' and p_value::text ~ '^\d{1,12}$' then p_value::text::bigint
-              when jsonb_typeof(p_value) = 'string' and (p_value #>> '{}') ~ '^\s*\d{1,12}\s*$'
+  select case when jsonb_typeof(p_value) = 'number' and p_value::text ~ '^[0-9]{1,12}$' then p_value::text::bigint
+              when jsonb_typeof(p_value) = 'string' and (p_value #>> '{}') ~ '^\s*[0-9]{1,12}\s*$'
                 then btrim(p_value #>> '{}')::bigint end
 $$;
 revoke all on function app.jsonb_int(jsonb) from public;
@@ -693,7 +700,9 @@ begin
     update public.pharmacy_products
        set code = v_code, name = v_name, product_type = p_product_type, form = v_form, strength = v_strength,
            dispensing_unit = v_unit, medication_id = p_medication_id, service_catalog_id = p_service_catalog_id,
-           requires_prescription = coalesce(p_requires_prescription, v_row.requires_prescription),
+           requires_prescription = coalesce(p_requires_prescription,
+                                            case when p_medication_id is distinct from v_row.medication_id then v_rx end,
+                                            v_row.requires_prescription),
            purchase_unit = v_purchase, units_per_purchase_unit = p_units_per_purchase_unit,
            minimum_stock = p_minimum_stock, maximum_stock = p_maximum_stock, is_active = coalesce(p_is_active, true)
      where id = p_id
@@ -716,7 +725,8 @@ comment on function public.save_pharmacy_product is 'Crée ou modifie un produit
 -- record_pharmacy_receipt : le pharmacien enregistre une livraison. Chaque ligne :
 --   {"product_id", "batch_number", "expiry_date",
 --    "quantity" (en unités de délivrance) OU "packs" (en conditionnements d'achat),
---    "unit_cost" (par unité de délivrance) OU "pack_cost" (par conditionnement), facultatifs}.
+--    "unit_cost" (par unité de délivrance) OU "pack_cost" (par conditionnement, ramené à l'unité
+--    et arrondi au franc), facultatifs}. Une clé présente mais nulle compte comme absente.
 -- Un lot déjà connu (même produit, même numéro) est complété, à condition que la péremption soit
 -- la même. Un lot déjà périmé n'entre pas en stock. Les lignes sont traitées dans un ordre fixe
 -- (produit, lot) pour que deux réceptions simultanées ne se bloquent pas l'une l'autre.
@@ -792,7 +802,9 @@ begin
   for v_rec in
     select l.value as line, l.n
     from jsonb_array_elements(p_lines) with ordinality as l (value, n)
-    order by case when jsonb_typeof(l.value) = 'object' then l.value ->> 'product_id' end,
+    order by case when jsonb_typeof(l.value) = 'object'
+                       and (l.value ->> 'product_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                  then (l.value ->> 'product_id')::uuid end,
              case when jsonb_typeof(l.value) = 'object' then upper(btrim(l.value ->> 'batch_number')) end, l.n
   loop
     v_line := v_rec.line;
@@ -839,11 +851,12 @@ begin
     end if;
 
     -- Quantité : en unités de délivrance, ou en conditionnements d'achat convertis.
-    if (v_line ? 'quantity') = (v_line ? 'packs') then
+    if (coalesce(v_line -> 'quantity', 'null'::jsonb) <> 'null'::jsonb)
+       = (coalesce(v_line -> 'packs', 'null'::jsonb) <> 'null'::jsonb) then
       raise exception '% : indiquez la quantité reçue, soit en %(s), soit en %(s).', v_label, v_product.dispensing_unit,
         coalesce(v_product.purchase_unit, 'conditionnement') using errcode = '22023';
     end if;
-    if v_line ? 'packs' then
+    if coalesce(v_line -> 'packs', 'null'::jsonb) <> 'null'::jsonb then
       v_qty := app.jsonb_int(v_line -> 'packs') * v_product.units_per_purchase_unit;
     else
       v_qty := app.jsonb_int(v_line -> 'quantity');
@@ -852,7 +865,8 @@ begin
       raise exception '% : la quantité reçue doit être un nombre entier de %(s), de 1 à 1 000 000.', v_label,
         v_product.dispensing_unit using errcode = '22023';
     end if;
-    if (v_line ? 'unit_cost') and (v_line ? 'pack_cost') then
+    if coalesce(v_line -> 'unit_cost', 'null'::jsonb) <> 'null'::jsonb
+       and coalesce(v_line -> 'pack_cost', 'null'::jsonb) <> 'null'::jsonb then
       raise exception '% : indiquez le coût par % ou par %, pas les deux.', v_label, v_product.dispensing_unit,
         coalesce(v_product.purchase_unit, 'conditionnement') using errcode = '22023';
     end if;
@@ -947,7 +961,7 @@ begin
     join public.pharmacy_batches b on b.id = m.batch_id
     join public.pharmacy_products p on p.id = m.product_id
     where m.receipt_id = p_receipt_id and m.movement_type = 'RECEIPT'
-    order by m.batch_id
+    order by m.product_id, b.batch_number
     for update of b
   loop
     if v_m.quantity_available < v_m.quantity then
@@ -964,6 +978,14 @@ begin
      set cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = v_reason
    where id = p_receipt_id
   returning * into v_row;
+  -- Coût d'achat des lots : celui de la dernière réception encore valable (ou aucun).
+  update public.pharmacy_batches b
+     set unit_cost = (select m.unit_cost from public.pharmacy_stock_movements m
+                      join public.pharmacy_receipts r on r.id = m.receipt_id
+                      where m.batch_id = b.id and m.movement_type = 'RECEIPT' and m.unit_cost is not null
+                        and r.cancelled_at is null
+                      order by m.performed_at desc, m.created_at desc limit 1)
+   where b.id in (select m.batch_id from public.pharmacy_stock_movements m where m.receipt_id = p_receipt_id);
   perform app.emit_event('pharmacy.receipt_cancelled', 'pharmacy_receipt', v_row.id, v_row.facility_id, '{}'::jsonb);
   return v_row;
 end;
@@ -1094,11 +1116,16 @@ begin
       using errcode = '22023';
   end if;
 
-  insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id, movement_type,
-                                               quantity, reason, performed_by, request_id)
-  values (v_batch.organization_id, v_batch.facility_id, v_batch.id, v_batch.product_id, p_movement_type, -v_qty,
-          coalesce(v_reason, case when p_movement_type = 'EXPIRY' then 'Lot périmé' end), auth.uid(), p_request_id)
-  returning * into v_row;
+  begin
+    insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id, movement_type,
+                                                 quantity, reason, performed_by, request_id)
+    values (v_batch.organization_id, v_batch.facility_id, v_batch.id, v_batch.product_id, p_movement_type, -v_qty,
+            coalesce(v_reason, case when p_movement_type = 'EXPIRY' then 'Lot périmé' end), auth.uid(), p_request_id)
+    returning * into v_row;
+  exception when unique_violation then
+    -- Même demande envoyée en même temps pour un autre lot.
+    raise exception 'Cette demande a déjà servi.' using errcode = '22023';
+  end;
 
   perform app.emit_event('pharmacy.stock_exit_recorded', 'pharmacy_batch', v_batch.id, v_batch.facility_id,
                          jsonb_build_object('movement_id', v_row.id));

@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(117);
+select plan(121);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -292,6 +292,16 @@ select is((select row(m.movement_type, m.quantity, m.reason)::text from public.p
           '(RECEIPT_CANCEL,-500,"500 au lieu de 50")', 'contre-mouvement tracé');
 select throws_ok($$select public.cancel_pharmacy_receipt((select id from public.pharmacy_receipts where delivery_note_number = 'BL-ERR2'), 'x')$$,
                  '22023', 'Cette réception est déjà annulée.', 'une seule annulation');
+select lives_ok($$select public.record_pharmacy_receipt('00000000-0000-4000-8000-000000000101', 'Grossiste',
+                    jsonb_build_array(pg_temp.line('ARTESUN-INJ', 'ASU-L1', null, 10) ||
+                                      jsonb_build_object('expiry_date', (pg_temp.batch('ARTESUN-INJ', 'ASU-L1')).expiry_date,
+                                                         'unit_cost', 9000, 'packs', null, 'pack_cost', null)),
+                    null, 'BL-COUT')$$,
+                'clés vides acceptées ; coût d''achat mal saisi (9000 au lieu de 900)');
+select lives_ok($$select public.cancel_pharmacy_receipt((select id from public.pharmacy_receipts where delivery_note_number = 'BL-COUT'),
+                                                        'Coût faux')$$,
+                'réception au mauvais coût annulée');
+select is((pg_temp.batch('ARTESUN-INJ', 'ASU-L1')).unit_cost, 900, 'le coût d''achat revient à celui de la réception valable');
 select throws_ok($$select public.correct_pharmacy_batch((pg_temp.batch('CEFTRI-1G', 'CEF-ERR')).id, 'CEF-OK', '06/2028',
                                                         'Erreur de saisie', '2000-01-01')$$,
                  '40001', 'Ce lot a été modifié entre-temps. Rechargez-le.', 'correction sur une version périmée');
@@ -416,6 +426,13 @@ select throws_ok($$truncate public.pharmacy_stock_movements cascade$$,
 select throws_ok($$update public.service_catalog set category = 'OTHER' where code = 'PH-PARA-500'$$,
                  '22023', 'Cet acte est le prix d''un produit de la pharmacie : il reste dans la catégorie « Pharmacie ».',
                  'l''acte d''un produit reste dans la catégorie Pharmacie');
+insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id, movement_type, quantity,
+                                             reason, performed_by)
+select b.organization_id, b.facility_id, b.id, b.product_id, 'LOSS', -1, 'Essai', '00000000-0000-4000-8000-000000001015'
+from public.pharmacy_batches b cross join generate_series(1, 2)
+where b.id = (pg_temp.batch('PARA-500', 'PARA-L1')).id;
+select is((pg_temp.batch('PARA-500', 'PARA-L1')).quantity_available, 3098,
+          'deux mouvements du même lot dans une seule instruction : solde juste');
 select is((select sum(m.quantity)::int from public.pharmacy_stock_movements m
            where m.batch_id = (pg_temp.batch('PARA-500', 'PARA-L1')).id),
           (pg_temp.batch('PARA-500', 'PARA-L1')).quantity_available, 'le solde du lot égale la somme de ses mouvements');
