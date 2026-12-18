@@ -119,11 +119,10 @@ export async function listCatalog(): Promise<CatalogItem[]> {
   if (error) throw toServiceError(error)
   // Lien un-à-un (objet ou null) ou un-à-plusieurs (tableau) selon la relation.
   const linked = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined)
-  // Forfaits, examens de laboratoire et produits de la pharmacie : facturés seulement depuis leur dossier
-  // (jamais ajoutés à la main).
+  // Forfaits et examens de laboratoire : facturés seulement depuis leur dossier (jamais ajoutés à la main).
   return data.map(({ delivery_forfaits, surgical_procedures, lab_tests, ...item }) => ({
     ...item,
-    forfait: item.category === 'SURGERY' || item.category === 'PHARMACY' || linked(delivery_forfaits) || linked(surgical_procedures) || linked(lab_tests),
+    forfait: item.category === 'SURGERY' || linked(delivery_forfaits) || linked(surgical_procedures) || linked(lab_tests),
   }))
 }
 

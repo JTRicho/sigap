@@ -342,7 +342,6 @@ select i.organization_id, i.id, v.category, v.rate
 from (values
   ('ASD', 'CONSULTATION', 80), ('ASD', 'NURSING', 80), ('ASD', 'PROCEDURE', 80), ('ASD', 'SURGERY', 80),
   ('ASD', 'MATERNITY', 80), ('ASD', 'LABORATORY', 70), ('ASD', 'IMAGING', 70), ('ASD', 'HOSPITALIZATION', 80),
-  ('ASD', 'PHARMACY', 80),
   ('MSL', 'CONSULTATION', 70), ('MSL', 'NURSING', 70), ('MSL', 'MATERNITY', 100), ('MSL', 'SURGERY', 60),
   ('GPS', 'CONSULTATION', 90), ('GPS', 'SURGERY', 90), ('GPS', 'MATERNITY', 90), ('GPS', 'HOSPITALIZATION', 90)
 ) as v (code, category, rate)
@@ -562,101 +561,120 @@ join public.lab_tests t on t.organization_id = '00000000-0000-4000-8000-00000000
 join public.lab_test_parameters p on p.lab_test_id = t.id and p.code = r.param;
 
 -- -----------------------------------------------------------------------------
--- Pharmacie : numéro REC, produits de DÉMONSTRATION (prix FICTIFS, catégorie PHARMACY du
--- catalogue des prix) et une première livraison. Dates relatives au jour du chargement : un
--- lot périmé (à sortir), un lot qui périme bientôt, un produit sous son stock minimum, un
--- produit à usage interne seulement (sans prix de vente).
+-- Pharmacie à usage intérieur : numéro REC, pharmacien responsable, fournisseurs et produits de
+-- DÉMONSTRATION (fictifs, sans prix de vente : rien ne se vend au patient), et une première
+-- livraison. Dates relatives au jour du chargement : un lot périmé (à sortir), un lot qui
+-- périme bientôt, un lot en quarantaine, un produit sous son stock minimum, un produit jamais reçu.
 -- -----------------------------------------------------------------------------
 insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PHARMACY_RECEIPT', 'REC');
 
-create temporary table seed_pharmacy (code text, name text, product_type text, form text, strength text, unit text,
-  medication text, price int, insured_price int, rx boolean, min_stock int, max_stock int);
+insert into public.pharmacy_responsibles (organization_id, facility_id, pharmacist_id, license_number, qualification,
+                                          starts_on, designated_by)
+values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101',
+        '00000000-0000-4000-8000-000000001015', 'ONPB-DEMO-0001 (fictif)', 'Docteur en pharmacie',
+        current_date - 20, '00000000-0000-4000-8000-000000001001');
+
+insert into public.pharmacy_suppliers (organization_id, name, supplier_type, address, phone, contact_name,
+                                       authorization_reference, authorization_expires_on, status)
+values
+  ('00000000-0000-4000-8000-000000000001', 'Grossiste Démo (fictif)', 'WHOLESALER', 'Cotonou (adresse fictive)',
+   '+229 00 00 00 00', 'M. Représentant Démo', 'AGR-DEMO-2026-01 (fictif)', current_date + 365, 'APPROVED'),
+  ('00000000-0000-4000-8000-000000000001', 'Centrale Démo (fictive)', 'CENTRAL_PURCHASING', null, null, null,
+   null, null, 'PENDING');
+
+create temporary table seed_pharmacy (code text, name text, category text, inn text, form text, strength text,
+  unit text, medication text, rx boolean, storage text, min_stock int, max_stock int);
 insert into seed_pharmacy values
-  ('PARA-500',    'Paracétamol 500 mg',                 'MEDICATION', 'comprimé',   '500 mg',     'comprimé',  'PARA-500',     25,   30, false, 500, 5000),
-  ('IBU-400',     'Ibuprofène 400 mg',                  'MEDICATION', 'comprimé',   '400 mg',     'comprimé',  'IBU-400',      50,   60, false, 200, 2000),
-  ('ACT-AL',      'Artéméther + luméfantrine 20/120 mg, adulte 24 cp', 'MEDICATION', 'comprimé', '20/120 mg', 'plaquette de 24', 'ACT-AL', 2500, 3000, true, 20, 200),
-  ('ARTESUN-INJ', 'Artésunate 60 mg injectable',        'MEDICATION', 'injectable', '60 mg',      'flacon',    'ARTESUN-INJ', 1500, 1800, true,   30,  300),
-  ('AMOX-500',    'Amoxicilline 500 mg',                'MEDICATION', 'gélule',     '500 mg',     'gélule',    'AMOX-500',     60,   75, true,  300, 3000),
-  ('CEFTRI-1G',   'Ceftriaxone 1 g injectable',         'MEDICATION', 'injectable', '1 g',        'flacon',    'CEFTRI-1G',  1200, 1500, true,   40,  400),
-  ('GENTA-80',    'Gentamicine 80 mg injectable',       'MEDICATION', 'injectable', '80 mg',      'ampoule',   'GENTA-80',    300,  350, true,   50,  500),
-  ('METRO-500',   'Métronidazole 500 mg',               'MEDICATION', 'comprimé',   '500 mg',     'comprimé',  'METRO-500',    40,   50, true,  200, 2000),
-  ('SRO',         'Sels de réhydratation orale',        'MEDICATION', 'sachet',     null,         'sachet',    'SRO',         200,  250, false, 100, 1000),
-  ('OMEP-20',     'Oméprazole 20 mg',                   'MEDICATION', 'gélule',     '20 mg',      'gélule',    'OMEP-20',      50,   60, false, 200, 2000),
-  ('METOC-10',    'Métoclopramide 10 mg',               'MEDICATION', 'comprimé',   '10 mg',      'comprimé',  'METOC-10',     40,   50, true,  100, 1000),
-  ('FER-FOL',     'Fer + acide folique',                'MEDICATION', 'comprimé',   '200/0,4 mg', 'comprimé',  'FER-FOL',      20,   25, false, 300, 3000),
-  ('RL-500',      'Ringer lactate 500 ml',              'MEDICATION', 'soluté',     '500 ml',     'flacon',    null,          800, 1000, true,   50,  500),
-  ('SG5-500',     'Sérum glucosé 5 % 500 ml',           'MEDICATION', 'soluté',     '500 ml',     'flacon',    null,          700,  900, true,   50,  500),
-  ('SERING-5',    'Seringue 5 ml',                      'CONSUMABLE', null,         null,         'seringue',  null,          100,  125, false, 500, 5000),
-  ('CATH-22G',    'Cathéter court 22 G',                'CONSUMABLE', null,         null,         'cathéter',  null,          500,  600, false, 100, 1000),
-  ('PERF-SET',    'Perfuseur',                          'CONSUMABLE', null,         null,         'perfuseur', null,          400,  500, false, 100, 1000),
-  ('GANTS-EX',    'Gants d''examen',                    'CONSUMABLE', null,         null,         'paire',     null,          100,  125, false, 500, 5000),
-  ('COMP-10',     'Compresses stériles 10 x 10',        'CONSUMABLE', null,         null,         'sachet',    null,          150,  200, false, 200, 2000),
-  -- Usage interne seulement (pas de prix de vente).
-  ('ALCOOL-1L',   'Alcool à 70° 1 litre',               'CONSUMABLE', null,         null,         'flacon',    null,         null, null, false,  10,  100);
+  ('PARA-500',    'Paracétamol 500 mg',                 'MEDICATION', 'paracétamol', 'comprimé', '500 mg', 'comprimé', 'PARA-500', false, null, 500, 5000),
+  ('IBU-400',     'Ibuprofène 400 mg',                  'MEDICATION', 'ibuprofène', 'comprimé', '400 mg', 'comprimé', 'IBU-400', false, null, 200, 2000),
+  ('ACT-AL',      'Artéméther + luméfantrine 20/120 mg, adulte 24 cp', 'MEDICATION', 'artéméther + luméfantrine', 'comprimé', '20/120 mg', 'plaquette de 24', 'ACT-AL', true, null, 20, 200),
+  ('ARTESUN-INJ', 'Artésunate 60 mg injectable',        'MEDICATION', 'artésunate', 'injectable', '60 mg', 'flacon', 'ARTESUN-INJ', true, null, 30, 300),
+  ('AMOX-500',    'Amoxicilline 500 mg',                'MEDICATION', 'amoxicilline', 'gélule', '500 mg', 'gélule', 'AMOX-500', true, null, 300, 3000),
+  ('CEFTRI-1G',   'Ceftriaxone 1 g injectable',         'MEDICATION', 'ceftriaxone', 'injectable', '1 g', 'flacon', 'CEFTRI-1G', true, null, 40, 400),
+  ('GENTA-80',    'Gentamicine 80 mg injectable',       'MEDICATION', 'gentamicine', 'injectable', '80 mg', 'ampoule', 'GENTA-80', true, null, 50, 500),
+  ('METRO-500',   'Métronidazole 500 mg',               'MEDICATION', 'métronidazole', 'comprimé', '500 mg', 'comprimé', 'METRO-500', true, null, 200, 2000),
+  ('SRO',         'Sels de réhydratation orale',        'MEDICATION', 'sels de réhydratation orale', 'sachet', null, 'sachet', 'SRO', false, null, 100, 1000),
+  ('OMEP-20',     'Oméprazole 20 mg',                   'MEDICATION', 'oméprazole', 'gélule', '20 mg', 'gélule', 'OMEP-20', false, null, 200, 2000),
+  ('METOC-10',    'Métoclopramide 10 mg',               'MEDICATION', 'métoclopramide', 'comprimé', '10 mg', 'comprimé', 'METOC-10', true, null, 100, 1000),
+  ('FER-FOL',     'Fer + acide folique',                'MEDICATION', 'fer + acide folique', 'comprimé', '200/0,4 mg', 'comprimé', 'FER-FOL', false, null, 300, 3000),
+  ('OCYTO-5',     'Oxytocine 5 UI injectable',          'MEDICATION', 'oxytocine', 'injectable', '5 UI/ml', 'ampoule', null, true, 'Entre +2 °C et +8 °C (réfrigérateur)', 50, 500),
+  ('RL-500',      'Ringer lactate 500 ml',              'MEDICATION', 'ringer lactate', 'soluté', '500 ml', 'flacon', null, true, null, 50, 500),
+  ('SG5-500',     'Sérum glucosé 5 % 500 ml',           'MEDICATION', 'glucose', 'soluté', '500 ml', 'flacon', null, true, null, 50, 500),
+  ('SERING-5',    'Seringue 5 ml',                      'MEDICAL_DEVICE', null, null, null, 'seringue', null, false, null, 500, 5000),
+  ('CATH-22G',    'Cathéter court 22 G',                'MEDICAL_DEVICE', null, null, null, 'cathéter', null, false, null, 100, 1000),
+  ('PERF-SET',    'Perfuseur',                          'MEDICAL_DEVICE', null, null, null, 'perfuseur', null, false, null, 100, 1000),
+  ('GANTS-EX',    'Gants d''examen',                    'CONSUMABLE', null, null, null, 'paire', null, false, null, 500, 5000),
+  ('COMP-10',     'Compresses stériles 10 x 10',        'CONSUMABLE', null, null, null, 'sachet', null, false, null, 200, 2000),
+  ('ALCOOL-1L',   'Alcool à 70° 1 litre',               'CONSUMABLE', null, null, null, 'flacon', null, false, 'À l''abri de la chaleur, inflammable', 10, 100),
+  ('BANDE-GLY',   'Bandelettes de glycémie',            'REAGENT', null, null, null, 'bandelette', null, false, 'Flacon bien fermé, à l''abri de l''humidité', 100, 1000);
 
-insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price)
-select '00000000-0000-4000-8000-000000000001', 'PH-' || s.code, s.name, 'PHARMACY', s.price, s.insured_price
-from seed_pharmacy s where s.price is not null;
-
-insert into public.pharmacy_products (organization_id, code, name, product_type, form, strength, dispensing_unit,
-                                      medication_id, service_catalog_id, requires_prescription, minimum_stock,
+insert into public.pharmacy_products (organization_id, code, name, category, inn, form, strength, dispensing_unit,
+                                      medication_id, requires_prescription, storage_conditions, minimum_stock,
                                       maximum_stock)
-select '00000000-0000-4000-8000-000000000001', s.code, s.name, s.product_type, s.form, s.strength, s.unit, m.id, c.id,
-       s.rx, s.min_stock, s.max_stock
+select '00000000-0000-4000-8000-000000000001', s.code, s.name, s.category, s.inn, s.form, s.strength, s.unit, m.id,
+       s.rx, s.storage, s.min_stock, s.max_stock
 from seed_pharmacy s
-left join public.medications m on m.organization_id = '00000000-0000-4000-8000-000000000001' and m.code = s.medication
-left join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'PH-' || s.code;
+left join public.medications m on m.organization_id = '00000000-0000-4000-8000-000000000001' and m.code = s.medication;
 
 -- Conditionnements d'achat : la réception peut se saisir en boîtes ou en cartons.
 update public.pharmacy_products p set purchase_unit = v.purchase_unit, units_per_purchase_unit = v.units
 from (values ('PARA-500', 'boîte de 1000', 1000), ('AMOX-500', 'boîte de 100', 100), ('IBU-400', 'boîte de 100', 100),
              ('METRO-500', 'boîte de 100', 100), ('SERING-5', 'carton de 100', 100), ('GANTS-EX', 'boîte de 50', 50),
-             ('RL-500', 'carton de 20', 20))
+             ('RL-500', 'carton de 20', 20), ('BANDE-GLY', 'boîte de 50', 50))
   as v (code, purchase_unit, units)
 where p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = v.code;
 
-insert into public.pharmacy_receipts (organization_id, facility_id, supplier_name, delivery_note_number, received_on,
-                                      received_by)
-values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101',
-        'Grossiste Démo (fictif)', 'BL-2026-0001', current_date - 30, '00000000-0000-4000-8000-000000001015');
+insert into public.pharmacy_receipts (organization_id, facility_id, supplier_id, invoice_number, delivery_note_number,
+                                      received_on, received_by)
+select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', s.id, 'FAC-DEMO-0001',
+       'BL-2026-0001', current_date - 30, '00000000-0000-4000-8000-000000001015'
+from public.pharmacy_suppliers s where s.name = 'Grossiste Démo (fictif)';
 
-create temporary table seed_pharmacy_lots (code text, lot text, expiry date, qty int, cost int);
+create temporary table seed_pharmacy_lots (code text, lot text, expiry date, qty int, cost int, quarantine boolean);
 insert into seed_pharmacy_lots values
-  ('PARA-500',    'PARA-L1', current_date + 540, 3000, 10),
-  ('PARA-500',    'PARA-L2', current_date + 45,   400, 10),   -- périme bientôt
-  ('IBU-400',     'IBU-L1', current_date + 600, 1000, 20),
-  ('ACT-AL',      'ACT-L1', current_date + 400,   60, 1500),
-  ('ARTESUN-INJ', 'ASU-L1', current_date + 365,  100, 900),
-  ('AMOX-500',    'AMOX-L1', current_date + 500, 1500, 30),
-  ('CEFTRI-1G',   'CEF-L1', current_date + 420,  120, 700),
+  ('PARA-500',    'PARA-L1', current_date + 540, 3000, 10, false),
+  ('PARA-500',    'PARA-L2', current_date + 45,   400, 10, false),   -- périme bientôt
+  ('IBU-400',     'IBU-L1', current_date + 600, 1000, 20, false),
+  ('ACT-AL',      'ACT-L1', current_date + 400,   60, 1500, false),
+  ('ARTESUN-INJ', 'ASU-L1', current_date + 365,  100, 900, false),
+  ('AMOX-500',    'AMOX-L1', current_date + 500, 1500, 30, false),
+  ('CEFTRI-1G',   'CEF-L1', current_date + 420,  120, 700, false),
+  ('CEFTRI-1G',   'CEF-L2', current_date + 700,   50, 700, true),    -- en quarantaine (contrôle à réception)
   -- Lot périmé à sortir (cas de démonstration : un pharmacien n'accepterait pas une telle livraison).
-  ('GENTA-80',    'GENTA-L1', current_date - 10,    20, 150),
-  ('GENTA-80',    'GENTA-L2', current_date + 380,  200, 150),
-  ('METRO-500',   'METRO-L1', current_date + 450, 1000, 15),
-  ('SRO',         'SRO-L1', current_date + 700,   60, 100),   -- sous le minimum (100)
-  ('OMEP-20',     'OMEP-L1', current_date + 480,  800, 20),
-  ('FER-FOL',     'FER-L1', current_date + 520, 1500, 8),
-  ('RL-500',      'RL-L1', current_date + 600,  150, 450),
-  ('SG5-500',     'SG5-L1', current_date + 600,  150, 400),
-  ('SERING-5',    'SER-L1', current_date + 900, 2000, 40),
-  ('CATH-22G',    'CATH-L1', current_date + 900,  300, 250),
-  ('PERF-SET',    'PERF-L1', current_date + 900,  300, 200),
-  ('GANTS-EX',    'GANT-L1', current_date + 800, 2000, 50),
-  ('COMP-10',     'COMP-L1', current_date + 800,  600, 80),
-  ('ALCOOL-1L',   'ALC-L1', current_date + 700,   30, 1500);
+  ('GENTA-80',    'GENTA-L1', current_date - 10,    20, 150, false),
+  ('GENTA-80',    'GENTA-L2', current_date + 380,  200, 150, false),
+  ('METRO-500',   'METRO-L1', current_date + 450, 1000, 15, false),
+  ('SRO',         'SRO-L1', current_date + 700,   60, 100, false),   -- sous le minimum (100)
+  ('OMEP-20',     'OMEP-L1', current_date + 480,  800, 20, false),
+  ('FER-FOL',     'FER-L1', current_date + 520, 1500, 8, false),
+  ('OCYTO-5',     'OCY-L1', current_date + 300,  120, 250, false),
+  ('RL-500',      'RL-L1', current_date + 600,  150, 450, false),
+  ('SG5-500',     'SG5-L1', current_date + 600,  150, 400, false),
+  ('SERING-5',    'SER-L1', current_date + 900, 2000, 40, false),
+  ('CATH-22G',    'CATH-L1', current_date + 900,  300, 250, false),
+  ('PERF-SET',    'PERF-L1', current_date + 900,  300, 200, false),
+  ('GANTS-EX',    'GANT-L1', current_date + 800, 2000, 50, false),
+  ('COMP-10',     'COMP-L1', current_date + 800,  600, 80, false),
+  ('ALCOOL-1L',   'ALC-L1', current_date + 700,   30, 1500, false),
+  ('BANDE-GLY',   'GLY-L1', current_date + 250,  300, 120, false);
 
-insert into public.pharmacy_batches (organization_id, facility_id, product_id, batch_number, expiry_date)
-select p.organization_id, '00000000-0000-4000-8000-000000000101', p.id, l.lot, l.expiry
+insert into public.pharmacy_batches (organization_id, facility_id, product_id, batch_number, expiry_date, receipt_id,
+                                     supplier_id, status, status_reason, status_changed_at, status_changed_by)
+select p.organization_id, r.facility_id, p.id, l.lot, l.expiry, r.id, r.supplier_id,
+       case when l.quarantine then 'QUARANTINE' else 'AVAILABLE' end,
+       case when l.quarantine then 'Contrôle à réception' end,
+       case when l.quarantine then now() - interval '30 days' end,
+       case when l.quarantine then r.received_by end
 from seed_pharmacy_lots l
-join public.pharmacy_products p on p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = l.code;
+join public.pharmacy_products p on p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = l.code
+cross join public.pharmacy_receipts r
+where r.delivery_note_number = 'BL-2026-0001';
 
 insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id, movement_type, quantity,
                                              unit_cost, receipt_id, performed_by, performed_at)
-select b.organization_id, b.facility_id, b.id, b.product_id, 'RECEIPT', l.qty, l.cost, r.id,
+select b.organization_id, b.facility_id, b.id, b.product_id, 'RECEIPT', l.qty, l.cost, b.receipt_id,
        '00000000-0000-4000-8000-000000001015', now() - interval '30 days'
 from seed_pharmacy_lots l
 join public.pharmacy_products p on p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = l.code
-join public.pharmacy_batches b on b.product_id = p.id and b.batch_number = l.lot
-cross join public.pharmacy_receipts r
-where r.delivery_note_number = 'BL-2026-0001';
+join public.pharmacy_batches b on b.product_id = p.id and b.batch_number = l.lot;

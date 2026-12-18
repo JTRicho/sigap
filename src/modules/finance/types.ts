@@ -18,7 +18,6 @@ export const CATALOG_CATEGORIES: { value: string; label: string }[] = [
   { value: 'LABORATORY', label: 'Laboratoire' },
   { value: 'IMAGING', label: 'Imagerie' },
   { value: 'HOSPITALIZATION', label: 'Hospitalisation' },
-  { value: 'PHARMACY', label: 'Pharmacie' },
   { value: 'OTHER', label: 'Autre' },
 ]
 

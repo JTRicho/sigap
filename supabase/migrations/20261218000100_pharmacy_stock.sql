@@ -1,16 +1,22 @@
 -- =============================================================================
--- Pharmacie (1re tranche : le stock) — note de conception de la pharmacie (18/12/2026).
--- La pharmacie sert d'abord à l'usage interne (soins, bloc, maternité). Cette tranche pose :
---   * le rôle PHARMACIEN (actif) et les droits pharmacy.* ;
---   * la catégorie PHARMACY du catalogue des prix (tarif assuré / non assuré, taux par carte) ;
---   * les produits (médicaments et consommables), reliés au besoin au référentiel des
---     médicaments de l'ordonnance et à l'acte du catalogue qui porte leur prix de vente ;
---   * un magasin unique par établissement : les lots (numéro, péremption) et leurs mouvements ;
---   * la réception d'une livraison (fournisseur en texte libre ; le module Achats viendra plus
---     tard) et les sorties pour perte, casse ou péremption.
--- La délivrance aux patients (règle des assureurs : à un patient assuré, seulement les premiers
--- soins qui suivent la consultation), les sorties vers les services et l'inventaire viendront
--- dans les tranches suivantes ; les types de mouvement correspondants sont déjà prévus.
+-- Pharmacie (1re tranche : le stock) — note de conception révisée v2.0 (18/12/2026).
+-- La pharmacie de la clinique est une PHARMACIE À USAGE INTÉRIEUR (PUI), pas une officine :
+-- elle approvisionne les services (consultations, soins, bloc, maternité, urgences,
+-- hospitalisation, laboratoire). Aucune vente de produits au patient séparément de l'acte de
+-- soin : ni ce module ni la caisse ne le permettent (une exception éventuelle sera paramétrée
+-- plus tard, après validation réglementaire). La facturation des soins reste aux Finances.
+-- Cette tranche pose :
+--   * le rôle PHARMACIEN (actif), les droits pharmacy.view / receive / manage_stock /
+--     manage_catalog, et le pharmacien responsable de chaque établissement (avec sa période) ;
+--   * le référentiel des produits (catégorie, DCI, marque, unités, seuils, conservation,
+--     statut actif / suspendu / retiré) relié au besoin au référentiel des médicaments ;
+--   * le référentiel des fournisseurs (statut réglementaire : seul un fournisseur agréé livre) ;
+--   * un magasin central par établissement : réceptions justifiées par une pièce (facture ou
+--     bon de livraison), lots (fabrication, péremption, fournisseur d'origine, statut), mouvements ;
+--   * les blocages (quarantaine, suspension, rappel, détérioration) et les sorties pour perte,
+--     casse, péremption ou rappel.
+-- Les demandes des services, la consommation par patient, l'inventaire validé par un tiers et
+-- les états viendront dans les tranches suivantes ; les types de mouvement sont déjà prévus.
 -- Règle du dictionnaire (§47) : la quantité disponible d'un lot est un solde matérialisé, tenu
 -- UNIQUEMENT par le déclencheur des mouvements ; un mouvement ne se modifie ni ne s'efface.
 -- Écriture uniquement par les fonctions ci-dessous (SECURITY DEFINER). Les événements pharmacy.*
@@ -22,23 +28,22 @@
 -- -----------------------------------------------------------------------------
 insert into public.permissions (code, module, action, description) values
   ('pharmacy.view',           'pharmacy', 'view',           'Consulter le stock de la pharmacie et ses mouvements'),
-  ('pharmacy.dispense',       'pharmacy', 'dispense',       'Préparer et remettre les produits (patients, services)'),
-  ('pharmacy.manage_stock',   'pharmacy', 'manage_stock',   'Enregistrer les réceptions et les sorties pour perte, casse ou péremption'),
-  ('pharmacy.manage_catalog', 'pharmacy', 'manage_catalog', 'Gérer les produits de la pharmacie, leurs unités et leurs seuils');
+  ('pharmacy.receive',        'pharmacy', 'receive',        'Enregistrer (et annuler) la réception des livraisons'),
+  ('pharmacy.manage_stock',   'pharmacy', 'manage_stock',   'Gérer les lots (blocage, correction) et les sorties pour perte, casse, péremption ou rappel'),
+  ('pharmacy.manage_catalog', 'pharmacy', 'manage_catalog', 'Gérer les produits, les fournisseurs et les paramètres de la pharmacie');
 
 update public.roles set is_active = true,
-  description = 'Pharmacie : stock, réceptions, délivrance'
+  description = 'Pharmacie à usage intérieur : réception, stock, distribution aux services'
 where code = 'PHARMACIEN';
 
 insert into public.role_permissions (role_id, permission_id)
 select r.id, p.id
 from (values
-  ('PHARMACIEN',          'patient.view'),
   ('PHARMACIEN',          'pharmacy.view'),
-  ('PHARMACIEN',          'pharmacy.dispense'),
+  ('PHARMACIEN',          'pharmacy.receive'),
   ('PHARMACIEN',          'pharmacy.manage_stock'),
   ('PHARMACIEN',          'pharmacy.manage_catalog'),
-  -- Les prescripteurs voient ce qui est disponible ; la direction et les finances suivent le stock.
+  -- Les soignants voient ce qui est disponible ; la direction et les finances suivent le stock.
   ('MEDECIN_GENERALISTE', 'pharmacy.view'),
   ('CHIRURGIEN',          'pharmacy.view'),
   ('ANESTHESISTE',        'pharmacy.view'),
@@ -55,21 +60,85 @@ on conflict do nothing;
 comment on table public.roles is 'Référentiel des rôles (20 rôles, 15 actifs).';
 
 -- -----------------------------------------------------------------------------
--- Catégorie PHARMACY du catalogue des prix (et des taux de prise en charge des cartes)
+-- Paramètres de la pharmacie (par organisation)
 -- -----------------------------------------------------------------------------
-create or replace function app.service_categories()
-returns text[]
-language sql
-immutable
-set search_path = ''
-as $$
-  select array['CONSULTATION', 'NURSING', 'PROCEDURE', 'SURGERY', 'MATERNITY',
-               'LABORATORY', 'IMAGING', 'HOSPITALIZATION', 'PHARMACY', 'OTHER']
-$$;
+create table public.pharmacy_settings (
+  id                uuid        not null default gen_random_uuid() unique,
+  organization_id   uuid primary key references public.organizations (id),
+  -- Délai d'alerte avant péremption, en jours.
+  expiry_alert_days integer     not null default 90 check (expiry_alert_days between 1 and 730),
+  updated_at        timestamptz not null default now(),
+  updated_by        uuid
+);
+comment on table public.pharmacy_settings is 'Paramètres de la pharmacie d''une organisation (délai d''alerte de péremption).';
 
-alter table public.service_catalog drop constraint service_catalog_category_check;
-alter table public.service_catalog add constraint service_catalog_category_check
-  check (category = any (app.service_categories()));
+-- -----------------------------------------------------------------------------
+-- Pharmacien responsable de chaque établissement, avec sa période de responsabilité
+-- -----------------------------------------------------------------------------
+create table public.pharmacy_responsibles (
+  id              uuid primary key default gen_random_uuid(),
+  organization_id uuid         not null references public.organizations (id),
+  facility_id     uuid         not null,
+  pharmacist_id   uuid         not null references public.profiles (id),
+  -- Numéro d'inscription à l'Ordre des pharmaciens (ou autre justificatif d'habilitation).
+  license_number  varchar(50)  not null check (btrim(license_number) <> ''),
+  qualification   varchar(150),
+  starts_on       date         not null,
+  ends_on         date,
+  end_reason      varchar(300),
+  notes           varchar(500),
+  designated_by   uuid         not null references public.profiles (id),
+  created_at      timestamptz  not null default now(),
+  created_by      uuid         default auth.uid(),
+  updated_at      timestamptz  not null default now(),
+  updated_by      uuid,
+  constraint pharmacy_responsibles_period check (ends_on is null or ends_on >= starts_on),
+  constraint pharmacy_responsibles_facility_same_org
+    foreign key (facility_id, organization_id) references public.facilities (id, organization_id)
+);
+comment on table public.pharmacy_responsibles is
+  'Pharmacien responsable de la pharmacie d''un établissement et période de sa responsabilité (une seule à la fois).';
+create unique index pharmacy_responsibles_one_current on public.pharmacy_responsibles (facility_id) where ends_on is null;
+create index pharmacy_responsibles_facility_idx on public.pharmacy_responsibles (facility_id, starts_on desc);
+
+-- -----------------------------------------------------------------------------
+-- Fournisseurs
+-- -----------------------------------------------------------------------------
+create table public.pharmacy_suppliers (
+  id                       uuid primary key default gen_random_uuid(),
+  organization_id          uuid         not null references public.organizations (id),
+  name                     varchar(150) not null check (btrim(name) <> ''),
+  -- WHOLESALER grossiste-répartiteur ; MANUFACTURER fabricant ou laboratoire ; CENTRAL_PURCHASING
+  -- centrale d'achat ; OTHER autre.
+  supplier_type            varchar(30)  not null
+                             check (supplier_type in ('WHOLESALER', 'MANUFACTURER', 'CENTRAL_PURCHASING', 'OTHER')),
+  tax_id                   varchar(30),
+  address                  varchar(300),
+  phone                    varchar(30),
+  email                    varchar(150),
+  contact_name             varchar(150),
+  contact_phone            varchar(30),
+  -- Justificatif d'habilitation (agrément, autorisation d'exercer…) et sa fin de validité.
+  authorization_reference  varchar(100),
+  authorization_expires_on date,
+  -- APPROVED agréé (peut livrer) ; PENDING en attente de justificatif ; SUSPENDED suspendu.
+  status                   varchar(20)  not null default 'PENDING'
+                             check (status in ('APPROVED', 'PENDING', 'SUSPENDED')),
+  status_reason            varchar(300),
+  notes                    varchar(500),
+  created_at               timestamptz  not null default now(),
+  created_by               uuid         default auth.uid(),
+  updated_at               timestamptz  not null default now(),
+  updated_by               uuid,
+  constraint pharmacy_suppliers_same_org unique (id, organization_id),
+  constraint pharmacy_suppliers_approved_has_authorization
+    check (status <> 'APPROVED' or authorization_reference is not null),
+  constraint pharmacy_suppliers_suspended_reason
+    check (status <> 'SUSPENDED' or btrim(coalesce(status_reason, '')) <> '')
+);
+comment on table public.pharmacy_suppliers is
+  'Fournisseurs de la pharmacie ; seul un fournisseur agréé (justificatif valable) peut livrer.';
+create unique index pharmacy_suppliers_name_unique on public.pharmacy_suppliers (organization_id, upper(name));
 
 -- -----------------------------------------------------------------------------
 -- Produits
@@ -79,40 +148,47 @@ create table public.pharmacy_products (
   organization_id       uuid         not null references public.organizations (id),
   code                  varchar(30)  not null check (code ~ '^[A-Z][A-Z0-9_-]*$'),
   name                  varchar(150) not null check (btrim(name) <> ''),
-  product_type          varchar(20)  not null check (product_type in ('MEDICATION', 'CONSUMABLE')),
+  -- MEDICATION médicament ; MEDICAL_DEVICE dispositif médical ; CONSUMABLE consommable médical ;
+  -- REAGENT réactif ; LAB_PRODUCT produit de laboratoire ; OTHER autre produit de santé.
+  category              varchar(20)  not null
+                          check (category in ('MEDICATION', 'MEDICAL_DEVICE', 'CONSUMABLE', 'REAGENT', 'LAB_PRODUCT',
+                                              'OTHER')),
+  inn                   varchar(150),
+  brand_name            varchar(100),
   form                  varchar(50),
   strength              varchar(50),
-  -- Unité dans laquelle on compte, délivre et facture (comprimé, ampoule, flacon, paire…).
+  -- Unité de gestion et de délivrance (comprimé, ampoule, flacon, paire…) : le stock se compte
+  -- dans cette unité.
   dispensing_unit       varchar(30)  not null check (btrim(dispensing_unit) <> ''),
-  -- Médicament du référentiel de l'ordonnance (pour retrouver les lignes prescrites).
-  medication_id         uuid,
-  -- Acte du catalogue des prix (catégorie PHARMACY) qui porte le prix de vente ; vide =
-  -- produit à usage interne seulement (jamais vendu).
-  service_catalog_id    uuid,
-  requires_prescription boolean      not null default false,
-  -- Conditionnement d'achat (boîte, carton…) et nombre d'unités de délivrance qu'il contient :
-  -- la réception peut se saisir en boîtes, le stock reste compté en unités de délivrance.
+  -- Conditionnement d'achat (boîte, carton…) et nombre d'unités qu'il contient (facteur de
+  -- conversion) : la réception peut se saisir en boîtes.
   purchase_unit         varchar(30)  check (btrim(purchase_unit) <> ''),
   units_per_purchase_unit integer    not null default 1 check (units_per_purchase_unit between 1 and 100000),
+  -- Médicament du référentiel de l'ordonnance (évite les doublons entre les deux référentiels).
+  medication_id         uuid,
+  requires_prescription boolean      not null default false,
+  storage_conditions    varchar(200),
   minimum_stock         integer      not null default 0 check (minimum_stock between 0 and 1000000),
   maximum_stock         integer      check (maximum_stock between 1 and 1000000),
-  is_active             boolean      not null default true,
+  -- ACTIVE ; SUSPENDED suspendu ; WITHDRAWN retiré. Suspendu ou retiré : ni réception ni sortie
+  -- normale (les sorties pour perte, casse, péremption ou rappel restent possibles).
+  status                varchar(20)  not null default 'ACTIVE' check (status in ('ACTIVE', 'SUSPENDED', 'WITHDRAWN')),
+  status_reason         varchar(300),
   created_at            timestamptz  not null default now(),
   created_by            uuid         default auth.uid(),
   updated_at            timestamptz  not null default now(),
   updated_by            uuid,
   constraint pharmacy_products_code_unique unique (organization_id, code),
-  constraint pharmacy_products_service_unique unique (service_catalog_id),
   constraint pharmacy_products_same_org unique (id, organization_id),
   constraint pharmacy_products_max_above_min check (maximum_stock is null or maximum_stock >= minimum_stock),
-  constraint pharmacy_products_medication_only check (medication_id is null or product_type = 'MEDICATION'),
+  constraint pharmacy_products_medication_only check (medication_id is null or category = 'MEDICATION'),
+  constraint pharmacy_products_status_reason
+    check (status = 'ACTIVE' or btrim(coalesce(status_reason, '')) <> ''),
   constraint pharmacy_products_medication_same_org
-    foreign key (medication_id, organization_id) references public.medications (id, organization_id),
-  constraint pharmacy_products_catalog_same_org
-    foreign key (service_catalog_id, organization_id) references public.service_catalog (id, organization_id)
+    foreign key (medication_id, organization_id) references public.medications (id, organization_id)
 );
 comment on table public.pharmacy_products is
-  'Produits de la pharmacie (médicaments, consommables) ; prix de vente = acte relié du catalogue (catégorie PHARMACY).';
+  'Référentiel des produits de santé de la pharmacie à usage intérieur (aucun prix de vente : la facturation est aux Finances).';
 create index pharmacy_products_medication_idx on public.pharmacy_products (medication_id);
 
 -- -----------------------------------------------------------------------------
@@ -123,8 +199,11 @@ create table public.pharmacy_receipts (
   organization_id      uuid         not null references public.organizations (id),
   facility_id          uuid         not null,
   receipt_number       varchar(30)  not null,
-  supplier_name        varchar(150) not null check (btrim(supplier_name) <> ''),
+  supplier_id          uuid         not null,
+  -- Pièces justificatives : facture et/ou bon de livraison (au moins une), commande si elle existe.
+  invoice_number       varchar(50),
   delivery_note_number varchar(50),
+  order_reference      varchar(50),
   received_on          date         not null,
   notes                varchar(500),
   received_by          uuid         not null references public.profiles (id),
@@ -135,15 +214,20 @@ create table public.pharmacy_receipts (
   cancel_reason        varchar(300),
   created_at           timestamptz  not null default now(),
   created_by           uuid         default auth.uid(),
+  constraint pharmacy_receipts_document check (num_nonnulls(invoice_number, delivery_note_number) >= 1),
   constraint pharmacy_receipts_cancel_coherent
     check (num_nonnulls(cancelled_at, cancelled_by, cancel_reason) in (0, 3)),
   constraint pharmacy_receipts_number_unique unique (organization_id, receipt_number),
   constraint pharmacy_receipts_request_unique unique (organization_id, request_id),
   constraint pharmacy_receipts_same_facility unique (id, facility_id),
   constraint pharmacy_receipts_facility_same_org
-    foreign key (facility_id, organization_id) references public.facilities (id, organization_id)
+    foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
+  constraint pharmacy_receipts_supplier_same_org
+    foreign key (supplier_id, organization_id) references public.pharmacy_suppliers (id, organization_id)
 );
-comment on table public.pharmacy_receipts is 'Réception d''une livraison à la pharmacie (bon REC) ; ses lignes sont les mouvements RECEIPT.';
+comment on table public.pharmacy_receipts is
+  'Réception d''une livraison à la pharmacie (bon REC), justifiée par une facture ou un bon de livraison ; ses lignes sont les mouvements RECEIPT.';
+create index pharmacy_receipts_supplier_idx on public.pharmacy_receipts (supplier_id, received_on desc);
 
 create table public.pharmacy_batches (
   id                 uuid primary key default gen_random_uuid(),
@@ -151,12 +235,25 @@ create table public.pharmacy_batches (
   facility_id        uuid         not null,
   product_id         uuid         not null,
   batch_number       varchar(50)  not null check (btrim(batch_number) <> ''),
+  manufactured_on    date,
   expiry_date        date         not null,
-  -- Dernier coût d'achat unitaire connu (FCFA), pour la valeur du stock.
+  -- Réception et fournisseur d'origine (la première livraison de ce lot).
+  receipt_id         uuid         not null,
+  supplier_id        uuid         not null,
+  -- Dernier coût d'acquisition unitaire connu (FCFA), pour la valeur du stock.
   unit_cost          integer      check (unit_cost between 0 and 100000000),
-  -- Solde matérialisé : tenu uniquement par le déclencheur des mouvements (dictionnaire §47).
+  -- Soldes matérialisés : tenus uniquement par le déclencheur des mouvements (dictionnaire §47).
+  quantity_received  integer      not null default 0 check (quantity_received >= 0),
   quantity_available integer      not null default 0 check (quantity_available >= 0),
-  -- Motif de la dernière correction du numéro ou de la péremption (correct_pharmacy_batch, audité).
+  -- AVAILABLE disponible ; QUARANTINE en quarantaine (contrôle en cours) ; SUSPENDED suspendu ;
+  -- RECALLED rappelé (fabricant ou autorité) ; DAMAGED détérioré ou non conforme. Tout statut autre
+  -- que AVAILABLE, comme la péremption, bloque les sorties normales.
+  status             varchar(20)  not null default 'AVAILABLE'
+                       check (status in ('AVAILABLE', 'QUARANTINE', 'SUSPENDED', 'RECALLED', 'DAMAGED')),
+  status_reason      varchar(300),
+  status_changed_at  timestamptz,
+  status_changed_by  uuid         references public.profiles (id),
+  -- Motif de la dernière correction du numéro ou des dates (correct_pharmacy_batch, audité).
   correction_reason  varchar(300),
   created_at         timestamptz  not null default now(),
   created_by         uuid         default auth.uid(),
@@ -164,39 +261,53 @@ create table public.pharmacy_batches (
   updated_by         uuid,
   constraint pharmacy_batches_number_unique unique (facility_id, product_id, batch_number),
   constraint pharmacy_batches_same_scope unique (id, facility_id, product_id),
+  constraint pharmacy_batches_dates check (manufactured_on is null or manufactured_on < expiry_date),
+  constraint pharmacy_batches_status_reason check (status = 'AVAILABLE' or btrim(coalesce(status_reason, '')) <> ''),
   constraint pharmacy_batches_facility_same_org
     foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
   constraint pharmacy_batches_product_same_org
-    foreign key (product_id, organization_id) references public.pharmacy_products (id, organization_id)
+    foreign key (product_id, organization_id) references public.pharmacy_products (id, organization_id),
+  constraint pharmacy_batches_receipt
+    foreign key (receipt_id, facility_id) references public.pharmacy_receipts (id, facility_id),
+  constraint pharmacy_batches_supplier_same_org
+    foreign key (supplier_id, organization_id) references public.pharmacy_suppliers (id, organization_id)
 );
 comment on table public.pharmacy_batches is
-  'Lots d''un produit dans le magasin de la pharmacie d''un établissement (numéro, péremption, quantité disponible).';
+  'Lots d''un produit dans le magasin central d''un établissement (numéro du fabricant, dates, fournisseur d''origine, quantités, statut).';
 comment on column public.pharmacy_batches.expiry_date is
   'Dernier jour d''utilisation (« EXP 03/2028 » = 31/03/2028) : le lot est périmé à partir du lendemain.';
 create index pharmacy_batches_product_idx on public.pharmacy_batches (product_id, facility_id, expiry_date);
+create index pharmacy_batches_receipt_idx on public.pharmacy_batches (receipt_id);
 
 create table public.pharmacy_stock_movements (
-  id              uuid primary key default gen_random_uuid(),
-  organization_id uuid          not null references public.organizations (id),
-  facility_id     uuid          not null,
-  batch_id        uuid          not null,
-  product_id      uuid          not null,
-  -- RECEIPT réception ; RECEIPT_CANCEL annulation d'une réception mal saisie ; DISPENSE délivrance
-  -- à un patient ; ISSUE_SERVICE sortie vers un service ; RETURN retour en stock ; LOSS perte ;
-  -- DAMAGE casse ; EXPIRY péremption ; ADJUSTMENT inventaire.
-  movement_type   varchar(20)   not null
-                    check (movement_type in ('RECEIPT', 'RECEIPT_CANCEL', 'DISPENSE', 'ISSUE_SERVICE', 'RETURN',
-                                             'LOSS', 'DAMAGE', 'EXPIRY', 'ADJUSTMENT')),
+  id                 uuid primary key default gen_random_uuid(),
+  organization_id    uuid          not null references public.organizations (id),
+  facility_id        uuid          not null,
+  batch_id           uuid          not null,
+  product_id         uuid          not null,
+  -- RECEIPT réception ; RECEIPT_CANCEL annulation d'une réception mal saisie ; ISSUE_SERVICE sortie
+  -- vers un service ; ISSUE_PATIENT consommation liée à un patient ; SERVICE_RETURN retour d'un
+  -- service ; TRANSFER_OUT / TRANSFER_IN transfert entre magasins (plus tard) ; LOSS perte ;
+  -- DAMAGE casse ou détérioration ; EXPIRY péremption ; RECALL rappel ou retrait ; ADJUSTMENT
+  -- ajustement d'inventaire validé.
+  movement_type      varchar(20)   not null
+                       check (movement_type in ('RECEIPT', 'RECEIPT_CANCEL', 'ISSUE_SERVICE', 'ISSUE_PATIENT',
+                                                'SERVICE_RETURN', 'TRANSFER_OUT', 'TRANSFER_IN', 'LOSS', 'DAMAGE',
+                                                'EXPIRY', 'RECALL', 'ADJUSTMENT')),
   -- Entrée positive, sortie négative.
-  quantity        integer       not null check (quantity <> 0 and quantity between -1000000 and 1000000),
-  unit_cost       integer       check (unit_cost between 0 and 100000000),
-  receipt_id      uuid,
-  reason          varchar(300),
-  performed_by    uuid          not null references public.profiles (id),
-  performed_at    timestamptz   not null default now(),
-  request_id      uuid,
-  created_at      timestamptz   not null default now(),
-  created_by      uuid          default auth.uid(),
+  quantity           integer       not null check (quantity <> 0 and quantity between -1000000 and 1000000),
+  unit_cost          integer       check (unit_cost between 0 and 100000000),
+  receipt_id         uuid,
+  reason             varchar(300),
+  -- Date du constat (perte, casse, péremption, rappel) et justificatif éventuel (procès-verbal,
+  -- avis de rappel…).
+  occurred_on        date,
+  document_reference varchar(100),
+  performed_by       uuid          not null references public.profiles (id),
+  performed_at       timestamptz   not null default now(),
+  request_id         uuid,
+  created_at         timestamptz   not null default now(),
+  created_by         uuid          default auth.uid(),
   constraint pharmacy_stock_movements_request_unique unique (organization_id, request_id),
   constraint pharmacy_stock_movements_facility_same_org
     foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
@@ -205,13 +316,14 @@ create table public.pharmacy_stock_movements (
   constraint pharmacy_stock_movements_receipt
     foreign key (receipt_id, facility_id) references public.pharmacy_receipts (id, facility_id),
   constraint pharmacy_stock_movements_sign check (
-    case when movement_type in ('RECEIPT', 'RETURN') then quantity > 0
+    case when movement_type in ('RECEIPT', 'SERVICE_RETURN', 'TRANSFER_IN') then quantity > 0
          when movement_type = 'ADJUSTMENT' then true
          else quantity < 0 end),
   constraint pharmacy_stock_movements_receipt_link
     check ((movement_type in ('RECEIPT', 'RECEIPT_CANCEL')) = (receipt_id is not null)),
   constraint pharmacy_stock_movements_reason
-    check (movement_type not in ('LOSS', 'DAMAGE', 'ADJUSTMENT', 'RECEIPT_CANCEL') or btrim(coalesce(reason, '')) <> '')
+    check (movement_type not in ('LOSS', 'DAMAGE', 'RECALL', 'ADJUSTMENT', 'RECEIPT_CANCEL')
+           or btrim(coalesce(reason, '')) <> '')
 );
 comment on table public.pharmacy_stock_movements is
   'Mouvements de stock de la pharmacie (entrée positive, sortie négative) ; jamais modifiés ni effacés.';
@@ -229,100 +341,45 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['pharmacy_products', 'pharmacy_batches'] loop
+  foreach t in array array['pharmacy_responsibles', 'pharmacy_suppliers', 'pharmacy_products', 'pharmacy_batches'] loop
     execute format('create trigger set_created_by before insert on public.%I
                       for each row execute function app.set_created_by()', t);
     execute format('create trigger set_updated_at before update on public.%I
                       for each row execute function app.set_updated_at()', t);
   end loop;
+  execute 'create trigger set_updated_at before update on public.pharmacy_settings
+             for each row execute function app.set_updated_at()';
   foreach t in array array['pharmacy_receipts', 'pharmacy_stock_movements'] loop
     execute format('create trigger set_created_by before insert on public.%I
                       for each row execute function app.set_created_by()', t);
   end loop;
-  foreach t in array array['pharmacy_products', 'pharmacy_receipts', 'pharmacy_batches', 'pharmacy_stock_movements'] loop
+  foreach t in array array['pharmacy_settings', 'pharmacy_responsibles', 'pharmacy_suppliers', 'pharmacy_products',
+                           'pharmacy_receipts', 'pharmacy_batches', 'pharmacy_stock_movements'] loop
     execute format('create trigger audit after insert or update or delete on public.%I
                       for each row execute function app.audit_row(''pharmacy'')', t);
   end loop;
 end;
 $$;
 
--- Un produit vendu est relié à un acte de la catégorie PHARMACY, et cet acte n'en change plus
--- (sinon les taux d'assurance de la pharmacie ne s'appliqueraient plus). Un acte PHARMACY ne
--- sert jamais de forfait du bloc, d'accouchement ou d'examen (il ne se facture qu'à la pharmacie).
-create or replace function app.check_pharmacy_product_service()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if tg_table_name = 'pharmacy_products' then
-    if new.service_catalog_id is not null
-       and not exists (select 1 from public.service_catalog c
-                       where c.id = new.service_catalog_id and c.category = 'PHARMACY') then
-      raise exception 'Reliez le produit à un acte de la catégorie « Pharmacie » du catalogue des prix.'
-        using errcode = '22023';
-    end if;
-  elsif tg_table_name in ('delivery_forfaits', 'surgical_procedures') then
-    if exists (select 1 from public.service_catalog c where c.id = new.service_catalog_id and c.category = 'PHARMACY') then
-      raise exception 'Un acte de la catégorie « Pharmacie » ne peut pas servir de forfait.' using errcode = '22023';
-    end if;
-  elsif new.category <> 'PHARMACY'
-        and exists (select 1 from public.pharmacy_products p where p.service_catalog_id = new.id) then
-    raise exception 'Cet acte est le prix d''un produit de la pharmacie : il reste dans la catégorie « Pharmacie ».'
-      using errcode = '22023';
-  elsif new.category = 'PHARMACY'
-        and (exists (select 1 from public.delivery_forfaits f where f.service_catalog_id = new.id)
-             or exists (select 1 from public.surgical_procedures p where p.service_catalog_id = new.id)) then
-    raise exception 'Cet acte sert de forfait (bloc ou accouchement) : il ne peut pas passer dans la catégorie « Pharmacie ».'
-      using errcode = '22023';
-  end if;
-  return new;
-end;
-$$;
-revoke all on function app.check_pharmacy_product_service() from public;
-create trigger check_service before insert or update of service_catalog_id on public.pharmacy_products
-  for each row execute function app.check_pharmacy_product_service();
-create trigger check_pharmacy_product before update of category on public.service_catalog
-  for each row execute function app.check_pharmacy_product_service();
-create trigger check_pharmacy_service before insert or update of service_catalog_id on public.delivery_forfaits
-  for each row execute function app.check_pharmacy_product_service();
-create trigger check_pharmacy_service before insert or update of service_catalog_id on public.surgical_procedures
-  for each row execute function app.check_pharmacy_product_service();
-
--- Un acte de la catégorie PHARMACY ne se facture jamais à la main à la caisse : il se facturera
--- depuis la délivrance (tranche suivante), qui applique la règle des assureurs et sort le stock.
-create or replace function app.check_pharmacy_invoice_line()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if exists (select 1 from public.service_catalog c where c.id = new.service_id and c.category = 'PHARMACY') then
-    raise exception 'Un produit de la pharmacie se facture depuis sa délivrance par la pharmacie, pas à la main.'
-      using errcode = '22023';
-  end if;
-  return new;
-end;
-$$;
-revoke all on function app.check_pharmacy_invoice_line() from public;
-create trigger check_pharmacy_line before insert on public.invoice_items
-  for each row execute function app.check_pharmacy_invoice_line();
-
--- Mouvement → solde du lot. Le lot est verrouillé ; un solde qui deviendrait négatif est refusé.
+-- Mouvement → soldes du lot. Le lot est verrouillé ; un solde qui deviendrait négatif est refusé.
 create or replace function app.apply_pharmacy_movement()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 declare
-  v_batch public.pharmacy_batches;
-  v_unit  text;
-  v_total bigint;
+  v_batch    public.pharmacy_batches;
+  v_unit     text;
+  v_total    bigint;
+  v_received bigint;
 begin
   select b.* into v_batch from public.pharmacy_batches b where b.id = new.batch_id for update;
-  -- Solde = somme des mouvements (juste aussi quand une instruction insère plusieurs mouvements
-  -- du même lot : les déclencheurs AFTER voient alors déjà toutes les lignes).
-  select coalesce(sum(m.quantity), 0) into v_total from public.pharmacy_stock_movements m where m.batch_id = new.batch_id;
+  -- Soldes = sommes des mouvements (justes aussi quand une instruction insère plusieurs
+  -- mouvements du même lot : les déclencheurs AFTER voient alors déjà toutes les lignes).
+  select coalesce(sum(m.quantity), 0),
+         coalesce(sum(m.quantity) filter (where m.movement_type in ('RECEIPT', 'RECEIPT_CANCEL')), 0)
+    into v_total, v_received
+  from public.pharmacy_stock_movements m where m.batch_id = new.batch_id;
   if v_total < 0 then
     select p.dispensing_unit into v_unit from public.pharmacy_products p where p.id = new.product_id;
     raise exception 'Stock insuffisant dans le lot % : % % disponible(s).', v_batch.batch_number,
@@ -330,6 +387,7 @@ begin
   end if;
   update public.pharmacy_batches
      set quantity_available = v_total,
+         quantity_received = v_received,
          unit_cost = case when new.movement_type = 'RECEIPT' and new.unit_cost is not null then new.unit_cost
                           else unit_cost end
    where id = new.batch_id;
@@ -341,12 +399,15 @@ create trigger apply_movement after insert on public.pharmacy_stock_movements
   for each row execute function app.apply_pharmacy_movement();
 
 -- Verrou en base, quel que soit le chemin :
---   * rien ne s'efface (un produit se désactive) ;
---   * un mouvement ne se modifie pas (une erreur se corrige par un autre mouvement) ; une
---     réception ne change que pour être annulée (une seule fois) ;
---   * un lot naît vide ; son produit ne change pas ; son numéro et sa péremption ne changent que
---     par correct_pharmacy_batch ; sa quantité disponible est TOUJOURS la somme de ses mouvements
---     et son coût d'achat celui d'une de ses réceptions.
+--   * rien ne s'efface (un produit se suspend ou se retire, un fournisseur se suspend) ;
+--   * un mouvement ne se modifie pas (une erreur se corrige par une opération inverse) ; une
+--     réception ne change que pour être annulée (une seule fois) ; une désignation de pharmacien
+--     responsable ne change que pour être close (une seule fois) ;
+--   * un lot naît vide et disponible ou en quarantaine ; son produit, sa réception et son
+--     fournisseur d'origine ne changent pas ; son numéro et ses dates ne changent que par
+--     correct_pharmacy_batch (la date de fabrication peut être complétée à une réception) ; son
+--     statut que par set_pharmacy_batch_status ; ses quantités sont TOUJOURS les sommes de ses
+--     mouvements et son coût d'achat celui d'une de ses réceptions.
 create or replace function app.guard_pharmacy()
 returns trigger
 language plpgsql
@@ -357,11 +418,11 @@ begin
     raise exception 'Les données de la pharmacie ne s''effacent pas en masse.' using errcode = '22023';
   end if;
   if tg_op = 'DELETE' then
-    raise exception 'Les données de la pharmacie ne s''effacent pas (désactivez le produit ou faites un mouvement).'
+    raise exception 'Les données de la pharmacie ne s''effacent pas (suspendez ou retirez, ou faites un mouvement).'
       using errcode = '22023';
   end if;
   if tg_table_name = 'pharmacy_stock_movements' then
-    raise exception 'Un mouvement de stock ne se modifie pas : corrigez-le par un autre mouvement.' using errcode = '22023';
+    raise exception 'Un mouvement de stock ne se modifie pas : corrigez-le par une opération inverse.' using errcode = '22023';
   end if;
   if tg_table_name = 'pharmacy_receipts' then
     if old.cancelled_at is not null
@@ -372,25 +433,48 @@ begin
     end if;
     return new;
   end if;
-  -- pharmacy_batches
-  if tg_op = 'INSERT' then
-    if new.quantity_available <> 0 then
-      raise exception 'Un lot entre en stock par une réception.' using errcode = '22023';
+  if tg_table_name = 'pharmacy_responsibles' then
+    if old.ends_on is not null
+       or (to_jsonb(new) - array['ends_on', 'end_reason', 'updated_at', 'updated_by'])
+          <> (to_jsonb(old) - array['ends_on', 'end_reason', 'updated_at', 'updated_by']) then
+      raise exception 'Une désignation de pharmacien responsable ne se modifie pas : clôturez-la et désignez de nouveau.'
+        using errcode = '22023';
     end if;
     return new;
   end if;
-  if new.product_id <> old.product_id or new.facility_id <> old.facility_id or new.organization_id <> old.organization_id then
-    raise exception 'Le produit d''un lot ne change pas.' using errcode = '22023';
+  -- pharmacy_batches
+  if tg_op = 'INSERT' then
+    if new.quantity_available <> 0 or new.quantity_received <> 0 then
+      raise exception 'Un lot entre en stock par une réception.' using errcode = '22023';
+    end if;
+    if new.status not in ('AVAILABLE', 'QUARANTINE') then
+      raise exception 'Un nouveau lot est disponible ou en quarantaine.' using errcode = '22023';
+    end if;
+    return new;
+  end if;
+  if new.product_id <> old.product_id or new.facility_id <> old.facility_id or new.organization_id <> old.organization_id
+     or new.receipt_id <> old.receipt_id or new.supplier_id <> old.supplier_id then
+    raise exception 'Le produit, la réception et le fournisseur d''origine d''un lot ne changent pas.' using errcode = '22023';
   end if;
   if (new.batch_number <> old.batch_number or new.expiry_date <> old.expiry_date
-      or new.correction_reason is distinct from old.correction_reason)
+      or new.correction_reason is distinct from old.correction_reason
+      or (new.manufactured_on is distinct from old.manufactured_on and old.manufactured_on is not null))
      and current_setting('sigap.pharmacy_batch_correction', true) is distinct from old.id::text then
-    raise exception 'Le numéro et la péremption d''un lot se corrigent par « Corriger le lot », avec un motif.'
+    raise exception 'Le numéro et les dates d''un lot se corrigent par « Corriger le lot », avec un motif.'
       using errcode = '22023';
   end if;
-  if new.quantity_available <> old.quantity_available
-     and new.quantity_available <> (select coalesce(sum(m.quantity), 0) from public.pharmacy_stock_movements m
-                                    where m.batch_id = old.id) then
+  if (new.status <> old.status or new.status_reason is distinct from old.status_reason
+      or new.status_changed_at is distinct from old.status_changed_at
+      or new.status_changed_by is distinct from old.status_changed_by)
+     and current_setting('sigap.pharmacy_batch_status', true) is distinct from old.id::text then
+    raise exception 'Le statut d''un lot change par « Bloquer / débloquer le lot », avec un motif.' using errcode = '22023';
+  end if;
+  if (new.quantity_available <> old.quantity_available
+      and new.quantity_available <> (select coalesce(sum(m.quantity), 0) from public.pharmacy_stock_movements m
+                                     where m.batch_id = old.id))
+     or (new.quantity_received <> old.quantity_received
+         and new.quantity_received <> (select coalesce(sum(m.quantity), 0) from public.pharmacy_stock_movements m
+                                       where m.batch_id = old.id and m.movement_type in ('RECEIPT', 'RECEIPT_CANCEL'))) then
     raise exception 'La quantité d''un lot ne change que par un mouvement de stock.' using errcode = '22023';
   end if;
   if new.unit_cost is distinct from old.unit_cost
@@ -412,13 +496,14 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['pharmacy_products', 'pharmacy_receipts', 'pharmacy_batches', 'pharmacy_stock_movements'] loop
+  foreach t in array array['pharmacy_settings', 'pharmacy_responsibles', 'pharmacy_suppliers', 'pharmacy_products',
+                           'pharmacy_receipts', 'pharmacy_batches', 'pharmacy_stock_movements'] loop
     execute format('create trigger guard_delete before delete on public.%I
                       for each row execute function app.guard_pharmacy()', t);
     execute format('create trigger guard_truncate before truncate on public.%I
                       for each statement execute function app.guard_pharmacy()', t);
   end loop;
-  foreach t in array array['pharmacy_receipts', 'pharmacy_stock_movements'] loop
+  foreach t in array array['pharmacy_responsibles', 'pharmacy_receipts', 'pharmacy_stock_movements'] loop
     execute format('create trigger guard_update before update on public.%I
                       for each row execute function app.guard_pharmacy()', t);
   end loop;
@@ -426,14 +511,29 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- Lecture : produits pour toute l'organisation (les prescripteurs les verront à l'ordonnance) ;
--- stock, réceptions et mouvements avec pharmacy.view. Écriture par les fonctions.
+-- Lecture : produits et paramètres pour toute l'organisation (les soignants verront les
+-- produits dans leurs demandes) ; fournisseurs avec pharmacy.view (un établissement suffit) ;
+-- stock, réceptions, mouvements et pharmacien responsable avec pharmacy.view sur
+-- l'établissement (le responsable aussi pour qui gère les comptes). Écriture par les fonctions.
 -- -----------------------------------------------------------------------------
+alter table public.pharmacy_settings enable row level security;
+alter table public.pharmacy_responsibles enable row level security;
+alter table public.pharmacy_suppliers enable row level security;
 alter table public.pharmacy_products enable row level security;
 alter table public.pharmacy_receipts enable row level security;
 alter table public.pharmacy_batches enable row level security;
 alter table public.pharmacy_stock_movements enable row level security;
 
+create policy pharmacy_settings_select on public.pharmacy_settings
+  for select to authenticated
+  using (organization_id = (select app.current_organization_id()));
+create policy pharmacy_responsibles_select on public.pharmacy_responsibles
+  for select to authenticated
+  using (organization_id = (select app.current_organization_id())
+         and (app.has_permission('pharmacy.view', facility_id) or app.has_permission('admin.manage_users', facility_id)));
+create policy pharmacy_suppliers_select on public.pharmacy_suppliers
+  for select to authenticated
+  using (organization_id = (select app.current_organization_id()) and (select app.has_permission('pharmacy.view')));
 create policy pharmacy_products_select on public.pharmacy_products
   for select to authenticated
   using (organization_id = (select app.current_organization_id()));
@@ -447,12 +547,14 @@ create policy pharmacy_stock_movements_select on public.pharmacy_stock_movements
   for select to authenticated
   using (organization_id = (select app.current_organization_id()) and app.has_permission('pharmacy.view', facility_id));
 
-revoke all on public.pharmacy_products, public.pharmacy_receipts, public.pharmacy_batches,
-  public.pharmacy_stock_movements from anon;
-revoke insert, update, delete, truncate, references, trigger on public.pharmacy_products, public.pharmacy_receipts,
-  public.pharmacy_batches, public.pharmacy_stock_movements from authenticated;
-grant select on public.pharmacy_products, public.pharmacy_receipts, public.pharmacy_batches,
-  public.pharmacy_stock_movements to authenticated;
+revoke all on public.pharmacy_settings, public.pharmacy_responsibles, public.pharmacy_suppliers,
+  public.pharmacy_products, public.pharmacy_receipts, public.pharmacy_batches, public.pharmacy_stock_movements from anon;
+revoke insert, update, delete, truncate, references, trigger on public.pharmacy_settings, public.pharmacy_responsibles,
+  public.pharmacy_suppliers, public.pharmacy_products, public.pharmacy_receipts, public.pharmacy_batches,
+  public.pharmacy_stock_movements from authenticated;
+grant select on public.pharmacy_settings, public.pharmacy_responsibles, public.pharmacy_suppliers,
+  public.pharmacy_products, public.pharmacy_receipts, public.pharmacy_batches, public.pharmacy_stock_movements
+  to authenticated;
 
 -- Journal d'audit : la pharmacie n'y est visible qu'avec pharmacy.view (sinon identique à 20261216000300).
 drop policy audit_logs_select on public.audit_logs;
@@ -479,15 +581,17 @@ create policy audit_logs_select on public.audit_logs
 -- Aides internes
 -- -----------------------------------------------------------------------------
 
--- Délai d'alerte de péremption (jours).
-create or replace function app.pharmacy_expiry_alert_days()
+-- Délai d'alerte de péremption (jours) de l'organisation : paramètre, 90 jours par défaut.
+create or replace function app.pharmacy_expiry_alert_days(p_organization_id uuid)
 returns integer
 language sql
-immutable
+stable
 set search_path = ''
-as $$ select 90 $$;
-revoke all on function app.pharmacy_expiry_alert_days() from public;
-grant execute on function app.pharmacy_expiry_alert_days() to authenticated, service_role;
+as $$
+  select coalesce((select s.expiry_alert_days from public.pharmacy_settings s
+                   where s.organization_id = p_organization_id), 90)
+$$;
+revoke all on function app.pharmacy_expiry_alert_days(uuid) from public;
 
 create or replace function app.check_pharmacy_catalog_right()
 returns uuid
@@ -500,7 +604,7 @@ declare
 begin
   if v_org is null or not exists (select 1 from app.current_facility_ids() f
                                   where app.has_permission('pharmacy.manage_catalog', f)) then
-    raise exception 'Vous n''avez pas le droit de gérer les produits de la pharmacie.' using errcode = '42501';
+    raise exception 'Vous n''avez pas le droit de gérer le référentiel de la pharmacie.' using errcode = '42501';
   end if;
   return v_org;
 end;
@@ -533,12 +637,8 @@ end;
 $$;
 revoke all on function app.lock_pharmacy_batch(uuid, text, text) from public;
 
--- =============================================================================
--- Aides : date de péremption, lignes de réception
--- =============================================================================
-
--- Date de péremption saisie : AAAA-MM-JJ, JJ/MM/AAAA, ou au mois près (AAAA-MM, MM/AAAA) =
--- dernier jour du mois (« EXP 03/2028 » = utilisable jusqu'au 31/03/2028). Null si illisible.
+-- Date saisie : AAAA-MM-JJ, JJ/MM/AAAA, ou au mois près (AAAA-MM, MM/AAAA) = dernier jour du
+-- mois (« EXP 03/2028 » = utilisable jusqu'au 31/03/2028). Null si illisible.
 create or replace function app.parse_expiry_date(p_text text)
 returns date
 language plpgsql
@@ -565,6 +665,29 @@ $$;
 revoke all on function app.parse_expiry_date(text) from public;
 grant execute on function app.parse_expiry_date(text) to authenticated, service_role;
 
+-- Date de fabrication saisie : jour précis, ou mois (= PREMIER jour du mois : « MFG 03/2026 »).
+create or replace function app.parse_manufacturing_date(p_text text)
+returns date
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v text := btrim(coalesce(p_text, ''));
+begin
+  if v ~ '^[0-9]{4}-[0-9]{2}$' then
+    return make_date(substr(v, 1, 4)::int, substr(v, 6, 2)::int, 1);
+  elsif v ~ '^[0-9]{2}/[0-9]{4}$' then
+    return make_date(substr(v, 4, 4)::int, substr(v, 1, 2)::int, 1);
+  end if;
+  return app.parse_expiry_date(v);
+exception when datetime_field_overflow or invalid_datetime_format then
+  return null;
+end;
+$$;
+revoke all on function app.parse_manufacturing_date(text) from public;
+grant execute on function app.parse_manufacturing_date(text) to authenticated, service_role;
+
 -- Entier positif lu dans une ligne JSON (nombre entier ou texte de chiffres), sinon null.
 create or replace function app.jsonb_int(p_value jsonb)
 returns bigint
@@ -579,31 +702,274 @@ $$;
 revoke all on function app.jsonb_int(jsonb) from public;
 
 -- =============================================================================
+-- Paramètres
+-- =============================================================================
+create or replace function public.set_pharmacy_settings(p_expiry_alert_days integer)
+returns public.pharmacy_settings
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid := app.check_pharmacy_catalog_right();
+  v_row public.pharmacy_settings;
+begin
+  if p_expiry_alert_days is null or p_expiry_alert_days not between 1 and 730 then
+    raise exception 'Délai d''alerte de péremption : entre 1 et 730 jours.' using errcode = '22023';
+  end if;
+  insert into public.pharmacy_settings (organization_id, expiry_alert_days, updated_by)
+  values (v_org, p_expiry_alert_days, auth.uid())
+  on conflict (organization_id) do update
+    set expiry_alert_days = excluded.expiry_alert_days, updated_by = excluded.updated_by
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+comment on function public.set_pharmacy_settings is 'Règle le délai d''alerte de péremption (pharmacy.manage_catalog).';
+
+-- =============================================================================
+-- Pharmacien responsable
+-- =============================================================================
+
+-- designate_pharmacy_responsible : désigne le pharmacien responsable d'un établissement à partir
+-- d'une date. La désignation en cours, s'il y en a une, se termine la veille. Le pharmacien doit
+-- avoir un compte actif avec le rôle PHARMACIEN sur cet établissement. Réservé à qui gère les
+-- comptes de cet établissement (sur décision de la direction).
+create or replace function public.designate_pharmacy_responsible(
+  p_facility_id    uuid,
+  p_pharmacist_id  uuid,
+  p_starts_on      date,
+  p_license_number text,
+  p_qualification  text default null,
+  p_notes          text default null
+)
+returns public.pharmacy_responsibles
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org     uuid := app.current_organization_id();
+  v_today   date;
+  v_license text := app.optional_text(p_license_number, 50, 'Numéro d''inscription à l''Ordre');
+  v_current public.pharmacy_responsibles;
+  v_row     public.pharmacy_responsibles;
+begin
+  if v_org is null or p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('admin.manage_users', p_facility_id) then
+    raise exception 'Vous n''avez pas le droit de désigner le pharmacien responsable de cet établissement.'
+      using errcode = '42501';
+  end if;
+  v_today := app.org_today(v_org);
+  if p_starts_on is null or p_starts_on < v_today - 30 or p_starts_on > v_today + 90 then
+    raise exception 'Date de prise de fonction : entre il y a 30 jours et dans 90 jours.' using errcode = '22023';
+  end if;
+  if v_license is null then
+    raise exception 'Indiquez le numéro d''inscription à l''Ordre des pharmaciens (ou le justificatif d''habilitation).'
+      using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.profiles pr
+                 join public.user_roles ur on ur.user_id = pr.id
+                 join public.roles r on r.id = ur.role_id
+                 where pr.id = p_pharmacist_id and pr.organization_id = v_org and pr.status = 'ACTIVE'
+                   and r.code = 'PHARMACIEN' and ur.status = 'ACTIVE'
+                   and (ur.facility_id is null or ur.facility_id = p_facility_id)
+                   and ur.valid_from <= now() and (ur.valid_to is null or ur.valid_to > now())) then
+    raise exception 'Cette personne n''a pas de compte actif de pharmacien dans cet établissement.' using errcode = '22023';
+  end if;
+
+  -- Une désignation à la fois par établissement : on travaille sous verrou de l'établissement.
+  perform 1 from public.facilities f where f.id = p_facility_id for update;
+  select r.* into v_current from public.pharmacy_responsibles r
+  where r.facility_id = p_facility_id and r.ends_on is null;
+  if v_current.id is not null then
+    if p_starts_on <= v_current.starts_on then
+      raise exception 'La désignation en cours commence le % : la nouvelle doit commencer après.',
+        to_char(v_current.starts_on, 'DD/MM/YYYY') using errcode = '22023';
+    end if;
+    update public.pharmacy_responsibles
+       set ends_on = p_starts_on - 1, end_reason = 'Remplacé par une nouvelle désignation'
+     where id = v_current.id;
+  end if;
+  if exists (select 1 from public.pharmacy_responsibles r
+             where r.facility_id = p_facility_id and r.ends_on >= p_starts_on) then
+    raise exception 'Une désignation précédente couvre déjà cette date.' using errcode = '22023';
+  end if;
+
+  insert into public.pharmacy_responsibles (organization_id, facility_id, pharmacist_id, license_number, qualification,
+                                            starts_on, notes, designated_by)
+  values (v_org, p_facility_id, p_pharmacist_id, v_license, app.optional_text(p_qualification, 150, 'Qualification'),
+          p_starts_on, app.optional_text(p_notes, 500, 'Remarques'), auth.uid())
+  returning * into v_row;
+  perform app.emit_event('pharmacy.responsible_designated', 'pharmacy_responsible', v_row.id, v_row.facility_id,
+                         '{}'::jsonb);
+  return v_row;
+end;
+$$;
+comment on function public.designate_pharmacy_responsible is
+  'Désigne le pharmacien responsable d''un établissement à partir d''une date (admin.manage_users).';
+
+-- end_pharmacy_responsibility : clôt la désignation en cours (départ sans remplaçant connu).
+create or replace function public.end_pharmacy_responsibility(p_id uuid, p_ends_on date, p_reason text)
+returns public.pharmacy_responsibles
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row    public.pharmacy_responsibles;
+  v_reason text := app.optional_text(p_reason, 300, 'Motif');
+begin
+  select r.* into v_row from public.pharmacy_responsibles r
+  where r.id = p_id and r.organization_id = app.current_organization_id();
+  if not found or v_row.facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('admin.manage_users', v_row.facility_id) then
+    raise exception 'Vous n''avez pas le droit de clore cette désignation.' using errcode = '42501';
+  end if;
+  select r.* into v_row from public.pharmacy_responsibles r where r.id = p_id for update;
+  if v_row.ends_on is not null then
+    raise exception 'Cette désignation est déjà close.' using errcode = '22023';
+  end if;
+  if p_ends_on is null or p_ends_on < v_row.starts_on or p_ends_on > app.org_today(v_row.organization_id) + 90 then
+    raise exception 'Date de fin : pas avant la prise de fonction (%), ni à plus de 90 jours.',
+      to_char(v_row.starts_on, 'DD/MM/YYYY') using errcode = '22023';
+  end if;
+  if v_reason is null then
+    raise exception 'Indiquez le motif de la fin de responsabilité.' using errcode = '22023';
+  end if;
+  update public.pharmacy_responsibles set ends_on = p_ends_on, end_reason = v_reason where id = p_id
+  returning * into v_row;
+  perform app.emit_event('pharmacy.responsibility_ended', 'pharmacy_responsible', v_row.id, v_row.facility_id,
+                         '{}'::jsonb);
+  return v_row;
+end;
+$$;
+comment on function public.end_pharmacy_responsibility is
+  'Clôt la désignation du pharmacien responsable, avec un motif (admin.manage_users).';
+
+-- =============================================================================
+-- Fournisseurs
+-- =============================================================================
+
+-- save_pharmacy_supplier : crée (p_id vide) ou modifie un fournisseur. « Agréé » exige un
+-- justificatif d'habilitation ; « suspendu » un motif.
+create or replace function public.save_pharmacy_supplier(
+  p_id                       uuid,
+  p_name                     text,
+  p_supplier_type            text,
+  p_status                   text,
+  p_authorization_reference  text default null,
+  p_authorization_expires_on date default null,
+  p_status_reason            text default null,
+  p_tax_id                   text default null,
+  p_address                  text default null,
+  p_phone                    text default null,
+  p_email                    text default null,
+  p_contact_name             text default null,
+  p_contact_phone            text default null,
+  p_notes                    text default null,
+  p_expected_updated_at      timestamptz default null
+)
+returns public.pharmacy_suppliers
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org    uuid := app.check_pharmacy_catalog_right();
+  v_row    public.pharmacy_suppliers;
+  v_name   text := app.optional_text(p_name, 150, 'Raison sociale');
+  v_auth   text := app.optional_text(p_authorization_reference, 100, 'Justificatif d''habilitation');
+  v_reason text := app.optional_text(p_status_reason, 300, 'Motif');
+  v_email  text := app.optional_text(p_email, 150, 'Courriel');
+begin
+  if v_name is null then
+    raise exception 'Raison sociale : obligatoire.' using errcode = '22023';
+  end if;
+  if p_supplier_type is null or p_supplier_type not in ('WHOLESALER', 'MANUFACTURER', 'CENTRAL_PURCHASING', 'OTHER') then
+    raise exception 'Catégorie : grossiste-répartiteur, fabricant, centrale d''achat ou autre.' using errcode = '22023';
+  end if;
+  if p_status is null or p_status not in ('APPROVED', 'PENDING', 'SUSPENDED') then
+    raise exception 'Statut : agréé, en attente de justificatif ou suspendu.' using errcode = '22023';
+  end if;
+  if p_status = 'APPROVED' and v_auth is null then
+    raise exception 'Un fournisseur agréé a un justificatif d''habilitation (numéro d''agrément ou d''autorisation).'
+      using errcode = '22023';
+  end if;
+  if p_status = 'APPROVED' and p_authorization_expires_on < app.org_today(v_org) then
+    raise exception 'Le justificatif d''habilitation a expiré le % : il ne permet pas d''agréer ce fournisseur.',
+      to_char(p_authorization_expires_on, 'DD/MM/YYYY') using errcode = '22023';
+  end if;
+  if p_status = 'SUSPENDED' and v_reason is null then
+    raise exception 'Indiquez pourquoi ce fournisseur est suspendu.' using errcode = '22023';
+  end if;
+  if v_email is not null and v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'Courriel invalide.' using errcode = '22023';
+  end if;
+
+  if p_id is null then
+    insert into public.pharmacy_suppliers (organization_id, name, supplier_type, tax_id, address, phone, email,
+                                           contact_name, contact_phone, authorization_reference,
+                                           authorization_expires_on, status, status_reason, notes)
+    values (v_org, v_name, p_supplier_type, app.optional_text(p_tax_id, 30, 'Numéro IFU'),
+            app.optional_text(p_address, 300, 'Adresse'), app.optional_text(p_phone, 30, 'Téléphone'), v_email,
+            app.optional_text(p_contact_name, 150, 'Représentant'),
+            app.optional_text(p_contact_phone, 30, 'Téléphone du représentant'), v_auth, p_authorization_expires_on,
+            p_status, v_reason, app.optional_text(p_notes, 500, 'Remarques'))
+    returning * into v_row;
+  else
+    select s.* into v_row from public.pharmacy_suppliers s where s.id = p_id and s.organization_id = v_org for update;
+    if not found then
+      raise exception 'Ce fournisseur est introuvable.' using errcode = 'P0002';
+    end if;
+    if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
+      raise exception 'Ce fournisseur a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
+    end if;
+    update public.pharmacy_suppliers
+       set name = v_name, supplier_type = p_supplier_type, tax_id = app.optional_text(p_tax_id, 30, 'Numéro IFU'),
+           address = app.optional_text(p_address, 300, 'Adresse'), phone = app.optional_text(p_phone, 30, 'Téléphone'),
+           email = v_email, contact_name = app.optional_text(p_contact_name, 150, 'Représentant'),
+           contact_phone = app.optional_text(p_contact_phone, 30, 'Téléphone du représentant'),
+           authorization_reference = v_auth, authorization_expires_on = p_authorization_expires_on,
+           status = p_status, status_reason = v_reason, notes = app.optional_text(p_notes, 500, 'Remarques')
+     where id = p_id
+    returning * into v_row;
+  end if;
+  return v_row;
+exception when unique_violation then
+  raise exception 'Un fournisseur porte déjà ce nom.' using errcode = '23505';
+end;
+$$;
+comment on function public.save_pharmacy_supplier is 'Crée ou modifie un fournisseur de la pharmacie (pharmacy.manage_catalog).';
+
+-- =============================================================================
 -- Produits
 -- =============================================================================
 
--- save_pharmacy_product : crée (p_id vide) ou modifie un produit. Le prix de vente est celui de
--- l'acte relié ; changer ou retirer cet acte ensuite est réservé à ceux qui gèrent les prix.
--- Dès qu'un produit a un prix ou du stock, sa nature (type, forme, dosage, unité, médicament
--- relié) ne change plus : on crée un autre produit (sinon le stock ou le prix changeraient de
--- produit sans bruit).
+-- save_pharmacy_product : crée (p_id vide) ou modifie un produit. Dès qu'un produit a du stock
+-- (un lot), sa nature (catégorie, forme, dosage, unité, médicament relié) ne change plus : on
+-- crée un autre produit (sinon le stock changerait de produit sans bruit). Suspendre ou retirer
+-- un produit exige un motif ; son stock reste en place, bloqué pour les sorties normales.
 create or replace function public.save_pharmacy_product(
   p_id                      uuid,
   p_code                    text,
   p_name                    text,
-  p_product_type            text,
+  p_category                text,
   p_dispensing_unit         text,
   p_form                    text    default null,
   p_strength                text    default null,
+  p_inn                     text    default null,
+  p_brand_name              text    default null,
   p_medication_id           uuid    default null,
-  p_service_catalog_id      uuid    default null,
   p_requires_prescription   boolean default null,
+  p_storage_conditions      text    default null,
+  p_purchase_unit           text    default null,
+  p_units_per_purchase_unit integer default 1,
   p_minimum_stock           integer default 0,
   p_maximum_stock           integer default null,
-  p_is_active               boolean default true,
-  p_expected_updated_at     timestamptz default null,
-  p_purchase_unit           text    default null,
-  p_units_per_purchase_unit integer default 1
+  p_status                  text    default 'ACTIVE',
+  p_status_reason           text    default null,
+  p_expected_updated_at     timestamptz default null
 )
 returns public.pharmacy_products
 language plpgsql
@@ -618,9 +984,13 @@ declare
   v_unit     text := app.clean_text(p_dispensing_unit);
   v_form     text := app.optional_text(p_form, 50, 'Forme');
   v_strength text := app.optional_text(p_strength, 50, 'Dosage');
+  v_inn      text := app.optional_text(p_inn, 150, 'DCI');
+  v_brand    text := app.optional_text(p_brand_name, 100, 'Nom commercial');
+  v_storage  text := app.optional_text(p_storage_conditions, 200, 'Conditions de conservation');
   v_purchase text := app.optional_text(p_purchase_unit, 30, 'Conditionnement d''achat');
+  v_reason   text := app.optional_text(p_status_reason, 300, 'Motif');
+  v_status   text := coalesce(p_status, 'ACTIVE');
   v_rx       boolean;
-  v_stock    bigint;
 begin
   if v_code is null or v_code !~ '^[A-Z][A-Z0-9_-]*$' or length(v_code) > 30 then
     raise exception 'Code : commence par une lettre ; lettres majuscules, chiffres, tiret ou tiret bas (30 caractères au plus).'
@@ -629,8 +999,10 @@ begin
   if v_name is null or length(v_name) > 150 then
     raise exception 'Désignation : obligatoire, 150 caractères au plus.' using errcode = '22023';
   end if;
-  if p_product_type is null or p_product_type not in ('MEDICATION', 'CONSUMABLE') then
-    raise exception 'Type : médicament ou consommable.' using errcode = '22023';
+  if p_category is null
+     or p_category not in ('MEDICATION', 'MEDICAL_DEVICE', 'CONSUMABLE', 'REAGENT', 'LAB_PRODUCT', 'OTHER') then
+    raise exception 'Catégorie : médicament, dispositif médical, consommable médical, réactif, produit de laboratoire ou autre.'
+      using errcode = '22023';
   end if;
   if v_unit is null or length(v_unit) > 30 then
     raise exception 'Unité de délivrance : obligatoire (comprimé, ampoule, flacon…), 30 caractères au plus.'
@@ -648,7 +1020,16 @@ begin
   if p_maximum_stock is not null and (p_maximum_stock not between 1 and 1000000 or p_maximum_stock < p_minimum_stock) then
     raise exception 'Stock maximum : au moins égal au stock minimum (1 000 000 au plus).' using errcode = '22023';
   end if;
-  if p_medication_id is not null and p_product_type <> 'MEDICATION' then
+  if v_status not in ('ACTIVE', 'SUSPENDED', 'WITHDRAWN') then
+    raise exception 'Statut : actif, suspendu ou retiré.' using errcode = '22023';
+  end if;
+  if v_status <> 'ACTIVE' and v_reason is null then
+    raise exception 'Indiquez pourquoi ce produit est suspendu ou retiré.' using errcode = '22023';
+  end if;
+  if v_status = 'ACTIVE' then
+    v_reason := null;
+  end if;
+  if p_medication_id is not null and p_category <> 'MEDICATION' then
     raise exception 'Seul un médicament se relie au référentiel des médicaments.' using errcode = '22023';
   end if;
   if p_medication_id is not null then
@@ -660,12 +1041,13 @@ begin
   end if;
 
   if p_id is null then
-    insert into public.pharmacy_products (organization_id, code, name, product_type, form, strength, dispensing_unit,
-                                          medication_id, service_catalog_id, requires_prescription, purchase_unit,
-                                          units_per_purchase_unit, minimum_stock, maximum_stock, is_active)
-    values (v_org, v_code, v_name, p_product_type, v_form, v_strength, v_unit, p_medication_id, p_service_catalog_id,
-            coalesce(p_requires_prescription, v_rx, false), v_purchase, p_units_per_purchase_unit, p_minimum_stock,
-            p_maximum_stock, coalesce(p_is_active, true))
+    insert into public.pharmacy_products (organization_id, code, name, category, inn, brand_name, form, strength,
+                                          dispensing_unit, purchase_unit, units_per_purchase_unit, medication_id,
+                                          requires_prescription, storage_conditions, minimum_stock, maximum_stock,
+                                          status, status_reason)
+    values (v_org, v_code, v_name, p_category, v_inn, v_brand, v_form, v_strength, v_unit, v_purchase,
+            p_units_per_purchase_unit, p_medication_id, coalesce(p_requires_prescription, v_rx, false), v_storage,
+            p_minimum_stock, p_maximum_stock, v_status, v_reason)
     returning * into v_row;
   else
     select p.* into v_row from public.pharmacy_products p where p.id = p_id and p.organization_id = v_org for update;
@@ -675,45 +1057,29 @@ begin
     if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
       raise exception 'Ce produit a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
     end if;
-    -- Changer ou retirer l'acte relié change le prix de vente : réservé à ceux qui gèrent les
-    -- prix. Relier un premier acte à un produit interne (qui devient vendable) reste possible,
-    -- comme à la création.
-    if v_row.service_catalog_id is not null and p_service_catalog_id is distinct from v_row.service_catalog_id
-       and not app.has_org_permission('billing.manage_prices') then
-      raise exception 'Seule la direction financière peut changer l''acte (le prix de vente) relié à un produit.'
-        using errcode = '42501';
-    end if;
-    if (v_row.service_catalog_id is not null or exists (select 1 from public.pharmacy_batches b where b.product_id = p_id))
-       and (p_product_type <> v_row.product_type or v_unit <> v_row.dispensing_unit
+    if exists (select 1 from public.pharmacy_batches b where b.product_id = p_id)
+       and (p_category <> v_row.category or v_unit <> v_row.dispensing_unit
             or v_form is distinct from v_row.form or v_strength is distinct from v_row.strength
             or p_medication_id is distinct from v_row.medication_id) then
-      raise exception 'Ce produit a déjà un prix ou du stock : son type, sa forme, son dosage, son unité (%) et son médicament ne changent plus (créez un autre produit).',
+      raise exception 'Ce produit a déjà du stock : sa catégorie, sa forme, son dosage, son unité (%) et son médicament ne changent plus (créez un autre produit).',
         v_row.dispensing_unit using errcode = '22023';
     end if;
-    if not coalesce(p_is_active, true) and v_row.is_active then
-      select coalesce(sum(b.quantity_available), 0) into v_stock from public.pharmacy_batches b where b.product_id = p_id;
-      if v_stock > 0 then
-        raise exception 'Il reste % %(s) en stock (lots périmés compris) : sortez-les avant de désactiver le produit.',
-          v_stock, v_row.dispensing_unit using errcode = '22023';
-      end if;
-    end if;
     update public.pharmacy_products
-       set code = v_code, name = v_name, product_type = p_product_type, form = v_form, strength = v_strength,
-           dispensing_unit = v_unit, medication_id = p_medication_id, service_catalog_id = p_service_catalog_id,
+       set code = v_code, name = v_name, category = p_category, inn = v_inn, brand_name = v_brand, form = v_form,
+           strength = v_strength, dispensing_unit = v_unit, purchase_unit = v_purchase,
+           units_per_purchase_unit = p_units_per_purchase_unit, medication_id = p_medication_id,
            requires_prescription = coalesce(p_requires_prescription,
                                             case when p_medication_id is distinct from v_row.medication_id then v_rx end,
                                             v_row.requires_prescription),
-           purchase_unit = v_purchase, units_per_purchase_unit = p_units_per_purchase_unit,
-           minimum_stock = p_minimum_stock, maximum_stock = p_maximum_stock, is_active = coalesce(p_is_active, true)
+           storage_conditions = v_storage, minimum_stock = p_minimum_stock, maximum_stock = p_maximum_stock,
+           status = v_status, status_reason = v_reason
      where id = p_id
     returning * into v_row;
   end if;
   return v_row;
 exception
   when unique_violation then
-    raise exception 'Ce code de produit ou cet acte du catalogue est déjà utilisé.' using errcode = '23505';
-  when foreign_key_violation then
-    raise exception 'Choisissez un acte du catalogue des prix de cette organisation.' using errcode = '22023';
+    raise exception 'Ce code de produit est déjà utilisé.' using errcode = '23505';
 end;
 $$;
 comment on function public.save_pharmacy_product is 'Crée ou modifie un produit de la pharmacie (pharmacy.manage_catalog).';
@@ -722,20 +1088,24 @@ comment on function public.save_pharmacy_product is 'Crée ou modifie un produit
 -- Réception d'une livraison, et son annulation
 -- =============================================================================
 
--- record_pharmacy_receipt : le pharmacien enregistre une livraison. Chaque ligne :
---   {"product_id", "batch_number", "expiry_date",
+-- record_pharmacy_receipt : enregistre une livraison d'un fournisseur agréé, justifiée par une
+-- facture et/ou un bon de livraison. Chaque ligne :
+--   {"product_id", "batch_number", "expiry_date", "manufactured_on" (facultatif),
 --    "quantity" (en unités de délivrance) OU "packs" (en conditionnements d'achat),
---    "unit_cost" (par unité de délivrance) OU "pack_cost" (par conditionnement, ramené à l'unité
---    et arrondi au franc), facultatifs}. Une clé présente mais nulle compte comme absente.
--- Un lot déjà connu (même produit, même numéro) est complété, à condition que la péremption soit
--- la même. Un lot déjà périmé n'entre pas en stock. Les lignes sont traitées dans un ordre fixe
--- (produit, lot) pour que deux réceptions simultanées ne se bloquent pas l'une l'autre.
+--    "unit_cost" (par unité) OU "pack_cost" (par conditionnement, ramené à l'unité et arrondi au
+--    franc), facultatifs, "quarantine" (true : le nouveau lot attend un contrôle avant usage)}.
+-- Une clé présente mais nulle compte comme absente. Un lot déjà connu (même produit, même
+-- numéro) est complété, à condition que la péremption soit la même et qu'il ne soit ni rappelé
+-- ni détérioré. Un lot déjà périmé n'entre pas en stock. Les lignes sont traitées dans un ordre
+-- fixe (produit, lot) pour que deux réceptions simultanées ne se bloquent pas l'une l'autre.
 create or replace function public.record_pharmacy_receipt(
   p_facility_id          uuid,
-  p_supplier_name        text,
+  p_supplier_id          uuid,
   p_lines                jsonb,
-  p_received_on          date default null,
+  p_invoice_number       text default null,
   p_delivery_note_number text default null,
+  p_order_reference      text default null,
+  p_received_on          date default null,
   p_notes                text default null,
   p_request_id           uuid default null
 )
@@ -747,7 +1117,9 @@ as $$
 declare
   v_org      uuid := app.current_organization_id();
   v_today    date;
+  v_received date;
   v_row      public.pharmacy_receipts;
+  v_supplier public.pharmacy_suppliers;
   v_rec      record;
   v_line     jsonb;
   v_label    text;
@@ -756,22 +1128,42 @@ declare
   v_product_id uuid;
   v_number   text;
   v_expiry   date;
+  v_mfg      date;
+  v_quarantine boolean;
   v_qty      bigint;
   v_cost     bigint;
-  v_supplier text := app.clean_text(p_supplier_name);
+  v_invoice  text := app.optional_text(p_invoice_number, 50, 'Numéro de facture');
+  v_delivery text := app.optional_text(p_delivery_note_number, 50, 'Numéro du bon de livraison');
   v_seen     text[] := array[]::text[];
 begin
   if v_org is null or p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
-     or not app.has_permission('pharmacy.manage_stock', p_facility_id) then
+     or not app.has_permission('pharmacy.receive', p_facility_id) then
     raise exception 'Vous n''avez pas le droit d''enregistrer une réception dans cet établissement.' using errcode = '42501';
   end if;
 
   v_today := app.org_today(v_org);
-  if v_supplier is null or length(v_supplier) > 150 then
-    raise exception 'Fournisseur : obligatoire, 150 caractères au plus.' using errcode = '22023';
-  end if;
-  if p_received_on is not null and (p_received_on > v_today or p_received_on < v_today - 90) then
+  v_received := coalesce(p_received_on, v_today);
+  if v_received > v_today or v_received < v_today - 90 then
     raise exception 'Date de réception : aujourd''hui ou dans les 90 derniers jours.' using errcode = '22023';
+  end if;
+  if v_invoice is null and v_delivery is null then
+    raise exception 'Indiquez la pièce qui justifie la réception : numéro de facture ou de bon de livraison.'
+      using errcode = '22023';
+  end if;
+  -- Fournisseur verrouillé en partage : une suspension attend la fin de la réception.
+  select s.* into v_supplier from public.pharmacy_suppliers s
+  where s.id = p_supplier_id and s.organization_id = v_org for share;
+  if v_supplier.id is null then
+    raise exception 'Choisissez le fournisseur dans la liste des fournisseurs.' using errcode = '22023';
+  end if;
+  if v_supplier.status <> 'APPROVED' then
+    raise exception 'Le fournisseur % n''est pas agréé (%) : la pharmacie ne peut pas recevoir sa livraison.',
+      v_supplier.name, case v_supplier.status when 'PENDING' then 'justificatif en attente' else 'suspendu' end
+      using errcode = '22023';
+  end if;
+  if v_supplier.authorization_expires_on < v_received then
+    raise exception 'Le justificatif d''habilitation du fournisseur % a expiré le % : mettez-le à jour avant de recevoir sa livraison.',
+      v_supplier.name, to_char(v_supplier.authorization_expires_on, 'DD/MM/YYYY') using errcode = '22023';
   end if;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' then
     raise exception 'Réception invalide : la liste des produits reçus est illisible.' using errcode = '22023';
@@ -785,10 +1177,11 @@ begin
 
   -- Même réception déjà enregistrée (double clic, réseau coupé, deux envois simultanés) : même
   -- résultat, rien de plus. L'index unique sur request_id fait attendre le second envoi.
-  insert into public.pharmacy_receipts (organization_id, facility_id, supplier_name, delivery_note_number, received_on,
-                                        notes, received_by, request_id)
-  values (v_org, p_facility_id, v_supplier, app.optional_text(p_delivery_note_number, 50, 'Numéro du bon de livraison'),
-          coalesce(p_received_on, v_today), app.optional_text(p_notes, 500, 'Remarques'), auth.uid(), p_request_id)
+  insert into public.pharmacy_receipts (organization_id, facility_id, supplier_id, invoice_number, delivery_note_number,
+                                        order_reference, received_on, notes, received_by, request_id)
+  values (v_org, p_facility_id, v_supplier.id, v_invoice, v_delivery,
+          app.optional_text(p_order_reference, 50, 'Référence de commande'), v_received,
+          app.optional_text(p_notes, 500, 'Remarques'), auth.uid(), p_request_id)
   on conflict (organization_id, request_id) do nothing
   returning * into v_row;
   if v_row.id is null then
@@ -817,7 +1210,7 @@ begin
     exception when invalid_text_representation then
       v_product_id := null;
     end;
-    -- Verrou partagé : une désactivation ou un changement d'unité attend la fin de la réception.
+    -- Verrou partagé : une suspension ou un changement d'unité attend la fin de la réception.
     select p.* into v_product from public.pharmacy_products p
     where p.id = v_product_id and p.organization_id = v_org
     for share;
@@ -825,8 +1218,9 @@ begin
       raise exception '% : produit introuvable.', v_label using errcode = '22023';
     end if;
     v_label := format('Ligne %s (%s)', v_rec.n, v_product.name);
-    if not v_product.is_active then
-      raise exception '% : ce produit n''est plus actif.', v_label using errcode = '22023';
+    if v_product.status <> 'ACTIVE' then
+      raise exception '% : ce produit est %, il ne se reçoit plus.', v_label,
+        case v_product.status when 'SUSPENDED' then 'suspendu' else 'retiré' end using errcode = '22023';
     end if;
 
     if jsonb_typeof(v_line -> 'batch_number') not in ('string', 'number') then
@@ -849,6 +1243,22 @@ begin
     if v_expiry > v_today + 3653 then
       raise exception '% : date de péremption invraisemblable (plus de 10 ans).', v_label using errcode = '22023';
     end if;
+    v_mfg := null;
+    if coalesce(v_line -> 'manufactured_on', 'null'::jsonb) <> 'null'::jsonb then
+      v_mfg := app.parse_manufacturing_date(v_line ->> 'manufactured_on');
+      if v_mfg is null then
+        raise exception '% : date de fabrication illisible (format 15/03/2026 ou 03/2026).', v_label
+          using errcode = '22023';
+      end if;
+      if v_mfg > v_received or v_mfg >= v_expiry then
+        raise exception '% : la date de fabrication doit précéder la réception et la péremption.', v_label
+          using errcode = '22023';
+      end if;
+    end if;
+    if coalesce(v_line -> 'quarantine', 'null'::jsonb) not in ('null'::jsonb, 'true'::jsonb, 'false'::jsonb) then
+      raise exception '% : « quarantaine » vaut oui ou non.', v_label using errcode = '22023';
+    end if;
+    v_quarantine := coalesce((v_line ->> 'quarantine')::boolean, false);
 
     -- Quantité : en unités de délivrance, ou en conditionnements d'achat convertis.
     if (coalesce(v_line -> 'quantity', 'null'::jsonb) <> 'null'::jsonb)
@@ -892,17 +1302,34 @@ begin
     v_seen := v_seen || (v_product.id::text || '|' || v_number);
 
     -- Lot existant ou nouveau (verrouillé dans le déclencheur des mouvements).
-    insert into public.pharmacy_batches (organization_id, facility_id, product_id, batch_number, expiry_date)
-    values (v_org, p_facility_id, v_product.id, v_number, v_expiry)
+    insert into public.pharmacy_batches (organization_id, facility_id, product_id, batch_number, manufactured_on,
+                                         expiry_date, receipt_id, supplier_id, status, status_reason, status_changed_at,
+                                         status_changed_by)
+    values (v_org, p_facility_id, v_product.id, v_number, v_mfg, v_expiry, v_row.id, v_supplier.id,
+            case when v_quarantine then 'QUARANTINE' else 'AVAILABLE' end,
+            case when v_quarantine then 'Contrôle à réception' end,
+            case when v_quarantine then now() end, case when v_quarantine then auth.uid() end)
     on conflict (facility_id, product_id, batch_number) do nothing
     returning * into v_batch;
     if v_batch.id is null then
       select b.* into v_batch from public.pharmacy_batches b
-      where b.facility_id = p_facility_id and b.product_id = v_product.id and b.batch_number = v_number;
-    end if;
-    if v_batch.expiry_date <> v_expiry then
-      raise exception '% : le lot % est déjà en stock avec la péremption du %. Vérifiez la date ; si la première saisie était fausse, corrigez le lot.',
-        v_label, v_number, to_char(v_batch.expiry_date, 'DD/MM/YYYY') using errcode = '22023';
+      where b.facility_id = p_facility_id and b.product_id = v_product.id and b.batch_number = v_number
+      for update;
+      if v_batch.expiry_date <> v_expiry then
+        raise exception '% : le lot % est déjà en stock avec la péremption du %. Vérifiez la date ; si la première saisie était fausse, corrigez le lot.',
+          v_label, v_number, to_char(v_batch.expiry_date, 'DD/MM/YYYY') using errcode = '22023';
+      end if;
+      if v_batch.status in ('RECALLED', 'DAMAGED') then
+        raise exception '% : le lot % est %, il ne se reçoit plus.', v_label, v_number,
+          case v_batch.status when 'RECALLED' then 'rappelé' else 'détérioré' end using errcode = '22023';
+      end if;
+      if v_mfg is not null and v_batch.manufactured_on is distinct from v_mfg then
+        if v_batch.manufactured_on is not null then
+          raise exception '% : le lot % est déjà en stock avec la date de fabrication du %. Vérifiez la date ; si la première saisie était fausse, corrigez le lot.',
+            v_label, v_number, to_char(v_batch.manufactured_on, 'DD/MM/YYYY') using errcode = '22023';
+        end if;
+        update public.pharmacy_batches set manufactured_on = v_mfg where id = v_batch.id;
+      end if;
     end if;
 
     insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id, movement_type,
@@ -917,11 +1344,11 @@ begin
 end;
 $$;
 comment on function public.record_pharmacy_receipt is
-  'Enregistre une livraison reçue à la pharmacie : lots, péremptions, quantités (pharmacy.manage_stock).';
+  'Enregistre une livraison d''un fournisseur agréé, justifiée par une pièce : lots, dates, quantités, coûts (pharmacy.receive).';
 
 -- cancel_pharmacy_receipt : annule une réception mal saisie (quantité, produit, coût), dans les
 -- 7 jours et tant que rien n'a été pris dans ses lots : chaque ligne repart par un mouvement
--- RECEIPT_CANCEL. Le pharmacien saisit ensuite la bonne réception.
+-- RECEIPT_CANCEL. On saisit ensuite la bonne réception.
 create or replace function public.cancel_pharmacy_receipt(p_receipt_id uuid, p_reason text)
 returns public.pharmacy_receipts
 language plpgsql
@@ -939,7 +1366,7 @@ begin
      or not app.has_permission('pharmacy.view', v_row.facility_id) then
     raise exception 'Cette réception est introuvable.' using errcode = 'P0002';
   end if;
-  if not app.has_permission('pharmacy.manage_stock', v_row.facility_id) then
+  if not app.has_permission('pharmacy.receive', v_row.facility_id) then
     raise exception 'Vous n''avez pas le droit d''annuler une réception dans cet établissement.' using errcode = '42501';
   end if;
   select r.* into v_row from public.pharmacy_receipts r where r.id = p_receipt_id for update;
@@ -991,16 +1418,22 @@ begin
 end;
 $$;
 comment on function public.cancel_pharmacy_receipt is
-  'Annule une réception mal saisie, dans les 7 jours et si ses lots sont intacts (pharmacy.manage_stock).';
+  'Annule une réception mal saisie, dans les 7 jours et si ses lots sont intacts (pharmacy.receive).';
 
--- correct_pharmacy_batch : corrige le numéro ou la péremption d'un lot mal saisis (motif
--- obligatoire, tracé dans l'audit). Les quantités ne changent pas.
+-- =============================================================================
+-- Lots : correction, blocage
+-- =============================================================================
+
+-- correct_pharmacy_batch : corrige le numéro ou les dates d'un lot mal saisis (motif
+-- obligatoire, tracé dans l'audit). Les quantités ne changent pas. p_manufactured_on vide =
+-- date de fabrication inconnue.
 create or replace function public.correct_pharmacy_batch(
   p_batch_id            uuid,
   p_batch_number        text,
   p_expiry_date         text,
   p_reason              text,
-  p_expected_updated_at timestamptz
+  p_expected_updated_at timestamptz,
+  p_manufactured_on     text default null
 )
 returns public.pharmacy_batches
 language plpgsql
@@ -1011,6 +1444,7 @@ declare
   v_batch  public.pharmacy_batches;
   v_number text := upper(app.clean_text(p_batch_number));
   v_expiry date := app.parse_expiry_date(p_expiry_date);
+  v_mfg    date := app.parse_manufacturing_date(p_manufactured_on);
   v_reason text := app.optional_text(p_reason, 300, 'Motif');
 begin
   v_batch := app.lock_pharmacy_batch(p_batch_id, 'pharmacy.manage_stock',
@@ -1027,11 +1461,19 @@ begin
   if v_expiry > app.org_today(v_batch.organization_id) + 3653 then
     raise exception 'Date de péremption invraisemblable (plus de 10 ans).' using errcode = '22023';
   end if;
+  if btrim(coalesce(p_manufactured_on, '')) <> '' and v_mfg is null then
+    raise exception 'Date de fabrication illisible (format 15/03/2026 ou 03/2026).' using errcode = '22023';
+  end if;
+  if v_mfg is not null and (v_mfg >= v_expiry or v_mfg > app.org_today(v_batch.organization_id)) then
+    raise exception 'La date de fabrication doit précéder la péremption et ne pas être dans le futur.'
+      using errcode = '22023';
+  end if;
   if v_reason is null then
     raise exception 'Indiquez le motif de la correction.' using errcode = '22023';
   end if;
-  if v_number = v_batch.batch_number and v_expiry = v_batch.expiry_date then
-    raise exception 'Rien à corriger : numéro et péremption sont les mêmes.' using errcode = '22023';
+  if v_number = v_batch.batch_number and v_expiry = v_batch.expiry_date
+     and v_mfg is not distinct from v_batch.manufactured_on then
+    raise exception 'Rien à corriger : numéro et dates sont les mêmes.' using errcode = '22023';
   end if;
   if exists (select 1 from public.pharmacy_batches b
              where b.facility_id = v_batch.facility_id and b.product_id = v_batch.product_id
@@ -1041,7 +1483,7 @@ begin
 
   perform set_config('sigap.pharmacy_batch_correction', v_batch.id::text, true);
   update public.pharmacy_batches
-     set batch_number = v_number, expiry_date = v_expiry, correction_reason = v_reason
+     set batch_number = v_number, expiry_date = v_expiry, manufactured_on = v_mfg, correction_reason = v_reason
    where id = v_batch.id
   returning * into v_batch;
   perform set_config('sigap.pharmacy_batch_correction', '', true);
@@ -1052,20 +1494,77 @@ exception when unique_violation then
 end;
 $$;
 comment on function public.correct_pharmacy_batch is
-  'Corrige le numéro ou la péremption d''un lot mal saisis, avec un motif (pharmacy.manage_stock).';
+  'Corrige le numéro ou les dates d''un lot mal saisis, avec un motif (pharmacy.manage_stock).';
+
+-- set_pharmacy_batch_status : bloque un lot (quarantaine, suspension, rappel, détérioration) ou
+-- le remet à disposition, toujours avec un motif. Un lot rappelé ou détérioré ne revient pas :
+-- son reste sort du stock par « rappel » ou « casse ».
+create or replace function public.set_pharmacy_batch_status(
+  p_batch_id            uuid,
+  p_status              text,
+  p_reason              text,
+  p_expected_updated_at timestamptz
+)
+returns public.pharmacy_batches
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_batch  public.pharmacy_batches;
+  v_reason text := app.optional_text(p_reason, 300, 'Motif');
+begin
+  v_batch := app.lock_pharmacy_batch(p_batch_id, 'pharmacy.manage_stock',
+                                     'Vous n''avez pas le droit de bloquer un lot dans cet établissement.');
+  if p_expected_updated_at is null or v_batch.updated_at <> p_expected_updated_at then
+    raise exception 'Ce lot a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
+  end if;
+  if p_status is null or p_status not in ('AVAILABLE', 'QUARANTINE', 'SUSPENDED', 'RECALLED', 'DAMAGED') then
+    raise exception 'Statut : disponible, quarantaine, suspendu, rappelé ou détérioré.' using errcode = '22023';
+  end if;
+  if v_reason is null then
+    raise exception 'Indiquez le motif (constat, contrôle, avis de rappel…).' using errcode = '22023';
+  end if;
+  if p_status = v_batch.status then
+    raise exception 'Le lot % a déjà ce statut.', v_batch.batch_number using errcode = '22023';
+  end if;
+  if v_batch.status in ('RECALLED', 'DAMAGED') then
+    raise exception 'Le lot % est %, il ne revient pas en stock : sortez son reste par « %».', v_batch.batch_number,
+      case v_batch.status when 'RECALLED' then 'rappelé' else 'détérioré' end,
+      case v_batch.status when 'RECALLED' then 'rappel ou retrait' else 'casse' end using errcode = '22023';
+  end if;
+
+  perform set_config('sigap.pharmacy_batch_status', v_batch.id::text, true);
+  update public.pharmacy_batches
+     set status = p_status, status_reason = v_reason, status_changed_at = now(), status_changed_by = auth.uid()
+   where id = v_batch.id
+  returning * into v_batch;
+  perform set_config('sigap.pharmacy_batch_status', '', true);
+  perform app.emit_event('pharmacy.batch_status_changed', 'pharmacy_batch', v_batch.id, v_batch.facility_id,
+                         jsonb_build_object('status', p_status));
+  return v_batch;
+end;
+$$;
+comment on function public.set_pharmacy_batch_status is
+  'Bloque un lot (quarantaine, suspension, rappel, détérioration) ou le remet à disposition, avec un motif (pharmacy.manage_stock).';
 
 -- =============================================================================
--- Sorties pour perte, casse ou péremption
+-- Sorties pour perte, casse, péremption ou rappel
 -- =============================================================================
 
--- record_pharmacy_stock_exit : sort une quantité d'un lot. LOSS (perte) et DAMAGE (casse) avec un
--- motif ; EXPIRY seulement pour un lot périmé, et alors tout le reste du lot par défaut.
+-- record_pharmacy_stock_exit : sort une quantité d'un lot, avec la date du constat et, au besoin,
+-- la référence du justificatif (procès-verbal, avis de rappel…). LOSS (perte) et DAMAGE (casse,
+-- détérioration, contamination) avec un motif ; EXPIRY seulement pour un lot périmé ; RECALL
+-- seulement pour un lot rappelé ou un produit retiré. Péremption et rappel : tout le reste du lot
+-- par défaut. Ces sorties restent possibles sur un lot bloqué (c'est leur raison d'être).
 create or replace function public.record_pharmacy_stock_exit(
-  p_batch_id      uuid,
-  p_movement_type text,
-  p_quantity      integer default null,
-  p_reason        text    default null,
-  p_request_id    uuid    default null
+  p_batch_id           uuid,
+  p_movement_type      text,
+  p_quantity           integer default null,
+  p_reason             text    default null,
+  p_occurred_on        date    default null,
+  p_document_reference text    default null,
+  p_request_id         uuid    default null
 )
 returns public.pharmacy_stock_movements
 language plpgsql
@@ -1074,7 +1573,8 @@ set search_path = ''
 as $$
 declare
   v_batch  public.pharmacy_batches;
-  v_unit   text;
+  v_product public.pharmacy_products;
+  v_today  date;
   v_qty    integer;
   v_reason text := app.optional_text(p_reason, 300, 'Motif');
   v_row    public.pharmacy_stock_movements;
@@ -1093,34 +1593,45 @@ begin
       return v_row;
     end if;
   end if;
-  select p.dispensing_unit into v_unit from public.pharmacy_products p where p.id = v_batch.product_id;
-  if p_movement_type is null or p_movement_type not in ('LOSS', 'DAMAGE', 'EXPIRY') then
-    raise exception 'Type de sortie : perte, casse ou péremption.' using errcode = '22023';
+  select p.* into v_product from public.pharmacy_products p where p.id = v_batch.product_id;
+  v_today := app.org_today(v_batch.organization_id);
+  if p_movement_type is null or p_movement_type not in ('LOSS', 'DAMAGE', 'EXPIRY', 'RECALL') then
+    raise exception 'Type de sortie : perte, casse, péremption ou rappel.' using errcode = '22023';
   end if;
-  if p_movement_type = 'EXPIRY' and v_batch.expiry_date >= app.org_today(v_batch.organization_id) then
+  if p_movement_type = 'EXPIRY' and v_batch.expiry_date >= v_today then
     raise exception 'Ce lot n''est pas encore périmé (utilisable jusqu''au %) : choisissez perte ou casse.',
       to_char(v_batch.expiry_date, 'DD/MM/YYYY') using errcode = '22023';
   end if;
-  if p_movement_type in ('LOSS', 'DAMAGE') and v_reason is null then
-    raise exception 'Indiquez le motif de la sortie.' using errcode = '22023';
+  if p_movement_type = 'RECALL' and v_batch.status <> 'RECALLED' and v_product.status <> 'WITHDRAWN' then
+    raise exception 'Une sortie pour rappel concerne un lot marqué « rappelé » ou un produit retiré : bloquez d''abord le lot.'
+      using errcode = '22023';
+  end if;
+  if p_movement_type in ('LOSS', 'DAMAGE', 'RECALL') and v_reason is null then
+    raise exception 'Indiquez le motif de la sortie (nature de l''incident).' using errcode = '22023';
+  end if;
+  if p_occurred_on is not null and (p_occurred_on > v_today or p_occurred_on < v_today - 90) then
+    raise exception 'Date du constat : aujourd''hui ou dans les 90 derniers jours.' using errcode = '22023';
   end if;
   if v_batch.quantity_available = 0 then
     raise exception 'Le lot % est déjà vide.', v_batch.batch_number using errcode = '22023';
   end if;
-  v_qty := coalesce(p_quantity, case when p_movement_type = 'EXPIRY' then v_batch.quantity_available end);
+  v_qty := coalesce(p_quantity, case when p_movement_type in ('EXPIRY', 'RECALL') then v_batch.quantity_available end);
   if v_qty is null or v_qty < 1 then
     raise exception 'Quantité à sortir : au moins 1.' using errcode = '22023';
   end if;
   if v_qty > v_batch.quantity_available then
-    raise exception 'Il ne reste que % %(s) dans le lot %.', v_batch.quantity_available, v_unit, v_batch.batch_number
-      using errcode = '22023';
+    raise exception 'Il ne reste que % %(s) dans le lot %.', v_batch.quantity_available, v_product.dispensing_unit,
+      v_batch.batch_number using errcode = '22023';
   end if;
 
   begin
     insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id, movement_type,
-                                                 quantity, reason, performed_by, request_id)
+                                                 quantity, reason, occurred_on, document_reference, performed_by,
+                                                 request_id)
     values (v_batch.organization_id, v_batch.facility_id, v_batch.id, v_batch.product_id, p_movement_type, -v_qty,
-            coalesce(v_reason, case when p_movement_type = 'EXPIRY' then 'Lot périmé' end), auth.uid(), p_request_id)
+            coalesce(v_reason, case when p_movement_type = 'EXPIRY' then 'Lot périmé' end),
+            coalesce(p_occurred_on, v_today),
+            app.optional_text(p_document_reference, 100, 'Référence du justificatif'), auth.uid(), p_request_id)
     returning * into v_row;
   exception when unique_violation then
     -- Même demande envoyée en même temps pour un autre lot.
@@ -1133,41 +1644,47 @@ begin
 end;
 $$;
 comment on function public.record_pharmacy_stock_exit is
-  'Sort du stock une quantité d''un lot pour perte, casse ou péremption (pharmacy.manage_stock).';
+  'Sort du stock une quantité d''un lot pour perte, casse, péremption ou rappel (pharmacy.manage_stock).';
 
 -- =============================================================================
 -- Lecture : état du stock par produit
 -- =============================================================================
 
--- pharmacy_stock : un produit par ligne (actifs, et inactifs qui ont encore du stock) avec la
--- quantité utilisable (lots non périmés : péremption aujourd'hui ou plus tard), la quantité
--- périmée encore en stock, la prochaine péremption et les alertes (sous le minimum ; au-dessus
--- du maximum ; péremption dans moins de 90 jours ; lots périmés à sortir) et la valeur du stock
--- utilisable au coût d'achat.
+-- pharmacy_stock : un produit par ligne (actifs, et suspendus ou retirés qui ont encore du
+-- stock) avec :
+--   * la quantité utilisable : lots disponibles et non périmés (péremption aujourd'hui ou plus tard) ;
+--   * la quantité bloquée (lots non périmés en quarantaine, suspendus, rappelés ou détériorés) ;
+--   * la quantité périmée encore en stock (à sortir) ;
+--   * la prochaine péremption utilisable et les alertes : rupture, sous le minimum, au-dessus du
+--     maximum, péremption proche (délai paramétré), lot périmé, en quarantaine, rappelé ;
+--   * la valeur du stock utilisable au coût d'acquisition.
 create or replace function public.pharmacy_stock(p_facility_id uuid)
 returns table (
   product_id            uuid,
   code                  varchar,
   name                  varchar,
-  product_type          varchar,
+  category              varchar,
+  inn                   varchar,
   form                  varchar,
   strength              varchar,
   dispensing_unit       varchar,
   requires_prescription boolean,
-  is_active             boolean,
+  status                varchar,
   minimum_stock         integer,
   maximum_stock         integer,
   quantity_available    bigint,
+  quantity_blocked      bigint,
   quantity_expired      bigint,
   usable_batch_count    integer,
   next_expiry           date,
+  out_of_stock          boolean,
   below_minimum         boolean,
   above_maximum         boolean,
   expiring_soon         boolean,
   has_expired_stock     boolean,
-  stock_value           bigint,
-  unit_price            integer,
-  insured_price         integer
+  has_quarantine        boolean,
+  has_recalled          boolean,
+  stock_value           bigint
 )
 language plpgsql
 stable
@@ -1175,40 +1692,51 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_org   uuid := app.current_organization_id();
   v_today date;
+  v_alert integer;
 begin
   if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
      or not app.has_permission('pharmacy.view', p_facility_id) then
     raise exception 'Vous n''avez pas accès au stock de la pharmacie de cet établissement.' using errcode = '42501';
   end if;
-  v_today := app.org_today(app.current_organization_id());
+  v_today := app.org_today(v_org);
+  v_alert := app.pharmacy_expiry_alert_days(v_org);
   return query
   with s as (
     select b.product_id,
-           coalesce(sum(b.quantity_available) filter (where b.expiry_date >= v_today), 0)::bigint as usable,
+           coalesce(sum(b.quantity_available) filter (where b.expiry_date >= v_today and b.status = 'AVAILABLE'), 0)::bigint
+             as usable,
+           coalesce(sum(b.quantity_available) filter (where b.expiry_date >= v_today and b.status <> 'AVAILABLE'), 0)::bigint
+             as blocked,
            coalesce(sum(b.quantity_available) filter (where b.expiry_date < v_today), 0)::bigint as expired,
-           count(*) filter (where b.quantity_available > 0 and b.expiry_date >= v_today)::int as batches,
-           min(b.expiry_date) filter (where b.quantity_available > 0 and b.expiry_date >= v_today) as next_expiry,
+           count(*) filter (where b.quantity_available > 0 and b.expiry_date >= v_today and b.status = 'AVAILABLE')::int
+             as batches,
+           min(b.expiry_date) filter (where b.quantity_available > 0 and b.expiry_date >= v_today
+                                        and b.status = 'AVAILABLE') as next_expiry,
+           bool_or(b.quantity_available > 0 and b.status = 'QUARANTINE') as quarantine,
+           bool_or(b.quantity_available > 0 and b.status = 'RECALLED') as recalled,
            coalesce(sum(b.quantity_available::bigint * coalesce(b.unit_cost, 0))
-                      filter (where b.expiry_date >= v_today), 0)::bigint as value
+                      filter (where b.expiry_date >= v_today and b.status = 'AVAILABLE'), 0)::bigint as value
     from public.pharmacy_batches b
     where b.facility_id = p_facility_id
     group by b.product_id
   )
-  select p.id, p.code, p.name, p.product_type, p.form, p.strength, p.dispensing_unit, p.requires_prescription,
-         p.is_active, p.minimum_stock, p.maximum_stock,
-         coalesce(s.usable, 0), coalesce(s.expired, 0), coalesce(s.batches, 0), s.next_expiry,
-         p.is_active and coalesce(s.usable, 0) < p.minimum_stock,
+  select p.id, p.code, p.name, p.category, p.inn, p.form, p.strength, p.dispensing_unit, p.requires_prescription,
+         p.status, p.minimum_stock, p.maximum_stock,
+         coalesce(s.usable, 0), coalesce(s.blocked, 0), coalesce(s.expired, 0), coalesce(s.batches, 0), s.next_expiry,
+         p.status = 'ACTIVE' and coalesce(s.usable, 0) = 0,
+         p.status = 'ACTIVE' and coalesce(s.usable, 0) < p.minimum_stock,
          p.maximum_stock is not null and coalesce(s.usable, 0) > p.maximum_stock,
-         s.next_expiry is not null and s.next_expiry <= v_today + app.pharmacy_expiry_alert_days(),
+         s.next_expiry is not null and s.next_expiry <= v_today + v_alert,
          coalesce(s.expired, 0) > 0,
-         coalesce(s.value, 0),
-         c.unit_price, c.insured_price
+         coalesce(s.quarantine, false),
+         coalesce(s.recalled, false),
+         coalesce(s.value, 0)
   from public.pharmacy_products p
   left join s on s.product_id = p.id
-  left join public.service_catalog c on c.id = p.service_catalog_id
-  where p.organization_id = app.current_organization_id()
-    and (p.is_active or coalesce(s.usable, 0) + coalesce(s.expired, 0) > 0)
+  where p.organization_id = v_org
+    and (p.status = 'ACTIVE' or coalesce(s.usable, 0) + coalesce(s.blocked, 0) + coalesce(s.expired, 0) > 0)
   order by p.name, p.code;
 end;
 $$;
@@ -1219,20 +1747,32 @@ comment on function public.pharmacy_stock is
 -- Droits d'exécution
 -- -----------------------------------------------------------------------------
 revoke all on function
-  public.save_pharmacy_product(uuid, text, text, text, text, text, text, uuid, uuid, boolean, integer, integer, boolean,
-                               timestamptz, text, integer),
-  public.record_pharmacy_receipt(uuid, text, jsonb, date, text, text, uuid),
+  public.set_pharmacy_settings(integer),
+  public.designate_pharmacy_responsible(uuid, uuid, date, text, text, text),
+  public.end_pharmacy_responsibility(uuid, date, text),
+  public.save_pharmacy_supplier(uuid, text, text, text, text, date, text, text, text, text, text, text, text, text,
+                                timestamptz),
+  public.save_pharmacy_product(uuid, text, text, text, text, text, text, text, text, uuid, boolean, text, text, integer,
+                               integer, integer, text, text, timestamptz),
+  public.record_pharmacy_receipt(uuid, uuid, jsonb, text, text, text, date, text, uuid),
   public.cancel_pharmacy_receipt(uuid, text),
-  public.correct_pharmacy_batch(uuid, text, text, text, timestamptz),
-  public.record_pharmacy_stock_exit(uuid, text, integer, text, uuid),
+  public.correct_pharmacy_batch(uuid, text, text, text, timestamptz, text),
+  public.set_pharmacy_batch_status(uuid, text, text, timestamptz),
+  public.record_pharmacy_stock_exit(uuid, text, integer, text, date, text, uuid),
   public.pharmacy_stock(uuid)
   from public, anon;
 grant execute on function
-  public.save_pharmacy_product(uuid, text, text, text, text, text, text, uuid, uuid, boolean, integer, integer, boolean,
-                               timestamptz, text, integer),
-  public.record_pharmacy_receipt(uuid, text, jsonb, date, text, text, uuid),
+  public.set_pharmacy_settings(integer),
+  public.designate_pharmacy_responsible(uuid, uuid, date, text, text, text),
+  public.end_pharmacy_responsibility(uuid, date, text),
+  public.save_pharmacy_supplier(uuid, text, text, text, text, date, text, text, text, text, text, text, text, text,
+                                timestamptz),
+  public.save_pharmacy_product(uuid, text, text, text, text, text, text, text, text, uuid, boolean, text, text, integer,
+                               integer, integer, text, text, timestamptz),
+  public.record_pharmacy_receipt(uuid, uuid, jsonb, text, text, text, date, text, uuid),
   public.cancel_pharmacy_receipt(uuid, text),
-  public.correct_pharmacy_batch(uuid, text, text, text, timestamptz),
-  public.record_pharmacy_stock_exit(uuid, text, integer, text, uuid),
+  public.correct_pharmacy_batch(uuid, text, text, text, timestamptz, text),
+  public.set_pharmacy_batch_status(uuid, text, text, timestamptz),
+  public.record_pharmacy_stock_exit(uuid, text, integer, text, date, text, uuid),
   public.pharmacy_stock(uuid)
   to authenticated, service_role;
