@@ -7,13 +7,13 @@ select plan(37);
 
 -- Référentiel ----------------------------------------------------------------
 select is((select count(*)::int from public.roles), 20, '20 rôles au référentiel');
-select is((select count(*)::int from public.roles where is_active), 14, '14 rôles actifs');
+select is((select count(*)::int from public.roles where is_active), 15, '15 rôles actifs');
 select is(
   (select array_agg(code::text order by code) from public.roles where is_active),
   array['ADMIN_SYSTEME', 'AGENT_ACCUEIL', 'AIDE_SOIGNANT', 'ANESTHESISTE', 'CAISSIER',
         'CHIRURGIEN', 'COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER', 'GYNECOLOGUE', 'LABORANTIN', 'MEDECIN_CHEF',
-        'MEDECIN_GENERALISTE', 'SAGE_FEMME'],
-  'les 14 rôles actifs (MVP + laboratoire)'
+        'MEDECIN_GENERALISTE', 'PHARMACIEN', 'SAGE_FEMME'],
+  'les 15 rôles actifs (MVP + laboratoire + pharmacie)'
 );
 select throws_ok(
   $$insert into public.permissions (code, module, action, description) values ('Billing.Validate', 'Billing', 'Validate', 'x')$$,
