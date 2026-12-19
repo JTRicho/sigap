@@ -567,7 +567,9 @@ join public.lab_test_parameters p on p.lab_test_id = t.id and p.code = r.param;
 -- périme bientôt, un lot en quarantaine, un produit sous son stock minimum, un produit jamais reçu.
 -- -----------------------------------------------------------------------------
 insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
-  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PHARMACY_RECEIPT', 'REC');
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PHARMACY_RECEIPT', 'REC'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PHARMACY_REQUEST', 'DMP'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PHARMACY_HANDOVER', 'BSP');
 
 insert into public.pharmacy_responsibles (organization_id, facility_id, pharmacist_id, license_number, qualification,
                                           starts_on, designated_by)
