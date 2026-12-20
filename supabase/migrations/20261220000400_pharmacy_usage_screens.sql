@@ -22,8 +22,9 @@ revoke all on function app.pharmacy_can_receive(uuid, uuid, uuid) from public, a
 
 -- pharmacy_item_batches : lots remis pour une ligne de demande et qui en ont encore au service
 -- (remis − administré − rapporté), du plus proche de la péremption au plus lointain.
--- Lecture : comme pharmacy_patient_items (patient : patient.view + administer ou dispense) et
--- pharmacy_service_items (service : administer, request ou dispense).
+-- Lecture : qui peut noter une administration (administer) ou la pharmacie (dispense) ; pour une
+-- demande faite pour un patient, il faut aussi patient.view. Les numéros de lot ne sont pas
+-- montrés à qui peut seulement demander (ils sont réservés à la pharmacie).
 create or replace function public.pharmacy_item_batches(p_request_item_id uuid)
 returns table (batch_id uuid, batch_number varchar, expiry_date date, remaining bigint)
 language plpgsql
@@ -44,7 +45,6 @@ begin
                        or app.has_permission('pharmacy.dispense', v_req.facility_id))))
      or (v_req.patient_id is null
          and not (app.has_permission('pharmacy.administer', v_req.facility_id)
-                  or app.has_permission('pharmacy.request', v_req.facility_id)
                   or app.has_permission('pharmacy.dispense', v_req.facility_id))) then
     raise exception 'Vous n''avez pas accès aux produits remis pour cette demande.' using errcode = '42501';
   end if;

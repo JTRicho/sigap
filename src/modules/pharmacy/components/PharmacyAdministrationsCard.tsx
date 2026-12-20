@@ -24,7 +24,7 @@ interface Line {
 }
 
 /** Formulaire « noter l'administration » d'une ligne remise, pour ce patient. */
-function AdministerForm({ line, patientId, onDone }: { line: Line; patientId: string; onDone: () => void }) {
+function AdministerForm({ line, patientId, deceased, onDone }: { line: Line; patientId: string; deceased: boolean; onDone: () => void }) {
   const batches = useItemBatches(line.request_item_id)
   const record = useRecordAdministration()
   const inFlight = useRef(false)
@@ -56,6 +56,7 @@ function AdministerForm({ line, patientId, onDone }: { line: Line; patientId: st
     if (lots.length > 1 && !batchId) return setError('Ce produit a été remis en plusieurs lots : choisissez le lot utilisé (voir la boîte).')
     if (qty == null || qty < 1 || qty > max) return setError(`Quantité administrée entre 1 et ${formatQty(max, unit)}.`)
     const when = localInputToIso(at)
+    if (deceased && !when) return setError('Patient décédé : indiquez la date et l’heure de l’administration, avant le décès.')
     if (when && new Date(when).getTime() > Date.now() + 5 * 60 * 1000) return setError('L’heure d’administration ne peut pas être dans le futur.')
     if (note.trim().length > 300) return setError('Remarque de 300 caractères au plus.')
     setError(null)
@@ -77,7 +78,7 @@ function AdministerForm({ line, patientId, onDone }: { line: Line; patientId: st
           ) : lot && <p className="text-sm text-slate-700">Lot {lot.batch_number}, périme le {formatDate(lot.expiry_date)}.</p>}
       <div className="grid gap-2 sm:grid-cols-3">
         <TextField label={`Quantité (${unit})`} inputMode="numeric" value={quantity} disabled={busy} onChange={(e) => setQuantity(e.target.value)} />
-        <TextField label="Heure (si pas maintenant)" type="datetime-local" value={at} disabled={busy} onChange={(e) => setAt(e.target.value)} />
+        <TextField label={deceased ? 'Date et heure (avant le décès)' : 'Date et heure (si ce n’est pas maintenant)'} type="datetime-local" value={at} disabled={busy} onChange={(e) => setAt(e.target.value)} />
         <TextField label="Remarque (facultatif)" maxLength={300} value={note} disabled={busy} placeholder="ex. voie IV, 2e dose"
           onChange={(e) => setNote(e.target.value)} />
       </div>
@@ -91,7 +92,7 @@ function AdministerForm({ line, patientId, onDone }: { line: Line; patientId: st
 }
 
 /** Liste de lignes remises, chacune avec son bouton « Noter l'administration ». */
-function Lines({ lines, patientId, canAdminister, empty }: { lines: Line[]; patientId: string; canAdminister: boolean; empty: string }) {
+function Lines({ lines, patientId, canAdminister, deceased, empty }: { lines: Line[]; patientId: string; canAdminister: boolean; deceased: boolean; empty: string }) {
   const [open, setOpen] = useState<string | null>(null)
   if (lines.length === 0) return <p className="text-sm text-slate-600">{empty}</p>
   return (
@@ -107,7 +108,7 @@ function Lines({ lines, patientId, canAdminister, empty }: { lines: Line[]; pati
             )}
           </div>
           {open === l.request_item_id && (
-            <AdministerForm key={l.request_item_id} line={l} patientId={patientId} onDone={() => setOpen(null)} />
+            <AdministerForm key={l.request_item_id} line={l} patientId={patientId} deceased={deceased} onDone={() => setOpen(null)} />
           )}
         </li>
       ))}
@@ -116,17 +117,17 @@ function Lines({ lines, patientId, canAdminister, empty }: { lines: Line[]; pati
 }
 
 /** Utilisation pour ce patient de la dotation d'un service (produits remis sans patient). */
-function ServiceStock({ patientId, facilityId }: { patientId: string; facilityId: string }) {
+function ServiceStock({ patientId, facilityId, deceased }: { patientId: string; facilityId: string; deceased: boolean }) {
   const services = useCareServices(facilityId)
   const [serviceId, setServiceId] = useState('')
   const items = useServiceItems(serviceId)
   return (
     <div className="space-y-2">
-      <SelectField label="Dotation du service" className="max-w-xs" value={serviceId} placeholder="— choisir le service —"
+      <SelectField label="Stock du service (dotation)" className="max-w-xs" value={serviceId} placeholder="— choisir le service —"
         options={(services.data ?? []).map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setServiceId(e.target.value)} />
       {serviceId !== '' && (items.isPending ? <p className="text-sm text-slate-600">Chargement…</p>
         : items.isError ? <p role="alert" className="text-sm text-red-800">{items.error.message}</p>
-          : <Lines lines={items.data} patientId={patientId} canAdminister empty="Rien de remis à ce service en ce moment." />)}
+          : <Lines lines={items.data} patientId={patientId} canAdminister deceased={deceased} empty="Rien de remis à ce service en ce moment." />)}
     </div>
   )
 }
@@ -151,7 +152,13 @@ function ErrorForm({ row, onDone }: { row: PatientAdministration; onDone: () => 
         placeholder="ex. mauvais patient, quantité fausse" onChange={(e) => setReason(e.target.value)} />
       <Button type="submit" variant="dark" disabled={mark.isPending}>{mark.isPending ? 'Envoi…' : 'Déclarer erronée'}</Button>
       {!mark.isPending && <Button variant="outline" onClick={onDone}>Revenir</Button>}
-      {(error ?? mark.error?.message) && <p role="alert" className="w-full text-sm text-red-800">{error ?? mark.error?.message}</p>}
+      {(error ?? mark.error?.message) && (
+        <p role="alert" className="w-full text-sm text-red-800">
+          {error ?? (mark.error instanceof ServiceError && mark.error.code === '40001'
+            ? 'Cette administration a été modifiée entre-temps : vérifiez-la, puis recommencez.'
+            : mark.error?.message)}
+        </p>
+      )}
     </form>
   )
 }
@@ -186,7 +193,7 @@ function History({ rows, userId, canAdminister }: { rows: PatientAdministration[
 }
 
 /**
- * Encadré « Produits à administrer » du dossier patient : ce que la pharmacie a remis pour ce
+ * Encadré « Produits remis et administrations » du dossier patient : ce que la pharmacie a remis pour ce
  * patient et reste au service, la dotation d'un service, et les administrations notées.
  * Noter une administration : pharmacy.administer ; consulter : aussi la pharmacie.
  */
@@ -205,14 +212,19 @@ export function PharmacyAdministrationsCard({ patientId, deceased }: { patientId
   const id = `pharmacy-admin-${patientId}`
   return (
     <section aria-labelledby={id} className="space-y-3 rounded-sm border border-slate-200 p-4">
-      <h3 id={id} className="text-base font-semibold text-slate-800">Produits à administrer</h3>
+      <h3 id={id} className="text-base font-semibold text-slate-800">Produits remis et administrations</h3>
+      {deceased && writable && (
+        <p role="status" className="text-sm text-amber-900">
+          Patient décédé : ne notez que ce qui a été administré avant le décès ; rapportez le reste à la pharmacie.
+        </p>
+      )}
       {(canAdminister || canDispense) && (items.isPending ? <p className="text-sm text-slate-600">Chargement…</p>
         : items.isError ? <p role="alert" className="text-sm text-red-800">{items.error.message}</p>
-          : <Lines lines={items.data} patientId={patientId} canAdminister={writable}
+          : <Lines lines={items.data} patientId={patientId} canAdminister={writable} deceased={deceased}
             empty="Rien de remis par la pharmacie pour ce patient qui reste à administrer." />)}
-      {writable && !deceased && (fromService ? <ServiceStock patientId={patientId} facilityId={facilityId} /> : (
+      {writable && (fromService ? <ServiceStock patientId={patientId} facilityId={facilityId} deceased={deceased} /> : (
         <button type="button" className="text-sm text-(--mod) underline" onClick={() => setFromService(true)}>
-          Utiliser un produit de la dotation d’un service…
+          Utiliser un produit du stock d’un service (dotation)…
         </button>
       ))}
       <div>
