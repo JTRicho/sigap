@@ -1,6 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
+  AvailabilityRow, CareService, Handover, PharmacyRequest, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
   ReceiptDetail, ReceiptInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
 } from '../types'
@@ -320,5 +321,174 @@ export async function recordReceipt(input: ReceiptInput): Promise<ReceiptRow> {
 
 export async function cancelReceipt(input: { receiptId: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('cancel_pharmacy_receipt', { p_receipt_id: input.receiptId, p_reason: input.reason })
+  if (error) throw toServiceError(error)
+}
+
+// ---------------------------------------------------------------------------
+// Demandes des services
+// ---------------------------------------------------------------------------
+
+/** Produits actifs et quantité disponible (utilisable moins réservée), sans coûts ni lots. */
+export async function getAvailability(facilityId: string): Promise<AvailabilityRow[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_availability', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Services de soins de l'établissement (ceux qui peuvent demander à la pharmacie). */
+export async function listCareServices(facilityId: string): Promise<CareService[]> {
+  const { data, error } = await getSupabase().from('services').select('id, name')
+    .eq('facility_id', facilityId).eq('is_active', true).in('service_type', ['MEDICAL', 'SURGICAL', 'DIAGNOSTIC', 'OTHER'])
+    .order('name')
+  if (error) throw toServiceError(error)
+  return data
+}
+
+const REQUEST_SELECT = '*, '
+  + 'service:services!pharmacy_requests_service_id_fkey(name), '
+  + 'requester:profiles!pharmacy_requests_requested_by_fkey(display_name), '
+  + 'reviewer:profiles!pharmacy_requests_reviewed_by_fkey(display_name), '
+  + 'closer:profiles!pharmacy_requests_closed_by_fkey(display_name), '
+  + 'patient:patients!pharmacy_requests_patient_same_org(id, last_name, first_name, patient_number), '
+  + 'items:pharmacy_request_items!pharmacy_request_items_request_id_fkey(id)'
+
+type RequestJoin = RequestRow & {
+  service: { name: string } | null
+  requester: { display_name: string } | null
+  reviewer: { display_name: string } | null
+  closer: { display_name: string } | null
+  patient: PharmacyRequest['patient']
+  items: { id: string }[]
+}
+
+function toRequest({ service, requester, reviewer, closer, patient, items, ...r }: RequestJoin): PharmacyRequest {
+  return {
+    ...r,
+    service_name: service?.name ?? null,
+    requested_by_name: requester?.display_name ?? null,
+    reviewed_by_name: reviewer?.display_name ?? null,
+    closed_by_name: closer?.display_name ?? null,
+    patient,
+    item_count: items.length,
+  }
+}
+
+export const REQUESTS_LIMIT = 200
+export const OPEN_REQUEST_STATUSES = ['SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'PARTIALLY_SERVED']
+
+/**
+ * Demandes de l'établissement (un demandeur ne lit que les siennes) : en cours, ou terminées
+ * (dernier changement) depuis `since`. Les urgentes d'abord, puis les plus anciennes (en cours) ou les plus récentes.
+ */
+export async function listRequests(input: { facilityId: string; open: boolean; since: string; mineOnly: string | null }): Promise<PharmacyRequest[]> {
+  let query = getSupabase().from('pharmacy_requests').select(REQUEST_SELECT).eq('facility_id', input.facilityId)
+  query = input.open
+    ? query.in('status', OPEN_REQUEST_STATUSES)
+    : query.not('status', 'in', `(${OPEN_REQUEST_STATUSES.join(',')})`).gte('updated_at', new Date(`${input.since}T00:00:00`).toISOString())
+  if (input.mineOnly) query = query.eq('requested_by', input.mineOnly)
+  // En cours : URGENT avant NORMAL (ordre alphabétique inverse), puis les plus anciennes ; terminées : les plus récemment changées.
+  query = input.open
+    ? query.order('priority', { ascending: false }).order('requested_at', { ascending: true })
+    : query.order('updated_at', { ascending: false })
+  const { data, error } = await query.limit(REQUESTS_LIMIT)
+  if (error) throw toServiceError(error)
+  return (data as unknown as RequestJoin[]).map(toRequest)
+}
+
+/** Demandes faites pour un patient (les plus récentes d'abord). */
+export async function listPatientRequests(patientId: string): Promise<PharmacyRequest[]> {
+  const { data, error } = await getSupabase().from('pharmacy_requests').select(REQUEST_SELECT)
+    .eq('patient_id', patientId).order('requested_at', { ascending: false }).limit(50)
+  if (error) throw toServiceError(error)
+  return (data as unknown as RequestJoin[]).map(toRequest)
+}
+
+type HandoverJoin = Omit<Handover, 'handed_by_name' | 'received_by_name' | 'lines'> & {
+  handed: { display_name: string } | null
+  receiver: { display_name: string } | null
+}
+
+/** Une demande, ses lignes et ses remises. */
+export async function getRequest(requestId: string): Promise<RequestDetail> {
+  const supabase = getSupabase()
+  const [request, items, handovers] = await Promise.all([
+    supabase.from('pharmacy_requests').select(REQUEST_SELECT).eq('id', requestId).maybeSingle(),
+    supabase.from('pharmacy_request_items')
+      .select('*, product:pharmacy_products!pharmacy_request_items_product_same_org(name, code, dispensing_unit)')
+      .eq('request_id', requestId).order('line_no'),
+    supabase.from('pharmacy_handovers')
+      .select('*, handed:profiles!pharmacy_handovers_handed_by_fkey(display_name), receiver:profiles!pharmacy_handovers_received_by_fkey(display_name)')
+      .eq('request_id', requestId).order('handed_at'),
+  ])
+  if (request.error) throw toServiceError(request.error)
+  if (items.error) throw toServiceError(items.error)
+  if (handovers.error) throw toServiceError(handovers.error)
+  if (!request.data) throw new Error('Cette demande est introuvable.')
+  const hs = handovers.data as unknown as HandoverJoin[]
+  // Lots sortis : lisibles seulement par qui voit le stock (sinon la liste revient vide).
+  let lines: (Handover['lines'][number] & { handover_id: string })[] = []
+  if (hs.length > 0) {
+    const moves = await supabase.from('pharmacy_stock_movements')
+      .select('handover_id, request_item_id, quantity, batch:pharmacy_batches!pharmacy_stock_movements_batch(batch_number, expiry_date)')
+      .in('handover_id', hs.map((h) => h.id))
+    if (moves.error) throw toServiceError(moves.error)
+    type MoveJoin = { handover_id: string; request_item_id: string | null; quantity: number; batch: { batch_number: string; expiry_date: string } | null }
+    lines = (moves.data as unknown as MoveJoin[]).map((m) => ({
+      handover_id: m.handover_id, request_item_id: m.request_item_id, quantity: -m.quantity,
+      batch_number: m.batch?.batch_number ?? null, expiry_date: m.batch?.expiry_date ?? null,
+    }))
+  }
+  type ItemJoin = RequestItem & { product: { name: string; code: string; dispensing_unit: string } | null }
+  return {
+    request: toRequest(request.data as unknown as RequestJoin),
+    items: (items.data as unknown as ItemJoin[]).map(({ product, ...i }) => ({
+      ...i, product_name: product?.name ?? null, product_code: product?.code ?? null, dispensing_unit: product?.dispensing_unit ?? null,
+    })),
+    handovers: hs.map(({ handed, receiver, ...h }) => ({
+      ...h,
+      handed_by_name: handed?.display_name ?? null,
+      received_by_name: receiver?.display_name ?? null,
+      lines: lines.filter((l) => l.handover_id === h.id).map(({ handover_id: _drop, ...l }) => l),
+    })),
+  }
+}
+
+function requestLines(lines: SubmitRequestInput['lines']) {
+  return lines.map((l) => ({ product_id: l.productId, quantity: l.quantity, ...(l.note.trim() ? { note: l.note.trim() } : {}) }))
+}
+
+export async function submitRequest(input: SubmitRequestInput): Promise<RequestRow> {
+  const { data, error } = await getSupabase().rpc('submit_pharmacy_request', {
+    p_facility_id: input.facilityId,
+    p_service_id: input.serviceId,
+    p_reason: input.reason,
+    p_lines: requestLines(input.lines),
+    p_priority: input.priority,
+    p_patient_id: input.patientId ?? undefined,
+    p_encounter_id: input.encounterId ?? undefined,
+    p_surgery_id: input.surgeryId ?? undefined,
+    p_delivery_id: input.deliveryId ?? undefined,
+    p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function updateRequest(input: UpdateRequestInput): Promise<RequestRow> {
+  const { data, error } = await getSupabase().rpc('update_pharmacy_request', {
+    p_id: input.id,
+    p_reason: input.reason,
+    p_lines: requestLines(input.lines),
+    p_expected_updated_at: input.expectedUpdatedAt,
+    p_priority: input.priority,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function cancelRequest(input: { id: string; reason: string; expectedUpdatedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_pharmacy_request', {
+    p_id: input.id, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
   if (error) throw toServiceError(error)
 }

@@ -175,3 +175,89 @@ export interface ReceiptInput {
   lines: ReceiptLineInput[]
   requestId: string
 }
+
+export type RequestStatus =
+  | 'SUBMITTED' | 'CHANGES_REQUESTED' | 'APPROVED' | 'PARTIALLY_SERVED' | 'SERVED' | 'REFUSED' | 'UNAVAILABLE' | 'CANCELLED' | 'CLOSED'
+export type ItemDecision = 'PENDING' | 'APPROVED' | 'PARTIAL' | 'REFUSED' | 'UNAVAILABLE'
+export type RequestPriority = 'NORMAL' | 'URGENT'
+
+export type RequestRow = Tables['pharmacy_requests']['Row']
+export type RequestItemRow = Tables['pharmacy_request_items']['Row']
+export type HandoverRow = Tables['pharmacy_handovers']['Row']
+
+export interface RequestPatient {
+  id: string
+  last_name: string
+  first_name: string
+  patient_number: string
+}
+
+/** Demande avec les noms utiles à l'affichage. */
+export interface PharmacyRequest extends RequestRow {
+  service_name: string | null
+  requested_by_name: string | null
+  reviewed_by_name: string | null
+  closed_by_name: string | null
+  patient: RequestPatient | null
+  item_count: number
+}
+
+export interface RequestItem extends RequestItemRow {
+  product_name: string | null
+  product_code: string | null
+  dispensing_unit: string | null
+}
+
+/** Ligne d'une remise : lot sorti (visible seulement de qui voit le stock). */
+export interface HandoverLine {
+  request_item_id: string | null
+  quantity: number
+  batch_number: string | null
+  expiry_date: string | null
+}
+
+export interface Handover extends HandoverRow {
+  handed_by_name: string | null
+  received_by_name: string | null
+  lines: HandoverLine[]
+}
+
+export interface RequestDetail {
+  request: PharmacyRequest
+  items: RequestItem[]
+  handovers: Handover[]
+}
+
+export type AvailabilityRow = Functions['pharmacy_availability']['Returns'][number]
+
+export interface CareService {
+  id: string
+  name: string
+}
+
+export interface RequestLineInput {
+  productId: string
+  quantity: number
+  note: string
+}
+
+export interface SubmitRequestInput {
+  facilityId: string
+  serviceId: string
+  reason: string
+  priority: RequestPriority
+  patientId: string | null
+  encounterId: string | null
+  surgeryId: string | null
+  deliveryId: string | null
+  lines: RequestLineInput[]
+  requestId: string
+}
+
+export interface UpdateRequestInput {
+  id: string
+  reason: string
+  priority: RequestPriority
+  lines: RequestLineInput[]
+  expectedUpdatedAt: string
+}

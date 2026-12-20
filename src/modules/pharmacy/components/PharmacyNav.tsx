@@ -3,6 +3,7 @@ import { useAuth } from '@/core/auth/useAuth'
 
 const LINKS: { to: string; label: string; anyOf: string[]; end?: boolean }[] = [
   { to: '/pharmacie', label: 'Stock', anyOf: ['pharmacy.view'], end: true },
+  { to: '/pharmacie/demandes', label: 'Demandes', anyOf: ['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense'] },
   { to: '/pharmacie/catalogue', label: 'Produits', anyOf: ['pharmacy.view'] },
   { to: '/pharmacie/receptions', label: 'Réceptions', anyOf: ['pharmacy.view'] },
   { to: '/pharmacie/fournisseurs', label: 'Fournisseurs', anyOf: ['pharmacy.view'] },

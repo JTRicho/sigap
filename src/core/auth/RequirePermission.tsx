@@ -3,12 +3,19 @@ import { Link } from 'react-router'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useAuth } from './useAuth'
 
+/** « à » contracté devant l’article : au stock, aux factures, à la pharmacie. */
+function withA(what: string) {
+  if (what.startsWith('le ')) return `au ${what.slice(3)}`
+  if (what.startsWith('les ')) return `aux ${what.slice(4)}`
+  return `à ${what}`
+}
+
 /** Page affichée quand le rôle ne donne pas accès à un écran. */
 export function AccessDenied({ what }: { what: string }) {
   return (
     <ModulePage color="admin" title="Accès non autorisé" icon="lock">
       <p className="text-slate-700">
-        Votre rôle ne donne pas accès à {what}. Si vous pensez que c'est une erreur, contactez
+        Votre rôle ne donne pas accès {withA(what)}. Si vous pensez que c'est une erreur, contactez
         l'administrateur.
       </p>
       <Link

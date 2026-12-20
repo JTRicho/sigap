@@ -14,6 +14,7 @@ import { formatDuration, TEAM_ROLE_LABELS, URGENCY_LABELS } from '../components/
 import { useCancelSurgery, useSurgery, useSurgeryBilling } from '../hooks/useSurgery'
 import type { SurgeryDetail, SurgeryStatus, TeamRole, Urgency } from '../types'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
+import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
 
 function CancelForm({ surgeryId }: { surgeryId: string }) {
   const cancel = useCancelSurgery(surgeryId)
@@ -145,6 +146,10 @@ export function SurgeryPage() {
             <LabOrdersCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'}
               origin={{ surgeryId: s.id }} canRequestHere={s.status !== 'CANCELLED'} filter={(o) => o.surgery_id === s.id}
               title="Examens pour cette intervention" />
+          )}
+          {data.patient && (
+            <PharmacyRequestsCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'} surgeryId={s.id}
+              canRequestHere={s.status !== 'CANCELLED' && s.status !== 'CLOSED'} />
           )}
 
           {beforeStart && canSchedule && (

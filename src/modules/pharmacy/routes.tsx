@@ -1,8 +1,11 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
-import { StockOnly } from './components/StockOnly'
+import { RequestsOnly, StockOnly } from './components/StockOnly'
 import { PharmacyCatalogPage } from './pages/PharmacyCatalogPage'
 import { PharmacyHome } from './pages/PharmacyHome'
+import { PharmacyRequestFormPage } from './pages/PharmacyRequestFormPage'
+import { PharmacyRequestPage } from './pages/PharmacyRequestPage'
+import { PharmacyRequestsPage } from './pages/PharmacyRequestsPage'
 import { PharmacyReceiptNewPage } from './pages/PharmacyReceiptNewPage'
 import { PharmacyReceiptPage } from './pages/PharmacyReceiptPage'
 import { PharmacyReceiptsPage } from './pages/PharmacyReceiptsPage'
@@ -14,7 +17,7 @@ import { PharmacySuppliersPage } from './pages/PharmacySuppliersPage'
 export const pharmacyRoutes: RouteObject = {
   path: 'pharmacie',
   element: (
-    <RequirePermission anyOf={['pharmacy.view', 'admin.manage_users']} what="la pharmacie">
+    <RequirePermission anyOf={['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'admin.manage_users']} what="la pharmacie">
       <Outlet />
     </RequirePermission>
   ),
@@ -33,6 +36,21 @@ export const pharmacyRoutes: RouteObject = {
     },
     { path: 'receptions/:receiptId', element: <StockOnly><PharmacyReceiptPage /></StockOnly> },
     { path: 'fournisseurs', element: <StockOnly><PharmacySuppliersPage /></StockOnly> },
-    { path: 'responsable', element: <PharmacyResponsiblePage /> },
+    {
+      path: 'responsable',
+      element: (
+        <RequirePermission anyOf={['pharmacy.view', 'admin.manage_users']} what="le pharmacien responsable"><PharmacyResponsiblePage /></RequirePermission>
+      ),
+    },
+    { path: 'demandes', element: <RequestsOnly><PharmacyRequestsPage /></RequestsOnly> },
+    {
+      path: 'demandes/nouvelle',
+      element: <RequirePermission anyOf={['pharmacy.request']} what="les demandes à la pharmacie"><PharmacyRequestFormPage /></RequirePermission>,
+    },
+    { path: 'demandes/:requestId', element: <RequestsOnly><PharmacyRequestPage /></RequestsOnly> },
+    {
+      path: 'demandes/:requestId/modifier',
+      element: <RequirePermission anyOf={['pharmacy.request']} what="les demandes à la pharmacie"><PharmacyRequestFormPage /></RequirePermission>,
+    },
   ],
 }

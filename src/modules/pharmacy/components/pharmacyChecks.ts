@@ -1,4 +1,4 @@
-import type { BatchRow, ProductInput, SupplierInput } from '../types'
+import type { AvailabilityRow, BatchRow, ProductInput, SupplierInput } from '../types'
 
 /** Ce que la base refuserait, dit avant l'envoi. */
 export function checkProduct(v: ProductInput): string | null {
@@ -168,3 +168,33 @@ export function checkReceiptLines(
   }
   return null
 }
+
+/** Produit demandé tel que saisi (textes bruts). */
+export interface RequestLineDraft {
+  key: string
+  productId: string
+  quantity: string
+  note: string
+}
+
+/** Ce que la base refuserait, dit avant l'envoi. */
+export function checkRequestLines(lines: RequestLineDraft[], products: AvailabilityRow[]): string | null {
+  if (lines.length === 0) return 'Ajoutez au moins un produit à la demande.'
+  if (lines.length > 50) return 'Une demande ne peut pas dépasser 50 produits : faites-en deux.'
+  const seen = new Set<string>()
+  for (const [i, l] of lines.entries()) {
+    const p = products.find((x) => x.product_id === l.productId)
+    const label = `Ligne ${i + 1}${p ? ` (${p.name})` : ''}`
+    if (!p) return `${label} : choisissez le produit.`
+    const q = parseWhole(l.quantity)
+    if (q == null || q < 1 || q > 100000) return `${label} : quantité demandée entre 1 et 100 000 (unité : ${p.dispensing_unit}).`
+    if (l.note.length > 300) return `${label} : remarque de 300 caractères au plus.`
+    if (seen.has(p.product_id)) return `${label} : ce produit figure deux fois, regroupez les quantités.`
+    seen.add(p.product_id)
+  }
+  return null
+}
+
+
+/** États où le demandeur peut encore modifier sa demande (comme update_pharmacy_request). */
+export const EDITABLE_REQUEST_STATUSES: readonly string[] = ['SUBMITTED', 'CHANGES_REQUESTED']
