@@ -180,7 +180,7 @@ describe('dispenses à décider', () => {
     loginAs({ ...MEDECIN_CHEF, permissions: ['billing.view', 'payment.create'] })
     service.listPendingWaivers.mockResolvedValue([])
     renderAt('/dispenses')
-    expect(await screen.findByText(/les dispenses de paiement/)).toBeInTheDocument()
+    expect(await screen.findByText(/accès aux dispenses de paiement/)).toBeInTheDocument()
     expect(service.listPendingWaivers).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,5 @@
 import type { BatchStatus } from '../types'
-import { BATCH_STATUS_LABELS } from './pharmacyDisplay'
+import { BATCH_STATUS_LABELS, REQUEST_STATUS_LABELS } from './pharmacyDisplay'
 
 type Tone = 'red' | 'amber' | 'slate' | 'green'
 
@@ -20,4 +20,17 @@ export function BatchStatusBadge({ status, expired = false }: { status: BatchSta
   if (expired && status === 'AVAILABLE') return <Badge tone="red">Périmé, à sortir</Badge>
   const tone: Tone = status === 'AVAILABLE' ? 'green' : status === 'QUARANTINE' || status === 'SUSPENDED' ? 'amber' : 'red'
   return <Badge tone={tone}>{BATCH_STATUS_LABELS[status]}</Badge>
+}
+
+const REQUEST_TONES: Record<string, Tone> = {
+  SUBMITTED: 'amber', CHANGES_REQUESTED: 'amber', APPROVED: 'green', PARTIALLY_SERVED: 'green', SERVED: 'slate',
+  REFUSED: 'red', UNAVAILABLE: 'red', CANCELLED: 'slate', CLOSED: 'slate',
+}
+
+export function RequestStatusBadge({ status }: { status: string }) {
+  return <Badge tone={REQUEST_TONES[status] ?? 'slate'}>{REQUEST_STATUS_LABELS[status] ?? status}</Badge>
+}
+
+export function UrgentBadge() {
+  return <Badge tone="red">Urgent</Badge>
 }

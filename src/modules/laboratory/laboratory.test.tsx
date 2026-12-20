@@ -495,7 +495,7 @@ describe('catalogue du laboratoire', () => {
   it('le prescripteur n’a pas accès au catalogue', async () => {
     loginAs(MEDECIN)
     renderAt('/laboratoire/catalogue')
-    expect(await screen.findByText(/le catalogue du laboratoire/)).toBeInTheDocument()
+    expect(await screen.findByText(/accès au catalogue du laboratoire/)).toBeInTheDocument()
     expect(service.listLabCatalog).not.toHaveBeenCalled()
   })
 

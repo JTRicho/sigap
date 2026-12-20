@@ -14,6 +14,12 @@ export const pharmacyKeys = {
   receipts: (facilityId: string, since: string) => ['pharmacy', 'receipts', facilityId, since] as const,
   receipt: (receiptId: string) => ['pharmacy', 'receipt', receiptId] as const,
   facilityBatches: (facilityId: string) => ['pharmacy', 'facility-batches', facilityId] as const,
+  availability: (facilityId: string) => ['pharmacy', 'availability', facilityId] as const,
+  careServices: (facilityId: string) => ['pharmacy', 'care-services', facilityId] as const,
+  requests: (facilityId: string, open: boolean, since: string, mineOnly: string | null) =>
+    ['pharmacy', 'requests', facilityId, open, since, mineOnly] as const,
+  patientRequests: (patientId: string) => ['pharmacy', 'patient-requests', patientId] as const,
+  request: (requestId: string) => ['pharmacy', 'request', requestId] as const,
 }
 
 export function useStock(facilityId: string) {
@@ -142,4 +148,47 @@ export function useFacilityBatches(facilityId: string) {
     queryFn: () => service.listFacilityBatches(facilityId),
     enabled: facilityId !== '',
   })
+}
+
+export function useAvailability(facilityId: string) {
+  return useQuery({ queryKey: pharmacyKeys.availability(facilityId), queryFn: () => service.getAvailability(facilityId), enabled: facilityId !== '' })
+}
+
+export function useCareServices(facilityId: string) {
+  return useQuery({ queryKey: pharmacyKeys.careServices(facilityId), queryFn: () => service.listCareServices(facilityId), enabled: facilityId !== '' })
+}
+
+export function useRequests(facilityId: string, open: boolean, since: string, mineOnly: string | null) {
+  return useQuery({
+    queryKey: pharmacyKeys.requests(facilityId, open, since, mineOnly),
+    queryFn: () => service.listRequests({ facilityId, open, since, mineOnly }),
+    enabled: facilityId !== '',
+  })
+}
+
+export function usePatientRequests(patientId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: pharmacyKeys.patientRequests(patientId),
+    queryFn: () => service.listPatientRequests(patientId),
+    enabled: enabled && patientId !== '',
+  })
+}
+
+export function useRequest(requestId: string) {
+  return useQuery({ queryKey: pharmacyKeys.request(requestId), queryFn: () => service.getRequest(requestId), enabled: requestId !== '' })
+}
+
+export function useSubmitRequest() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.submitRequest, onSettled: invalidate })
+}
+
+export function useUpdateRequest() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.updateRequest, onSettled: invalidate })
+}
+
+export function useCancelRequest() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.cancelRequest, onSettled: invalidate })
 }

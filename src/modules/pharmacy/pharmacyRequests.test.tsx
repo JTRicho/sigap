@@ -1,0 +1,227 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { routes } from '@/app/routes'
+import * as authService from '@/core/auth/authService'
+import type { UserContext } from '@/core/auth/authService'
+import { ServiceError } from '@/core/data/serviceError'
+import * as patientService from '@/modules/patients/services/patientService'
+import { checkRequestLines } from './components/pharmacyChecks'
+import * as pharmacyService from './services/pharmacyService'
+import type { AvailabilityRow, PharmacyRequest, RequestDetail, RequestItem } from './types'
+
+vi.mock('@/core/auth/authService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/core/auth/authService')>()
+  return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
+})
+vi.mock('@/modules/patients/services/patientService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/patients/services/patientService')>()
+  return { ...original, getPatient: vi.fn() }
+})
+vi.mock('./services/pharmacyService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/pharmacyService')>()
+  return {
+    ...original,
+    getStock: vi.fn(), getAvailability: vi.fn(), listCareServices: vi.fn(), listRequests: vi.fn(), listPatientRequests: vi.fn(),
+    getRequest: vi.fn(), submitRequest: vi.fn(), updateRequest: vi.fn(), cancelRequest: vi.fn(),
+  }
+})
+
+const auth = vi.mocked(authService)
+const service = vi.mocked(pharmacyService)
+const patients = vi.mocked(patientService)
+
+const BASE_USER = { roleLabels: [], facilityId: 'f1', facilityName: 'Clinique Sainte Léonie — Cotonou' }
+const MEDECIN: UserContext = { ...BASE_USER, userId: 'u-med', displayName: 'Dr Mensah', permissions: ['patient.view', 'pharmacy.request'] }
+const PHARMACIEN: UserContext = {
+  ...BASE_USER, userId: 'u-ph', displayName: 'Pharmacien', permissions: ['patient.view', 'pharmacy.view', 'pharmacy.dispense'],
+}
+
+const AVAILABLE: AvailabilityRow[] = [
+  { product_id: 'p-amox', code: 'AMOX-500', name: 'Amoxicilline 500 mg', category: 'MEDICATION', inn: 'amoxicilline', form: 'gélule',
+    strength: '500 mg', dispensing_unit: 'gélule', requires_prescription: true, quantity_available: 30 },
+  { product_id: 'p-para', code: 'PARA-500', name: 'Paracétamol 500 mg', category: 'MEDICATION', inn: 'paracétamol', form: 'comprimé',
+    strength: '500 mg', dispensing_unit: 'comprimé', requires_prescription: false, quantity_available: 3400 },
+]
+
+const PATIENT = { id: 'pat1', last_name: 'Hounkpè', first_name: 'Aïcha', patient_number: 'PAT-2026-000001' }
+
+function request(over: Partial<PharmacyRequest>): PharmacyRequest {
+  return {
+    id: 'r1', organization_id: 'o1', facility_id: 'f1', request_number: 'DMP-2026-000001', service_id: 's-cons', requested_by: 'u-med',
+    requested_at: '2026-12-20T17:26:00Z', priority: 'NORMAL', reason: 'Antibiothérapie', patient_id: 'pat1', encounter_id: null,
+    surgery_id: null, delivery_id: null, status: 'SUBMITTED', reviewed_by: null, reviewed_at: null, review_note: null, closed_by: null,
+    closed_at: null, close_reason: null, request_id: null, created_at: '', created_by: null, updated_at: '2026-12-20T17:26:00.123Z',
+    updated_by: null, service_name: 'Consultations', requested_by_name: 'Dr Mensah', reviewed_by_name: null, closed_by_name: null,
+    patient: PATIENT, item_count: 1,
+    ...over,
+  }
+}
+
+function item(over: Partial<RequestItem>): RequestItem {
+  return {
+    id: 'i1', organization_id: 'o1', request_id: 'r1', line_no: 1, product_id: 'p-amox', quantity_requested: 21, quantity_authorized: null,
+    quantity_served: 0, decision: 'PENDING', decision_note: null, note: null, created_at: '', created_by: null, updated_at: '', updated_by: null,
+    product_name: 'Amoxicilline 500 mg', product_code: 'AMOX-500', dispensing_unit: 'gélule',
+    ...over,
+  }
+}
+
+function detail(over: Partial<PharmacyRequest> = {}, items: RequestItem[] = [item({})]): RequestDetail {
+  return { request: request(over), items, handovers: [] }
+}
+
+function loginAs(user: UserContext) {
+  auth.onSessionChange.mockImplementation((callback) => {
+    queueMicrotask(() => callback({ user: { id: user.userId } } as never))
+    return () => {}
+  })
+  auth.loadUserContext.mockResolvedValue(user)
+}
+
+function renderAt(path: string) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  service.getStock.mockResolvedValue([])
+  service.getAvailability.mockResolvedValue(AVAILABLE)
+  service.listCareServices.mockResolvedValue([{ id: 's-cons', name: 'Consultations' }, { id: 's-bloc', name: 'Bloc opératoire' }])
+  service.listRequests.mockResolvedValue([request({}), request({ id: 'r2', request_number: 'DMP-2026-000002', patient: null, patient_id: null, priority: 'URGENT' })])
+  service.listPatientRequests.mockResolvedValue([request({})])
+  service.getRequest.mockResolvedValue(detail())
+  service.submitRequest.mockResolvedValue(request({ id: 'r-new' }))
+  service.updateRequest.mockResolvedValue(request({}))
+  service.cancelRequest.mockResolvedValue(undefined)
+  patients.getPatient.mockResolvedValue({ patient: { ...PATIENT, status: 'ACTIVE' } } as never)
+})
+
+describe('contrôles de la demande', () => {
+  const line = { key: 'a', productId: 'p-amox', quantity: '21', note: '' }
+  it('refuse ce que la base refuserait', () => {
+    expect(checkRequestLines([line], AVAILABLE)).toBeNull()
+    expect(checkRequestLines([], AVAILABLE)).toMatch(/au moins un produit/)
+    expect(checkRequestLines([{ ...line, productId: '' }], AVAILABLE)).toMatch(/choisissez le produit/)
+    expect(checkRequestLines([{ ...line, quantity: '0' }], AVAILABLE)).toMatch(/entre 1 et 100 000/)
+    expect(checkRequestLines([line, { ...line, key: 'b' }], AVAILABLE)).toMatch(/deux fois/)
+  })
+})
+
+describe('demandes des services', () => {
+  it('le médecin arrive sur ses demandes, les urgentes signalées', async () => {
+    loginAs(MEDECIN)
+    const router = renderAt('/pharmacie')
+    expect(await screen.findByRole('link', { name: 'DMP-2026-000002' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/pharmacie/demandes')
+    expect(screen.getByText('Urgent')).toBeInTheDocument()
+    expect(screen.getByText('Le service')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Seulement mes demandes')).not.toBeInTheDocument()
+    expect(service.getStock).not.toHaveBeenCalled()
+    expect(service.listRequests.mock.calls[0][0]).toMatchObject({ facilityId: 'f1', open: true, mineOnly: null })
+  })
+
+  it('le médecin ne voit ni le stock ni les fournisseurs', async () => {
+    loginAs(MEDECIN)
+    renderAt('/pharmacie/fournisseurs')
+    expect(await screen.findByText(/ne donne pas accès au stock de la pharmacie/)).toBeInTheDocument()
+  })
+
+  it('demande pour un patient depuis son dossier', async () => {
+    loginAs(MEDECIN)
+    const router = renderAt('/pharmacie/demandes/nouvelle?patient=pat1&intervention=sur1&retour=%2Fbloc%2Fsur1')
+    const form = await screen.findByRole('form', { name: 'Nouvelle demande' })
+    expect(form).toHaveTextContent('Pour le patient HOUNKPÈ Aïcha (PAT-2026-000001), pour son intervention.')
+    await userEvent.selectOptions(within(form).getByLabelText('Service qui demande'), 's-bloc')
+    await userEvent.type(within(form).getByLabelText('Motif'), 'Antibioprophylaxie')
+    const l1 = within(form).getByRole('group', { name: 'Produit 1' })
+    await userEvent.selectOptions(within(l1).getByLabelText('Produit'), 'p-amox')
+    await userEvent.type(within(l1).getByLabelText(/^Quantité/), '40')
+    expect(l1).toHaveTextContent('Disponible à la pharmacie : 30 gélules')
+    expect(l1).toHaveTextContent('plus que le disponible')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/pharmacie/demandes/r-new'))
+    expect(service.submitRequest.mock.calls[0][0]).toMatchObject({
+      facilityId: 'f1', serviceId: 's-bloc', reason: 'Antibioprophylaxie', priority: 'NORMAL', patientId: 'pat1', surgeryId: 'sur1',
+      encounterId: null, deliveryId: null, lines: [{ productId: 'p-amox', quantity: 40, note: '' }],
+    })
+  })
+
+  it('demande générale : contrôles avant l’envoi, puis refus de la base affiché', async () => {
+    loginAs(MEDECIN)
+    service.submitRequest.mockRejectedValue(new ServiceError('Ligne 1 (Amoxicilline 500 mg) : ce produit est suspendu, il ne se demande plus.', '22023'))
+    renderAt('/pharmacie/demandes/nouvelle')
+    const form = await screen.findByRole('form', { name: 'Nouvelle demande' })
+    expect(form).toHaveTextContent('Demande générale du service')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Choisissez le service')
+    await userEvent.selectOptions(within(form).getByLabelText('Service qui demande'), 's-cons')
+    await userEvent.type(within(form).getByLabelText('Motif'), 'Réapprovisionnement')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('choisissez le produit')
+    const l1 = within(form).getByRole('group', { name: 'Produit 1' })
+    await userEvent.type(within(l1).getByLabelText('Chercher'), 'parac')
+    expect(within(within(l1).getByLabelText('Produit')).queryByRole('option', { name: /Amoxicilline/ })).not.toBeInTheDocument()
+    await userEvent.selectOptions(within(l1).getByLabelText('Produit'), 'p-para')
+    await userEvent.type(within(l1).getByLabelText(/^Quantité/), '100')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('suspendu')
+    const first = service.submitRequest.mock.calls[0][0].requestId
+    await userEvent.clear(within(l1).getByLabelText(/^Quantité/))
+    await userEvent.type(within(l1).getByLabelText(/^Quantité/), '90')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    await waitFor(() => expect(service.submitRequest).toHaveBeenCalledTimes(2))
+    // Après un refus, une saisie modifiée repart avec un nouvel identifiant.
+    expect(service.submitRequest.mock.calls[1][0].requestId).not.toBe(first)
+    expect(service.submitRequest.mock.calls[1][0]).toMatchObject({ patientId: null, lines: [{ productId: 'p-para', quantity: 90 }] })
+  })
+
+  it('le demandeur revoit sa demande après une demande de modification', async () => {
+    loginAs(MEDECIN)
+    service.getRequest.mockResolvedValue(detail({ status: 'CHANGES_REQUESTED', review_note: 'Réduisez à 14 gélules', reviewed_by_name: 'Dr Agossou' }))
+    renderAt('/pharmacie/demandes/r1')
+    expect(await screen.findByText(/vous demande de revoir cette demande/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Modifier la demande' }))
+    const form = await screen.findByRole('form', { name: 'Modifier la demande' })
+    expect(form).toHaveTextContent('Réduisez à 14 gélules')
+    const qty = within(within(form).getByRole('group', { name: 'Produit 1' })).getByLabelText(/^Quantité/)
+    expect(qty).toHaveValue('21')
+    await userEvent.clear(qty)
+    await userEvent.type(qty, '14')
+    await userEvent.click(within(form).getByRole('button', { name: 'Renvoyer la demande' }))
+    await waitFor(() => expect(service.updateRequest).toHaveBeenCalled())
+    expect(service.updateRequest.mock.calls[0][0]).toMatchObject({
+      id: 'r1', reason: 'Antibiothérapie', priority: 'NORMAL', expectedUpdatedAt: '2026-12-20T17:26:00.123Z',
+      lines: [{ productId: 'p-amox', quantity: 14 }],
+    })
+  })
+
+  it('le demandeur annule avec un motif ; décisions et quantités affichées', async () => {
+    loginAs(MEDECIN)
+    service.getRequest.mockResolvedValue(detail({ status: 'APPROVED', review_note: null },
+      [item({ quantity_authorized: 14, decision: 'PARTIAL', decision_note: 'Traitement de 7 jours' })]))
+    renderAt('/pharmacie/demandes/r1')
+    expect(await screen.findByText('Traitement de 7 jours')).toBeInTheDocument()
+    expect(screen.getByText('En partie')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Modifier la demande' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler la demande…' }))
+    const form = screen.getByRole('form', { name: 'Annuler la demande' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Annuler la demande' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('pourquoi')
+    await userEvent.type(within(form).getByLabelText('Motif de l’annulation'), 'Patient sorti')
+    await userEvent.click(within(form).getByRole('button', { name: 'Annuler la demande' }))
+    await waitFor(() => expect(service.cancelRequest).toHaveBeenCalled())
+    expect(service.cancelRequest.mock.calls[0][0]).toEqual({ id: 'r1', reason: 'Patient sorti', expectedUpdatedAt: '2026-12-20T17:26:00.123Z' })
+  })
+
+  it('le pharmacien voit toutes les demandes, sans les boutons du demandeur', async () => {
+    loginAs(PHARMACIEN)
+    renderAt('/pharmacie/demandes/r1')
+    expect(await screen.findByText('Antibiothérapie')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Modifier la demande' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Annuler la demande/ })).not.toBeInTheDocument()
+  })
+})

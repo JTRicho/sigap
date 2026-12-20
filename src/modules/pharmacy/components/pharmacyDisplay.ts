@@ -110,3 +110,28 @@ export const SUPPLIER_STATUS_LABELS: Record<string, string> = {
 export function canDeliver(s: { status: string; authorization_expires_on: string | null }, today: string): boolean {
   return s.status === 'APPROVED' && !!s.authorization_expires_on && s.authorization_expires_on >= today
 }
+
+export const REQUEST_STATUS_LABELS: Record<string, string> = {
+  SUBMITTED: 'À examiner',
+  CHANGES_REQUESTED: 'À revoir par le demandeur',
+  APPROVED: 'Validée, à servir',
+  PARTIALLY_SERVED: 'Servie en partie',
+  SERVED: 'Servie',
+  REFUSED: 'Refusée',
+  UNAVAILABLE: 'En rupture',
+  CANCELLED: 'Annulée',
+  CLOSED: 'Close',
+}
+
+export const DECISION_LABELS: Record<string, string> = {
+  PENDING: 'À examiner',
+  APPROVED: 'Validée',
+  PARTIAL: 'En partie',
+  REFUSED: 'Refusée',
+  UNAVAILABLE: 'En rupture',
+}
+
+/** Nom du patient tel qu'affiché partout : NOM Prénom (n° de dossier). */
+export function patientLabel(p: { last_name: string; first_name: string; patient_number: string }): string {
+  return `${p.last_name.toUpperCase()} ${p.first_name} (${p.patient_number})`
+}

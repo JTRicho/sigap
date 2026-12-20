@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
 import { AddendaSection, type AddendumTarget } from '../components/AddendaSection'
 import { DeliveryForm } from '../components/DeliveryForm'
 import { CancelAdmissionSection, DischargeSection, LaborSection } from '../components/LaborSections'
@@ -147,6 +148,11 @@ export function DeliveryPage() {
             <DeliveryBadge status={status} />
           </div>
         </div>
+
+        {data.patient && (
+          <PharmacyRequestsCard patientId={data.patient.id} deceased={false} deliveryId={d.id}
+            canRequestHere={status !== 'CANCELLED' && status !== 'CLOSED'} />
+        )}
 
         <Section title="Admission">
           <dl className="grid gap-3 sm:grid-cols-3">
