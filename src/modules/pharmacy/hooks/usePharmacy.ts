@@ -32,6 +32,8 @@ export function useBatchMovements(batchId: string | null) {
   })
 }
 
+// Rechargé après succès ET après refus : un « modifié entre-temps » (40001) ou une quantité
+// dépassée vient de données périmées, qu'il faut relire avant de réessayer.
 function useInvalidate() {
   const queryClient = useQueryClient()
   return () => queryClient.invalidateQueries({ queryKey: pharmacyKeys.all })
@@ -39,10 +41,10 @@ function useInvalidate() {
 
 export function useSetBatchStatus() {
   const invalidate = useInvalidate()
-  return useMutation({ mutationFn: service.setBatchStatus, onSuccess: invalidate })
+  return useMutation({ mutationFn: service.setBatchStatus, onSettled: invalidate })
 }
 
 export function useRecordStockExit() {
   const invalidate = useInvalidate()
-  return useMutation({ mutationFn: service.recordStockExit, onSuccess: invalidate })
+  return useMutation({ mutationFn: service.recordStockExit, onSettled: invalidate })
 }

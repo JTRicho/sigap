@@ -1,24 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { formatFcfa } from '@/modules/cash/components/money'
 import { BatchStatusForm, StockExitForm } from '../components/BatchActions'
 import { Badge, BatchStatusBadge } from '../components/Parts'
 import {
-  batchStatusChoices, CATEGORY_LABELS, daysUntil, formatQty, formatSigned, MOVEMENT_LABELS, PRODUCT_STATUS_LABELS,
+  batchStatusChoices, CATEGORY_LABELS, daysUntil, formatQty, formatSigned, formatUnitCost, MOVEMENT_LABELS, PRODUCT_STATUS_LABELS,
 } from '../components/pharmacyDisplay'
+import { HISTORY_LIMIT } from '../services/pharmacyService'
 import { useBatchMovements, useProductStock } from '../hooks/usePharmacy'
 import type { BatchRow, BatchStatus, MovementType } from '../types'
 
-function ExpiryCell({ expiry, today }: { expiry: string; today: string }) {
+function ExpiryCell({ expiry, today, alertDays }: { expiry: string; today: string; alertDays: number }) {
   const days = daysUntil(expiry, today)
   return (
     <span>
       {formatDate(expiry)}{' '}
-      {days < 0 ? <Badge tone="red">Périmé</Badge> : days <= 90 ? <Badge tone="amber">{`dans ${days} j`}</Badge> : null}
+      {days < 0 ? <Badge tone="red">Périmé</Badge>
+        : days === 0 ? <Badge tone="amber">Dernier jour</Badge>
+        : days <= alertDays ? <Badge tone="amber">{`dans ${days} j`}</Badge> : null}
     </span>
   )
 }
@@ -29,6 +31,10 @@ function Movements({ batch, unit }: { batch: BatchRow; unit: string }) {
   if (movements.isError) return <p role="alert" className="text-sm text-red-800">{movements.error.message}</p>
   if (movements.data.length === 0) return <p className="text-sm text-slate-600">Aucun mouvement.</p>
   return (
+    <>
+    {movements.data.length >= HISTORY_LIMIT && (
+      <p className="text-xs text-slate-600">Seuls les {HISTORY_LIMIT} derniers mouvements sont affichés.</p>
+    )}
     <table className="w-full text-left text-sm">
       <caption className="mb-1 text-left font-semibold text-(--mod)">Historique du lot {batch.batch_number} ({unit})</caption>
       <thead className="border-b border-slate-200 text-xs text-slate-600">
@@ -52,6 +58,7 @@ function Movements({ batch, unit }: { batch: BatchRow; unit: string }) {
         ))}
       </tbody>
     </table>
+    </>
   )
 }
 
@@ -67,6 +74,11 @@ export function PharmacyProductPage() {
   const [selected, setSelected] = useState<string | null>(null)
   const [action, setAction] = useState<Action>(null)
   const today = todayIso()
+  const actionHeading = useRef<HTMLHeadingElement>(null)
+  // Le formulaire s'ouvre sous le tableau : on y amène le regard (et le lecteur d'écran).
+  useEffect(() => {
+    if (action) actionHeading.current?.focus()
+  }, [action])
 
   const product = stock.data?.product
   const batches = (stock.data?.batches ?? []).filter((b) => showEmpty || b.quantity_available > 0)
@@ -124,27 +136,27 @@ export function PharmacyProductPage() {
                     {batches.map((b) => (
                       <tr key={b.id} className={`align-top ${selected === b.id ? 'bg-[color-mix(in_oklab,var(--mod)_6%,white)]' : ''}`}>
                         <td className="py-1.5 pr-3 font-medium">{b.batch_number}</td>
-                        <td className="py-1.5 pr-3"><ExpiryCell expiry={b.expiry_date} today={today} /></td>
+                        <td className="py-1.5 pr-3"><ExpiryCell expiry={b.expiry_date} today={today} alertDays={stock.data.expiryAlertDays} /></td>
                         <td className="py-1.5 pr-3">
-                          <BatchStatusBadge status={b.status as BatchStatus} />
+                          <BatchStatusBadge status={b.status as BatchStatus} expired={b.expiry_date < today} />
                           {b.status_reason && b.status !== 'AVAILABLE' && <div className="text-xs text-slate-600">{b.status_reason}</div>}
                         </td>
                         <td className="py-1.5 pr-3 text-right font-medium tabular-nums">{formatQty(b.quantity_available, unit)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{b.quantity_received}</td>
-                        <td className="py-1.5 pr-3 text-right tabular-nums">{b.unit_cost == null ? 'inconnu' : formatFcfa(b.unit_cost)}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{b.unit_cost == null ? 'inconnu' : formatUnitCost(b.unit_cost)}</td>
                         <td className="py-1.5">
                           <div className="flex flex-wrap justify-end gap-1">
-                            <Button variant="outline" aria-pressed={selected === b.id}
+                            <Button variant="outline" aria-pressed={selected === b.id} aria-label={`Historique du lot ${b.batch_number}`}
                               onClick={() => { setSelected(selected === b.id ? null : b.id); setAction(null) }}>
                               Historique
                             </Button>
-                            {canManage && batchStatusChoices(b.status as BatchStatus).length > 0 && (
-                              <Button variant="outline" onClick={() => { setSelected(b.id); setAction({ batchId: b.id, kind: 'status' }) }}>
+                            {canManage && batchStatusChoices(b.status as BatchStatus, b.expiry_date < today).length > 0 && (
+                              <Button variant="outline" aria-label={`Changer le statut du lot ${b.batch_number}`} onClick={() => { setSelected(b.id); setAction({ batchId: b.id, kind: 'status' }) }}>
                                 Statut
                               </Button>
                             )}
                             {canManage && b.quantity_available > 0 && (
-                              <Button variant="outline" onClick={() => { setSelected(b.id); setAction({ batchId: b.id, kind: 'exit' }) }}>
+                              <Button variant="outline" aria-label={`Sortir du stock : lot ${b.batch_number}`} onClick={() => { setSelected(b.id); setAction({ batchId: b.id, kind: 'exit' }) }}>
                                 Sortir
                               </Button>
                             )}
@@ -159,7 +171,7 @@ export function PharmacyProductPage() {
 
             {selectedBatch && action?.batchId === selectedBatch.id && (
               <section aria-labelledby="lot-action" className="max-w-xl rounded-sm border border-slate-200 p-4">
-                <h2 id="lot-action" className="mb-2 font-semibold text-(--mod)">
+                <h2 id="lot-action" ref={actionHeading} tabIndex={-1} className="mb-2 font-semibold text-(--mod) outline-none">
                   {action.kind === 'status' ? `Changer le statut du lot ${selectedBatch.batch_number}` : `Sortir du stock : lot ${selectedBatch.batch_number}`}
                 </h2>
                 {action.kind === 'status' ? (

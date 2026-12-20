@@ -18,10 +18,17 @@ const STATUS_HELP: Record<BatchStatus, string> = {
 
 const IRREVERSIBLE: BatchStatus[] = ['RECALLED', 'DAMAGED']
 
+/** Date ISO 90 jours avant (la base refuse un constat plus ancien). */
+function ninetyDaysBefore(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - 90)
+  return d.toISOString().slice(0, 10)
+}
+
 /** Changer le statut d'un lot, avec un motif ; confirmation pour un statut définitif. */
 export function BatchStatusForm({ batch, onDone }: { batch: BatchRow; onDone: () => void }) {
   const change = useSetBatchStatus()
-  const choices = batchStatusChoices(batch.status as BatchStatus)
+  const choices = batchStatusChoices(batch.status as BatchStatus, batch.expiry_date < todayIso())
   const [status, setStatus] = useState<BatchStatus | ''>('')
   const [reason, setReason] = useState('')
   const [confirming, setConfirming] = useState(false)
@@ -86,8 +93,9 @@ export function StockExitForm({ batch, productStatus, unit, onDone }: {
   const [reference, setReference] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // Une même opération garde son identifiant : un second envoi (double clic, réseau) ne sort rien de plus.
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID())
+  // Un formulaire = une opération : un second envoi (double clic, réponse perdue) ne sort rien de
+  // plus ; si la saisie a changé entre-temps, la base refuse au lieu de sortir une deuxième fois.
+  const [requestId] = useState(() => crypto.randomUUID())
   const wholeBatch = type === 'EXPIRY' || type === 'RECALL'
   const qty = wholeBatch && quantity.trim() === '' ? batch.quantity_available : Number(quantity)
 
@@ -97,6 +105,9 @@ export function StockExitForm({ batch, productStatus, unit, onDone }: {
     if (!Number.isInteger(qty) || qty < 1) return 'La quantité doit être un nombre entier d’au moins 1.'
     if (qty > batch.quantity_available) return `Il ne reste que ${formatQty(batch.quantity_available, unit)} dans ce lot.`
     if (type !== 'EXPIRY' && !reason.trim()) return 'Indiquez le motif (nature de l’incident).'
+    if (occurredOn && (occurredOn > today || occurredOn < ninetyDaysBefore(today))) {
+      return 'Date du constat : aujourd’hui ou dans les 90 derniers jours.'
+    }
     return null
   }
 
@@ -109,12 +120,13 @@ export function StockExitForm({ batch, productStatus, unit, onDone }: {
     }}>
       <SelectField label="Type de sortie" value={type} disabled={exit.isPending || confirming} placeholder="— choisir —"
         options={choices.map((t) => ({ value: t, label: EXIT_LABELS[t] }))}
-        onChange={(e) => { setType(e.target.value as ExitType | ''); setRequestId(crypto.randomUUID()) }} />
+        onChange={(e) => setType(e.target.value as ExitType | '')} />
       <div className="grid gap-2 sm:grid-cols-2">
         <TextField label={`Quantité (${unit})`} inputMode="numeric" value={quantity} disabled={exit.isPending || confirming}
           placeholder={wholeBatch ? `tout le lot : ${batch.quantity_available}` : ''}
-          onChange={(e) => { setQuantity(e.target.value.replace(/[^0-9]/g, '')); setRequestId(crypto.randomUUID()) }} />
-        <TextField label="Date du constat" type="date" value={occurredOn} max={today} disabled={exit.isPending || confirming}
+          onChange={(e) => setQuantity(e.target.value.replace(/[^0-9]/g, ''))} />
+        <TextField label="Date du constat" type="date" value={occurredOn} max={today} min={ninetyDaysBefore(today)}
+          disabled={exit.isPending || confirming}
           onChange={(e) => setOccurredOn(e.target.value)} />
       </div>
       <TextAreaField label={type === 'EXPIRY' ? 'Motif (facultatif)' : 'Motif'} rows={2} maxLength={300} value={reason}

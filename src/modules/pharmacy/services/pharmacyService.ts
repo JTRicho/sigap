@@ -12,25 +12,29 @@ export async function getStock(facilityId: string): Promise<StockRow[]> {
 /** Un produit et ses lots dans l'établissement (lots vides compris, les plus proches de la péremption d'abord). */
 export async function getProductStock(productId: string, facilityId: string): Promise<ProductStock> {
   const supabase = getSupabase()
-  const [product, batches] = await Promise.all([
+  const [product, batches, settings] = await Promise.all([
     supabase.from('pharmacy_products').select('*').eq('id', productId).maybeSingle(),
     supabase.from('pharmacy_batches').select('*').eq('product_id', productId).eq('facility_id', facilityId)
       .order('expiry_date').order('batch_number'),
+    supabase.from('pharmacy_settings').select('expiry_alert_days').maybeSingle(),
   ])
   if (product.error) throw toServiceError(product.error)
   if (batches.error) throw toServiceError(batches.error)
+  if (settings.error) throw toServiceError(settings.error)
   if (!product.data) throw new Error('Ce produit n’existe pas ou ne fait pas partie de votre organisation.')
-  return { product: product.data, batches: batches.data as BatchRow[] }
+  return { product: product.data, batches: batches.data as BatchRow[], expiryAlertDays: settings.data?.expiry_alert_days ?? 90 }
 }
 
-/** Historique d'un lot, le plus récent d'abord. */
+/** Historique d'un lot, le plus récent d'abord (les HISTORY_LIMIT derniers mouvements). */
+export const HISTORY_LIMIT = 200
+
 export async function listBatchMovements(batchId: string): Promise<BatchMovement[]> {
   const { data, error } = await getSupabase()
     .from('pharmacy_stock_movements')
     .select('*, performer:profiles!pharmacy_stock_movements_performed_by_fkey(display_name)')
     .eq('batch_id', batchId)
     .order('performed_at', { ascending: false })
-    .limit(200)
+    .limit(HISTORY_LIMIT)
   if (error) throw toServiceError(error)
   return data.map(({ performer, ...m }) => ({ ...(m as MovementRow), performed_by_name: performer?.display_name ?? null }))
 }

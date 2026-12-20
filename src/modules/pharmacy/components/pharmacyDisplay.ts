@@ -47,9 +47,24 @@ export const MOVEMENT_LABELS: Record<MovementType, string> = {
 
 const qtyFormat = new Intl.NumberFormat('fr-FR')
 
+const costFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 4 })
+
+/** Unité au pluriel au-delà de 1 : le premier mot prend un s (« plaquette de 24 » → « plaquettes de 24 »). */
+export function pluralUnit(unit: string, quantity: number): string {
+  if (Math.abs(quantity) <= 1) return unit
+  const [first, ...rest] = unit.split(' ')
+  const plural = /[sxz]$/i.test(first) ? first : `${first}s`
+  return [plural, ...rest].join(' ')
+}
+
 /** Quantité avec son unité de délivrance (« 1 200 comprimés »). */
 export function formatQty(quantity: number, unit: string | null | undefined): string {
-  return unit ? `${qtyFormat.format(quantity)} ${unit}` : qtyFormat.format(quantity)
+  return unit ? `${qtyFormat.format(quantity)} ${pluralUnit(unit, quantity)}` : qtyFormat.format(quantity)
+}
+
+/** Coût unitaire, avec ses décimales (« 2,5 FCFA »). */
+export function formatUnitCost(cost: number): string {
+  return `${costFormat.format(cost)} FCFA`
 }
 
 /** Mouvement signé (« +200 », « −10 »). */
@@ -63,11 +78,12 @@ export function daysUntil(expiryIso: string, todayIso: string): number {
 }
 
 /** Ce que l'on peut faire d'un lot : statuts proposés, sorties autorisées. */
-export function batchStatusChoices(current: BatchStatus): BatchStatus[] {
+export function batchStatusChoices(current: BatchStatus, expired = false): BatchStatus[] {
   // Un lot rappelé ou détérioré ne revient pas : son reste sort par rappel ou casse.
   if (current === 'RECALLED' || current === 'DAMAGED') return []
   return (['AVAILABLE', 'QUARANTINE', 'SUSPENDED', 'RECALLED', 'DAMAGED'] as BatchStatus[])
-    .filter((s) => s !== current)
+    // Un lot périmé ne redevient jamais utilisable : il sort par « péremption ».
+    .filter((s) => s !== current && !(expired && s === 'AVAILABLE'))
 }
 
 export function exitChoices(batch: { status: string; expiry_date: string }, productStatus: string, todayIso: string): ExitType[] {

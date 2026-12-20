@@ -34,6 +34,8 @@ export interface BatchMovement extends MovementRow {
 export interface ProductStock {
   product: ProductRow
   batches: BatchRow[]
+  /** Délai d'alerte avant péremption, en jours (paramètre de la pharmacie, 90 par défaut). */
+  expiryAlertDays: number
 }
 
 export interface BatchStatusInput {

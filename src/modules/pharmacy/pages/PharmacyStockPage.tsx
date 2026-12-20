@@ -53,7 +53,8 @@ export function PharmacyStockPage() {
     const q = fold(search.trim())
     return rows.filter((r) => test(r) && (!q || fold(`${r.code} ${r.name} ${r.inn ?? ''}`).includes(q)))
   }, [rows, filter, search])
-  const totalValue = rows.reduce((sum, r) => sum + r.stock_value, 0)
+  // Un produit suspendu ou retiré ne sort plus : son stock n'est pas « utilisable ».
+  const totalValue = rows.reduce((sum, r) => sum + (r.status === 'ACTIVE' ? r.stock_value : 0), 0)
 
   return (
     <ModulePage color="pharmacy" title={`Pharmacie : état du stock${user?.facilityName ? ` — ${user.facilityName}` : ''}`} icon="pill"
@@ -110,12 +111,16 @@ export function PharmacyStockPage() {
                     </div>
                   </td>
                   <td className="py-1.5 pr-3">{CATEGORY_LABELS[r.category] ?? r.category}</td>
-                  <td className="py-1.5 pr-3 text-right font-medium whitespace-nowrap tabular-nums">{formatQty(r.quantity_available, r.dispensing_unit)}</td>
-                  <td className="py-1.5 pr-3 text-right tabular-nums">{r.quantity_blocked > 0 ? r.quantity_blocked : '—'}</td>
-                  <td className="py-1.5 pr-3 text-right tabular-nums">{r.quantity_expired > 0 ? r.quantity_expired : '—'}</td>
+                  <td className="py-1.5 pr-3 text-right font-medium whitespace-nowrap tabular-nums">
+                    {r.status === 'ACTIVE' ? formatQty(r.quantity_available, r.dispensing_unit) : (
+                      <>—<div className="text-xs font-normal text-slate-600">{`${formatQty(r.quantity_available, r.dispensing_unit)} ne sortent plus`}</div></>
+                    )}
+                  </td>
+                  <td className="py-1.5 pr-3 text-right whitespace-nowrap tabular-nums">{r.quantity_blocked > 0 ? formatQty(r.quantity_blocked, r.dispensing_unit) : '—'}</td>
+                  <td className="py-1.5 pr-3 text-right whitespace-nowrap tabular-nums">{r.quantity_expired > 0 ? formatQty(r.quantity_expired, r.dispensing_unit) : '—'}</td>
                   <td className="py-1.5 pr-3">{r.next_expiry ? formatDate(r.next_expiry) : '—'}</td>
                   <td className="py-1.5 pr-3"><Alerts r={r} /></td>
-                  <td className="py-1.5 text-right whitespace-nowrap tabular-nums">{formatFcfa(r.stock_value)}</td>
+                  <td className="py-1.5 text-right whitespace-nowrap tabular-nums">{r.status === 'ACTIVE' ? formatFcfa(r.stock_value) : '—'}</td>
                 </tr>
               ))}
             </tbody>

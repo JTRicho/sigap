@@ -6,7 +6,7 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
-import { batchStatusChoices, daysUntil, exitChoices, formatSigned } from './components/pharmacyDisplay'
+import { batchStatusChoices, daysUntil, exitChoices, formatSigned, pluralUnit } from './components/pharmacyDisplay'
 import * as pharmacyService from './services/pharmacyService'
 import type { BatchRow, ProductRow, StockRow } from './types'
 
@@ -97,7 +97,7 @@ function renderAt(path: string) {
 beforeEach(() => {
   vi.clearAllMocks()
   service.getStock.mockResolvedValue(STOCK)
-  service.getProductStock.mockResolvedValue({ product: PRODUCT, batches: BATCHES })
+  service.getProductStock.mockResolvedValue({ product: PRODUCT, batches: BATCHES, expiryAlertDays: 90 })
   service.listBatchMovements.mockResolvedValue([])
   service.setBatchStatus.mockResolvedValue(undefined)
   service.recordStockExit.mockResolvedValue(undefined)
@@ -118,6 +118,19 @@ describe('affichage', () => {
     expect(exitChoices({ status: 'RECALLED', expiry_date: '2020-01-01' }, 'ACTIVE', '2026-12-20'))
       .toEqual(['LOSS', 'DAMAGE', 'EXPIRY', 'RECALL'])
     expect(exitChoices({ status: 'AVAILABLE', expiry_date: '2030-01-01' }, 'WITHDRAWN', '2026-12-20')).toContain('RECALL')
+  })
+})
+
+describe('formats', () => {
+  it('unités au pluriel', () => {
+    expect(pluralUnit('ampoule', 1)).toBe('ampoule')
+    expect(pluralUnit('ampoule', 2)).toBe('ampoules')
+    expect(pluralUnit('plaquette de 24', 3)).toBe('plaquettes de 24')
+    expect(pluralUnit('flacons', 3)).toBe('flacons')
+  })
+
+  it('un lot périmé ne redevient pas disponible', () => {
+    expect(batchStatusChoices('QUARANTINE', true)).toEqual(['SUSPENDED', 'RECALLED', 'DAMAGED'])
   })
 })
 
@@ -148,6 +161,16 @@ describe('état du stock', () => {
     expect(screen.getByText(/70\s000 FCFA/)).toBeInTheDocument()
   })
 
+  it('un produit suspendu ne compte pas comme utilisable', async () => {
+    loginAs(DF)
+    service.getStock.mockResolvedValue([stockRow({ status: 'SUSPENDED', stock_value: 34000 }), STOCK[1]])
+    renderAt('/pharmacie')
+    const row = (await screen.findByRole('link', { name: 'Paracétamol 500 mg' })).closest('tr')!
+    expect(within(row).getByText(/ne sortent plus/)).toBeInTheDocument()
+    expect(within(row).getByText('Produit suspendu')).toBeInTheDocument()
+    expect(screen.getByText(/6\s000 FCFA/, { selector: 'strong' })).toBeInTheDocument()
+  })
+
   it('filtre et recherche', async () => {
     loginAs(DF)
     renderAt('/pharmacie')
@@ -169,7 +192,7 @@ describe('lots d’un produit', () => {
     expect(await screen.findByText('GENTA-L1')).toBeInTheDocument()
     expect(screen.getByText('Périmé')).toBeInTheDocument()
     expect(screen.queryByText('GENTA-L0')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Sortir' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Sortir du stock/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByLabelText(/afficher les lots vides/i))
     expect(screen.getByText('GENTA-L0')).toBeInTheDocument()
   })
@@ -182,7 +205,7 @@ describe('lots d’un produit', () => {
     } as never])
     renderAt('/pharmacie/produits/p-genta')
     await screen.findByText('GENTA-L2')
-    await userEvent.click(within(screen.getByText('GENTA-L2').closest('tr')!).getByRole('button', { name: 'Historique' }))
+    await userEvent.click(within(screen.getByText('GENTA-L2').closest('tr')!).getByRole('button', { name: 'Historique du lot GENTA-L2' }))
     expect(await screen.findByText('Réception')).toBeInTheDocument()
     expect(screen.getByText('+200')).toBeInTheDocument()
     expect(service.listBatchMovements).toHaveBeenCalledWith('b2')
@@ -191,14 +214,14 @@ describe('lots d’un produit', () => {
   it('le pharmacien sort un lot périmé après confirmation', async () => {
     loginAs(PHARMACIEN)
     renderAt('/pharmacie/produits/p-genta')
-    const row = (await screen.findByText('GENTA-L1')).closest('tr')!
-    await userEvent.click(within(row).getByRole('button', { name: 'Sortir' }))
+    await screen.findByText('GENTA-L1')
+    await userEvent.click(screen.getByRole('button', { name: 'Sortir du stock : lot GENTA-L1' }))
     const form = screen.getByRole('form', { name: 'Sortie du lot GENTA-L1' })
     await userEvent.click(within(form).getByRole('button', { name: 'Sortir du stock' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Choisissez le type de sortie.')
     await userEvent.selectOptions(within(form).getByLabelText('Type de sortie'), 'EXPIRY')
     await userEvent.click(within(form).getByRole('button', { name: 'Sortir du stock' }))
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Sortir 20 ampoule du lot GENTA-L1 pour « péremption »')
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Sortir 20 ampoules du lot GENTA-L1 pour « péremption »')
     await userEvent.click(screen.getByRole('button', { name: 'Oui, sortir du stock' }))
     await waitFor(() => expect(service.recordStockExit).toHaveBeenCalled())
     expect(service.recordStockExit.mock.calls[0][0]).toMatchObject({ batchId: 'b1', type: 'EXPIRY', quantity: null })
@@ -207,14 +230,14 @@ describe('lots d’un produit', () => {
   it('une perte exige un motif et pas plus que le lot', async () => {
     loginAs(PHARMACIEN)
     renderAt('/pharmacie/produits/p-genta')
-    const row = (await screen.findByText('GENTA-L2')).closest('tr')!
-    await userEvent.click(within(row).getByRole('button', { name: 'Sortir' }))
+    await screen.findByText('GENTA-L2')
+    await userEvent.click(screen.getByRole('button', { name: 'Sortir du stock : lot GENTA-L2' }))
     const form = screen.getByRole('form', { name: 'Sortie du lot GENTA-L2' })
     await userEvent.selectOptions(within(form).getByLabelText('Type de sortie'), 'LOSS')
     expect(within(form).queryByRole('option', { name: 'Péremption' })).not.toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText(/Quantité/), '250')
     await userEvent.click(within(form).getByRole('button', { name: 'Sortir du stock' }))
-    expect(within(form).getByRole('alert')).toHaveTextContent('Il ne reste que 200 ampoule dans ce lot.')
+    expect(within(form).getByRole('alert')).toHaveTextContent('Il ne reste que 200 ampoules dans ce lot.')
     await userEvent.clear(within(form).getByLabelText(/Quantité/))
     await userEvent.type(within(form).getByLabelText(/Quantité/), '5')
     await userEvent.click(within(form).getByRole('button', { name: 'Sortir du stock' }))
@@ -226,12 +249,45 @@ describe('lots d’un produit', () => {
     expect(service.recordStockExit.mock.calls[0][0]).toMatchObject({ batchId: 'b2', type: 'LOSS', quantity: 5, reason: 'Ampoules cassées' })
   })
 
+  it('un nouvel envoi après une erreur réseau garde la même opération', async () => {
+    loginAs(PHARMACIEN)
+    service.recordStockExit.mockRejectedValueOnce(new ServiceError('Une erreur est survenue. Vérifiez le réseau puis réessayez.'))
+    renderAt('/pharmacie/produits/p-genta')
+    await screen.findByText('GENTA-L2')
+    await userEvent.click(screen.getByRole('button', { name: 'Sortir du stock : lot GENTA-L2' }))
+    const form = screen.getByRole('form', { name: 'Sortie du lot GENTA-L2' })
+    await userEvent.selectOptions(within(form).getByLabelText('Type de sortie'), 'DAMAGE')
+    await userEvent.type(within(form).getByLabelText(/Quantité/), '3')
+    await userEvent.type(within(form).getByLabelText('Motif'), 'Ampoules fêlées')
+    await userEvent.click(within(form).getByRole('button', { name: 'Sortir du stock' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Oui, sortir du stock' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Vérifiez le réseau')
+    await userEvent.click(within(form).getByRole('button', { name: 'Sortir du stock' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Oui, sortir du stock' }))
+    await waitFor(() => expect(service.recordStockExit).toHaveBeenCalledTimes(2))
+    expect(service.recordStockExit.mock.calls[1][0].requestId).toBe(service.recordStockExit.mock.calls[0][0].requestId)
+    expect(service.getProductStock.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('un lot périmé n’est jamais proposé « disponible »', async () => {
+    loginAs(PHARMACIEN)
+    service.getProductStock.mockResolvedValue({
+      product: PRODUCT, expiryAlertDays: 90,
+      batches: [batch({ id: 'b1', batch_number: 'GENTA-L1', expiry_date: '2020-01-01', status: 'QUARANTINE' })],
+    })
+    renderAt('/pharmacie/produits/p-genta')
+    await screen.findByText('GENTA-L1')
+    await userEvent.click(screen.getByRole('button', { name: 'Changer le statut du lot GENTA-L1' }))
+    const select = within(screen.getByRole('form', { name: 'Statut du lot GENTA-L1' })).getByLabelText('Nouveau statut')
+    expect(within(select).queryByRole('option', { name: 'Disponible' })).not.toBeInTheDocument()
+  })
+
   it('un statut définitif est confirmé ; l’erreur de la base s’affiche', async () => {
     loginAs(PHARMACIEN)
     service.setBatchStatus.mockRejectedValue(new ServiceError('Ce lot a été modifié entre-temps. Rechargez-le.', '40001'))
     renderAt('/pharmacie/produits/p-genta')
-    const row = (await screen.findByText('GENTA-L2')).closest('tr')!
-    await userEvent.click(within(row).getByRole('button', { name: 'Statut' }))
+    await screen.findByText('GENTA-L2')
+    await userEvent.click(screen.getByRole('button', { name: 'Changer le statut du lot GENTA-L2' }))
     const form = screen.getByRole('form', { name: 'Statut du lot GENTA-L2' })
     await userEvent.selectOptions(within(form).getByLabelText('Nouveau statut'), 'RECALLED')
     await userEvent.type(within(form).getByLabelText('Motif'), 'Avis de rappel ABMed n° 12')

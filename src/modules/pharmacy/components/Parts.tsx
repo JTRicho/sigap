@@ -15,7 +15,9 @@ export function Badge({ tone, children }: { tone: Tone; children: string }) {
   return <span className={`inline-block rounded-sm px-1.5 py-0.5 text-xs font-medium ${TONES[tone]}`}>{children}</span>
 }
 
-export function BatchStatusBadge({ status }: { status: BatchStatus }) {
+export function BatchStatusBadge({ status, expired = false }: { status: BatchStatus; expired?: boolean }) {
+  // Un lot périmé ne sort plus, quel que soit son statut : on ne l'affiche jamais « disponible ».
+  if (expired && status === 'AVAILABLE') return <Badge tone="red">Périmé, à sortir</Badge>
   const tone: Tone = status === 'AVAILABLE' ? 'green' : status === 'QUARANTINE' || status === 'SUSPENDED' ? 'amber' : 'red'
   return <Badge tone={tone}>{BATCH_STATUS_LABELS[status]}</Badge>
 }
