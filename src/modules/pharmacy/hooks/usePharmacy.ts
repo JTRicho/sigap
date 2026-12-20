@@ -11,6 +11,9 @@ export const pharmacyKeys = {
   suppliers: ['pharmacy', 'suppliers'] as const,
   responsibles: (facilityId: string) => ['pharmacy', 'responsibles', facilityId] as const,
   pharmacists: (facilityId: string) => ['pharmacy', 'pharmacists', facilityId] as const,
+  receipts: (facilityId: string, since: string) => ['pharmacy', 'receipts', facilityId, since] as const,
+  receipt: (receiptId: string) => ['pharmacy', 'receipt', receiptId] as const,
+  facilityBatches: (facilityId: string) => ['pharmacy', 'facility-batches', facilityId] as const,
 }
 
 export function useStock(facilityId: string) {
@@ -105,4 +108,38 @@ export function useDesignateResponsible() {
 export function useEndResponsibility() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.endResponsibility, onSettled: invalidate })
+}
+
+export function useReceipts(facilityId: string, since: string) {
+  return useQuery({
+    queryKey: pharmacyKeys.receipts(facilityId, since),
+    queryFn: () => service.listReceipts(facilityId, since),
+    enabled: facilityId !== '',
+  })
+}
+
+export function useReceipt(receiptId: string) {
+  return useQuery({
+    queryKey: pharmacyKeys.receipt(receiptId),
+    queryFn: () => service.getReceipt(receiptId),
+    enabled: receiptId !== '',
+  })
+}
+
+export function useRecordReceipt() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.recordReceipt, onSettled: invalidate })
+}
+
+export function useCancelReceipt() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.cancelReceipt, onSettled: invalidate })
+}
+
+export function useFacilityBatches(facilityId: string) {
+  return useQuery({
+    queryKey: pharmacyKeys.facilityBatches(facilityId),
+    queryFn: () => service.listFacilityBatches(facilityId),
+    enabled: facilityId !== '',
+  })
 }

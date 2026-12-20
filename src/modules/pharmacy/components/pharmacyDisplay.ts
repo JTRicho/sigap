@@ -105,3 +105,8 @@ export const SUPPLIER_STATUS_LABELS: Record<string, string> = {
   PENDING: 'En attente de justificatif',
   SUSPENDED: 'Suspendu',
 }
+
+/** Un fournisseur ne livre que s'il est agréé avec un justificatif encore valable. */
+export function canDeliver(s: { status: string; authorization_expires_on: string | null }, today: string): boolean {
+  return s.status === 'APPROVED' && !!s.authorization_expires_on && s.authorization_expires_on >= today
+}

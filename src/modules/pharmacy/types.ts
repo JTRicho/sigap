@@ -116,3 +116,62 @@ export interface PharmacistChoice {
   /** Fin du rôle de pharmacien (null = sans fin). */
   validTo: string | null
 }
+
+export type ReceiptRow = Tables['pharmacy_receipts']['Row']
+
+/** Réception avec les noms du fournisseur et des personnes. */
+export interface Receipt extends ReceiptRow {
+  supplier_name: string | null
+  received_by_name: string | null
+  cancelled_by_name: string | null
+}
+
+/** Une ligne d'une réception : un mouvement RECEIPT et son lot. */
+export interface ReceiptLine {
+  id: string
+  quantity: number
+  unit_cost: number | null
+  product_id: string
+  product_name: string | null
+  product_code: string | null
+  dispensing_unit: string | null
+  batch_id: string
+  batch_number: string | null
+  expiry_date: string | null
+  manufactured_on: string | null
+  batch_status: string | null
+  batch_available: number | null
+  /** Le lot a bougé depuis cette réception (sortie, autre réception…) : elle ne s'annule plus. */
+  batch_moved: boolean
+}
+
+export interface ReceiptDetail {
+  receipt: Receipt
+  lines: ReceiptLine[]
+}
+
+/** Ligne saisie (dates déjà converties au format AAAA-MM-JJ). */
+export interface ReceiptLineInput {
+  productId: string
+  batchNumber: string
+  expiryDate: string
+  manufacturedOn: string | null
+  /** Quantité en unités de délivrance, ou en conditionnements d'achat selon `inPacks`. */
+  quantity: number
+  inPacks: boolean
+  /** Coût d'achat (FCFA entiers), par unité ou par conditionnement selon `inPacks`. */
+  cost: number | null
+  quarantine: boolean
+}
+
+export interface ReceiptInput {
+  facilityId: string
+  supplierId: string
+  invoiceNumber: string
+  deliveryNoteNumber: string
+  orderReference: string
+  receivedOn: string
+  notes: string
+  lines: ReceiptLineInput[]
+  requestId: string
+}

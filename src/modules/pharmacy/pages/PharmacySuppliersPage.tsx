@@ -6,15 +6,10 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { Badge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
 import { SupplierForm } from '../components/SupplierForm'
-import { SUPPLIER_STATUS_LABELS, SUPPLIER_TYPE_LABELS } from '../components/pharmacyDisplay'
+import { canDeliver, SUPPLIER_STATUS_LABELS, SUPPLIER_TYPE_LABELS } from '../components/pharmacyDisplay'
 import { useSuppliers } from '../hooks/usePharmacy'
-import type { SupplierRow } from '../types'
 
 /** Peut-il livrer aujourd'hui ? Agréé ET justificatif encore valable. */
-function canDeliver(s: SupplierRow, today: string): boolean {
-  return s.status === 'APPROVED' && !!s.authorization_expires_on && s.authorization_expires_on >= today
-}
-
 /** Fournisseurs de la pharmacie, avec leur agrément ; création et modification par le pharmacien. */
 export function PharmacySuppliersPage() {
   const suppliers = useSuppliers()
