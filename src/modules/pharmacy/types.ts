@@ -261,3 +261,29 @@ export interface UpdateRequestInput {
   lines: RequestLineInput[]
   expectedUpdatedAt: string
 }
+
+/** Soignant qui peut recevoir une remise (pharmacy_receivers). */
+export type Receiver = Functions['pharmacy_receivers']['Returns'][number]
+
+/** Décision du pharmacien sur une ligne : quantité autorisée (0 = refus ou rupture) et motif. */
+export interface ReviewLineInput {
+  itemId: string
+  quantity: number
+  decision: 'REFUSED' | 'UNAVAILABLE' | null
+  note: string
+}
+
+export interface ReviewRequestInput {
+  id: string
+  decision: 'APPROVE' | 'REFUSE' | 'REQUEST_CHANGES'
+  expectedUpdatedAt: string
+  items: ReviewLineInput[] | null
+  note: string
+}
+
+export interface ServeRequestInput {
+  id: string
+  items: { itemId: string; quantity: number }[]
+  receivedBy: string
+  requestId: string
+}

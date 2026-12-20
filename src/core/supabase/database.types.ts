@@ -4181,6 +4181,11 @@ isOneToOne: false
               "batch_count": number,"cancel_reason": string,"cancelled": boolean,"delivery_note_number": string,"invoice_number": string,"lines_without_cost": number,"order_reference": string,"quantity": number,"receipt_id": string,"receipt_number": string,"receipt_value": number,"received_by_name": string,"received_on": string,"supplier_id": string,"supplier_name": string,"total_count": number
             }[]
                            },
+"pharmacy_receivers":
+{ Args: { "p_facility_id": string }; Returns: {
+              "display_name": string,"roles": string,"user_id": string
+            }[]
+                           },
 "pharmacy_service_issue_report":
 { Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
               "dispensing_unit": string,"net_value": number,"product_code": string,"product_id": string,"product_name": string,"quantity_issued": number,"quantity_net": number,"quantity_returned": number,"service_id": string,"service_name": string

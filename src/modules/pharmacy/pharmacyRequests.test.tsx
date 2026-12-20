@@ -25,6 +25,7 @@ vi.mock('./services/pharmacyService', async (importOriginal) => {
     ...original,
     getStock: vi.fn(), getAvailability: vi.fn(), listCareServices: vi.fn(), listRequests: vi.fn(), listPatientRequests: vi.fn(),
     getRequest: vi.fn(), submitRequest: vi.fn(), updateRequest: vi.fn(), cancelRequest: vi.fn(),
+    listReceivers: vi.fn(), reviewRequest: vi.fn(), serveRequest: vi.fn(), closeRequest: vi.fn(),
   }
 })
 
@@ -97,6 +98,10 @@ beforeEach(() => {
   service.submitRequest.mockResolvedValue(request({ id: 'r-new' }))
   service.updateRequest.mockResolvedValue(request({}))
   service.cancelRequest.mockResolvedValue(undefined)
+  service.listReceivers.mockResolvedValue([{ user_id: 'u-as', display_name: 'Koffi Aide-soignant', roles: 'Aide-soignant' }])
+  service.reviewRequest.mockResolvedValue(request({ status: 'APPROVED' }))
+  service.serveRequest.mockResolvedValue({ id: 'h1' } as never)
+  service.closeRequest.mockResolvedValue(undefined)
   patients.getPatient.mockResolvedValue({ patient: { ...PATIENT, status: 'ACTIVE' } } as never)
 })
 
@@ -241,5 +246,87 @@ describe('demandes des services', () => {
     expect(await screen.findByText('Antibiothérapie')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Modifier la demande' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Annuler la demande/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('le pharmacien examine, remet et clôt', () => {
+  const twoItems = [item({}), item({ id: 'i2', line_no: 2, product_id: 'p-para', product_name: 'Paracétamol 500 mg', dispensing_unit: 'comprimé', quantity_requested: 12 })]
+
+  it('ne voit pas l’examen de sa propre demande', async () => {
+    loginAs({ ...PHARMACIEN, userId: 'u-med' })
+    renderAt('/pharmacie/demandes/r1')
+    expect(await screen.findByText('Antibiothérapie')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Examiner la demande' })).not.toBeInTheDocument()
+  })
+
+  it('valide en partie : motif exigé, disponible respecté, quantités envoyées', async () => {
+    loginAs(PHARMACIEN)
+    service.getRequest.mockResolvedValue(detail({}, twoItems))
+    renderAt('/pharmacie/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Examiner la demande' })
+    const amox = await within(form).findByRole('group', { name: 'Ligne 1' })
+    // Départ : la demande dans la limite du disponible (30 gélules).
+    expect(within(amox).getByLabelText(/^Autorisé/)).toHaveValue('21')
+    await userEvent.clear(within(amox).getByLabelText(/^Autorisé/))
+    await userEvent.type(within(amox).getByLabelText(/^Autorisé/), '14')
+    await userEvent.click(within(form).getByRole('button', { name: 'Valider la demande' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Ligne 1 (Amoxicilline 500 mg) : indiquez pourquoi')
+    expect(service.reviewRequest).not.toHaveBeenCalled()
+    await userEvent.type(within(amox).getByLabelText(/^Motif/), 'Traitement de 7 jours')
+    await userEvent.click(within(form).getByRole('button', { name: 'Valider la demande' }))
+    await waitFor(() => expect(service.reviewRequest).toHaveBeenCalled())
+    expect(service.reviewRequest.mock.calls[0][0]).toEqual({
+      id: 'r1', decision: 'APPROVE', expectedUpdatedAt: '2026-12-20T17:26:00.123Z', note: '',
+      items: [
+        { itemId: 'i1', quantity: 14, decision: null, note: 'Traitement de 7 jours' },
+        { itemId: 'i2', quantity: 12, decision: null, note: '' },
+      ],
+    })
+  })
+
+  it('refuse avec un motif obligatoire', async () => {
+    loginAs(PHARMACIEN)
+    renderAt('/pharmacie/demandes/r1')
+    await userEvent.click(await screen.findByRole('radio', { name: 'Refuser' }))
+    const form = screen.getByRole('form', { name: 'Examiner la demande' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Refuser la demande' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('pourquoi vous refusez')
+    await userEvent.type(within(form).getByLabelText(/^Motif/), 'Produit hors liste')
+    await userEvent.click(within(form).getByRole('button', { name: 'Refuser la demande' }))
+    await waitFor(() => expect(service.reviewRequest).toHaveBeenCalled())
+    expect(service.reviewRequest.mock.calls[0][0]).toMatchObject({ decision: 'REFUSE', note: 'Produit hors liste', items: null })
+  })
+
+  it('remet une partie à un soignant, puis clôt le reste', async () => {
+    loginAs(PHARMACIEN)
+    service.getRequest.mockResolvedValue(detail({ status: 'APPROVED' }, [
+      item({ quantity_authorized: 14, decision: 'PARTIAL', decision_note: '7 jours' }),
+      item({ id: 'i2', line_no: 2, product_id: 'p-para', product_name: 'Paracétamol 500 mg', dispensing_unit: 'comprimé',
+        quantity_requested: 12, quantity_authorized: 12, decision: 'APPROVED' }),
+    ]))
+    renderAt('/pharmacie/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Remettre au service' })
+    expect(within(form).getByLabelText('Remis maintenant : Amoxicilline 500 mg')).toHaveValue('14')
+    await userEvent.click(within(form).getByRole('button', { name: 'Remettre et sortir du stock' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Choisissez la personne')
+    const para = within(form).getByLabelText('Remis maintenant : Paracétamol 500 mg')
+    await userEvent.clear(para)
+    await userEvent.type(para, '13')
+    await userEvent.selectOptions(await within(form).findByLabelText('Reçu par'), 'u-as')
+    await userEvent.click(within(form).getByRole('button', { name: 'Remettre et sortir du stock' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('entre 0 et 12')
+    await userEvent.clear(para)
+    await userEvent.type(para, '0')
+    await userEvent.click(within(form).getByRole('button', { name: 'Remettre et sortir du stock' }))
+    await waitFor(() => expect(service.serveRequest).toHaveBeenCalled())
+    const sent = service.serveRequest.mock.calls[0][0]
+    expect(sent).toMatchObject({ id: 'r1', receivedBy: 'u-as', items: [{ itemId: 'i1', quantity: 14 }] })
+    expect(sent.requestId).toMatch(/^[0-9a-f-]{36}$/)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clore le reste de la demande…' }))
+    const close = screen.getByRole('form', { name: 'Clore la demande' })
+    await userEvent.type(within(close).getByLabelText('Motif de la clôture'), 'Patient sorti')
+    await userEvent.click(within(close).getByRole('button', { name: 'Clore la demande' }))
+    await waitFor(() => expect(service.closeRequest).toHaveBeenCalledWith({ id: 'r1', reason: 'Patient sorti' }, expect.anything()))
   })
 })
