@@ -69,6 +69,12 @@ const PATHS = {
       <path d="M7.5 15h9" />
     </>
   ),
+  pill: (
+    <>
+      <rect x="2.5" y="8.5" width="19" height="7" rx="3.5" transform="rotate(-45 12 12)" />
+      <path d="M8.6 8.6l6.8 6.8" />
+    </>
+  ),
   chart: (
     <>
       <path d="M4 20V4M4 20h16" />
