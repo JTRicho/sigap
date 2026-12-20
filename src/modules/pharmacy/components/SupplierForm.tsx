@@ -8,6 +8,7 @@ import { useSaveSupplier } from '../hooks/usePharmacy'
 import type { SupplierInput, SupplierRow, SupplierStatus, SupplierType } from '../types'
 import { SUPPLIER_STATUS_LABELS, SUPPLIER_TYPE_LABELS } from './pharmacyDisplay'
 import { checkSupplier } from './pharmacyChecks'
+import { ServiceError } from '@/core/data/serviceError'
 
 function initial(s: SupplierRow | null): SupplierInput {
   return {
@@ -81,7 +82,12 @@ export function SupplierForm({ supplier, onCancel, onSaved }: {
         Seul un fournisseur « agréé », dont le justificatif est encore valable, peut être choisi à la réception d’une livraison.
         Agréer un fournisseur engage votre nom.
       </p>
-      {(error ?? save.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? save.error?.message}</p>}
+      {(error ?? save.error?.message) && (
+        <p role="alert" className="text-sm text-red-800">
+          {error ?? save.error?.message}
+          {!error && save.error instanceof ServiceError && save.error.code === '40001' && ' Cliquez sur « Annuler » puis rouvrez la fiche pour voir la version à jour (votre saisie sera perdue).'}
+        </p>
+      )}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</Button>
         {!busy && <Button variant="outline" onClick={onCancel}>Annuler</Button>}

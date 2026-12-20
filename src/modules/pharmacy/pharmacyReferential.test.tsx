@@ -104,7 +104,11 @@ beforeEach(() => {
   service.listSuppliers.mockResolvedValue(SUPPLIERS)
   service.saveSupplier.mockImplementation(async (input) => supplier({ id: input.id ?? 's-new', name: input.name }))
   service.listResponsibles.mockResolvedValue([])
-  service.listPharmacists.mockResolvedValue([{ id: 'u-ph', name: 'Dr Akpovi' }, { id: 'u-admin', name: 'Moi-même' }])
+  service.listPharmacists.mockResolvedValue([
+    { id: 'u-ph', name: 'Dr Akpovi', validTo: null },
+    { id: 'u-admin', name: 'Moi-même', validTo: null },
+    { id: 'u-old', name: 'Dr Parti', validTo: '2020-01-01T00:00:00Z' },
+  ])
   service.designateResponsible.mockResolvedValue(undefined)
   service.endResponsibility.mockResolvedValue(undefined)
 })
@@ -128,6 +132,8 @@ describe('contrôles avant envoi', () => {
     expect(checkProduct({ ...PRODUCT_INPUT, dispensingUnit: ' ' })).toMatch(/unité de délivrance/)
     expect(checkProduct({ ...PRODUCT_INPUT, unitsPerPurchaseUnit: 20 })).toMatch(/conditionnement d’achat/)
     expect(checkProduct({ ...PRODUCT_INPUT, minimumStock: 50, maximumStock: 10 })).toMatch(/au moins égal/)
+    expect(checkProduct({ ...PRODUCT_INPUT, maximumStock: 0 })).toMatch(/au moins 1/)
+    expect(checkProduct({ ...PRODUCT_INPUT, minimumStock: 2000000 })).toMatch(/1 000 000/)
     expect(checkProduct({ ...PRODUCT_INPUT, status: 'SUSPENDED' })).toMatch(/pourquoi/)
   })
 
@@ -288,6 +294,7 @@ describe('pharmacien responsable', () => {
     const select = within(form).getByLabelText('Pharmacien')
     await waitFor(() => expect(within(select).getByRole('option', { name: 'Dr Akpovi' })).toBeInTheDocument())
     expect(within(select).queryByRole('option', { name: 'Moi-même' })).not.toBeInTheDocument()
+    expect(within(select).queryByRole('option', { name: 'Dr Parti' })).not.toBeInTheDocument()
     await userEvent.selectOptions(select, 'u-ph')
     await userEvent.click(within(form).getByRole('button', { name: 'Désigner' }))
     expect(within(form).getByRole('alert')).toHaveTextContent(/Ordre des pharmaciens/)

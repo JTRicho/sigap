@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router'
+import { NavLink, useLocation } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 
 const LINKS: { to: string; label: string; anyOf: string[]; end?: boolean }[] = [
@@ -11,13 +11,16 @@ const LINKS: { to: string; label: string; anyOf: string[]; end?: boolean }[] = [
 /** Onglets de la pharmacie, selon les droits (confort d'affichage : la base décide). */
 export function PharmacyNav() {
   const { user } = useAuth()
+  const { pathname } = useLocation()
+  // La fiche d'un produit fait partie des « Produits ».
+  const onProduct = pathname.startsWith('/pharmacie/produits/')
   const links = LINKS.filter((l) => l.anyOf.some((code) => user?.permissions.includes(code)))
   if (links.length < 2) return null
   return (
     <nav aria-label="Pharmacie" className="-mt-1 mb-4 flex flex-wrap gap-1 border-b border-slate-200">
       {links.map((l) => (
         <NavLink key={l.to} to={l.to} end={l.end}
-          className={({ isActive }) => `-mb-px border-b-2 px-3 py-1.5 text-sm ${isActive
+          className={({ isActive }) => `-mb-px border-b-2 px-3 py-1.5 text-sm ${isActive || (onProduct && l.to === '/pharmacie/catalogue')
             ? 'border-(--mod) font-semibold text-(--mod)' : 'border-transparent text-slate-700 hover:text-slate-900'}`}>
           {l.label}
         </NavLink>

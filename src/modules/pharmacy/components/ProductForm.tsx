@@ -6,6 +6,7 @@ import { useSaveProduct } from '../hooks/usePharmacy'
 import type { ProductCategory, ProductInput, ProductRow, ProductStatus } from '../types'
 import { CATEGORY_LABELS, PRODUCT_STATUS_LABELS } from './pharmacyDisplay'
 import { checkProduct } from './pharmacyChecks'
+import { ServiceError } from '@/core/data/serviceError'
 
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as ProductCategory[]
 const STATUSES = Object.keys(PRODUCT_STATUS_LABELS) as ProductStatus[]
@@ -130,7 +131,12 @@ export function ProductForm({ product, locked, onCancel, onSaved }: {
           )}
         </div>
       )}
-      {(error ?? save.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? save.error?.message}</p>}
+      {(error ?? save.error?.message) && (
+        <p role="alert" className="text-sm text-red-800">
+          {error ?? save.error?.message}
+          {!error && save.error instanceof ServiceError && save.error.code === '40001' && ' Cliquez sur « Annuler » puis rouvrez la fiche pour voir la version à jour (votre saisie sera perdue).'}
+        </p>
+      )}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</Button>
         {!busy && <Button variant="outline" onClick={onCancel}>Annuler</Button>}

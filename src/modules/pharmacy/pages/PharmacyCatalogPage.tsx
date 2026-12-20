@@ -27,7 +27,7 @@ function ExpirySetting({ canEdit }: { canEdit: boolean }) {
     return (
       <p className="text-sm text-slate-700">
         Alerte « péremption proche » : <strong>{days.data} jours</strong> avant la date de péremption.{' '}
-        {canEdit && <button type="button" className="underline" onClick={() => { setText(String(days.data)); setEditing(true) }}>Modifier</button>}
+        {canEdit && <button type="button" className="underline" onClick={() => { save.reset(); setError(null); setText(String(days.data)); setEditing(true) }}>Modifier</button>}
       </p>
     )
   }

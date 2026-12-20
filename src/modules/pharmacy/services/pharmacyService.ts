@@ -135,7 +135,7 @@ export async function saveSupplier(input: SupplierInput): Promise<SupplierRow> {
     p_status: input.status,
     p_authorization_reference: opt(input.authorizationReference),
     p_authorization_expires_on: opt(input.authorizationExpiresOn),
-    p_status_reason: opt(input.statusReason),
+    p_status_reason: input.status === 'SUSPENDED' ? opt(input.statusReason) : undefined,
     p_tax_id: opt(input.taxId),
     p_address: opt(input.address),
     p_phone: opt(input.phone),
@@ -168,16 +168,22 @@ export async function listResponsibles(facilityId: string): Promise<Responsible[
 export async function listPharmacists(facilityId: string): Promise<PharmacistChoice[]> {
   const { data, error } = await getSupabase()
     .from('user_roles')
-    .select('user_id, facility_id, profile:profiles!user_roles_user_id_fkey(display_name, status), role:roles!inner(code, is_active)')
+    .select('user_id, facility_id, valid_from, valid_to, profile:profiles!user_roles_user_id_fkey(display_name, status), role:roles!inner(code, is_active)')
     .eq('status', 'ACTIVE')
     .eq('role.code', 'PHARMACIEN')
     .or(`facility_id.is.null,facility_id.eq.${facilityId}`)
   if (error) throw toServiceError(error)
-  const seen = new Map<string, string>()
+  const now = new Date().toISOString()
+  const seen = new Map<string, PharmacistChoice>()
   for (const r of data) {
-    if (r.role?.is_active && r.profile?.status === 'ACTIVE') seen.set(r.user_id, r.profile.display_name)
+    if (!r.role?.is_active || r.profile?.status !== 'ACTIVE' || r.valid_from > now) continue
+    const prev = seen.get(r.user_id)
+    // Plusieurs affectations : on garde celle qui dure le plus longtemps (sans fin d'abord).
+    if (!prev || (prev.validTo != null && (r.valid_to == null || r.valid_to > prev.validTo))) {
+      seen.set(r.user_id, { id: r.user_id, name: r.profile.display_name, validTo: r.valid_to })
+    }
   }
-  return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'))
 }
 
 export async function designateResponsible(input: {

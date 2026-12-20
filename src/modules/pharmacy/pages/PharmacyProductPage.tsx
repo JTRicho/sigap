@@ -101,7 +101,7 @@ export function PharmacyProductPage() {
         ) : product && (
           <>
             {editingProduct ? (
-              <ProductForm key={product.updated_at} product={product} locked={stock.data.batches.length > 0}
+              <ProductForm key={product.id} product={product} locked={stock.data.batches.length > 0}
                 onCancel={() => setEditingProduct(false)} onSaved={() => setEditingProduct(false)} />
             ) : (
             <>

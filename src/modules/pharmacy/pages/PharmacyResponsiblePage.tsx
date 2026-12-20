@@ -17,7 +17,7 @@ function shiftDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-function DesignateForm({ facilityId, onDone }: { facilityId: string; onDone: () => void }) {
+function DesignateForm({ facilityId, currentStart, onDone }: { facilityId: string; currentStart: string | null; onDone: () => void }) {
   const { user } = useAuth()
   const pharmacists = usePharmacists(facilityId, true)
   const designate = useDesignateResponsible()
@@ -30,7 +30,10 @@ function DesignateForm({ facilityId, onDone }: { facilityId: string; onDone: () 
   const [error, setError] = useState<string | null>(null)
   const busy = designate.isPending
   // On ne se désigne pas soi-même : la base le refuse, on ne le propose pas.
-  const choices = (pharmacists.data ?? []).filter((p) => p.id !== user?.userId)
+  // Et seulement un rôle de pharmacien encore valable à la prise de fonction.
+  const choices = (pharmacists.data ?? []).filter((p) => p.id !== user?.userId
+    && (p.validTo == null || p.validTo.slice(0, 10) > (startsOn > today ? startsOn : today)))
+  const minStart = currentStart && shiftDays(currentStart, 1) > shiftDays(today, -30) ? shiftDays(currentStart, 1) : shiftDays(today, -30)
 
   return (
     <form noValidate aria-label="Désigner le pharmacien responsable" className="max-w-2xl space-y-3 rounded-sm border border-slate-200 p-4"
@@ -40,6 +43,8 @@ function DesignateForm({ facilityId, onDone }: { facilityId: string; onDone: () 
         if (!startsOn || startsOn < shiftDays(today, -30) || startsOn > shiftDays(today, 90)) {
           return setError('Date de prise de fonction : entre il y a 30 jours et dans 90 jours.')
         }
+        if (startsOn < minStart) return setError(`Date de prise de fonction : après le début de la désignation en cours (${formatDate(currentStart ?? '')}).`)
+        if (!choices.some((p) => p.id === pharmacistId)) return setError('Le rôle de pharmacien de cette personne ne couvre pas cette date.')
         if (!license.trim()) return setError('Indiquez le numéro d’inscription à l’Ordre des pharmaciens.')
         setError(null)
         designate.mutateAsync({ facilityId, pharmacistId, startsOn, licenseNumber: license, qualification, notes })
@@ -52,7 +57,7 @@ function DesignateForm({ facilityId, onDone }: { facilityId: string; onDone: () 
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label="Pharmacien" value={pharmacistId} disabled={busy || pharmacists.isPending} placeholder="— choisir —"
           options={choices.map((p) => ({ value: p.id, label: p.name }))} onChange={(e) => setPharmacistId(e.target.value)} />
-        <TextField label="Prend ses fonctions le" type="date" value={startsOn} min={shiftDays(today, -30)} max={shiftDays(today, 90)}
+        <TextField label="Prend ses fonctions le" type="date" value={startsOn} min={minStart} max={shiftDays(today, 90)}
           disabled={busy} onChange={(e) => setStartsOn(e.target.value)} />
         <TextField label="N° d’inscription à l’Ordre des pharmaciens" value={license} maxLength={50} disabled={busy}
           onChange={(e) => setLicense(e.target.value)} />
@@ -124,7 +129,7 @@ export function PharmacyResponsiblePage() {
                 : <strong className="text-red-800">Aucun pharmacien responsable désigné pour aujourd’hui.</strong>}
             </p>
             {canManage && (designating
-              ? <DesignateForm facilityId={facilityId} onDone={() => setDesignating(false)} />
+              ? <DesignateForm facilityId={facilityId} currentStart={current?.starts_on ?? null} onDone={() => setDesignating(false)} />
               : <Button variant="module" onClick={() => setDesignating(true)}>Désigner un pharmacien responsable</Button>)}
             {list.data.length > 0 && (
               <table className="w-full text-left text-sm">

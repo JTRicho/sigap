@@ -113,4 +113,6 @@ export interface Responsible extends ResponsibleRow {
 export interface PharmacistChoice {
   id: string
   name: string
+  /** Fin du rôle de pharmacien (null = sans fin). */
+  validTo: string | null
 }
