@@ -4161,9 +4161,19 @@ isOneToOne: false
               "approved_at": string,"approved_by_name": string,"batch_number": string,"counted_at": string,"counted_by_name": string,"counted_on": string,"counted_quantity": number,"difference": number,"difference_value": number,"expiry_date": string,"inventory_id": string,"inventory_number": string,"line_id": string,"product_code": string,"product_name": string,"reason": string,"scope": string,"started_by_name": string,"theoretical_quantity": number,"total_count": number,"unit_cost": number,"variance_category": string
             }[]
                            },
+"pharmacy_item_batches":
+{ Args: { "p_request_item_id": string }; Returns: {
+              "batch_id": string,"batch_number": string,"expiry_date": string,"remaining": number
+            }[]
+                           },
 "pharmacy_movement_report":
 { Args: { "p_facility_id": string,"p_from": string,"p_limit"?: number,"p_product_id"?: string,"p_to": string,"p_types"?: (string)[],"p_user_id"?: string }; Returns: {
               "batch_number": string,"cost_missing": boolean,"document_reference": string,"expiry_date": string,"handover_number": string,"inventory_number": string,"movement_id": string,"movement_type": string,"movement_value": number,"occurred_on": string,"performed_at": string,"performed_by": string,"performed_by_name": string,"product_code": string,"product_id": string,"product_name": string,"quantity": number,"reason": string,"receipt_number": string,"request_number": string,"return_number": string,"service_name": string,"supplier_name": string,"total_count": number,"unit_cost": number
+            }[]
+                           },
+"pharmacy_patient_administrations":
+{ Args: { "p_facility_id": string,"p_patient_id": string }; Returns: {
+              "administered_at": string,"administered_by": string,"administered_by_name": string,"batch_number": string,"delivery_id": string,"dispensing_unit": string,"error_reason": string,"expiry_date": string,"id": string,"note": string,"product_name": string,"quantity": number,"request_item_id": string,"status": string,"surgery_id": string,"updated_at": string
             }[]
                            },
 "pharmacy_patient_consumption_report":

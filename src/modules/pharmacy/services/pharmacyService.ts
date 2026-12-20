@@ -1,7 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AvailabilityRow, CareService, Handover, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
+  AvailabilityRow, CareService, Handover, ItemBatch, PatientAdministration, PatientItem, RecordAdministrationInput, ServiceItem, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
   ReceiptDetail, ReceiptInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
 } from '../types'
@@ -535,5 +535,55 @@ export async function serveRequest(input: ServeRequestInput): Promise<HandoverRo
 /** Clôture du reste d'une demande validée, avec un motif. */
 export async function closeRequest(input: { id: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('close_pharmacy_request', { p_id: input.id, p_reason: input.reason })
+  if (error) throw toServiceError(error)
+}
+
+/** Produits remis pour ce patient, restant à administrer (toutes demandes confondues). */
+export async function listPatientItems(patientId: string, facilityId: string): Promise<PatientItem[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_patient_items', { p_patient_id: patientId, p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data ?? []
+}
+
+/** Dotation d'un service : produits remis sans patient, restant à utiliser. */
+export async function listServiceItems(serviceId: string): Promise<ServiceItem[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_service_items', { p_service_id: serviceId })
+  if (error) throw toServiceError(error)
+  return data ?? []
+}
+
+/** Lots remis pour une ligne et encore au service. */
+export async function listItemBatches(requestItemId: string): Promise<ItemBatch[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_item_batches', { p_request_item_id: requestItemId })
+  if (error) throw toServiceError(error)
+  return data ?? []
+}
+
+/** Administrations notées au dossier du patient (200 dernières). */
+export async function listPatientAdministrations(patientId: string, facilityId: string): Promise<PatientAdministration[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_patient_administrations', { p_patient_id: patientId, p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data ?? []
+}
+
+/** Le soignant confirme une administration (patient : celui de la demande, ou de la dotation). */
+export async function recordAdministration(input: RecordAdministrationInput): Promise<void> {
+  const { error } = await getSupabase().rpc('record_pharmacy_administration', {
+    p_request_item_id: input.requestItemId,
+    p_quantity: input.quantity,
+    p_patient_id: input.patientId,
+    p_administered_at: input.administeredAt ?? undefined,
+    p_note: input.note.trim() || undefined,
+    p_batch_id: input.batchId ?? undefined,
+    p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** L'auteur déclare son administration erronée. */
+export async function markAdministrationError(input: { id: string; reason: string; expectedUpdatedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('mark_pharmacy_administration_error', {
+    p_id: input.id, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
   if (error) throw toServiceError(error)
 }

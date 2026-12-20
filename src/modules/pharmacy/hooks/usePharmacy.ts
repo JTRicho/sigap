@@ -21,6 +21,10 @@ export const pharmacyKeys = {
   patientRequests: (patientId: string) => ['pharmacy', 'patient-requests', patientId] as const,
   request: (requestId: string) => ['pharmacy', 'request', requestId] as const,
   receivers: (facilityId: string) => ['pharmacy', 'receivers', facilityId] as const,
+  patientItems: (patientId: string, facilityId: string) => ['pharmacy', 'patient-items', patientId, facilityId] as const,
+  serviceItems: (serviceId: string) => ['pharmacy', 'service-items', serviceId] as const,
+  itemBatches: (itemId: string) => ['pharmacy', 'item-batches', itemId] as const,
+  administrations: (patientId: string, facilityId: string) => ['pharmacy', 'administrations', patientId, facilityId] as const,
 }
 
 export function useStock(facilityId: string) {
@@ -211,4 +215,38 @@ export function useServeRequest() {
 export function useCloseRequest() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.closeRequest, onSettled: invalidate })
+}
+
+export function usePatientItems(patientId: string, facilityId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: pharmacyKeys.patientItems(patientId, facilityId),
+    queryFn: () => service.listPatientItems(patientId, facilityId),
+    enabled: enabled && patientId !== '' && facilityId !== '',
+  })
+}
+
+export function useServiceItems(serviceId: string) {
+  return useQuery({ queryKey: pharmacyKeys.serviceItems(serviceId), queryFn: () => service.listServiceItems(serviceId), enabled: serviceId !== '' })
+}
+
+export function useItemBatches(itemId: string) {
+  return useQuery({ queryKey: pharmacyKeys.itemBatches(itemId), queryFn: () => service.listItemBatches(itemId), enabled: itemId !== '' })
+}
+
+export function usePatientAdministrations(patientId: string, facilityId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: pharmacyKeys.administrations(patientId, facilityId),
+    queryFn: () => service.listPatientAdministrations(patientId, facilityId),
+    enabled: enabled && patientId !== '' && facilityId !== '',
+  })
+}
+
+export function useRecordAdministration() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.recordAdministration, onSettled: invalidate })
+}
+
+export function useMarkAdministrationError() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.markAdministrationError, onSettled: invalidate })
 }
