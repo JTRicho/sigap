@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(59);
+select plan(64);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -54,6 +54,11 @@ create function pg_temp.adm(p_item uuid, p_qty int, p_patient uuid default null,
 returns public.pharmacy_administrations language sql as $$
   select public.record_pharmacy_administration(p_item, p_qty, p_patient, p_at)
 $$;
+create function pg_temp.mv_types(p_return uuid) returns text language sql security definer as $$
+  select string_agg(movement_type || ':' || quantity, ',' order by movement_type) from public.pharmacy_stock_movements
+  where return_id = p_return
+$$;
+grant execute on function pg_temp.mv_types(uuid) to authenticated;
 create function pg_temp.mv_count(p_item uuid) returns int language sql security definer as $$
   select count(*)::int from public.pharmacy_stock_movements where request_item_id = p_item
 $$;
@@ -109,7 +114,7 @@ select throws_ok($$select pg_temp.adm(pg_temp.item((select v from t where k = 'P
                  '22023', 'L''heure d''administration ne peut pas être dans le futur.', 'pas dans le futur');
 select throws_ok($$select pg_temp.adm(pg_temp.item((select v from t where k = 'P'), 'CEFTRI-1G'), 1, null,
                                        now() - interval '1 day')$$,
-                 '22023', 'L''heure d''administration est antérieure à la remise du produit par la pharmacie.',
+                 '22023', 'À l''heure indiquée, la pharmacie n''avait remis que 0 de ce lot encore disponible(s) au service.',
                  'pas avant la remise');
 insert into t (k, v) select 'A1', (pg_temp.adm(pg_temp.item((select v from t where k = 'P'), 'CEFTRI-1G'), 2)).id;
 select is((select patient_id from public.pharmacy_administrations where id = (select v from t where k = 'A1')),
@@ -128,12 +133,17 @@ select throws_ok($$select public.record_pharmacy_administration(pg_temp.item((se
                      1, pg_temp.pat('ADJOVI'), p_encounter_id => gen_random_uuid())$$,
                  '22023', null, 'venue d''un autre patient refusée');
 select pg_temp.login('1014');
+select throws_ok($$select pg_temp.adm(pg_temp.item((select v from t where k = 'G'), 'SERING-5'), 1, pg_temp.pat('ADJOVI'))$$,
+                 '42501', null, 'la laborantine demande des consommables mais n''enregistre pas d''administration');
+select pg_temp.login('1005');
 insert into t (k, v) select 'A2', (pg_temp.adm(pg_temp.item((select v from t where k = 'G'), 'SERING-5'), 5,
                                                pg_temp.pat('ADJOVI'))).id;
 select is(pg_temp.left_(pg_temp.item((select v from t where k = 'G'), 'SERING-5')), 45::bigint,
-          'la laborantine utilise 5 seringues de la dotation pour un patient');
+          'le médecin utilise 5 seringues de la dotation pour un patient');
 select is((select count(*)::int from public.pharmacy_administrations), 2,
-          'elle voit les administrations (soignante qui voit les patients)');
+          'il voit les administrations (soignant qui voit les patients)');
+select is((select batch_id from public.pharmacy_administrations where id = (select v from t where k = 'A2')),
+          pg_temp.lot('SER-L1'), 'le lot administré est gardé (rappel)');
 
 -- Rejeu ------------------------------------------------------------------------------------
 select pg_temp.login('1008');
@@ -211,7 +221,13 @@ insert into t (k, v) select 'R2', (public.record_pharmacy_return(pg_temp.item((s
   pg_temp.lot('CEF-L1'), 2, '00000000-0000-4000-8000-000000001008', false, false, 'Flacons ouverts')).id;
 select is((select decision from public.pharmacy_returns where id = (select v from t where k = 'R2')), 'REJECTED',
           'retour refusé');
-select is(pg_temp.lot_qty('CEF-L1'), 116, 'un retour refusé ne rentre pas en stock');
+select is(pg_temp.lot_qty('CEF-L1'), 116, 'un retour refusé ne rentre pas en stock utilisable');
+select is(pg_temp.mv_types((select v from t where k = 'R2')), 'DAMAGE:-2,SERVICE_RETURN:2',
+          'il est tracé : rentré puis sorti en casse, à détruire');
+select throws_ok($$select public.record_pharmacy_return(pg_temp.item((select v from t where k = 'G'), 'COMP-10'),
+                     pg_temp.lot('COMP-L1'), 10, '00000000-0000-4000-8000-000000001003', false, false, 'x',
+                     p_request_id => '00000000-0000-4000-8000-00000000d001')$$,
+                 '22023', null, 'rejeu avec une autre décision refusé');
 select is(pg_temp.left_(pg_temp.item((select v from t where k = 'P'), 'CEFTRI-1G')), 0::bigint,
           'et ne reste plus au service');
 select pg_temp.login('1008');
@@ -226,6 +242,16 @@ select lives_ok($$select public.set_pharmacy_batch_status(pg_temp.lot('SER-L1'),
 select throws_ok($$select public.record_pharmacy_return(pg_temp.item((select v from t where k = 'G'), 'SERING-5'),
                      pg_temp.lot('SER-L1'), 5, '00000000-0000-4000-8000-000000001003', true, true)$$,
                  '22023', null, 'un lot bloqué ne reprend pas de retour en stock');
+
+-- Produit retiré entre-temps : refus obligatoire.
+reset role;
+update public.pharmacy_products set status = 'WITHDRAWN', status_reason = 'Retrait du marché' where code = 'COMP-10';
+set local role authenticated;
+select pg_temp.login('1015');
+select throws_ok($$select public.record_pharmacy_return(pg_temp.item((select v from t where k = 'G'), 'COMP-10'),
+                     pg_temp.lot('COMP-L1'), 5, '00000000-0000-4000-8000-000000001003', true, true)$$,
+                 '22023', 'Ce produit est suspendu ou retiré : le retour ne rentre pas en stock, refusez-le avec un motif.',
+                 'un produit retiré ne rentre pas en stock');
 
 -- Lecture ----------------------------------------------------------------------------------
 select pg_temp.login('1002');
