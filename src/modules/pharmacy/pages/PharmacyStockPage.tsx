@@ -5,6 +5,7 @@ import { formatDate } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { formatFcfa } from '@/modules/cash/components/money'
 import { Badge } from '../components/Parts'
+import { PharmacyNav } from '../components/PharmacyNav'
 import { CATEGORY_LABELS, formatQty, PRODUCT_STATUS_LABELS } from '../components/pharmacyDisplay'
 import { useStock } from '../hooks/usePharmacy'
 import type { StockRow } from '../types'
@@ -64,6 +65,7 @@ export function PharmacyStockPage() {
           <span className="ml-2 text-slate-500">(hors lots bloqués et périmés)</span>
         </p>
       )}>
+      <PharmacyNav />
       <div className="space-y-4">
         <div role="group" aria-label="Filtrer les produits" className="flex flex-wrap gap-2">
           {FILTERS.map((f) => (

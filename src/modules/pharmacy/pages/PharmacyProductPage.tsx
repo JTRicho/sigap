@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { BatchStatusForm, StockExitForm } from '../components/BatchActions'
 import { Badge, BatchStatusBadge } from '../components/Parts'
+import { PharmacyNav } from '../components/PharmacyNav'
+import { ProductForm } from '../components/ProductForm'
 import {
   batchStatusChoices, CATEGORY_LABELS, daysUntil, formatQty, formatSigned, formatUnitCost, MOVEMENT_LABELS, PRODUCT_STATUS_LABELS,
 } from '../components/pharmacyDisplay'
@@ -69,6 +71,8 @@ export function PharmacyProductPage() {
   const { productId = '' } = useParams()
   const { user } = useAuth()
   const canManage = useCan('pharmacy.manage_stock')
+  const canEditProduct = useCan('pharmacy.manage_catalog')
+  const [editingProduct, setEditingProduct] = useState(false)
   const stock = useProductStock(productId, user?.facilityId ?? '')
   const [showEmpty, setShowEmpty] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
@@ -88,14 +92,19 @@ export function PharmacyProductPage() {
 
   return (
     <ModulePage color="pharmacy" icon="pill" title={product ? `Pharmacie : ${product.name}` : 'Pharmacie : produit'}>
+      <PharmacyNav />
       <div className="max-w-6xl space-y-4">
-        <Link to="/pharmacie" className="text-sm underline">← État du stock</Link>
         {stock.isPending ? (
           <p className="text-slate-600">Chargement…</p>
         ) : stock.isError ? (
           <p role="alert" className="text-red-800">{stock.error.message}</p>
         ) : product && (
           <>
+            {editingProduct ? (
+              <ProductForm key={product.updated_at} product={product} locked={stock.data.batches.length > 0}
+                onCancel={() => setEditingProduct(false)} onSaved={() => setEditingProduct(false)} />
+            ) : (
+            <>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
               <div><dt className="text-xs text-slate-600">Code</dt><dd>{product.code}</dd></div>
               <div><dt className="text-xs text-slate-600">Catégorie</dt><dd>{CATEGORY_LABELS[product.category] ?? product.category}</dd></div>
@@ -106,6 +115,9 @@ export function PharmacyProductPage() {
               <div><dt className="text-xs text-slate-600">Conservation</dt><dd>{product.storage_conditions || '—'}</dd></div>
               <div><dt className="text-xs text-slate-600">État</dt><dd>{PRODUCT_STATUS_LABELS[product.status] ?? product.status}{product.status_reason ? ` (${product.status_reason})` : ''}</dd></div>
             </dl>
+            {canEditProduct && <Button variant="outline" icon="edit" onClick={() => setEditingProduct(true)}>Modifier la fiche</Button>}
+            </>
+            )}
 
             <section aria-labelledby="lots">
               <div className="mb-1 flex flex-wrap items-center gap-3">

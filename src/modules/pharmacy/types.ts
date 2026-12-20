@@ -55,3 +55,62 @@ export interface StockExitInput {
   documentReference: string
   requestId: string
 }
+
+export type SupplierRow = Tables['pharmacy_suppliers']['Row']
+export type ResponsibleRow = Tables['pharmacy_responsibles']['Row']
+export type ProductCategory = 'MEDICATION' | 'MEDICAL_DEVICE' | 'CONSUMABLE' | 'REAGENT' | 'LAB_PRODUCT' | 'OTHER'
+export type ProductStatus = 'ACTIVE' | 'SUSPENDED' | 'WITHDRAWN'
+export type SupplierType = 'WHOLESALER' | 'MANUFACTURER' | 'CENTRAL_PURCHASING' | 'OTHER'
+export type SupplierStatus = 'APPROVED' | 'PENDING' | 'SUSPENDED'
+
+/** Fiche produit telle que la saisit le pharmacien (champs vides = non renseignés). */
+export interface ProductInput {
+  id: string | null
+  code: string
+  name: string
+  category: ProductCategory
+  dispensingUnit: string
+  form: string
+  strength: string
+  inn: string
+  brandName: string
+  medicationId: string | null
+  requiresPrescription: boolean
+  storageConditions: string
+  purchaseUnit: string
+  unitsPerPurchaseUnit: number
+  minimumStock: number
+  maximumStock: number | null
+  status: ProductStatus
+  statusReason: string
+  expectedUpdatedAt: string | null
+}
+
+export interface SupplierInput {
+  id: string | null
+  name: string
+  supplierType: SupplierType
+  status: SupplierStatus
+  authorizationReference: string
+  authorizationExpiresOn: string
+  statusReason: string
+  taxId: string
+  address: string
+  phone: string
+  email: string
+  contactName: string
+  contactPhone: string
+  notes: string
+  expectedUpdatedAt: string | null
+}
+
+/** Désignation du pharmacien responsable, avec les noms. */
+export interface Responsible extends ResponsibleRow {
+  pharmacist_name: string | null
+  designated_by_name: string | null
+}
+
+export interface PharmacistChoice {
+  id: string
+  name: string
+}
