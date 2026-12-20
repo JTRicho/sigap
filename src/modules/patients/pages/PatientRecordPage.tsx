@@ -10,6 +10,7 @@ import { PatientConsultationsCard } from '@/modules/consultations/components/Pat
 import { PatientSurgeriesCard } from '@/modules/surgery/components/PatientSurgeriesCard'
 import { PatientMaternityCard } from '@/modules/maternity/components/PatientMaternityCard'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
+import { PharmacyAdministrationsCard } from '@/modules/pharmacy/components/PharmacyAdministrationsCard'
 import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
 import { PatientEncounterCard } from '@/modules/queue/components/PatientEncounterCard'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
@@ -115,6 +116,7 @@ export function PatientRecordPage() {
           <PatientMaternityCard patientId={patient.id} gender={patient.gender} birthDate={patient.birth_date} deceased={patient.status === 'DECEASED'} />
           <LabOrdersCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
           <PharmacyRequestsCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
+          <PharmacyAdministrationsCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
           <PatientInvoicesCard patientId={patient.id} />
 
           <Block title="Identité">

@@ -287,3 +287,22 @@ export interface ServeRequestInput {
   receivedBy: string
   requestId: string
 }
+
+/** Produit remis pour un patient, restant à administrer ou à rapporter. */
+export type PatientItem = Functions['pharmacy_patient_items']['Returns'][number]
+/** Dotation d'un service (demandes générales) restant à utiliser. */
+export type ServiceItem = Functions['pharmacy_service_items']['Returns'][number]
+/** Lot remis pour une ligne, encore au service. */
+export type ItemBatch = Functions['pharmacy_item_batches']['Returns'][number]
+/** Administration notée au dossier d'un patient. */
+export type PatientAdministration = Functions['pharmacy_patient_administrations']['Returns'][number]
+
+export interface RecordAdministrationInput {
+  requestItemId: string
+  quantity: number
+  patientId: string
+  administeredAt: string | null
+  note: string
+  batchId: string | null
+  requestId: string
+}
