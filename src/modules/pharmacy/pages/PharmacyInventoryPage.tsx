@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
@@ -10,7 +10,7 @@ import { TextField } from '@/core/ui/TextField'
 import { Badge, BatchStatusBadge, InventoryStatusBadge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
 import { checkCountDraft, parseWhole, varianceCategories, type CountDraft } from '../components/pharmacyChecks'
-import { formatMoney, formatQty, formatSigned, VARIANCE_LABELS } from '../components/pharmacyDisplay'
+import { formatMoney, formatQty, formatSigned, formatUnitCost, VARIANCE_LABELS } from '../components/pharmacyDisplay'
 import {
   useAddInventoryBatch, useCancelInventory, useFacilityBatches, useInventory, useProducts, useRecordInventoryCounts,
   useReviewInventory, useSubmitInventory,
@@ -77,7 +77,11 @@ function Header({ inventory: i, lines }: { inventory: Inventory; lines: Inventor
 
 /** Lignes comptées, en lecture (soumis, validé, abandonné, ou sans droit de compter). */
 function LinesTable({ lines, onlyGaps }: { lines: InventoryLine[]; onlyGaps: boolean }) {
-  const shown = onlyGaps ? lines.filter((l) => l.difference != null && l.difference !== 0) : lines
+  // Les écarts les plus coûteux d'abord.
+  const shown = onlyGaps
+    ? lines.filter((l) => l.difference != null && l.difference !== 0)
+      .sort((a, b) => Math.abs(Number(b.difference_value ?? 0)) - Math.abs(Number(a.difference_value ?? 0)))
+    : lines
   if (shown.length === 0) return <p className="text-sm text-slate-600">{onlyGaps ? 'Aucun écart : le stock compté correspond au stock enregistré.' : 'Aucune ligne.'}</p>
   return (
     <table className="w-full text-left text-sm">
@@ -96,14 +100,22 @@ function LinesTable({ lines, onlyGaps }: { lines: InventoryLine[]; onlyGaps: boo
           <tr key={l.id} className="border-b border-slate-100 align-top">
             <td className="py-1.5 pr-3">
               {l.product_name}
-              <div className="text-xs text-slate-600">Lot {l.batch_number} · périme le {formatDate(l.expiry_date)}</div>
+              <div className="text-xs text-slate-600">{l.product_code} · lot {l.batch_number} · périme le {formatDate(l.expiry_date)}</div>
             </td>
             <td className="py-1.5 pr-3 text-right">{l.theoretical_quantity == null ? '—' : formatQty(l.theoretical_quantity, l.dispensing_unit)}</td>
             <td className="py-1.5 pr-3 text-right">{l.counted_quantity == null ? <Badge tone="amber">À compter</Badge> : formatQty(l.counted_quantity, l.dispensing_unit)}</td>
             <td className={`py-1.5 pr-3 text-right ${l.difference ? 'font-semibold text-red-800' : ''}`}>{l.difference == null ? '—' : l.difference === 0 ? '0' : formatSigned(l.difference)}</td>
-            <td className="whitespace-nowrap py-1.5 pr-3 text-right">{l.difference ? (l.difference_value == null ? 'coût inconnu' : formatMoney(Number(l.difference_value))) : ''}</td>
+            <td className="whitespace-nowrap py-1.5 pr-3 text-right">
+              {l.difference ? (l.difference_value == null ? 'coût inconnu' : formatMoney(Number(l.difference_value))) : ''}
+              {l.difference && l.unit_cost != null ? <div className="text-xs text-slate-600">{formatUnitCost(Number(l.unit_cost))} l’unité</div> : null}
+            </td>
             <td className="py-1.5">
-              {l.variance_category && <div>{VARIANCE_LABELS[l.variance_category] ?? l.variance_category}</div>}
+              {l.variance_category && (
+                <div>
+                  {VARIANCE_LABELS[l.variance_category] ?? l.variance_category}
+                  {(l.variance_category === 'THEFT_SUSPECTED' || l.variance_category === 'UNEXPLAINED') && <> <Badge tone="red">À examiner</Badge></>}
+                </div>
+              )}
               {l.reason && <div className="text-xs text-slate-700">{l.reason}</div>}
               {l.counted_by_name && <div className="text-xs text-slate-600">Compté par {l.counted_by_name}{l.counted_at ? `, ${formatDayTime(l.counted_at)}` : ''}</div>}
             </td>
@@ -115,8 +127,17 @@ function LinesTable({ lines, onlyGaps }: { lines: InventoryLine[]; onlyGaps: boo
 }
 
 /** Valeur saisie si elle existe, sinon le comptage enregistré. */
+/** Saisie d'une ligne : heure du comptage physique (première frappe) et stock du lot à cet instant. */
+type LineDraft = CountDraft & { countedAt: string; theoretical: number }
+type Drafts = Record<string, LineDraft>
+
 function savedDraft(l: InventoryLine): CountDraft {
   return { quantity: l.counted_quantity == null ? '' : String(l.counted_quantity), category: l.variance_category ?? '', reason: l.reason ?? '' }
+}
+
+/** Lignes dont la saisie n'est pas encore enregistrée. */
+function dirtyLineIds(lines: InventoryLine[], drafts: Drafts): Set<string> {
+  return new Set(lines.filter((l) => drafts[l.id] && !sameDraft(drafts[l.id], savedDraft(l))).map((l) => l.id))
 }
 
 function sameDraft(a: CountDraft, b: CountDraft) {
@@ -124,21 +145,23 @@ function sameDraft(a: CountDraft, b: CountDraft) {
 }
 
 /** Feuille de comptage du pharmacien : il tape ce qu'il voit, l'écart et la justification apparaissent ensuite. */
-function CountSheet({ detail }: { detail: InventoryDetail }) {
+function CountSheet({ detail, drafts, setDrafts }: { detail: InventoryDetail; drafts: Drafts; setDrafts: (f: (d: Drafts) => Drafts) => void }) {
   const record = useRecordInventoryCounts()
   const inFlight = useRef(false)
-  const [drafts, setDrafts] = useState<Record<string, CountDraft>>({})
-  const [filter, setFilter] = useState<'todo' | 'all' | 'gaps'>('todo')
+  // Après un renvoi au comptage, tout est déjà compté : on montre toute la feuille.
+  const [filter, setFilter] = useState<'todo' | 'all' | 'gaps'>(detail.inventory.returned_at ? 'all' : 'todo')
   const [search, setSearch] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const busy = record.isPending
   const lines = detail.lines
   const draftOf = (l: InventoryLine) => drafts[l.id] ?? savedDraft(l)
-  const dirty = lines.filter((l) => drafts[l.id] && !sameDraft(drafts[l.id], savedDraft(l)))
-  // Écart : sur le stock actuel du lot pour une saisie nouvelle, sur le théorique enregistré sinon.
-  const theoreticalOf = (l: InventoryLine) => (drafts[l.id] && !sameDraft(drafts[l.id], savedDraft(l))
-    ? Number(l.batch_available ?? 0) : l.theoretical_quantity ?? Number(l.batch_available ?? 0))
+  const dirtyIds = dirtyLineIds(lines, drafts)
+  const dirty = lines.filter((l) => dirtyIds.has(l.id))
+  // Écart : sur le stock du lot à l'heure du comptage pour une saisie nouvelle (la base le relève
+  // au même instant), sur le théorique enregistré sinon.
+  const theoreticalOf = (l: InventoryLine) => (dirtyIds.has(l.id)
+    ? drafts[l.id].theoretical : l.theoretical_quantity ?? Number(l.batch_available ?? 0))
   const differenceOf = (l: InventoryLine) => {
     const q = parseWhole(draftOf(l).quantity)
     return q == null ? null : q - theoreticalOf(l)
@@ -146,7 +169,7 @@ function CountSheet({ detail }: { detail: InventoryDetail }) {
   const needle = search.trim().toLowerCase()
   const shown = lines.filter((l) => {
     if (needle && !`${l.product_name} ${l.product_code} ${l.batch_number}`.toLowerCase().includes(needle)) return false
-    if (filter === 'todo') return l.counted_quantity == null || dirty.includes(l)
+    if (filter === 'todo') return l.counted_quantity == null || dirtyIds.has(l.id)
     if (filter === 'gaps') return (differenceOf(l) ?? 0) !== 0
     return true
   })
@@ -155,7 +178,10 @@ function CountSheet({ detail }: { detail: InventoryDetail }) {
     record.reset()
     setSaved(null)
     setError(null)
-    setDrafts((d) => ({ ...d, [l.id]: { ...(d[l.id] ?? savedDraft(l)), ...change } }))
+    setDrafts((d) => ({
+      ...d,
+      [l.id]: { ...(d[l.id] ?? { ...savedDraft(l), countedAt: new Date().toISOString(), theoretical: Number(l.batch_available ?? 0) }), ...change },
+    }))
   }
 
   function save() {
@@ -164,7 +190,7 @@ function CountSheet({ detail }: { detail: InventoryDetail }) {
     for (const l of dirty) {
       const d = drafts[l.id]
       if (d.quantity.trim() === '') return setError(`${lineLabel(l)} : quantité comptée, 0 si le lot est introuvable.`)
-      const problem = checkCountDraft(lineLabel(l), d, Number(l.batch_available ?? 0))
+      const problem = checkCountDraft(lineLabel(l), d, d.theoretical)
       if (problem) return setError(problem)
     }
     setError(null)
@@ -172,8 +198,11 @@ function CountSheet({ detail }: { detail: InventoryDetail }) {
     const sent = dirty.map((l) => l.id)
     const counts = dirty.map((l) => {
       const d = drafts[l.id]
-      const gap = (parseWhole(d.quantity) ?? 0) - Number(l.batch_available ?? 0)
-      return { lineId: l.id, quantity: parseWhole(d.quantity) ?? 0, reason: gap === 0 ? '' : d.reason, category: (gap === 0 ? '' : d.category) as VarianceCategory | '' }
+      const gap = (parseWhole(d.quantity) ?? 0) - d.theoretical
+      return {
+        lineId: l.id, quantity: parseWhole(d.quantity) ?? 0, countedAt: d.countedAt,
+        reason: gap === 0 ? '' : d.reason, category: (gap === 0 ? '' : d.category) as VarianceCategory | '',
+      }
     })
     record.mutateAsync({ inventoryId: detail.inventory.id, counts }).then(() => {
       setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id]) => !sent.includes(id))))
@@ -254,6 +283,9 @@ function CountSheet({ detail }: { detail: InventoryDetail }) {
         {busy ? 'Enregistrement…' : dirty.length > 0 ? `Enregistrer les comptages (${dirty.length})` : 'Enregistrer les comptages'}
       </Button>
       {dirty.length > 0 && <p className="text-xs text-slate-600">Pensez à enregistrer avant de quitter la page : les quantités tapées ne sont pas encore gardées.</p>}
+      <p className="text-xs text-slate-600">
+        L’écart est calculé sur le stock du lot à l’heure où vous avez tapé la quantité : ce qui sort ensuite pour les soins ne fausse pas le comptage.
+      </p>
     </section>
   )
 }
@@ -295,12 +327,14 @@ function AddBatchForm({ detail, onDone }: { detail: InventoryDetail; onDone: () 
   )
 }
 
-function SubmitBox({ detail }: { detail: InventoryDetail }) {
+function SubmitBox({ detail, unsaved }: { detail: InventoryDetail; unsaved: number }) {
   const submit = useSubmitInventory()
+  const inFlight = useRef(false)
   const [confirming, setConfirming] = useState(false)
   const left = detail.lines.filter((l) => l.counted_quantity == null).length
   const totals = varianceTotals(detail.lines)
   if (left > 0) return <p className="text-sm text-slate-700">Encore {left} {left > 1 ? 'lots' : 'lot'} à compter avant de pouvoir soumettre l’inventaire à la validation.</p>
+  if (unsaved > 0) return <p className="text-sm text-slate-700">Enregistrez d’abord vos {unsaved > 1 ? `${unsaved} comptages` : 'comptage'} avant de soumettre l’inventaire.</p>
   return (
     <div className="space-y-2">
       {confirming ? (
@@ -311,7 +345,12 @@ function SubmitBox({ detail }: { detail: InventoryDetail }) {
           </p>
           <div className="flex gap-2">
             <Button variant="module" disabled={submit.isPending}
-              onClick={() => submit.mutateAsync({ id: detail.inventory.id, expectedUpdatedAt: detail.inventory.updated_at }).catch(() => setConfirming(false))}>
+              onClick={() => {
+                if (inFlight.current) return
+                inFlight.current = true
+                submit.mutateAsync({ id: detail.inventory.id, expectedUpdatedAt: detail.inventory.updated_at })
+                  .catch(() => setConfirming(false)).finally(() => { inFlight.current = false })
+              }}>
               {submit.isPending ? 'Envoi…' : 'Oui, soumettre à la validation'}
             </Button>
             {!submit.isPending && <Button variant="outline" onClick={() => setConfirming(false)}>Revenir</Button>}
@@ -391,7 +430,8 @@ function ReviewPanel({ detail }: { detail: InventoryDetail }) {
           {mode === 'APPROVE' && (
             <p className="text-sm">
               {totals.count === 0 ? 'Le stock reste tel quel.' : `Le stock sera corrigé de ${totals.count} ${totals.count > 1 ? 'ajustements' : 'ajustement'}, un par écart.`}
-              {' '}C’est définitif : une erreur se corrigera par un nouvel inventaire.
+              {' '}C’est définitif : une erreur se corrigera par un nouvel inventaire. Si le stock d’un lot a encore baissé depuis le comptage,
+              la validation sera refusée : il faudra renvoyer au recomptage.
             </p>
           )}
           <TextField label={mode === 'APPROVE' ? 'Note (facultatif)' : 'Ce qu’il faut recompter ou vérifier'} value={note} maxLength={500} disabled={busy}
@@ -419,6 +459,15 @@ export function PharmacyInventoryPage() {
   const [adding, setAdding] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [onlyGaps, setOnlyGaps] = useState(true)
+  const [drafts, setDrafts] = useState<Drafts>({})
+  const unsaved = query.data ? dirtyLineIds(query.data.lines, drafts).size : 0
+  // Prévenir avant de fermer l'onglet avec des quantités tapées mais pas enregistrées.
+  useEffect(() => {
+    if (unsaved === 0) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
 
   const d = query.data
   const i = d?.inventory
@@ -434,14 +483,14 @@ export function PharmacyInventoryPage() {
           <Header inventory={i} lines={d.lines} />
           {i.status === 'OPEN' && canCount ? (
             <>
-              <CountSheet key={i.id} detail={d} />
+              <CountSheet key={i.id} detail={d} drafts={drafts} setDrafts={setDrafts} />
               <div className="flex flex-wrap gap-2">
                 {!adding && <Button variant="outline" icon="plus" onClick={() => setAdding(true)}>Ajouter un lot trouvé sur l’étagère…</Button>}
                 {!cancelling && <Button variant="outline" onClick={() => setCancelling(true)}>Abandonner l’inventaire…</Button>}
               </div>
               {adding && <AddBatchForm detail={d} onDone={() => setAdding(false)} />}
               {cancelling && <CancelForm inventory={i} onDone={() => setCancelling(false)} />}
-              <SubmitBox detail={d} />
+              <SubmitBox detail={d} unsaved={unsaved} />
             </>
           ) : (
             <>

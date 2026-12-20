@@ -654,17 +654,30 @@ export async function listInventories(facilityId: string): Promise<Inventory[]> 
   return (data as unknown as InventoryJoin[]).map(toInventory)
 }
 
+/** Lignes d'un inventaire, par pages (un inventaire de tout le magasin dépasse la limite d'une réponse). */
+async function fetchInventoryLines(inventoryId: string): Promise<unknown[]> {
+  const page = 500
+  const all: unknown[] = []
+  for (let from = 0; ; from += page) {
+    const { data, error } = await getSupabase().from('pharmacy_inventory_lines')
+      .select('*, counter:profiles!pharmacy_inventory_lines_counted_by_fkey(display_name), batch:pharmacy_batches!pharmacy_inventory_lines_batch(batch_number, expiry_date, status, quantity_available, product:pharmacy_products(name, code, dispensing_unit))')
+      .eq('inventory_id', inventoryId)
+      .order('id')
+      .range(from, from + page - 1)
+    if (error) throw toServiceError(error)
+    all.push(...data)
+    if (data.length < page) return all
+  }
+}
+
 /** Un inventaire et ses lignes, triées par produit puis péremption. */
 export async function getInventory(inventoryId: string): Promise<InventoryDetail> {
   const supabase = getSupabase()
   const [inventory, lines] = await Promise.all([
     supabase.from('pharmacy_inventories').select(INVENTORY_SELECT).eq('id', inventoryId).maybeSingle(),
-    supabase.from('pharmacy_inventory_lines')
-      .select('*, counter:profiles!pharmacy_inventory_lines_counted_by_fkey(display_name), batch:pharmacy_batches!pharmacy_inventory_lines_batch(batch_number, expiry_date, status, quantity_available, product:pharmacy_products(name, code, dispensing_unit))')
-      .eq('inventory_id', inventoryId),
+    fetchInventoryLines(inventoryId),
   ])
   if (inventory.error) throw toServiceError(inventory.error)
-  if (lines.error) throw toServiceError(lines.error)
   if (!inventory.data) throw new Error('Cet inventaire est introuvable.')
   type LineJoin = InventoryLine & {
     counter: Name
@@ -673,7 +686,7 @@ export async function getInventory(inventoryId: string): Promise<InventoryDetail
       product: { name: string; code: string; dispensing_unit: string } | null
     } | null
   }
-  const rows = (lines.data as unknown as LineJoin[]).map(({ counter, batch, ...l }): InventoryLine => ({
+  const rows = (lines as unknown as LineJoin[]).map(({ counter, batch, ...l }): InventoryLine => ({
     ...l,
     product_name: batch?.product?.name ?? null,
     product_code: batch?.product?.code ?? null,
@@ -712,6 +725,7 @@ export async function recordInventoryCounts(input: { inventoryId: string; counts
     p_counts: input.counts.map((c) => ({
       line_id: c.lineId,
       quantity: c.quantity,
+      counted_at: c.countedAt,
       ...(c.reason.trim() ? { reason: c.reason.trim() } : {}),
       ...(c.category ? { category: c.category } : {}),
     })),

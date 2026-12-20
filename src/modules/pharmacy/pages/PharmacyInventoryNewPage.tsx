@@ -51,7 +51,10 @@ export function PharmacyInventoryNewPage() {
     setError(null)
     inFlight.current = true
     start.mutateAsync({ facilityId, productIds: scope === 'FULL' ? [] : [...picked], countedOn, note, requestId })
-      .then((i) => navigate(`/pharmacie/inventaires/${i.id}`, { replace: true }), () => undefined)
+      .then((i) => navigate(`/pharmacie/inventaires/${i.id}`, { replace: true }), (e: Error) => {
+        // Première demande passée mais réponse perdue, puis saisie changée : l'inventaire existe déjà.
+        if (/déjà été enregistrée/.test(e.message)) navigate('/pharmacie/inventaires', { replace: true })
+      })
       .finally(() => { inFlight.current = false })
   }
 
@@ -91,8 +94,8 @@ export function PharmacyInventoryNewPage() {
           <TextAreaField label="Remarque (facultatif)" rows={2} maxLength={500} value={note} disabled={busy}
             placeholder="ex. inventaire de fin d’année" onChange={(e) => setNote(e.target.value)} />
           <p className="text-xs text-slate-600">
-            Une ligne est créée pour chaque lot en stock{scope === 'PARTIAL' ? ' des produits cochés' : ''}. Pendant le comptage, les soins continuent ;
-            seules les sorties pour perte, casse ou péremption des lots comptés attendent la fin de l’inventaire.
+            Une ligne est créée pour chaque lot en stock{scope === 'PARTIAL' ? ' des produits cochés' : ''}. Pendant le comptage, les soins continuent.
+            Une perte, une casse ou un périmé d’un lot compté ne se sort plus du stock : il se note dans l’inventaire, comme un écart.
           </p>
           {(error ?? start.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? start.error?.message}</p>}
           <div className="flex gap-2">

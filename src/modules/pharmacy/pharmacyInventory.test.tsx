@@ -155,7 +155,7 @@ describe('inventaires', () => {
     await userEvent.click(screen.getByRole('button', { name: /Enregistrer les comptages/ }))
     await waitFor(() => expect(service.recordInventoryCounts).toHaveBeenCalled())
     expect(service.recordInventoryCounts.mock.calls[0][0]).toEqual({
-      inventoryId: 'inv1', counts: [{ lineId: 'l1', quantity: 97, category: 'LOSS', reason: 'Boîte entamée jetée' }],
+      inventoryId: 'inv1', counts: [{ lineId: 'l1', quantity: 97, category: 'LOSS', reason: 'Boîte entamée jetée', countedAt: expect.any(String) }],
     })
     expect(await screen.findByText('1 comptage enregistré.')).toBeInTheDocument()
     expect(screen.getByText(/Encore 1 lot à compter/)).toBeInTheDocument()
@@ -169,7 +169,7 @@ describe('inventaires', () => {
     expect(within(sheet).queryByLabelText(/^Nature de l’écart/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Enregistrer les comptages/ }))
     await waitFor(() => expect(service.recordInventoryCounts).toHaveBeenCalled())
-    expect(service.recordInventoryCounts.mock.calls[0][0].counts[0]).toEqual({ lineId: 'l1', quantity: 100, category: '', reason: '' })
+    expect(service.recordInventoryCounts.mock.calls[0][0].counts[0]).toEqual({ lineId: 'l1', quantity: 100, category: '', reason: '', countedAt: expect.any(String) })
   })
 
   it('tout est compté : le pharmacien soumet avec la version lue', async () => {
@@ -181,6 +181,19 @@ describe('inventaires', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Oui, soumettre à la validation' }))
     await waitFor(() => expect(service.submitInventory).toHaveBeenCalled())
     expect(service.submitInventory.mock.calls[0][0]).toEqual({ id: 'inv1', expectedUpdatedAt: '2026-12-20T20:00:00.123Z' })
+  })
+
+  it('un recomptage non enregistré bloque la soumission', async () => {
+    loginAs(PHARMACIEN)
+    service.getInventory.mockResolvedValue(detail({}, COUNTED))
+    renderAt('/pharmacie/inventaires/inv1')
+    const sheet = await screen.findByRole('region', { name: 'Feuille de comptage' })
+    await userEvent.selectOptions(within(sheet).getByLabelText('Afficher'), 'all')
+    const input = within(sheet).getByLabelText(/^Compté : Paracétamol/)
+    await userEvent.clear(input)
+    await userEvent.type(input, '49')
+    expect(screen.getByText(/Enregistrez d’abord vos? comptage/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Soumettre à la validation…' })).not.toBeInTheDocument()
   })
 
   it('conflit à la soumission : message clair', async () => {

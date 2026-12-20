@@ -374,6 +374,8 @@ export interface StartInventoryInput {
 export interface InventoryCountInput {
   lineId: string
   quantity: number
+  /** Heure du comptage physique (ISO) : la base relève le stock théorique à cet instant. */
+  countedAt: string
   reason: string
   category: VarianceCategory | ''
 }

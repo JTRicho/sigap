@@ -145,7 +145,7 @@ export const INVENTORY_STATUS_LABELS: Record<string, string> = {
 
 /** Nature d'un écart d'inventaire (manquant ou excédent). */
 export const VARIANCE_LABELS: Record<string, string> = {
-  COUNT_ERROR: 'Erreur de comptage précédente',
+  COUNT_ERROR: 'Erreur lors du dernier inventaire',
   RECORDING_ERROR: 'Mouvement mal ou pas enregistré',
   LOSS: 'Perte',
   BREAKAGE: 'Casse',
