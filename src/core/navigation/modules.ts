@@ -145,7 +145,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/pharmacie',
     color: 'pharmacy',
     icon: 'pill',
-    anyOf: ['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'admin.manage_users'],
+    anyOf: ['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'pharmacy.reports', 'admin.manage_users'],
     description: 'Pharmacie à usage intérieur : demandes des services, stock, réceptions, fournisseurs.',
   },
   {

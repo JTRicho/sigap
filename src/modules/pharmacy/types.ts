@@ -379,3 +379,29 @@ export interface InventoryCountInput {
   reason: string
   category: VarianceCategory | ''
 }
+
+// ---------------------------------------------------------------------------
+// États et tableau de bord (le générateur croit non nulles les colonnes des RETURNS TABLE :
+// l'affichage prévoit toujours une valeur absente).
+// ---------------------------------------------------------------------------
+export type DashboardRow = Functions['pharmacy_dashboard']['Returns'][number]
+export type BatchReportRow = Functions['pharmacy_batch_report']['Returns'][number]
+export type ReceiptReportRow = Functions['pharmacy_receipt_report']['Returns'][number]
+export type MovementReportRow = Functions['pharmacy_movement_report']['Returns'][number]
+export type ServiceIssueRow = Functions['pharmacy_service_issue_report']['Returns'][number]
+export type ActConsumptionRow = Functions['pharmacy_act_consumption_report']['Returns'][number]
+export type PatientConsumptionRow = Functions['pharmacy_patient_consumption_report']['Returns'][number]
+export type InventoryReportRow = Functions['pharmacy_inventory_report']['Returns'][number]
+
+/** Consommation d'un service sur la période (tableau de bord). */
+export interface DashboardServiceIssue {
+  service_id: string
+  service_name: string
+  quantity: number
+  value: number
+}
+
+export interface ReportPeriod {
+  from: string
+  to: string
+}

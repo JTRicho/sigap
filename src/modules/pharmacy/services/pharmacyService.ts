@@ -3,6 +3,7 @@ import { getSupabase } from '@/core/supabase/client'
 import type {
   AvailabilityRow, CareService, Handover, RecordReturnInput, ReturnRow, ItemBatch, PatientAdministration, PatientItem, RecordAdministrationInput, ServiceItem, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
+  ActConsumptionRow, BatchReportRow, DashboardRow, InventoryReportRow, MovementReportRow, PatientConsumptionRow, ReceiptReportRow, ReportPeriod, ServiceIssueRow,
   Inventory, InventoryCountInput, InventoryDetail, InventoryLine, InventoryRow, StartInventoryInput,
   ReceiptDetail, ReceiptInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
 } from '../types'
@@ -750,4 +751,67 @@ export async function cancelInventory(input: { id: string; reason: string; expec
     p_id: input.id, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
   })
   if (error) throw toServiceError(error)
+}
+
+// ---------------------------------------------------------------------------
+// États et tableau de bord (lecture seule)
+// ---------------------------------------------------------------------------
+
+/** Les listes des états s'arrêtent à cette limite (celle de l'API) ; total_count dit s'il y en a plus. */
+export const REPORT_LIMIT = 1000
+
+export async function getDashboard(facilityId: string, period: ReportPeriod): Promise<DashboardRow | null> {
+  const { data, error } = await getSupabase().rpc('pharmacy_dashboard', { p_facility_id: facilityId, p_from: period.from, p_to: period.to })
+  if (error) throw toServiceError(error)
+  return data[0] ?? null
+}
+
+export async function getBatchReport(facilityId: string, filter: string): Promise<BatchReportRow[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_batch_report', { p_facility_id: facilityId, p_filter: filter, p_limit: REPORT_LIMIT })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function getReceiptReport(facilityId: string, period: ReportPeriod): Promise<ReceiptReportRow[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_receipt_report', {
+    p_facility_id: facilityId, p_from: period.from, p_to: period.to, p_limit: REPORT_LIMIT,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function getMovementReport(facilityId: string, period: ReportPeriod, types: string[]): Promise<MovementReportRow[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_movement_report', {
+    p_facility_id: facilityId, p_from: period.from, p_to: period.to, p_types: types.length > 0 ? types : undefined, p_limit: REPORT_LIMIT,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function getServiceIssueReport(facilityId: string, period: ReportPeriod): Promise<ServiceIssueRow[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_service_issue_report', { p_facility_id: facilityId, p_from: period.from, p_to: period.to })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function getActConsumptionReport(facilityId: string, period: ReportPeriod): Promise<ActConsumptionRow[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_act_consumption_report', { p_facility_id: facilityId, p_from: period.from, p_to: period.to })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function getPatientConsumptionReport(facilityId: string, period: ReportPeriod): Promise<PatientConsumptionRow[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_patient_consumption_report', {
+    p_facility_id: facilityId, p_from: period.from, p_to: period.to, p_limit: REPORT_LIMIT,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function getInventoryReport(facilityId: string, period: ReportPeriod, differencesOnly: boolean): Promise<InventoryReportRow[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_inventory_report', {
+    p_facility_id: facilityId, p_from: period.from, p_to: period.to, p_differences_only: differencesOnly, p_limit: REPORT_LIMIT,
+  })
+  if (error) throw toServiceError(error)
+  return data
 }
