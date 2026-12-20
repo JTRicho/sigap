@@ -4136,14 +4136,54 @@ isOneToOne: false
 "pay_invoice_balance":
 { Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_invoice_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
                            },
+"pharmacy_act_consumption_report":
+{ Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
+              "act_count": number,"act_kind": string,"consumption_value": number,"dispensing_unit": string,"procedure_id": string,"procedure_name": string,"product_code": string,"product_id": string,"product_name": string,"quantity": number
+            }[]
+                           },
 "pharmacy_availability":
 { Args: { "p_facility_id": string }; Returns: {
               "category": string,"code": string,"dispensing_unit": string,"form": string,"inn": string,"name": string,"product_id": string,"quantity_available": number,"requires_prescription": boolean,"strength": string
             }[]
                            },
+"pharmacy_batch_report":
+{ Args: { "p_facility_id": string,"p_filter"?: string,"p_limit"?: number }; Returns: {
+              "batch_id": string,"batch_number": string,"cost_missing": boolean,"days_to_expiry": number,"dispensing_unit": string,"expiry_date": string,"product_code": string,"product_id": string,"product_name": string,"quantity": number,"receipt_number": string,"received_on": string,"status": string,"stock_value": number,"supplier_name": string,"total_count": number,"unit_cost": number
+            }[]
+                           },
+"pharmacy_dashboard":
+{ Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
+              "active_product_count": number,"adjustment_value": number,"below_minimum_count": number,"blocked_batch_count": number,"blocked_value": number,"expired_batch_count": number,"expired_value": number,"expiring_batch_count": number,"loss_value": number,"open_inventory_count": number,"out_of_stock_count": number,"receipt_value": number,"service_issues": Json,"stock_value": number,"submitted_request_count": number,"to_serve_request_count": number,"uncosted_batch_count": number
+            }[]
+                           },
+"pharmacy_inventory_report":
+{ Args: { "p_differences_only"?: boolean,"p_facility_id": string,"p_from": string,"p_limit"?: number,"p_to": string }; Returns: {
+              "approved_at": string,"approved_by_name": string,"batch_number": string,"counted_at": string,"counted_by_name": string,"counted_on": string,"counted_quantity": number,"difference": number,"difference_value": number,"expiry_date": string,"inventory_id": string,"inventory_number": string,"line_id": string,"product_code": string,"product_name": string,"reason": string,"scope": string,"started_by_name": string,"theoretical_quantity": number,"total_count": number,"unit_cost": number,"variance_category": string
+            }[]
+                           },
+"pharmacy_movement_report":
+{ Args: { "p_facility_id": string,"p_from": string,"p_limit"?: number,"p_product_id"?: string,"p_to": string,"p_types"?: (string)[],"p_user_id"?: string }; Returns: {
+              "batch_number": string,"cost_missing": boolean,"document_reference": string,"expiry_date": string,"handover_number": string,"inventory_number": string,"movement_id": string,"movement_type": string,"movement_value": number,"occurred_on": string,"performed_at": string,"performed_by": string,"performed_by_name": string,"product_code": string,"product_id": string,"product_name": string,"quantity": number,"reason": string,"receipt_number": string,"request_number": string,"return_number": string,"service_name": string,"supplier_name": string,"total_count": number,"unit_cost": number
+            }[]
+                           },
+"pharmacy_patient_consumption_report":
+{ Args: { "p_facility_id": string,"p_from": string,"p_limit"?: number,"p_patient_id"?: string,"p_to": string }; Returns: {
+              "act_kind": string,"act_number": string,"administered_at": string,"administered_by": string,"administered_by_name": string,"administration_id": string,"batch_number": string,"consumption_value": number,"dispensing_unit": string,"patient_id": string,"patient_name": string,"patient_number": string,"product_code": string,"product_id": string,"product_name": string,"quantity": number,"service_name": string,"total_count": number,"unit_cost": number
+            }[]
+                           },
 "pharmacy_patient_items":
 { Args: { "p_facility_id": string,"p_patient_id": string }; Returns: {
               "delivery_id": string,"dispensing_unit": string,"encounter_id": string,"last_handed_at": string,"product_id": string,"product_name": string,"quantity_served": number,"remaining": number,"request_item_id": string,"request_number": string,"service_id": string,"surgery_id": string
+            }[]
+                           },
+"pharmacy_receipt_report":
+{ Args: { "p_facility_id": string,"p_from": string,"p_limit"?: number,"p_supplier_id"?: string,"p_to": string }; Returns: {
+              "batch_count": number,"cancel_reason": string,"cancelled": boolean,"delivery_note_number": string,"invoice_number": string,"lines_without_cost": number,"order_reference": string,"quantity": number,"receipt_id": string,"receipt_number": string,"receipt_value": number,"received_by_name": string,"received_on": string,"supplier_id": string,"supplier_name": string,"total_count": number
+            }[]
+                           },
+"pharmacy_service_issue_report":
+{ Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
+              "dispensing_unit": string,"net_value": number,"product_code": string,"product_id": string,"product_name": string,"quantity_issued": number,"quantity_net": number,"quantity_returned": number,"service_id": string,"service_name": string
             }[]
                            },
 "pharmacy_service_items":
