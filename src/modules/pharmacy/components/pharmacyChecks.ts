@@ -1,4 +1,5 @@
-import type { AvailabilityRow, BatchRow, ProductInput, SupplierInput } from '../types'
+import { formatQty } from './pharmacyDisplay'
+import type { AvailabilityRow, BatchRow, ProductInput, RequestItem, SupplierInput } from '../types'
 
 /** Ce que la base refuserait, dit avant l'envoi. */
 export function checkProduct(v: ProductInput): string | null {
@@ -198,3 +199,72 @@ export function checkRequestLines(lines: RequestLineDraft[], products: Availabil
 
 /** États où le demandeur peut encore modifier sa demande (comme update_pharmacy_request). */
 export const EDITABLE_REQUEST_STATUSES: readonly string[] = ['SUBMITTED', 'CHANGES_REQUESTED']
+
+/** Ligne de l'examen du pharmacien, telle que saisie. */
+export interface ReviewLineDraft {
+  itemId: string
+  quantity: string
+  /** Sans quantité : refusé ou rupture. */
+  zeroAs: 'REFUSED' | 'UNAVAILABLE'
+  note: string
+}
+
+/**
+ * Ce que review_pharmacy_request refuserait (validation), dit avant l'envoi : quantité entre 0 et
+ * la demande, pas plus que le disponible, motif si on n'autorise pas tout, au moins un produit.
+ * `available` = quantité disponible par produit (null si inconnue).
+ */
+export function checkReviewLines(
+  lines: ReviewLineDraft[],
+  items: RequestItem[],
+  available: (productId: string) => number | null,
+): string | null {
+  let granted = 0
+  let unavailable = 0
+  for (const item of items) {
+    const line = lines.find((l) => l.itemId === item.id)
+    const label = `Ligne ${item.line_no} (${item.product_name})`
+    const qty = line ? parseWhole(line.quantity) : null
+    if (!line || qty == null || qty > item.quantity_requested) {
+      return `${label} : quantité autorisée entre 0 et ${item.quantity_requested} (la quantité demandée).`
+    }
+    const free = available(item.product_id)
+    if (qty > 0 && free == null) return `${label} : ce produit est suspendu ou retiré, il ne peut pas être autorisé.`
+    if (qty > 0 && free != null && qty > free) {
+      return `${label} : il n’en reste que ${formatQty(Math.max(free, 0), item.dispensing_unit ?? '')} de disponible.`
+    }
+    if (qty < item.quantity_requested && !line.note.trim()) {
+      return `${label} : indiquez pourquoi vous n’autorisez pas toute la quantité (le demandeur le verra).`
+    }
+    if (line.note.trim().length > 300) return `${label} : motif de 300 caractères au plus.`
+    if (qty > 0) granted += 1
+    else if (line.zeroAs === 'UNAVAILABLE') unavailable += 1
+  }
+  if (granted === 0 && unavailable === 0) return 'Aucun produit autorisé : refusez plutôt la demande, avec un motif.'
+  return null
+}
+
+/** Ce que serve_pharmacy_request refuserait, dit avant l'envoi. */
+export function checkServeLines(
+  lines: { itemId: string; quantity: string }[],
+  items: RequestItem[],
+  receiverId: string,
+): string | null {
+  if (!receiverId) return 'Choisissez la personne du service qui reçoit les produits.'
+  let count = 0
+  for (const item of items) {
+    const left = (item.quantity_authorized ?? 0) - item.quantity_served
+    if (left <= 0) continue
+    const line = lines.find((l) => l.itemId === item.id)
+    const raw = line?.quantity.trim() ?? ''
+    if (raw === '' || raw === '0') continue
+    const qty = parseWhole(raw)
+    if (qty == null || qty < 1 || qty > left) {
+      return `Ligne ${item.line_no} (${item.product_name}) : quantité remise entre 0 et ${formatQty(left, item.dispensing_unit ?? '')} (reste autorisé ; vide ou 0 pour ne rien remettre maintenant).`
+    }
+    count += 1
+  }
+  if (count === 0) return 'Indiquez au moins un produit remis.'
+  return null
+}
+

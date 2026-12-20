@@ -1,7 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AvailabilityRow, CareService, Handover, PharmacyRequest, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
+  AvailabilityRow, CareService, Handover, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
   ReceiptDetail, ReceiptInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
 } from '../types'
@@ -490,5 +490,50 @@ export async function cancelRequest(input: { id: string; reason: string; expecte
   const { error } = await getSupabase().rpc('cancel_pharmacy_request', {
     p_id: input.id, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
   })
+  if (error) throw toServiceError(error)
+}
+
+/** Soignants de l'établissement qui peuvent recevoir une remise (pour le pharmacien). */
+export async function listReceivers(facilityId: string): Promise<Receiver[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_receivers', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data ?? []
+}
+
+/** Examen par le pharmacien : validation (quantités par ligne), refus ou demande de modification. */
+export async function reviewRequest(input: ReviewRequestInput): Promise<RequestRow> {
+  const { data, error } = await getSupabase().rpc('review_pharmacy_request', {
+    p_id: input.id,
+    p_decision: input.decision,
+    p_expected_updated_at: input.expectedUpdatedAt,
+    p_items: input.items
+      ? input.items.map((l) => ({
+        item_id: l.itemId,
+        quantity: l.quantity,
+        ...(l.decision ? { decision: l.decision } : {}),
+        ...(l.note.trim() ? { note: l.note.trim() } : {}),
+      }))
+      : undefined,
+    p_note: input.note.trim() || undefined,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Remise au service : sortie du stock selon la péremption, bon de sortie (BSP). */
+export async function serveRequest(input: ServeRequestInput): Promise<HandoverRow> {
+  const { data, error } = await getSupabase().rpc('serve_pharmacy_request', {
+    p_id: input.id,
+    p_items: input.items.map((l) => ({ item_id: l.itemId, quantity: l.quantity })),
+    p_received_by: input.receivedBy,
+    p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Clôture du reste d'une demande validée, avec un motif. */
+export async function closeRequest(input: { id: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('close_pharmacy_request', { p_id: input.id, p_reason: input.reason })
   if (error) throw toServiceError(error)
 }

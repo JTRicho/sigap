@@ -20,6 +20,7 @@ export const pharmacyKeys = {
     ['pharmacy', 'requests', facilityId, open, since, mineOnly] as const,
   patientRequests: (patientId: string) => ['pharmacy', 'patient-requests', patientId] as const,
   request: (requestId: string) => ['pharmacy', 'request', requestId] as const,
+  receivers: (facilityId: string) => ['pharmacy', 'receivers', facilityId] as const,
 }
 
 export function useStock(facilityId: string) {
@@ -191,4 +192,23 @@ export function useUpdateRequest() {
 export function useCancelRequest() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.cancelRequest, onSettled: invalidate })
+}
+
+export function useReceivers(facilityId: string, enabled: boolean) {
+  return useQuery({ queryKey: pharmacyKeys.receivers(facilityId), queryFn: () => service.listReceivers(facilityId), enabled: enabled && facilityId !== '' })
+}
+
+export function useReviewRequest() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.reviewRequest, onSettled: invalidate })
+}
+
+export function useServeRequest() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.serveRequest, onSettled: invalidate })
+}
+
+export function useCloseRequest() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.closeRequest, onSettled: invalidate })
 }

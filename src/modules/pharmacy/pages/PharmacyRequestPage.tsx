@@ -7,6 +7,7 @@ import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { Badge, RequestStatusBadge, UrgentBadge } from '../components/Parts'
+import { PharmacistPanel } from '../components/PharmacistPanel'
 import { PharmacyNav } from '../components/PharmacyNav'
 import { EDITABLE_REQUEST_STATUSES as EDITABLE } from '../components/pharmacyChecks'
 import { DECISION_LABELS, formatQty, patientLabel } from '../components/pharmacyDisplay'
@@ -114,10 +115,13 @@ export function PharmacyRequestPage() {
   const { requestId = '' } = useParams()
   const { user } = useAuth()
   const canRequest = useCan('pharmacy.request')
+  const canDispense = useCan('pharmacy.dispense')
   const detail = useRequest(requestId)
   const [cancelling, setCancelling] = useState(false)
   const r = detail.data?.request
   const mine = !!r && r.requested_by === user?.userId && canRequest
+  // Le pharmacien n'examine ni ne sert jamais sa propre demande (règle de la base).
+  const pharmacist = !!r && canDispense && r.requested_by !== user?.userId
 
   return (
     <ModulePage color="pharmacy" icon="pill" title={r ? `Pharmacie : demande ${r.request_number}` : 'Pharmacie : demande'}>
@@ -166,6 +170,7 @@ export function PharmacyRequestPage() {
 
           <Items detail={detail.data} />
           <Handovers detail={detail.data} />
+          {pharmacist && <PharmacistPanel detail={detail.data} />}
 
           {mine && (EDITABLE.includes(r.status) || CANCELLABLE.includes(r.status)) && !cancelling && (
             <div className="flex flex-wrap gap-2">
