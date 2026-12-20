@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
-import { checkPeriod, presetPeriod, toCsv } from './components/reportUtils'
+import { checkPeriod, csvDateTimeOf, presetOf, presetPeriod, toCsv } from './components/reportUtils'
 import * as pharmacyService from './services/pharmacyService'
 import type { DashboardRow, MovementReportRow } from './types'
 
@@ -95,6 +95,15 @@ describe('périodes et export', () => {
     ], [{ p: 'Sirop "enfant"; 100 ml', v: 2.5 }])
     expect(csv).toBe('\uFEFFProduit;Valeur\r\n"Sirop ""enfant""; 100 ml";2,5\r\n')
   })
+
+  it('CSV : pas de formule exécutée, dates à l’heure du Bénin', () => {
+    const cols = [{ label: 'Motif', show: () => null, csv: (r: { m: string }) => r.m }]
+    expect(toCsv(cols, [{ m: '=HYPERLINK("x")' }])).toContain(`"'=HYPERLINK(""x"")"`)
+    expect(toCsv(cols, [{ m: '-2 boîtes' }])).toContain("'-2 boîtes")
+    expect(csvDateTimeOf('2026-12-20T23:30:00Z')).toBe('21/12/2026 00:30')
+    expect(presetOf({ from: '2026-12-01', to: '2026-12-20' }, '2026-12-20')).toBe('month')
+    expect(presetOf({ from: '2026-12-02', to: '2026-12-20' }, '2026-12-20')).toBe('custom')
+  })
 })
 
 describe('tableau de bord et états', () => {
@@ -116,6 +125,25 @@ describe('tableau de bord et états', () => {
     await waitFor(() => expect(service.getDashboard).toHaveBeenCalledTimes(2))
     const p = service.getDashboard.mock.calls[1][1]
     expect(p.to > p.from).toBe(true)
+    // Les liens vers les états gardent la période choisie.
+    expect(screen.getByRole('link', { name: /Pertes, casses/ })).toHaveAttribute('href', `/pharmacie/etats?etat=mouvements&types=pertes&du=${p.from}&au=${p.to}`)
+  })
+
+  it('un état ouvert depuis un lien garde sa période', async () => {
+    loginAs(DF)
+    renderAt('/pharmacie/etats?etat=mouvements&types=pertes&du=2026-11-01&au=2026-11-30')
+    await screen.findByText('Casse ou détérioration')
+    expect(service.getMovementReport.mock.calls[0][1]).toEqual({ from: '2026-11-01', to: '2026-11-30' })
+    expect(screen.getByText(/du 01\/11\/2026 au 30\/11\/2026/)).toBeInTheDocument()
+  })
+
+  it('l’auditeur ne voit pas de lien vers des pages qui lui sont fermées', async () => {
+    loginAs(AUDITEUR)
+    renderAt('/pharmacie/tableau-de-bord')
+    await screen.findByText('886 060 FCFA')
+    expect(screen.queryByRole('link', { name: /Demandes à examiner/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Inventaire en cours/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Produits en rupture/ })).not.toBeInTheDocument()
   })
 
   it('le directeur financier ne voit pas l’état nominatif', async () => {
@@ -141,6 +169,7 @@ describe('tableau de bord et états', () => {
     expect(await screen.findByText('Casse ou détérioration')).toBeInTheDocument()
     expect(service.getMovementReport.mock.calls[0][2]).toEqual(['LOSS', 'DAMAGE', 'EXPIRY', 'RECALL'])
     expect(screen.getByText(/premières lignes sur 1500/)).toBeInTheDocument()
+    expect(screen.getByText(/sur les 1 lignes affichées seulement|sur les 1 lignes affichées/)).toBeInTheDocument()
     expect(screen.getByText('RET-2026-000004')).toBeInTheDocument()
   })
 

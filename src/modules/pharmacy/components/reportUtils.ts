@@ -1,3 +1,4 @@
+import { DEMO_TIMEZONE } from '@/core/config/app'
 import { todayIso } from '@/core/format/dates'
 import type { ReactNode } from 'react'
 import type { ReportPeriod } from '../types'
@@ -39,9 +40,39 @@ export interface ReportColumn<T> {
 export function toCsv<T>(columns: ReportColumn<T>[], rows: T[]): string {
   const cell = (v: string | number | null | undefined) => {
     if (v == null) return ''
-    const s = typeof v === 'number' ? String(v).replace('.', ',') : v
+    // Texte commençant par = + - @ : le tableur l'exécuterait comme une formule.
+    const s = typeof v === 'number' ? String(v).replace('.', ',') : /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const lines = [columns.map((c) => cell(c.label)), ...rows.map((r) => columns.map((c) => cell(c.csv(r))))]
   return `\uFEFF${lines.map((l) => l.join(';')).join('\r\n')}\r\n`
+}
+
+const csvDateTime = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: DEMO_TIMEZONE, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+})
+
+/** Horodatage pour l'export : « 20/12/2026 22:12 », à l'heure du Bénin (reconnu comme date par le tableur). */
+export function csvDateTimeOf(timestamp: string | null | undefined): string | null {
+  return timestamp ? csvDateTime.format(new Date(timestamp)).replace(',', '') : null
+}
+
+/** Date pour l'export : « 20/12/2026 ». */
+export function csvDateOf(iso: string | null | undefined): string | null {
+  return iso ? iso.split('-').reverse().join('/') : null
+}
+
+/** Préréglage correspondant exactement à une période, sinon « custom ». */
+export function presetOf(p: ReportPeriod, today: string = todayIso()): string {
+  for (const preset of ['month', 'last-month', '30', '90', '365']) {
+    const q = presetPeriod(preset, today)
+    if (q.from === p.from && q.to === p.to) return preset
+  }
+  return 'custom'
+}
+
+/** Période lue dans l'adresse (du, au), ou ce mois-ci si absente ou invalide. */
+export function periodFromParams(params: URLSearchParams): ReportPeriod {
+  const p = { from: params.get('du') ?? '', to: params.get('au') ?? '' }
+  return /^\d{4}-\d{2}-\d{2}$/.test(p.from) && /^\d{4}-\d{2}-\d{2}$/.test(p.to) && checkPeriod(p) === null ? p : presetPeriod('month')
 }

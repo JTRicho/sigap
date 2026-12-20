@@ -8,7 +8,7 @@ import { BatchStatusBadge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
 import { BATCH_STATUS_LABELS, formatMoney, formatQty, formatSigned, formatUnitCost, MOVEMENT_LABELS, VARIANCE_LABELS } from '../components/pharmacyDisplay'
 import { PeriodPicker, ReportTable } from '../components/reportParts'
-import { presetPeriod, type ReportColumn } from '../components/reportUtils'
+import { csvDateOf, csvDateTimeOf, periodFromParams, type ReportColumn } from '../components/reportUtils'
 import { useReport } from '../hooks/usePharmacy'
 import {
   getActConsumptionReport, getBatchReport, getInventoryReport, getMovementReport, getPatientConsumptionReport, getReceiptReport,
@@ -27,10 +27,24 @@ const ACT_LABELS: Record<string, string> = {
 const money = (v: number | null | undefined) => (v == null ? '—' : formatMoney(Number(v)))
 const text = (v: string | null | undefined) => v ?? '—'
 
-function Loading<T>({ query, children }: { query: { isPending: boolean; isError: boolean; error: Error | null; data: T | undefined }; children: (data: T) => ReactNode }) {
+type ReportQuery<T> = { isPending: boolean; isError: boolean; error: Error | null; data: T | undefined; isPlaceholderData: boolean }
+
+/** Pendant le chargement d'une autre période, l'ancien résultat reste visible mais grisé (et ni exporté ni imprimé). */
+function Loading<T>({ query, children }: { query: ReportQuery<T>; children: (data: T, stale: boolean) => ReactNode }) {
   if (query.isPending) return <p className="text-slate-600">Chargement…</p>
   if (query.isError) return <p role="alert" className="text-red-800">{query.error?.message}</p>
-  return <>{query.data !== undefined && children(query.data)}</>
+  if (query.data === undefined) return null
+  return (
+    <div aria-busy={query.isPlaceholderData} className={query.isPlaceholderData ? 'opacity-50' : ''}>
+      {query.isPlaceholderData && <p role="status" className="text-sm text-slate-700">Mise à jour…</p>}
+      {children(query.data, query.isPlaceholderData)}
+    </div>
+  )
+}
+
+/** Libellé d'un total : précise quand la liste est coupée. */
+function totalLabel(label: string, shown: number, total: number) {
+  return total > shown ? `${label} (sur les ${shown} lignes affichées seulement)` : label
 }
 
 const totalOf = (rows: { total_count: number }[]) => (rows.length > 0 ? Number(rows[0].total_count) : 0)
@@ -49,7 +63,7 @@ const BATCH_COLUMNS: ReportColumn<BatchReportRow>[] = [
   { label: 'Produit', show: (r) => <>{r.product_name}<div className="text-xs text-slate-600">{r.product_code}</div></>, csv: (r) => r.product_name },
   { label: 'Code', csvOnly: true, show: () => null, csv: (r) => r.product_code },
   { label: 'Lot', show: (r) => r.batch_number, csv: (r) => r.batch_number },
-  { label: 'Péremption', show: (r) => <>{formatDate(r.expiry_date)}<div className="text-xs text-slate-600">{r.days_to_expiry < 0 ? `depuis ${-r.days_to_expiry} j` : `dans ${r.days_to_expiry} j`}</div></>, csv: (r) => r.expiry_date },
+  { label: 'Péremption', show: (r) => <>{formatDate(r.expiry_date)}<div className="text-xs text-slate-600">{r.days_to_expiry < 0 ? `périmé depuis ${-r.days_to_expiry} j` : r.days_to_expiry === 0 ? 'périme aujourd’hui' : `dans ${r.days_to_expiry} j`}</div></>, csv: (r) => csvDateOf(r.expiry_date) },
   { label: 'État', show: (r) => <BatchStatusBadge status={r.status as BatchStatus} expired={r.days_to_expiry < 0} />, csv: (r) => (r.days_to_expiry < 0 ? 'Périmé' : BATCH_STATUS_LABELS[r.status as BatchStatus] ?? r.status) },
   { label: 'Quantité', right: true, show: (r) => formatQty(r.quantity, r.dispensing_unit), csv: (r) => r.quantity },
   { label: 'Valeur', right: true, show: (r) => (r.cost_missing ? 'coût inconnu' : money(r.stock_value)), csv: (r) => (r.cost_missing ? null : r.stock_value) },
@@ -64,10 +78,10 @@ function BatchReport({ facilityId, filter, setFilter }: { facilityId: string; fi
   return (
     <div className="space-y-3">
       <SelectField label="Lots" className="w-72" value={filter} placeholder="—" options={LOT_FILTERS} onChange={(e) => setFilter(e.target.value || 'ALL')} />
-      <Loading query={q}>{(data) => (
+      <Loading query={q}>{(data, stale) => (
         <>
-          {data.length > 0 && <p className="text-sm">Valeur de ces lots : <strong>{formatMoney(total)}</strong> au coût d’achat.</p>}
-          <ReportTable columns={BATCH_COLUMNS} rows={data} total={totalOf(data)}
+          {data.length > 0 && <p className="text-sm">{totalLabel('Valeur de ces lots, périmés et bloqués compris', data.length, totalOf(data))} : <strong>{formatMoney(total)}</strong> au coût d’achat.</p>}
+          <ReportTable columns={BATCH_COLUMNS} rows={data} stale={stale} total={totalOf(data)}
             fileName={`pharmacie-lots-${filter.toLowerCase()}.csv`} empty="Aucun lot ne correspond." />
         </>
       )}</Loading>
@@ -80,12 +94,12 @@ function BatchReport({ facilityId, filter, setFilter }: { facilityId: string; fi
 // ---------------------------------------------------------------------------
 const RECEIPT_COLUMNS: ReportColumn<ReceiptReportRow>[] = [
   { label: 'N°', show: (r) => r.receipt_number, csv: (r) => r.receipt_number },
-  { label: 'Reçu le', show: (r) => formatDate(r.received_on), csv: (r) => r.received_on },
+  { label: 'Reçu le', show: (r) => formatDate(r.received_on), csv: (r) => csvDateOf(r.received_on) },
   { label: 'Fournisseur', show: (r) => text(r.supplier_name), csv: (r) => r.supplier_name },
   { label: 'Facture', show: (r) => text(r.invoice_number), csv: (r) => r.invoice_number },
   { label: 'Bon de livraison', show: (r) => text(r.delivery_note_number), csv: (r) => r.delivery_note_number },
   { label: 'Lots', right: true, show: (r) => r.batch_count, csv: (r) => r.batch_count },
-  { label: 'Valeur', right: true, show: (r) => <>{money(r.receipt_value)}{r.lines_without_cost > 0 && <div className="text-xs text-slate-600">{r.lines_without_cost} sans coût</div>}</>, csv: (r) => r.receipt_value },
+  { label: 'Valeur', right: true, show: (r) => <>{money(r.receipt_value)}{r.lines_without_cost > 0 && <div className="text-xs text-slate-600">{r.lines_without_cost} sans coût</div>}</>, csv: (r) => (r.cancelled ? 0 : r.receipt_value) },
   { label: 'Reçu par', show: (r) => text(r.received_by_name), csv: (r) => r.received_by_name },
   { label: 'Annulée', show: (r) => (r.cancelled ? `Oui : ${r.cancel_reason ?? ''}` : ''), csv: (r) => (r.cancelled ? `Oui : ${r.cancel_reason ?? ''}` : '') },
 ]
@@ -93,12 +107,12 @@ const RECEIPT_COLUMNS: ReportColumn<ReceiptReportRow>[] = [
 function ReceiptReport({ facilityId, period }: { facilityId: string; period: ReportPeriod }) {
   const q = useReport('receipts', [facilityId, period.from, period.to], () => getReceiptReport(facilityId, period), facilityId !== '')
   return (
-    <Loading query={q}>{(data) => {
+    <Loading query={q}>{(data, stale) => {
       const value = data.filter((r) => !r.cancelled).reduce((n, r) => n + Number(r.receipt_value ?? 0), 0)
       return (
         <>
-          {data.length > 0 && <p className="mb-2 text-sm">Valeur des réceptions non annulées : <strong>{formatMoney(value)}</strong>.</p>}
-          <ReportTable columns={RECEIPT_COLUMNS} rows={data} total={totalOf(data)} fileName={`pharmacie-receptions-${period.from}-${period.to}.csv`}
+          {data.length > 0 && <p className="mb-2 text-sm">{totalLabel('Valeur des réceptions non annulées', data.length, totalOf(data))} : <strong>{formatMoney(value)}</strong>.</p>}
+          <ReportTable columns={RECEIPT_COLUMNS} rows={data} stale={stale} total={totalOf(data)} fileName={`pharmacie-receptions-${period.from}-${period.to}.csv`}
             empty="Aucune réception sur cette période." />
         </>
       )
@@ -125,7 +139,7 @@ function documentsOf(r: MovementReportRow): string[] {
 }
 
 const MOVEMENT_COLUMNS: ReportColumn<MovementReportRow>[] = [
-  { label: 'Date', show: (r) => formatDayTime(r.performed_at), csv: (r) => r.performed_at },
+  { label: 'Date', show: (r) => formatDayTime(r.performed_at), csv: (r) => csvDateTimeOf(r.performed_at) },
   { label: 'Mouvement', show: (r) => MOVEMENT_LABELS[r.movement_type as MovementType] ?? r.movement_type, csv: (r) => MOVEMENT_LABELS[r.movement_type as MovementType] ?? r.movement_type },
   { label: 'Produit', show: (r) => <>{r.product_name}<div className="text-xs text-slate-600">lot {r.batch_number}</div></>, csv: (r) => r.product_name },
   { label: 'Lot', csvOnly: true, show: () => null, csv: (r) => r.batch_number },
@@ -137,24 +151,24 @@ const MOVEMENT_COLUMNS: ReportColumn<MovementReportRow>[] = [
   { label: 'Par', show: (r) => text(r.performed_by_name), csv: (r) => r.performed_by_name },
 ]
 
-function MovementReport({ facilityId, period, group, setGroup }: { facilityId: string; period: ReportPeriod; group: string; setGroup: (g: string) => void }) {
+function MovementReport({ facilityId, period, group, setGroup, nominal }: { facilityId: string; period: ReportPeriod; group: string; setGroup: (g: string) => void; nominal: boolean }) {
   const types = (TYPE_GROUPS[group] ?? TYPE_GROUPS.tous).types
   const q = useReport('movements', [facilityId, period.from, period.to, group], () => getMovementReport(facilityId, period, types), facilityId !== '')
   return (
     <div className="space-y-3">
       <SelectField label="Mouvements" className="w-72" value={group} placeholder="—"
         options={Object.entries(TYPE_GROUPS).map(([value, g]) => ({ value, label: g.label }))} onChange={(e) => setGroup(e.target.value || 'tous')} />
-      <Loading query={q}>{(data) => {
+      <Loading query={q}>{(data, stale) => {
         const value = data.reduce((n, r) => n + Number(r.movement_value ?? 0), 0)
         return (
           <>
-            {data.length > 0 && group !== 'tous' && <p className="text-sm">Total : <strong>{formatMoney(value)}</strong> (sorties en négatif).</p>}
-            <ReportTable columns={MOVEMENT_COLUMNS} rows={data} total={totalOf(data)}
+            {data.length > 0 && group !== 'tous' && <p className="text-sm">{totalLabel('Total', data.length, totalOf(data))} : <strong>{formatMoney(value)}</strong> (sorties en négatif).</p>}
+            <ReportTable columns={MOVEMENT_COLUMNS} rows={data} stale={stale} total={totalOf(data)}
               fileName={`pharmacie-mouvements-${group}-${period.from}-${period.to}.csv`} empty="Aucun mouvement sur cette période." />
           </>
         )
       }}</Loading>
-      <p className="text-xs text-slate-600">Sans le droit aux données nominatives, le motif et la pièce des remises pour un patient sont masqués.</p>
+      {!nominal && <p className="text-xs text-slate-600">Le motif et la pièce des remises pour un patient sont masqués (données de santé, réservées au pharmacien).</p>}
     </div>
   )
 }
@@ -174,10 +188,10 @@ const SERVICE_COLUMNS: ReportColumn<ServiceIssueRow>[] = [
 function ServiceReport({ facilityId, period }: { facilityId: string; period: ReportPeriod }) {
   const q = useReport('services', [facilityId, period.from, period.to], () => getServiceIssueReport(facilityId, period), facilityId !== '')
   return (
-    <Loading query={q}>{(data) => (
+    <Loading query={q}>{(data, stale) => (
       <>
         {data.length > 0 && <p className="mb-2 text-sm">Valeur nette remise aux services : <strong>{formatMoney(data.reduce((n, r) => n + Number(r.net_value ?? 0), 0))}</strong>.</p>}
-        <ReportTable columns={SERVICE_COLUMNS} rows={data} fileName={`pharmacie-sorties-services-${period.from}-${period.to}.csv`}
+        <ReportTable columns={SERVICE_COLUMNS} rows={data} stale={stale} fileName={`pharmacie-sorties-services-${period.from}-${period.to}.csv`}
           empty="Aucune sortie vers les services sur cette période." />
       </>
     )}</Loading>
@@ -191,7 +205,7 @@ const ACT_COLUMNS: ReportColumn<ActConsumptionRow>[] = [
   { label: 'Acte', show: (r) => <>{ACT_LABELS[r.act_kind] ?? r.act_kind}{r.procedure_name && <div className="text-xs text-slate-600">{r.procedure_name}</div>}</>, csv: (r) => ACT_LABELS[r.act_kind] ?? r.act_kind },
   { label: 'Geste', csvOnly: true, show: () => null, csv: (r) => r.procedure_name },
   { label: 'Produit', show: (r) => r.product_name, csv: (r) => r.product_name },
-  { label: 'Nombre d’actes', right: true, show: (r) => r.act_count, csv: (r) => r.act_count },
+  { label: 'Nombre d’actes', right: true, show: (r) => (r.act_kind === 'NONE' ? '—' : r.act_count), csv: (r) => (r.act_kind === 'NONE' ? null : r.act_count) },
   { label: 'Quantité', right: true, show: (r) => formatQty(r.quantity, r.dispensing_unit), csv: (r) => r.quantity },
   { label: 'Valeur', right: true, show: (r) => money(r.consumption_value), csv: (r) => r.consumption_value },
 ]
@@ -201,8 +215,8 @@ function ActReport({ facilityId, period }: { facilityId: string; period: ReportP
   return (
     <div className="space-y-2">
       <p className="text-sm text-slate-700">Produits administrés aux patients, regroupés par acte : utile pour vérifier ce que coûtent les forfaits.</p>
-      <Loading query={q}>{(data) => (
-        <ReportTable columns={ACT_COLUMNS} rows={data} fileName={`pharmacie-consommations-actes-${period.from}-${period.to}.csv`}
+      <Loading query={q}>{(data, stale) => (
+        <ReportTable columns={ACT_COLUMNS} rows={data} stale={stale} fileName={`pharmacie-consommations-actes-${period.from}-${period.to}.csv`}
           empty="Aucune administration enregistrée sur cette période." />
       )}</Loading>
     </div>
@@ -215,7 +229,7 @@ function ActReport({ facilityId, period }: { facilityId: string; period: ReportP
 const PATIENT_COLUMNS: ReportColumn<PatientConsumptionRow>[] = [
   { label: 'Patient', show: (r) => <>{r.patient_name}<div className="text-xs text-slate-600">{r.patient_number}</div></>, csv: (r) => r.patient_name },
   { label: 'N° patient', csvOnly: true, show: () => null, csv: (r) => r.patient_number },
-  { label: 'Date', show: (r) => formatDayTime(r.administered_at), csv: (r) => r.administered_at },
+  { label: 'Date', show: (r) => formatDayTime(r.administered_at), csv: (r) => csvDateTimeOf(r.administered_at) },
   { label: 'Produit', show: (r) => <>{r.product_name}<div className="text-xs text-slate-600">lot {r.batch_number}</div></>, csv: (r) => r.product_name },
   { label: 'Quantité', right: true, show: (r) => formatQty(r.quantity, r.dispensing_unit), csv: (r) => r.quantity },
   { label: 'Valeur', right: true, show: (r) => money(r.consumption_value), csv: (r) => r.consumption_value },
@@ -229,8 +243,8 @@ function PatientReport({ facilityId, period }: { facilityId: string; period: Rep
   return (
     <div className="space-y-2">
       <p className="text-sm text-slate-700">Données de santé nominatives : ne les imprimez ou ne les exportez que pour le besoin du service.</p>
-      <Loading query={q}>{(data) => (
-        <ReportTable columns={PATIENT_COLUMNS} rows={data} total={totalOf(data)}
+      <Loading query={q}>{(data, stale) => (
+        <ReportTable columns={PATIENT_COLUMNS} rows={data} stale={stale} total={totalOf(data)}
           fileName={`pharmacie-consommations-patients-${period.from}-${period.to}.csv`} empty="Aucune administration enregistrée sur cette période." />
       )}</Loading>
     </div>
@@ -242,7 +256,7 @@ function PatientReport({ facilityId, period }: { facilityId: string; period: Rep
 // ---------------------------------------------------------------------------
 const INVENTORY_COLUMNS: ReportColumn<InventoryReportRow>[] = [
   { label: 'Inventaire', show: (r) => <>{r.inventory_number}<div className="text-xs text-slate-600">validé par {r.approved_by_name ?? '—'}, {formatDayTime(r.approved_at)}</div></>, csv: (r) => r.inventory_number },
-  { label: 'Validé le', csvOnly: true, show: () => null, csv: (r) => r.approved_at },
+  { label: 'Validé le', csvOnly: true, show: () => null, csv: (r) => csvDateTimeOf(r.approved_at) },
   { label: 'Produit', show: (r) => <>{r.product_name}<div className="text-xs text-slate-600">lot {r.batch_number}</div></>, csv: (r) => r.product_name },
   { label: 'Lot', csvOnly: true, show: () => null, csv: (r) => r.batch_number },
   { label: 'Théorique', right: true, show: (r) => r.theoretical_quantity, csv: (r) => r.theoretical_quantity },
@@ -262,10 +276,10 @@ function InventoryReport({ facilityId, period }: { facilityId: string; period: R
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={onlyGaps} onChange={(e) => setOnlyGaps(e.target.checked)} /> Seulement les écarts
       </label>
-      <Loading query={q}>{(data) => (
+      <Loading query={q}>{(data, stale) => (
         <>
-          {data.length > 0 && <p className="text-sm">Valeur nette des écarts : <strong>{formatMoney(data.reduce((n, r) => n + Number(r.difference_value ?? 0), 0))}</strong>.</p>}
-          <ReportTable columns={INVENTORY_COLUMNS} rows={data} total={totalOf(data)}
+          {data.length > 0 && <p className="text-sm">{totalLabel('Valeur nette des écarts', data.length, totalOf(data))} : <strong>{formatMoney(data.reduce((n, r) => n + Number(r.difference_value ?? 0), 0))}</strong>.</p>}
+          <ReportTable columns={INVENTORY_COLUMNS} rows={data} stale={stale} total={totalOf(data)}
             fileName={`pharmacie-inventaires-${period.from}-${period.to}.csv`} empty="Aucun inventaire validé sur cette période." />
         </>
       )}</Loading>
@@ -296,12 +310,15 @@ export function PharmacyReportsPage() {
   const [params, setParams] = useSearchParams()
   const reports = REPORTS.filter((r) => r.value !== 'patients' || canNominal)
   const current = reports.some((r) => r.value === params.get('etat')) ? params.get('etat') ?? 'lots' : 'lots'
-  const [period, setPeriod] = useState(() => presetPeriod('month'))
-  const set = (key: string, value: string) => setParams((p) => {
+  // La période est dans l'adresse : un lien du tableau de bord ouvre l'état sur la même période.
+  const period = periodFromParams(params)
+  const setMany = (values: Record<string, string>) => setParams((p) => {
     const next = new URLSearchParams(p)
-    next.set(key, value)
+    for (const [k, v] of Object.entries(values)) next.set(k, v)
     return next
   }, { replace: true })
+  const set = (key: string, value: string) => setMany({ [key]: value })
+  const setPeriod = (p: ReportPeriod) => setMany({ du: p.from, au: p.to })
   const lotFilter = LOT_FILTERS.some((f) => f.value === params.get('lots')) ? params.get('lots') ?? 'ALL' : 'ALL'
   const group = params.get('types') && TYPE_GROUPS[params.get('types') ?? ''] ? params.get('types') ?? 'tous' : 'tous'
 
@@ -311,7 +328,7 @@ export function PharmacyReportsPage() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-3 print:hidden">
           <SelectField label="État" className="w-72" value={current} placeholder="—" options={reports}
-            onChange={(e) => setParams(new URLSearchParams({ etat: e.target.value || 'lots' }), { replace: true })} />
+            onChange={(e) => setParams(new URLSearchParams({ etat: e.target.value || 'lots', du: period.from, au: period.to }), { replace: true })} />
           {current !== 'lots' && <PeriodPicker value={period} onChange={setPeriod} />}
         </div>
         <h2 className="text-lg font-semibold">
@@ -320,7 +337,7 @@ export function PharmacyReportsPage() {
         </h2>
         {current === 'lots' && <BatchReport facilityId={facilityId} filter={lotFilter} setFilter={(f) => set('lots', f)} />}
         {current === 'receptions' && <ReceiptReport facilityId={facilityId} period={period} />}
-        {current === 'mouvements' && <MovementReport facilityId={facilityId} period={period} group={group} setGroup={(g) => set('types', g)} />}
+        {current === 'mouvements' && <MovementReport facilityId={facilityId} period={period} group={group} setGroup={(g) => set('types', g)} nominal={canNominal} />}
         {current === 'services' && <ServiceReport facilityId={facilityId} period={period} />}
         {current === 'actes' && <ActReport facilityId={facilityId} period={period} />}
         {current === 'patients' && canNominal && <PatientReport facilityId={facilityId} period={period} />}
