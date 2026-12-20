@@ -1,7 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AvailabilityRow, CareService, Handover, ItemBatch, PatientAdministration, PatientItem, RecordAdministrationInput, ServiceItem, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
+  AvailabilityRow, CareService, Handover, RecordReturnInput, ReturnRow, ItemBatch, PatientAdministration, PatientItem, RecordAdministrationInput, ServiceItem, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
   ReceiptDetail, ReceiptInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
 } from '../types'
@@ -411,7 +411,7 @@ type HandoverJoin = Omit<Handover, 'handed_by_name' | 'received_by_name' | 'line
 /** Une demande, ses lignes et ses remises. */
 export async function getRequest(requestId: string): Promise<RequestDetail> {
   const supabase = getSupabase()
-  const [request, items, handovers] = await Promise.all([
+  const [request, items, handovers, returns] = await Promise.all([
     supabase.from('pharmacy_requests').select(REQUEST_SELECT).eq('id', requestId).maybeSingle(),
     supabase.from('pharmacy_request_items')
       .select('*, product:pharmacy_products!pharmacy_request_items_product_same_org(name, code, dispensing_unit)')
@@ -419,8 +419,12 @@ export async function getRequest(requestId: string): Promise<RequestDetail> {
     supabase.from('pharmacy_handovers')
       .select('*, handed:profiles!pharmacy_handovers_handed_by_fkey(display_name), receiver:profiles!pharmacy_handovers_received_by_fkey(display_name)')
       .eq('request_id', requestId).order('handed_at'),
+    supabase.from('pharmacy_returns')
+      .select('*, item:pharmacy_request_items!pharmacy_returns_item!inner(request_id), back:profiles!pharmacy_returns_returned_by_fkey(display_name), checker:profiles!pharmacy_returns_received_by_fkey(display_name), batch:pharmacy_batches!pharmacy_returns_batch(batch_number)')
+      .eq('item.request_id', requestId).order('returned_at'),
   ])
   if (request.error) throw toServiceError(request.error)
+  if (returns.error) throw toServiceError(returns.error)
   if (items.error) throw toServiceError(items.error)
   if (handovers.error) throw toServiceError(handovers.error)
   if (!request.data) throw new Error('Cette demande est introuvable.')
@@ -450,7 +454,33 @@ export async function getRequest(requestId: string): Promise<RequestDetail> {
       received_by_name: receiver?.display_name ?? null,
       lines: lines.filter((l) => l.handover_id === h.id).map(({ handover_id: _drop, ...l }) => l),
     })),
+    returns: (returns.data as unknown as ReturnJoin[]).map(({ item: _item, back, checker, batch, ...r }) => ({
+      ...r, returned_by_name: back?.display_name ?? null, received_by_name: checker?.display_name ?? null, batch_number: batch?.batch_number ?? null,
+    })),
   }
+}
+
+type ReturnJoin = ReturnRow & {
+  item: unknown
+  back: { display_name: string } | null
+  checker: { display_name: string } | null
+  batch: { batch_number: string } | null
+}
+
+/** Le pharmacien enregistre le retour de produits non utilisés : remis en stock ou refusé. */
+export async function recordReturn(input: RecordReturnInput): Promise<ReturnRow> {
+  const { data, error } = await getSupabase().rpc('record_pharmacy_return', {
+    p_request_item_id: input.requestItemId,
+    p_batch_id: input.batchId,
+    p_quantity: input.quantity,
+    p_returned_by: input.returnedBy,
+    p_accept: input.accept,
+    p_storage_confirmed: input.storageConfirmed,
+    p_reason: input.reason.trim() || undefined,
+    p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+  return data
 }
 
 function requestLines(lines: SubmitRequestInput['lines']) {

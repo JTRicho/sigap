@@ -4,10 +4,11 @@ import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
-import { useAvailability, useCloseRequest, useReceivers, useReviewRequest, useServeRequest } from '../hooks/usePharmacy'
+import { useAvailability, useCloseRequest, useItemBatches, useReceivers, useRecordReturn, useReviewRequest, useServeRequest } from '../hooks/usePharmacy'
 import type { RequestDetail } from '../types'
 import { checkReviewLines, checkServeLines, parseWhole, type ReviewLineDraft } from './pharmacyChecks'
 import { formatQty } from './pharmacyDisplay'
+import { formatDate, todayIso } from '@/core/format/dates'
 
 const CONFLICT = ' La demande a été rechargée : vérifiez-la avant de réessayer.'
 
@@ -265,21 +266,157 @@ function CloseForm({ detail, onDone }: { detail: RequestDetail; onDone: () => vo
   )
 }
 
-/** Actions du pharmacien sur une demande d'un autre : examiner, remettre, clore le reste. */
+
+/**
+ * Retour de produits remis et non utilisés, rapportés par un soignant du service : le pharmacien
+ * contrôle ; remis en stock dans leur lot (conservation attestée), ou refusés et mis à part pour
+ * destruction (motif).
+ */
+function ReturnForm({ detail, onDone, onCancel }: { detail: RequestDetail; onDone: (text: string) => void; onCancel: () => void }) {
+  const r = detail.request
+  const served = detail.items.filter((i) => i.quantity_served > 0)
+  const [itemId, setItemId] = useState(served.length === 1 ? served[0].id : '')
+  const batches = useItemBatches(itemId)
+  const receivers = useReceivers(r.facility_id, true)
+  const record = useRecordReturn()
+  const inFlight = useRef(false)
+  const [clientId, setClientId] = useState(() => crypto.randomUUID())
+  const [pickedBatch, setPickedBatch] = useState('')
+  const [quantity, setQuantity] = useState('')
+  const [returnedBy, setReturnedBy] = useState('')
+  const [accept, setAccept] = useState<boolean | null>(null)
+  const [storage, setStorage] = useState(false)
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const lots = batches.data ?? []
+  const batchId = lots.length === 1 ? lots[0].batch_id : pickedBatch
+  const lot = lots.find((b) => b.batch_id === batchId)
+  const item = served.find((i) => i.id === itemId)
+  const unit = item?.dispensing_unit ?? ''
+  const busy = record.isPending
+  const replayed = record.error instanceof ServiceError && /déjà été enregistrée/.test(record.error.message)
+  // Lot périmé : la base refuse la remise en stock ; on le dit avant l'envoi.
+  const expired = lot != null && lot.expiry_date < todayIso()
+
+  function edited() {
+    if (record.error instanceof ServiceError && record.error.code !== null && !replayed) {
+      record.reset()
+      setClientId(crypto.randomUUID())
+    }
+  }
+
+  function send() {
+    if (inFlight.current || replayed) return
+    const qty = parseWhole(quantity)
+    if (!item) return setError('Choisissez le produit rapporté.')
+    if (batches.isError) return setError(`Les lots n’ont pas pu être chargés : ${batches.error.message}`)
+    if (!lot) return setError(lots.length === 0 ? 'Plus rien de ce produit au service : rien à rapporter.' : 'Choisissez le lot rapporté (voir la boîte).')
+    if (qty == null || qty < 1 || qty > Number(lot.remaining)) {
+      return setError(`Quantité rapportée entre 1 et ${formatQty(Number(lot.remaining), unit)} (remis, moins administré et déjà rapporté).`)
+    }
+    if (!returnedBy) return setError('Choisissez la personne du service qui rapporte les produits.')
+    if (accept && expired) return setError('Lot périmé : il ne peut pas rentrer en stock, refusez le retour.')
+    if (accept === null) return setError('Indiquez si les produits rentrent en stock ou sont refusés.')
+    if (accept && !storage) return setError('Pour remettre en stock, attestez que les conditions de conservation ont été respectées.')
+    if (!accept && !reason.trim()) return setError('Indiquez pourquoi le retour est refusé.')
+    setError(null)
+    inFlight.current = true
+    record.mutateAsync({
+      requestItemId: item.id, batchId: lot.batch_id, quantity: qty, returnedBy, accept, storageConfirmed: accept && storage,
+      // Un motif saisi puis abandonné (passage à « Remettre en stock ») n'est pas envoyé.
+      reason: accept ? '' : reason, requestId: clientId,
+    }).then((rt) => onDone(`Retour ${rt.return_number} enregistré : ${formatQty(qty, unit)}, ${item.product_name}. ${accept ? 'Remis en stock.' : 'Refusé, à détruire.'}`),
+      () => undefined).finally(() => { inFlight.current = false })
+  }
+
+  const message = replayed
+    ? 'Ce retour a déjà été enregistré (la réponse s’était perdue) : il apparaît dans la liste des retours, rien n’a été compté deux fois.'
+    : errorText(record.error, error)
+  return (
+    <form noValidate aria-label="Enregistrer un retour" className="space-y-3 rounded-sm border border-(--mod)/40 p-3"
+      onSubmit={(e) => { e.preventDefault(); send() }} onChange={edited}>
+      <h2 className="font-semibold text-(--mod)">Retour de produits non utilisés</h2>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <SelectField label="Produit rapporté" value={itemId} disabled={busy} placeholder="— choisir —"
+          options={served.map((i) => ({ value: i.id, label: i.product_name ?? '' }))}
+          onChange={(e) => { setItemId(e.target.value); setPickedBatch(''); setQuantity('') }} />
+        {itemId !== '' && (batches.isPending ? <p className="text-sm text-slate-600">Chargement des lots…</p>
+          : batches.isError ? <p role="alert" className="text-sm text-red-800">{batches.error.message}</p>
+            : lots.length > 1 ? (
+              <SelectField label="Lot" value={pickedBatch} disabled={busy} placeholder="— voir la boîte —"
+                options={lots.map((b) => ({ value: b.batch_id, label: `${b.batch_number} (périme le ${formatDate(b.expiry_date)}, encore au service : ${formatQty(Number(b.remaining), unit)})` }))}
+                onChange={(e) => setPickedBatch(e.target.value)} />
+            ) : lot ? (
+              <p className="text-sm">Lot {lot.batch_number}, {expired ? 'périmé' : 'périme'} le {formatDate(lot.expiry_date)} · encore au service : {formatQty(Number(lot.remaining), unit)}</p>
+            ) : <p className="text-sm text-slate-600">Plus rien de ce produit au service.</p>)}
+      </div>
+      {expired && lots.length > 1 && <p className="text-sm text-red-800">Ce lot est périmé depuis le {formatDate(lot.expiry_date)}.</p>}
+      <div className="grid gap-2 sm:grid-cols-3">
+        <TextField label={`Quantité rapportée${unit ? ` (${unit})` : ''}`} inputMode="numeric" value={quantity} disabled={busy}
+          onChange={(e) => setQuantity(e.target.value)} />
+      </div>
+      {receivers.isError ? <p role="alert" className="text-sm text-red-800">{receivers.error.message}</p> : (
+        <SelectField label="Rapporté par" value={returnedBy} disabled={busy || receivers.isPending}
+          placeholder={receivers.isPending ? 'Chargement…' : '— la personne du service présente —'}
+          options={(receivers.data ?? []).map((p) => ({ value: p.user_id, label: p.roles ? `${p.display_name} (${p.roles})` : p.display_name }))}
+          onChange={(e) => setReturnedBy(e.target.value)} />
+      )}
+      <div role="radiogroup" aria-label="Décision sur le retour" className="space-y-1 text-sm">
+        <p className="text-slate-600">Si le lot est bloqué ou rappelé, ou le produit suspendu, refusez le retour.</p>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="return-decision" checked={accept === true} disabled={busy || expired} onChange={() => setAccept(true)} />
+          Remettre en stock (produit intact, dans son emballage){expired && <span className="text-red-800"> : impossible, lot périmé, refusez le retour</span>}
+        </label>
+        {accept === true && (
+          <label className="ml-6 flex items-center gap-2">
+            <input type="checkbox" checked={storage} disabled={busy} onChange={(e) => setStorage(e.target.checked)} />
+            J’atteste que les conditions de conservation ont été respectées
+          </label>
+        )}
+        <label className="flex items-center gap-2">
+          <input type="radio" name="return-decision" checked={accept === false} disabled={busy} onChange={() => setAccept(false)} />
+          Refuser : produit à détruire, il ne rentre pas en stock
+        </label>
+      </div>
+      {accept === false && (
+        <TextField label="Motif du refus" maxLength={300} value={reason} disabled={busy}
+          placeholder="ex. emballage ouvert, chaîne du froid rompue" onChange={(e) => setReason(e.target.value)} />
+      )}
+      {message && <p role="alert" className="text-sm text-red-800">{message}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" variant="module" disabled={busy || replayed}>{busy ? 'Envoi…' : 'Enregistrer le retour'}</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{replayed ? 'Fermer' : 'Annuler'}</Button>
+      </div>
+    </form>
+  )
+}
+
+/** Actions du pharmacien sur une demande d'un autre : examiner, remettre, clore le reste, retours. */
 export function PharmacistPanel({ detail }: { detail: RequestDetail }) {
   const [closing, setClosing] = useState(false)
   const [served, setServed] = useState<string | null>(null)
   const status = detail.request.status
   const done = served && <p role="status" className="rounded-sm border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950">{served}</p>
+  const [returning, setReturning] = useState(false)
+  const [returnKey, setReturnKey] = useState(0)
   if (status === 'SUBMITTED') return <ReviewForm key={detail.request.id} detail={detail} />
-  if (status !== 'APPROVED' && status !== 'PARTIALLY_SERVED') return done || null
+  const serving = status === 'APPROVED' || status === 'PARTIALLY_SERVED'
+  const anyServed = detail.items.some((i) => i.quantity_served > 0)
+  if (!serving && !anyServed) return done || null
   return (
     <div className="space-y-3">
       {done}
-      {/* Clé = quantités servies : après une remise, le formulaire repart du nouveau reste. */}
-      <ServeForm key={detail.items.map((i) => i.quantity_served).join('-')} detail={detail} onServed={setServed} />
-      {closing ? <CloseForm detail={detail} onDone={() => setClosing(false)} />
-        : <Button variant="outline" onClick={() => setClosing(true)}>Clore le reste de la demande…</Button>}
+      {serving && (
+        <>
+          {/* Clé = quantités servies : après une remise, le formulaire repart du nouveau reste. */}
+          <ServeForm key={detail.items.map((i) => i.quantity_served).join('-')} detail={detail} onServed={setServed} />
+          {closing ? <CloseForm detail={detail} onDone={() => setClosing(false)} />
+            : <Button variant="outline" onClick={() => setClosing(true)}>Clore le reste de la demande…</Button>}
+        </>
+      )}
+      {anyServed && (returning
+        ? <ReturnForm key={returnKey} detail={detail} onCancel={() => { setReturning(false); setReturnKey((k) => k + 1) }} onDone={(text) => { setServed(text); setReturning(false); setReturnKey((k) => k + 1) }} />
+        : <Button variant="outline" onClick={() => setReturning(true)}>Enregistrer un retour de produits non utilisés…</Button>)}
     </div>
   )
 }

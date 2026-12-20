@@ -110,6 +110,30 @@ function Handovers({ detail }: { detail: RequestDetail }) {
   )
 }
 
+function Returns({ detail }: { detail: RequestDetail }) {
+  if (detail.returns.length === 0) return null
+  const item = (itemId: string) => detail.items.find((i) => i.id === itemId)
+  return (
+    <section aria-labelledby="returns" className="space-y-2">
+      <h2 id="returns" className="font-semibold text-(--mod)">Retours à la pharmacie</h2>
+      <ul className="space-y-1 text-sm">
+        {detail.returns.map((rt) => {
+          const i = item(rt.request_item_id)
+          return (
+            <li key={rt.id} className="rounded-sm border border-slate-200 p-2">
+              <strong>{rt.return_number}</strong> le {formatDayTime(rt.returned_at)} : {i?.product_name} {formatQty(rt.quantity, i?.dispensing_unit)}
+              {rt.batch_number && `, lot ${rt.batch_number}`}, rapporté par {rt.returned_by_name ?? '—'}, contrôlé par {rt.received_by_name ?? '—'}.{' '}
+              {rt.decision === 'ACCEPTED'
+                ? <Badge tone="green">Remis en stock</Badge>
+                : <><Badge tone="red">Refusé, à détruire</Badge> <span className="text-slate-700">{rt.reason}</span></>}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 /** Détail d'une demande : lignes, décisions, remises ; le demandeur la modifie ou l'annule. */
 export function PharmacyRequestPage() {
   const { requestId = '' } = useParams()
@@ -170,6 +194,7 @@ export function PharmacyRequestPage() {
 
           <Items detail={detail.data} />
           <Handovers detail={detail.data} />
+          <Returns detail={detail.data} />
           {pharmacist && <PharmacistPanel detail={detail.data} />}
 
           {mine && (EDITABLE.includes(r.status) || CANCELLABLE.includes(r.status)) && !cancelling && (

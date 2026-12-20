@@ -25,7 +25,7 @@ vi.mock('./services/pharmacyService', async (importOriginal) => {
     ...original,
     getStock: vi.fn(), getAvailability: vi.fn(), listCareServices: vi.fn(), listRequests: vi.fn(), listPatientRequests: vi.fn(),
     getRequest: vi.fn(), submitRequest: vi.fn(), updateRequest: vi.fn(), cancelRequest: vi.fn(),
-    listReceivers: vi.fn(), reviewRequest: vi.fn(), serveRequest: vi.fn(), closeRequest: vi.fn(),
+    listReceivers: vi.fn(), reviewRequest: vi.fn(), serveRequest: vi.fn(), closeRequest: vi.fn(), listItemBatches: vi.fn(), recordReturn: vi.fn(),
   }
 })
 
@@ -70,7 +70,7 @@ function item(over: Partial<RequestItem>): RequestItem {
 }
 
 function detail(over: Partial<PharmacyRequest> = {}, items: RequestItem[] = [item({})]): RequestDetail {
-  return { request: request(over), items, handovers: [] }
+  return { request: request(over), items, handovers: [], returns: [] }
 }
 
 function loginAs(user: UserContext) {
@@ -102,6 +102,8 @@ beforeEach(() => {
   service.reviewRequest.mockResolvedValue(request({ status: 'APPROVED' }))
   service.serveRequest.mockResolvedValue({ id: 'h1' } as never)
   service.closeRequest.mockResolvedValue(undefined)
+  service.listItemBatches.mockResolvedValue([{ batch_id: 'b1', batch_number: 'AMOX-L1', expiry_date: '2028-05-03', remaining: 10 }])
+  service.recordReturn.mockResolvedValue({ id: 'rt1', return_number: 'RET-2026-000001' } as never)
   patients.getPatient.mockResolvedValue({ patient: { ...PATIENT, status: 'ACTIVE' } } as never)
 })
 
@@ -360,5 +362,79 @@ describe('le pharmacien examine, remet et clôt', () => {
     await waitFor(() => expect(within(form).getByLabelText('Reçu par')).toHaveValue('u-med'))
     await userEvent.click(within(form).getByRole('button', { name: 'Remettre et sortir du stock' }))
     expect(await screen.findByText('Bon de sortie BSP-2026-000001 enregistré : produits remis à Dr Mensah.')).toBeInTheDocument()
+  })
+
+  it('enregistre un retour : contrôles, conservation attestée, motif si refus', async () => {
+    loginAs(PHARMACIEN)
+    service.getRequest.mockResolvedValue(detail({ status: 'SERVED' }, [item({ quantity_authorized: 21, quantity_served: 21, decision: 'APPROVED' })]))
+    renderAt('/pharmacie/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: /Enregistrer un retour/ }))
+    const form = screen.getByRole('form', { name: 'Enregistrer un retour' })
+    expect(await within(form).findByText(/Lot AMOX-L1/)).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText(/^Quantité rapportée/), '11')
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer le retour' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('entre 1 et 10 gélules')
+    await userEvent.clear(within(form).getByLabelText(/^Quantité rapportée/))
+    await userEvent.type(within(form).getByLabelText(/^Quantité rapportée/), '4')
+    await userEvent.selectOptions(await within(form).findByLabelText('Rapporté par'), 'u-as')
+    await userEvent.click(within(form).getByRole('radio', { name: /Remettre en stock/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer le retour' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('attestez')
+    await userEvent.click(within(form).getByRole('radio', { name: /Refuser/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer le retour' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('pourquoi le retour est refusé')
+    await userEvent.type(within(form).getByLabelText('Motif du refus'), 'Emballage ouvert')
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer le retour' }))
+    await waitFor(() => expect(service.recordReturn).toHaveBeenCalled())
+    expect(service.recordReturn.mock.calls[0][0]).toMatchObject({
+      requestItemId: 'i1', batchId: 'b1', quantity: 4, returnedBy: 'u-as', accept: false, storageConfirmed: false, reason: 'Emballage ouvert',
+    })
+    expect(await screen.findByText(/Retour RET-2026-000001 enregistré : 4 gélules, .*Refusé, à détruire\./)).toBeInTheDocument()
+  })
+
+  it('retour remis en stock : le motif abandonné n’est pas envoyé ; annuler ferme le formulaire', async () => {
+    loginAs(PHARMACIEN)
+    service.getRequest.mockResolvedValue(detail({ status: 'SERVED' }, [item({ quantity_authorized: 21, quantity_served: 21, decision: 'APPROVED' })]))
+    renderAt('/pharmacie/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: /Enregistrer un retour/ }))
+    let form = screen.getByRole('form', { name: 'Enregistrer un retour' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Annuler' }))
+    expect(screen.queryByRole('form', { name: 'Enregistrer un retour' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Enregistrer un retour/ }))
+    form = screen.getByRole('form', { name: 'Enregistrer un retour' })
+    expect(await within(form).findByText(/Lot AMOX-L1/)).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText(/^Quantité rapportée/), '4')
+    await userEvent.selectOptions(await within(form).findByLabelText('Rapporté par'), 'u-as')
+    await userEvent.click(within(form).getByRole('radio', { name: /Refuser/ }))
+    await userEvent.type(within(form).getByLabelText('Motif du refus'), 'Emballage ouvert')
+    await userEvent.click(within(form).getByRole('radio', { name: /Remettre en stock/ }))
+    await userEvent.click(within(form).getByRole('checkbox', { name: /conditions de conservation/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer le retour' }))
+    await waitFor(() => expect(service.recordReturn).toHaveBeenCalled())
+    expect(service.recordReturn.mock.calls[0][0]).toMatchObject({ accept: true, storageConfirmed: true, reason: '' })
+    expect(await screen.findByText(/Remis en stock\./)).toBeInTheDocument()
+  })
+
+  it('retour d’un lot périmé : la remise en stock est impossible', async () => {
+    loginAs(PHARMACIEN)
+    service.listItemBatches.mockResolvedValue([{ batch_id: 'b1', batch_number: 'AMOX-L0', expiry_date: '2020-01-31', remaining: 10 }])
+    service.getRequest.mockResolvedValue(detail({ status: 'SERVED' }, [item({ quantity_authorized: 21, quantity_served: 21, decision: 'APPROVED' })]))
+    renderAt('/pharmacie/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: /Enregistrer un retour/ }))
+    const form = screen.getByRole('form', { name: 'Enregistrer un retour' })
+    expect(await within(form).findByText(/Lot AMOX-L0, périmé le/)).toBeInTheDocument()
+    expect(within(form).getByRole('radio', { name: /Remettre en stock/ })).toBeDisabled()
+    expect(within(form).getByText(/impossible, lot périmé/)).toBeInTheDocument()
+  })
+
+  it('le demandeur voit les retours de sa demande', async () => {
+    loginAs(MEDECIN)
+    service.getRequest.mockResolvedValue({ ...detail({ status: 'SERVED' }, [item({ quantity_authorized: 21, quantity_served: 21 })]),
+      returns: [{ id: 'rt1', return_number: 'RET-2026-000001', request_item_id: 'i1', quantity: 2, returned_at: '2026-12-20T20:00:00Z',
+        decision: 'REJECTED', reason: 'Emballage ouvert', returned_by_name: 'Koffi', received_by_name: 'Dr Agossou', batch_number: null } as never] })
+    renderAt('/pharmacie/demandes/r1')
+    expect(await screen.findByText('Refusé, à détruire')).toBeInTheDocument()
+    expect(screen.getByText('Emballage ouvert')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Enregistrer un retour/ })).not.toBeInTheDocument()
   })
 })
