@@ -199,6 +199,24 @@ describe('demandes des services', () => {
     })
   })
 
+  it('une demande déjà examinée ne se modifie plus', async () => {
+    loginAs(MEDECIN)
+    service.getRequest.mockResolvedValue(detail({ status: 'APPROVED' }))
+    renderAt('/pharmacie/demandes/r1/modifier')
+    expect(await screen.findByText('Cette demande ne se modifie plus (état : Validée, à servir).')).toBeInTheDocument()
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+  })
+
+  it('un produit devenu indisponible est nommé à l’envoi', async () => {
+    loginAs(MEDECIN)
+    service.getRequest.mockResolvedValue(detail({}, [item({ product_id: 'p-old', product_name: 'Ancien sirop' })]))
+    renderAt('/pharmacie/demandes/r1/modifier')
+    const form = await screen.findByRole('form', { name: 'Modifier la demande' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Renvoyer la demande' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Ligne 1 (Ancien sirop) : ce produit n’est plus disponible')
+    expect(service.updateRequest).not.toHaveBeenCalled()
+  })
+
   it('le demandeur annule avec un motif ; décisions et quantités affichées', async () => {
     loginAs(MEDECIN)
     service.getRequest.mockResolvedValue(detail({ status: 'APPROVED', review_note: null },

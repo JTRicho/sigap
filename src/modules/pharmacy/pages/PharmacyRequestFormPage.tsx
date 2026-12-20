@@ -10,8 +10,8 @@ import { safeReturn } from '@/modules/laboratory/components/labPaths'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { PharmacyNav } from '../components/PharmacyNav'
-import { checkRequestLines, parseWhole, type RequestLineDraft as LineDraft } from '../components/pharmacyChecks'
-import { formatQty, patientLabel } from '../components/pharmacyDisplay'
+import { EDITABLE_REQUEST_STATUSES, checkRequestLines, parseWhole, type RequestLineDraft as LineDraft } from '../components/pharmacyChecks'
+import { REQUEST_STATUS_LABELS, formatQty, patientLabel } from '../components/pharmacyDisplay'
 import { useAvailability, useCareServices, useRequest, useSubmitRequest, useUpdateRequest } from '../hooks/usePharmacy'
 import type { AvailabilityRow, RequestDetail, RequestPriority } from '../types'
 
@@ -80,11 +80,27 @@ function ProductLine({ index, line, products, disabled, canRemove, onChange, onR
 export function PharmacyRequestFormPage() {
   const { requestId = '' } = useParams()
   const editing = requestId !== ''
+  const { user } = useAuth()
   const existing = useRequest(requestId)
   if (editing) {
     if (existing.isPending) return <Shell><p className="text-slate-600">Chargement…</p></Shell>
     if (existing.isError) return <Shell><p role="alert" className="text-red-800">{existing.error.message}</p></Shell>
-    return <RequestForm key={existing.data.request.updated_at} existing={existing.data} />
+    const r = existing.data.request
+    // Même règle que la base : seul le demandeur modifie, tant que le pharmacien n’a pas tranché.
+    if (r.requested_by !== user?.userId || !EDITABLE_REQUEST_STATUSES.includes(r.status)) {
+      return (
+        <Shell>
+          <p role="alert" className="text-slate-800">
+            {r.requested_by !== user?.userId
+              ? 'Seule la personne qui a fait la demande peut la modifier.'
+              : `Cette demande ne se modifie plus (état : ${REQUEST_STATUS_LABELS[r.status]}).`}
+          </p>
+          <Link to={`/pharmacie/demandes/${r.id}`} className="mt-3 inline-block text-sm underline">Voir la demande {r.request_number}</Link>
+        </Shell>
+      )
+    }
+    // Clé = identifiant : un rechargement après conflit ne vide pas la saisie.
+    return <RequestForm key={r.id} existing={existing.data} />
   }
   return <RequestForm existing={null} />
 }
@@ -127,9 +143,11 @@ function RequestForm({ existing }: { existing: RequestDetail | null }) {
     ? existing.items.map((i) => newLine(i.product_id, String(i.quantity_requested), i.note ?? ''))
     : [newLine()]))
   const [error, setError] = useState<string | null>(null)
+  // Version de la demande au moment où la saisie a commencé : un changement entre-temps est signalé (40001).
+  const [expectedUpdatedAt] = useState(existing?.request.updated_at ?? '')
+  const conflict = save.error instanceof ServiceError && save.error.code === '40001'
 
   const available = useMemo(() => products.data ?? [], [products.data])
-  // Un produit devenu inactif reste affiché sur une demande à revoir : la base le refusera, on le dit.
   const busy = save.isPending
 
   function edited() {
@@ -144,13 +162,19 @@ function RequestForm({ existing }: { existing: RequestDetail | null }) {
     if (inFlight.current) return
     if (!existing && !serviceId) return setError('Choisissez le service qui demande.')
     if (!reason.trim()) return setError('Indiquez le motif de la demande (ex. réapprovisionnement de la semaine, soins du patient).')
+    // Un produit suspendu ou retiré depuis la demande n’est plus proposé : on le nomme.
+    const gone = lines.findIndex((l) => l.productId !== '' && !available.some((a) => a.product_id === l.productId))
+    if (gone >= 0) {
+      const name = existing?.items.find((i) => i.product_id === lines[gone].productId)?.product_name ?? 'ce produit'
+      return setError(`Ligne ${gone + 1} (${name}) : ce produit n’est plus disponible à la demande, retirez-le.`)
+    }
     const problem = checkRequestLines(lines, available)
     if (problem) return setError(problem)
     setError(null)
     inFlight.current = true
     const payload = lines.map((l) => ({ productId: l.productId, quantity: parseWhole(l.quantity) ?? 0, note: l.note }))
     const sent = existing
-      ? update.mutateAsync({ id: existing.request.id, reason, priority, lines: payload, expectedUpdatedAt: existing.request.updated_at })
+      ? update.mutateAsync({ id: existing.request.id, reason, priority, lines: payload, expectedUpdatedAt })
       : submit.mutateAsync({
         facilityId, serviceId, reason, priority, lines: payload, requestId: clientId,
         patientId: patientId || null,
@@ -206,7 +230,14 @@ function RequestForm({ existing }: { existing: RequestDetail | null }) {
             )}
           </div>
 
-          {(error ?? save.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? save.error?.message}</p>}
+          {(error ?? save.error?.message) && (
+            <p role="alert" className="text-sm text-red-800">
+              {error ?? save.error?.message}
+              {conflict && existing && (
+                <> Votre saisie est gardée ici ; <Link to={`/pharmacie/demandes/${existing.request.id}`} className="underline">ouvrez la demande</Link> pour voir son état actuel, puis revenez la modifier.</>
+              )}
+            </p>
+          )}
           <div className="flex gap-2">
             <Button type="submit" variant="module" disabled={busy}>
               {busy ? 'Envoi…' : existing ? 'Renvoyer la demande' : 'Envoyer la demande'}

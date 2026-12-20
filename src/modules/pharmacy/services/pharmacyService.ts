@@ -378,18 +378,21 @@ export const OPEN_REQUEST_STATUSES = ['SUBMITTED', 'CHANGES_REQUESTED', 'APPROVE
 
 /**
  * Demandes de l'établissement (un demandeur ne lit que les siennes) : en cours, ou terminées
- * depuis `since`. Les urgentes d'abord, puis les plus anciennes (en cours) ou les plus récentes.
+ * (dernier changement) depuis `since`. Les urgentes d'abord, puis les plus anciennes (en cours) ou les plus récentes.
  */
 export async function listRequests(input: { facilityId: string; open: boolean; since: string; mineOnly: string | null }): Promise<PharmacyRequest[]> {
   let query = getSupabase().from('pharmacy_requests').select(REQUEST_SELECT).eq('facility_id', input.facilityId)
   query = input.open
     ? query.in('status', OPEN_REQUEST_STATUSES)
-    : query.not('status', 'in', `(${OPEN_REQUEST_STATUSES.join(',')})`).gte('requested_at', `${input.since}T00:00:00`)
+    : query.not('status', 'in', `(${OPEN_REQUEST_STATUSES.join(',')})`).gte('updated_at', new Date(`${input.since}T00:00:00`).toISOString())
   if (input.mineOnly) query = query.eq('requested_by', input.mineOnly)
-  const { data, error } = await query.order('requested_at', { ascending: !input.open }).limit(REQUESTS_LIMIT)
+  // En cours : URGENT avant NORMAL (ordre alphabétique inverse), puis les plus anciennes ; terminées : les plus récemment changées.
+  query = input.open
+    ? query.order('priority', { ascending: false }).order('requested_at', { ascending: true })
+    : query.order('updated_at', { ascending: false })
+  const { data, error } = await query.limit(REQUESTS_LIMIT)
   if (error) throw toServiceError(error)
-  const rows = (data as unknown as RequestJoin[]).map(toRequest)
-  return input.open ? rows.sort((a, b) => (a.priority === b.priority ? 0 : a.priority === 'URGENT' ? -1 : 1)) : rows
+  return (data as unknown as RequestJoin[]).map(toRequest)
 }
 
 /** Demandes faites pour un patient (les plus récentes d'abord). */

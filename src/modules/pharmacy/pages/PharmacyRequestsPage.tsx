@@ -27,6 +27,7 @@ export function PharmacyRequestsPage() {
   const canRequest = useCan('pharmacy.request')
   const canDispense = useCan('pharmacy.dispense')
   const canView = useCan('pharmacy.view')
+  const seesPatients = useCan('patient.view')
   const seesAll = canDispense || canView
   const navigate = useNavigate()
   const [open, setOpen] = useState(true)
@@ -60,7 +61,7 @@ export function PharmacyRequestsPage() {
         </div>
         {!seesAll && (
           <p className="text-xs text-slate-600">
-            Vous voyez vos demandes. Pour un patient, faites la demande depuis son dossier (encadré « Pharmacie »).
+            Vous voyez vos demandes.{seesPatients && ' Pour un patient, faites la demande depuis son dossier (encadré « Pharmacie »).'}
           </p>
         )}
         {list.isPending ? (

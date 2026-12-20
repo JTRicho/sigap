@@ -195,3 +195,6 @@ export function checkRequestLines(lines: RequestLineDraft[], products: Availabil
   return null
 }
 
+
+/** États où le demandeur peut encore modifier sa demande (comme update_pharmacy_request). */
+export const EDITABLE_REQUEST_STATUSES: readonly string[] = ['SUBMITTED', 'CHANGES_REQUESTED']

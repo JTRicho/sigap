@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
@@ -8,24 +8,28 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { Badge, RequestStatusBadge, UrgentBadge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
+import { EDITABLE_REQUEST_STATUSES as EDITABLE } from '../components/pharmacyChecks'
 import { DECISION_LABELS, formatQty, patientLabel } from '../components/pharmacyDisplay'
 import { useCancelRequest, useRequest } from '../hooks/usePharmacy'
 import type { PharmacyRequest, RequestDetail } from '../types'
 
 const CANCELLABLE = ['SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED']
-const EDITABLE = ['SUBMITTED', 'CHANGES_REQUESTED']
 
 function CancelForm({ request, onDone }: { request: PharmacyRequest; onDone: () => void }) {
   const cancel = useCancelRequest()
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const inFlight = useRef(false)
   const conflict = cancel.error instanceof ServiceError && cancel.error.code === '40001'
   return (
     <form noValidate aria-label="Annuler la demande" className="max-w-xl space-y-2 rounded-sm border border-red-200 p-3" onSubmit={(e) => {
       e.preventDefault()
+      if (inFlight.current) return
       if (!reason.trim()) return setError('Indiquez pourquoi vous annulez la demande.')
       setError(null)
+      inFlight.current = true
       cancel.mutateAsync({ id: request.id, reason, expectedUpdatedAt: request.updated_at }).then(onDone, () => undefined)
+        .finally(() => { inFlight.current = false })
     }}>
       <TextField label="Motif de l’annulation" value={reason} maxLength={300} disabled={cancel.isPending}
         placeholder="ex. patient sorti, demande faite en double" onChange={(e) => setReason(e.target.value)} />
