@@ -135,3 +135,30 @@ export const DECISION_LABELS: Record<string, string> = {
 export function patientLabel(p: { last_name: string; first_name: string; patient_number: string }): string {
   return `${p.last_name.toUpperCase()} ${p.first_name} (${p.patient_number})`
 }
+
+export const INVENTORY_STATUS_LABELS: Record<string, string> = {
+  OPEN: 'Comptage en cours',
+  SUBMITTED: 'À valider',
+  APPROVED: 'Validé',
+  CANCELLED: 'Abandonné',
+}
+
+/** Nature d'un écart d'inventaire (manquant ou excédent). */
+export const VARIANCE_LABELS: Record<string, string> = {
+  COUNT_ERROR: 'Erreur lors du dernier inventaire',
+  RECORDING_ERROR: 'Mouvement mal ou pas enregistré',
+  LOSS: 'Perte',
+  BREAKAGE: 'Casse',
+  EXPIRED: 'Périmé jeté sans être enregistré',
+  THEFT_SUSPECTED: 'Vol suspecté',
+  UNEXPLAINED: 'Inexpliqué',
+  SURPLUS: 'Excédent (trouvé en plus)',
+}
+
+const moneyFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
+
+/** Montant arrondi au franc (« −12 500 FCFA »). */
+export function formatMoney(amount: number): string {
+  const rounded = Math.round(amount)
+  return `${rounded < 0 ? '−' : ''}${moneyFormat.format(Math.abs(rounded))} FCFA`
+}

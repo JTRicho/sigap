@@ -6,6 +6,7 @@ const LINKS: { to: string; label: string; anyOf: string[]; end?: boolean }[] = [
   { to: '/pharmacie/demandes', label: 'Demandes', anyOf: ['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense'] },
   { to: '/pharmacie/catalogue', label: 'Produits', anyOf: ['pharmacy.view'] },
   { to: '/pharmacie/receptions', label: 'Réceptions', anyOf: ['pharmacy.view'] },
+  { to: '/pharmacie/inventaires', label: 'Inventaires', anyOf: ['pharmacy.inventory', 'pharmacy.inventory_approve'] },
   { to: '/pharmacie/fournisseurs', label: 'Fournisseurs', anyOf: ['pharmacy.view'] },
   { to: '/pharmacie/responsable', label: 'Pharmacien responsable', anyOf: ['pharmacy.view', 'admin.manage_users'] },
 ]

@@ -14,3 +14,12 @@ export function RequestsOnly({ children }: { children: ReactNode }) {
     </RequirePermission>
   )
 }
+
+/** Inventaires : qui les fait et qui les valide. */
+export function InventoriesOnly({ children }: { children: ReactNode }) {
+  return (
+    <RequirePermission anyOf={['pharmacy.inventory', 'pharmacy.inventory_approve']} what="les inventaires de la pharmacie">
+      {children}
+    </RequirePermission>
+  )
+}

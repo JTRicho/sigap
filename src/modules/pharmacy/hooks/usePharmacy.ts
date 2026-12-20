@@ -25,6 +25,8 @@ export const pharmacyKeys = {
   serviceItems: (serviceId: string) => ['pharmacy', 'service-items', serviceId] as const,
   itemBatches: (itemId: string) => ['pharmacy', 'item-batches', itemId] as const,
   administrations: (patientId: string, facilityId: string) => ['pharmacy', 'administrations', patientId, facilityId] as const,
+  inventories: (facilityId: string) => ['pharmacy', 'inventories', facilityId] as const,
+  inventory: (inventoryId: string) => ['pharmacy', 'inventory', inventoryId] as const,
 }
 
 export function useStock(facilityId: string) {
@@ -254,4 +256,42 @@ export function useMarkAdministrationError() {
 export function useRecordReturn() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.recordReturn, onSettled: invalidate })
+}
+
+export function useInventories(facilityId: string) {
+  return useQuery({ queryKey: pharmacyKeys.inventories(facilityId), queryFn: () => service.listInventories(facilityId), enabled: facilityId !== '' })
+}
+
+export function useInventory(inventoryId: string) {
+  return useQuery({ queryKey: pharmacyKeys.inventory(inventoryId), queryFn: () => service.getInventory(inventoryId), enabled: inventoryId !== '' })
+}
+
+export function useStartInventory() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.startInventory, onSettled: invalidate })
+}
+
+export function useAddInventoryBatch() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.addInventoryBatch, onSettled: invalidate })
+}
+
+export function useRecordInventoryCounts() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.recordInventoryCounts, onSettled: invalidate })
+}
+
+export function useSubmitInventory() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.submitInventory, onSettled: invalidate })
+}
+
+export function useReviewInventory() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.reviewInventory, onSettled: invalidate })
+}
+
+export function useCancelInventory() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.cancelInventory, onSettled: invalidate })
 }

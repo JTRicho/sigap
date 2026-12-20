@@ -3,6 +3,7 @@ import { getSupabase } from '@/core/supabase/client'
 import type {
   AvailabilityRow, CareService, Handover, RecordReturnInput, ReturnRow, ItemBatch, PatientAdministration, PatientItem, RecordAdministrationInput, ServiceItem, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
+  Inventory, InventoryCountInput, InventoryDetail, InventoryLine, InventoryRow, StartInventoryInput,
   ReceiptDetail, ReceiptInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
 } from '../types'
 
@@ -613,6 +614,139 @@ export async function recordAdministration(input: RecordAdministrationInput): Pr
 /** L'auteur déclare son administration erronée. */
 export async function markAdministrationError(input: { id: string; reason: string; expectedUpdatedAt: string }): Promise<void> {
   const { error } = await getSupabase().rpc('mark_pharmacy_administration_error', {
+    p_id: input.id, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+}
+
+// ---------------------------------------------------------------------------
+// Inventaires
+// ---------------------------------------------------------------------------
+
+/** Nombre maximal d'inventaires listés (les plus récents). */
+export const INVENTORIES_LIMIT = 100
+
+const INVENTORY_SELECT = '*, starter:profiles!pharmacy_inventories_started_by_fkey(display_name), submitter:profiles!pharmacy_inventories_submitted_by_fkey(display_name), returner:profiles!pharmacy_inventories_returned_by_fkey(display_name), approver:profiles!pharmacy_inventories_approved_by_fkey(display_name), canceller:profiles!pharmacy_inventories_cancelled_by_fkey(display_name)'
+
+type Name = { display_name: string } | null
+type InventoryJoin = InventoryRow & { starter: Name; submitter: Name; returner: Name; approver: Name; canceller: Name }
+
+function toInventory({ starter, submitter, returner, approver, canceller, ...i }: InventoryJoin): Inventory {
+  return {
+    ...i,
+    started_by_name: starter?.display_name ?? null,
+    submitted_by_name: submitter?.display_name ?? null,
+    returned_by_name: returner?.display_name ?? null,
+    approved_by_name: approver?.display_name ?? null,
+    cancelled_by_name: canceller?.display_name ?? null,
+  }
+}
+
+/** Inventaires de l'établissement, les plus récents d'abord. */
+export async function listInventories(facilityId: string): Promise<Inventory[]> {
+  const { data, error } = await getSupabase()
+    .from('pharmacy_inventories')
+    .select(INVENTORY_SELECT)
+    .eq('facility_id', facilityId)
+    .order('started_at', { ascending: false })
+    .limit(INVENTORIES_LIMIT)
+  if (error) throw toServiceError(error)
+  return (data as unknown as InventoryJoin[]).map(toInventory)
+}
+
+/** Lignes d'un inventaire, par pages (un inventaire de tout le magasin dépasse la limite d'une réponse). */
+async function fetchInventoryLines(inventoryId: string): Promise<unknown[]> {
+  const page = 500
+  const all: unknown[] = []
+  for (let from = 0; ; from += page) {
+    const { data, error } = await getSupabase().from('pharmacy_inventory_lines')
+      .select('*, counter:profiles!pharmacy_inventory_lines_counted_by_fkey(display_name), batch:pharmacy_batches!pharmacy_inventory_lines_batch(batch_number, expiry_date, status, quantity_available, product:pharmacy_products(name, code, dispensing_unit))')
+      .eq('inventory_id', inventoryId)
+      .order('id')
+      .range(from, from + page - 1)
+    if (error) throw toServiceError(error)
+    all.push(...data)
+    if (data.length < page) return all
+  }
+}
+
+/** Un inventaire et ses lignes, triées par produit puis péremption. */
+export async function getInventory(inventoryId: string): Promise<InventoryDetail> {
+  const supabase = getSupabase()
+  const [inventory, lines] = await Promise.all([
+    supabase.from('pharmacy_inventories').select(INVENTORY_SELECT).eq('id', inventoryId).maybeSingle(),
+    fetchInventoryLines(inventoryId),
+  ])
+  if (inventory.error) throw toServiceError(inventory.error)
+  if (!inventory.data) throw new Error('Cet inventaire est introuvable.')
+  type LineJoin = InventoryLine & {
+    counter: Name
+    batch: {
+      batch_number: string; expiry_date: string; status: string; quantity_available: number
+      product: { name: string; code: string; dispensing_unit: string } | null
+    } | null
+  }
+  const rows = (lines as unknown as LineJoin[]).map(({ counter, batch, ...l }): InventoryLine => ({
+    ...l,
+    product_name: batch?.product?.name ?? null,
+    product_code: batch?.product?.code ?? null,
+    dispensing_unit: batch?.product?.dispensing_unit ?? null,
+    batch_number: batch?.batch_number ?? null,
+    expiry_date: batch?.expiry_date ?? null,
+    batch_status: (batch?.status ?? null) as InventoryLine['batch_status'],
+    batch_available: batch?.quantity_available ?? null,
+    counted_by_name: counter?.display_name ?? null,
+  }))
+  rows.sort((a, b) => (a.product_name ?? '').localeCompare(b.product_name ?? '', 'fr')
+    || (a.expiry_date ?? '').localeCompare(b.expiry_date ?? '') || (a.batch_number ?? '').localeCompare(b.batch_number ?? ''))
+  return { inventory: toInventory(inventory.data as unknown as InventoryJoin), lines: rows }
+}
+
+export async function startInventory(input: StartInventoryInput): Promise<InventoryRow> {
+  const { data, error } = await getSupabase().rpc('start_pharmacy_inventory', {
+    p_facility_id: input.facilityId,
+    p_product_ids: input.productIds.length > 0 ? input.productIds : undefined,
+    p_counted_on: input.countedOn,
+    p_note: opt(input.note),
+    p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function addInventoryBatch(input: { inventoryId: string; batchId: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('add_pharmacy_inventory_batch', { p_id: input.inventoryId, p_batch_id: input.batchId })
+  if (error) throw toServiceError(error)
+}
+
+export async function recordInventoryCounts(input: { inventoryId: string; counts: InventoryCountInput[] }): Promise<void> {
+  const { error } = await getSupabase().rpc('record_pharmacy_inventory_counts', {
+    p_id: input.inventoryId,
+    p_counts: input.counts.map((c) => ({
+      line_id: c.lineId,
+      quantity: c.quantity,
+      counted_at: c.countedAt,
+      ...(c.reason.trim() ? { reason: c.reason.trim() } : {}),
+      ...(c.category ? { category: c.category } : {}),
+    })),
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function submitInventory(input: { id: string; expectedUpdatedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('submit_pharmacy_inventory', { p_id: input.id, p_expected_updated_at: input.expectedUpdatedAt })
+  if (error) throw toServiceError(error)
+}
+
+export async function reviewInventory(input: { id: string; decision: 'APPROVE' | 'RETURN'; note: string; expectedUpdatedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('review_pharmacy_inventory', {
+    p_id: input.id, p_decision: input.decision, p_expected_updated_at: input.expectedUpdatedAt, p_note: opt(input.note),
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function cancelInventory(input: { id: string; reason: string; expectedUpdatedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_pharmacy_inventory', {
     p_id: input.id, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
   })
   if (error) throw toServiceError(error)

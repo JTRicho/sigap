@@ -327,3 +327,55 @@ export interface RecordAdministrationInput {
   batchId: string | null
   requestId: string
 }
+
+// ---------------------------------------------------------------------------
+// Inventaires
+// ---------------------------------------------------------------------------
+export type InventoryRow = Tables['pharmacy_inventories']['Row']
+export type InventoryLineRow = Tables['pharmacy_inventory_lines']['Row']
+export type InventoryStatus = 'OPEN' | 'SUBMITTED' | 'APPROVED' | 'CANCELLED'
+export type VarianceCategory =
+  | 'COUNT_ERROR' | 'RECORDING_ERROR' | 'LOSS' | 'BREAKAGE' | 'EXPIRED' | 'THEFT_SUSPECTED' | 'UNEXPLAINED' | 'SURPLUS'
+
+/** Inventaire avec le nom des personnes qui l'ont mené. */
+export interface Inventory extends InventoryRow {
+  started_by_name: string | null
+  submitted_by_name: string | null
+  returned_by_name: string | null
+  approved_by_name: string | null
+  cancelled_by_name: string | null
+}
+
+/** Ligne de comptage avec son lot et son produit (stock actuel du lot pour estimer l'écart). */
+export interface InventoryLine extends InventoryLineRow {
+  product_name: string | null
+  product_code: string | null
+  dispensing_unit: string | null
+  batch_number: string | null
+  expiry_date: string | null
+  batch_status: BatchStatus | null
+  batch_available: number | null
+  counted_by_name: string | null
+}
+
+export interface InventoryDetail {
+  inventory: Inventory
+  lines: InventoryLine[]
+}
+
+export interface StartInventoryInput {
+  facilityId: string
+  productIds: string[]
+  countedOn: string
+  note: string
+  requestId: string
+}
+
+export interface InventoryCountInput {
+  lineId: string
+  quantity: number
+  /** Heure du comptage physique (ISO) : la base relève le stock théorique à cet instant. */
+  countedAt: string
+  reason: string
+  category: VarianceCategory | ''
+}
