@@ -1697,6 +1697,100 @@ isOneToOne: false
       referencedColumns: ["id","facility_id"]
     }
                   ]
+                },"pharmacy_inventories": {
+                  Row: {
+                    "approval_note": string | null,"approved_at": string | null,"approved_by": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"counted_on": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"inventory_number": string,"note": string | null,"organization_id": string,"request_id": string | null,"return_note": string | null,"returned_at": string | null,"returned_by": string | null,"scope": string,"started_at": string,"started_by": string,"status": string,"submitted_at": string | null,"submitted_by": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approval_note"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"counted_on": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"inventory_number": string,"note"?: string | null,"organization_id": string,"request_id"?: string | null,"return_note"?: string | null,"returned_at"?: string | null,"returned_by"?: string | null,"scope": string,"started_at"?: string,"started_by": string,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "approval_note"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"counted_on"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"inventory_number"?: string,"note"?: string | null,"organization_id"?: string,"request_id"?: string | null,"return_note"?: string | null,"returned_at"?: string | null,"returned_by"?: string | null,"scope"?: string,"started_at"?: string,"started_by"?: string,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pharmacy_inventories_approved_by_fkey"
+      columns: ["approved_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pharmacy_inventories_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pharmacy_inventories_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "pharmacy_inventories_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pharmacy_inventories_returned_by_fkey"
+      columns: ["returned_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pharmacy_inventories_started_by_fkey"
+      columns: ["started_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pharmacy_inventories_submitted_by_fkey"
+      columns: ["submitted_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"pharmacy_inventory_lines": {
+                  Row: {
+                    "batch_id": string,"counted_at": string | null,"counted_by": string | null,"counted_quantity": number | null,"created_at": string,"created_by": string | null,"difference": number | null,"difference_value": number | null,"facility_id": string,"id": string,"inventory_id": string,"organization_id": string,"product_id": string,"reason": string | null,"theoretical_quantity": number | null,"unit_cost": number | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batch_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"counted_quantity"?: number | null,"created_at"?: string,"created_by"?: string | null,"difference"?: never,"difference_value"?: never,"facility_id": string,"id"?: string,"inventory_id": string,"organization_id": string,"product_id": string,"reason"?: string | null,"theoretical_quantity"?: number | null,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "batch_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"counted_quantity"?: number | null,"created_at"?: string,"created_by"?: string | null,"difference"?: never,"difference_value"?: never,"facility_id"?: string,"id"?: string,"inventory_id"?: string,"organization_id"?: string,"product_id"?: string,"reason"?: string | null,"theoretical_quantity"?: number | null,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pharmacy_inventory_lines_batch"
+      columns: ["batch_id","facility_id","product_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_batches"
+      referencedColumns: ["id","facility_id","product_id"]
+    },{
+      foreignKeyName: "pharmacy_inventory_lines_counted_by_fkey"
+      columns: ["counted_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pharmacy_inventory_lines_inventory"
+      columns: ["inventory_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_inventories"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "pharmacy_inventory_lines_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"pharmacy_products": {
                   Row: {
                     "brand_name": string | null,"category": string,"code": string,"created_at": string,"created_by": string | null,"dispensing_unit": string,"form": string | null,"id": string,"inn": string | null,"maximum_stock": number | null,"medication_id": string | null,"minimum_stock": number,"name": string,"organization_id": string,"purchase_unit": string | null,"requires_prescription": boolean,"status": string,"status_reason": string | null,"storage_conditions": string | null,"strength": string | null,"units_per_purchase_unit": number,"updated_at": string,"updated_by": string | null
@@ -1983,14 +2077,14 @@ isOneToOne: true
                   ]
                 },"pharmacy_stock_movements": {
                   Row: {
-                    "batch_id": string,"created_at": string,"created_by": string | null,"document_reference": string | null,"facility_id": string,"handover_id": string | null,"id": string,"movement_type": string,"occurred_on": string | null,"organization_id": string,"performed_at": string,"performed_by": string,"product_id": string,"quantity": number,"reason": string | null,"receipt_id": string | null,"request_id": string | null,"request_item_id": string | null,"return_id": string | null,"unit_cost": number | null
+                    "batch_id": string,"created_at": string,"created_by": string | null,"document_reference": string | null,"facility_id": string,"handover_id": string | null,"id": string,"inventory_line_id": string | null,"movement_type": string,"occurred_on": string | null,"organization_id": string,"performed_at": string,"performed_by": string,"product_id": string,"quantity": number,"reason": string | null,"receipt_id": string | null,"request_id": string | null,"request_item_id": string | null,"return_id": string | null,"unit_cost": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_id": string,"created_at"?: string,"created_by"?: string | null,"document_reference"?: string | null,"facility_id": string,"handover_id"?: string | null,"id"?: string,"movement_type": string,"occurred_on"?: string | null,"organization_id": string,"performed_at"?: string,"performed_by": string,"product_id": string,"quantity": number,"reason"?: string | null,"receipt_id"?: string | null,"request_id"?: string | null,"request_item_id"?: string | null,"return_id"?: string | null,"unit_cost"?: number | null
+                    "batch_id": string,"created_at"?: string,"created_by"?: string | null,"document_reference"?: string | null,"facility_id": string,"handover_id"?: string | null,"id"?: string,"inventory_line_id"?: string | null,"movement_type": string,"occurred_on"?: string | null,"organization_id": string,"performed_at"?: string,"performed_by": string,"product_id": string,"quantity": number,"reason"?: string | null,"receipt_id"?: string | null,"request_id"?: string | null,"request_item_id"?: string | null,"return_id"?: string | null,"unit_cost"?: number | null
                   }
                   Update: {
-                    "batch_id"?: string,"created_at"?: string,"created_by"?: string | null,"document_reference"?: string | null,"facility_id"?: string,"handover_id"?: string | null,"id"?: string,"movement_type"?: string,"occurred_on"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string,"product_id"?: string,"quantity"?: number,"reason"?: string | null,"receipt_id"?: string | null,"request_id"?: string | null,"request_item_id"?: string | null,"return_id"?: string | null,"unit_cost"?: number | null
+                    "batch_id"?: string,"created_at"?: string,"created_by"?: string | null,"document_reference"?: string | null,"facility_id"?: string,"handover_id"?: string | null,"id"?: string,"inventory_line_id"?: string | null,"movement_type"?: string,"occurred_on"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string,"product_id"?: string,"quantity"?: number,"reason"?: string | null,"receipt_id"?: string | null,"request_id"?: string | null,"request_item_id"?: string | null,"return_id"?: string | null,"unit_cost"?: number | null
                   }
                   Relationships: [
                     {
@@ -2011,6 +2105,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "pharmacy_handovers"
       referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "pharmacy_stock_movements_inventory_line_id_fkey"
+      columns: ["inventory_line_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_inventory_lines"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "pharmacy_stock_movements_organization_id_fkey"
       columns: ["organization_id"]
@@ -2812,6 +2912,33 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"add_pharmacy_inventory_batch":
+{ Args: { "p_batch_id": string,"p_id": string }; Returns: {
+              "batch_id": string,
+"counted_at": string | null,
+"counted_by": string | null,
+"counted_quantity": number | null,
+"created_at": string,
+"created_by": string | null,
+"difference": number | null,
+"difference_value": number | null,
+"facility_id": string,
+"id": string,
+"inventory_id": string,
+"organization_id": string,
+"product_id": string,
+"reason": string | null,
+"theoretical_quantity": number | null,
+"unit_cost": number | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_inventory_lines"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "add_surgery_addendum":
 { Args: { "p_content": string,"p_document": string,"p_surgery_id": string }; Returns: {
               "author_id": string,
@@ -3128,6 +3255,41 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "patient_insurances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"cancel_pharmacy_inventory":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "approval_note": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"counted_on": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"inventory_number": string,
+"note": string | null,
+"organization_id": string,
+"request_id": string | null,
+"return_note": string | null,
+"returned_at": string | null,
+"returned_by": string | null,
+"scope": string,
+"started_at": string,
+"started_by": string,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_inventories"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -4140,6 +4302,41 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"record_pharmacy_inventory_counts":
+{ Args: { "p_counts": Json,"p_id": string }; Returns: {
+              "approval_note": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"counted_on": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"inventory_number": string,
+"note": string | null,
+"organization_id": string,
+"request_id": string | null,
+"return_note": string | null,
+"returned_at": string | null,
+"returned_by": string | null,
+"scope": string,
+"started_at": string,
+"started_by": string,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_inventories"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "record_pharmacy_receipt":
 { Args: { "p_delivery_note_number"?: string,"p_facility_id": string,"p_invoice_number"?: string,"p_lines": Json,"p_notes"?: string,"p_order_reference"?: string,"p_received_on"?: string,"p_request_id"?: string,"p_supplier_id": string }; Returns: {
               "cancel_reason": string | null,
@@ -4201,6 +4398,7 @@ isOneToOne: false
 "facility_id": string,
 "handover_id": string | null,
 "id": string,
+"inventory_line_id": string | null,
 "movement_type": string,
 "occurred_on": string | null,
 "organization_id": string,
@@ -4588,6 +4786,41 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"review_pharmacy_inventory":
+{ Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_note"?: string }; Returns: {
+              "approval_note": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"counted_on": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"inventory_number": string,
+"note": string | null,
+"organization_id": string,
+"request_id": string | null,
+"return_note": string | null,
+"returned_at": string | null,
+"returned_by": string | null,
+"scope": string,
+"started_at": string,
+"started_by": string,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_inventories"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -5217,6 +5450,41 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"start_pharmacy_inventory":
+{ Args: { "p_counted_on"?: string,"p_facility_id": string,"p_note"?: string,"p_product_ids"?: (string)[],"p_request_id"?: string }; Returns: {
+              "approval_note": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"counted_on": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"inventory_number": string,
+"note": string | null,
+"organization_id": string,
+"request_id": string | null,
+"return_note": string | null,
+"returned_at": string | null,
+"returned_by": string | null,
+"scope": string,
+"started_at": string,
+"started_by": string,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_inventories"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "start_surgery":
 { Args: { "p_at"?: string,"p_surgery_id": string }; Returns: {
               "aborted_reason": string | null,
@@ -5288,6 +5556,41 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"submit_pharmacy_inventory":
+{ Args: { "p_expected_updated_at": string,"p_id": string }; Returns: {
+              "approval_note": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"counted_on": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"inventory_number": string,
+"note": string | null,
+"organization_id": string,
+"request_id": string | null,
+"return_note": string | null,
+"returned_at": string | null,
+"returned_by": string | null,
+"scope": string,
+"started_at": string,
+"started_by": string,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_inventories"
         isOneToOne: true
         isSetofReturn: false
       } },
