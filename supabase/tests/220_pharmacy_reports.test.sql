@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(43);
+select plan(54);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -65,6 +65,10 @@ select is((select array_agg(r.code::text order by r.code) from public.role_permi
            where p.code = 'pharmacy.reports'),
           array['AUDITEUR', 'COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER', 'PHARMACIEN'],
           'états : direction, finances, comptabilité, pharmacien (et auditeur, rôle inactif)');
+select is((select array_agg(r.code::text) from public.role_permissions rp
+           join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
+           where p.code = 'pharmacy.patient_reports'),
+          array['PHARMACIEN'], 'consommations nominatives : le pharmacien seul');
 
 -- Un rôle de test qui n'a que pharmacy.reports (sans accès aux dossiers patients).
 insert into public.roles (code, name, description, is_active)
@@ -79,6 +83,9 @@ values ('00000000-0000-4000-8000-000000009201', '00000000-0000-4000-8000-0000000
 insert into public.user_roles (user_id, role_id, facility_id)
 select '00000000-0000-4000-8000-000000009201', id, '00000000-0000-4000-8000-000000000101'
 from public.roles where code = 'TEST_ETATS';
+-- Un second établissement de la même organisation, où le pharmacien n'est pas affecté.
+insert into public.facilities (id, organization_id, code, name)
+values ('00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-000000000001', 'CSL-PNO', 'Annexe test');
 
 set local role authenticated;
 
@@ -101,6 +108,10 @@ select pg_temp.login('1015');
 select lives_ok($$select public.record_pharmacy_return(pg_temp.item((select v from t where k = 'G'), 'COMP-10'),
                     pg_temp.lot('COMP-L1'), 10, '00000000-0000-4000-8000-000000001003', true, true)$$,
                 'retour de 10 compresses accepté');
+select lives_ok($$select public.record_pharmacy_return(pg_temp.item((select v from t where k = 'G'), 'COMP-10'),
+                    pg_temp.lot('COMP-L1'), 5, '00000000-0000-4000-8000-000000001003', false, false,
+                    'Emballage ouvert, patient isolé')$$,
+                'retour de 5 compresses refusé (détruites)');
 select lives_ok($$select public.record_pharmacy_stock_exit(pg_temp.lot('GANT-L1'), 'LOSS', 5, 'Boîte tombée dans l''eau')$$,
                 'perte de 5 gants');
 
@@ -120,6 +131,9 @@ select throws_ok($$select * from public.pharmacy_dashboard('00000000-0000-4000-8
                  '22023', null, 'période obligatoire');
 select throws_ok($$select * from public.pharmacy_dashboard('00000000-0000-4000-8000-000000000999', pg_temp.today(), pg_temp.today())$$,
                  '42501', null, 'établissement inconnu refusé');
+select pg_temp.login('1015');
+select throws_ok($$select * from public.pharmacy_dashboard('00000000-0000-4000-8000-000000000102', pg_temp.today(), pg_temp.today())$$,
+                 '42501', null, 'pas d''états d''un établissement où l''on n''est pas affecté');
 select pg_temp.login('9201');
 select ok((select count(*) from public.pharmacy_stock('00000000-0000-4000-8000-000000000101')) > 0,
           'l''état du stock s''ouvre au seul droit des états');
@@ -128,7 +142,7 @@ select ok((select count(*) from public.pharmacy_stock('00000000-0000-4000-8000-0
 select is((select array_agg(batch_number::text) from public.pharmacy_batch_report('00000000-0000-4000-8000-000000000101', 'EXPIRED')),
           array['GENTA-L1'], 'lots périmés encore en stock');
 select is((select array_agg(batch_number::text) from public.pharmacy_batch_report('00000000-0000-4000-8000-000000000101', 'expiring')),
-          array['PARA-L2'], 'lots proches de la péremption (délai paramétré)');
+          array['PARA-L2'], 'lots utilisables proches de la péremption (délai paramétré)');
 select is((select array_agg(batch_number || ':' || status) from public.pharmacy_batch_report('00000000-0000-4000-8000-000000000101', 'BLOCKED')),
           array['CEF-L2:QUARANTINE'], 'lots bloqués');
 select is((select stock_value from public.pharmacy_batch_report('00000000-0000-4000-8000-000000000101') where batch_number = 'GANT-L1'),
@@ -139,19 +153,24 @@ select throws_ok($$select * from public.pharmacy_batch_report('00000000-0000-400
 -- Journal des mouvements ---------------------------------------------------------------------
 select is((select array_agg(product_name || ':' || quantity || ':' || movement_value || ':' || performed_by_name)
            from public.pharmacy_movement_report('00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today(),
-                                                array['LOSS', 'DAMAGE', 'EXPIRY', 'RECALL'])),
+                                                array['LOSS', 'EXPIRY', 'RECALL'])),
           (select array[p.name || ':-5:-250:' || pr.display_name] from public.pharmacy_products p, public.profiles pr
            where p.code = 'GANTS-EX' and pr.id = '00000000-0000-4000-8000-000000001015'),
-          'pertes et casses : produit, quantité, valeur, auteur');
-select is((select service_name || ':' || (return_number like 'RET%') from public.pharmacy_movement_report(
+          'pertes et casses : produit, quantité, valeur, auteur')
+  -- (le filtre n'a gardé que la perte : la destruction du retour refusé est un DAMAGE du jour)
+  ;
+select is((select string_agg(service_name || ':' || (return_number like 'RET%'), ',') from public.pharmacy_movement_report(
              '00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today(), array['SERVICE_RETURN'])),
-          'Consultations:true', 'un retour porte son service et son numéro');
+          'Consultations:true,Consultations:true', 'un retour porte son service et son numéro');
+select is((select reason from public.pharmacy_movement_report('00000000-0000-4000-8000-000000000101', pg_temp.today(),
+             pg_temp.today(), array['DAMAGE'])), null,
+          'motif d''un mouvement lié aux soins masqué sans droit aux données nominatives');
 select is((select count(*)::int from public.pharmacy_movement_report('00000000-0000-4000-8000-000000000101',
              pg_temp.today(), pg_temp.today(), p_user_id => '00000000-0000-4000-8000-000000001005')),
           0, 'historique par utilisateur : le médecin n''a fait aucun mouvement');
 select is((select count(*)::int || ':' || max(total_count) from public.pharmacy_movement_report(
              '00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today(), p_limit => 2)),
-          '2:5', 'liste limitée, avec le nombre total de lignes');
+          '2:7', 'liste limitée, avec le nombre total de lignes');
 select is((select count(*)::int from public.pharmacy_movement_report('00000000-0000-4000-8000-000000000101',
              pg_temp.today() - 30, pg_temp.today(), array['RECEIPT'])),
           24, 'état des réceptions sur la période');
@@ -164,17 +183,25 @@ select is((select array_agg(product_name || ':' || quantity_issued || '/' || qua
            from public.pharmacy_service_issue_report('00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today())),
           (select array_agg(x order by x) from unnest(array[
              (select name from public.pharmacy_products where code = 'CEFTRI-1G') || ':4/0/4/2800',
-             (select name from public.pharmacy_products where code = 'COMP-10') || ':30/10/20/1600',
+             (select name from public.pharmacy_products where code = 'COMP-10') || ':30/15/15/1200',
              (select name from public.pharmacy_products where code = 'SERING-5') || ':50/0/50/2000']) x),
           'sorties par service et produit, retours déduits');
 
 -- Consommations par patient et par acte ------------------------------------------------------------
 select throws_ok($$select * from public.pharmacy_patient_consumption_report('00000000-0000-4000-8000-000000000101',
                      pg_temp.today(), pg_temp.today())$$, '42501', null,
-                 'sans accès aux dossiers patients, pas de consommations nominatives');
+                 'sans droit aux données nominatives, pas de consommations par patient');
+select pg_temp.login('1009');
+select throws_ok($$select * from public.pharmacy_patient_consumption_report('00000000-0000-4000-8000-000000000101',
+                     pg_temp.today(), pg_temp.today())$$, '42501', null,
+                 'le directeur financier non plus, même avec l''accès aux dossiers');
+select pg_temp.login('9201');
 select ok((select count(*) from public.pharmacy_act_consumption_report('00000000-0000-4000-8000-000000000101',
              pg_temp.today(), pg_temp.today())) = 1, 'mais les consommations par acte (anonymes) s''ouvrent');
 select pg_temp.login('1015');
+select matches((select reason::text from public.pharmacy_movement_report('00000000-0000-4000-8000-000000000101', pg_temp.today(),
+             pg_temp.today(), array['DAMAGE'])), 'Emballage ouvert, patient isolé$',
+          'le pharmacien voit le motif');
 select is((select patient_name || ':' || quantity || ':' || consumption_value || ':' || act_kind || ':' || service_name
            from public.pharmacy_patient_consumption_report('00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today())),
           'TOSSOU Gildas:2:1400:NONE:Consultations', 'consommation du patient : quantité administrée, valeur, acte, service');
@@ -221,21 +248,41 @@ select is((select submitted_request_count || '/' || to_serve_request_count || '/
           '1/0/0', 'demandes à valider, à servir, inventaires en cours');
 select is((select loss_value || '/' || adjustment_value || '/' || receipt_value
            from public.pharmacy_dashboard('00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today())),
-          '250/-200/0', 'pertes, ajustements et réceptions de la période');
+          '650/-200/0', 'pertes, ajustements et réceptions de la période');
 select is((select service_issues from public.pharmacy_dashboard('00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today())),
           jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CONS'), 'service_name', 'Consultations',
-                                               'quantity', 74, 'value', 6400)),
+                                               'quantity', 69, 'value', 6000)),
           'consommation par service');
-select is((select below_minimum_count >= 1 and out_of_stock_count >= 0
+select is((select out_of_stock_count || '/' || below_minimum_count
            from public.pharmacy_dashboard('00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today())),
-          true, 'produits sous le minimum comptés (SRO)');
+          (select count(*) filter (where out_of_stock) || '/' || count(*) filter (where below_minimum)
+           from public.pharmacy_stock('00000000-0000-4000-8000-000000000101')),
+          'ruptures et produits sous le minimum : mêmes comptes que l''état du stock');
+select is((select blocked_value || '/' || uncosted_batch_count
+           from public.pharmacy_dashboard('00000000-0000-4000-8000-000000000101', pg_temp.today(), pg_temp.today())),
+          '35000/0', 'valeur bloquée (quarantaine) et lots sans coût');
+select is((select receipt_value from public.pharmacy_dashboard('00000000-0000-4000-8000-000000000101',
+             pg_temp.today() - 30, pg_temp.today())),
+          (select sum(movement_value)::bigint from public.pharmacy_movement_report('00000000-0000-4000-8000-000000000101',
+             pg_temp.today() - 30, pg_temp.today(), array['RECEIPT'])),
+          'réceptions de la période = total du journal');
+
+-- Réceptions ---------------------------------------------------------------------------------------
+select is((select batch_count || '/' || cancelled || '/' || invoice_number || '/' || lines_without_cost
+           from public.pharmacy_receipt_report('00000000-0000-4000-8000-000000000101', pg_temp.today() - 30, pg_temp.today())),
+          '24/false/FAC-DEMO-0001/0', 'état des réceptions : une ligne par réception, justificatif, lots');
+select is((select count(*)::int from public.pharmacy_receipt_report('00000000-0000-4000-8000-000000000101',
+             pg_temp.today() - 29, pg_temp.today())), 0, 'la période porte sur la date de réception');
 
 -- Droits d'exécution ---------------------------------------------------------------------------------
 reset role;
 select ok(not has_function_privilege('anon', 'public.pharmacy_dashboard(uuid, date, date)', 'execute')
-          and not has_function_privilege('anon', 'public.pharmacy_patient_consumption_report(uuid, date, date, uuid)', 'execute')
+          and not has_function_privilege('anon', 'public.pharmacy_patient_consumption_report(uuid, date, date, uuid, integer)', 'execute')
           and not has_function_privilege('service_role', 'public.pharmacy_movement_report(uuid, date, date, text[], uuid, uuid, integer)', 'execute'),
           'ni anonyme ni clé de service');
+select ok(not has_function_privilege('authenticated', 'app.check_pharmacy_report(uuid, date, date)', 'execute')
+          and not has_function_privilege('authenticated', 'app.pharmacy_movement_cost(text, numeric, uuid, uuid, numeric)', 'execute'),
+          'les aides internes ne s''appellent pas directement');
 
 select * from finish();
 rollback;
