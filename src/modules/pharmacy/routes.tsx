@@ -25,7 +25,11 @@ export const pharmacyRoutes: RouteObject = {
     { path: 'receptions', element: <StockOnly><PharmacyReceiptsPage /></StockOnly> },
     {
       path: 'receptions/nouvelle',
-      element: <RequirePermission anyOf={['pharmacy.receive']} what="l’enregistrement des réceptions"><PharmacyReceiptNewPage /></RequirePermission>,
+      element: (
+        <StockOnly>
+          <RequirePermission anyOf={['pharmacy.receive']} what="l’enregistrement des réceptions"><PharmacyReceiptNewPage /></RequirePermission>
+        </StockOnly>
+      ),
     },
     { path: 'receptions/:receiptId', element: <StockOnly><PharmacyReceiptPage /></StockOnly> },
     { path: 'fournisseurs', element: <StockOnly><PharmacySuppliersPage /></StockOnly> },

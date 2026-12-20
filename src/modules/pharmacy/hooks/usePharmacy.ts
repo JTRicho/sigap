@@ -13,6 +13,7 @@ export const pharmacyKeys = {
   pharmacists: (facilityId: string) => ['pharmacy', 'pharmacists', facilityId] as const,
   receipts: (facilityId: string, since: string) => ['pharmacy', 'receipts', facilityId, since] as const,
   receipt: (receiptId: string) => ['pharmacy', 'receipt', receiptId] as const,
+  facilityBatches: (facilityId: string) => ['pharmacy', 'facility-batches', facilityId] as const,
 }
 
 export function useStock(facilityId: string) {
@@ -133,4 +134,12 @@ export function useRecordReceipt() {
 export function useCancelReceipt() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.cancelReceipt, onSettled: invalidate })
+}
+
+export function useFacilityBatches(facilityId: string) {
+  return useQuery({
+    queryKey: pharmacyKeys.facilityBatches(facilityId),
+    queryFn: () => service.listFacilityBatches(facilityId),
+    enabled: facilityId !== '',
+  })
 }

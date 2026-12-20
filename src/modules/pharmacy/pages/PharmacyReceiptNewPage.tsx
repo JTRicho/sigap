@@ -10,11 +10,19 @@ import { formatFcfa } from '@/modules/cash/components/money'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { PharmacyNav } from '../components/PharmacyNav'
 import {
-  addDays, checkReceiptLines, parseExpiry, parseManufacturing, parseWhole, type ReceiptLineDraft,
+  addDays, checkReceiptLines, existingBatch, parseExpiry, parseManufacturing, parseWhole, type ReceiptLineDraft,
 } from '../components/pharmacyChecks'
-import { canDeliver, formatQty, pluralUnit } from '../components/pharmacyDisplay'
-import { useProducts, useRecordReceipt, useSuppliers } from '../hooks/usePharmacy'
-import type { ProductRow } from '../types'
+import { BATCH_STATUS_LABELS, canDeliver, formatQty, pluralUnit } from '../components/pharmacyDisplay'
+import { useFacilityBatches, useProducts, useRecordReceipt, useSuppliers } from '../hooks/usePharmacy'
+import type { BatchRow, BatchStatus, ProductRow } from '../types'
+
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+function frDate(iso: string): string {
+  return iso.split('-').reverse().join('/')
+}
 
 let lineCounter = 0
 function emptyLine(): ReceiptLineDraft {
@@ -31,16 +39,23 @@ function lineSummary(line: ReceiptLineDraft, product: ProductRow | undefined): {
   return { units, total: qty != null && cost != null ? qty * cost : null }
 }
 
-function LineEditor({ index, line, products, disabled, canRemove, onChange, onRemove }: {
+function LineEditor({ index, line, products, batches, disabled, canRemove, onChange, onRemove }: {
   index: number
   line: ReceiptLineDraft
   products: ProductRow[]
+  batches: BatchRow[]
   disabled: boolean
   canRemove: boolean
   onChange: (patch: Partial<ReceiptLineDraft>) => void
   onRemove: () => void
 }) {
+  const [search, setSearch] = useState('')
   const product = products.find((p) => p.id === line.productId)
+  const q = fold(search.trim())
+  const options = products.filter((p) => p.id === line.productId || !q || fold(`${p.name} ${p.code} ${p.inn ?? ''}`).includes(q))
+  const productBatches = batches.filter((b) => b.product_id === line.productId && b.quantity_available > 0)
+  const known = existingBatch(batches, line.productId, line.batchNumber)
+  const listId = `lots-${line.key}`
   const packs = !!product && product.units_per_purchase_unit > 1
   const unitWord = product ? (line.inPacks ? (product.purchase_unit ?? 'conditionnement') : product.dispensing_unit) : 'unité'
   const { units, total } = lineSummary(line, product)
@@ -49,11 +64,25 @@ function LineEditor({ index, line, products, disabled, canRemove, onChange, onRe
     <fieldset className="space-y-2 rounded-sm border border-slate-200 p-3" aria-label={`Ligne ${index + 1}`}>
       <legend className="px-1 text-sm font-semibold text-slate-700">Ligne {index + 1}</legend>
       <div className="grid gap-3 sm:grid-cols-6">
-        <SelectField label="Produit" className="sm:col-span-3" value={line.productId} disabled={disabled} placeholder="— choisir —"
-          options={products.map((p) => ({ value: p.id, label: `${p.name} (${p.code})` }))}
+        <TextField label="Chercher le produit" className="sm:col-span-1" type="search" value={search} disabled={disabled}
+          placeholder="nom ou code" onChange={(e) => setSearch(e.target.value)} />
+        <SelectField label="Produit" className="sm:col-span-2" value={line.productId} disabled={disabled}
+          placeholder={options.length === 0 ? '— aucun produit trouvé —' : '— choisir —'}
+          options={options.map((p) => ({ value: p.id, label: `${p.name} (${p.code})` }))}
           onChange={(e) => onChange({ productId: e.target.value, inPacks: false })} />
         <TextField label="N° de lot" className="sm:col-span-1" value={line.batchNumber} maxLength={50} disabled={disabled}
-          onChange={(e) => onChange({ batchNumber: e.target.value })} />
+          list={productBatches.length > 0 ? listId : undefined}
+          onChange={(e) => {
+            const value = e.target.value
+            const match = existingBatch(batches, line.productId, value)
+            // Lot déjà en stock : on reprend sa péremption si elle n'est pas encore saisie.
+            onChange(match && !line.expiry.trim() ? { batchNumber: value, expiry: frDate(match.expiry_date) } : { batchNumber: value })
+          }} />
+        {productBatches.length > 0 && (
+          <datalist id={listId}>
+            {productBatches.map((b) => <option key={b.id} value={b.batch_number}>{`périme le ${frDate(b.expiry_date)}`}</option>)}
+          </datalist>
+        )}
         <TextField label="Péremption" className="sm:col-span-1" value={line.expiry} maxLength={10} disabled={disabled}
           placeholder="ex. 03/2028" onChange={(e) => onChange({ expiry: e.target.value })} />
         <TextField label="Fabrication (facult.)" className="sm:col-span-1" value={line.manufactured} maxLength={10} disabled={disabled}
@@ -63,7 +92,7 @@ function LineEditor({ index, line, products, disabled, canRemove, onChange, onRe
         {packs ? (
           <SelectField label="Compté en" className="sm:col-span-2" value={line.inPacks ? 'packs' : 'units'} disabled={disabled}
             options={[
-              { value: 'units', label: `${product.dispensing_unit}s (unités)` },
+              { value: 'units', label: `${pluralUnit(product.dispensing_unit, 2)} (unités)` },
               { value: 'packs', label: `${product.purchase_unit ?? 'conditionnement'} (${formatQty(product.units_per_purchase_unit, product.dispensing_unit)})` },
             ]}
             onChange={(e) => onChange({ inPacks: e.target.value === 'packs' })} />
@@ -77,6 +106,12 @@ function LineEditor({ index, line, products, disabled, canRemove, onChange, onRe
           À contrôler (quarantaine)
         </label>
       </div>
+      {known && (
+        <p className="text-xs text-slate-700">
+          Lot déjà en stock ({BATCH_STATUS_LABELS[known.status as BatchStatus] ?? known.status}, péremption {frDate(known.expiry_date)}) : la quantité s’y ajoute
+          {known.status === 'QUARANTINE' || known.status === 'SUSPENDED' ? ' et reste bloquée comme lui.' : '.'}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <span>
           {product && units != null && units > 0 && <>Entre en stock : <strong>{formatQty(units, product.dispensing_unit)}</strong></>}
@@ -99,6 +134,7 @@ export function PharmacyReceiptNewPage() {
   const facilityId = user?.facilityId ?? ''
   const products = useProducts()
   const suppliers = useSuppliers()
+  const batches = useFacilityBatches(facilityId)
   const record = useRecordReceipt()
   const today = todayIso()
   const [requestId] = useState(() => crypto.randomUUID())
@@ -125,7 +161,7 @@ export function PharmacyReceiptNewPage() {
     if (!supplierId) return 'Choisissez le fournisseur.'
     if (!invoice.trim() && !deliveryNote.trim()) return 'Indiquez la pièce qui justifie la réception : numéro de facture ou de bon de livraison.'
     if (!receivedOn || receivedOn > today || receivedOn < addDays(today, -90)) return 'Date de réception : aujourd’hui ou dans les 90 derniers jours.'
-    return checkReceiptLines(lines, activeProducts, receivedOn, today)
+    return checkReceiptLines(lines, activeProducts, receivedOn, today, batches.data ?? [])
   }
 
   function send() {
@@ -144,8 +180,8 @@ export function PharmacyReceiptNewPage() {
     }).then((r) => navigate(`/pharmacie/receptions/${r.id}`, { replace: true }), () => setConfirming(false))
   }
 
-  const loading = products.isPending || suppliers.isPending
-  const loadError = products.error ?? suppliers.error
+  const loading = products.isPending || suppliers.isPending || batches.isPending
+  const loadError = products.error ?? suppliers.error ?? batches.error
 
   return (
     <ModulePage color="pharmacy" icon="pill" title="Pharmacie : nouvelle réception">
@@ -153,6 +189,7 @@ export function PharmacyReceiptNewPage() {
       {loading ? <p className="text-slate-600">Chargement…</p> : loadError ? <p role="alert" className="text-red-800">{loadError.message}</p> : (
         <form noValidate aria-label="Nouvelle réception" className="max-w-5xl space-y-4" onSubmit={(e) => {
           e.preventDefault()
+          record.reset()
           const problem = check()
           setError(problem)
           if (!problem) setConfirming(true)
@@ -177,7 +214,7 @@ export function PharmacyReceiptNewPage() {
 
           <div className="space-y-3">
             {lines.map((l, i) => (
-              <LineEditor key={l.key} index={i} line={l} products={activeProducts} disabled={locked} canRemove={lines.length > 1}
+              <LineEditor key={l.key} index={i} line={l} products={activeProducts} batches={batches.data ?? []} disabled={locked} canRemove={lines.length > 1}
                 onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key ? { ...x, ...patch } : x)))}
                 onRemove={() => setLines((all) => all.filter((x) => x.key !== l.key))} />
             ))}
@@ -195,7 +232,7 @@ export function PharmacyReceiptNewPage() {
               <p className="text-sm">
                 {lines.length} {pluralUnit('ligne', lines.length)} de {deliverable.find((s) => s.id === supplierId)?.name ?? 'ce fournisseur'}
                 {grandTotal != null && grandTotal > 0 && <>, pour {formatFcfa(grandTotal)}</>}. Les lots entrent en stock
-                {lines.some((l) => l.quarantine) ? ' (ceux « à contrôler » restent de côté)' : ''}. Une erreur se corrige en annulant la réception dans les 7 jours, tant que rien n’a été pris dans ses lots.
+                {lines.some((l) => l.quarantine) ? ' (ceux « à contrôler » restent de côté)' : ''}. Une erreur se corrige en annulant la réception dans les 7 jours, tant que ses lots n’ont pas bougé.
               </p>
               <div className="flex gap-2">
                 <Button variant="module" disabled={busy} onClick={send}>{busy ? 'Enregistrement…' : 'Oui, enregistrer la réception'}</Button>

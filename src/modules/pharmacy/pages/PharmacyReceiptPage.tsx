@@ -14,9 +14,9 @@ import type { BatchStatus, Receipt, ReceiptLine } from '../types'
 
 const CANCEL_DAYS = 7
 
-/** Rien n'a été pris dans les lots ? (indicatif : la base vérifie aussi qu'aucun autre mouvement n'a eu lieu) */
+/** Aucun lot n'a bougé depuis la réception (même règle que la base). */
 function linesIntact(lines: ReceiptLine[]): boolean {
-  return lines.every((l) => l.batch_available != null && l.batch_available >= l.quantity)
+  return lines.every((l) => !l.batch_moved)
 }
 
 function CancelForm({ receipt, onDone }: { receipt: Receipt; onDone: () => void }) {
@@ -138,7 +138,7 @@ export function PharmacyReceiptPage() {
             ) : (
               <p className="text-xs text-slate-600">
                 {withinDelay
-                  ? 'Des produits ont déjà été pris dans ces lots : la réception ne s’annule plus. Corrigez par une sortie ou à l’inventaire.'
+                  ? 'Ses lots ont bougé depuis (sortie, autre réception…) : la réception ne s’annule plus. Corrigez par une sortie ou à l’inventaire.'
                   : `Une réception ne s’annule que dans les ${CANCEL_DAYS} jours : corrigez par une sortie ou à l’inventaire.`}
               </p>
             )

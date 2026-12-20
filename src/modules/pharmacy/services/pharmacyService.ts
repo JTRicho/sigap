@@ -207,6 +207,13 @@ export async function endResponsibility(input: { id: string; endsOn: string; rea
   if (error) throw toServiceError(error)
 }
 
+/** Lots de l'établissement (tous produits), pour reconnaître un lot déjà en stock à la réception. */
+export async function listFacilityBatches(facilityId: string): Promise<BatchRow[]> {
+  const { data, error } = await getSupabase().from('pharmacy_batches').select('*').eq('facility_id', facilityId)
+  if (error) throw toServiceError(error)
+  return data as BatchRow[]
+}
+
 /** Nombre maximal de réceptions listées (les plus récentes). */
 export const RECEIPTS_LIMIT = 200
 
@@ -247,7 +254,7 @@ export async function getReceipt(receiptId: string): Promise<ReceiptDetail> {
   const [receipt, lines] = await Promise.all([
     supabase.from('pharmacy_receipts').select(RECEIPT_SELECT).eq('id', receiptId).maybeSingle(),
     supabase.from('pharmacy_stock_movements')
-      .select('id, quantity, unit_cost, product_id, batch_id, batch:pharmacy_batches!pharmacy_stock_movements_batch(batch_number, expiry_date, manufactured_on, status, quantity_available, product:pharmacy_products(name, code, dispensing_unit))')
+      .select('id, quantity, unit_cost, product_id, batch_id, created_at, batch:pharmacy_batches!pharmacy_stock_movements_batch(batch_number, expiry_date, manufactured_on, status, quantity_available, product:pharmacy_products(name, code, dispensing_unit))')
       .eq('receipt_id', receiptId)
       .eq('movement_type', 'RECEIPT')
       .order('created_at'),
@@ -256,21 +263,33 @@ export async function getReceipt(receiptId: string): Promise<ReceiptDetail> {
   if (lines.error) throw toServiceError(lines.error)
   if (!receipt.data) throw new Error('Cette réception est introuvable.')
   type LineJoin = {
-    id: string; quantity: number; unit_cost: number | null; product_id: string; batch_id: string
+    id: string; quantity: number; unit_cost: number | null; product_id: string; batch_id: string; created_at: string
     batch: {
       batch_number: string; expiry_date: string; manufactured_on: string | null; status: string; quantity_available: number
       product: { name: string; code: string; dispensing_unit: string } | null
     } | null
   }
+  const rows = lines.data as unknown as LineJoin[]
+  // Même règle que la base : la réception ne s'annule plus si un autre mouvement a touché le lot depuis.
+  const moved = new Set<string>()
+  if (rows.length > 0) {
+    const others = await supabase.from('pharmacy_stock_movements').select('id, batch_id, created_at')
+      .in('batch_id', [...new Set(rows.map((l) => l.batch_id))])
+      .gte('created_at', rows.reduce((min, l) => (l.created_at < min ? l.created_at : min), rows[0].created_at))
+    if (others.error) throw toServiceError(others.error)
+    for (const l of rows) {
+      if (others.data.some((o) => o.batch_id === l.batch_id && o.id !== l.id && o.created_at >= l.created_at)) moved.add(l.id)
+    }
+  }
   return {
     receipt: toReceipt(receipt.data as unknown as ReceiptJoin),
-    lines: (lines.data as unknown as LineJoin[]).map((l) => ({
+    lines: rows.map((l) => ({
       id: l.id, quantity: l.quantity, unit_cost: l.unit_cost, product_id: l.product_id, batch_id: l.batch_id,
       product_name: l.batch?.product?.name ?? null, product_code: l.batch?.product?.code ?? null,
       dispensing_unit: l.batch?.product?.dispensing_unit ?? null,
       batch_number: l.batch?.batch_number ?? null, expiry_date: l.batch?.expiry_date ?? null,
       manufactured_on: l.batch?.manufactured_on ?? null, batch_status: l.batch?.status ?? null,
-      batch_available: l.batch?.quantity_available ?? null,
+      batch_available: l.batch?.quantity_available ?? null, batch_moved: moved.has(l.id),
     })),
   }
 }

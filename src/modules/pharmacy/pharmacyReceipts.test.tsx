@@ -9,7 +9,7 @@ import { ServiceError } from '@/core/data/serviceError'
 import { todayIso } from '@/core/format/dates'
 import { addDays, checkReceiptLines, parseExpiry, parseManufacturing, type ReceiptLineDraft } from './components/pharmacyChecks'
 import * as pharmacyService from './services/pharmacyService'
-import type { ProductRow, Receipt, ReceiptLine, SupplierRow } from './types'
+import type { BatchRow, ProductRow, Receipt, ReceiptLine, SupplierRow } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -19,7 +19,7 @@ vi.mock('./services/pharmacyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/pharmacyService')>()
   return {
     ...original,
-    listProducts: vi.fn(), listSuppliers: vi.fn(), listReceipts: vi.fn(), getReceipt: vi.fn(), recordReceipt: vi.fn(), cancelReceipt: vi.fn(),
+    listProducts: vi.fn(), listSuppliers: vi.fn(), listReceipts: vi.fn(), getReceipt: vi.fn(), listFacilityBatches: vi.fn(), recordReceipt: vi.fn(), cancelReceipt: vi.fn(),
   }
 })
 
@@ -74,10 +74,15 @@ function line(over: Partial<ReceiptLine>): ReceiptLine {
   return {
     id: 'm1', quantity: 500, unit_cost: 45, product_id: 'p-amox', product_name: 'Amoxicilline 500 mg', product_code: 'AMOX-500',
     dispensing_unit: 'gélule', batch_id: 'b1', batch_number: 'AMX-2612', expiry_date: '2028-11-30', manufactured_on: null,
-    batch_status: 'AVAILABLE', batch_available: 500,
+    batch_status: 'AVAILABLE', batch_available: 500, batch_moved: false,
     ...over,
   }
 }
+
+const BATCHES = [
+  { id: 'b1', product_id: 'p-cef', batch_number: 'CEF-77', expiry_date: '2029-06-30', manufactured_on: null, status: 'AVAILABLE', quantity_received: 40, quantity_available: 40 },
+  { id: 'b2', product_id: 'p-cef', batch_number: 'CEF-RAP', expiry_date: '2029-06-30', manufactured_on: null, status: 'RECALLED', quantity_received: 10, quantity_available: 10 },
+] as BatchRow[]
 
 function loginAs(user: UserContext) {
   auth.onSessionChange.mockImplementation((callback) => {
@@ -101,6 +106,7 @@ beforeEach(() => {
   service.getReceipt.mockResolvedValue({ receipt: receipt({}), lines: [line({})] })
   service.recordReceipt.mockResolvedValue(receipt({ id: 'r-new' }))
   service.cancelReceipt.mockResolvedValue(undefined)
+  service.listFacilityBatches.mockResolvedValue(BATCHES)
 })
 
 const DRAFT: ReceiptLineDraft = {
@@ -128,6 +134,11 @@ describe('dates et contrôles de réception', () => {
     expect(checkReceiptLines([{ ...DRAFT, manufactured: addDays(TODAY, 1) }], PRODUCTS, TODAY, TODAY)).toMatch(/fabrication/)
     expect(checkReceiptLines([{ ...DRAFT, quantity: '20000' }], PRODUCTS, TODAY, TODAY)).toMatch(/1 000 000/)
     expect(checkReceiptLines([DRAFT, { ...DRAFT, key: 'b', batchNumber: 'l1' }], PRODUCTS, TODAY, TODAY)).toMatch(/deux fois/)
+    const cef = { ...DRAFT, productId: 'p-cef', inPacks: false, batchNumber: 'cef-77', expiry: '30/06/2029', cost: '' }
+    expect(checkReceiptLines([cef], PRODUCTS, TODAY, TODAY, BATCHES)).toBeNull()
+    expect(checkReceiptLines([{ ...cef, expiry: '06/2030' }], PRODUCTS, TODAY, TODAY, BATCHES)).toMatch(/déjà en stock avec la péremption du 30\/06\/2029/)
+    expect(checkReceiptLines([{ ...cef, quarantine: true }], PRODUCTS, TODAY, TODAY, BATCHES)).toMatch(/mettez d’abord tout le lot en quarantaine/)
+    expect(checkReceiptLines([{ ...cef, batchNumber: 'CEF-RAP' }], PRODUCTS, TODAY, TODAY, BATCHES)).toMatch(/rappelé/)
   })
 })
 
@@ -186,6 +197,8 @@ describe('réceptions', () => {
     await userEvent.selectOptions(within(form).getByLabelText('Fournisseur (agréé)'), 's1')
     await userEvent.type(within(form).getByLabelText('N° de facture'), 'F-1')
     const l1 = within(form).getByRole('group', { name: 'Ligne 1' })
+    await userEvent.type(within(l1).getByLabelText('Chercher le produit'), 'ceftri')
+    expect(within(within(l1).getByLabelText('Produit')).queryByRole('option', { name: /Amoxicilline/ })).not.toBeInTheDocument()
     await userEvent.selectOptions(within(l1).getByLabelText('Produit'), 'p-cef')
     expect(within(l1).queryByLabelText('Compté en')).not.toBeInTheDocument()
     await userEvent.type(within(l1).getByLabelText('N° de lot'), 'X')
@@ -196,6 +209,17 @@ describe('réceptions', () => {
     expect(await within(form).findByRole('alert')).toHaveTextContent('déjà en stock')
     expect(within(l1).getByLabelText('N° de lot')).toHaveValue('X')
     expect(within(l1).getByLabelText('N° de lot')).toBeEnabled()
+  })
+
+  it('un lot déjà en stock est reconnu et sa péremption reprise', async () => {
+    loginAs(PHARMACIEN)
+    renderAt('/pharmacie/receptions/nouvelle')
+    const form = await screen.findByRole('form', { name: 'Nouvelle réception' })
+    const l1 = within(form).getByRole('group', { name: 'Ligne 1' })
+    await userEvent.selectOptions(within(l1).getByLabelText('Produit'), 'p-cef')
+    await userEvent.type(within(l1).getByLabelText('N° de lot'), 'cef-77')
+    expect(within(l1).getByLabelText('Péremption')).toHaveValue('30/06/2029')
+    expect(l1).toHaveTextContent('Lot déjà en stock (Disponible, péremption 30/06/2029)')
   })
 
   it('détail et annulation avec motif, confirmée', async () => {
@@ -216,7 +240,7 @@ describe('réceptions', () => {
 
   it('plus d’annulation si un lot a déjà servi, ni après 7 jours, ni pour le DF', async () => {
     loginAs(PHARMACIEN)
-    service.getReceipt.mockResolvedValue({ receipt: receipt({}), lines: [line({ batch_available: 300 })] })
+    service.getReceipt.mockResolvedValue({ receipt: receipt({}), lines: [line({ batch_available: 300, batch_moved: true })] })
     const { unmount } = render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/pharmacie/receptions/r1'] })} />)
     expect(await screen.findByText(/ne s’annule plus/)).toBeInTheDocument()
     unmount()

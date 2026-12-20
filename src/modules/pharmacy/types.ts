@@ -141,6 +141,8 @@ export interface ReceiptLine {
   manufactured_on: string | null
   batch_status: string | null
   batch_available: number | null
+  /** Le lot a bougé depuis cette réception (sortie, autre réception…) : elle ne s'annule plus. */
+  batch_moved: boolean
 }
 
 export interface ReceiptDetail {
