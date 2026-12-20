@@ -35,3 +35,109 @@ export function checkSupplier(v: SupplierInput, today: string): string | null {
   if (v.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) return 'Courriel invalide.'
   return null
 }
+
+function isoDate(y: number, m: number, d: number): string | null {
+  const date = new Date(Date.UTC(y, m - 1, d))
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null
+  return date.toISOString().slice(0, 10)
+}
+
+function lastDayOfMonth(y: number, m: number): string | null {
+  if (m < 1 || m > 12) return null
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
+/**
+ * Date de péremption lue comme la base : « 31/03/2028 », « 03/2028 » (= dernier jour du mois),
+ * ou AAAA-MM-JJ / AAAA-MM. Renvoie AAAA-MM-JJ, ou null si illisible.
+ */
+export function parseExpiry(text: string): string | null {
+  const v = text.trim()
+  let m: RegExpMatchArray | null
+  if ((m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/))) return isoDate(+m[1], +m[2], +m[3])
+  if ((m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/))) return isoDate(+m[3], +m[2], +m[1])
+  if ((m = v.match(/^(\d{4})-(\d{2})$/))) return lastDayOfMonth(+m[1], +m[2])
+  if ((m = v.match(/^(\d{2})\/(\d{4})$/))) return lastDayOfMonth(+m[2], +m[1])
+  return null
+}
+
+/** Date de fabrication : jour précis, ou mois (= PREMIER jour du mois). */
+export function parseManufacturing(text: string): string | null {
+  const v = text.trim()
+  let m: RegExpMatchArray | null
+  if ((m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/))) return isoDate(+m[1], +m[2], +m[3])
+  if ((m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/))) return isoDate(+m[3], +m[2], +m[1])
+  if ((m = v.match(/^(\d{4})-(\d{2})$/))) return isoDate(+m[1], +m[2], 1)
+  if ((m = v.match(/^(\d{2})\/(\d{4})$/))) return isoDate(+m[2], +m[1], 1)
+  return null
+}
+
+export function addDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+/** Ligne de réception telle que saisie (textes bruts). */
+export interface ReceiptLineDraft {
+  key: string
+  productId: string
+  batchNumber: string
+  expiry: string
+  manufactured: string
+  quantity: string
+  inPacks: boolean
+  cost: string
+  quarantine: boolean
+}
+
+export interface ReceiptProduct {
+  id: string
+  name: string
+  status: string
+  units_per_purchase_unit: number
+}
+
+/** Nombre entier saisi (espaces tolérés), ou null. */
+export function parseWhole(text: string): number | null {
+  const t = text.replace(/\s/g, '')
+  return /^\d+$/.test(t) ? Number(t) : null
+}
+
+/**
+ * Ce que la base refuserait, dit avant l'envoi, ligne par ligne. `today` = date du jour (AAAA-MM-JJ).
+ * Renvoie le premier problème, ou null.
+ */
+export function checkReceiptLines(lines: ReceiptLineDraft[], products: ReceiptProduct[], receivedOn: string, today: string): string | null {
+  if (lines.length === 0) return 'Ajoutez au moins un produit reçu.'
+  if (lines.length > 100) return 'Une réception ne peut pas dépasser 100 lignes : faites-en deux.'
+  const seen = new Set<string>()
+  for (const [i, l] of lines.entries()) {
+    const product = products.find((p) => p.id === l.productId)
+    const label = `Ligne ${i + 1}${product ? ` (${product.name})` : ''}`
+    if (!product) return `${label} : choisissez le produit.`
+    if (product.status !== 'ACTIVE') return `${label} : ce produit n’est plus actif, il ne se reçoit plus.`
+    const batch = l.batchNumber.trim().toUpperCase()
+    if (!batch || batch.length > 50) return `${label} : numéro de lot obligatoire (50 caractères au plus).`
+    const expiry = parseExpiry(l.expiry)
+    if (!expiry) return `${label} : date de péremption au format 31/03/2028 ou 03/2028.`
+    if (expiry < today) return `${label} : le lot ${batch} est périmé, il n’entre pas en stock.`
+    if (expiry > addDays(today, 3653)) return `${label} : date de péremption invraisemblable (plus de 10 ans).`
+    if (l.manufactured.trim()) {
+      const mfg = parseManufacturing(l.manufactured)
+      if (!mfg) return `${label} : date de fabrication au format 15/03/2026 ou 03/2026 (ou laissez vide).`
+      if (mfg > receivedOn || mfg >= expiry) return `${label} : la date de fabrication doit précéder la réception et la péremption.`
+    }
+    const qty = parseWhole(l.quantity)
+    const units = qty == null ? null : (l.inPacks ? qty * product.units_per_purchase_unit : qty)
+    if (units == null || units < 1 || units > 1000000) return `${label} : quantité reçue, un nombre entier (1 000 000 unités au plus).`
+    if (l.cost.trim()) {
+      const cost = parseWhole(l.cost)
+      if (cost == null || cost > 100000000) return `${label} : coût d’achat en FCFA, nombre entier (ou laissez vide).`
+    }
+    const k = `${product.id}|${batch}`
+    if (seen.has(k)) return `${label} : le lot ${batch} figure deux fois, regroupez les quantités.`
+    seen.add(k)
+  }
+  return null
+}

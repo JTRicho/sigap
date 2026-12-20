@@ -1,8 +1,8 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Responsible,
-  ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
+  BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
+  ReceiptDetail, ReceiptInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
 } from '../types'
 
 /** État du stock de l'établissement : un produit par ligne, avec ses alertes. */
@@ -204,5 +204,102 @@ export async function endResponsibility(input: { id: string; endsOn: string; rea
   const { error } = await getSupabase().rpc('end_pharmacy_responsibility', {
     p_id: input.id, p_ends_on: input.endsOn, p_reason: input.reason,
   })
+  if (error) throw toServiceError(error)
+}
+
+/** Nombre maximal de réceptions listées (les plus récentes). */
+export const RECEIPTS_LIMIT = 200
+
+const RECEIPT_SELECT = '*, supplier:pharmacy_suppliers!pharmacy_receipts_supplier_same_org(name), receiver:profiles!pharmacy_receipts_received_by_fkey(display_name), canceller:profiles!pharmacy_receipts_cancelled_by_fkey(display_name)'
+
+type ReceiptJoin = ReceiptRow & {
+  supplier: { name: string } | null
+  receiver: { display_name: string } | null
+  canceller: { display_name: string } | null
+}
+
+function toReceipt({ supplier, receiver, canceller, ...r }: ReceiptJoin): Receipt {
+  return {
+    ...r,
+    supplier_name: supplier?.name ?? null,
+    received_by_name: receiver?.display_name ?? null,
+    cancelled_by_name: canceller?.display_name ?? null,
+  }
+}
+
+/** Réceptions de l'établissement reçues depuis `since` (AAAA-MM-JJ), les plus récentes d'abord. */
+export async function listReceipts(facilityId: string, since: string): Promise<Receipt[]> {
+  const { data, error } = await getSupabase()
+    .from('pharmacy_receipts')
+    .select(RECEIPT_SELECT)
+    .eq('facility_id', facilityId)
+    .gte('received_on', since)
+    .order('received_on', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(RECEIPTS_LIMIT)
+  if (error) throw toServiceError(error)
+  return (data as unknown as ReceiptJoin[]).map(toReceipt)
+}
+
+/** Une réception et ses lignes (lots reçus). */
+export async function getReceipt(receiptId: string): Promise<ReceiptDetail> {
+  const supabase = getSupabase()
+  const [receipt, lines] = await Promise.all([
+    supabase.from('pharmacy_receipts').select(RECEIPT_SELECT).eq('id', receiptId).maybeSingle(),
+    supabase.from('pharmacy_stock_movements')
+      .select('id, quantity, unit_cost, product_id, batch_id, batch:pharmacy_batches!pharmacy_stock_movements_batch(batch_number, expiry_date, manufactured_on, status, quantity_available, product:pharmacy_products(name, code, dispensing_unit))')
+      .eq('receipt_id', receiptId)
+      .eq('movement_type', 'RECEIPT')
+      .order('created_at'),
+  ])
+  if (receipt.error) throw toServiceError(receipt.error)
+  if (lines.error) throw toServiceError(lines.error)
+  if (!receipt.data) throw new Error('Cette réception est introuvable.')
+  type LineJoin = {
+    id: string; quantity: number; unit_cost: number | null; product_id: string; batch_id: string
+    batch: {
+      batch_number: string; expiry_date: string; manufactured_on: string | null; status: string; quantity_available: number
+      product: { name: string; code: string; dispensing_unit: string } | null
+    } | null
+  }
+  return {
+    receipt: toReceipt(receipt.data as unknown as ReceiptJoin),
+    lines: (lines.data as unknown as LineJoin[]).map((l) => ({
+      id: l.id, quantity: l.quantity, unit_cost: l.unit_cost, product_id: l.product_id, batch_id: l.batch_id,
+      product_name: l.batch?.product?.name ?? null, product_code: l.batch?.product?.code ?? null,
+      dispensing_unit: l.batch?.product?.dispensing_unit ?? null,
+      batch_number: l.batch?.batch_number ?? null, expiry_date: l.batch?.expiry_date ?? null,
+      manufactured_on: l.batch?.manufactured_on ?? null, batch_status: l.batch?.status ?? null,
+      batch_available: l.batch?.quantity_available ?? null,
+    })),
+  }
+}
+
+export async function recordReceipt(input: ReceiptInput): Promise<ReceiptRow> {
+  const { data, error } = await getSupabase().rpc('record_pharmacy_receipt', {
+    p_facility_id: input.facilityId,
+    p_supplier_id: input.supplierId,
+    p_lines: input.lines.map((l) => ({
+      product_id: l.productId,
+      batch_number: l.batchNumber.trim(),
+      expiry_date: l.expiryDate,
+      manufactured_on: l.manufacturedOn,
+      quarantine: l.quarantine,
+      ...(l.inPacks ? { packs: l.quantity } : { quantity: l.quantity }),
+      ...(l.cost == null ? {} : l.inPacks ? { pack_cost: l.cost } : { unit_cost: l.cost }),
+    })),
+    p_invoice_number: opt(input.invoiceNumber),
+    p_delivery_note_number: opt(input.deliveryNoteNumber),
+    p_order_reference: opt(input.orderReference),
+    p_received_on: input.receivedOn,
+    p_notes: opt(input.notes),
+    p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function cancelReceipt(input: { receiptId: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_pharmacy_receipt', { p_receipt_id: input.receiptId, p_reason: input.reason })
   if (error) throw toServiceError(error)
 }
