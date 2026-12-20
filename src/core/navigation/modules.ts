@@ -11,6 +11,7 @@ export type ModuleColor =
   | 'surgery'
   | 'maternity'
   | 'lab'
+  | 'pharmacy'
   | 'report'
   | 'admin'
 
@@ -136,6 +137,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'flask',
     anyOf: ['lab.view'],
     description: 'Demandes d’examens, prélèvements, saisie et validation des résultats.',
+  },
+  {
+    key: 'pharmacy',
+    label: 'Pharmacie',
+    shortLabel: 'pharmacie',
+    path: '/pharmacie',
+    color: 'pharmacy',
+    icon: 'pill',
+    anyOf: ['pharmacy.view'],
+    description: 'Stock de la pharmacie à usage intérieur : lots, péremptions, demandes des services et inventaires.',
   },
   {
     key: 'report',
