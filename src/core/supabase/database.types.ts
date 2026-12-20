@@ -1699,14 +1699,14 @@ isOneToOne: false
                   ]
                 },"pharmacy_inventories": {
                   Row: {
-                    "approval_note": string | null,"approved_at": string | null,"approved_by": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"counted_on": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"inventory_number": string,"note": string | null,"organization_id": string,"request_id": string | null,"return_note": string | null,"returned_at": string | null,"returned_by": string | null,"scope": string,"started_at": string,"started_by": string,"status": string,"submitted_at": string | null,"submitted_by": string | null,"updated_at": string,"updated_by": string | null
+                    "approval_note": string | null,"approved_at": string | null,"approved_by": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"counted_on": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"inventory_number": string,"note": string | null,"organization_id": string,"participant_ids": (string)[],"request_id": string | null,"return_note": string | null,"returned_at": string | null,"returned_by": string | null,"scope": string,"started_at": string,"started_by": string,"status": string,"submitted_at": string | null,"submitted_by": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approval_note"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"counted_on": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"inventory_number": string,"note"?: string | null,"organization_id": string,"request_id"?: string | null,"return_note"?: string | null,"returned_at"?: string | null,"returned_by"?: string | null,"scope": string,"started_at"?: string,"started_by": string,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_note"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"counted_on": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"inventory_number": string,"note"?: string | null,"organization_id": string,"participant_ids"?: (string)[],"request_id"?: string | null,"return_note"?: string | null,"returned_at"?: string | null,"returned_by"?: string | null,"scope": string,"started_at"?: string,"started_by": string,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "approval_note"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"counted_on"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"inventory_number"?: string,"note"?: string | null,"organization_id"?: string,"request_id"?: string | null,"return_note"?: string | null,"returned_at"?: string | null,"returned_by"?: string | null,"scope"?: string,"started_at"?: string,"started_by"?: string,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_note"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"counted_on"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"inventory_number"?: string,"note"?: string | null,"organization_id"?: string,"participant_ids"?: (string)[],"request_id"?: string | null,"return_note"?: string | null,"returned_at"?: string | null,"returned_by"?: string | null,"scope"?: string,"started_at"?: string,"started_by"?: string,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1755,14 +1755,14 @@ isOneToOne: false
                   ]
                 },"pharmacy_inventory_lines": {
                   Row: {
-                    "batch_id": string,"counted_at": string | null,"counted_by": string | null,"counted_quantity": number | null,"created_at": string,"created_by": string | null,"difference": number | null,"difference_value": number | null,"facility_id": string,"id": string,"inventory_id": string,"organization_id": string,"product_id": string,"reason": string | null,"theoretical_quantity": number | null,"unit_cost": number | null,"updated_at": string,"updated_by": string | null
+                    "batch_id": string,"counted_at": string | null,"counted_by": string | null,"counted_quantity": number | null,"created_at": string,"created_by": string | null,"difference": number | null,"difference_value": number | null,"facility_id": string,"id": string,"inventory_id": string,"organization_id": string,"product_id": string,"reason": string | null,"theoretical_quantity": number | null,"unit_cost": number | null,"updated_at": string,"updated_by": string | null,"variance_category": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"counted_quantity"?: number | null,"created_at"?: string,"created_by"?: string | null,"difference"?: never,"difference_value"?: never,"facility_id": string,"id"?: string,"inventory_id": string,"organization_id": string,"product_id": string,"reason"?: string | null,"theoretical_quantity"?: number | null,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "batch_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"counted_quantity"?: number | null,"created_at"?: string,"created_by"?: string | null,"difference"?: never,"difference_value"?: never,"facility_id": string,"id"?: string,"inventory_id": string,"organization_id": string,"product_id": string,"reason"?: string | null,"theoretical_quantity"?: number | null,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null,"variance_category"?: string | null
                   }
                   Update: {
-                    "batch_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"counted_quantity"?: number | null,"created_at"?: string,"created_by"?: string | null,"difference"?: never,"difference_value"?: never,"facility_id"?: string,"id"?: string,"inventory_id"?: string,"organization_id"?: string,"product_id"?: string,"reason"?: string | null,"theoretical_quantity"?: number | null,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "batch_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"counted_quantity"?: number | null,"created_at"?: string,"created_by"?: string | null,"difference"?: never,"difference_value"?: never,"facility_id"?: string,"id"?: string,"inventory_id"?: string,"organization_id"?: string,"product_id"?: string,"reason"?: string | null,"theoretical_quantity"?: number | null,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null,"variance_category"?: string | null
                   }
                   Relationships: [
                     {
@@ -2931,7 +2931,8 @@ isOneToOne: false
 "theoretical_quantity": number | null,
 "unit_cost": number | null,
 "updated_at": string,
-"updated_by": string | null
+"updated_by": string | null,
+"variance_category": string | null
             }
                           SetofOptions: {
         from: "*"
@@ -3274,6 +3275,7 @@ isOneToOne: false
 "inventory_number": string,
 "note": string | null,
 "organization_id": string,
+"participant_ids": (string)[],
 "request_id": string | null,
 "return_note": string | null,
 "returned_at": string | null,
@@ -4318,6 +4320,7 @@ isOneToOne: false
 "inventory_number": string,
 "note": string | null,
 "organization_id": string,
+"participant_ids": (string)[],
 "request_id": string | null,
 "return_note": string | null,
 "returned_at": string | null,
@@ -4805,6 +4808,7 @@ isOneToOne: false
 "inventory_number": string,
 "note": string | null,
 "organization_id": string,
+"participant_ids": (string)[],
 "request_id": string | null,
 "return_note": string | null,
 "returned_at": string | null,
@@ -5466,6 +5470,7 @@ isOneToOne: false
 "inventory_number": string,
 "note": string | null,
 "organization_id": string,
+"participant_ids": (string)[],
 "request_id": string | null,
 "return_note": string | null,
 "returned_at": string | null,
@@ -5575,6 +5580,7 @@ isOneToOne: false
 "inventory_number": string,
 "note": string | null,
 "organization_id": string,
+"participant_ids": (string)[],
 "request_id": string | null,
 "return_note": string | null,
 "returned_at": string | null,

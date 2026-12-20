@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(48);
+select plan(60);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -26,11 +26,13 @@ $$;
 create function pg_temp.inv_ts(p_inv uuid) returns timestamptz language sql security definer as $$
   select updated_at from public.pharmacy_inventories where id = p_inv
 $$;
-create function pg_temp.c(p_inv uuid, p_lot text, p_qty int, p_reason text default null) returns jsonb language sql as $$
-  select jsonb_build_object('line_id', pg_temp.line(p_inv, p_lot), 'quantity', p_qty, 'reason', p_reason)
+create function pg_temp.c(p_inv uuid, p_lot text, p_qty int, p_reason text default null, p_cat text default null)
+returns jsonb language sql as $$
+  select jsonb_build_object('line_id', pg_temp.line(p_inv, p_lot), 'quantity', p_qty, 'reason', p_reason,
+                            'category', case when p_reason is null then null else coalesce(p_cat, 'LOSS') end)
 $$;
 grant execute on function pg_temp.login(text), pg_temp.prod(text), pg_temp.lot_qty(text), pg_temp.line(uuid, text),
-  pg_temp.inv_ts(uuid), pg_temp.c(uuid, text, int, text) to authenticated;
+  pg_temp.inv_ts(uuid), pg_temp.c(uuid, text, int, text, text) to authenticated;
 
 create temp table t (k text primary key, v uuid);
 grant all on t to authenticated;
@@ -100,6 +102,17 @@ select lives_ok(format($$select public.record_pharmacy_inventory_counts(%L, json
                        (select v from t where k = 'I'), (select v from t where k = 'I'), (select v from t where k = 'I'),
                        (select v from t where k = 'I'), (select v from t where k = 'I')),
                 'le pharmacien compte quatre lots');
+select is((select variance_category from public.pharmacy_inventory_lines
+           where id = pg_temp.line((select v from t where k = 'I'), 'PARA-L1')), 'LOSS', 'nature de l''écart gardée');
+select throws_ok(format($$select public.record_pharmacy_inventory_counts(%L, jsonb_build_array(
+                          jsonb_build_object('line_id', pg_temp.line(%L, 'SRO-L1'), 'quantity', 60,
+                                             'counted_at', now() + interval '1 hour')))$$,
+                        (select v from t where k = 'I'), (select v from t where k = 'I')),
+                 '22023', null, 'heure de comptage jamais dans le futur');
+select throws_ok(format($$select public.record_pharmacy_inventory_counts(%L, jsonb_build_array(
+                          jsonb_build_object('line_id', pg_temp.line(%L, 'SRO-L1'), 'quantity', 50, 'reason', 'x')))$$,
+                        (select v from t where k = 'I'), (select v from t where k = 'I')),
+                 '22023', null, 'un écart exige aussi sa nature');
 select is((select array_agg(b.batch_number || ':' || l.theoretical_quantity || '/' || l.counted_quantity || '/' || l.difference
                             order by b.batch_number)
            from public.pharmacy_inventory_lines l join public.pharmacy_batches b on b.id = l.batch_id
@@ -179,6 +192,14 @@ select throws_ok(format($$select public.review_pharmacy_inventory(%L, 'APPROVE',
                  '42501', 'Vous avez participé à cet inventaire : la validation revient à une autre personne.',
                  'jamais juge et partie');
 select pg_temp.login('1015');
+select throws_ok(format($$select public.cancel_pharmacy_inventory(%L, 'x', %L)$$, (select v from t where k = 'J'),
+                        pg_temp.inv_ts((select v from t where k = 'J'))),
+                 '22023', null, 'un inventaire soumis ne s''abandonne pas (il attend le valideur)');
+select pg_temp.login('1009');
+select lives_ok(format($$select public.review_pharmacy_inventory(%L, 'RETURN', %L, 'À refaire')$$,
+                       (select v from t where k = 'J'), pg_temp.inv_ts((select v from t where k = 'J'))),
+                'le valideur le renvoie au comptage');
+select pg_temp.login('1015');
 select throws_ok(format($$select public.cancel_pharmacy_inventory(%L, '', %L)$$, (select v from t where k = 'J'),
                         pg_temp.inv_ts((select v from t where k = 'J'))),
                  '22023', null, 'abandon avec un motif');
@@ -187,13 +208,47 @@ select lives_ok(format($$select public.cancel_pharmacy_inventory(%L, 'Recomptage
                 'le pharmacien abandonne l''inventaire');
 select is(pg_temp.lot_qty('SRO-L1'), 60, 'un inventaire abandonné ne touche pas le stock');
 
+-- Un recomptage n'efface pas le premier compteur : il reste exclu de la validation.
+insert into t (k, v) select 'K', (public.start_pharmacy_inventory('00000000-0000-4000-8000-000000000101',
+  array[pg_temp.prod('SRO')])).id;
+select pg_temp.login('9101');
+select lives_ok(format($$select public.record_pharmacy_inventory_counts(%L, jsonb_build_array(pg_temp.c(%L, 'SRO-L1', 50, 'Manquant')))$$,
+                       (select v from t where k = 'K'), (select v from t where k = 'K')),
+                'la double casquette compte');
+select pg_temp.login('1015');
+select lives_ok(format($$select public.record_pharmacy_inventory_counts(%L, jsonb_build_array(pg_temp.c(%L, 'SRO-L1', 50, 'Manquant')))$$,
+                       (select v from t where k = 'K'), (select v from t where k = 'K')),
+                'le pharmacien recompte');
+reset role;
+select throws_ok($$insert into public.pharmacy_stock_movements (organization_id, facility_id, batch_id, product_id,
+                     movement_type, quantity, reason, performed_by)
+                   select organization_id, facility_id, id, product_id, 'LOSS', -10, 'Manquant',
+                          '00000000-0000-4000-8000-000000001015'
+                   from public.pharmacy_batches where batch_number = 'SRO-L1'$$,
+                 '22023', 'Ce lot est en cours d''inventaire : constatez l''écart dans l''inventaire (validation indépendante).',
+                 'pas de perte passée à côté de l''inventaire en cours');
+set local role authenticated;
+select pg_temp.login('1015');
+select lives_ok(format($$select public.submit_pharmacy_inventory(%L, %L)$$, (select v from t where k = 'K'),
+                       pg_temp.inv_ts((select v from t where k = 'K'))),
+                'le pharmacien soumet');
+select pg_temp.login('9101');
+select throws_ok(format($$select public.review_pharmacy_inventory(%L, 'APPROVE', %L)$$, (select v from t where k = 'K'),
+                        pg_temp.inv_ts((select v from t where k = 'K'))),
+                 '42501', null, 'qui a compté à un tour précédent ne valide pas');
+select pg_temp.login('1009');
+select lives_ok(format($$select public.review_pharmacy_inventory(%L, 'APPROVE', %L)$$, (select v from t where k = 'K'),
+                       pg_temp.inv_ts((select v from t where k = 'K'))),
+                'le directeur financier valide');
+select is(pg_temp.lot_qty('SRO-L1'), 50, 'manquant de 10 passé en stock');
+
 -- Lecture ------------------------------------------------------------------------------------
 select pg_temp.login('1002');
 select is((select count(*)::int from public.pharmacy_inventories), 0, 'l''accueil ne voit pas les inventaires');
 select pg_temp.login('1005');
 select is((select count(*)::int from public.pharmacy_inventory_lines), 0, 'le médecin non plus');
 select pg_temp.login('1011');
-select is((select count(*)::int from public.pharmacy_inventories), 2, 'le comptable suit les inventaires');
+select is((select count(*)::int from public.pharmacy_inventories), 3, 'le comptable suit les inventaires');
 
 -- Verrous en base ----------------------------------------------------------------------------
 reset role;
@@ -209,7 +264,8 @@ select throws_ok($$insert into public.pharmacy_stock_movements (organization_id,
                    select organization_id, facility_id, id, product_id, 'ADJUSTMENT', 5, 'x',
                           '00000000-0000-4000-8000-000000001015'
                    from public.pharmacy_batches where batch_number = 'SRO-L1'$$,
-                 '23514', null, 'un ajustement vient toujours d''un inventaire validé');
+                 '22023', 'Un ajustement de stock ne vient que de la validation d''un inventaire.',
+                 'un ajustement vient toujours d''un inventaire validé');
 set local role authenticated;
 select pg_temp.login('1015');
 select throws_ok($$insert into public.pharmacy_inventories (organization_id, facility_id, inventory_number, scope,

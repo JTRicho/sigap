@@ -55,6 +55,9 @@ create table public.pharmacy_inventories (
   cancelled_by     uuid          references public.profiles (id),
   cancelled_at     timestamptz,
   cancel_reason    varchar(300),
+  -- Tous ceux qui ont ouvert, ajouté un lot, compté ou soumis, à tous les tours (ne fait que
+  -- grandir) : aucun d'eux ne peut valider.
+  participant_ids  uuid[]        not null default '{}',
   request_id       uuid,
   created_at       timestamptz   not null default now(),
   created_by       uuid          default auth.uid(),
@@ -70,7 +73,7 @@ create table public.pharmacy_inventories (
   constraint pharmacy_inventories_approved
     check ((status = 'APPROVED') = (approved_by is not null and approved_at is not null)),
   constraint pharmacy_inventories_independent
-    check (approved_by is null or approved_by not in (started_by, submitted_by)),
+    check (approved_by is null or not (approved_by = any (participant_ids || started_by))),
   constraint pharmacy_inventories_cancelled
     check ((status = 'CANCELLED') = (num_nonnulls(cancelled_by, cancelled_at, cancel_reason) = 3))
 );
@@ -94,6 +97,9 @@ create table public.pharmacy_inventory_lines (
   difference           integer       generated always as (counted_quantity - theoretical_quantity) stored,
   difference_value     numeric(18,4) generated always as ((counted_quantity - theoretical_quantity) * unit_cost) stored,
   reason               varchar(300),
+  -- Nature de l'écart (pour les états des pertes et casses et la comptabilité).
+  variance_category    varchar(20)   check (variance_category in ('COUNT_ERROR', 'RECORDING_ERROR', 'LOSS', 'BREAKAGE',
+                                                                  'EXPIRED', 'THEFT_SUSPECTED', 'UNEXPLAINED', 'SURPLUS')),
   counted_by           uuid          references public.profiles (id),
   counted_at           timestamptz,
   created_at           timestamptz   not null default now(),
@@ -111,7 +117,10 @@ create table public.pharmacy_inventory_lines (
            and (counted_quantity is null) = (counted_at is null)),
   -- Écart = motif obligatoire.
   constraint pharmacy_inventory_lines_reason
-    check (counted_quantity is null or counted_quantity = theoretical_quantity or btrim(coalesce(reason, '')) <> '')
+    check (counted_quantity is null or counted_quantity = theoretical_quantity
+           or (btrim(coalesce(reason, '')) <> '' and variance_category is not null)),
+  constraint pharmacy_inventory_lines_category
+    check (variance_category is null or (counted_quantity is not null and counted_quantity <> theoretical_quantity))
 );
 comment on table public.pharmacy_inventory_lines is
   'Comptage d''un lot lors d''un inventaire : quantité théorique, quantité physique, écart, valeur, motif.';
@@ -122,6 +131,40 @@ alter table public.pharmacy_stock_movements
   add column inventory_line_id uuid references public.pharmacy_inventory_lines (id),
   add constraint pharmacy_stock_movements_inventory_link
     check ((movement_type = 'ADJUSTMENT') = (inventory_line_id is not null));
+
+-- Avant chaque mouvement :
+--   * un ajustement correspond exactement à l'écart d'une ligne de son lot, pendant la
+--     validation de l'inventaire ;
+--   * pas de sortie pour perte, casse, péremption ou rappel d'un lot en cours d'inventaire
+--     (sinon un manquant pourrait être passé en perte sans validation indépendante) ; le retour
+--     refusé d'un service reste possible.
+create or replace function app.check_pharmacy_inventory_movement()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.movement_type = 'ADJUSTMENT' then
+    if not exists (select 1 from public.pharmacy_inventory_lines l
+                   join public.pharmacy_inventories i on i.id = l.inventory_id
+                   where l.id = new.inventory_line_id and l.batch_id = new.batch_id and l.difference = new.quantity
+                     and i.status = 'SUBMITTED'
+                     and current_setting('sigap.pharmacy_inventory_approval', true) is not distinct from i.id::text) then
+      raise exception 'Un ajustement de stock ne vient que de la validation d''un inventaire.' using errcode = '22023';
+    end if;
+  elsif new.movement_type in ('LOSS', 'DAMAGE', 'EXPIRY', 'RECALL') and new.return_id is null
+        and exists (select 1 from public.pharmacy_inventory_lines l
+                    join public.pharmacy_inventories i on i.id = l.inventory_id
+                    where l.batch_id = new.batch_id and i.status in ('OPEN', 'SUBMITTED')) then
+    raise exception 'Ce lot est en cours d''inventaire : constatez l''écart dans l''inventaire (validation indépendante).'
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_pharmacy_inventory_movement() from public;
+create trigger check_inventory before insert on public.pharmacy_stock_movements
+  for each row execute function app.check_pharmacy_inventory_movement();
 
 -- -----------------------------------------------------------------------------
 -- Déclencheurs : numéro INV, created_by, updated_at, audit, verrous
@@ -165,7 +208,7 @@ begin
       raise exception 'Un inventaire validé ou abandonné ne se modifie plus.' using errcode = '22023';
     end if;
     if new.facility_id <> old.facility_id or new.scope <> old.scope or new.started_by <> old.started_by
-       or new.inventory_number <> old.inventory_number then
+       or new.inventory_number <> old.inventory_number or not (old.participant_ids <@ new.participant_ids) then
       raise exception 'L''établissement, la portée et l''auteur d''un inventaire ne changent pas.' using errcode = '22023';
     end if;
     return new;
@@ -226,6 +269,8 @@ create policy pharmacy_inventory_lines_select on public.pharmacy_inventory_lines
 
 revoke all on public.pharmacy_inventories, public.pharmacy_inventory_lines from anon;
 revoke insert, update, delete, truncate, references, trigger, maintain on public.pharmacy_inventories,
+  public.pharmacy_inventory_lines from service_role;
+revoke insert, update, delete, truncate, references, trigger, maintain on public.pharmacy_inventories,
   public.pharmacy_inventory_lines from authenticated;
 grant select on public.pharmacy_inventories, public.pharmacy_inventory_lines to authenticated;
 
@@ -285,7 +330,13 @@ begin
   if p_request_id is not null then
     select i.* into v_row from public.pharmacy_inventories i where i.organization_id = v_org and i.request_id = p_request_id;
     if v_row.id is not null then
-      if v_row.started_by <> auth.uid() or v_row.facility_id <> p_facility_id then
+      if v_row.started_by <> auth.uid() or v_row.facility_id <> p_facility_id or v_row.counted_on <> v_on
+         or v_row.scope <> (case when p_product_ids is null or cardinality(p_product_ids) = 0 then 'FULL' else 'PARTIAL' end)
+         or (v_row.scope = 'PARTIAL'
+             and (select array_agg(distinct x order by x) from unnest(p_product_ids) x)
+                 is distinct from (select array_agg(distinct l.product_id order by l.product_id)
+                                   from public.pharmacy_inventory_lines l where l.inventory_id = v_row.id
+                                     and l.product_id = any (p_product_ids))) then
         raise exception 'Cette opération a déjà été enregistrée avec d''autres données.' using errcode = '22023';
       end if;
       return v_row;
@@ -305,10 +356,11 @@ begin
     raise exception 'Un des produits choisis est introuvable.' using errcode = '22023';
   end if;
 
-  insert into public.pharmacy_inventories (organization_id, facility_id, scope, counted_on, note, started_by, request_id)
+  insert into public.pharmacy_inventories (organization_id, facility_id, scope, counted_on, note, started_by,
+                                           participant_ids, request_id)
   values (v_org, p_facility_id,
           case when p_product_ids is null or cardinality(p_product_ids) = 0 then 'FULL' else 'PARTIAL' end,
-          v_on, v_note, auth.uid(), p_request_id)
+          v_on, v_note, auth.uid(), array[auth.uid()], p_request_id)
   returning * into v_row;
   insert into public.pharmacy_inventory_lines (organization_id, facility_id, inventory_id, batch_id, product_id)
   select v_org, p_facility_id, v_row.id, b.id, b.product_id
@@ -358,14 +410,20 @@ begin
   if v_line.id is null then
     raise exception 'Ce lot figure déjà dans l''inventaire.' using errcode = '22023';
   end if;
+  update public.pharmacy_inventories
+     set participant_ids = case when auth.uid() = any (participant_ids) then participant_ids
+                                else participant_ids || auth.uid() end
+   where id = v_row.id;
   return v_line;
 end;
 $$;
 comment on function public.add_pharmacy_inventory_batch is 'Ajoute au comptage un lot connu qui n''y figurait pas.';
 
--- record_pharmacy_inventory_counts : p_counts = [{"line_id", "quantity", "reason"}]. La quantité
--- théorique et le coût sont relevés à cet instant ; un écart exige un motif. Un nouveau comptage
--- d'une ligne remplace le précédent (l'audit garde l'historique).
+-- record_pharmacy_inventory_counts : p_counts = [{"line_id", "quantity", "reason", "category",
+-- "counted_at"}]. La quantité théorique est le solde du lot à l'heure du comptage physique
+-- (counted_at, par défaut maintenant : les soins continuent pendant l'inventaire) ; un écart
+-- exige un motif et sa nature. Un nouveau comptage d'une ligne remplace le précédent (l'audit
+-- garde l'historique, et chaque compteur reste exclu de la validation).
 create or replace function public.record_pharmacy_inventory_counts(p_id uuid, p_counts jsonb)
 returns public.pharmacy_inventories
 language plpgsql
@@ -378,6 +436,10 @@ declare
   v_line  record;
   v_qty   bigint;
   v_why   text;
+  v_cat   text;
+  v_at    timestamptz;
+  v_theo  bigint;
+  v_prod  uuid;
 begin
   v_row := app.lock_pharmacy_inventory(p_id);
   if not app.has_permission('pharmacy.inventory', v_row.facility_id) then
@@ -389,43 +451,76 @@ begin
   if p_counts is null or jsonb_typeof(p_counts) <> 'array' or jsonb_array_length(p_counts) = 0 then
     raise exception 'Indiquez au moins un comptage.' using errcode = '22023';
   end if;
+  if exists (select 1 from jsonb_array_elements(p_counts) c
+             where jsonb_typeof(c.value) <> 'object'
+                or not exists (select 1 from public.pharmacy_inventory_lines l
+                               where l.inventory_id = v_row.id and l.id::text = lower(c.value ->> 'line_id'))) then
+    raise exception 'Un comptage est illisible ou porte sur une ligne hors de cet inventaire.' using errcode = '22023';
+  end if;
   if (select count(*) from jsonb_array_elements(p_counts))
-     <> (select count(distinct l.value ->> 'line_id') from jsonb_array_elements(p_counts) l) then
+     <> (select count(distinct lower(l.value ->> 'line_id')) from jsonb_array_elements(p_counts) l) then
     raise exception 'Une ligne figure deux fois dans le comptage.' using errcode = '22023';
   end if;
-  for v_rec in
-    select c.value as c, c.n from jsonb_array_elements(p_counts) with ordinality as c (value, n)
-    order by c.value ->> 'line_id'
+  -- Verrous dans l'ordre des remises et des retours : produit (verrou consultatif), puis lots.
+  for v_prod in
+    select distinct l.product_id from public.pharmacy_inventory_lines l
+    join jsonb_array_elements(p_counts) c on l.id::text = lower(c.value ->> 'line_id')
+    where l.inventory_id = v_row.id order by l.product_id
   loop
-    if jsonb_typeof(v_rec.c) <> 'object' then
-      raise exception 'Comptage % illisible.', v_rec.n using errcode = '22023';
-    end if;
-    select l.id, b.batch_number, b.quantity_available, b.unit_cost, p.name, p.dispensing_unit into v_line
+    perform pg_advisory_xact_lock(hashtextextended('pharmacy_stock:' || v_row.facility_id::text || ':'
+                                                   || v_prod::text, 0));
+  end loop;
+  for v_rec in
+    select c.value as c, c.n, l.product_id, l.batch_id
+    from jsonb_array_elements(p_counts) with ordinality as c (value, n)
+    join public.pharmacy_inventory_lines l on l.inventory_id = v_row.id and l.id::text = lower(c.value ->> 'line_id')
+    order by l.product_id, l.batch_id
+  loop
+    select l.id, b.id as batch_id, b.batch_number, b.unit_cost, p.name, p.dispensing_unit into v_line
     from public.pharmacy_inventory_lines l
     join public.pharmacy_batches b on b.id = l.batch_id
     join public.pharmacy_products p on p.id = l.product_id
-    where l.inventory_id = v_row.id and l.id::text = (v_rec.c ->> 'line_id')
+    where l.inventory_id = v_row.id and l.id::text = lower(v_rec.c ->> 'line_id')
     for update of l, b;
-    if v_line.id is null then
-      raise exception 'Comptage % : ligne hors de cet inventaire.', v_rec.n using errcode = '22023';
-    end if;
     v_qty := app.jsonb_int(v_rec.c -> 'quantity');
     if v_qty is null or v_qty not between 0 and 1000000 then
       raise exception '% lot % : quantité comptée entre 0 et 1 000 000 (unité : %).', v_line.name, v_line.batch_number,
         v_line.dispensing_unit using errcode = '22023';
     end if;
     v_why := app.optional_text(v_rec.c ->> 'reason', 300, format('%s lot %s : motif', v_line.name, v_line.batch_number));
-    if v_qty <> v_line.quantity_available and v_why is null then
-      raise exception '% lot % : % compté(s) pour % attendu(s) ; indiquez le motif de l''écart.', v_line.name,
-        v_line.batch_number, v_qty, v_line.quantity_available using errcode = '22023';
+    begin
+      v_at := coalesce((v_rec.c ->> 'counted_at')::timestamptz, now());
+    exception when others then
+      raise exception '% lot % : heure du comptage illisible.', v_line.name, v_line.batch_number using errcode = '22023';
+    end;
+    if v_at > now() or v_at < v_row.started_at then
+      raise exception '% lot % : heure du comptage entre l''ouverture de l''inventaire et maintenant.', v_line.name,
+        v_line.batch_number using errcode = '22023';
+    end if;
+    -- Solde du lot à l'heure du comptage physique.
+    select coalesce(sum(m.quantity), 0) into v_theo from public.pharmacy_stock_movements m
+    where m.batch_id = v_line.batch_id and m.performed_at <= v_at;
+    v_cat := nullif(btrim(coalesce(v_rec.c ->> 'category', '')), '');
+    if v_qty = v_theo then
+      v_cat := null;
+    elsif v_why is null or v_cat is null then
+      raise exception '% lot % : l''écart doit être justifié (motif et nature de l''écart).', v_line.name,
+        v_line.batch_number using errcode = '22023';
+    elsif v_cat not in ('COUNT_ERROR', 'RECORDING_ERROR', 'LOSS', 'BREAKAGE', 'EXPIRED', 'THEFT_SUSPECTED',
+                        'UNEXPLAINED', 'SURPLUS') then
+      raise exception '% lot % : nature de l''écart inconnue.', v_line.name, v_line.batch_number using errcode = '22023';
     end if;
     update public.pharmacy_inventory_lines
-       set theoretical_quantity = v_line.quantity_available, counted_quantity = v_qty, unit_cost = v_line.unit_cost,
-           reason = v_why, counted_by = auth.uid(), counted_at = now()
+       set theoretical_quantity = v_theo, counted_quantity = v_qty, unit_cost = v_line.unit_cost,
+           reason = v_why, variance_category = v_cat, counted_by = auth.uid(), counted_at = v_at
      where id = v_line.id;
     v_line := null;
   end loop;
-  update public.pharmacy_inventories set updated_at = now() where id = v_row.id returning * into v_row;
+  update public.pharmacy_inventories
+     set updated_at = now(),
+         participant_ids = case when auth.uid() = any (participant_ids) then participant_ids
+                                else participant_ids || auth.uid() end
+   where id = v_row.id returning * into v_row;
   return v_row;
 end;
 $$;
@@ -461,7 +556,9 @@ begin
     raise exception 'Il reste % lot(s) à compter.', v_left using errcode = '22023';
   end if;
   update public.pharmacy_inventories
-     set status = 'SUBMITTED', submitted_by = auth.uid(), submitted_at = now()
+     set status = 'SUBMITTED', submitted_by = auth.uid(), submitted_at = now(),
+         participant_ids = case when auth.uid() = any (participant_ids) then participant_ids
+                                else participant_ids || auth.uid() end
    where id = v_row.id
   returning * into v_row;
   perform app.emit_event('pharmacy.inventory_submitted', 'pharmacy_inventory', v_row.id, v_row.facility_id, '{}'::jsonb);
@@ -494,7 +591,7 @@ begin
   if not app.has_permission('pharmacy.inventory_approve', v_row.facility_id) then
     raise exception 'Vous n''avez pas le droit de valider les inventaires de cet établissement.' using errcode = '42501';
   end if;
-  if auth.uid() in (v_row.started_by, v_row.submitted_by)
+  if auth.uid() = any (v_row.participant_ids || v_row.started_by)
      or exists (select 1 from public.pharmacy_inventory_lines l where l.inventory_id = v_row.id and l.counted_by = auth.uid()) then
     raise exception 'Vous avez participé à cet inventaire : la validation revient à une autre personne.'
       using errcode = '42501';
@@ -522,9 +619,11 @@ begin
     return v_row;
   end if;
 
+  perform set_config('sigap.pharmacy_inventory_approval', v_row.id::text, true);
   -- Lots dans un ordre fixe, verrou par produit comme les remises et retours.
   for v_line in
-    select l.id, l.batch_id, l.product_id, l.difference, l.unit_cost, l.reason, b.batch_number, b.quantity_available,
+    select l.id, l.batch_id, l.product_id, l.difference, l.unit_cost, l.reason, l.counted_at, b.batch_number,
+           b.quantity_available,
            p.name, p.dispensing_unit
     from public.pharmacy_inventory_lines l
     join public.pharmacy_batches b on b.id = l.batch_id
@@ -544,14 +643,18 @@ begin
                                                  quantity, unit_cost, reason, occurred_on, document_reference,
                                                  performed_by, inventory_line_id)
     values (v_row.organization_id, v_row.facility_id, v_line.batch_id, v_line.product_id, 'ADJUSTMENT',
-            v_line.difference, v_line.unit_cost, v_line.reason, v_row.counted_on, v_row.inventory_number, auth.uid(),
-            v_line.id);
+            v_line.difference, v_line.unit_cost, v_line.reason, (v_line.counted_at at time zone (select o.timezone from public.organizations o where o.id = v_row.organization_id))::date,
+            v_row.inventory_number, auth.uid(), v_line.id);
   end loop;
+  perform set_config('sigap.pharmacy_inventory_approval', '', true);
   update public.pharmacy_inventories
      set status = 'APPROVED', approved_by = auth.uid(), approved_at = now(), approval_note = v_note
    where id = v_row.id
   returning * into v_row;
-  perform app.emit_event('pharmacy.inventory_approved', 'pharmacy_inventory', v_row.id, v_row.facility_id, '{}'::jsonb);
+  perform app.emit_event('pharmacy.inventory_approved', 'pharmacy_inventory', v_row.id, v_row.facility_id,
+                         (select jsonb_build_object('variances', count(*), 'net_value', round(coalesce(sum(l.difference_value), 0)),
+                                                    'absolute_value', round(coalesce(sum(abs(l.difference_value)), 0)))
+                          from public.pharmacy_inventory_lines l where l.inventory_id = v_row.id and l.difference <> 0));
   return v_row;
 end;
 $$;
@@ -575,8 +678,9 @@ begin
   if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
     raise exception 'Cet inventaire a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
   end if;
-  if v_row.status not in ('OPEN', 'SUBMITTED') then
-    raise exception 'Cet inventaire est déjà terminé.' using errcode = '22023';
+  if v_row.status <> 'OPEN' then
+    raise exception 'Seul un inventaire en comptage s''abandonne (soumis, il attend la décision du valideur).'
+      using errcode = '22023';
   end if;
   if v_reason is null then
     raise exception 'Indiquez pourquoi l''inventaire est abandonné.' using errcode = '22023';
