@@ -1,8 +1,11 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
-import { RequestsOnly, StockOnly } from './components/StockOnly'
+import { InventoriesOnly, RequestsOnly, StockOnly } from './components/StockOnly'
 import { PharmacyCatalogPage } from './pages/PharmacyCatalogPage'
 import { PharmacyHome } from './pages/PharmacyHome'
+import { PharmacyInventoriesPage } from './pages/PharmacyInventoriesPage'
+import { PharmacyInventoryNewPage } from './pages/PharmacyInventoryNewPage'
+import { PharmacyInventoryPage } from './pages/PharmacyInventoryPage'
 import { PharmacyRequestFormPage } from './pages/PharmacyRequestFormPage'
 import { PharmacyRequestPage } from './pages/PharmacyRequestPage'
 import { PharmacyRequestsPage } from './pages/PharmacyRequestsPage'
@@ -41,6 +44,22 @@ export const pharmacyRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['pharmacy.view', 'admin.manage_users']} what="le pharmacien responsable"><PharmacyResponsiblePage /></RequirePermission>
       ),
+    },
+    {
+      path: 'inventaires',
+      element: <StockOnly><InventoriesOnly><PharmacyInventoriesPage /></InventoriesOnly></StockOnly>,
+    },
+    {
+      path: 'inventaires/nouveau',
+      element: (
+        <StockOnly>
+          <RequirePermission anyOf={['pharmacy.inventory']} what="l’ouverture des inventaires"><PharmacyInventoryNewPage /></RequirePermission>
+        </StockOnly>
+      ),
+    },
+    {
+      path: 'inventaires/:inventoryId',
+      element: <StockOnly><InventoriesOnly><PharmacyInventoryPage /></InventoriesOnly></StockOnly>,
     },
     { path: 'demandes', element: <RequestsOnly><PharmacyRequestsPage /></RequestsOnly> },
     {

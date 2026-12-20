@@ -268,3 +268,36 @@ export function checkServeLines(
   return null
 }
 
+
+// ---------------------------------------------------------------------------
+// Inventaire
+// ---------------------------------------------------------------------------
+
+/** Saisie d'un comptage (texte tel que tapé). */
+export interface CountDraft {
+  quantity: string
+  category: string
+  reason: string
+}
+
+/** Natures d'écart possibles selon le sens : un excédent n'est pas une perte, un manquant pas un excédent. */
+export const SHORTAGE_CATEGORIES = ['COUNT_ERROR', 'RECORDING_ERROR', 'LOSS', 'BREAKAGE', 'EXPIRED', 'THEFT_SUSPECTED', 'UNEXPLAINED']
+export const SURPLUS_CATEGORIES = ['SURPLUS', 'COUNT_ERROR', 'RECORDING_ERROR', 'UNEXPLAINED']
+
+export function varianceCategories(difference: number): string[] {
+  return difference > 0 ? SURPLUS_CATEGORIES : difference < 0 ? SHORTAGE_CATEGORIES : []
+}
+
+/**
+ * Ce que la base refuserait, dit avant l'envoi. `theoretical` = stock actuel du lot (la base le
+ * relève à nouveau à l'enregistrement).
+ */
+export function checkCountDraft(label: string, draft: CountDraft, theoretical: number): string | null {
+  const qty = parseWhole(draft.quantity)
+  if (qty == null || qty > 1_000_000) return `${label} : quantité comptée en chiffres, 0 si le lot est introuvable.`
+  const difference = qty - theoretical
+  if (difference === 0) return null
+  if (!draft.category || !varianceCategories(difference).includes(draft.category)) return `${label} : choisissez la nature de l’écart.`
+  if (!draft.reason.trim()) return `${label} : expliquez l’écart en quelques mots.`
+  return null
+}

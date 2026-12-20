@@ -1,5 +1,5 @@
 import type { BatchStatus } from '../types'
-import { BATCH_STATUS_LABELS, REQUEST_STATUS_LABELS } from './pharmacyDisplay'
+import { BATCH_STATUS_LABELS, INVENTORY_STATUS_LABELS, REQUEST_STATUS_LABELS } from './pharmacyDisplay'
 
 type Tone = 'red' | 'amber' | 'slate' | 'green'
 
@@ -33,4 +33,10 @@ export function RequestStatusBadge({ status }: { status: string }) {
 
 export function UrgentBadge() {
   return <Badge tone="red">Urgent</Badge>
+}
+
+const INVENTORY_TONES: Record<string, Tone> = { OPEN: 'amber', SUBMITTED: 'amber', APPROVED: 'green', CANCELLED: 'slate' }
+
+export function InventoryStatusBadge({ status }: { status: string }) {
+  return <Badge tone={INVENTORY_TONES[status] ?? 'slate'}>{INVENTORY_STATUS_LABELS[status] ?? status}</Badge>
 }
