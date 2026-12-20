@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(13);
+select plan(15);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -48,6 +48,29 @@ select is((select count(*)::int from r
            where not app.pharmacy_can_receive(user_id, '00000000-0000-4000-8000-000000000101',
                                               '00000000-0000-4000-8000-000000000001')), 0,
   'chaque personne listée passe la règle de la remise');
+
+-- La remise accepte la personne listée et refuse les autres -----------------------------------
+set local role authenticated;
+select pg_temp.login('1005');
+create temp table q as
+select public.submit_pharmacy_request(
+  p_facility_id => '00000000-0000-4000-8000-000000000101',
+  p_service_id => (select id from public.services where code = 'CONS' and facility_id = '00000000-0000-4000-8000-000000000101'),
+  p_reason => 'Réassort', p_lines => jsonb_build_array(jsonb_build_object(
+    'product_id', (select id from public.pharmacy_products where code = 'PARA-500'), 'quantity', 4))) as r;
+select pg_temp.login('1015');
+select public.review_pharmacy_request((select (r).id from q), 'APPROVE', (select (r).updated_at from q),
+  (select jsonb_agg(jsonb_build_object('item_id', i.id, 'quantity', 4)) from public.pharmacy_request_items i
+   where i.request_id = (select (r).id from q)));
+select throws_ok(format($$select public.serve_pharmacy_request(%L, %L, '00000000-0000-4000-8000-000000001004')$$,
+  (select (r).id from q), (select jsonb_agg(jsonb_build_object('item_id', i.id, 'quantity', 2))
+                            from public.pharmacy_request_items i where i.request_id = (select (r).id from q))),
+  '22023', null, 'la remise refuse la caisse (absente de la liste)');
+select lives_ok(format($$select public.serve_pharmacy_request(%L, %L, '00000000-0000-4000-8000-000000001003')$$,
+  (select (r).id from q), (select jsonb_agg(jsonb_build_object('item_id', i.id, 'quantity', 2))
+                            from public.pharmacy_request_items i where i.request_id = (select (r).id from q))),
+  'la remise accepte l’aide-soignant listé');
+reset role;
 
 -- Droits d'exécution ----------------------------------------------------------------------------
 select ok(not has_function_privilege('anon', 'public.pharmacy_receivers(uuid)', 'execute')

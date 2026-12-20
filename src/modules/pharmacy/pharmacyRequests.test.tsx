@@ -329,4 +329,36 @@ describe('le pharmacien examine, remet et clôt', () => {
     await userEvent.click(within(close).getByRole('button', { name: 'Clore la demande' }))
     await waitFor(() => expect(service.closeRequest).toHaveBeenCalledWith({ id: 'r1', reason: 'Patient sorti' }, expect.anything()))
   })
+
+  it('si le demandeur a modifié sa demande pendant l’examen : conflit expliqué, pas de plantage', async () => {
+    loginAs(PHARMACIEN)
+    service.getRequest.mockResolvedValue(detail({}, twoItems))
+    renderAt('/pharmacie/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Examiner la demande' })
+    const amox = await within(form).findByRole('group', { name: 'Ligne 1' })
+    await userEvent.type(within(amox).getByLabelText(/^Motif/), 'à voir')
+    // Entre-temps, le demandeur a renvoyé sa demande : nouvelles lignes.
+    service.getRequest.mockResolvedValue(detail({ updated_at: '2026-12-20T18:00:00Z' },
+      [item({ id: 'i9', quantity_requested: 10 })]))
+    service.reviewRequest.mockRejectedValue(new ServiceError('Cette demande a été modifiée entre-temps. Rechargez-la.', '40001'))
+    await userEvent.click(within(form).getByRole('button', { name: 'Valider la demande' }))
+    expect(await screen.findByText(/a modifié sa demande pendant l’examen/)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('vérifiez-la avant de réessayer')
+    expect(within(screen.getByRole('group', { name: 'Ligne 1' })).getByLabelText(/^Autorisé/)).toHaveValue('10')
+  })
+
+  it('propose le demandeur comme receveur et confirme le bon de sortie', async () => {
+    loginAs(PHARMACIEN)
+    service.listReceivers.mockResolvedValue([
+      { user_id: 'u-as', display_name: 'Koffi Aide-soignant', roles: 'Aide-soignant' },
+      { user_id: 'u-med', display_name: 'Dr Mensah', roles: 'Médecin généraliste' },
+    ])
+    service.serveRequest.mockResolvedValue({ id: 'h1', handover_number: 'BSP-2026-000001' } as never)
+    service.getRequest.mockResolvedValue(detail({ status: 'APPROVED' }, [item({ quantity_authorized: 21, decision: 'APPROVED' })]))
+    renderAt('/pharmacie/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Remettre au service' })
+    await waitFor(() => expect(within(form).getByLabelText('Reçu par')).toHaveValue('u-med'))
+    await userEvent.click(within(form).getByRole('button', { name: 'Remettre et sortir du stock' }))
+    expect(await screen.findByText('Bon de sortie BSP-2026-000001 enregistré : produits remis à Dr Mensah.')).toBeInTheDocument()
+  })
 })

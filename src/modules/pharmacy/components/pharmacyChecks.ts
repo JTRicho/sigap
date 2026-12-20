@@ -229,6 +229,7 @@ export function checkReviewLines(
       return `${label} : quantité autorisée entre 0 et ${item.quantity_requested} (la quantité demandée).`
     }
     const free = available(item.product_id)
+    if (qty > 0 && free == null) return `${label} : ce produit est suspendu ou retiré, il ne peut pas être autorisé.`
     if (qty > 0 && free != null && qty > free) {
       return `${label} : il n’en reste que ${formatQty(Math.max(free, 0), item.dispensing_unit ?? '')} de disponible.`
     }
@@ -259,7 +260,7 @@ export function checkServeLines(
     if (raw === '' || raw === '0') continue
     const qty = parseWhole(raw)
     if (qty == null || qty < 1 || qty > left) {
-      return `Ligne ${item.line_no} (${item.product_name}) : quantité remise entre 0 et ${formatQty(left, item.dispensing_unit ?? '')} (reste autorisé).`
+      return `Ligne ${item.line_no} (${item.product_name}) : quantité remise entre 0 et ${formatQty(left, item.dispensing_unit ?? '')} (reste autorisé ; vide ou 0 pour ne rien remettre maintenant).`
     }
     count += 1
   }
