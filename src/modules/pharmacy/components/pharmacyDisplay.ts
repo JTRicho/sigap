@@ -92,3 +92,16 @@ export function exitChoices(batch: { status: string; expiry_date: string }, prod
   if (batch.status === 'RECALLED' || productStatus === 'WITHDRAWN') out.push('RECALL')
   return out
 }
+
+export const SUPPLIER_TYPE_LABELS: Record<string, string> = {
+  WHOLESALER: 'Grossiste-répartiteur',
+  MANUFACTURER: 'Fabricant',
+  CENTRAL_PURCHASING: 'Centrale d’achat',
+  OTHER: 'Autre',
+}
+
+export const SUPPLIER_STATUS_LABELS: Record<string, string> = {
+  APPROVED: 'Agréé',
+  PENDING: 'En attente de justificatif',
+  SUSPENDED: 'Suspendu',
+}

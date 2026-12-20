@@ -145,7 +145,7 @@ describe('menu et accès', () => {
   it('le médecin n’a pas accès au stock', async () => {
     loginAs(MEDECIN)
     renderAt('/pharmacie')
-    expect(await screen.findByText(/le stock de la pharmacie/i)).toBeInTheDocument()
+    expect(await screen.findByText(/ne donne pas accès à la pharmacie/i)).toBeInTheDocument()
     expect(service.getStock).not.toHaveBeenCalled()
   })
 })

@@ -6,6 +6,11 @@ export const pharmacyKeys = {
   stock: (facilityId: string) => ['pharmacy', 'stock', facilityId] as const,
   product: (productId: string, facilityId: string) => ['pharmacy', 'product', productId, facilityId] as const,
   movements: (batchId: string) => ['pharmacy', 'movements', batchId] as const,
+  products: ['pharmacy', 'products'] as const,
+  settings: ['pharmacy', 'settings'] as const,
+  suppliers: ['pharmacy', 'suppliers'] as const,
+  responsibles: (facilityId: string) => ['pharmacy', 'responsibles', facilityId] as const,
+  pharmacists: (facilityId: string) => ['pharmacy', 'pharmacists', facilityId] as const,
 }
 
 export function useStock(facilityId: string) {
@@ -47,4 +52,57 @@ export function useSetBatchStatus() {
 export function useRecordStockExit() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.recordStockExit, onSettled: invalidate })
+}
+
+export function useProducts() {
+  return useQuery({ queryKey: pharmacyKeys.products, queryFn: service.listProducts })
+}
+
+export function useExpiryAlertDays() {
+  return useQuery({ queryKey: pharmacyKeys.settings, queryFn: service.getExpiryAlertDays })
+}
+
+export function useSuppliers(enabled = true) {
+  return useQuery({ queryKey: pharmacyKeys.suppliers, queryFn: service.listSuppliers, enabled })
+}
+
+export function useResponsibles(facilityId: string) {
+  return useQuery({
+    queryKey: pharmacyKeys.responsibles(facilityId),
+    queryFn: () => service.listResponsibles(facilityId),
+    enabled: facilityId !== '',
+  })
+}
+
+export function usePharmacists(facilityId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: pharmacyKeys.pharmacists(facilityId),
+    queryFn: () => service.listPharmacists(facilityId),
+    enabled: enabled && facilityId !== '',
+  })
+}
+
+export function useSaveProduct() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.saveProduct, onSettled: invalidate })
+}
+
+export function useSetExpiryAlertDays() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.setExpiryAlertDays, onSettled: invalidate })
+}
+
+export function useSaveSupplier() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.saveSupplier, onSettled: invalidate })
+}
+
+export function useDesignateResponsible() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.designateResponsible, onSettled: invalidate })
+}
+
+export function useEndResponsibility() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.endResponsibility, onSettled: invalidate })
 }

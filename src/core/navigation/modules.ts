@@ -145,8 +145,8 @@ export const APP_MODULES: AppModule[] = [
     path: '/pharmacie',
     color: 'pharmacy',
     icon: 'pill',
-    anyOf: ['pharmacy.view'],
-    description: 'Stock de la pharmacie à usage intérieur : lots, péremptions, demandes des services et inventaires.',
+    anyOf: ['pharmacy.view', 'admin.manage_users'],
+    description: 'Pharmacie à usage intérieur : stock, produits, fournisseurs, pharmacien responsable.',
   },
   {
     key: 'report',
