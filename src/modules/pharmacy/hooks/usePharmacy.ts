@@ -250,3 +250,8 @@ export function useMarkAdministrationError() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.markAdministrationError, onSettled: invalidate })
 }
+
+export function useRecordReturn() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.recordReturn, onSettled: invalidate })
+}

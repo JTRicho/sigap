@@ -222,10 +222,31 @@ export interface Handover extends HandoverRow {
   lines: HandoverLine[]
 }
 
+export type ReturnRow = Tables['pharmacy_returns']['Row']
+
+/** Retour à la pharmacie, avec les noms (lot : seulement pour qui voit le stock). */
+export interface PharmacyReturn extends ReturnRow {
+  returned_by_name: string | null
+  received_by_name: string | null
+  batch_number: string | null
+}
+
 export interface RequestDetail {
   request: PharmacyRequest
   items: RequestItem[]
   handovers: Handover[]
+  returns: PharmacyReturn[]
+}
+
+export interface RecordReturnInput {
+  requestItemId: string
+  batchId: string
+  quantity: number
+  returnedBy: string
+  accept: boolean
+  storageConfirmed: boolean
+  reason: string
+  requestId: string
 }
 
 export type AvailabilityRow = Functions['pharmacy_availability']['Returns'][number]
