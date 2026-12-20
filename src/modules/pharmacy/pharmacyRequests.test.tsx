@@ -389,7 +389,42 @@ describe('le pharmacien examine, remet et clôt', () => {
     expect(service.recordReturn.mock.calls[0][0]).toMatchObject({
       requestItemId: 'i1', batchId: 'b1', quantity: 4, returnedBy: 'u-as', accept: false, storageConfirmed: false, reason: 'Emballage ouvert',
     })
-    expect(await screen.findByText(/Retour RET-2026-000001 enregistré : 4 gélules/)).toBeInTheDocument()
+    expect(await screen.findByText(/Retour RET-2026-000001 enregistré : 4 gélules, .*Refusé, à détruire\./)).toBeInTheDocument()
+  })
+
+  it('retour remis en stock : le motif abandonné n’est pas envoyé ; annuler ferme le formulaire', async () => {
+    loginAs(PHARMACIEN)
+    service.getRequest.mockResolvedValue(detail({ status: 'SERVED' }, [item({ quantity_authorized: 21, quantity_served: 21, decision: 'APPROVED' })]))
+    renderAt('/pharmacie/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: /Enregistrer un retour/ }))
+    let form = screen.getByRole('form', { name: 'Enregistrer un retour' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Annuler' }))
+    expect(screen.queryByRole('form', { name: 'Enregistrer un retour' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Enregistrer un retour/ }))
+    form = screen.getByRole('form', { name: 'Enregistrer un retour' })
+    expect(await within(form).findByText(/Lot AMOX-L1/)).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText(/^Quantité rapportée/), '4')
+    await userEvent.selectOptions(await within(form).findByLabelText('Rapporté par'), 'u-as')
+    await userEvent.click(within(form).getByRole('radio', { name: /Refuser/ }))
+    await userEvent.type(within(form).getByLabelText('Motif du refus'), 'Emballage ouvert')
+    await userEvent.click(within(form).getByRole('radio', { name: /Remettre en stock/ }))
+    await userEvent.click(within(form).getByRole('checkbox', { name: /conditions de conservation/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer le retour' }))
+    await waitFor(() => expect(service.recordReturn).toHaveBeenCalled())
+    expect(service.recordReturn.mock.calls[0][0]).toMatchObject({ accept: true, storageConfirmed: true, reason: '' })
+    expect(await screen.findByText(/Remis en stock\./)).toBeInTheDocument()
+  })
+
+  it('retour d’un lot périmé : la remise en stock est impossible', async () => {
+    loginAs(PHARMACIEN)
+    service.listItemBatches.mockResolvedValue([{ batch_id: 'b1', batch_number: 'AMOX-L0', expiry_date: '2020-01-31', remaining: 10 }])
+    service.getRequest.mockResolvedValue(detail({ status: 'SERVED' }, [item({ quantity_authorized: 21, quantity_served: 21, decision: 'APPROVED' })]))
+    renderAt('/pharmacie/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: /Enregistrer un retour/ }))
+    const form = screen.getByRole('form', { name: 'Enregistrer un retour' })
+    expect(await within(form).findByText(/Lot AMOX-L0, périmé le/)).toBeInTheDocument()
+    expect(within(form).getByRole('radio', { name: /Remettre en stock/ })).toBeDisabled()
+    expect(within(form).getByText(/impossible, lot périmé/)).toBeInTheDocument()
   })
 
   it('le demandeur voit les retours de sa demande', async () => {
