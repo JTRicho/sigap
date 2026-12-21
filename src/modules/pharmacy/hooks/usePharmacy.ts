@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/pharmacyService'
 
 export const pharmacyKeys = {
@@ -294,4 +294,10 @@ export function useReviewInventory() {
 export function useCancelInventory() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.cancelInventory, onSettled: invalidate })
+}
+
+/** Un état ou le tableau de bord : clé = nom + paramètres ; rien n'est demandé tant que `enabled` est faux. */
+export function useReport<T>(name: string, params: unknown[], fn: () => Promise<T>, enabled = true) {
+  // Garder l'affichage précédent pendant le chargement d'une autre période (pas de page vide).
+  return useQuery({ queryKey: ['pharmacy', 'report', name, ...params], queryFn: fn, enabled, placeholderData: keepPreviousData })
 }

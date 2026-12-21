@@ -2,7 +2,9 @@ import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { InventoriesOnly, RequestsOnly, StockOnly } from './components/StockOnly'
 import { PharmacyCatalogPage } from './pages/PharmacyCatalogPage'
+import { PharmacyDashboardPage } from './pages/PharmacyDashboardPage'
 import { PharmacyHome } from './pages/PharmacyHome'
+import { PharmacyReportsPage } from './pages/PharmacyReportsPage'
 import { PharmacyInventoriesPage } from './pages/PharmacyInventoriesPage'
 import { PharmacyInventoryNewPage } from './pages/PharmacyInventoryNewPage'
 import { PharmacyInventoryPage } from './pages/PharmacyInventoryPage'
@@ -20,7 +22,7 @@ import { PharmacySuppliersPage } from './pages/PharmacySuppliersPage'
 export const pharmacyRoutes: RouteObject = {
   path: 'pharmacie',
   element: (
-    <RequirePermission anyOf={['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'admin.manage_users']} what="la pharmacie">
+    <RequirePermission anyOf={['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'pharmacy.reports', 'admin.manage_users']} what="la pharmacie">
       <Outlet />
     </RequirePermission>
   ),
@@ -44,6 +46,14 @@ export const pharmacyRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['pharmacy.view', 'admin.manage_users']} what="le pharmacien responsable"><PharmacyResponsiblePage /></RequirePermission>
       ),
+    },
+    {
+      path: 'tableau-de-bord',
+      element: <RequirePermission anyOf={['pharmacy.reports']} what="le tableau de bord de la pharmacie"><PharmacyDashboardPage /></RequirePermission>,
+    },
+    {
+      path: 'etats',
+      element: <RequirePermission anyOf={['pharmacy.reports']} what="les états de la pharmacie"><PharmacyReportsPage /></RequirePermission>,
     },
     {
       path: 'inventaires',
