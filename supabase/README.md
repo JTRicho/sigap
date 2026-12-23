@@ -227,3 +227,15 @@ ni l'issue). Le seed ajoute 5 salles de naissance et les numérotations GRO et A
 | `bed_board(établissement)`, `hospitalization_doctors(établissement)` | lecture pour les écrans |
 
 Toutes ces fonctions refusent (40001) un dossier modifié entre-temps. Ordre des verrous : patient, hospitalisation, lits.
+
+Soins :
+
+| Fonction | Rôle |
+| --- | --- |
+| `record_inpatient_visit(hospitalisation, observations, conduite, heure)` | visite du médecin (`hospitalization.visit`) |
+| `prescribe_care(...)` | prescrit un soin : une fois, à heures fixes, toutes les N heures ou si besoin (`hospitalization.prescribe_care`) |
+| `stop_care_order(prescription, date lue, motif, erreur)` | arrête un soin, ou signale une prescription écrite par erreur |
+| `perform_care(prescription, fait ou non, heure prévue, ...)` | l'infirmier note le soin ; un produit remis par la pharmacie est déduit dans le même geste (`hospitalization.care`) |
+| `record_nursing_note(hospitalisation, texte, sujet, important, heure)` | transmission (`hospitalization.care`) |
+| `mark_care_error(type, saisie, date lue, motif)` | l'auteur signale une visite, une transmission ou un soin saisi par erreur |
+| `care_plan(établissement, début, fin, hospitalisation, service)` | plan de soins : heures prévues (calculées) et soins notés |
