@@ -10,7 +10,7 @@ import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import { imagingRequestPath } from './components/imagingPaths'
 import * as imagingService from './services/imagingService'
-import type { ImagingExamChoice, ImagingOrder } from './types'
+import type { ImagingExamChoice, ImagingItemDetail, ImagingOrderDetail, ImagingReport } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -23,6 +23,8 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
 vi.mock('./services/imagingService', () => ({
   listExams: vi.fn(), requestOrder: vi.fn(), requestExternalOrder: vi.fn(), listPendingExams: vi.fn(), getPregnancyCheck: vi.fn(),
   cancelOrder: vi.fn(), listForPatient: vi.fn(), getOrder: vi.fn(), getOrderBilling: vi.fn(), getWorklist: vi.fn(),
+  scheduleOrder: vi.fn(), performExam: vi.fn(), redoExam: vi.fn(), markNotDone: vi.fn(), restoreItem: vi.fn(), saveReport: vi.fn(),
+  validateReport: vi.fn(), correctReport: vi.fn(), listCatalogExams: vi.fn(), listImagingServices: vi.fn(), saveExam: vi.fn(),
 }))
 
 const auth = vi.mocked(authService)
@@ -35,6 +37,13 @@ const MEDECIN: UserContext = {
 }
 const ACCUEIL: UserContext = {
   ...BASE_USER, userId: 'u-acc', displayName: 'Accueil', permissions: ['patient.view', 'imaging.request_external'],
+}
+const MANIP: UserContext = {
+  ...BASE_USER, userId: 'u-man', displayName: 'Luc', permissions: ['patient.view', 'imaging.view', 'imaging.perform', 'imaging.request_external'],
+}
+const RADIO: UserContext = {
+  ...BASE_USER, userId: 'u-rad', displayName: 'Dr Radio',
+  permissions: ['patient.view', 'imaging.view', 'imaging.perform', 'imaging.report', 'imaging.manage_catalog', 'imaging.request_external'],
 }
 const CAISSIER: UserContext = {
   ...BASE_USER, userId: 'u-cai', displayName: 'Caissier', permissions: ['patient.view', 'billing.create', 'payment.create'],
@@ -57,16 +66,35 @@ const EXAMS: ImagingExamChoice[] = [
     uses_contrast: false, preparation: 'Venir à jeun depuis 6 heures.', price: 12000 },
 ]
 
+function itemOf(over: Partial<ImagingItemDetail> = {}): ImagingItemDetail {
+  return {
+    id: 'i1', status: 'PENDING', side: null, version: 1, not_done_reason: null, exam_id: 'e-tho', exam_name: 'Radiographie du thorax',
+    preparation: null, uses_contrast: false, updated_at: 'v1', performance_id: null, performances: [], reports: [],
+    exam: { modality: 'XRAY', uses_radiation: true, uses_contrast: false, report_technique: 'Cliché de face.', report_findings: 'Cœur ___.', report_conclusion: 'Normal.' },
+    ...over,
+  }
+}
+
+const PERFORMED = {
+  status: 'PERFORMED' as const, performance_id: 'pf1',
+  performances: [{ id: 'pf1', status: 'DONE', performed_at: '2026-12-23T09:00:00Z', performed_by_name: 'Luc', images_count: 2, dose: null,
+    pregnancy: 'NO', pregnancy_note: null, contrast_product: null, note: null, created_at: 'a' } as never],
+}
+
+function reportOf(over: Partial<ImagingReport> = {}): ImagingReport {
+  return {
+    id: 'r1', version: 1, performance_id: 'pf1', technique: null, findings: 'Poumons clairs', conclusion: 'Thorax normal', is_critical: false,
+    critical_notice: null, correction_reason: null, validated_at: '2026-12-23T10:00:00Z', validated_by_name: 'Dr Radio', written_by_name: 'Dr Radio', ...over,
+  } as ImagingReport
+}
+
 const ORDER = {
   id: 'io1', organization_id: 'o1', facility_id: 'f1', patient_id: 'p1', order_number: 'RAD-2026-000001', consultation_id: 'c1',
   antenatal_visit_id: null, surgery_id: null, prescriber_id: 'u-med', prescriber_name: 'Dr Mensah', priority: 'ROUTINE',
   clinical_info: 'Toux depuis 3 semaines', status: 'REQUESTED', requested_at: '2026-12-23T08:00:00Z', scheduled_at: null,
   schedule_note: null, cancelled_at: null, cancel_reason: null, external_contact: null,
-  items: [
-    { id: 'i1', status: 'PENDING', side: null, version: 1, not_done_reason: null, exam_id: 'e-tho', exam_name: 'Radiographie du thorax', preparation: null },
-    { id: 'i2', status: 'PENDING', side: 'LEFT', version: 1, not_done_reason: null, exam_id: 'e-gen', exam_name: 'Radiographie du genou', preparation: null },
-  ],
-} as unknown as ImagingOrder
+  items: [itemOf(), itemOf({ id: 'i2', side: 'LEFT', exam_id: 'e-gen', exam_name: 'Radiographie du genou' })],
+} as unknown as ImagingOrderDetail
 
 function loginAs(user: UserContext) {
   auth.onSessionChange.mockImplementation((callback) => {
@@ -238,7 +266,7 @@ describe('accueil de la radiologie et dossier du patient', () => {
     service.getWorklist.mockResolvedValue([{
       imaging_order_id: 'io1', order_number: 'RAD-2026-000001', priority: 'URGENT', status: 'REQUESTED', requested_at: '2026-12-23T08:00:00Z',
       scheduled_at: null, completed_at: null, patient_id: 'p1', patient_name: 'DOSSOU Aïcha', patient_number: 'PAT-2026-000002',
-      prescriber_name: 'Dr Mensah', payment: 'NOT_BILLED',
+      prescriber_name: 'Dr Mensah', payment: 'NOT_BILLED', can_perform: true,
       items: [{ id: 'i1', name: 'Radiographie du genou', modality: 'XRAY', side: 'RIGHT', status: 'PENDING' }],
     } as never])
     renderAt('/radiologie')
@@ -251,5 +279,257 @@ describe('accueil de la radiologie et dossier du patient', () => {
     renderAt('/radiologie')
     expect(await screen.findByText(/l’espace de la radiologie/)).toBeInTheDocument()
     expect(service.getWorklist).not.toHaveBeenCalled()
+  })
+})
+
+describe('réalisation par le manipulateur', () => {
+  function paid(items: ImagingItemDetail[], over: Partial<ImagingOrderDetail> = {}) {
+    service.getOrderBilling.mockResolvedValue({ status: 'PAID', invoice_number: 'FAC-1' })
+    service.getOrder.mockResolvedValue({ ...ORDER, ...over, items })
+  }
+
+  it('pas payé et pas urgent : pas de réalisation', async () => {
+    loginAs(MANIP)
+    service.getOrder.mockResolvedValue({ ...ORDER, items: [itemOf()] })
+    renderAt('/radiologie/demandes/io1')
+    expect(await screen.findByText(/Pas encore payé/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Noter l’examen réalisé' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Examen non réalisé' })).toBeInTheDocument()
+  })
+
+  it('identité, côté et grossesse obligatoires', async () => {
+    loginAs(MANIP)
+    paid([itemOf({ side: 'LEFT', exam_name: 'Radiographie du genou' })])
+    service.getPregnancyCheck.mockResolvedValue({ question: true, known: false })
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Noter l’examen réalisé' }))
+    const save = screen.getByRole('button', { name: 'Enregistrer l’examen réalisé' })
+    await screen.findByText(/peut-elle être enceinte \?/)
+    await userEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent('Vérifiez l’identité')
+    await userEvent.click(screen.getByLabelText(/J’ai vérifié l’identité/))
+    await userEvent.click(screen.getByLabelText('côté droit'))
+    await userEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent('Le côté demandé est : côté gauche')
+    await userEvent.click(screen.getByLabelText('côté gauche'))
+    await userEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent('Demandez à la patiente')
+    await userEvent.click(screen.getByLabelText(/Peut-être/))
+    await userEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent('quel médecin a donné son accord')
+    await userEvent.type(screen.getByLabelText(/Pourquoi l’examen est nécessaire/), 'Fracture, accord Dr Mensah')
+    expect(service.performExam).not.toHaveBeenCalled()
+    await userEvent.click(save)
+    await waitFor(() => expect(service.performExam).toHaveBeenCalled())
+    expect(service.performExam.mock.calls[0][0]).toMatchObject({
+      itemId: 'i1', expectedUpdatedAt: 'v1', side: 'LEFT', pregnancy: 'POSSIBLE', pregnancyNote: 'Fracture, accord Dr Mensah', contrastProduct: '',
+    })
+  })
+
+  it('contraste prévu : produit et vérifications obligatoires', async () => {
+    loginAs(MANIP)
+    const base = itemOf()
+    paid([itemOf({ exam_name: 'Scanner', uses_contrast: true, exam: { ...base.exam, uses_contrast: true } })])
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Noter l’examen réalisé' }))
+    await userEvent.click(screen.getByLabelText(/J’ai vérifié l’identité/))
+    const save = screen.getByRole('button', { name: 'Enregistrer l’examen réalisé' })
+    await waitFor(async () => {
+      await userEvent.click(save)
+      expect(screen.getByRole('alert')).toHaveTextContent('Indiquez si un produit de contraste')
+    })
+    await userEvent.click(screen.getByLabelText('Oui'))
+    await userEvent.type(screen.getByLabelText('Produit et quantité'), 'Iohexol')
+    await userEvent.click(save)
+    expect(screen.getByRole('alert')).toHaveTextContent('Vérifiez les allergies')
+    await userEvent.click(screen.getByLabelText(/Allergies vérifiées avant/))
+    await userEvent.click(save)
+    await waitFor(() => expect(service.performExam).toHaveBeenCalled())
+    expect(service.performExam.mock.calls[0][0]).toMatchObject({ contrastProduct: 'Iohexol', contrastChecked: true })
+  })
+
+  it('compte rendu commencé : le manipulateur ne peut plus faire refaire, ni écrire', async () => {
+    loginAs(MANIP)
+    paid([itemOf({ ...PERFORMED, status: 'REPORTED' })])
+    renderAt('/radiologie/demandes/io1')
+    expect(await screen.findByText('Compte rendu en cours')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Examen à refaire' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Conclusion')).not.toBeInTheDocument()
+  })
+})
+
+describe('compte rendu par le radiologue', () => {
+  function order(item: ImagingItemDetail) {
+    service.getOrderBilling.mockResolvedValue({ status: 'PAID', invoice_number: 'FAC-1' })
+    service.getOrder.mockResolvedValue({ ...ORDER, status: 'IN_PROGRESS', items: [item] })
+  }
+
+  it('modèle : « ___ » bloque ; puis le texte affiché est enregistré et validé après confirmation', async () => {
+    loginAs(RADIO)
+    order(itemOf(PERFORMED))
+    service.saveReport.mockResolvedValue({ updated_at: 'v2' })
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Partir du modèle (examen normal)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Valider le compte rendu' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Il reste des « ___ »')
+    await userEvent.clear(screen.getByLabelText('Résultats'))
+    await userEvent.type(screen.getByLabelText('Résultats'), 'Coeur normal')
+    await userEvent.click(screen.getByRole('button', { name: 'Valider le compte rendu' }))
+    expect(service.saveReport).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Oui, valider' }))
+    await waitFor(() => expect(service.validateReport.mock.calls[0]?.[0]).toEqual({ itemId: 'i1', expectedUpdatedAt: 'v2' }))
+    expect(service.saveReport.mock.calls[0][0]).toMatchObject({ expectedUpdatedAt: 'v1', findings: 'Coeur normal', conclusion: 'Normal.' })
+  })
+
+  it('résultat grave : dire qui a été prévenu', async () => {
+    loginAs(RADIO)
+    order(itemOf({ ...PERFORMED, status: 'REPORTED', reports: [reportOf({ validated_at: null, is_critical: true })] }))
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Valider le compte rendu' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('qui a été prévenu')
+  })
+
+  it('modifié sur un autre poste : le texte reste à l’écran, rien n’est écrasé', async () => {
+    loginAs(RADIO)
+    order(itemOf(PERFORMED))
+    service.saveReport.mockRejectedValue(new ServiceError('Cet examen a été modifié entre-temps. Rechargez-le.', '40001'))
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.type(await screen.findByLabelText('Conclusion'), 'Mon texte')
+    service.getOrder.mockResolvedValue({ ...ORDER, status: 'IN_PROGRESS', items: [itemOf({ ...PERFORMED, status: 'REPORTED', updated_at: 'v9',
+      reports: [reportOf({ validated_at: null, conclusion: 'Texte du collègue' })] })] })
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
+    const show = await screen.findByRole('button', { name: /afficher la version enregistrée/ })
+    expect(screen.getByLabelText('Conclusion')).toHaveValue('Mon texte')
+    await userEvent.click(show)
+    expect(screen.getByLabelText('Conclusion')).toHaveValue('Texte du collègue')
+  })
+
+  it('compte rendu validé par un autre pendant que j’écris : mon texte reste lisible', async () => {
+    loginAs(RADIO)
+    order(itemOf(PERFORMED))
+    service.saveReport.mockRejectedValue(new ServiceError('Modifié entre-temps', '40001'))
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.type(await screen.findByLabelText('Conclusion'), 'Mon texte')
+    order(itemOf({ ...PERFORMED, status: 'VALIDATED', updated_at: 'v9', reports: [reportOf()] }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
+    await userEvent.click(await screen.findByRole('button', { name: /afficher la version enregistrée/ }))
+    await waitFor(() => expect(screen.queryByLabelText('Conclusion')).not.toBeInTheDocument())
+    expect(screen.getByText('Thorax normal')).toBeInTheDocument()
+  })
+
+  it('correction publiée par un autre pendant la mienne : mon texte reste à l’écran', async () => {
+    loginAs(RADIO)
+    order(itemOf({ ...PERFORMED, status: 'VALIDATED', reports: [reportOf()] }))
+    service.correctReport.mockRejectedValue(new ServiceError('Modifié entre-temps', '40001'))
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Corriger le compte rendu' }))
+    await userEvent.type(screen.getByLabelText('Conclusion'), ' (moi)')
+    await userEvent.type(screen.getByLabelText('Motif de la correction'), 'Oubli')
+    await userEvent.click(screen.getByRole('button', { name: 'Valider la correction' }))
+    order(itemOf({ ...PERFORMED, status: 'VALIDATED', version: 2, updated_at: 'v9', reports: [reportOf(), reportOf({ id: 'r2', version: 2, conclusion: 'Autre' })] }))
+    await userEvent.click(screen.getByRole('button', { name: 'Oui, valider' }))
+    expect(await screen.findByRole('button', { name: /afficher la version enregistrée/ })).toBeInTheDocument()
+    expect(screen.getByLabelText('Conclusion')).toHaveValue('Thorax normal (moi)')
+  })
+
+  it('réponse perdue mais texte enregistré : on continue sans faux conflit', async () => {
+    loginAs(RADIO)
+    order(itemOf(PERFORMED))
+    service.saveReport.mockRejectedValue(new ServiceError('Réseau', null))
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.type(await screen.findByLabelText('Conclusion'), 'Normal')
+    order(itemOf({ ...PERFORMED, status: 'REPORTED', updated_at: 'v2', reports: [reportOf({ validated_at: null, findings: null, conclusion: 'Normal' })] }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
+    expect(await screen.findByText('Brouillon enregistré.')).toBeInTheDocument()
+    expect(screen.queryByText('Réseau')).not.toBeInTheDocument()
+  })
+
+  it('correction publiée mais réponse perdue : le formulaire se ferme, sans fausse alerte', async () => {
+    loginAs(RADIO)
+    order(itemOf({ ...PERFORMED, status: 'VALIDATED', reports: [reportOf()] }))
+    service.correctReport.mockRejectedValue(new ServiceError('Réseau', null))
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Corriger le compte rendu' }))
+    await userEvent.type(screen.getByLabelText('Conclusion'), ' (moi)')
+    await userEvent.type(screen.getByLabelText('Motif de la correction'), 'Oubli')
+    await userEvent.click(screen.getByRole('button', { name: 'Valider la correction' }))
+    order(itemOf({ ...PERFORMED, status: 'VALIDATED', version: 2, updated_at: 'v9',
+      reports: [reportOf(), reportOf({ id: 'r2', version: 2, conclusion: 'Thorax normal (moi)', correction_reason: 'Oubli' })] }))
+    await userEvent.click(screen.getByRole('button', { name: 'Oui, valider' }))
+    await waitFor(() => expect(screen.queryByLabelText('Conclusion')).not.toBeInTheDocument())
+    expect(screen.getByText('Thorax normal (moi)')).toBeInTheDocument()
+    expect(screen.queryByText(/modifié sur un autre poste/)).not.toBeInTheDocument()
+  })
+
+  it('quitter la page avec un texte non enregistré demande confirmation', async () => {
+    loginAs(RADIO)
+    order(itemOf(PERFORMED))
+    const router = renderAt('/radiologie/demandes/io1?retour=%2Fradiologie')
+    await userEvent.type(await screen.findByLabelText('Conclusion'), 'Mon texte')
+    await userEvent.click(screen.getByRole('link', { name: 'Retour' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Rester et enregistrer' }))
+    expect(screen.getByLabelText('Conclusion')).toHaveValue('Mon texte')
+    await userEvent.click(screen.getByRole('link', { name: 'Retour' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Quitter sans enregistrer' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/radiologie'))
+  })
+
+  it('résultats du modèle normal et conclusion différente : avertissement', async () => {
+    loginAs(RADIO)
+    const base = itemOf(PERFORMED)
+    order({ ...base, exam: { ...base.exam, report_findings: 'Os normaux.' } })
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Partir du modèle (examen normal)' }))
+    await userEvent.type(screen.getByLabelText('Conclusion'), ' Fracture')
+    await userEvent.click(screen.getByRole('button', { name: 'Valider le compte rendu' }))
+    expect(screen.getByText(/encore ceux du modèle normal/)).toBeInTheDocument()
+  })
+
+  it('correction : motif obligatoire', async () => {
+    loginAs(RADIO)
+    order(itemOf({ ...PERFORMED, status: 'VALIDATED', reports: [reportOf()] }))
+    renderAt('/radiologie/demandes/io1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Corriger le compte rendu' }))
+    await userEvent.type(screen.getByLabelText('Conclusion'), ' sauf côte')
+    await userEvent.click(screen.getByRole('button', { name: 'Valider la correction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('motif de la correction')
+    await userEvent.type(screen.getByLabelText('Motif de la correction'), 'Oubli')
+    await userEvent.click(screen.getByRole('button', { name: 'Valider la correction' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Oui, valider' }))
+    await waitFor(() => expect(service.correctReport.mock.calls[0]?.[0]).toMatchObject({ conclusion: 'Thorax normal sauf côte', reason: 'Oubli', expectedUpdatedAt: 'v1' }))
+  })
+
+  it('examen refait après validation : l’ancien compte rendu est ANNULÉ, pour le médecin aussi', async () => {
+    loginAs(MEDECIN)
+    order(itemOf({ version: 2, performances: [{ ...PERFORMED.performances[0] as object, status: 'REJECTED', reject_reason: 'Mauvais patient', rejected_at: '2026-12-23T11:00:00Z' } as never],
+      reports: [reportOf()] }))
+    renderAt('/radiologie/demandes/io1')
+    expect(await screen.findByText(/Le compte rendu précédent est ANNULÉ/)).toBeInTheDocument()
+    expect(screen.getByText(/^ANNULÉ : l’examen a été noté/)).toBeInTheDocument()
+  })
+})
+
+describe('catalogue de la radiologie', () => {
+  it('le radiologue modifie un modèle, sans changer l’acte ; le manipulateur n’y entre pas', async () => {
+    loginAs(RADIO)
+    service.listCatalogExams.mockResolvedValue([{ id: 'e-tho', code: 'THORAX', name: 'Radiographie du thorax', modality: 'XRAY', requires_side: false,
+      uses_contrast: false, preparation: null, report_technique: null, report_findings: 'Poumons clairs', report_conclusion: null, display_order: 1,
+      is_active: true, updated_at: 'v1', service_catalog_id: 's1', service: { code: 'RAD-THORAX', unit_price: 8000, tax_rate: 0, is_active: true } } as never])
+    service.listImagingServices.mockResolvedValue([{ id: 's1', code: 'RAD-THORAX', name: 'Thorax', unit_price: 8000, tax_rate: 0, is_active: true, used_by_exam_id: 'e-tho' }])
+    service.saveExam.mockResolvedValue({ id: 'e-tho' })
+    renderAt('/radiologie/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: 'Radiographie du thorax' }))
+    expect(screen.getByLabelText(/Acte du catalogue des prix/)).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Modèle : conclusion'), 'Normal')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer l’examen' }))
+    expect(await screen.findByText('Examen enregistré.')).toBeInTheDocument()
+    expect(service.saveExam.mock.calls[0][0]).toMatchObject({ id: 'e-tho', serviceCatalogId: 's1', conclusion: 'Normal', expectedUpdatedAt: 'v1' })
+  })
+
+  it('le manipulateur n’ouvre pas le catalogue', async () => {
+    loginAs(MANIP)
+    renderAt('/radiologie/catalogue')
+    expect(await screen.findByText(/accès au catalogue de la radiologie/)).toBeInTheDocument()
+    expect(service.listCatalogExams).not.toHaveBeenCalled()
   })
 })

@@ -6,9 +6,12 @@ export const imagingKeys = {
   exams: ['imaging', 'exams'] as const,
   patient: (patientId: string) => ['imaging', 'patient', patientId] as const,
   pending: (patientId: string, facilityId: string, examIds: string[]) => ['imaging', 'pending', patientId, facilityId, examIds] as const,
-  pregnancy: (patientId: string, facilityId: string) => ['imaging', 'pregnancy', patientId, facilityId] as const,
+  // Hors de « imaging » : relue à chaque ouverture, mais pas après la réalisation (la base ne la donne alors plus).
+  pregnancy: (patientId: string, facilityId: string) => ['imaging-pregnancy', patientId, facilityId] as const,
   billing: (orderId: string) => ['imaging', 'billing', orderId] as const,
   detail: (orderId: string) => ['imaging', 'detail', orderId] as const,
+  catalog: ['imaging', 'catalog'] as const,
+  services: ['imaging', 'services'] as const,
   worklist: (facilityId: string, since: string) => ['imaging', 'worklist', facilityId, since] as const,
 }
 
@@ -32,6 +35,7 @@ export function usePregnancyCheck(patientId: string, facilityId: string, enabled
   return useQuery({
     queryKey: imagingKeys.pregnancy(patientId, facilityId),
     queryFn: () => service.getPregnancyCheck(patientId, facilityId),
+    staleTime: 0,
     enabled: enabled && patientId !== '' && facilityId !== '',
   })
 }
@@ -45,7 +49,7 @@ export function usePatientImagingOrders(patientId: string, enabled: boolean) {
 }
 
 export function useImagingOrder(orderId: string) {
-  return useQuery({ queryKey: imagingKeys.detail(orderId), queryFn: () => service.getOrder(orderId), enabled: orderId !== '' })
+  return useQuery({ queryKey: imagingKeys.detail(orderId), queryFn: () => service.getOrder(orderId), enabled: orderId !== '', staleTime: 0 })
 }
 
 /** Où en est le paiement (à payer, payé, dispensé…). */
@@ -54,6 +58,9 @@ export function useImagingBilling(orderId: string, enabled: boolean) {
     queryKey: imagingKeys.billing(orderId),
     queryFn: () => service.getOrderBilling(orderId),
     enabled: enabled && orderId !== '',
+    staleTime: 0,
+    // Le patient paie pendant que la radiologie attend devant l'écran.
+    refetchInterval: ({ state }) => (state.data?.status === 'PAID' || state.data?.status === 'WAIVED' ? false : 30_000),
   })
 }
 
@@ -90,4 +97,39 @@ export function useRequestExternalImagingOrder() {
 }
 export function useCancelImagingOrder() {
   return useImagingMutation(({ orderId, reason }: { orderId: string; reason: string }) => service.cancelOrder(orderId, reason))
+}
+
+export function useScheduleOrder() {
+  return useImagingMutation(service.scheduleOrder)
+}
+export function usePerformExam() {
+  return useImagingMutation(service.performExam)
+}
+export function useRedoExam() {
+  return useImagingMutation(service.redoExam)
+}
+export function useMarkNotDone() {
+  return useImagingMutation(service.markNotDone)
+}
+export function useRestoreItem() {
+  return useImagingMutation(service.restoreItem)
+}
+export function useSaveReport() {
+  return useImagingMutation(service.saveReport)
+}
+export function useValidateReport() {
+  return useImagingMutation(service.validateReport)
+}
+export function useCorrectReport() {
+  return useImagingMutation(service.correctReport)
+}
+
+export function useImagingCatalog() {
+  return useQuery({ queryKey: imagingKeys.catalog, queryFn: service.listCatalogExams })
+}
+export function useImagingServices() {
+  return useQuery({ queryKey: imagingKeys.services, queryFn: service.listImagingServices })
+}
+export function useSaveExam() {
+  return useImagingMutation(service.saveExam)
 }

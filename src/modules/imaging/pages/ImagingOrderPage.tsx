@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useBlocker, useParams, useSearchParams } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -9,8 +9,10 @@ import { PriorityBadge } from '@/modules/laboratory/components/Parts'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
-import { ITEM_STATUS_LABELS, examLabel, paymentDisplay } from '../components/imagingDisplay'
+import { paymentDisplay } from '../components/imagingDisplay'
+import { ItemCard } from '../components/ItemCard'
 import { OrderStatusBadge } from '../components/OrderStatusBadge'
+import { ScheduleSection } from '../components/ScheduleSection'
 import { useCancelImagingOrder, useImagingBilling, useImagingOrder } from '../hooks/useImaging'
 import type { ImagingOrderStatus, ImagingPriority } from '../types'
 
@@ -37,7 +39,10 @@ function CancelForm({ orderId, onDone }: { orderId: string; onDone: () => void }
   )
 }
 
-/** Détail d'une demande de radiologie : examens, paiement, rendez-vous, annulation avant toute réalisation. */
+/**
+ * Détail d'une demande de radiologie. Prescripteur : examens, paiement, comptes rendus validés,
+ * annulation avant toute réalisation. Radiologie : rendez-vous, réalisation, compte rendu.
+ */
 export function ImagingOrderPage() {
   const { orderId = '' } = useParams()
   const [params] = useSearchParams()
@@ -46,6 +51,19 @@ export function ImagingOrderPage() {
   const canRequest = useCan('imaging.request')
   const canPerform = useCan('imaging.perform')
   const [cancelling, setCancelling] = useState(false)
+  // Comptes rendus pas encore enregistrés : on prévient avant de quitter la page ou de fermer l'onglet.
+  const [unsaved, setUnsaved] = useState<string[]>([])
+  const onDirty = useCallback((id: string, dirty: boolean) => {
+    setUnsaved((ids) => (ids.includes(id) === dirty ? ids : dirty ? [...ids, id] : ids.filter((x) => x !== id)))
+  }, [])
+  const hasUnsaved = unsaved.length > 0
+  const blocker = useBlocker(hasUnsaved)
+  useEffect(() => {
+    if (!hasUnsaved) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [hasUnsaved])
   const patientQuery = usePatient(order?.patient_id ?? '')
   const patient = patientQuery.data?.patient
   const backTo = safeReturn(params.get('retour'), order ? `/patients/${order.patient_id}` : '/patients')
@@ -54,6 +72,13 @@ export function ImagingOrderPage() {
   // Pas d'annulation sans savoir de quel patient il s'agit.
   const canCancel = patient !== undefined && order?.status === 'REQUESTED' && (canRequest || canPerform)
   const payment = order && billing.data ? paymentDisplay(billing.data.status, order.items) : undefined
+  const hasPending = order?.items.some((i) => i.status === 'PENDING') ?? false
+  const patientLine = patient ? `${patientFullName(patient)}, ${patient.patient_number}, ${patientSexAge(patient)}` : ''
+  const payable = order?.priority === 'URGENT' || billing.data?.status === 'PAID' || billing.data?.status === 'WAIVED'
+  const waitingReason = billing.isPending ? 'Vérification du paiement…'
+    : billing.isError ? 'Paiement impossible à vérifier : rechargez la page.'
+      : billing.data.status === 'WAIVER_PENDING' ? 'Dispense de paiement demandée : attendez la réponse du responsable.'
+        : 'Pas encore payé : le patient passe d’abord à la caisse.'
   const toPay = payment?.toPay ?? false
 
   return (
@@ -66,6 +91,18 @@ export function ImagingOrderPage() {
         <p className="text-slate-700">Cette demande de radiologie est introuvable.</p>
       ) : (
         <div className="max-w-4xl space-y-4">
+          {blocker.state === 'blocked' && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title" className="max-w-md space-y-3 rounded-sm bg-white p-5"
+                onKeyDown={(e) => { if (e.key === 'Escape') blocker.reset() }}>
+                <p id="unsaved-title" className="font-semibold text-slate-900">Le compte rendu n’est pas enregistré. Si vous quittez, votre texte sera perdu.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="module" autoFocus onClick={() => blocker.reset()}>Rester et enregistrer</Button>
+                  <Button variant="outline" onClick={() => blocker.proceed()}>Quitter sans enregistrer</Button>
+                </div>
+              </div>
+            </div>
+          )}
           {!patient && (patientQuery.isPending
             ? <p className="text-slate-600">Chargement du patient…</p>
             : <p role="alert" className="text-red-800">Impossible d’afficher le nom du patient : rechargez la page avant de continuer.</p>)}
@@ -90,7 +127,7 @@ export function ImagingOrderPage() {
             {order.external_contact && (<><dt className="text-slate-600">Téléphone du prescripteur</dt><dd>{order.external_contact}</dd></>)}
             <dt className="text-slate-600">Motif</dt>
             <dd className="whitespace-pre-line">{order.clinical_info}</dd>
-            {order.scheduled_at && (
+            {order.scheduled_at && !(canPerform && hasPending) && (
               <><dt className="text-slate-600">Rendez-vous</dt>
                 <dd>{formatDayTime(order.scheduled_at)}{order.schedule_note ? ` : ${order.schedule_note}` : ''}</dd></>
             )}
@@ -109,26 +146,23 @@ export function ImagingOrderPage() {
             )}
           </dl>
 
+          {canPerform && patient && order.status !== 'CANCELLED' && hasPending && (
+            <ScheduleSection orderId={order.id} updatedAt={order.updated_at} scheduledAt={order.scheduled_at} note={order.schedule_note} />
+          )}
+
           <section aria-labelledby="imaging-items">
             <h3 id="imaging-items" className="mb-1 font-semibold text-(--mod)">Examens demandés</h3>
-            <ul className="divide-y divide-slate-200 rounded-sm border border-slate-200 text-sm">
+            <ul className="divide-y divide-slate-200 rounded-sm border border-slate-200">
               {order.items.map((i) => (
-                <li key={i.id} className="px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-slate-900">{examLabel(i.exam_name, i.side)}</span>
-                    {i.uses_contrast && <span className="text-xs text-slate-700">avec produit de contraste</span>}
-                    {order.status !== 'CANCELLED' && <span className="ml-auto text-slate-700">{ITEM_STATUS_LABELS[i.status]}</span>}
-                  </div>
-                  {i.status === 'PENDING' && order.status !== 'CANCELLED' && i.preparation && (
-                    <p className="text-xs text-slate-600">À dire au patient : {i.preparation}</p>
-                  )}
-                  {i.not_done_reason && <p className="text-xs text-slate-700">Motif : {i.not_done_reason}</p>}
-                </li>
+                <ItemCard key={i.id} item={i} patientId={order.patient_id} facilityId={order.facility_id} patientLine={patientLine}
+                  clinicalInfo={order.clinical_info} onDirty={onDirty} payable={payable} waitingReason={waitingReason}
+                  // Aucun geste sur l'examen sans savoir de quel patient il s'agit.
+                  active={order.status !== 'CANCELLED' && patient !== undefined} />
               ))}
             </ul>
           </section>
 
-          {order.items.some((i) => i.status === 'PENDING') && order.status !== 'CANCELLED' && toPay && (
+          {hasPending && order.status !== 'CANCELLED' && toPay && (
             <p className="text-sm text-slate-700">
               {order.priority === 'URGENT'
                 ? 'Demande urgente : la radiologie peut réaliser l’examen tout de suite, le patient règle ensuite à la caisse.'
