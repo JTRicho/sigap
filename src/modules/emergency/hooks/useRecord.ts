@@ -7,7 +7,18 @@ import { useWrite } from './useEmergency'
 const REFRESH = 30_000
 
 export function useRecord(visitId: string) {
-  return useQuery({ queryKey: ['emergency', 'record', visitId], queryFn: () => service.getRecord(visitId), refetchInterval: REFRESH })
+  return useQuery({
+    queryKey: ['emergency', 'record', visitId], queryFn: () => service.getRecord(visitId), refetchInterval: REFRESH,
+    enabled: visitId !== '',
+    // Sans réseau, la relecture échoue tout de suite au lieu de bloquer les boutons.
+    networkMode: 'always',
+  })
+}
+/** Passage aux urgences auquel appartient une consultation : allergies à voir avant de prescrire. */
+export function useVisitOfEncounter(encounterId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['emergency', 'record', 'encounter', encounterId], queryFn: () => service.getVisitOfEncounter(encounterId), enabled, refetchInterval: REFRESH,
+  })
 }
 export function useCares(visitId: string) {
   return useQuery({ queryKey: ['emergency', 'cares', visitId], queryFn: () => service.listCares(visitId), refetchInterval: REFRESH })

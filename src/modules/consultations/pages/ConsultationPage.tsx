@@ -16,6 +16,7 @@ import { fromDetail, toPayload } from '../components/consultationForm'
 import { useAddAddendum, useConsultation, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
 import type { ConsultationDetail } from '../types'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
+import { EncounterAllergies } from '@/modules/emergency/components/EncounterAllergies'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 
 /** Refus venant de la fin du passage (et non de la consultation) : on peut signer sans terminer. */
@@ -280,6 +281,7 @@ export function ConsultationPage() {
                   <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
                 </p>
                 {backTo && !mine && <Link to={backTo} className="text-sm underline">Retour au dossier des urgences</Link>}
+                <EncounterAllergies encounterId={c.encounter_id} />
               </div>
             )}
             {mine ? (

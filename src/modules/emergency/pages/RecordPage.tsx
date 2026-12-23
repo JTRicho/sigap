@@ -140,7 +140,7 @@ function Record({ visitId }: { visitId: string }) {
     setMessage(null)
     void query.refetch().finally(() => { setOpening(false); setPanel(p) })
   }
-  const panelProps = { record, onClose: () => setPanel(null), onDone: (m: string) => { setPanel(null); setMessage(m) } }
+  const panelProps = { record, blocked: panel !== null && !allowed[panel], onClose: () => setPanel(null), onDone: (m: string) => { setPanel(null); setMessage(m) } }
   const version = { id: v.id, updatedAt: v.updated_at }
 
   return (
@@ -192,16 +192,13 @@ function Record({ visitId }: { visitId: string }) {
         {!panel && v.status === 'ORIENTED' && v.outcome === 'HOSPITALIZED' && !deathToDeclare && (
           <p className="text-sm text-slate-700">Le patient attend son lit : le passage se termine tout seul quand il y est installé.</p>
         )}
-        {panel === 'update' && allowed.update && <UpdatePanel {...panelProps} />}
-        {panel === 'outcome' && allowed.outcome && <OutcomePanel {...panelProps} />}
-        {panel === 'revoke' && allowed.revoke && <RevokePanel {...panelProps} />}
-        {panel === 'departure' && allowed.departure && <DeparturePanel {...panelProps} />}
         {panel && !allowed[panel] && (
-          <Notice tone="info">
-            Ce passage a changé entre-temps : cette action n’est plus possible.{' '}
-            <button type="button" className="underline" onClick={() => setPanel(null)}>Fermer</button>
-          </Notice>
+          <Notice tone="error">Ce passage a changé entre-temps : cette action n’est plus possible. Copiez votre texte si besoin, puis fermez.</Notice>
         )}
+        {panel === 'update' && <UpdatePanel {...panelProps} />}
+        {panel === 'outcome' && <OutcomePanel {...panelProps} />}
+        {panel === 'revoke' && <RevokePanel {...panelProps} />}
+        {panel === 'departure' && <DeparturePanel {...panelProps} />}
         <Summary record={record} />
         {v.status !== 'CANCELLED' && <CaresSection record={record} />}
         <div className="grid items-start gap-4 lg:grid-cols-2">

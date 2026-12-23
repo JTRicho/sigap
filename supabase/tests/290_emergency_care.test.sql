@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(130);
+select plan(135);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -67,7 +67,7 @@ create function pg_temp.state(p text) returns text language sql as $$
 do $$
 declare n text;
 begin
-  foreach n in array array['ZUN', 'ZDEUX', 'ZTROIS', 'ZQUATRE', 'ZCINQ', 'ZSIX', 'ZSEPT'] loop
+  foreach n in array array['ZUN', 'ZDEUX', 'ZTROIS', 'ZQUATRE', 'ZCINQ', 'ZSIX', 'ZSEPT', 'ZALLERGIE'] loop
     insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
     values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), n, 'Test', 'M', '1990-01-01');
   end loop;
@@ -345,6 +345,27 @@ select throws_ok($$select pg_temp.done('Perfusion sept', '500 ml', 'WARD_STOCK')
 select is((public.confirm_emergency_departure((pg_temp.v('ZSEPT')).id, (pg_temp.v('ZSEPT')).updated_at, date_trunc('minute', now())) ->> 'open_cares')::int, 1, 'le départ passe et rappelle les soins non notés');
 select pg_temp.login(5);
 select lives_ok($$select public.cancel_emergency_care((pg_temp.c('Perfusion sept')).id, (pg_temp.c('Perfusion sept')).updated_at, 'Décès')$$, 'prescription restante annulée');
+
+-- Allergies reprises dans l'hospitalisation -------------------------------------------------------
+create function pg_temp.adm(p text) returns public.admissions language sql security definer as $$
+  select a.* from public.admissions a where a.id = (pg_temp.v(p)).admission_id $$;
+create function pg_temp.allergy(p text, p_text text) returns jsonb language sql as $$
+  select public.update_emergency_visit((pg_temp.v(p)).id, (pg_temp.v(p)).updated_at, null, false, p_text) $$;
+select pg_temp.come('ZALLERGIE');
+select pg_temp.allergy('ZALLERGIE', 'Pénicilline');
+select pg_temp.start('ZALLERGIE');
+select pg_temp.sign('ZALLERGIE');
+select public.decide_emergency_outcome((pg_temp.v('ZALLERGIE')).id, (pg_temp.v('ZALLERGIE')).updated_at, 'HOSPITALIZED',
+  p_service_id => (select x.id from public.services x where x.code = 'HMED'), p_attending_doctor_id => pg_temp.usr(5), p_admission_reason => 'Surveillance');
+select is((pg_temp.adm('ZALLERGIE')).allergies::text, 'Pénicilline', 'l''allergie des urgences suit dans l''hospitalisation');
+select matches((pg_temp.adm('ZALLERGIE')).allergies_history -> 0 ->> 'by', 'repris des urgences', 'avec son origine');
+select pg_temp.allergy('ZALLERGIE', 'Pénicilline ; Aspirine');
+select is((pg_temp.adm('ZALLERGIE')).allergies::text, 'Pénicilline ; Aspirine', 'une correction aux urgences suit aussi');
+select public.set_admission_allergies((pg_temp.adm('ZALLERGIE')).id, (pg_temp.adm('ZALLERGIE')).updated_at, 'Latex');
+select pg_temp.allergy('ZALLERGIE', 'Iode');
+select is((pg_temp.adm('ZALLERGIE')).allergies::text, 'Aux urgences : Iode ; dans le service : Latex', 'sans effacer ce que le service a noté');
+select pg_temp.allergy('ZALLERGIE', 'Aucune connue');
+select matches((pg_temp.adm('ZALLERGIE')).allergies::text, 'Iode', '« aucune connue » aux urgences n''efface rien dans le service');
 
 select * from finish();
 rollback;

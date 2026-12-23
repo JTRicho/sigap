@@ -11,6 +11,7 @@ import { Notice, Section, TextAreaField, WriteError } from '@/modules/hospitaliz
 import { UsedProductsFields } from '@/modules/hospitalization/components/UsedProducts'
 import { useRequestId } from '@/modules/hospitalization/hooks/useStayRecord'
 import { useUsedProducts } from '@/modules/hospitalization/hooks/useUsedProducts'
+import type { CareType } from '@/modules/hospitalization/types'
 import { useCareServices } from '@/modules/pharmacy/hooks/usePharmacy'
 import { useEmergencyDoctors, useNoteCare, useOrderCare, useVisitUnlinked } from '../hooks/useRecord'
 import type { Care, Visit, VisitRecord } from '../types'
@@ -36,6 +37,9 @@ interface Props {
   onDone: (message: string) => void
   onClose: () => void
 }
+
+/** Après un décès, la base n'accepte plus que ces soins. */
+const AFTER_DEATH: CareType[] = ['HYGIENE', 'OTHER']
 
 /** Le médecin prescrit un soin à faire une fois. */
 export function OrderForm({ record, waiting, onDone, onClose }: Props & {
@@ -69,7 +73,7 @@ export function OrderForm({ record, waiting, onDone, onClose }: Props & {
       <form noValidate aria-label="Prescription" className="space-y-4" onSubmit={(e) => { e.preventDefault(); send(false) }}>
         <fieldset disabled={busy} className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
-            <CareFields what={what} facilityId={visit.facility_id} doseLabel="Dose" onChange={(next) => { request.onEdit(); setWhat(next) }} />
+            <CareFields what={what} facilityId={visit.facility_id} doseLabel="Dose" types={record.patient.status === 'DECEASED' ? AFTER_DEATH : undefined} onChange={(next) => { request.onEdit(); setWhat(next) }} />
           </div>
           <TextAreaField label="Consignes pour l’infirmier (facultatif)" rows={2} maxLength={1000} value={instructions}
             onChange={(e) => { request.onEdit(); setInstructions(e.target.value) }} />
@@ -166,7 +170,11 @@ function NoteForm({ record, care, what, title, children, before, onDone, onClose
       }} onSubmit={(e) => { e.preventDefault(); submit() }}>
       <p className="text-sm text-slate-900"><strong>{visitName(patient)}</strong>{care && <> · {careText(care)}</>}</p>
       {care && care.status !== 'ORDERED' && !busy && (
-        <Notice tone="error">Ce soin a changé pendant votre saisie (un collègue l’a peut-être noté). Vérifiez avant de donner ou d’enregistrer.</Notice>
+        <Notice tone="error">
+          {care.status === 'CANCELLED'
+            ? 'Ce soin a changé pendant votre saisie : le médecin a annulé la prescription. Si vous l’avez déjà fait, notez-le avec « Noter un ordre oral » en haut des soins ; votre saisie reste ici pour la recopier.'
+            : 'Ce soin a changé pendant votre saisie : un collègue l’a peut-être noté. Vérifiez avant de donner ou d’enregistrer.'}
+        </Notice>
       )}
       <AllergyReminder visit={visit} />
       <fieldset disabled={busy} className="space-y-3">
@@ -206,7 +214,7 @@ function NoteForm({ record, care, what, title, children, before, onDone, onClose
           </>
         )}
       </fieldset>
-      <WriteError message={formError} error={note.error} onResume={() => { note.reset(); onClose() }} />
+      <WriteError message={formError} error={note.error} onResume={() => { note.reset(); request.renew() }} />
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={busy || used.loading}>{done ? 'Enregistrer : soin fait' : 'Enregistrer : pas fait'}</Button>
         <Button variant="outline" disabled={busy} onClick={onClose}>Fermer</Button>

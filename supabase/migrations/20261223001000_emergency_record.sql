@@ -70,3 +70,45 @@ grant execute on function public.emergency_doctors(uuid), public.emergency_unlin
 alter table public.pharmacy_administrations
   add constraint pharmacy_administrations_product
   foreign key (product_id, organization_id) references public.pharmacy_products (id, organization_id);
+
+-- Les allergies notées aux urgences suivent le patient dans son hospitalisation : le service ne doit
+-- pas lire « pas encore demandées », ni « aucune connue », quand les urgences en connaissent une.
+create or replace function app.carry_emergency_allergies()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_current varchar;
+  v_text    text;
+begin
+  select a.allergies into v_current from public.admissions a
+  where a.id = new.admission_id and a.status in ('REQUESTED', 'ADMITTED', 'DISCHARGE_ORDERED') for update;
+  if not found or v_current = new.allergies then
+    return null;
+  end if;
+  if v_current is null or (tg_op = 'UPDATE' and v_current = old.allergies) then
+    v_text := new.allergies;
+  elsif new.allergies ~* '^\s*(aucune?( allergie)?( connue)?|néant|ras)[\s.]*$' or strpos(lower(v_current), lower(new.allergies)) > 0 then
+    -- Le service en sait déjà autant.
+    return null;
+  else
+    v_text := left('Aux urgences : ' || new.allergies || ' ; dans le service : ' || v_current, 500);
+  end if;
+  update public.admissions
+  set allergies = v_text,
+      allergies_history = allergies_history || jsonb_build_array(jsonb_build_object(
+        'text', v_text, 'at', clock_timestamp(),
+        'by', coalesce((select p.display_name from public.profiles p where p.id = auth.uid()), 'Urgences') || ' (repris des urgences)'))
+  where id = new.admission_id;
+  return null;
+end;
+$$;
+comment on function app.carry_emergency_allergies is
+  'Recopie dans l''hospitalisation les allergies notées aux urgences, sans effacer celles du service.';
+revoke all on function app.carry_emergency_allergies() from public;
+create trigger carry_allergies after update of admission_id, allergies on public.emergency_visits
+  for each row when (new.admission_id is not null and new.allergies is not null
+                     and (new.admission_id is distinct from old.admission_id or new.allergies is distinct from old.allergies))
+  execute function app.carry_emergency_allergies();

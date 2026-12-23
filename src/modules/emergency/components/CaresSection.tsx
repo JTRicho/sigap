@@ -124,9 +124,9 @@ export function CaresSection({ record }: { record: VisitRecord }) {
   const unlinked = useVisitUnlinked(visit.id)
   const [writing, setWriting] = useState<'order' | 'verbal' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  // Ligne en cours de saisie : elle reste à sa place, même si un collègue la note entre-temps.
-  const [held, setHeld] = useState<{ id: string; group: CareGroup } | null>(null)
-  const groupOf = (c: Care) => (held?.id === c.id ? held.group : careGroup(c))
+  // Lignes en cours de saisie : elles restent à leur place, même si un collègue les note entre-temps.
+  const [held, setHeld] = useState<Record<string, CareGroup | undefined>>({})
+  const groupOf = (c: Care) => held[c.id] ?? careGroup(c)
   const all = cares.data ?? []
   const groups = {
     todo: all.filter((c) => groupOf(c) === 'todo'), verbal: all.filter((c) => groupOf(c) === 'verbal'),
@@ -136,7 +136,7 @@ export function CaresSection({ record }: { record: VisitRecord }) {
   const list = (rows: Care[]) => (
     <ul className="divide-y divide-slate-100">
       {rows.map((c) => (
-        <CareLine key={c.id} care={c} record={record} onDone={setMessage} onHold={(open) => setHeld(open ? { id: c.id, group: careGroup(c) } : null)} />
+        <CareLine key={c.id} care={c} record={record} onDone={setMessage} onHold={(open) => setHeld((h) => ({ ...h, [c.id]: open ? groupOf(c) : undefined }))} />
       ))}
     </ul>
   )

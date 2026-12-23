@@ -36,7 +36,9 @@ interface Options {
 export function useUsedProducts({ drug, productId, patientId, facilityId, serviceId, unlinked, onEdit }: Options) {
   const canDeduct = useCan('pharmacy.administer')
   const nextKey = useRef(1)
-  const [entered, setLines] = useState<Line[]>([])
+  const [saved, setLines] = useState<Line[]>([])
+  // « Pris dans l'armoire »… ne vaut que pour un médicament : la ligne part si le type de soin change.
+  const entered = drug ? saved : saved.filter((l) => l.choice === null || !(l.choice in SOURCE_LABELS))
   // Un médicament garde toujours une première ligne.
   const all = drug && entered.length === 0 ? [{ key: 0, choice: null, quantity: '', batchId: '' }] : entered
   const needsList = all.length > 0

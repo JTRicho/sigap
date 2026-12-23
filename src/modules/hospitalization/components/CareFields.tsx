@@ -9,11 +9,13 @@ import { CARE_LABELS, isDrug, type CareWhat } from './careDisplay'
 const ROUTES = ['Par la bouche', 'Intraveineuse', 'Intramusculaire', 'Sous-cutanée', 'Rectale', 'Inhalée', 'Sur la peau']
 
 /** Type de soin, médicament ou soin, dose et voie. */
-export function CareFields({ what, facilityId, doseLabel, careLabel = 'Soin à faire', onChange }: {
+export function CareFields({ what, facilityId, doseLabel, careLabel = 'Soin à faire', types, onChange }: {
   what: CareWhat
   facilityId: string
   doseLabel: string
   careLabel?: string
+  /** Types proposés ; absent : tous. */
+  types?: CareType[]
   onChange: (next: CareWhat) => void
 }) {
   const canSeeProducts = useCan('pharmacy.request')
@@ -24,7 +26,7 @@ export function CareFields({ what, facilityId, doseLabel, careLabel = 'Soin à f
   return (
     <>
       <SelectField label="Type de soin" value={what.type} placeholder="— choisir —"
-        options={(Object.keys(CARE_LABELS) as CareType[]).map((t) => ({ value: t, label: CARE_LABELS[t] }))}
+        options={(types ?? (Object.keys(CARE_LABELS) as CareType[])).map((t) => ({ value: t, label: CARE_LABELS[t] }))}
         onChange={(e) => {
           const type = e.target.value as CareType | ''
           // Un pansement n'a pas de produit prescrit : le nom repris du produit part avec lui.

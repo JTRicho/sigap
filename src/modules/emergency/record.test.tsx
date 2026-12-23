@@ -18,7 +18,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 })
 vi.mock('./services/emergencyService', () => ({ getBoard: vi.fn(), listLevels: vi.fn(), listSigns: vi.fn() }))
 vi.mock('./services/recordService', () => ({
-  getRecord: vi.fn(), listForPatient: vi.fn(), getBilling: vi.fn(), listDoctors: vi.fn(), startCare: vi.fn(), restartConsultation: vi.fn(),
+  getRecord: vi.fn(), getVisitOfEncounter: vi.fn(), listForPatient: vi.fn(), getBilling: vi.fn(), listDoctors: vi.fn(), startCare: vi.fn(), restartConsultation: vi.fn(),
   updateVisit: vi.fn(), decideOutcome: vi.fn(), revokeOutcome: vi.fn(), confirmDeparture: vi.fn(), listCares: vi.fn(), listPendingOrders: vi.fn(),
   listUnlinked: vi.fn(), orderCare: vi.fn(), recordCare: vi.fn(), recordVerbalCare: vi.fn(), answerVerbalCare: vi.fn(), closeCare: vi.fn(),
 }))
@@ -185,6 +185,38 @@ describe('dossier des urgences : consultation et suite', () => {
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(service.updateVisit).toHaveBeenLastCalledWith({ id: 'v1', updatedAt: NEWER },
       { location: 'Box 2', allergies: 'Pénicilline ; Aspirine', inObservation: false }))
+  })
+})
+
+describe('dossier des urgences : sécurité de la saisie', () => {
+  it('fait confirmer une allergie qui disparaît', async () => {
+    service.updateVisit.mockResolvedValue({} as never)
+    open(INFIRMIER, 'u2')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Place, observation, allergies' }))
+    const field = await screen.findByLabelText(/^Allergies/)
+    await user.clear(field)
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(screen.getByText(/Écrivez les allergies/)).toBeInTheDocument()
+    await user.type(field, 'Aucune connue')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(screen.getByText(/confirmez-vous le remplacement/)).toBeInTheDocument()
+    expect(service.updateVisit).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Oui, remplacer et enregistrer' }))
+    await waitFor(() => expect(service.updateVisit).toHaveBeenCalledTimes(1))
+  })
+  it('garde les consignes écrites quand un confrère a déjà décidé', async () => {
+    open(MEDECIN)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Décider la suite' }))
+    await user.selectOptions(await screen.findByLabelText('Suite'), 'HOME')
+    await user.type(screen.getByLabelText(/^Consignes pour la maison/), 'Revenir si fièvre')
+    service.decideOutcome.mockRejectedValue(new ServiceError('Ce passage a changé.', '40001'))
+    service.getRecord.mockResolvedValue(record({ status: 'ORIENTED', outcome: 'HOME', updated_at: NEWER }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la suite' }))
+    expect(await screen.findByText(/cette action n’est plus possible/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Consignes pour la maison/)).toHaveValue('Revenir si fièvre')
+    expect(screen.getByRole('button', { name: 'Enregistrer la suite' })).toBeDisabled()
   })
 })
 

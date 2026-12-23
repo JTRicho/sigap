@@ -50,6 +50,13 @@ export async function getRecord(visitId: string): Promise<VisitRecord | null> {
 }
 
 /** Passages d'un patient, du plus récent au plus ancien. */
+export async function getVisitOfEncounter(encounterId: string): Promise<{ id: string; allergies: string | null } | null> {
+  const { data, error } = await getSupabase().from('emergency_visits').select('id, allergies')
+    .or(`encounter_id.eq.${encounterId},previous_encounter_ids.cs.{${encounterId}}`).limit(1).maybeSingle()
+  if (error) throw toServiceError(error)
+  return data
+}
+
 export async function listForPatient(patientId: string): Promise<PastVisit[]> {
   const { data, error } = await getSupabase().from('emergency_visits').select('id, visit_number, status, outcome, arrived_at, reason')
     .eq('patient_id', patientId).order('arrived_at', { ascending: false }).limit(20)
