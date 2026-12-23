@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { useCan } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { patientSexAge } from '@/modules/patients/components/patientDisplay'
+import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { canStillUndo, installPath, TYPE_LABELS } from '../components/hospitalizationDisplay'
-import { DeceasedBadge, Field, Notice, Section, StatusBadge } from '../components/Parts'
+import { DeceasedBadge, Field, Notice, Section, StaleNotice, StatusBadge } from '../components/Parts'
 import { CancelPanel, EditPanel, TransferPanel } from '../components/StayActions'
 import { useAdmission } from '../hooks/useHospitalization'
 import type { AdmissionDetail, AdmissionStatus, AdmissionType } from '../types'
@@ -19,7 +19,7 @@ function Summary({ detail }: { detail: AdmissionDetail }) {
   return (
     <dl className="grid gap-3 rounded-sm border border-slate-200 p-4 sm:grid-cols-3">
       <Field label="Service" value={detail.serviceName} />
-      <Field label="Lit" value={bed ? `${bed.bedCode} (${bed.roomName})` : null} />
+      <Field label="Lit" value={bed ? `${bed.bedCode} (${bed.roomName})` : detail.reservedBedCode && `${detail.reservedBedCode} (réservé)`} />
       <Field label="Médecin responsable" value={detail.doctorName} />
       <div className="sm:col-span-3"><Field label="Motif" value={a.reason} /></div>
       {a.notes && <div className="sm:col-span-3"><Field label="Remarques" value={a.notes} /></div>}
@@ -68,22 +68,32 @@ function Stay({ admissionId }: { admissionId: string }) {
   const canAdmit = useCan('hospitalization.admit')
   const canManage = useCan('hospitalization.manage_beds')
   const canRequest = useCan('hospitalization.request')
-  const { data, isPending, isError, error } = useAdmission(admissionId)
+  const { user } = useAuth()
+  const query = useAdmission(admissionId)
+  const { data, isPending, isError, error } = query
+  const [opening, setOpening] = useState(false)
   const [panel, setPanel] = useState<Panel | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const a = data?.admission
   const status = a?.status as AdmissionStatus | undefined
   const deceased = data?.patient?.status === 'DECEASED'
+  // Les lits se gèrent dans l'établissement du séjour.
+  const here = a?.facility_id === user?.facilityId
   const waiting = status === 'REQUESTED'
   const inBed = status === 'ADMITTED' || status === 'DISCHARGE_ORDERED'
 
   const allowed: Record<Panel, boolean> = {
-    transfer: inBed && canManage,
+    transfer: inBed && canManage && here,
     edit: (waiting || status === 'ADMITTED') && canRequest,
     cancel: waiting && (canRequest || canManage),
     undo: status === 'ADMITTED' && canManage && !deceased && canStillUndo(data?.beds ?? []),
   }
-  const open = (p: Panel) => { setPanel(p); setMessage(null) }
+  // On relit le séjour avant d'ouvrir : le panneau part de la dernière version.
+  const open = (p: Panel) => {
+    setOpening(true)
+    setMessage(null)
+    void query.refetch().finally(() => { setOpening(false); setPanel(p) })
+  }
   const close = () => setPanel(null)
   const done = (m: string) => { setPanel(null); setMessage(m) }
 
@@ -103,7 +113,7 @@ function Stay({ admissionId }: { admissionId: string }) {
             <div className="flex flex-wrap items-center gap-3">
               {data.patient && (
                 <h2 className="text-2xl font-light text-(--mod)">
-                  <Link to={`/patients/${data.patient.id}`} className="hover:underline">{data.patient.last_name} {data.patient.first_name}</Link>
+                  <Link to={`/patients/${data.patient.id}`} className="hover:underline">{patientFullName(data.patient)}</Link>
                 </h2>
               )}
               <StatusBadge status={status} />
@@ -116,20 +126,23 @@ function Stay({ admissionId }: { admissionId: string }) {
               </p>
             )}
           </div>
-          {message && <Notice tone="info">{message}</Notice>}
+          <StaleNotice query={query} />
+          <div role="status">
+            {message && <p className="rounded-sm border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{message}</p>}
+          </div>
           <Summary detail={data} />
           {!panel && (
             <div className="flex flex-wrap gap-2">
-              {waiting && !deceased && (canAdmit || canManage) && (
+              {waiting && !deceased && here && (canAdmit || canManage) && (
                 <Link to={installPath(a.id)}
                   className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white hover:brightness-95">
-                  {canAdmit ? 'Installer dans un lit' : 'Réserver un lit'}
+                  {canAdmit ? (canManage ? 'Installer ou réserver un lit' : 'Installer dans un lit') : 'Réserver un lit'}
                 </Link>
               )}
-              {allowed.transfer && <Button variant="module" onClick={() => open('transfer')}>Changer de lit</Button>}
-              {allowed.edit && <Button variant="outline" onClick={() => open('edit')}>Modifier</Button>}
-              {allowed.cancel && <Button variant="outline" onClick={() => open('cancel')}>Annuler la demande</Button>}
-              {allowed.undo && <Button variant="outline" onClick={() => open('undo')}>Annuler l’installation (erreur)</Button>}
+              {allowed.transfer && <Button variant="module" disabled={opening} onClick={() => open('transfer')}>Changer de lit</Button>}
+              {allowed.edit && <Button variant="outline" disabled={opening} onClick={() => open('edit')}>Modifier</Button>}
+              {allowed.cancel && <Button variant="outline" disabled={opening} onClick={() => open('cancel')}>Annuler la demande</Button>}
+              {allowed.undo && <Button variant="outline" disabled={opening} onClick={() => open('undo')}>Annuler l’installation (erreur)</Button>}
             </div>
           )}
           {panel === 'transfer' && allowed.transfer && <TransferPanel detail={data} onDone={done} onClose={close} />}

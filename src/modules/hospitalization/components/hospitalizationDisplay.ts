@@ -1,4 +1,6 @@
-import type { AdmissionStatus, AdmissionType, BedRow, Occupancy, RoomType } from '../types'
+import { ageInYears, formatAge } from '@/core/format/dates'
+import { GENDER_LABELS, type Gender } from '@/modules/patients/types'
+import type { AdmissionOrigin, AdmissionStatus, AdmissionType, BedRow, Occupancy, RoomType } from '../types'
 
 export const STATUS_LABELS: Record<AdmissionStatus, string> = {
   REQUESTED: 'En attente d’un lit',
@@ -77,15 +79,43 @@ export function canReceive(bed: BedRow, admissionId: string): boolean {
   return bed.occupancy === 'AVAILABLE' || (bed.occupancy === 'RESERVED' && bed.admission_id === admissionId)
 }
 
-/** « 2 femmes, 1 homme » : qui est déjà dans la chambre (vide si personne). */
+/** « HOUNKPÈ Aïcha Mireille » : toujours le nom complet, pour ne pas confondre deux patients. */
+export function rowName(r: Pick<BedRow, 'patient_last_name' | 'patient_first_name' | 'patient_middle_name'>): string {
+  return [r.patient_last_name, r.patient_first_name, r.patient_middle_name].filter(Boolean).join(' ')
+}
+
+/** « Féminin, 36 ans », « Masculin, env. 40 ans ». */
+export function rowSexAge(r: Pick<BedRow, 'patient_gender' | 'patient_birth_date' | 'patient_birth_estimated'>): string {
+  const gender = GENDER_LABELS[r.patient_gender as Gender] ?? 'Sexe non renseigné'
+  return r.patient_birth_date ? `${gender}, ${formatAge(r.patient_birth_date, r.patient_birth_estimated)}` : gender
+}
+
+const BED_TYPE_LABELS: Record<string, string> = { PEDIATRIC: 'lit enfant', INTENSIVE: 'lit de soins intensifs' }
+/** Vide pour un lit ordinaire. */
+export const bedTypeLabel = (type: string): string => BED_TYPE_LABELS[type] ?? ''
+
+/** Âge en dessous duquel un voisin de chambre est annoncé « enfant » (provisoire, au registre des questions). */
+const CHILD_UNDER = 15
+
+function countPeople(beds: BedRow[]): string {
+  let children = 0, women = 0, men = 0, unknown = 0
+  for (const b of beds) {
+    if (b.patient_birth_date && ageInYears(b.patient_birth_date) < CHILD_UNDER) children += 1
+    else if (b.patient_gender === 'F') women += 1
+    else if (b.patient_gender === 'M') men += 1
+    else unknown += 1
+  }
+  const part = (n: number, word: string) => n > 0 && `${n} ${word}${n > 1 ? 's' : ''}`
+  return [part(women, 'femme'), part(men, 'homme'), part(children, 'enfant'), unknown > 0 && `${unknown} de sexe indéterminé`]
+    .filter(Boolean).join(', ')
+}
+
+/** « déjà installés : 1 femme, 1 enfant · réservé pour : 1 homme » (vide si personne d'autre). */
 export function roommates(beds: BedRow[], exceptAdmissionId: string): string {
-  const others = beds.filter((b) => b.occupancy === 'OCCUPIED' && b.admission_id !== exceptAdmissionId)
-  const women = others.filter((b) => b.patient_gender === 'F').length
-  const men = others.length - women
-  return [
-    women > 0 && `${women} femme${women > 1 ? 's' : ''}`,
-    men > 0 && `${men} homme${men > 1 ? 's' : ''}`,
-  ].filter(Boolean).join(', ')
+  const others = beds.filter((b) => b.patient_id && b.admission_id !== exceptAdmissionId)
+  const installed = countPeople(others.filter((b) => b.occupancy === 'OCCUPIED'))
+  const expected = countPeople(others.filter((b) => b.occupancy !== 'OCCUPIED'))
+  return [installed && `déjà installés : ${installed}`, expected && `réservé pour : ${expected}`].filter(Boolean).join(' · ')
 }
 
 const HOUR = 3_600_000
@@ -102,8 +132,9 @@ export function optionalTime(value: string): string | undefined {
 
 export const stayPath = (admissionId: string) => `/hospitalisation/sejours/${admissionId}`
 export const installPath = (admissionId: string) => `/hospitalisation/demandes/${admissionId}/lit`
-export const requestPath = (patientId: string, origin: { surgeryId?: string; deliveryId?: string } = {}) => {
+export const requestPath = (patientId: string, origin: AdmissionOrigin = {}) => {
   const params = new URLSearchParams({ patient: patientId })
+  if (origin.encounterId) params.set('venue', origin.encounterId)
   if (origin.surgeryId) params.set('intervention', origin.surgeryId)
   if (origin.deliveryId) params.set('accouchement', origin.deliveryId)
   return `/hospitalisation/demande?${params}`

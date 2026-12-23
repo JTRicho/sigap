@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
-import { formatAge, formatDayTime } from '@/core/format/dates'
+import { formatDayTime } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { BedCard } from '../components/BedCard'
-import { groupBeds, installPath, ROOM_TYPE_LABELS, stayPath } from '../components/hospitalizationDisplay'
+import { groupBeds, installPath, ROOM_TYPE_LABELS, rowName, rowSexAge, stayPath } from '../components/hospitalizationDisplay'
 import { DeceasedBadge, Notice, UrgentBadge } from '../components/Parts'
 import { useBedBoard, useWaiting } from '../hooks/useHospitalization'
 import type { BedRow, Occupancy, WaitingRow } from '../types'
@@ -14,16 +14,17 @@ function WaitingTable({ rows }: { rows: WaitingRow[] }) {
   const canRead = useCan('hospitalization.view_record')
   const canAdmit = useCan('hospitalization.admit')
   const canManage = useCan('hospitalization.manage_beds')
+  const action = canAdmit ? (canManage ? 'Installer ou réserver' : 'Installer') : 'Réserver un lit'
   if (rows.length === 0) return <p className="text-sm text-slate-600">Aucune demande en attente.</p>
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="text-left text-slate-600">
-          <tr><th className="py-1">Demandée le</th><th>Patient</th><th>Service</th><th>Médecin</th><th>Lit réservé</th><th /></tr>
+          <tr><th className="py-1">Demandée le</th><th>Patient</th><th>Service</th><th>Médecin</th><th>Lit réservé</th><th><span className="sr-only">Action</span></th></tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((w) => {
-            const name = `${w.patient_last_name} ${w.patient_first_name}`
+            const name = rowName(w)
             return (
               <tr key={w.admission_id}>
                 <td className="py-2 pr-2">{formatDayTime(w.requested_at)}</td>
@@ -33,7 +34,7 @@ function WaitingTable({ rows }: { rows: WaitingRow[] }) {
                     : <span className="font-medium text-slate-900">{name}</span>}{' '}
                   {w.admission_type === 'URGENT' && <UrgentBadge />} {w.patient_deceased && <DeceasedBadge />}
                   <span className="block text-xs text-slate-600">
-                    {w.patient_gender === 'F' ? 'Femme' : 'Homme'}, {formatAge(w.patient_birth_date)} · <span className="font-mono">{w.patient_number}</span>
+                    {rowSexAge(w)} · <span className="font-mono">{w.patient_number}</span>
                   </span>
                 </td>
                 <td className="pr-2">{w.service_name}</td>
@@ -41,9 +42,9 @@ function WaitingTable({ rows }: { rows: WaitingRow[] }) {
                 <td className="pr-2">{w.reserved_bed_code ?? '—'}</td>
                 <td className="text-right">
                   {(canAdmit || canManage) && !w.patient_deceased && (
-                    <Link to={installPath(w.admission_id)} aria-label={`${canAdmit ? 'Installer' : 'Réserver un lit pour'} ${name}`}
+                    <Link to={installPath(w.admission_id)} aria-label={`${action} : ${name}`}
                       className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-1.5 font-medium text-white hover:brightness-95">
-                      {canAdmit ? 'Installer' : 'Réserver un lit'}
+                      {action}
                     </Link>
                   )}
                 </td>
@@ -86,7 +87,7 @@ function Board({ rows }: { rows: BedRow[] }) {
                   <span className="font-semibold text-slate-800">{r.roomName}</span> · {ROOM_TYPE_LABELS[r.roomType]}{r.floor && ` · ${r.floor}`}
                 </p>
                 <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                  {r.beds.map((b) => <BedCard key={b.bed_id} bed={b} />)}
+                  {r.beds.map((b) => <BedCard key={`${b.bed_id} ${b.bed_updated_at} ${b.occupancy}`} bed={b} />)}
                 </ul>
               </div>
             ))}
@@ -104,7 +105,13 @@ export function BedBoardPage() {
   const facilityId = user?.facilityId ?? ''
   const waiting = useWaiting(facilityId)
   const board = useBedBoard(facilityId)
-  const message = (useLocation().state as { message?: string } | null)?.message
+  // Message de l'écran précédent, montré une fois (il ne doit pas revenir au rechargement).
+  const arrived = (useLocation().state as { message?: string } | null)?.message
+  const navigate = useNavigate()
+  const [message] = useState(arrived)
+  useEffect(() => {
+    if (arrived) void navigate('.', { replace: true, state: null })
+  }, [arrived, navigate])
   return (
     <ModulePage color="hospitalization" title="Hospitalisation" icon="bed">
       {!facilityId ? (

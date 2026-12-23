@@ -43,7 +43,7 @@ export async function listServices(facilityId: string): Promise<Option[]> {
 
 export async function listForPatient(patientId: string): Promise<AdmissionSummary[]> {
   const { data, error } = await getSupabase().from('admissions')
-    .select('id, admission_number, status, requested_at, admitted_at, discharged_at, service:services(name)')
+    .select('id, admission_number, status, requested_at, admitted_at, discharged_at, service:services!admissions_service_id_fkey(name)')
     .eq('patient_id', patientId).order('requested_at', { ascending: false }).limit(50)
   if (error) throw toServiceError(error)
   return (data as unknown as (Omit<AdmissionSummary, 'serviceName'> & { service: { name: string } | null })[])
@@ -54,8 +54,8 @@ export async function getAdmission(id: string): Promise<AdmissionDetail | null> 
   const supabase = getSupabase()
   const [admission, beds] = await Promise.all([
     supabase.from('admissions').select('*, '
-      + 'patient:patients(id, last_name, first_name, patient_number, gender, birth_date, birth_date_is_estimated, status), '
-      + 'service:services(name), doctor:profiles!admissions_attending_doctor_id_fkey(display_name), '
+      + 'patient:patients(id, last_name, first_name, middle_name, patient_number, gender, birth_date, birth_date_is_estimated, status), '
+      + 'service:services!admissions_service_id_fkey(name), reservedBed:beds!admissions_reserved_bed(code), doctor:profiles!admissions_attending_doctor_id_fkey(display_name), '
       + 'requester:profiles!admissions_requested_by_fkey(display_name), '
       + 'canceller:profiles!admissions_cancelled_by_fkey(display_name)').eq('id', id).maybeSingle(),
     supabase.from('bed_assignments').select('id, start_at, end_at, status, reason, cancel_reason, created_at, room_type, '
@@ -66,9 +66,10 @@ export async function getAdmission(id: string): Promise<AdmissionDetail | null> 
   if (admission.error) throw toServiceError(admission.error)
   if (beds.error) throw toServiceError(beds.error)
   if (!admission.data) return null
-  const { patient, service, doctor, requester, canceller, ...row } = admission.data as unknown as Admission & {
+  const { patient, service, reservedBed, doctor, requester, canceller, ...row } = admission.data as unknown as Admission & {
     patient: AdmissionDetail['patient']
     service: { name: string } | null
+    reservedBed: { code: string } | null
     doctor: Name
     requester: Name
     canceller: Name
@@ -82,6 +83,7 @@ export async function getAdmission(id: string): Promise<AdmissionDetail | null> 
     admission: row,
     patient,
     serviceName: service?.name ?? '',
+    reservedBedCode: reservedBed?.code ?? null,
     doctorName: doctor?.display_name ?? null,
     requesterName: requester?.display_name ?? null,
     cancelledByName: canceller?.display_name ?? null,
@@ -114,6 +116,7 @@ export async function requestAdmission(
     p_attending_doctor_id: input.doctorId,
     p_expected_discharge_date: opt(input.expectedDischargeDate),
     p_notes: opt(input.notes),
+    p_encounter_id: input.encounterId,
     p_surgery_id: input.surgeryId,
     p_delivery_id: input.deliveryId,
   })

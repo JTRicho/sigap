@@ -74,6 +74,9 @@ export function AdmissionForm({ facilityId, initial, current, serviceLocked, pen
         <TextAreaField className="md:col-span-2" label="Remarques (facultatif)" rows={2} maxLength={1000} value={notes}
           onChange={(e) => setNotes(e.target.value)} />
       </fieldset>
+      <p className="text-xs text-slate-600">
+        L’aide-soignant ne voit ni le motif ni les remarques : dites-lui de vive voix toute consigne d’installation (isolement, par exemple).
+      </p>
       {serviceLocked && <p className="text-xs text-slate-600">Le service suit le lit : pour en changer, changez le patient de lit.</p>}
       {loadError && <Notice tone="error">{loadError.message}</Notice>}
       {(formError || error) && <Notice tone="error">{formError ?? error}</Notice>}

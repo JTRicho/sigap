@@ -56,10 +56,12 @@ export function useWardServices(facilityId: string) {
 /**
  * Toute écriture périme les écrans du module, réussie ou non (après un refus, l'écran montre l'état réel).
  * On n'attend pas la relecture : l'écran qui a écrit change de page tout de suite.
+ * « always » : sans réseau, l'écriture échoue tout de suite, au lieu de partir plus tard avec une heure fausse.
  */
 function useWrite<V, R>(mutationFn: (v: V) => Promise<R>) {
   const queryClient = useQueryClient()
   return useMutation({
+    networkMode: 'always',
     mutationFn: (v: V) => mutationFn(v),
     onSettled: () => { void queryClient.invalidateQueries({ queryKey: hospitalizationKeys.all }) },
   })

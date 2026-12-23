@@ -56,7 +56,8 @@ function bed(id: string, over: Partial<BedRow> = {}): BedRow {
     room_floor: null, service_id: 's-med', service_name: 'Médecine', occupancy: 'AVAILABLE', admission_id: null,
     admission_number: null, admission_status: null, occupied_since: null, admitted_at: null, expected_discharge_date: null,
     attending_doctor_name: null, patient_id: null, patient_number: null, patient_last_name: null, patient_first_name: null,
-    patient_gender: null, patient_birth_date: null, patient_deceased: false, ...over,
+    patient_gender: null, patient_birth_date: null, patient_deceased: false,
+    patient_middle_name: null, patient_birth_estimated: false, ...over,
   }
 }
 const OCCUPANT = {
@@ -68,7 +69,8 @@ const BEDS = [
   bed('med-a', OCCUPANT),
   bed('med-b'),
   bed('med-c', { bed_status: 'CLEANING', occupancy: 'CLEANING' }),
-  bed('med-d', { occupancy: 'RESERVED', admission_id: 'a2', patient_last_name: 'SOSSA', patient_first_name: 'Luc', patient_gender: 'M' }),
+  bed('med-d', { occupancy: 'RESERVED', admission_id: 'a2', patient_id: 'p2', patient_last_name: 'SOSSA', patient_first_name: 'Luc', patient_gender: 'M',
+                 patient_birth_date: '1970-01-01' }),
   bed('chir-a', { room_id: 'r2', room_name: 'Chirurgie, chambre individuelle', room_type: 'PRIVATE', service_id: 's-chir', service_name: 'Chirurgie' }),
 ]
 const WAITING: WaitingRow = {
@@ -76,6 +78,7 @@ const WAITING: WaitingRow = {
   updated_at: VERSION, service_id: 's-med', service_name: 'Médecine', attending_doctor_name: 'Dr Mensah', reserved_bed_id: null,
   reserved_bed_code: null, patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_last_name: 'DOSSOU',
   patient_first_name: 'Jean-Marc', patient_gender: 'M', patient_birth_date: '1985-01-01', patient_deceased: false,
+  patient_middle_name: 'Codjo', patient_birth_estimated: false,
 }
 const PATIENT = {
   id: 'p1', patient_number: 'PAT-2026-000002', last_name: 'DOSSOU', first_name: 'Jean-Marc', middle_name: null, gender: 'M',
@@ -94,9 +97,9 @@ function detail(over: Partial<Admission> = {}, rest: Partial<AdmissionDetail> = 
       expected_discharge_date: null, requested_at: '2026-12-23T08:00:00Z', admitted_at: null, discharged_at: null,
       cancelled_at: null, cancel_reason: null, updated_at: VERSION, ...over,
     } as Admission,
-    patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Jean-Marc', patient_number: 'PAT-2026-000002', gender: 'M',
+    patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Jean-Marc', middle_name: 'Codjo', patient_number: 'PAT-2026-000002', gender: 'M',
                birth_date: '1985-01-01', birth_date_is_estimated: false, status: 'ACTIVE' },
-    serviceName: 'Médecine', doctorName: 'Dr Mensah', requesterName: 'Dr Mensah', cancelledByName: null, beds: [], ...rest,
+    serviceName: 'Médecine', reservedBedCode: null, doctorName: 'Dr Mensah', requesterName: 'Dr Mensah', cancelledByName: null, beds: [], ...rest,
   }
 }
 const ADMITTED = () => detail({ status: 'ADMITTED', admitted_at: '2026-12-23T09:00:00Z' }, { beds: [STAY] })
@@ -136,8 +139,10 @@ describe('aides', () => {
     expect(canReceive(BEDS[3], 'a2')).toBe(true)
   })
   it('dit qui est déjà dans la chambre', () => {
-    expect(roommates(BEDS, 'a1')).toBe('1 femme')
-    expect(roommates(BEDS, 'a9')).toBe('')
+    expect(roommates(BEDS, 'a1')).toBe('déjà installés : 1 femme · réservé pour : 1 homme')
+    expect(roommates(BEDS, 'a9')).toBe('réservé pour : 1 homme')
+    expect(roommates([bed('x', { ...OCCUPANT, patient_gender: 'M', patient_birth_date: '2025-01-01' }),
+                      bed('y', { ...OCCUPANT, patient_gender: 'U' })], 'a1')).toBe('déjà installés : 1 enfant, 1 de sexe indéterminé')
   })
   it('annulation possible 24 h après la première saisie, sans compter les installations annulées', () => {
     const now = Date.parse('2026-12-23T12:00:00Z')
@@ -161,7 +166,7 @@ describe('tableau des lits', () => {
   it('l’infirmier voit l’attente, les lits et leur état', async () => {
     loginAs(INFIRMIER)
     renderAt('/hospitalisation')
-    expect(await screen.findByRole('link', { name: 'Installer DOSSOU Jean-Marc' })).toHaveAttribute('href', '/hospitalisation/demandes/a1/lit')
+    expect(await screen.findByRole('link', { name: /^Installer.*: DOSSOU Jean-Marc Codjo$/ })).toHaveAttribute('href', '/hospitalisation/demandes/a1/lit')
     expect(await screen.findByText('Libres : 2 · Occupés : 1 · Réservés : 1 · À nettoyer : 1 · Indisponibles : 0')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'AGBO Rita' })).toHaveAttribute('href', '/hospitalisation/sejours/a9')
   })
@@ -169,7 +174,7 @@ describe('tableau des lits', () => {
     loginAs(AIDE)
     service.setBedStatus.mockResolvedValue(undefined)
     renderAt('/hospitalisation')
-    await screen.findByRole('link', { name: 'Installer DOSSOU Jean-Marc' })
+    await screen.findByRole('link', { name: /^Installer.*: DOSSOU Jean-Marc Codjo$/ })
     expect(await screen.findByText('AGBO Rita')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'AGBO Rita' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Changer l’état/ })).not.toBeInTheDocument()
@@ -179,7 +184,7 @@ describe('tableau des lits', () => {
   it('le médecin n’installe pas', async () => {
     loginAs(MEDECIN)
     renderAt('/hospitalisation')
-    expect(await screen.findByText('DOSSOU Jean-Marc')).toBeInTheDocument()
+    expect(await screen.findByText('DOSSOU Jean-Marc Codjo')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Installer/ })).not.toBeInTheDocument()
   })
   it('mettre un lit en réparation demande un motif ; un lit réservé ne le permet pas', async () => {
@@ -244,16 +249,16 @@ describe('installation', () => {
     const router = renderAt('/hospitalisation/demandes/a1/lit')
     await screen.findByRole('radio', { name: 'MED-B' })
     expect(screen.queryByRole('radio', { name: /MED-[ACD]/ })).not.toBeInTheDocument()
-    expect(screen.getByText(/déjà installés : 1 femme/)).toBeInTheDocument()
+    expect(screen.getByText(/déjà installés : 1 femme · réservé pour : 1 homme/)).toBeInTheDocument()
     expect(screen.getByText(/prévenez l’infirmier/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Réserver/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Installer dans ce lit' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Choisissez un lit libre.')
     await userEvent.click(screen.getByRole('radio', { name: 'MED-B' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Installer dans ce lit' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Installer DOSSOU Jean-Marc Codjo dans MED-B' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/hospitalisation'))
     expect(service.admitPatient.mock.calls[0]).toEqual([{ id: 'a1', updatedAt: VERSION }, 'med-b', undefined])
-    expect(await screen.findByText('DOSSOU Jean-Marc est installé(e) dans le lit MED-B.')).toBeInTheDocument()
+    expect(await screen.findByText('DOSSOU Jean-Marc Codjo est installé(e) dans le lit MED-B.')).toBeInTheDocument()
     expect(service.getAdmission).not.toHaveBeenCalled()
   })
   it('le lit réservé est proposé d’office ; l’infirmier peut le libérer', async () => {
@@ -265,12 +270,39 @@ describe('installation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Libérer le lit MED-D' }))
     expect(service.reserveBed.mock.calls[0]).toEqual([{ id: 'a2', updatedAt: VERSION }, null])
   })
+  it('la demande change pendant la saisie : rien n’est envoyé avant d’avoir vu la dernière version', async () => {
+    loginAs(INFIRMIER)
+    service.admitPatient.mockRejectedValueOnce(new ServiceError('Cette hospitalisation a été modifiée entre-temps. Rechargez-la.', '40001'))
+    renderAt('/hospitalisation/demandes/a1/lit')
+    await userEvent.click(await screen.findByRole('radio', { name: 'CHIR-A' }))
+    expect(screen.getByText(/alors que le médecin a demandé « Médecine »/)).toBeInTheDocument()
+    service.getWaiting.mockResolvedValue([{ ...WAITING, updated_at: 'v2', service_id: 's-chir', service_name: 'Chirurgie' }])
+    await userEvent.click(screen.getByRole('button', { name: /^Installer DOSSOU/ }))
+    expect(await screen.findByText(/Cette demande a changé entre-temps/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Installer/ })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Voir la dernière version' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'CHIR-A' }))
+    expect(screen.queryByText(/alors que le médecin/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Installer DOSSOU/ }))
+    await waitFor(() => expect(service.admitPatient.mock.calls[1]?.[0]).toEqual({ id: 'a1', updatedAt: 'v2' }))
+  })
+  it('lit réservé pas encore nettoyé : l’écran l’explique', async () => {
+    loginAs(INFIRMIER)
+    service.getWaiting.mockResolvedValue([{ ...WAITING, reserved_bed_id: 'med-c', reserved_bed_code: 'MED-C' }])
+    renderAt('/hospitalisation/demandes/a1/lit')
+    expect(await screen.findByText(/Le lit réservé MED-C n’est pas prêt \(à nettoyer\)/)).toBeInTheDocument()
+  })
+  it('le médecin n’ouvre pas l’installation par son adresse', async () => {
+    loginAs(MEDECIN)
+    renderAt('/hospitalisation/demandes/a1/lit')
+    expect(await screen.findByText(/Votre rôle ne donne pas accès/)).toBeInTheDocument()
+  })
   it('patient décédé : pas d’installation', async () => {
     loginAs(INFIRMIER)
     service.getWaiting.mockResolvedValue([{ ...WAITING, patient_deceased: true }])
     renderAt('/hospitalisation/demandes/a1/lit')
     expect(await screen.findByText(/la demande doit être annulée/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Installer dans ce lit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Installer/ })).not.toBeInTheDocument()
   })
   it('demande déjà traitée par quelqu’un d’autre', async () => {
     loginAs(INFIRMIER)
@@ -309,10 +341,33 @@ describe('séjour', () => {
     service.undoAdmission.mockResolvedValue(undefined)
     renderAt('/hospitalisation/sejours/a1')
     await userEvent.click(await screen.findByRole('button', { name: 'Annuler l’installation (erreur)' }))
-    await userEvent.type(screen.getByLabelText('Motif'), 'Mauvais patient')
+    await userEvent.type(await screen.findByLabelText('Motif'), 'Mauvais patient')
     await userEvent.click(screen.getByRole('button', { name: 'Annuler l’installation' }))
     expect(await screen.findByText(/de nouveau en attente d’un lit/)).toBeInTheDocument()
     expect(service.undoAdmission.mock.calls[0]).toEqual([{ id: 'a1', updatedAt: VERSION }, 'Mauvais patient'])
+  })
+  it('plus de 24 h après la saisie, l’annulation n’est plus proposée', async () => {
+    loginAs(INFIRMIER)
+    const old = new Date(Date.now() - 25 * 3_600_000).toISOString()
+    service.getAdmission.mockResolvedValue({ ...ADMITTED(), beds: [{ ...STAY, created_at: old }] })
+    renderAt('/hospitalisation/sejours/a1')
+    expect(await screen.findByRole('button', { name: 'Changer de lit' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Annuler l’installation/ })).not.toBeInTheDocument()
+  })
+  it('conflit : on reprend avec la dernière version sans retaper le motif', async () => {
+    loginAs(INFIRMIER)
+    service.getAdmission.mockResolvedValue(ADMITTED())
+    service.undoAdmission.mockRejectedValueOnce(new ServiceError('Cette hospitalisation a été modifiée entre-temps. Rechargez-la.', '40001'))
+    renderAt('/hospitalisation/sejours/a1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler l’installation (erreur)' }))
+    await userEvent.type(await screen.findByLabelText('Motif'), 'Mauvais patient')
+    const newer = ADMITTED()
+    service.getAdmission.mockResolvedValue({ ...newer, admission: { ...newer.admission, updated_at: 'v2' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler l’installation' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Reprendre avec la dernière version' }))
+    service.undoAdmission.mockResolvedValue(undefined)
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler l’installation' }))
+    await waitFor(() => expect(service.undoAdmission.mock.calls[1]).toEqual([{ id: 'a1', updatedAt: 'v2' }, 'Mauvais patient']))
   })
   it('le médecin modifie : le service est verrouillé une fois le patient installé', async () => {
     loginAs(MEDECIN)
@@ -322,7 +377,7 @@ describe('séjour', () => {
     expect(await screen.findByText('Paludisme grave')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Changer de lit' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Modifier' }))
-    expect(screen.getByLabelText('Service')).toBeDisabled()
+    expect(await screen.findByLabelText('Service')).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Fermez puis rouvrez « Modifier »')
     expect(service.updateAdmission.mock.calls[0]).toEqual([{ id: 'a1', updatedAt: VERSION }, {
@@ -334,7 +389,7 @@ describe('séjour', () => {
     service.cancelAdmission.mockResolvedValue(undefined)
     renderAt('/hospitalisation/sejours/a1')
     await userEvent.click(await screen.findByRole('button', { name: 'Annuler la demande' }))
-    await userEvent.type(screen.getByLabelText('Motif'), 'Patient reparti')
+    await userEvent.type(await screen.findByLabelText('Motif'), 'Patient reparti')
     await userEvent.click(screen.getByRole('button', { name: 'Annuler la demande' }))
     expect(await screen.findByText('Demande annulée.')).toBeInTheDocument()
     expect(service.cancelAdmission.mock.calls[0]).toEqual([{ id: 'a1', updatedAt: VERSION }, 'Patient reparti'])

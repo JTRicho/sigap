@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
-import { formatAge, formatDate, formatDayTime, todayIso } from '@/core/format/dates'
+import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { useSetBedStatus } from '../hooks/useHospitalization'
 import type { BedRow, BedStatus } from '../types'
-import { OCCUPANCY_LABELS, OCCUPANCY_TONES, stayPath } from './hospitalizationDisplay'
+import { bedTypeLabel, OCCUPANCY_LABELS, OCCUPANCY_TONES, rowName, rowSexAge, stayPath } from './hospitalizationDisplay'
 import { DeceasedBadge } from './Parts'
 
 const needsReason = (s: string) => s === 'MAINTENANCE' || s === 'OUT_OF_SERVICE'
@@ -46,7 +46,10 @@ function StatusForm({ bed, onClose }: { bed: BedRow; onClose: () => void }) {
   )
 }
 
-/** Case d'un lit : son état, son occupant, et ce que l'utilisateur peut y faire. */
+/**
+ * Case d'un lit : son état, son occupant, et ce que l'utilisateur peut y faire. Le tableau lui donne une
+ * clé qui change avec l'état du lit : une saisie commencée sur un état dépassé se referme.
+ */
 export function BedCard({ bed }: { bed: BedRow }) {
   const canRead = useCan('hospitalization.view_record')
   const canClean = useCan('hospitalization.clean_beds')
@@ -54,23 +57,25 @@ export function BedCard({ bed }: { bed: BedRow }) {
   const clean = useSetBedStatus()
   const [open, setOpen] = useState(false)
   const occupied = bed.occupancy === 'OCCUPIED'
-  const name = bed.patient_last_name ? `${bed.patient_last_name} ${bed.patient_first_name}` : null
+  const name = bed.patient_id ? rowName(bed) : null
   const late = occupied && bed.admission_status === 'ADMITTED' && bed.expected_discharge_date !== null
     && bed.expected_discharge_date < todayIso()
   return (
     <li className={`rounded-sm border p-2.5 text-sm ${OCCUPANCY_TONES[bed.occupancy]}`}>
       <div className="flex items-center gap-2">
         <span className="font-mono font-semibold text-slate-900">{bed.bed_code}</span>
+        {bedTypeLabel(bed.bed_type) && <span className="text-xs text-slate-600">{bedTypeLabel(bed.bed_type)}</span>}
         <span className="ml-auto text-xs font-semibold text-slate-700">{OCCUPANCY_LABELS[bed.occupancy]}</span>
       </div>
       {name && (
         <div className="mt-1">
+          {!occupied && bed.occupancy !== 'RESERVED' && <span className="text-slate-700">Réservé pour </span>}
           {canRead && bed.admission_id
             ? <Link to={stayPath(bed.admission_id)} className="font-medium text-slate-900 underline">{name}</Link>
             : <span className="font-medium text-slate-900">{name}</span>}
           <p className="text-xs text-slate-600">
-            {bed.patient_gender === 'F' ? 'Femme' : 'Homme'}{bed.patient_birth_date && `, ${formatAge(bed.patient_birth_date)}`}
-            {' · '}{bed.attending_doctor_name}
+            {rowSexAge(bed)} · <span className="font-mono">{bed.patient_number}</span>
+            <span className="block">{bed.attending_doctor_name}</span>
           </p>
           {occupied && bed.occupied_since && <p className="text-xs text-slate-600">Dans ce lit depuis le {formatDayTime(bed.occupied_since)}</p>}
           <div className="mt-1 flex flex-wrap gap-1">

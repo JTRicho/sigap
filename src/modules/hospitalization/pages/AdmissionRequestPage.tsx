@@ -12,6 +12,7 @@ export function AdmissionRequestPage() {
   const [params] = useSearchParams()
   const patientId = params.get('patient') ?? ''
   const surgeryId = params.get('intervention') ?? undefined
+  const encounterId = params.get('venue') ?? undefined
   const deliveryId = surgeryId ? undefined : (params.get('accouchement') ?? undefined)
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -19,7 +20,7 @@ export function AdmissionRequestPage() {
   const request = useRequestAdmission()
   const patient = data?.patient
   const facilityId = user?.facilityId ?? ''
-  const back = surgeryId ? `/bloc/${surgeryId}` : `/patients/${patientId}`
+  const back = surgeryId ? `/bloc/${surgeryId}` : deliveryId ? `/maternite/accouchements/${deliveryId}` : `/patients/${patientId}`
 
   return (
     <ModulePage color="hospitalization" title="Demander une hospitalisation" icon="bed">
@@ -51,7 +52,7 @@ export function AdmissionRequestPage() {
           </div>
           <AdmissionForm facilityId={facilityId} pending={request.isPending} error={request.error?.message}
             submitLabel="Envoyer la demande"
-            onSubmit={(fields) => request.mutate({ ...fields, patientId: patient.id, facilityId, surgeryId, deliveryId },
+            onSubmit={(fields) => request.mutate({ ...fields, patientId: patient.id, facilityId, encounterId, surgeryId, deliveryId },
               { onSuccess: (a) => void navigate(stayPath(a.id), { replace: true }) })}>
             <Link to={back} className="ml-auto text-sm underline">Annuler</Link>
           </AdmissionForm>

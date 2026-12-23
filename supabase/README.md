@@ -226,6 +226,8 @@ ni l'issue). Le seed ajoute 5 salles de naissance et les numérotations GRO et A
 | `save_room(...)`, `save_bed(...)` | chambres et lits (`admin.manage_settings`) |
 | `bed_board(établissement)`, `hospitalization_doctors(établissement)` | lecture pour les écrans |
 
+Le service demandé est gardé (`requested_service_id`) : l'installation prend le service de la chambre, une installation annulée le remet.
+
 Toutes ces fonctions refusent (40001) un dossier modifié entre-temps. Ordre des verrous : patient, hospitalisation, lits.
 
 Soins :

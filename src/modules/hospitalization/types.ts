@@ -16,10 +16,10 @@ type Nullable<T, K extends keyof T> = Omit<T, K> & { [P in K]: T[P] | null }
 export type BedRow = Nullable<Omit<Functions['bed_board']['Returns'][number], 'occupancy'> & { occupancy: Occupancy },
   'bed_status_reason' | 'room_floor' | 'admission_id' | 'admission_number' | 'admission_status' | 'occupied_since'
   | 'admitted_at' | 'expected_discharge_date' | 'attending_doctor_name' | 'patient_id' | 'patient_number'
-  | 'patient_last_name' | 'patient_first_name' | 'patient_gender' | 'patient_birth_date'>
+  | 'patient_last_name' | 'patient_first_name' | 'patient_middle_name' | 'patient_gender' | 'patient_birth_date'>
 
 /** Demande en attente d'un lit, sans le motif (l'aide-soignant s'en sert aussi). */
-export type WaitingRow = Nullable<Functions['admissions_waiting']['Returns'][number], 'reserved_bed_id' | 'reserved_bed_code'>
+export type WaitingRow = Nullable<Functions['admissions_waiting']['Returns'][number], 'reserved_bed_id' | 'reserved_bed_code' | 'patient_middle_name'>
 
 export interface Option {
   id: string
@@ -57,6 +57,7 @@ export interface AdmissionDetail {
     id: string
     last_name: string
     first_name: string
+    middle_name: string | null
     patient_number: string
     gender: string
     birth_date: string
@@ -64,6 +65,8 @@ export interface AdmissionDetail {
     status: string
   } | null
   serviceName: string
+  /** Lit réservé pendant l'attente. */
+  reservedBedCode: string | null
   doctorName: string | null
   requesterName: string | null
   cancelledByName: string | null
@@ -71,8 +74,9 @@ export interface AdmissionDetail {
   beds: BedStay[]
 }
 
-/** D'où vient la demande : intervention ou accouchement (une seule origine). */
+/** D'où vient la demande : consultation (sa venue), intervention ou accouchement. */
 export interface AdmissionOrigin {
+  encounterId?: string
   surgeryId?: string
   deliveryId?: string
 }

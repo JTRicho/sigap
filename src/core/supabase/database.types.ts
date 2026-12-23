@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "admissions": {
                   Row: {
-                    "admission_number": string,"admission_type": string,"admitted_at": string | null,"admitted_by": string | null,"allergies": string | null,"attending_doctor_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"delivery_id": string | null,"discharged_at": string | null,"discharged_by": string | null,"encounter_id": string | null,"expected_discharge_date": string | null,"facility_id": string,"id": string,"notes": string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at": string,"requested_by": string,"reserved_bed_id": string | null,"service_id": string,"status": string,"surgery_id": string | null,"time_correction_reason": string | null,"updated_at": string,"updated_by": string | null
+                    "admission_number": string,"admission_type": string,"admitted_at": string | null,"admitted_by": string | null,"allergies": string | null,"attending_doctor_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"delivery_id": string | null,"discharged_at": string | null,"discharged_by": string | null,"encounter_id": string | null,"expected_discharge_date": string | null,"facility_id": string,"id": string,"notes": string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at": string,"requested_by": string,"requested_service_id": string | null,"reserved_bed_id": string | null,"service_id": string,"status": string,"surgery_id": string | null,"time_correction_reason": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_number": string,"admission_type": string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"attending_doctor_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id": string,"id"?: string,"notes"?: string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at"?: string,"requested_by": string,"reserved_bed_id"?: string | null,"service_id": string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_number": string,"admission_type": string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"attending_doctor_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id": string,"id"?: string,"notes"?: string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at"?: string,"requested_by": string,"requested_service_id"?: string | null,"reserved_bed_id"?: string | null,"service_id": string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admission_number"?: string,"admission_type"?: string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"attending_doctor_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"reason"?: string,"requested_at"?: string,"requested_by"?: string,"reserved_bed_id"?: string | null,"service_id"?: string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_number"?: string,"admission_type"?: string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"attending_doctor_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"reason"?: string,"requested_at"?: string,"requested_by"?: string,"requested_service_id"?: string | null,"reserved_bed_id"?: string | null,"service_id"?: string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -76,6 +76,12 @@ isOneToOne: false
       columns: ["requested_by"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "admissions_requested_service_id_fkey"
+      columns: ["requested_service_id"]
+isOneToOne: false
+      referencedRelation: "services"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "admissions_reserved_bed"
@@ -3569,7 +3575,7 @@ isOneToOne: false
                            },
 "admissions_waiting":
 { Args: { "p_facility_id": string }; Returns: {
-              "admission_id": string,"admission_number": string,"admission_type": string,"attending_doctor_name": string,"patient_birth_date": string,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_number": string,"requested_at": string,"reserved_bed_code": string,"reserved_bed_id": string,"service_id": string,"service_name": string,"updated_at": string
+              "admission_id": string,"admission_number": string,"admission_type": string,"attending_doctor_name": string,"patient_birth_date": string,"patient_birth_estimated": boolean,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_middle_name": string,"patient_number": string,"requested_at": string,"reserved_bed_code": string,"reserved_bed_id": string,"service_id": string,"service_name": string,"updated_at": string
             }[]
                            },
 "admit_for_delivery":
@@ -3623,7 +3629,7 @@ isOneToOne: false
                            },
 "bed_board":
 { Args: { "p_facility_id": string }; Returns: {
-              "admission_id": string,"admission_number": string,"admission_status": string,"admitted_at": string,"attending_doctor_name": string,"bed_code": string,"bed_id": string,"bed_status": string,"bed_status_reason": string,"bed_type": string,"bed_updated_at": string,"expected_discharge_date": string,"occupancy": string,"occupied_since": string,"patient_birth_date": string,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_number": string,"room_code": string,"room_floor": string,"room_id": string,"room_name": string,"room_type": string,"service_id": string,"service_name": string
+              "admission_id": string,"admission_number": string,"admission_status": string,"admitted_at": string,"attending_doctor_name": string,"bed_code": string,"bed_id": string,"bed_status": string,"bed_status_reason": string,"bed_type": string,"bed_updated_at": string,"expected_discharge_date": string,"occupancy": string,"occupied_since": string,"patient_birth_date": string,"patient_birth_estimated": boolean,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_middle_name": string,"patient_number": string,"room_code": string,"room_floor": string,"room_id": string,"room_name": string,"room_type": string,"service_id": string,"service_name": string
             }[]
                            },
 "bill_admission":
@@ -3729,6 +3735,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -4281,6 +4288,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -4321,6 +4329,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -5595,6 +5604,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -5826,6 +5836,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -5936,6 +5947,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -6360,6 +6372,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -6976,6 +6989,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -7016,6 +7030,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,
@@ -7061,6 +7076,7 @@ isOneToOne: false
 "reason": string,
 "requested_at": string,
 "requested_by": string,
+"requested_service_id": string | null,
 "reserved_bed_id": string | null,
 "service_id": string,
 "status": string,

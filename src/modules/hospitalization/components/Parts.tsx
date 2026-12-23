@@ -1,4 +1,7 @@
-import { useId, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useId, useRef, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { ServiceError } from '@/core/data/serviceError'
+import { formatDayTime } from '@/core/format/dates'
+import { Button } from '@/core/ui/Button'
 import type { AdmissionStatus } from '../types'
 import { STATUS_LABELS, STATUS_TONES } from './hospitalizationDisplay'
 
@@ -6,6 +9,29 @@ export function Notice({ tone, children }: { tone: 'info' | 'error'; children: R
   return tone === 'error'
     ? <div role="alert" className="rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-900">{children}</div>
     : <div role="status" className="rounded-sm border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{children}</div>
+}
+
+/** Relecture en échec alors que des données sont affichées : elles peuvent être dépassées. */
+export function StaleNotice({ query }: { query: { isError: boolean; data: unknown; dataUpdatedAt: number } }) {
+  if (!query.isError || !query.data) return null
+  return (
+    <Notice tone="error">
+      Actualisation impossible : ces informations datent du {formatDayTime(new Date(query.dataUpdatedAt).toISOString())}. Vérifiez le réseau.
+    </Notice>
+  )
+}
+
+/** Refus d'une écriture ; si le dossier a changé entre-temps, propose de repartir de la dernière version. */
+export function WriteError({ message, error, onResume }: { message: string | null; error: Error | null; onResume: () => void }) {
+  if (!message && !error) return null
+  return (
+    <Notice tone="error">
+      <p>{message ?? error?.message}</p>
+      {!message && error instanceof ServiceError && error.code === '40001' && (
+        <Button className="mt-2" variant="outline" onClick={onResume}>Reprendre avec la dernière version</Button>
+      )}
+    </Notice>
+  )
 }
 
 export function StatusBadge({ status }: { status: AdmissionStatus }) {
@@ -41,12 +67,22 @@ export function TextAreaField({ label, className = '', rows = 3, ...rest }: Text
   )
 }
 
-export function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+/** Encadré ; « focusOnOpen » pour un panneau ouvert par un bouton qui disparaît (clavier, lecteur d'écran). */
+export function Section({ title, aside, focusOnOpen, children }: {
+  title: string
+  aside?: ReactNode
+  focusOnOpen?: boolean
+  children: ReactNode
+}) {
   const id = useId()
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (focusOnOpen) heading.current?.focus()
+  }, [focusOnOpen])
   return (
     <section aria-labelledby={id} className="space-y-3 rounded-sm border border-slate-200 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id={id} className="text-base font-semibold text-slate-800">{title}</h3>
+        <h3 id={id} ref={heading} tabIndex={focusOnOpen ? -1 : undefined} className="text-base font-semibold text-slate-800">{title}</h3>
         {aside && <div className="ml-auto text-sm text-slate-600">{aside}</div>}
       </div>
       {children}
