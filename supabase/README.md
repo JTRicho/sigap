@@ -214,7 +214,8 @@ ni l'issue). Le seed ajoute 5 salles de naissance et les numérotations GRO et A
 | `request_admission(...)` | un médecin ou une sage-femme demande l'hospitalisation (`hospitalization.request`) |
 | `update_admission(...)` | motif, médecin responsable, date prévue ; le service seulement avant l'installation |
 | `reserve_bed(hospitalisation, date lue, lit)` | réserve un lit pour une demande en attente (lit vide = libère) |
-| `admit_patient(hospitalisation, date lue, lit, heure)` | installe le patient (`hospitalization.manage_beds`) |
+| `admit_patient(hospitalisation, date lue, lit, heure)` | installe le patient (`hospitalization.admit` : infirmier, aide-soignant, sage-femme) |
+| `admissions_waiting(établissement)` | demandes en attente d'un lit, sans le motif |
 | `transfer_patient(hospitalisation, date lue, lit, motif, heure)` | change de lit ; l'ancien part au nettoyage |
 | `cancel_admission(hospitalisation, date lue, motif)` | annule une demande en attente |
 | `undo_admission(hospitalisation, date lue, motif)` | annule une installation par erreur, dans les 24 h après la saisie ; la demande redevient en attente |

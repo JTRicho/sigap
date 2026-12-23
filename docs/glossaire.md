@@ -199,7 +199,7 @@ au passage ; mort-né sans dossier patient ; devenir du nouveau-né noté à la 
 | Compte rendu de sortie | `discharges` | signé par le médecin : `HOME`, `TRANSFERRED`, `AGAINST_ADVICE` (contre avis médical), `ABSCONDED` (parti sans prévenir), `DECEASED` ; `REVOKED` si la sortie est annulée avant le départ |
 | Avenant (sortie) | `discharge_addenda` | complète un compte rendu signé |
 
-Choix provisoires (note du 23/12/2026) : l'infirmier ou le médecin installe dans un lit ; pas d'acompte ; un reste
+Décisions du 23/12/2026 : l'infirmier ou l'aide-soignant (la sage-femme aussi) installe dans un lit, pas le médecin ; pas d'acompte ; un reste
 à payer ne bloque jamais la sortie. Seul un médecin décide la sortie et déclare un décès.
 
 ## Domaines à venir (noms réservés)

@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(121);
+select plan(125);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -35,7 +35,7 @@ language sql as $$
   select public.request_admission(pg_temp.pid(p_last_name), pg_temp.fac(), pg_temp.svc(p_service), 'URGENT',
                                   'Paludisme grave', ('00000000-0000-4000-8000-00000000' || (1000 + p_doctor)::text)::uuid)
 $$;
-create function pg_temp.admit(p_last_name text, p_bed text, p_at timestamptz default null) returns public.admissions
+create function pg_temp.admit(p_last_name text, p_bed text, p_at timestamptz default null) returns jsonb
 language sql as $$
   select public.admit_patient((pg_temp.adm(p_last_name)).id, (pg_temp.adm(p_last_name)).updated_at,
                               (pg_temp.bed(p_bed)).id, p_at)
@@ -76,7 +76,7 @@ select is(
   (select array_agg(p.code::text order by p.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
    where r.code = 'INFIRMIER'),
-  array['consultation.view', 'hospitalization.clean_beds', 'hospitalization.manage_beds', 'hospitalization.view',
+  array['consultation.view', 'hospitalization.admit', 'hospitalization.clean_beds', 'hospitalization.manage_beds', 'hospitalization.view',
         'hospitalization.view_record', 'patient.view', 'pharmacy.administer', 'pharmacy.request', 'queue.call',
         'queue.view', 'vitals.create', 'vitals.update', 'vitals.view'],
   'droits de l''infirmier');
@@ -143,8 +143,16 @@ select throws_ok($$select public.reserve_bed((pg_temp.adm('HOUNKPÈ')).id, (pg_t
 -- ---------------------------------------------------------------------------
 -- Installation
 -- ---------------------------------------------------------------------------
+select is((select reserved_bed_code || '/' || patient_last_name from public.admissions_waiting(pg_temp.fac()) where reserved_bed_id is not null),
+          'MED-1-A/HOUNKPÈ', 'l''aide-soignant voit les demandes en attente');
+select is((select count(*)::int from public.admissions), 0, 'mais pas les dossiers (motif)');
+select pg_temp.login(5);
 select throws_ok($$select pg_temp.admit('HOUNKPÈ', 'MED-1-A')$$, '42501', 'Vous n''avez pas le droit d''installer un patient.',
-                 'l''aide-soignant n''installe pas');
+                 'le médecin n''installe pas');
+select throws_ok($$select public.reserve_bed((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, null)$$, '42501', null,
+                 'et ne gère pas les lits');
+select pg_temp.login(4);
+select throws_ok($$select * from public.admissions_waiting(pg_temp.fac())$$, '42501', null, 'le caissier ne voit pas les demandes');
 select pg_temp.login(16);
 select throws_ok($$select pg_temp.admit('HOUNKPÈ', 'MED-1-A', now() + interval '1 hour')$$, '22023', null, 'pas dans le futur');
 select throws_ok($$select pg_temp.admit('HOUNKPÈ', 'MED-1-A', now() - interval '3 days')$$, '22023', null, 'pas trop ancien');
@@ -193,7 +201,10 @@ select lives_ok($$select pg_temp.bedst('MED-1-A', 'AVAILABLE')$$, 'l''aide-soign
 select pg_temp.login(16);
 select throws_ok($$select pg_temp.admit('AGOSSOU', 'MED-1-A', now() - interval '8 hours')$$, '22023',
                  'À cette heure, ce lit était encore occupé par un autre patient. Corrigez l''heure.', 'chevauchement refusé');
-select lives_ok($$select pg_temp.admit('AGOSSOU', 'MED-1-A', now() - interval '5 hours')$$, 'installée après le départ du premier');
+select pg_temp.login(3);
+select ok(not (pg_temp.admit('AGOSSOU', 'MED-1-A', now() - interval '5 hours') ? 'reason'),
+          'l''aide-soignant installe la patiente, sans recevoir le motif');
+select pg_temp.login(16);
 
 -- Maintenance
 select throws_ok($$select pg_temp.bedst('MED-3-A', 'MAINTENANCE')$$, '22023', 'Indiquez le motif.', 'motif de maintenance');
@@ -264,21 +275,27 @@ select throws_ok($$select public.revoke_discharge((pg_temp.adm('HOUNKPÈ')).id, 
 -- Décès
 -- ---------------------------------------------------------------------------
 select lives_ok($$select pg_temp.ask('TOSSOU')$$, 'demande pour un autre patient');
-select lives_ok($$select pg_temp.admit('TOSSOU', 'MED-2-A', now() - interval '5 hours')$$, 'le médecin peut installer');
+select pg_temp.login(8);
+select lives_ok($$select pg_temp.admit('TOSSOU', 'MED-2-A', now() - interval '5 hours')$$, 'la sage-femme peut installer');
+select pg_temp.login(5);
 select throws_ok($$select pg_temp.leave('TOSSOU', 'DECEASED')$$, '22023', 'Indiquez la date et l''heure du décès.', 'heure du décès');
 select throws_ok($$select pg_temp.leave('TOSSOU', 'DECEASED', null, now() - interval '6 hours')$$, '22023', null, 'décès après l''installation');
 select lives_ok($$select pg_temp.leave('TOSSOU', 'DECEASED', null, now() - interval '1 hour')$$, 'le médecin déclare le décès');
 select is((select status::text from public.patients where id = pg_temp.pid('TOSSOU')), 'DECEASED', 'dossier du patient décédé');
 select throws_ok($$select public.revoke_discharge((pg_temp.adm('TOSSOU')).id, (pg_temp.adm('TOSSOU')).updated_at, 'x')$$, '22023',
                  'Un décès déclaré ne s''annule pas ici.', 'un décès ne s''annule pas');
+select pg_temp.login(16);
 select throws_ok($$select pg_temp.gone('TOSSOU', now() - interval '2 hours')$$, '22023',
                  'Le départ ne peut pas précéder l''heure du décès.', 'départ après le décès');
 select lives_ok($$select pg_temp.gone('TOSSOU')$$, 'départ confirmé');
+select pg_temp.login(5);
 select throws_ok($$select pg_temp.ask('TOSSOU')$$, '22023', 'Ce patient est enregistré comme décédé.', 'pas de demande pour un décédé');
 
 -- Décès déclaré ailleurs (bloc, maternité) après une sortie « vivant », et grossesse en cours.
 select lives_ok($$select pg_temp.ask('ADJOVI')$$, 'demande');
+select pg_temp.login(3);
 select lives_ok($$select pg_temp.admit('ADJOVI', 'MED-2-B', now() - interval '5 hours')$$, 'installation');
+select pg_temp.login(5);
 select lives_ok($$select pg_temp.leave('ADJOVI')$$, 'sortie à domicile décidée');
 reset role;
 insert into public.pregnancies (organization_id, facility_id, patient_id, lmp_date, expected_due_date, gravida, parity,
@@ -287,7 +304,9 @@ values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), pg_temp.pid('ADJO
         '00000000-0000-4000-8000-000000001008', '00000000-0000-4000-8000-000000001008');
 update public.patients set status = 'DECEASED' where id = pg_temp.pid('ADJOVI');
 set local role authenticated;
+select pg_temp.login(16);
 select throws_ok($$select pg_temp.gone('ADJOVI')$$, '22023', null, 'pas de départ « vivant » pour un patient décédé');
+select pg_temp.login(5);
 select lives_ok($$select public.revoke_discharge((pg_temp.adm('ADJOVI')).id, (pg_temp.adm('ADJOVI')).updated_at, 'Décès')$$,
                 'le médecin annule la sortie à domicile');
 select pg_temp.login(16);
@@ -317,6 +336,7 @@ select throws_ok($$select * from public.bed_board(pg_temp.fac())$$, '42501', nul
 
 select pg_temp.login(5);
 select lives_ok($$select pg_temp.ask('DOSSOU')$$, 'demande pour la nouvelle chambre');
+select pg_temp.login(16);
 select lives_ok($$select pg_temp.admit('DOSSOU', 'MED-9-A', now() - interval '2 hours')$$, 'installé dans la nouvelle chambre');
 select pg_temp.login(1);
 select throws_ok($$select public.save_room(r.id, r.facility_id, r.service_id, r.code, r.name, 'VIP', r.floor, true, r.updated_at)

@@ -3247,6 +3247,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"admissions_waiting":
+{ Args: { "p_facility_id": string }; Returns: {
+              "admission_id": string,"admission_number": string,"admission_type": string,"attending_doctor_name": string,"patient_birth_date": string,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_number": string,"requested_at": string,"reserved_bed_code": string,"reserved_bed_id": string,"service_id": string,"service_name": string,"updated_at": string
+            }[]
+                           },
 "admit_for_delivery":
 { Args: { "p_admitted_at"?: string,"p_estimated_weeks"?: number,"p_expected_due_date"?: string,"p_facility_id": string,"p_gravida"?: number,"p_labor_started_at"?: string,"p_lmp_date"?: string,"p_notes"?: string,"p_parity"?: number,"p_patient_id": string,"p_room_id"?: string }; Returns: {
               "admission_notes": string | null,
@@ -3294,43 +3299,8 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "admit_patient":
-{ Args: { "p_admission_id": string,"p_admitted_at"?: string,"p_bed_id": string,"p_expected_updated_at": string }; Returns: {
-              "admission_number": string,
-"admission_type": string,
-"admitted_at": string | null,
-"admitted_by": string | null,
-"attending_doctor_id": string,
-"cancel_reason": string | null,
-"cancelled_at": string | null,
-"cancelled_by": string | null,
-"created_at": string,
-"created_by": string | null,
-"delivery_id": string | null,
-"discharged_at": string | null,
-"discharged_by": string | null,
-"encounter_id": string | null,
-"expected_discharge_date": string | null,
-"facility_id": string,
-"id": string,
-"notes": string | null,
-"organization_id": string,
-"patient_id": string,
-"reason": string,
-"requested_at": string,
-"requested_by": string,
-"reserved_bed_id": string | null,
-"service_id": string,
-"status": string,
-"surgery_id": string | null,
-"updated_at": string,
-"updated_by": string | null
-            }
-                          SetofOptions: {
-        from: "*"
-        to: "admissions"
-        isOneToOne: true
-        isSetofReturn: false
-      } },
+{ Args: { "p_admission_id": string,"p_admitted_at"?: string,"p_bed_id": string,"p_expected_updated_at": string }; Returns: Json
+                           },
 "bed_board":
 { Args: { "p_facility_id": string }; Returns: {
               "admission_id": string,"admission_number": string,"admission_status": string,"admitted_at": string,"attending_doctor_name": string,"bed_code": string,"bed_id": string,"bed_status": string,"bed_status_reason": string,"bed_type": string,"bed_updated_at": string,"expected_discharge_date": string,"occupancy": string,"occupied_since": string,"patient_birth_date": string,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_number": string,"room_code": string,"room_floor": string,"room_id": string,"room_name": string,"room_type": string,"service_id": string,"service_name": string

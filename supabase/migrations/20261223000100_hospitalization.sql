@@ -18,8 +18,9 @@
 --   * le motif, les remarques et les motifs de changement de lit sont des données médicales : lecture
 --     avec hospitalization.view_record ; hospitalization.view ne donne que le tableau des lits ;
 --   * le service de l'hospitalisation est celui de la chambre où se trouve le patient.
--- Choix provisoires (questions A à F de la note) : l'infirmier ou le médecin installe ; pas
--- d'acompte ; la sortie n'est jamais bloquée par un reste à payer.
+-- Décisions du 23/12/2026 (note de conception) : l'infirmier ou l'aide-soignant installe le patient
+-- (la sage-femme aussi, à la maternité), pas le médecin ; pas d'acompte ; la sortie n'est jamais
+-- bloquée par un reste à payer.
 -- Écriture uniquement par les fonctions ci-dessous (SECURITY DEFINER). Ordre des verrous :
 -- patient, hospitalisation, lits (par identifiant). Les événements ne portent que des identifiants.
 -- =============================================================================
@@ -32,7 +33,8 @@ insert into public.permissions (code, module, action, description) values
   ('hospitalization.view',        'hospitalization', 'view',        'Voir le tableau des lits et qui les occupe'),
   ('hospitalization.view_record', 'hospitalization', 'view_record', 'Lire le dossier d''hospitalisation (motif, historique des lits, compte rendu de sortie)'),
   ('hospitalization.request',     'hospitalization', 'request',     'Demander une hospitalisation et la mettre à jour'),
-  ('hospitalization.manage_beds', 'hospitalization', 'manage_beds', 'Réserver un lit, installer, changer de lit, confirmer le départ'),
+  ('hospitalization.manage_beds', 'hospitalization', 'manage_beds', 'Réserver un lit, changer de lit, confirmer le départ'),
+  ('hospitalization.admit',       'hospitalization', 'admit',       'Installer dans un lit un patient dont l''hospitalisation est demandée'),
   ('hospitalization.clean_beds',  'hospitalization', 'clean_beds',  'Remettre un lit en service après nettoyage'),
   ('hospitalization.discharge',   'hospitalization', 'discharge',   'Décider la sortie et signer le compte rendu');
 
@@ -45,16 +47,16 @@ select r.id, p.id
 from (values
   ('INFIRMIER',           array['patient.view', 'queue.view', 'queue.call', 'vitals.view', 'vitals.create', 'vitals.update',
                                 'consultation.view', 'hospitalization.view', 'hospitalization.view_record',
-                                'hospitalization.manage_beds', 'hospitalization.clean_beds']),
-  ('AIDE_SOIGNANT',       array['hospitalization.view', 'hospitalization.clean_beds']),
+                                'hospitalization.admit', 'hospitalization.manage_beds', 'hospitalization.clean_beds']),
+  ('AIDE_SOIGNANT',       array['hospitalization.view', 'hospitalization.admit', 'hospitalization.clean_beds']),
   ('MEDECIN_GENERALISTE', array['hospitalization.view', 'hospitalization.view_record', 'hospitalization.request',
-                                'hospitalization.manage_beds', 'hospitalization.discharge']),
+                                'hospitalization.discharge']),
   ('CHIRURGIEN',          array['hospitalization.view', 'hospitalization.view_record', 'hospitalization.request',
-                                'hospitalization.manage_beds', 'hospitalization.discharge']),
+                                'hospitalization.discharge']),
   ('GYNECOLOGUE',         array['hospitalization.view', 'hospitalization.view_record', 'hospitalization.request',
-                                'hospitalization.manage_beds', 'hospitalization.discharge']),
+                                'hospitalization.discharge']),
   ('SAGE_FEMME',          array['hospitalization.view', 'hospitalization.view_record', 'hospitalization.request',
-                                'hospitalization.manage_beds', 'hospitalization.clean_beds']),
+                                'hospitalization.admit', 'hospitalization.manage_beds', 'hospitalization.clean_beds']),
   ('ANESTHESISTE',        array['hospitalization.view', 'hospitalization.view_record'])
 ) as v (role_code, codes)
 join public.roles r on r.code = v.role_code
@@ -822,10 +824,11 @@ end;
 $$;
 comment on function public.reserve_bed is 'Réserve un lit pour une demande en attente, ou libère la réservation (hospitalization.manage_beds).';
 
--- admit_patient : installe le patient dans un lit.
+-- admit_patient : installe le patient dans un lit. Ne renvoie pas le dossier : l'aide-soignant, qui installe
+-- aussi, ne lit pas le motif.
 create or replace function public.admit_patient(p_admission_id uuid, p_expected_updated_at timestamptz, p_bed_id uuid,
                                                 p_admitted_at timestamptz default null)
-returns public.admissions
+returns jsonb
 language plpgsql
 security definer
 set search_path = ''
@@ -836,7 +839,7 @@ declare
   v_assignment public.bed_assignments;
   v_at         timestamptz;
 begin
-  v_row := app.lock_admission(p_admission_id, array['hospitalization.manage_beds'],
+  v_row := app.lock_admission(p_admission_id, array['hospitalization.admit'],
                               'Vous n''avez pas le droit d''installer un patient.', p_expected_updated_at);
   if v_row.status <> 'REQUESTED' then
     raise exception 'Ce patient est déjà installé, ou la demande est annulée.' using errcode = '22023';
@@ -854,10 +857,11 @@ begin
   returning * into v_row;
   perform app.emit_event('admission.admitted', 'admission', v_row.id, v_row.facility_id,
                          jsonb_build_object('patient_id', v_row.patient_id, 'bed_id', v_bed.id));
-  return v_row;
+  return jsonb_build_object('id', v_row.id, 'admission_number', v_row.admission_number, 'status', v_row.status,
+                            'admitted_at', v_row.admitted_at, 'updated_at', v_row.updated_at);
 end;
 $$;
-comment on function public.admit_patient is 'Installe dans un lit un patient dont l''hospitalisation est demandée (hospitalization.manage_beds).';
+comment on function public.admit_patient is 'Installe dans un lit un patient dont l''hospitalisation est demandée (hospitalization.admit).';
 
 -- transfer_patient : change le patient de lit (et de service si la chambre est ailleurs).
 create or replace function public.transfer_patient(p_admission_id uuid, p_expected_updated_at timestamptz, p_bed_id uuid,
@@ -1416,6 +1420,53 @@ end;
 $$;
 comment on function public.bed_board is 'Tableau des lits : état, occupant ou réservation (hospitalization.view et patient.view).';
 
+-- admissions_waiting : demandes en attente d'un lit, urgences d'abord. Jamais le motif ni les remarques :
+-- l'aide-soignant s'en sert pour installer.
+create or replace function public.admissions_waiting(p_facility_id uuid)
+returns table (
+  admission_id          uuid,
+  admission_number      varchar,
+  admission_type        varchar,
+  requested_at          timestamptz,
+  updated_at            timestamptz,
+  service_id            uuid,
+  service_name          varchar,
+  attending_doctor_name varchar,
+  reserved_bed_id       uuid,
+  reserved_bed_code     varchar,
+  patient_id            uuid,
+  patient_number        varchar,
+  patient_last_name     varchar,
+  patient_first_name    varchar,
+  patient_gender        varchar,
+  patient_birth_date    date,
+  patient_deceased      boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('hospitalization.view', p_facility_id)
+     or not app.has_permission('patient.view', p_facility_id) then
+    raise exception 'Vous n''avez pas accès aux demandes d''hospitalisation de cet établissement.' using errcode = '42501';
+  end if;
+  return query
+  select a.id, a.admission_number, a.admission_type, a.requested_at, a.updated_at, s.id, s.name, d.display_name,
+         b.id, b.code, p.id, p.patient_number, p.last_name, p.first_name, p.gender, p.birth_date, p.status = 'DECEASED'
+  from public.admissions a
+  join public.services s on s.id = a.service_id
+  join public.patients p on p.id = a.patient_id
+  join public.profiles d on d.id = a.attending_doctor_id
+  left join public.beds b on b.id = a.reserved_bed_id
+  where a.facility_id = p_facility_id and a.organization_id = app.current_organization_id() and a.status = 'REQUESTED'
+  order by a.admission_type = 'URGENT' desc, a.requested_at;
+end;
+$$;
+comment on function public.admissions_waiting is 'Demandes d''hospitalisation en attente, sans le motif (hospitalization.view et patient.view).';
+
 -- hospitalization_doctors : médecins qui peuvent être responsables d'une hospitalisation.
 create or replace function public.hospitalization_doctors(p_facility_id uuid)
 returns table (user_id uuid, display_name varchar)
@@ -1457,6 +1508,7 @@ revoke all on function
   public.save_room(uuid, uuid, uuid, text, text, text, text, boolean, timestamptz),
   public.save_bed(uuid, uuid, text, text, timestamptz),
   public.bed_board(uuid),
+  public.admissions_waiting(uuid),
   public.hospitalization_doctors(uuid)
   from public, anon, service_role;
 grant execute on function
@@ -1475,5 +1527,6 @@ grant execute on function
   public.save_room(uuid, uuid, uuid, text, text, text, text, boolean, timestamptz),
   public.save_bed(uuid, uuid, text, text, timestamptz),
   public.bed_board(uuid),
+  public.admissions_waiting(uuid),
   public.hospitalization_doctors(uuid)
   to authenticated;
