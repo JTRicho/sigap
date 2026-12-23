@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { DEMO_FACILITY_NAME } from '@/core/config/app'
@@ -14,11 +15,18 @@ import { useStayRecord } from '../hooks/useStayRecord'
 export function DischargeReportPage() {
   const { admissionId = '' } = useParams()
   const { user } = useAuth()
-  const [printedAt] = useState(() => new Date().toISOString())
+  const [printedAt, setPrintedAt] = useState(() => new Date().toISOString())
+  // L'heure imprimée est celle de l'impression, pas celle de l'ouverture de la page.
+  useEffect(() => {
+    const refresh = () => flushSync(() => setPrintedAt(new Date().toISOString()))
+    window.addEventListener('beforeprint', refresh)
+    return () => window.removeEventListener('beforeprint', refresh)
+  }, [])
   const admission = useAdmission(admissionId)
   const record = useStayRecord(admissionId)
   const a = admission.data?.admission
   const patient = admission.data?.patient
+  const facility = admission.data?.facility
   const discharge = record.data?.discharges.find((d) => d.status === 'SIGNED')
   const error = admission.error ?? record.error
   const ready = a && patient && discharge && !error
@@ -41,7 +49,9 @@ export function DischargeReportPage() {
         <article className="sigap-print mx-auto max-w-2xl space-y-4 text-sm text-slate-900">
           <header className="flex flex-wrap justify-between gap-2 border-b-2 border-slate-800 pb-2">
             <div>
-              <p className="text-base font-semibold">{user?.facilityName ?? DEMO_FACILITY_NAME}</p>
+              <p className="text-base font-semibold">{facility?.name ?? user?.facilityName ?? DEMO_FACILITY_NAME}</p>
+              {facility?.address && <p className="text-slate-700">{facility.address}</p>}
+              {facility?.phone && <p className="text-slate-700">Tél. {facility.phone}</p>}
               <p className="text-slate-700">{admission.data?.serviceName}</p>
             </div>
             <div className="text-right">

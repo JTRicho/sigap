@@ -32,8 +32,14 @@ export function useWaiting(facilityId: string) {
   })
 }
 
+/** Relu chaque minute : allergies, lit ou sortie peuvent changer pendant que l'écran est ouvert. */
 export function useAdmission(id: string) {
-  return useQuery({ queryKey: hospitalizationKeys.detail(id), queryFn: () => service.getAdmission(id), enabled: id !== '' })
+  return useQuery({
+    queryKey: hospitalizationKeys.detail(id),
+    queryFn: () => service.getAdmission(id),
+    enabled: id !== '',
+    refetchInterval: 60_000,
+  })
 }
 
 export function usePatientAdmissions(patientId: string, enabled: boolean) {

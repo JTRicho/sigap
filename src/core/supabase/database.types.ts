@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "admissions": {
                   Row: {
-                    "admission_number": string,"admission_type": string,"admitted_at": string | null,"admitted_by": string | null,"allergies": string | null,"attending_doctor_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"delivery_id": string | null,"discharged_at": string | null,"discharged_by": string | null,"encounter_id": string | null,"expected_discharge_date": string | null,"facility_id": string,"id": string,"notes": string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at": string,"requested_by": string,"requested_service_id": string | null,"reserved_bed_id": string | null,"service_id": string,"status": string,"surgery_id": string | null,"time_correction_reason": string | null,"updated_at": string,"updated_by": string | null
+                    "admission_number": string,"admission_type": string,"admitted_at": string | null,"admitted_by": string | null,"allergies": string | null,"allergies_history": NonNullable<Json>,"attending_doctor_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"delivery_id": string | null,"discharged_at": string | null,"discharged_by": string | null,"encounter_id": string | null,"expected_discharge_date": string | null,"facility_id": string,"id": string,"notes": string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at": string,"requested_by": string,"requested_service_id": string | null,"reserved_bed_id": string | null,"service_id": string,"status": string,"surgery_id": string | null,"time_correction_reason": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_number": string,"admission_type": string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"attending_doctor_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id": string,"id"?: string,"notes"?: string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at"?: string,"requested_by": string,"requested_service_id"?: string | null,"reserved_bed_id"?: string | null,"service_id": string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_number": string,"admission_type": string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"allergies_history"?: NonNullable<Json>,"attending_doctor_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id": string,"id"?: string,"notes"?: string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at"?: string,"requested_by": string,"requested_service_id"?: string | null,"reserved_bed_id"?: string | null,"service_id": string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admission_number"?: string,"admission_type"?: string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"attending_doctor_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"reason"?: string,"requested_at"?: string,"requested_by"?: string,"requested_service_id"?: string | null,"reserved_bed_id"?: string | null,"service_id"?: string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_number"?: string,"admission_type"?: string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"allergies_history"?: NonNullable<Json>,"attending_doctor_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"reason"?: string,"requested_at"?: string,"requested_by"?: string,"requested_service_id"?: string | null,"reserved_bed_id"?: string | null,"service_id"?: string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -793,14 +793,14 @@ isOneToOne: false
                   ]
                 },"discharge_addenda": {
                   Row: {
-                    "author_id": string,"content": string,"created_at": string,"created_by": string | null,"discharge_id": string,"facility_id": string,"id": string,"organization_id": string
+                    "author_id": string,"client_request_id": string | null,"content": string,"created_at": string,"created_by": string | null,"discharge_id": string,"facility_id": string,"id": string,"organization_id": string,"request_hash": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "author_id": string,"content": string,"created_at"?: string,"created_by"?: string | null,"discharge_id": string,"facility_id": string,"id"?: string,"organization_id": string
+                    "author_id": string,"client_request_id"?: string | null,"content": string,"created_at"?: string,"created_by"?: string | null,"discharge_id": string,"facility_id": string,"id"?: string,"organization_id": string,"request_hash"?: string | null
                   }
                   Update: {
-                    "author_id"?: string,"content"?: string,"created_at"?: string,"created_by"?: string | null,"discharge_id"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string
+                    "author_id"?: string,"client_request_id"?: string | null,"content"?: string,"created_at"?: string,"created_by"?: string | null,"discharge_id"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"request_hash"?: string | null
                   }
                   Relationships: [
                     {
@@ -3451,15 +3451,17 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "add_discharge_addendum":
-{ Args: { "p_content": string,"p_discharge_id": string }; Returns: {
+{ Args: { "p_content": string,"p_discharge_id": string,"p_request_id"?: string }; Returns: {
               "author_id": string,
+"client_request_id": string | null,
 "content": string,
 "created_at": string,
 "created_by": string | null,
 "discharge_id": string,
 "facility_id": string,
 "id": string,
-"organization_id": string
+"organization_id": string,
+"request_hash": string | null
             }
                           SetofOptions: {
         from: "*"
@@ -3716,6 +3718,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -4269,6 +4272,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -4310,6 +4314,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -5585,6 +5590,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -5817,6 +5823,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -5928,6 +5935,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -6353,6 +6361,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -6970,6 +6979,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -7011,6 +7021,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -7057,6 +7068,7 @@ isOneToOne: false
 "admitted_at": string | null,
 "admitted_by": string | null,
 "allergies": string | null,
+"allergies_history": NonNullable<Json>,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,

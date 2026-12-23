@@ -60,5 +60,5 @@ export function useConfirmDeparture() {
   return useWrite((v: { admission: Versioned; at?: string }) => service.confirmDeparture(v.admission, v.at))
 }
 export function useAddAddendum() {
-  return useWrite((v: { dischargeId: string; content: string }) => service.addAddendum(v.dischargeId, v.content))
+  return useWrite(service.addAddendum)
 }

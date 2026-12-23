@@ -1,35 +1,34 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
-import { useAddAddendum } from '../hooks/useStayRecord'
+import { useAddAddendum, useRequestId } from '../hooks/useStayRecord'
 import type { Discharge } from '../types'
 import { DISCHARGE_LABELS, formatFullDateTime, reportPath } from './hospitalizationDisplay'
 import { Field, Section, TextAreaField, WriteError } from './Parts'
 
-function AddendumForm({ dischargeId, known, onClose }: { dischargeId: string; known: number; onClose: () => void }) {
+function AddendumForm({ dischargeId, onClose }: { dischargeId: string; onClose: () => void }) {
   const add = useAddAddendum()
+  const request = useRequestId(add)
+  const inFlight = useRef(false)
   const [content, setContent] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
-  // Réponse perdue (réseau) : l'avenant est peut-être déjà enregistré, on le fait vérifier.
-  const [before] = useState(known)
   return (
-    <form noValidate aria-label="Avenant" className="space-y-2" onSubmit={(e) => {
+    <form noValidate aria-label="Avenant" className="space-y-2" onChange={request.onEdit} onSubmit={(e) => {
       e.preventDefault()
-      if (add.isPending) return
+      if (inFlight.current) return
       if (content.trim() === '') return setFormError('Écrivez le texte de l’avenant.')
       setFormError(null)
-      add.mutate({ dischargeId, content }, { onSuccess: onClose })
+      inFlight.current = true
+      add.mutateAsync({ dischargeId, content, requestId: request.id }).then(onClose, () => undefined)
+        .finally(() => { inFlight.current = false })
     }}>
       <TextAreaField label="Avenant (complète le compte rendu, sans le modifier)" rows={3} maxLength={2000} autoFocus
-        value={content} onChange={(e) => setContent(e.target.value)} />
+        disabled={add.isPending} value={content} onChange={(e) => setContent(e.target.value)} />
       <WriteError message={formError} error={add.error} onResume={() => add.reset()} />
-      {add.isError && known > before && (
-        <p className="text-sm text-amber-900">Un avenant vient d’être ajouté : vérifiez ci-dessus que ce n’est pas le vôtre avant de recommencer.</p>
-      )}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={add.isPending}>Signer l’avenant</Button>
-        <Button variant="outline" onClick={onClose}>Fermer</Button>
+        <Button variant="outline" disabled={add.isPending} onClick={onClose}>Fermer</Button>
       </div>
     </form>
   )
@@ -62,7 +61,7 @@ export function DischargeSection({ admissionId, discharges }: { admissionId: str
             ))}
           </dl>
           {canDischarge && (adding
-            ? <AddendumForm dischargeId={signed.id} known={signed.addenda.length} onClose={() => setAdding(false)} />
+            ? <AddendumForm dischargeId={signed.id} onClose={() => setAdding(false)} />
             : <Button variant="outline" onClick={() => setAdding(true)}>Ajouter un avenant</Button>)}
         </>
       )}
@@ -75,7 +74,13 @@ export function DischargeSection({ admissionId, discharges }: { admissionId: str
                   Sortie annulée ({DISCHARGE_LABELS[d.discharge_type].toLowerCase()}, signée le {formatFullDateTime(d.signed_at)} par {d.doctorName ?? '—'})
                   {' '}: {d.revoke_reason}, par {d.revokedByName ?? '—'}
                 </summary>
-                <p className="whitespace-pre-wrap pl-4 line-through">{d.final_diagnosis}{'\n'}{d.summary}</p>
+                {/* Le patient a pu garder ce papier : on doit pouvoir retrouver tout ce qu'il disait. */}
+                <div className="space-y-1 whitespace-pre-wrap pl-4 line-through">
+                  <p>{d.final_diagnosis}</p>
+                  <p>{d.summary}</p>
+                  {d.follow_up_instructions && <p>Consignes : {d.follow_up_instructions}</p>}
+                  {d.addenda.map((x) => <p key={x.id}>Avenant du {formatFullDateTime(x.created_at)} : {x.content}</p>)}
+                </div>
               </details>
             </li>
           ))}

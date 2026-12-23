@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
-import { useConfirmDeparture, useCorrectAdmissionTime, useOrderDischarge, useRevokeDischarge } from '../hooks/useStayRecord'
+import { useConfirmDeparture, useCorrectAdmissionTime, useOrderDischarge, useRevokeDischarge, useStayRecord } from '../hooks/useStayRecord'
 import type { DischargeType } from '../types'
 import { DISCHARGE_LABELS, formatFullDateTime, optionalTime } from './hospitalizationDisplay'
 import { Notice, Section, TextAreaField, WriteError } from './Parts'
@@ -16,13 +16,21 @@ export function OrderDischargePanel({ detail, onDone, onClose }: PanelProps) {
   const deceased = detail.patient?.status === 'DECEASED'
   const order = useOrderDischarge()
   const [version, setVersion] = useState(a.updated_at)
-  const [type, setType] = useState<DischargeType | ''>(deceased ? 'DECEASED' : '')
+  const [chosen, setType] = useState<DischargeType | ''>('')
+  // Décès déclaré ailleurs (bloc, maternité), même pendant la rédaction : seul le décès peut être signé.
+  const type = deceased ? 'DECEASED' : chosen
   const [destination, setDestination] = useState('')
   const [diedAt, setDiedAt] = useState('')
   const [diagnosis, setDiagnosis] = useState('')
   const [summary, setSummary] = useState('')
   const [followUp, setFollowUp] = useState('')
-  const [review, setReview] = useState(false)
+  // Relecture valable seulement pour le type relu : si un décès est déclaré entre-temps, on recommence.
+  const [reviewed, setReviewed] = useState<DischargeType | null>(null)
+  const review = reviewed !== null && reviewed === type
+  const [leaving, setLeaving] = useState(false)
+  const reviewBox = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (review) reviewBox.current?.focus() }, [review])
+  const written = [diagnosis, summary, followUp].some((t) => t.trim() !== '')
   const [formError, setFormError] = useState<string | null>(null)
   const name = detail.patient ? patientFullName(detail.patient) : ''
 
@@ -34,14 +42,16 @@ export function OrderDischargePanel({ detail, onDone, onClose }: PanelProps) {
     if (summary.trim() === '') return setFormError('Rédigez le compte rendu de sortie.')
     setFormError(null)
     order.reset()
-    setReview(true)
+    setReviewed(type)
   }
   function sign() {
     if (order.isPending || type === '') return
     order.mutate({
       admission: { id: a.id, updatedAt: version },
       input: {
-        type, diagnosis, summary, followUp,
+        type, diagnosis, summary,
+        // Champ caché pour un décès : ce qui y était écrit ne part pas.
+        followUp: type === 'DECEASED' ? '' : followUp,
         destination: type === 'TRANSFERRED' ? destination : '',
         diedAt: type === 'DECEASED' ? optionalTime(diedAt) : undefined,
       },
@@ -49,7 +59,7 @@ export function OrderDischargePanel({ detail, onDone, onClose }: PanelProps) {
       onSuccess: () => onDone(type === 'DECEASED'
         ? 'Décès enregistré et compte rendu signé. L’infirmier confirme ensuite que le lit est libéré.'
         : 'Sortie décidée et compte rendu signé. L’infirmier confirme ensuite le départ.'),
-      onError: () => setReview(false),
+      onError: () => setReviewed(null),
     })
   }
 
@@ -80,23 +90,35 @@ export function OrderDischargePanel({ detail, onDone, onClose }: PanelProps) {
         </fieldset>
         <WriteError message={formError} error={order.error} onResume={() => { setVersion(a.updated_at); order.reset() }} />
         {review ? (
-          <div role="group" aria-label="Relecture" className="space-y-3 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-slate-900">
+          <div ref={reviewBox} tabIndex={-1} role="group" aria-label="Relecture" className="space-y-3 outline-none rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-slate-900">
             <p className="font-semibold">
               {type === 'DECEASED'
-                ? `Vous déclarez le décès de ${name}. Son dossier passera à « décédé » : cela ne s’annule pas ici.`
+                ? `Vous déclarez le décès de ${name}, le ${formatFullDateTime(optionalTime(diedAt) ?? '')}. Son dossier passera à « décédé » : cela ne s’annule pas ici.`
                 : `Relisez avant de signer pour ${name}. Une fois signé, le compte rendu se complète par un avenant, il ne se modifie plus.`}
             </p>
+            <p>Type de sortie : {DISCHARGE_LABELS[type]}{type === 'TRANSFERRED' && ` (${destination.trim()})`}.</p>
+            {type !== 'DECEASED' && followUp.trim() === '' && (
+              <p className="font-semibold text-amber-900">Aucune consigne ni traitement à la maison n’est écrit : le patient partira sans.</p>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button variant="module" disabled={order.isPending} onClick={sign}>
                 {type === 'DECEASED' ? 'Déclarer le décès et signer' : 'Signer la sortie'}
               </Button>
-              <Button variant="outline" disabled={order.isPending} onClick={() => setReview(false)}>Corriger</Button>
+              <Button variant="outline" disabled={order.isPending} onClick={() => setReviewed(null)}>Corriger</Button>
+            </div>
+          </div>
+        ) : leaving ? (
+          <div role="group" aria-label="Fermer sans signer" className="space-y-2 text-sm">
+            <p className="font-semibold">Le texte écrit n’est pas enregistré. Fermer et le perdre ?</p>
+            <div className="flex gap-2">
+              <Button variant="dark" onClick={onClose}>Fermer et perdre le texte</Button>
+              <Button variant="outline" onClick={() => setLeaving(false)}>Continuer la rédaction</Button>
             </div>
           </div>
         ) : (
           <div className="flex gap-2">
             <Button type="submit" variant="module">Relire avant de signer</Button>
-            <Button variant="outline" onClick={onClose}>Fermer</Button>
+            <Button variant="outline" onClick={() => (written ? setLeaving(true) : onClose())}>Fermer</Button>
           </div>
         )}
       </form>
@@ -138,10 +160,20 @@ export function DeparturePanel({ detail, onDone, onClose }: PanelProps) {
   const [version, setVersion] = useState(a.updated_at)
   const [at, setAt] = useState('')
   const bed = detail.beds.find((b) => b.status === 'ACTIVE')?.bedCode
+  const signed = useStayRecord(a.id).data?.discharges.find((d) => d.status === 'SIGNED')
+  const dead = signed?.discharge_type === 'DECEASED'
   return (
     <Section title="Confirmer le départ" focusOnOpen>
+      {detail.patient && (
+        <p className="text-base font-semibold text-slate-900">
+          {patientFullName(detail.patient)}
+          <span className="block text-sm font-normal text-slate-700">
+            {detail.patient.patient_number}{signed && ` · ${DISCHARGE_LABELS[signed.discharge_type]}`}{signed?.destination && ` : ${signed.destination}`}
+          </span>
+        </p>
+      )}
       <p className="text-sm text-slate-700">
-        À faire quand le patient a quitté le lit{bed ? ` ${bed}` : ''}. Le séjour se termine et le lit part au nettoyage : cela ne s’annule pas.
+        À faire quand {dead ? 'le corps' : 'le patient'} a quitté le lit{bed ? ` ${bed}` : ''}. Le séjour se termine et le lit part au nettoyage : cela ne s’annule pas.
         Un impayé ne bloque pas le départ.
       </p>
       <form noValidate className="space-y-3" onSubmit={(e) => {

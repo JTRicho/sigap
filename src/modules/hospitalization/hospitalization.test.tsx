@@ -98,10 +98,11 @@ function detail(over: Partial<Admission> = {}, rest: Partial<AdmissionDetail> = 
       id: 'a1', facility_id: 'f1', patient_id: 'p1', admission_number: 'HOS-2026-000001', status: 'REQUESTED',
       admission_type: 'URGENT', service_id: 's-med', attending_doctor_id: 'u-med', reason: 'Paludisme grave', notes: null,
       expected_discharge_date: null, requested_at: '2026-12-23T08:00:00Z', admitted_at: null, discharged_at: null,
-      cancelled_at: null, cancel_reason: null, updated_at: VERSION, ...over,
-    } as Admission,
+      cancelled_at: null, cancel_reason: null, allergies: null, allergies_history: [], updated_at: VERSION, ...over,
+    } as unknown as Admission,
     patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Jean-Marc', middle_name: 'Codjo', patient_number: 'PAT-2026-000002', gender: 'M',
-               birth_date: '1985-01-01', birth_date_is_estimated: false, status: 'ACTIVE' },
+               birth_date: '1985-01-01', birth_date_is_estimated: false, status: 'ACTIVE', phone: null },
+    facility: null,
     serviceName: 'Médecine', reservedBedCode: null, doctorName: 'Dr Mensah', requesterName: 'Dr Mensah', cancelledByName: null, beds: [], ...rest,
   }
 }
@@ -380,7 +381,7 @@ describe('séjour', () => {
     renderAt('/hospitalisation/sejours/a1')
     expect(await screen.findByText('Paludisme grave')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Changer de lit' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Modifier' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Modifier la demande' }))
     expect(await screen.findByLabelText('Service')).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Fermez puis rouvrez « Modifier »')

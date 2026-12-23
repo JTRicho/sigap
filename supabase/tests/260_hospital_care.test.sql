@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(143);
+select plan(145);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -279,6 +279,8 @@ select is(pg_temp.due('Surveillance rapprochée', now() - interval '1 hour', now
 select lives_ok($$select public.set_admission_allergies((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, 'Pénicilline')$$, 'allergie notée');
 select is((select distinct allergies::text from public.care_plan(pg_temp.fac(), now(), now() + interval '1 day', (pg_temp.adm('HOUNKPÈ')).id)), 'Pénicilline', 'rappelée dans le plan');
 select throws_ok($$select public.set_admission_allergies((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, ' ')$$, '22023', null, 'allergie vide refusée');
+select lives_ok($$select public.set_admission_allergies((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, 'Aucune connue')$$, 'allergie remplacée');
+select is((select jsonb_path_query_array((pg_temp.adm('HOUNKPÈ')).allergies_history, '$[*].text')), '["Pénicilline", "Aucune connue"]'::jsonb, 'l''ancienne allergie reste lisible');
 select pg_temp.login(16);
 select throws_ok($$select public.correct_admission_time((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, now(), 'x')$$, '22023', null, 'heure plus tard refusée');
 select lives_ok($$select public.correct_admission_time((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, pg_temp.t0() - interval '3 hours', 'Saisi après coup')$$, 'installation avancée');

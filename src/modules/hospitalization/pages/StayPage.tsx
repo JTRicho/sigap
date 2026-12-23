@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
+import { useOpenRecords } from '@/core/workspace/useOpenRecords'
+import { patientFullName, patientOpenRecord, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { canCorrectTime, canStillUndo, installPath, TYPE_LABELS } from '../components/hospitalizationDisplay'
 import { CorrectTimePanel, DeparturePanel, OrderDischargePanel, RevokeDischargePanel } from '../components/DischargePanels'
 import { DischargeSection } from '../components/DischargeSection'
@@ -84,6 +85,12 @@ function Stay({ admissionId }: { admissionId: string }) {
   const a = data?.admission
   const status = a?.status as AdmissionStatus | undefined
   const deceased = data?.patient?.status === 'DECEASED'
+  // Le séjour devient le dossier en cours : le panneau de droite ne montre jamais un autre patient.
+  const { open: openRecord } = useOpenRecords()
+  const patient = data?.patient
+  useEffect(() => {
+    if (patient) openRecord(patientOpenRecord(patient))
+  }, [patient, openRecord])
   // Les lits se gèrent dans l'établissement du séjour.
   const here = a?.facility_id === user?.facilityId
   const waiting = status === 'REQUESTED'
@@ -125,7 +132,8 @@ function Stay({ admissionId }: { admissionId: string }) {
         </p>
       ) : (
         <div className="max-w-5xl space-y-4">
-          <div>
+          {/* Nom et allergies restent visibles pendant qu'on écrit plus bas. */}
+          <div className="sticky -top-5 z-10 -mx-6 -mt-5 space-y-2 border-b border-slate-200 bg-white px-6 pb-3 pt-5">
             <div className="flex flex-wrap items-center gap-3">
               {data.patient && (
                 <h2 className="text-2xl font-light text-(--mod)">
@@ -141,12 +149,12 @@ function Stay({ admissionId }: { admissionId: string }) {
                 <span className="font-mono">{data.patient.patient_number}</span> · {patientSexAge(data.patient)}
               </p>
             )}
+            {status !== 'CANCELLED' && <Allergies admission={a} />}
           </div>
           <StaleNotice query={query} />
           <div role="status">
             {message && <p className="rounded-sm border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{message}</p>}
           </div>
-          {status !== 'CANCELLED' && <Allergies admission={a} />}
           {deathToSign && (
             <Notice tone="error">
               Ce patient est décédé après la décision de sortie. Le médecin doit annuler cette sortie, puis en signer une autre pour décès.
@@ -165,7 +173,7 @@ function Stay({ admissionId }: { admissionId: string }) {
               {allowed.discharge && <Button variant="module" disabled={opening} onClick={() => open('discharge')}>Décider la sortie</Button>}
               {allowed.revoke && <Button variant="outline" disabled={opening} onClick={() => open('revoke')}>Annuler la sortie</Button>}
               {allowed.transfer && <Button variant="outline" disabled={opening} onClick={() => open('transfer')}>Changer de lit</Button>}
-              {allowed.edit && <Button variant="outline" disabled={opening} onClick={() => open('edit')}>Modifier</Button>}
+              {allowed.edit && <Button variant="outline" disabled={opening} onClick={() => open('edit')}>Modifier la demande</Button>}
               {allowed.cancel && <Button variant="outline" disabled={opening} onClick={() => open('cancel')}>Annuler la demande</Button>}
               {allowed.time && <Button variant="outline" disabled={opening} onClick={() => open('time')}>Corriger l’heure d’installation</Button>}
               {allowed.undo && <Button variant="outline" disabled={opening} onClick={() => open('undo')}>Annuler l’installation (erreur)</Button>}

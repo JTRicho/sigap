@@ -154,6 +154,11 @@ export function formatFullDateTime(timestamp: string): string {
   return `${formatTimestampDate(timestamp)} à ${formatDayTime(timestamp).slice(-5)}`
 }
 
+/** « Aucune connue » et rien d'autre : au moindre mot en plus, on affiche comme une allergie. */
+export function isNoAllergy(text: string): boolean {
+  return /^(aucune?( allergie)?( connue)?|néant|ras)[\s.]*$/i.test(text.trim())
+}
+
 /** Visites et transmissions : pendant le séjour, puis encore 24 h après le départ (oublis). */
 export function canStillWrite(a: { status: string; updated_at: string }, now = Date.now()): boolean {
   return a.status === 'ADMITTED' || a.status === 'DISCHARGE_ORDERED'

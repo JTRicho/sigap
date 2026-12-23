@@ -4,11 +4,11 @@ import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { useMarkError, useRecordNote, useRecordVisit, useRequestId, useSetAllergies } from '../hooks/useStayRecord'
-import type { Admission, NursingNote, Visit } from '../types'
-import { canStillWrite, optionalTime } from './hospitalizationDisplay'
+import type { Admission, AllergyEntry, NursingNote, Visit } from '../types'
+import { canStillWrite, isNoAllergy, optionalTime } from './hospitalizationDisplay'
 import { Notice, Section, TextAreaField, WriteError } from './Parts'
 
-/** Allergies : toujours en haut du dossier, et l'absence de réponse se voit autant qu'une allergie. */
+/** Allergies : une vraie allergie en rouge, « aucune connue » en neutre, pas de réponse en jaune. */
 export function Allergies({ admission: a }: { admission: Admission }) {
   const canCare = useCan('hospitalization.care')
   const canVisit = useCan('hospitalization.visit')
@@ -16,39 +16,53 @@ export function Allergies({ admission: a }: { admission: Admission }) {
   const [open, setOpen] = useState(false)
   const [version, setVersion] = useState('')
   const [text, setText] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const writable = (canCare || canVisit) && a.status !== 'CANCELLED' && a.status !== 'DISCHARGED'
+  const known = a.allergies !== null && !isNoAllergy(a.allergies)
+  const history = a.allergies_history as unknown as AllergyEntry[]
+  const last = history.at(-1)
+  const tone = known ? 'border-red-700 bg-red-50 text-red-900' : a.allergies ? 'border-slate-300 bg-white text-slate-900'
+    : 'border-amber-300 bg-amber-50 text-slate-900'
+  const change = (value: string) => { setText(value); setConfirming(false) }
   function submit() {
     if (save.isPending) return
     if (text.trim() === '') return setFormError('Écrivez les allergies, ou « aucune connue ».')
     setFormError(null)
-    save.mutate({ admission: { id: a.id, updatedAt: version }, allergies: text }, { onSuccess: () => setOpen(false) })
+    // Une allergie qui disparaît se confirme.
+    if (known && isNoAllergy(text) && !confirming) return setConfirming(true)
+    save.mutate({ admission: { id: a.id, updatedAt: version }, allergies: text }, { onSuccess: () => setOpen(false), onSettled: () => setConfirming(false) })
   }
   return (
-    <div className={`rounded-sm border p-3 text-sm ${a.allergies ? 'border-slate-300 bg-white' : 'border-amber-300 bg-amber-50'}`}>
+    <div className={`rounded-sm border p-3 text-sm ${tone}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-slate-800">Allergies :</span>
-        <span className="font-semibold text-slate-900">{a.allergies ?? 'pas encore demandées au patient'}</span>
+        <span className={known ? 'rounded-sm bg-red-700 px-1.5 py-0.5 font-semibold uppercase text-white' : 'font-semibold'}>{known ? 'Allergie' : 'Allergies :'}</span>
+        <span className="text-base font-semibold">{a.allergies ?? 'pas encore demandées au patient'}</span>
+        {last && <span className="text-xs">noté le {formatDayTime(last.at)} par {last.by ?? '—'}</span>}
         {writable && !open && (
           <button type="button" className="ml-auto underline" onClick={() => {
-            save.reset(); setText(a.allergies ?? ''); setVersion(a.updated_at); setFormError(null); setOpen(true)
+            save.reset(); change(a.allergies ?? ''); setVersion(a.updated_at); setFormError(null); setOpen(true)
           }}>
             {a.allergies ? 'Modifier les allergies' : 'Noter les allergies'}
           </button>
         )}
       </div>
+      {history.length > 1 && (
+        <details className="mt-1 text-xs">
+          <summary>Saisies précédentes ({history.length - 1})</summary>
+          <ul>{history.slice(0, -1).reverse().map((h) => <li key={h.at}>{formatDayTime(h.at)}, {h.by ?? '—'} : {h.text}</li>)}</ul>
+        </details>
+      )}
       {open && writable && (
         <form noValidate aria-label="Allergies" className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
           <TextField label="Allergies connues" maxLength={500} autoFocus placeholder="ex. pénicilline (éruption), ou « aucune connue »"
-            value={text} onChange={(e) => setText(e.target.value)} />
-          {version !== a.updated_at && !save.isPending && (
-            <p className="text-slate-700">Texte enregistré en ce moment : {a.allergies ?? 'rien'}.</p>
-          )}
+            disabled={save.isPending} value={text} onChange={(e) => change(e.target.value)} />
           <WriteError message={formError} error={save.error} onResume={() => { setVersion(a.updated_at); save.reset() }} />
-          <div className="flex gap-2">
-            <Button type="submit" variant="module" disabled={save.isPending}>Enregistrer</Button>
-            <Button variant="outline" onClick={() => setText('Aucune connue')}>Aucune connue</Button>
-            <Button variant="outline" onClick={() => setOpen(false)}>Fermer</Button>
+          {confirming && <p role="alert" className="font-semibold">« {a.allergies} » est noté : confirmez-vous qu’il n’y a aucune allergie ?</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant={confirming ? 'dark' : 'module'} disabled={save.isPending}>{confirming ? 'Oui, aucune allergie' : 'Enregistrer'}</Button>
+            {!confirming && <Button variant="outline" disabled={save.isPending} onClick={() => change('Aucune connue')}>Aucune connue</Button>}
+            <Button variant="outline" disabled={save.isPending} onClick={() => setOpen(false)}>Fermer</Button>
           </div>
         </form>
       )}
@@ -63,7 +77,7 @@ function MarkError({ kind, entry }: { kind: 'VISIT' | 'NOTE'; entry: { id: strin
   const [reason, setReason] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   if (!open) {
-    return <button type="button" className="text-xs text-red-800 underline" onClick={() => setOpen(true)}>Saisie erronée…</button>
+    return <button type="button" className="text-xs text-red-800 underline" onClick={() => setOpen(true)}>Signaler une erreur</button>
   }
   return (
     <form noValidate aria-label="Signaler la saisie erronée" className="mt-1 space-y-2" onSubmit={(e) => {
@@ -85,25 +99,26 @@ function MarkError({ kind, entry }: { kind: 'VISIT' | 'NOTE'; entry: { id: strin
 
 const FIRST = 5
 
-/** Les plus récentes d'abord ; le reste à la demande, sans cacher qu'il contient du « important ». */
-function Entries<T extends { id: string }>({ rows, empty, isImportant, children }: {
+/**
+ * Les anciennes sont repliées à l'ouverture de l'écran, sauf les importantes. Ce qui est affiché ne se
+ * replie plus : une saisie qui arrive ne fait pas disparaître celle qu'on lit ou qu'on corrige.
+ */
+function Entries<T extends { id: string }>({ rows, empty, isImportant = () => false, children }: {
   rows: T[]
   empty: string
   isImportant?: (row: T) => boolean
   children: (row: T) => ReactNode
 }) {
-  const [all, setAll] = useState(false)
+  const [folded, setFolded] = useState(() => new Set(rows.slice(FIRST).filter((r) => !isImportant(r)).map((r) => r.id)))
   if (rows.length === 0) return <p className="text-sm text-slate-600">{empty}</p>
-  const hidden = all ? [] : rows.slice(FIRST)
-  const important = isImportant ? hidden.filter(isImportant).length : 0
   return (
     <>
       <ul className="divide-y divide-slate-100 text-sm">
-        {(all ? rows : rows.slice(0, FIRST)).map((r) => <li key={r.id} className="space-y-1 py-2">{children(r)}</li>)}
+        {rows.filter((r) => !folded.has(r.id)).map((r) => <li key={r.id} className="space-y-1 py-2">{children(r)}</li>)}
       </ul>
-      {hidden.length > 0 && (
-        <button type="button" className="text-sm underline" onClick={() => setAll(true)}>
-          Voir les {hidden.length} plus anciennes{important > 0 && ` (dont ${important} importante${important > 1 ? 's' : ''})`}
+      {folded.size > 0 && (
+        <button type="button" className="text-sm underline" onClick={() => setFolded(new Set())}>
+          {folded.size > 1 ? `Voir les ${folded.size} plus anciennes` : 'Voir la plus ancienne'}
         </button>
       )}
     </>

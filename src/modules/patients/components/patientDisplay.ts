@@ -14,7 +14,9 @@ export function patientSexAge(p: Pick<Patient, 'gender' | 'birth_date' | 'birth_
 }
 
 /** Onglet « dossier ouvert » d'un patient. */
-export function patientOpenRecord(p: Patient): OpenRecord {
+export function patientOpenRecord(
+  p: Pick<Patient, 'id' | 'patient_number' | 'last_name' | 'first_name' | 'middle_name' | 'gender' | 'birth_date' | 'birth_date_is_estimated' | 'phone'>,
+): OpenRecord {
   return {
     key: `patient:${p.id}`,
     title: patientFullName(p),

@@ -54,7 +54,8 @@ export async function getAdmission(id: string): Promise<AdmissionDetail | null> 
   const supabase = getSupabase()
   const [admission, beds] = await Promise.all([
     supabase.from('admissions').select('*, '
-      + 'patient:patients(id, last_name, first_name, middle_name, patient_number, gender, birth_date, birth_date_is_estimated, status), '
+      + 'patient:patients(id, last_name, first_name, middle_name, patient_number, gender, birth_date, birth_date_is_estimated, status, phone), '
+      + 'facility:facilities(name, address, phone), '
       + 'service:services!admissions_service_id_fkey(name), reservedBed:beds!admissions_reserved_bed(code), doctor:profiles!admissions_attending_doctor_id_fkey(display_name), '
       + 'requester:profiles!admissions_requested_by_fkey(display_name), '
       + 'canceller:profiles!admissions_cancelled_by_fkey(display_name)').eq('id', id).maybeSingle(),
@@ -66,8 +67,9 @@ export async function getAdmission(id: string): Promise<AdmissionDetail | null> 
   if (admission.error) throw toServiceError(admission.error)
   if (beds.error) throw toServiceError(beds.error)
   if (!admission.data) return null
-  const { patient, service, reservedBed, doctor, requester, canceller, ...row } = admission.data as unknown as Admission & {
+  const { patient, facility, service, reservedBed, doctor, requester, canceller, ...row } = admission.data as unknown as Admission & {
     patient: AdmissionDetail['patient']
+    facility: AdmissionDetail['facility']
     service: { name: string } | null
     reservedBed: { code: string } | null
     doctor: Name
@@ -82,6 +84,7 @@ export async function getAdmission(id: string): Promise<AdmissionDetail | null> 
   return {
     admission: row,
     patient,
+    facility,
     serviceName: service?.name ?? '',
     reservedBedCode: reservedBed?.code ?? null,
     doctorName: doctor?.display_name ?? null,

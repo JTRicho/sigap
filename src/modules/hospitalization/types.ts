@@ -63,7 +63,10 @@ export interface AdmissionDetail {
     birth_date: string
     birth_date_is_estimated: boolean
     status: string
+    phone: string | null
   } | null
+  /** Pour l'en-tête du compte rendu imprimé. */
+  facility: { name: string; address: string | null; phone: string | null } | null
   serviceName: string
   /** Lit réservé pendant l'attente. */
   reservedBedCode: string | null
@@ -79,6 +82,13 @@ export interface AdmissionOrigin {
   encounterId?: string
   surgeryId?: string
   deliveryId?: string
+}
+
+/** Une saisie d'allergies ; les précédentes restent lisibles. */
+export interface AllergyEntry {
+  text: string
+  at: string
+  by: string | null
 }
 
 export type DischargeType = 'HOME' | 'TRANSFERRED' | 'AGAINST_ADVICE' | 'ABSCONDED' | 'DECEASED'

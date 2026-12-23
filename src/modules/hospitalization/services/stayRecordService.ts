@@ -112,7 +112,9 @@ export async function confirmDeparture(a: Versioned, at?: string): Promise<void>
   if (error) throw toServiceError(error)
 }
 
-export async function addAddendum(dischargeId: string, content: string): Promise<void> {
-  const { error } = await getSupabase().rpc('add_discharge_addendum', { p_discharge_id: dischargeId, p_content: content })
+export async function addAddendum(input: { dischargeId: string; content: string; requestId: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('add_discharge_addendum', {
+    p_discharge_id: input.dischargeId, p_content: input.content, p_request_id: input.requestId,
+  })
   if (error) throw toServiceError(error)
 }
