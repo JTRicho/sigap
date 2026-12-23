@@ -1,0 +1,23 @@
+import { Outlet, type RouteObject } from 'react-router'
+import { RequirePermission } from '@/core/auth/RequirePermission'
+import { ArrivalPage, UnknownArrivalPage } from './pages/ArrivalPage'
+import { EmergencyBoardPage } from './pages/EmergencyBoardPage'
+import { IdentityPage } from './pages/IdentityPage'
+import { TriagePage } from './pages/TriagePage'
+
+/** Routes du module Urgences (sous /urgences). */
+export const emergencyRoutes: RouteObject = {
+  path: 'urgences',
+  element: (
+    <RequirePermission anyOf={['emergency.view']} what="les urgences">
+      <Outlet />
+    </RequirePermission>
+  ),
+  children: [
+    { index: true, element: <EmergencyBoardPage /> },
+    { path: 'arrivee', element: <RequirePermission anyOf={['emergency.register']} what="l’enregistrement des arrivées"><ArrivalPage /></RequirePermission> },
+    { path: 'inconnu', element: <RequirePermission anyOf={['emergency.register']} what="l’enregistrement des arrivées"><UnknownArrivalPage /></RequirePermission> },
+    { path: ':visitId/tri', element: <RequirePermission anyOf={['emergency.triage']} what="le tri"><TriagePage /></RequirePermission> },
+    { path: ':visitId/identite', element: <RequirePermission anyOf={['emergency.triage', 'emergency.treat']} what="l’identité des patients"><IdentityPage /></RequirePermission> },
+  ],
+}

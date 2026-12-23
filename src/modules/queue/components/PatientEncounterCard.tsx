@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
+import { usePatientVisit } from '@/modules/emergency/hooks/useEmergency'
 import { useCancelEncounter, useNow, useOpenEncounter, useOpenEncounterMutation } from '../hooks/useQueues'
 import { TICKET_STATUS_LABELS } from '../types'
 import { formatWait } from './queueDisplay'
@@ -15,6 +16,8 @@ export function PatientEncounterCard({ patientId }: { patientId: string }) {
   const canView = useCan('queue.view')
   const canManage = useCan('queue.manage') && Boolean(user?.facilityId)
   const { data, isPending, isError, error } = useOpenEncounter(patientId)
+  // Aux urgences : pas de file d'attente, et la venue se termine ou s'annule depuis les urgences.
+  const { row: emergency } = usePatientVisit(patientId)
   const openMutation = useOpenEncounterMutation()
   const cancelMutation = useCancelEncounter()
   const now = useNow()
@@ -57,16 +60,16 @@ export function PatientEncounterCard({ patientId }: { patientId: string }) {
             {' · '}
             {data.ticket && data.queueName
               ? `${TICKET_STATUS_LABELS[data.ticket.status] ?? data.ticket.status} : ${data.queueName} (${formatWait(data.ticket.enqueued_at, now)})`
-              : 'Venue en cours'}
+              : emergency ? 'Venue en cours aux urgences' : 'Venue en cours'}
             {data.encounter.priority === 'URGENT' && (
               <span className="ml-2 rounded-sm bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white">URGENT</span>
             )}
           </p>
           {data.encounter.reason && <p className="text-slate-600">Motif : {data.encounter.reason}</p>}
-          {canManage && !cancelling && (
+          {canManage && !emergency && !cancelling && (
             <Button variant="outline" onClick={() => setCancelling(true)}>Annuler la venue</Button>
           )}
-          {canManage && cancelling && (
+          {canManage && !emergency && cancelling && (
             <form onSubmit={handleCancel} className="flex flex-wrap items-end gap-2">
               <TextField
                 label="Motif de l’annulation *"
