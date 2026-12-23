@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
 import { AddendaSection, type AddendumTarget } from '../components/AddendaSection'
 import { DeliveryForm } from '../components/DeliveryForm'
@@ -152,6 +153,10 @@ export function DeliveryPage() {
         {data.patient && (
           <PharmacyRequestsCard patientId={data.patient.id} deceased={false} deliveryId={d.id}
             canRequestHere={status !== 'CANCELLED' && status !== 'CLOSED'} />
+        )}
+        {data.patient && status !== 'CANCELLED' && (
+          <PatientHospitalizationsCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'}
+            origin={{ deliveryId: d.id }} />
         )}
 
         <Section title="Admission">

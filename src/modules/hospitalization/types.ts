@@ -1,0 +1,78 @@
+import type { Database } from '@/core/supabase/database.types'
+
+type Tables = Database['public']['Tables']
+type Functions = Database['public']['Functions']
+export type Admission = Tables['admissions']['Row']
+
+export type AdmissionStatus = 'REQUESTED' | 'ADMITTED' | 'DISCHARGE_ORDERED' | 'DISCHARGED' | 'CANCELLED'
+export type AdmissionType = 'SCHEDULED' | 'URGENT'
+export type RoomType = 'WARD' | 'DOUBLE' | 'PRIVATE' | 'VIP' | 'INTENSIVE_CARE'
+export type BedStatus = 'AVAILABLE' | 'CLEANING' | 'MAINTENANCE' | 'OUT_OF_SERVICE'
+export type Occupancy = BedStatus | 'OCCUPIED' | 'RESERVED'
+
+type Nullable<T, K extends keyof T> = Omit<T, K> & { [P in K]: T[P] | null }
+
+/** Un lit du tableau (le générateur de types ne sait pas que ces colonnes peuvent être vides). */
+export type BedRow = Nullable<Omit<Functions['bed_board']['Returns'][number], 'occupancy'> & { occupancy: Occupancy },
+  'bed_status_reason' | 'room_floor' | 'admission_id' | 'admission_number' | 'admission_status' | 'occupied_since'
+  | 'admitted_at' | 'expected_discharge_date' | 'attending_doctor_name' | 'patient_id' | 'patient_number'
+  | 'patient_last_name' | 'patient_first_name' | 'patient_gender' | 'patient_birth_date'>
+
+/** Demande en attente d'un lit, sans le motif (l'aide-soignant s'en sert aussi). */
+export type WaitingRow = Nullable<Functions['admissions_waiting']['Returns'][number], 'reserved_bed_id' | 'reserved_bed_code'>
+
+export interface Option {
+  id: string
+  name: string
+}
+
+export interface AdmissionSummary {
+  id: string
+  admission_number: string
+  status: AdmissionStatus
+  requested_at: string
+  admitted_at: string | null
+  discharged_at: string | null
+  serviceName: string
+}
+
+export interface BedStay {
+  id: string
+  start_at: string
+  end_at: string | null
+  status: 'ACTIVE' | 'ENDED' | 'CANCELLED'
+  reason: string | null
+  cancel_reason: string | null
+  created_at: string
+  room_type: RoomType
+  bedCode: string
+  roomName: string
+  serviceName: string
+  assignedByName: string | null
+}
+
+export interface AdmissionDetail {
+  admission: Admission
+  patient: {
+    id: string
+    last_name: string
+    first_name: string
+    patient_number: string
+    gender: string
+    birth_date: string
+    birth_date_is_estimated: boolean
+    status: string
+  } | null
+  serviceName: string
+  doctorName: string | null
+  requesterName: string | null
+  cancelledByName: string | null
+  /** Occupations, de la plus récente à la plus ancienne. */
+  beds: BedStay[]
+}
+
+/** D'où vient la demande : intervention ou accouchement (une seule origine). */
+export interface AdmissionOrigin {
+  surgeryId?: string
+  deliveryId?: string
+}

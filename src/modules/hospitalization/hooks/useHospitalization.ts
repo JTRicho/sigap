@@ -1,0 +1,96 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as service from '../services/hospitalizationService'
+import type { AdmissionOrigin, BedStatus } from '../types'
+
+export const hospitalizationKeys = {
+  all: ['hospitalization'] as const,
+  board: (facilityId: string) => ['hospitalization', 'board', facilityId] as const,
+  waiting: (facilityId: string) => ['hospitalization', 'waiting', facilityId] as const,
+  detail: (id: string) => ['hospitalization', 'detail', id] as const,
+  patient: (patientId: string) => ['hospitalization', 'patient', patientId] as const,
+  doctors: (facilityId: string) => ['hospitalization', 'doctors', facilityId] as const,
+  services: (facilityId: string) => ['hospitalization', 'services', facilityId] as const,
+}
+
+/** Tableau des lits, relu toutes les 30 secondes (plusieurs personnes y travaillent). */
+export function useBedBoard(facilityId: string) {
+  return useQuery({
+    queryKey: hospitalizationKeys.board(facilityId),
+    queryFn: () => service.getBedBoard(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 30_000,
+  })
+}
+
+export function useWaiting(facilityId: string) {
+  return useQuery({
+    queryKey: hospitalizationKeys.waiting(facilityId),
+    queryFn: () => service.getWaiting(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 30_000,
+  })
+}
+
+export function useAdmission(id: string) {
+  return useQuery({ queryKey: hospitalizationKeys.detail(id), queryFn: () => service.getAdmission(id), enabled: id !== '' })
+}
+
+export function usePatientAdmissions(patientId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: hospitalizationKeys.patient(patientId),
+    queryFn: () => service.listForPatient(patientId),
+    enabled: enabled && patientId !== '',
+  })
+}
+
+export function useDoctors(facilityId: string) {
+  return useQuery({ queryKey: hospitalizationKeys.doctors(facilityId), queryFn: () => service.listDoctors(facilityId),
+                    enabled: facilityId !== '', staleTime: 600_000 })
+}
+
+export function useWardServices(facilityId: string) {
+  return useQuery({ queryKey: hospitalizationKeys.services(facilityId), queryFn: () => service.listServices(facilityId),
+                    enabled: facilityId !== '', staleTime: 600_000 })
+}
+
+/**
+ * Toute écriture périme les écrans du module, réussie ou non (après un refus, l'écran montre l'état réel).
+ * On n'attend pas la relecture : l'écran qui a écrit change de page tout de suite.
+ */
+function useWrite<V, R>(mutationFn: (v: V) => Promise<R>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (v: V) => mutationFn(v),
+    onSettled: () => { void queryClient.invalidateQueries({ queryKey: hospitalizationKeys.all }) },
+  })
+}
+
+export function useRequestAdmission() {
+  return useWrite((input: service.AdmissionFields & AdmissionOrigin & { patientId: string; facilityId: string }) =>
+    service.requestAdmission(input))
+}
+export function useUpdateAdmission() {
+  return useWrite((v: { admission: service.Versioned; input: service.AdmissionFields }) =>
+    service.updateAdmission(v.admission, v.input))
+}
+export function useReserveBed() {
+  return useWrite((v: { admission: service.Versioned; bedId: string | null }) => service.reserveBed(v.admission, v.bedId))
+}
+export function useAdmitPatient() {
+  return useWrite((v: { admission: service.Versioned; bedId: string; at?: string }) =>
+    service.admitPatient(v.admission, v.bedId, v.at))
+}
+export function useTransferPatient() {
+  return useWrite((v: { admission: service.Versioned; bedId: string; reason: string; at?: string }) =>
+    service.transferPatient(v.admission, v.bedId, v.reason, v.at))
+}
+export function useCancelAdmission() {
+  return useWrite((v: { admission: service.Versioned; reason: string }) => service.cancelAdmission(v.admission, v.reason))
+}
+export function useUndoAdmission() {
+  return useWrite((v: { admission: service.Versioned; reason: string }) => service.undoAdmission(v.admission, v.reason))
+}
+export function useSetBedStatus() {
+  return useWrite((v: { bed: service.Versioned; status: BedStatus; reason: string }) =>
+    service.setBedStatus(v.bed, v.status, v.reason))
+}

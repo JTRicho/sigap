@@ -12,6 +12,7 @@ export type ModuleColor =
   | 'maternity'
   | 'lab'
   | 'pharmacy'
+  | 'hospitalization'
   | 'report'
   | 'admin'
 
@@ -117,6 +118,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'scalpel',
     anyOf: ['surgery.view'],
     description: 'Demandes, planning des salles, check-list et comptes rendus opératoires.',
+  },
+  {
+    key: 'hospitalization',
+    label: 'Hospitalisation',
+    shortLabel: 'hospit.',
+    path: '/hospitalisation',
+    color: 'hospitalization',
+    icon: 'bed',
+    anyOf: ['hospitalization.view'],
+    description: 'Tableau des lits, demandes d’hospitalisation, installation et séjours.',
   },
   {
     key: 'maternity',
