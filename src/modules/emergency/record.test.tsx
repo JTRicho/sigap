@@ -78,7 +78,7 @@ function open(permissions: string[], userId = 'u1', path = '/urgences/v1') {
 beforeEach(() => {
   vi.resetAllMocks()
   sessionStorage.clear()
-  vi.mocked(emergencyService).listLevels.mockResolvedValue([{ level: 1, name: 'Immédiat', max_wait_minutes: 0, description: null }])
+  vi.mocked(emergencyService).listLevels.mockResolvedValue([{ level: 1, name: 'Immédiat', max_wait_minutes: 0, description: null, updated_at: 'v-niveau' }])
   vi.mocked(emergencyService).getBoard.mockResolvedValue([])
   vi.mocked(pharmacyService).getAvailability.mockResolvedValue([])
   service.getRecord.mockResolvedValue(record())

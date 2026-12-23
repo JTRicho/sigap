@@ -265,6 +265,8 @@ export interface InvoiceToCheck {
   invoice_number: string
   nights: string[]
   error_cares: number
+  /** Urgences : le soin noté par erreur est à refaire. */
+  redo_pending?: boolean
   /** NONE : aucun paiement ; OPEN : session ouverte (annulation possible) ; CLOSED : clôturée (annulation refusée). */
   session_status: 'NONE' | 'OPEN' | 'CLOSED'
   session_id: string | null

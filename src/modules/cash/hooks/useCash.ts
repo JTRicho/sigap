@@ -202,6 +202,11 @@ export function useInvoiceAndPay() {
           queryClient.invalidateQueries({ queryKey: ['cash', 'emergencies-to-bill'] }),
         ])
       }
+      // Réseau coupé : le paiement est peut-être passé. Les listes ne doivent plus proposer l'ancien montant.
+      if (error instanceof ServiceError && error.code === null) {
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] })
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'emergencies-to-bill'] })
+      }
       // Forfait refusé (déjà facturé ailleurs, intervention annulée…) : les listes de la caisse se mettent à jour.
       if (error instanceof ServiceError && error.code === '22023') {
         void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })

@@ -14,7 +14,7 @@ export async function getBoard(facilityId: string): Promise<BoardRow[]> {
 
 export async function listLevels(): Promise<TriageLevel[]> {
   const { data, error } = await getSupabase().from('emergency_triage_levels')
-    .select('level, name, max_wait_minutes, description').order('level')
+    .select('level, name, max_wait_minutes, description, updated_at').order('level')
   if (error) throw toServiceError(error)
   return data
 }
@@ -29,22 +29,23 @@ export async function listSigns(): Promise<TriageSign[]> {
 /** Tous les signes, retirés compris : écran des réglages. */
 export async function listAllSigns(): Promise<SignSetting[]> {
   const { data, error } = await getSupabase().from('emergency_triage_signs')
-    .select('id, name, level, category, is_active').order('level').order('name')
+    .select('id, name, level, category, is_active, updated_at').order('level').order('name')
   if (error) throw toServiceError(error)
   return data as SignSetting[]
 }
 
-export async function setLevel(input: { level: number; name: string; minutes: number; description: string }): Promise<void> {
+export async function setLevel(input: { level: number; name: string; minutes: number; description: string; updatedAt: string }): Promise<void> {
   const { error } = await getSupabase().rpc('set_emergency_triage_level', {
-    p_level: input.level, p_name: input.name, p_max_wait_minutes: input.minutes, p_description: opt(input.description),
+    p_level: input.level, p_name: input.name, p_max_wait_minutes: input.minutes, p_description: opt(input.description), p_expected_updated_at: input.updatedAt,
   })
   if (error) throw toServiceError(error)
 }
 
 /** Ajoute (id vide) ou modifie un signe ; il se retire du tri, il ne s'efface pas. */
-export async function setSign(input: { id: string | null; name: string; level: number; category: SignCategory; isActive: boolean }): Promise<void> {
+export async function setSign(input: { id: string | null; name: string; level: number; category: SignCategory; isActive: boolean; updatedAt: string | null }): Promise<void> {
   const { error } = await getSupabase().rpc('set_emergency_triage_sign', {
     p_id: input.id as string, p_name: input.name, p_level: input.level, p_category: input.category, p_is_active: input.isActive,
+    p_expected_updated_at: input.updatedAt ?? undefined,
   })
   if (error) throw toServiceError(error)
 }

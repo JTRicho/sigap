@@ -15,6 +15,7 @@ function NextStep({ invoice }: { invoice: InvoiceToCheck }) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
+  if (invoice.redo_pending) return <p>Le soin est à refaire : attendez qu’il soit noté avant d’annuler. La facture sera alors juste.</p>
   if (invoice.session_status === 'CLOSED') {
     return (
       <p>
@@ -97,7 +98,7 @@ export function StaysToCheck({ facilityId }: { facilityId: string }) {
 export function EmergenciesToCheck({ facilityId }: { facilityId: string }) {
   const { data, error } = useEmergenciesToCheck(facilityId)
   return (
-    <ToCheck id="urgences-a-verifier" title="Factures des urgences à vérifier" note="Un soin payé a ensuite été signalé comme noté par erreur." error={error}
+    <ToCheck id="urgences-a-verifier" title="Factures des urgences à vérifier" note="Un soin facturé a ensuite été signalé comme noté par erreur." error={error}
       rows={data?.map((v) => ({ key: v.visit_id, patientName: v.patient_name, patientNumber: v.patient_number, number: v.visit_number, invoices: v.invoices ?? [] }))} />
   )
 }

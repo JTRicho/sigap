@@ -1048,7 +1048,7 @@ describe('urgences à encaisser', () => {
   const CARE = { kind: 'CARE' as const, quantity: 2, service_id: 'c31', name: 'Pansement simple', unit_price: 1500, insured_price: 2000, tax_rate: 0, service_active: true }
   const VISIT = {
     visit_id: 'v1', visit_number: 'URG-2026-000001', status: 'ORIENTED', arrived_at: '2026-12-23T08:00:00Z', departed_at: null, patient_id: 'p1',
-    patient_number: 'PAT-2026-000001', patient_name: 'KOUDJO Awa', items: [CONSULT, CARE], remaining: 0, as_of: '2026-12-23T10:00:00.123456+00:00',
+    patient_number: 'PAT-2026-000001', patient_name: 'KOUDJO Awa', items: [CONSULT, CARE], remaining: 0, as_of: '2026-12-23T10:00:00.123456+00:00', deceased: false,
   }
   beforeEach(() => {
     loginAs(CAISSIER)
@@ -1086,6 +1086,22 @@ describe('urgences à encaisser', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i9'))
     expect(service.createInvoiceAndPay.mock.calls[1][0]).toMatchObject({ expectedTotal: 8000, emergency: { visitId: 'v1', until: VISIT.as_of } })
+  })
+
+  it('patient décédé : prévient avant de solliciter la famille', async () => {
+    service.listEmergenciesToBill.mockResolvedValue([{ ...VISIT, deceased: true }])
+    renderAt('/caisse')
+    expect(await screen.findByText(/Patient décédé : voir avec la direction/)).toBeInTheDocument()
+  })
+
+  it('soin à refaire : ne fait pas annuler la facture tout de suite', async () => {
+    service.listEmergenciesToCheck.mockResolvedValue([{
+      visit_id: 'v3', visit_number: 'URG-2026-000003', patient_id: 'p3', patient_number: 'PAT-2026-000003', patient_name: 'AGBO Rita', mismatched_cares: 1,
+      invoices: [{ invoice_id: 'i3', invoice_number: 'FAC-2026-000003', nights: [], error_cares: 1, redo_pending: true, session_status: 'OPEN', session_id: 's1', cashier_name: 'Bella', paid_at: '2026-12-23T09:00:00Z' }],
+    }])
+    renderAt('/caisse')
+    expect(await screen.findByText(/Le soin est à refaire : attendez/)).toBeInTheDocument()
+    expect(screen.queryByText(/l’argent est rendu/)).toBeNull()
   })
 
   it('signale un soin payé puis noté par erreur', async () => {

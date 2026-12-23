@@ -15,6 +15,7 @@ const CATEGORIES = Object.keys(CATEGORY_LABELS) as SignCategory[]
 
 function LevelForm({ level, onDone, onClose }: { level: TriageLevel; onDone: (message: string) => void; onClose: () => void }) {
   const save = useSetLevel()
+  const [version, setVersion] = useState(level.updated_at)
   const [name, setName] = useState<string>(level.name)
   const [minutes, setMinutes] = useState(String(level.max_wait_minutes))
   const [description, setDescription] = useState(level.description ?? '')
@@ -26,14 +27,16 @@ function LevelForm({ level, onDone, onClose }: { level: TriageLevel; onDone: (me
       if (name.trim() === '') return setFormError('Indiquez le nom du niveau.')
       if (!/^\d{1,4}$/.test(minutes.trim()) || Number(minutes) > 1440) return setFormError('Délai : un nombre de minutes, de 0 à 1440.')
       setFormError(null)
-      save.mutate({ level: level.level, name, minutes: Number(minutes), description }, { onSuccess: () => onDone(`Niveau ${LEVEL_COLORS[level.level].toLowerCase()} enregistré.`) })
+      save.mutate({ level: level.level, name, minutes: Number(minutes), description, updatedAt: version }, { onSuccess: () => onDone(`Niveau ${LEVEL_COLORS[level.level].toLowerCase()} enregistré.`) })
     }}>
       <fieldset disabled={save.isPending} className="grid gap-3 md:grid-cols-[1fr_12rem]">
         <TextField label="Nom" autoFocus maxLength={50} value={name} onChange={(e) => setName(e.target.value)} />
         <TextField label="Attente maximale (minutes)" inputMode="numeric" maxLength={4} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
         <TextField className="md:col-span-2" label="Description (facultatif)" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} />
       </fieldset>
-      <WriteError message={formError} error={save.error} onResume={() => save.reset()} />
+      <WriteError message={formError} error={save.error} onResume={() => {
+        setVersion(level.updated_at); setName(level.name); setMinutes(String(level.max_wait_minutes)); setDescription(level.description ?? ''); save.reset()
+      }} />
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>Enregistrer</Button>
         <Button variant="outline" disabled={save.isPending} onClick={onClose}>Fermer</Button>
@@ -46,6 +49,7 @@ function SignForm({ sign, levels, onDone, onClose }: {
   sign: SignSetting | null; levels: TriageLevel[]; onDone: (message: string) => void; onClose: () => void
 }) {
   const save = useSetSign()
+  const [version, setVersion] = useState(sign?.updated_at ?? null)
   const [name, setName] = useState<string>(sign?.name ?? '')
   const [level, setLevel] = useState(sign ? String(sign.level) : '')
   const [category, setCategory] = useState<SignCategory | ''>(sign?.category ?? '')
@@ -59,7 +63,7 @@ function SignForm({ sign, levels, onDone, onClose }: {
       if (level === '') return setFormError('Choisissez le niveau.')
       if (category === '') return setFormError('Choisissez le groupe.')
       setFormError(null)
-      save.mutate({ id: sign?.id ?? null, name, level: Number(level), category, isActive: active }, { onSuccess: () => onDone(`Signe enregistré : ${name.trim()}.`) })
+      save.mutate({ id: sign?.id ?? null, name, level: Number(level), category, isActive: active, updatedAt: version }, { onSuccess: () => onDone(`Signe enregistré : ${name.trim()}.`) })
     }}>
       <fieldset disabled={save.isPending} className="grid gap-3 md:grid-cols-2">
         <TextField className="md:col-span-2" label="Signe de gravité" autoFocus maxLength={150} value={name} onChange={(e) => setName(e.target.value)} />
@@ -67,13 +71,22 @@ function SignForm({ sign, levels, onDone, onClose }: {
           options={levels.map((l) => ({ value: String(l.level), label: `${LEVEL_COLORS[l.level]} · ${l.name}` }))} />
         <SelectField label="Groupe" value={category} placeholder="— choisir —" onChange={(e) => setCategory(e.target.value as SignCategory | '')}
           options={CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c] }))} />
+        {(category === 'CHILD' || category === 'PREGNANCY') && (
+          <p className="text-sm text-amber-900 md:col-span-2">
+            {category === 'CHILD' ? 'Ce signe ne sera proposé que pour les moins de 15 ans.'
+              : 'Ce signe ne sera proposé que pour les femmes de 10 à 59 ans. Le cocher signale une grossesse : la tension est alors jugée plus sévèrement.'}
+          </p>
+        )}
         {sign && (
           <label className="flex min-h-9 items-center gap-2 text-sm md:col-span-2">
             <input type="checkbox" className="size-4" checked={active} onChange={(e) => setActive(e.target.checked)} /> Proposé pendant le tri
           </label>
         )}
       </fieldset>
-      <WriteError message={formError} error={save.error} onResume={() => save.reset()} />
+      <WriteError message={formError} error={save.error} onResume={() => {
+        if (sign) { setVersion(sign.updated_at); setName(sign.name); setLevel(String(sign.level)); setCategory(sign.category); setActive(sign.is_active) }
+        save.reset()
+      }} />
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>Enregistrer le signe</Button>
         <Button variant="outline" disabled={save.isPending} onClick={onClose}>Fermer</Button>
@@ -101,7 +114,7 @@ export function TriageSettingsPage() {
         {canSeeBoard && <Link to="/urgences" className="text-sm underline">Retour au tableau</Link>}
         <Notice tone="info">
           Ces réglages changent le niveau proposé aux soignants pendant le tri : ne les modifiez qu’avec l’accord du médecin-chef. Ils valent pour tous les
-          établissements et seulement pour les prochains tris. Le soignant garde toujours la décision.
+          établissements. Un nouveau délai compte tout de suite, même pour les patients déjà en attente ; un signe changé compte pour les prochains tris. Le soignant garde toujours la décision.
         </Notice>
         <div role="status">{message && <Notice tone="info">{message}</Notice>}</div>
         {!levels.data || !signs.data ? (error ? <Notice tone="error">{error.message}</Notice> : <p className="text-slate-600">Chargement…</p>) : (

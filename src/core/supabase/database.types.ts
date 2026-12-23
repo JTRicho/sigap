@@ -5013,7 +5013,7 @@ isOneToOne: false
       } },
 "emergencies_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
-              "arrived_at": string,"as_of": string,"departed_at": string,"items": Json,"patient_id": string,"patient_name": string,"patient_number": string,"remaining": number,"status": string,"visit_id": string,"visit_number": string
+              "arrived_at": string,"as_of": string,"deceased": boolean,"departed_at": string,"items": Json,"patient_id": string,"patient_name": string,"patient_number": string,"remaining": number,"status": string,"visit_id": string,"visit_number": string
             }[]
                            },
 "emergencies_to_check":
@@ -7113,7 +7113,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "set_emergency_triage_level":
-{ Args: { "p_description"?: string,"p_level": number,"p_max_wait_minutes": number,"p_name": string }; Returns: {
+{ Args: { "p_description"?: string,"p_expected_updated_at"?: string,"p_level": number,"p_max_wait_minutes": number,"p_name": string }; Returns: {
               "created_at": string,
 "created_by": string | null,
 "description": string | null,
@@ -7132,7 +7132,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "set_emergency_triage_sign":
-{ Args: { "p_category": string,"p_id": string,"p_is_active"?: boolean,"p_level": number,"p_name": string }; Returns: {
+{ Args: { "p_category": string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_level": number,"p_name": string }; Returns: {
               "category": string,
 "created_at": string,
 "created_by": string | null,

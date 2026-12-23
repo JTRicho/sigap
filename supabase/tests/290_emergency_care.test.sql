@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(138);
+select plan(141);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -204,8 +204,8 @@ select (pg_temp.err('Pansement jambe')).care_type;
 select is(pg_temp.state('ZUN'), 'SETTLED:false:0:0:1', 'soin facturé à vérifier');
 select throws_ok($$select * from public.emergencies_to_check(pg_temp.fac())$$, '42501', null, 'l''infirmier ne voit pas les factures');
 select pg_temp.login(4);
-select is((select mismatched_cares || ':' || (invoices -> 0 ->> 'error_cares') || ':' || (invoices -> 0 ->> 'session_status') from public.emergencies_to_check(pg_temp.fac())
-           where visit_id = (pg_temp.v('ZUN')).id), '1:1:OPEN', 'la caisse voit la facture à vérifier');
+select is((select mismatched_cares || ':' || (invoices -> 0 ->> 'error_cares') || ':' || (invoices -> 0 ->> 'session_status') || ':' || (invoices -> 0 ->> 'redo_pending') from public.emergencies_to_check(pg_temp.fac())
+           where visit_id = (pg_temp.v('ZUN')).id), '1:1:OPEN:true', 'la caisse voit la facture à vérifier, soin à refaire');
 select pg_temp.login(16);
 select pg_temp.done('Pansement jambe');
 select is(pg_temp.state('ZUN'), 'SETTLED:false:0:0:0', 'refait : compensé');
@@ -374,5 +374,10 @@ select is((pg_temp.adm('ZALLERGIE')).allergies::text, 'Aux urgences : Iode ; dan
 select pg_temp.allergy('ZALLERGIE', 'Aucune connue');
 select matches((pg_temp.adm('ZALLERGIE')).allergies::text, 'Iode', '« aucune connue » aux urgences n''efface rien dans le service');
 
+-- Écrans : décès signalé à la caisse, réglages sans écraser un collègue ------------------
+select pg_temp.login(1);
+select throws_ok($$select public.set_emergency_triage_level(2, 'Orange', 10, null, now() - interval '1 day')$$, '40001', null, 'niveau modifié entre-temps');
+select lives_ok($$select public.set_emergency_triage_level(2, 'Orange', 10, null, (select updated_at from public.emergency_triage_levels where level = 2))$$, 'dernière version acceptée');
+select throws_ok($$select public.set_emergency_triage_sign((select id from public.emergency_triage_signs order by name limit 1), 'x', 2, 'LOCAL', true, now() - interval '1 day')$$, '40001', null, 'signe modifié entre-temps');
 select * from finish();
 rollback;

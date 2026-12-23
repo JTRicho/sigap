@@ -33,8 +33,9 @@ export function usePatientVisit(patientId: string) {
 export function useLevels() {
   return useQuery({ queryKey: emergencyKeys.levels, queryFn: service.listLevels, staleTime: 600_000 })
 }
+/** Signes proposés au tri : l'administrateur peut en retirer un pendant une saisie. */
 export function useSigns() {
-  return useQuery({ queryKey: emergencyKeys.signs, queryFn: service.listSigns, staleTime: 600_000 })
+  return useQuery({ queryKey: emergencyKeys.signs, queryFn: service.listSigns, staleTime: 60_000, refetchInterval: 60_000, refetchOnMount: 'always' })
 }
 
 export function useAllSigns() {

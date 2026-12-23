@@ -62,9 +62,9 @@ const ROWS = [
               identity_pending: true, allergies: 'Pénicilline', doctor_name: 'Dr Mensah', location: 'Box 1' }),
 ]
 const LEVELS = [
-  { level: 1, name: 'Immédiat', max_wait_minutes: 0, description: null }, { level: 2, name: 'Très urgent', max_wait_minutes: 10, description: null },
-  { level: 3, name: 'Urgent', max_wait_minutes: 60, description: null }, { level: 4, name: 'Standard', max_wait_minutes: 120, description: null },
-  { level: 5, name: 'Non urgent', max_wait_minutes: 240, description: null },
+  { level: 1, name: 'Immédiat', max_wait_minutes: 0, description: null, updated_at: 'v-niveau' }, { level: 2, name: 'Très urgent', max_wait_minutes: 10, description: null, updated_at: 'v-niveau' },
+  { level: 3, name: 'Urgent', max_wait_minutes: 60, description: null, updated_at: 'v-niveau' }, { level: 4, name: 'Standard', max_wait_minutes: 120, description: null, updated_at: 'v-niveau' },
+  { level: 5, name: 'Non urgent', max_wait_minutes: 240, description: null, updated_at: 'v-niveau' },
 ]
 const SIGNS: TriageSign[] = [
   { id: 's1', name: 'Convulsions en cours', level: 1, category: 'VITAL' }, { id: 's2', name: 'Morsure de serpent', level: 2, category: 'LOCAL' },
@@ -271,6 +271,23 @@ describe('urgences : tri', () => {
     await user.click(screen.getByRole('button', { name: 'Enregistrer le tri' }))
     await waitFor(() => expect(service.saveTriage).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ level: 1, overrideReason: '' })))
   })
+  it('un signe retiré par l’administrateur pendant la saisie ne fait rien perdre', async () => {
+    loginAs(INFIRMIER)
+    service.saveTriage.mockRejectedValueOnce(new ServiceError('Un signe de gravité n’existe plus. Rechargez la page.', '22023'))
+    service.saveTriage.mockResolvedValue({} as never)
+    renderAt('/urgences/v1/tri')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('checkbox', { name: 'Convulsions en cours' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Morsure de serpent' }))
+    await user.type(screen.getByLabelText('Température (°C)'), '38,2')
+    await user.click(screen.getByRole('radio', { name: /Immédiat/ }))
+    service.listSigns.mockResolvedValue(SIGNS.filter((s) => s.id !== 's2'))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le tri' }))
+    expect(await screen.findByText(/vient de retirer du tri : « Morsure de serpent »/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le tri' }))
+    await waitFor(() => expect(service.saveTriage).toHaveBeenLastCalledWith(expect.anything(),
+      expect.objectContaining({ level: 1, signIds: ['s1'], vitals: { temperature: 38.2 } })))
+  })
   it('garde l’allergie notée entre-temps par un collègue', async () => {
     loginAs(INFIRMIER)
     service.getBoard.mockResolvedValue([row('v1', { allergies: 'Aucune connue' })])
@@ -348,7 +365,7 @@ describe('urgences : réglages du tri', () => {
   const ADMIN: UserContext = { ...BASE, userId: 'u-admin', displayName: 'Admin', permissions: ['admin.manage_settings'] }
   it('l’administrateur arrive sur les réglages, sans voir les patients, et change un délai', async () => {
     loginAs(ADMIN)
-    service.listAllSigns.mockResolvedValue(SIGNS.map((s) => ({ ...s, is_active: true })))
+    service.listAllSigns.mockResolvedValue(SIGNS.map((s) => ({ ...s, is_active: true, updated_at: 'v-signe' })))
     service.setLevel.mockResolvedValue()
     const router = renderAt('/urgences')
     const user = userEvent.setup()
@@ -359,18 +376,18 @@ describe('urgences : réglages du tri', () => {
     await user.clear(minutes)
     await user.type(minutes, '15')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    await waitFor(() => expect(service.setLevel).toHaveBeenCalledWith({ level: 2, name: 'Très urgent', minutes: 15, description: '' }))
+    await waitFor(() => expect(service.setLevel).toHaveBeenCalledWith({ level: 2, name: 'Très urgent', minutes: 15, description: '', updatedAt: 'v-niveau' }))
   })
   it('retire un signe du tri sans l’effacer', async () => {
     loginAs(ADMIN)
-    service.listAllSigns.mockResolvedValue(SIGNS.map((s) => ({ ...s, is_active: true })))
+    service.listAllSigns.mockResolvedValue(SIGNS.map((s) => ({ ...s, is_active: true, updated_at: 'v-signe' })))
     service.setSign.mockResolvedValue()
     renderAt('/urgences/reglages')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Modifier : Morsure de serpent' }))
     await user.click(screen.getByLabelText('Proposé pendant le tri'))
     await user.click(screen.getByRole('button', { name: 'Enregistrer le signe' }))
-    await waitFor(() => expect(service.setSign).toHaveBeenCalledWith({ id: 's2', name: 'Morsure de serpent', level: 2, category: 'LOCAL', isActive: false }))
+    await waitFor(() => expect(service.setSign).toHaveBeenCalledWith({ id: 's2', name: 'Morsure de serpent', level: 2, category: 'LOCAL', isActive: false, updatedAt: 'v-signe' }))
   })
   it('l’infirmier ne règle pas le tri', async () => {
     loginAs(INFIRMIER)
