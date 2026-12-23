@@ -1007,14 +1007,14 @@ isOneToOne: false
                   ]
                 },"invoice_cares": {
                   Row: {
-                    "admission_id": string,"care_performance_id": string,"care_type": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"invoice_id": string,"organization_id": string,"released": boolean
+                    "admission_id": string,"care_performance_id": string,"care_type": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"invoice_id": string | null,"organization_id": string,"released": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_id": string,"care_performance_id": string,"care_type": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"invoice_id": string,"organization_id": string,"released"?: boolean
+                    "admission_id": string,"care_performance_id": string,"care_type": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"invoice_id"?: string | null,"organization_id": string,"released"?: boolean
                   }
                   Update: {
-                    "admission_id"?: string,"care_performance_id"?: string,"care_type"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string,"organization_id"?: string,"released"?: boolean
+                    "admission_id"?: string,"care_performance_id"?: string,"care_type"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string | null,"organization_id"?: string,"released"?: boolean
                   }
                   Relationships: [
                     {
@@ -1089,14 +1089,14 @@ isOneToOne: false
                   ]
                 },"invoice_nights": {
                   Row: {
-                    "admission_id": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"invoice_id": string,"night": string,"organization_id": string,"released": boolean,"room_type": string
+                    "admission_id": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"invoice_id": string | null,"night": string,"organization_id": string,"released": boolean,"room_type": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_id": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"invoice_id": string,"night": string,"organization_id": string,"released"?: boolean,"room_type": string
+                    "admission_id": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"invoice_id"?: string | null,"night": string,"organization_id": string,"released"?: boolean,"room_type": string
                   }
                   Update: {
-                    "admission_id"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string,"night"?: string,"organization_id"?: string,"released"?: boolean,"room_type"?: string
+                    "admission_id"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string | null,"night"?: string,"organization_id"?: string,"released"?: boolean,"room_type"?: string
                   }
                   Relationships: [
                     {
@@ -3564,7 +3564,7 @@ isOneToOne: false
                            },
 "admissions_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
-              "admission_id": string,"admission_number": string,"admitted_at": string,"as_of": string,"discharged_at": string,"items": Json,"patient_id": string,"patient_name": string,"patient_number": string,"service_name": string,"status": string
+              "admission_id": string,"admission_number": string,"admitted_at": string,"as_of": string,"discharged_at": string,"items": Json,"patient_id": string,"patient_name": string,"patient_number": string,"remaining": number,"service_name": string,"status": string
             }[]
                            },
 "admissions_waiting":

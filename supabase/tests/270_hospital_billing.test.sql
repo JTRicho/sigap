@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(82);
+select plan(88);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -273,7 +273,7 @@ where id = (select x.care_performance_id from public.invoice_cares x where x.car
 set local role authenticated;
 select is(pg_temp.st('ADJOVI'), 'SETTLED:0:1', 'pansement facturé par erreur');
 select pg_temp.login(9);
-select is((select mismatched_cares || ':' || (invoices -> 0 ->> 'cares') from public.stays_to_check(pg_temp.fac()) where patient_name like 'ADJOVI%'),
+select is((select mismatched_cares || ':' || (invoices -> 0 ->> 'error_cares') from public.stays_to_check(pg_temp.fac()) where patient_name like 'ADJOVI%'),
           '1:2', 'signalé au directeur financier avec sa facture');
 select lives_ok($$select public.cancel_invoice((pg_temp.inv('ADJOVI')).id, 'Pansement noté par erreur')$$, 'facture annulée');
 select is(pg_temp.st('ADJOVI'), 'TO_BILL:3:0', 'les vrais soins redeviennent à facturer');
@@ -281,6 +281,32 @@ select pg_temp.login(4);
 select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(),
                    jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2500, null, null, null, null)$$,
                  'un pansement se facture encore à la main pour un patient non hospitalisé');
+reset role;
+select pg_temp.care('ADJOVI', 'DRESSING', 'Pansement refait', 1);
+set local role authenticated;
+select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ADJOVI'), pg_temp.fac(),
+                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2500)$$,
+                 '%Séjours à encaisser%', 'un soin du séjour à payer ne se facture pas aussi à la main');
+reset role;
+-- Pendant le paiement, un soin facturé est signalé en erreur : la facture garde la trace exacte.
+create function pg_temp.race() returns trigger language plpgsql security definer as $f$
+begin
+  update public.care_performances p set status = 'ENTERED_IN_ERROR', error_reason = 'x', error_at = now()
+  from public.care_orders o where o.id = p.care_order_id and o.label = 'Pansement refait' and p.outcome = 'DONE' and p.status = 'RECORDED';
+  return null;
+end $f$;
+create trigger race after insert on public.invoice_items for each row execute function pg_temp.race();
+set local role authenticated;
+select lives_ok($$select pg_temp.pay('ADJOVI', 3500)$$, 'paiement pendant une correction');
+reset role;
+drop trigger race on public.invoice_items;
+set local role authenticated;
+select is(pg_temp.st('ADJOVI'), 'SETTLED:0:1', 'le soin payé en trop est signalé');
+reset role;
+select pg_temp.care('ADJOVI', 'MEDICATION', 'Amoxicilline', 3);
+select pg_temp.care('ADJOVI', 'MONITORING', 'Tension', 120);
+set local role authenticated;
+select is((select remaining from public.admissions_to_bill(pg_temp.fac()) where patient_name like 'ADJOVI%'), 20, 'plus de 100 surveillances : le reste est annoncé');
 reset role;
 delete from public.care_rates where care_type = 'MEDICATION';
 set local role authenticated;
@@ -293,6 +319,22 @@ select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('NUIT-V
 select lives_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('SOIN-MED'))$$, 'prix du soin réglé');
 reset role;
 select throws_ok($$update public.service_catalog set category = 'PROCEDURE' where code = 'SOIN-MED'$$, '22023', null, 'l''acte d''un soin garde sa catégorie');
+-- Soins gratuits : clos au départ, un prix fixé ensuite ne les fait pas revenir.
+select pg_temp.stay('TOSSOU', 'MAT-1', now() - interval '1 minute');
+update public.service_catalog set unit_price = 0, insured_price = 0 where code in ('SOIN-HYG', (
+  select c.code from public.room_night_rates r join public.service_catalog c on c.id = r.service_catalog_id
+  where r.room_type = (select room_type from public.rooms where code = 'MAT-1')));
+select pg_temp.care('TOSSOU', 'HYGIENE', 'Toilette', 2);
+set local role authenticated;
+select pg_temp.login(5);
+select public.order_discharge((pg_temp.adm('TOSSOU')).id, (pg_temp.adm('TOSSOU')).updated_at, 'HOME', 'Guéri', 'Sans anomalie');
+select pg_temp.login(16);
+select lives_ok($$select public.confirm_departure((pg_temp.adm('TOSSOU')).id, (pg_temp.adm('TOSSOU')).updated_at)$$, 'départ d''un séjour gratuit');
+reset role;
+update public.service_catalog set unit_price = 500 where code = 'SOIN-HYG';
+set local role authenticated;
+select is(pg_temp.st('TOSSOU'), 'NOTHING_DUE:0:0', 'un prix fixé après le départ ne change rien');
+reset role;
 select throws_ok($$delete from public.invoice_cares$$, '22023', null, 'les soins facturés ne s''effacent pas');
 
 select * from finish();

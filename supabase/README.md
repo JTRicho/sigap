@@ -246,7 +246,7 @@ Facturation du séjour : chaque soin noté « fait » est facturé une fois, au 
 
 | Fonction | Rôle |
 | --- | --- |
-| `admissions_to_bill(établissement)` | séjours qui ont des nuits ou des soins à facturer, sorties décidées d'abord (`billing.create`) |
+| `admissions_to_bill(établissement)` | séjours qui ont des nuits ou des soins à facturer, sorties décidées d'abord (`billing.create`) ; `remaining` = ce qui dépasse 100 par ligne, à encaisser ensuite |
 | `bill_admission(...)`, `request_admission_waiver(...)` | encaisse les nuits et les soins pas encore facturés, ou demande une dispense ; plusieurs factures possibles par séjour ; total affiché obligatoire, `p_last_night` = dernière nuit affichée (paiement d'une partie des nuits, les plus anciennes d'abord), `p_cares_until` = heure `as_of` de l'affichage |
 | `stays_to_check(établissement)` | nuits facturées qui ne correspondent plus au séjour et soins facturés signalés en erreur, avec leurs factures (`billing.view`). Limite connue : une fois la session de caisse clôturée, la facture ne s'annule plus, donc l'excédent n'est pas encore remboursable dans SIGAP |
 | `admission_billing(hospitalisation)` | nuits et soins à facturer, reste à payer, nuits et soins facturés à vérifier |
