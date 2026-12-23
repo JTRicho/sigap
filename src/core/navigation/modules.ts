@@ -13,6 +13,7 @@ export type ModuleColor =
   | 'lab'
   | 'pharmacy'
   | 'hospitalization'
+  | 'emergency'
   | 'report'
   | 'admin'
 
@@ -108,6 +109,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'shield-check',
     anyOf: ['billing.grant_waiver'],
     description: 'Dispenses de paiement demandées par la caisse : accorder ou refuser.',
+  },
+  {
+    key: 'emergency',
+    label: 'Urgences',
+    shortLabel: 'urgences',
+    path: '/urgences',
+    color: 'emergency',
+    icon: 'alert',
+    anyOf: ['emergency.view'],
+    description: 'Arrivées, tri par gravité et prise en charge des patients des urgences.',
   },
   {
     key: 'surgery',

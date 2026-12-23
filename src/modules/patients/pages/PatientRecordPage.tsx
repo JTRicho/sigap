@@ -7,6 +7,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { PatientInvoicesCard } from '@/modules/cash/components/PatientInvoicesCard'
 import { PatientConsultationsCard } from '@/modules/consultations/components/PatientConsultationsCard'
+import { PatientEmergencyCard } from '@/modules/emergency/components/PatientEmergencyCard'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { PatientSurgeriesCard } from '@/modules/surgery/components/PatientSurgeriesCard'
 import { PatientMaternityCard } from '@/modules/maternity/components/PatientMaternityCard'
@@ -110,6 +111,7 @@ export function PatientRecordPage() {
           </div>
 
           <PatientInsuranceCard patient={patient} pending={pendingCard} />
+          {patient.status !== 'DECEASED' && <PatientEmergencyCard patientId={patient.id} />}
           {patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
           <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />
           <PatientConsultationsCard patientId={patient.id} />
