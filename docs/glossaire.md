@@ -200,7 +200,8 @@ au passage ; mort-né sans dossier patient ; devenir du nouveau-né noté à la 
 | Avenant (sortie) | `discharge_addenda` | complète un compte rendu signé |
 | Visite (hospitalisation) | `inpatient_visits` | observations et conduite à tenir du médecin |
 | Soin prescrit | `care_orders` | `MEDICATION`, `INFUSION` (perfusion), `DRESSING` (pansement), `MONITORING` (surveillance), `HYGIENE`, `OTHER` ; rythme `ONCE`, `DAILY_TIMES` (heures fixes), `INTERVAL`, `AS_NEEDED` (si besoin) ; ne se modifie pas, s'arrête |
-| Soin réalisé | `care_performances` | `DONE` (fait) ou `NOT_DONE` (non fait, avec motif) pour une heure prévue |
+| Soin réalisé | `care_performances` | `DONE` (fait) ou `NOT_DONE` (non fait, avec motif) pour une heure prévue ; dose donnée, résultat, provenance du produit ; un écart avec la prescription est expliqué (`override_reason`) |
+| Produit d'un soin | `care_performance_products` | administrations de la pharmacie rattachées au soin |
 | Plan de soins | `care_plan()` | heures calculées à la lecture, jamais enregistrées |
 | Transmission | `nursing_notes` | écrite par l'infirmier ou la sage-femme |
 

@@ -233,9 +233,11 @@ Soins :
 | Fonction | Rôle |
 | --- | --- |
 | `record_inpatient_visit(hospitalisation, observations, conduite, heure)` | visite du médecin (`hospitalization.visit`) |
-| `prescribe_care(...)` | prescrit un soin : une fois, à heures fixes, toutes les N heures ou si besoin (`hospitalization.prescribe_care`) |
+| `prescribe_care(...)` | prescrit un soin : une fois, à heures fixes, à intervalle régulier ou si besoin (`hospitalization.prescribe_care`) ; médicament déjà prescrit : `hint = CONFIRM_DUPLICATE` |
 | `stop_care_order(prescription, date lue, motif, erreur)` | arrête un soin, ou signale une prescription écrite par erreur |
-| `perform_care(prescription, fait ou non, heure prévue, ...)` | l'infirmier note le soin ; un produit remis par la pharmacie est déduit dans le même geste (`hospitalization.care`) |
+| `set_admission_allergies(...)`, `correct_admission_time(...)` | allergies du séjour ; heure d'installation avancée, avec motif |
+| `perform_care(prescription, fait ou non, heure prévue, ...)` | l'infirmier note le soin ; les produits remis par la pharmacie sont déduits dans le même geste (`hospitalization.care`). Tout écart (délai, maximum, soin arrêté, autre produit) exige une explication : erreur 22023 avec `hint = OVERRIDE_REASON` |
 | `record_nursing_note(hospitalisation, texte, sujet, important, heure)` | transmission (`hospitalization.care`) |
 | `mark_care_error(type, saisie, date lue, motif)` | l'auteur signale une visite, une transmission ou un soin saisi par erreur |
-| `care_plan(établissement, début, fin, hospitalisation, service)` | plan de soins : heures prévues (calculées) et soins notés |
+| `care_plan(établissement, début, fin, hospitalisation, service)` | plan de soins : heures prévues (calculées), soins oubliés des 24 dernières heures et soins notés |
+| `unlinked_administrations(hospitalisation)` | produits donnés sans passer par le plan de soins, à rattacher |

@@ -11,6 +11,10 @@
 -- Un médicament donné déduit, dans la même opération, le produit remis par la pharmacie
 -- (record_pharmacy_administration, inchangée).
 -- Rien ne s'efface : une erreur est signalée par son auteur, avec un motif, puis ressaisie.
+-- Principe : un soin réellement donné doit toujours pouvoir être noté. Ce qui s'écarte de la
+-- prescription (délai trop court, soin arrêté entre-temps, autre produit…) n'est pas refusé, mais
+-- exige une explication (override_reason) et reste visible. Les doses se comptent par médicament
+-- (même principe actif) sur tout le séjour, pas par prescription.
 -- Ordre des verrous : hospitalisation (partagé), prescription, soin, ligne de pharmacie.
 -- =============================================================================
 
@@ -37,6 +41,13 @@ on conflict do nothing;
 -- -----------------------------------------------------------------------------
 -- Tables
 -- -----------------------------------------------------------------------------
+alter table public.admissions
+  add column allergies varchar(500) check (btrim(allergies) <> ''),
+  add column time_correction_reason varchar(500);
+comment on column public.admissions.allergies is
+  'Allergies connues, ou « aucune connue » ; vide = pas renseigné. Rappelées dans le plan de soins.';
+comment on column public.admissions.time_correction_reason is 'Motif d''une heure d''installation corrigée (correct_admission_time).';
+
 create table public.inpatient_visits (
   id              uuid primary key default gen_random_uuid(),
   organization_id uuid          not null references public.organizations (id),
@@ -50,10 +61,13 @@ create table public.inpatient_visits (
   status          varchar(20)   not null default 'RECORDED' check (status in ('RECORDED', 'ENTERED_IN_ERROR')),
   error_reason    varchar(500),
   error_at        timestamptz,
+  client_request_id uuid,
+  request_hash    text,
   created_at      timestamptz   not null default now(),
   created_by      uuid          default auth.uid(),
   updated_at      timestamptz   not null default now(),
   updated_by      uuid,
+  constraint inpatient_visits_request_unique unique (organization_id, client_request_id),
   constraint inpatient_visits_admission
     foreign key (admission_id, facility_id, organization_id) references public.admissions (id, facility_id, organization_id),
   constraint inpatient_visits_error check ((status = 'ENTERED_IN_ERROR') = (num_nonnulls(error_reason, error_at) = 2))
@@ -77,11 +91,11 @@ create table public.care_orders (
   schedule_type      varchar(20)   not null check (schedule_type in ('ONCE', 'DAILY_TIMES', 'INTERVAL', 'AS_NEEDED')),
   -- DAILY_TIMES : heures locales de chaque jour.
   daily_times        time[],
-  -- INTERVAL : toutes les N heures à partir de start_at.
-  interval_hours     smallint      check (interval_hours between 1 and 168),
+  -- INTERVAL : toutes les N minutes à partir de start_at (de 5 minutes à 7 jours).
+  interval_minutes   integer       check (interval_minutes between 5 and 10080),
   -- AS_NEEDED : dans quel cas, délai minimum entre deux prises et maximum en 24 h.
   as_needed_reason   varchar(200),
-  min_interval_hours smallint      check (min_interval_hours between 1 and 48),
+  min_interval_minutes integer     check (min_interval_minutes between 5 and 2880),
   max_per_24h        smallint      check (max_per_24h between 1 and 24),
   start_at           timestamptz   not null,
   -- Fin prévue (non comprise) ; vide = jusqu'à l'arrêt ou au départ.
@@ -92,6 +106,7 @@ create table public.care_orders (
   stopped_by         uuid          references public.profiles (id),
   stop_reason        varchar(500),
   client_request_id  uuid,
+  request_hash       text,
   created_at         timestamptz   not null default now(),
   created_by         uuid          default auth.uid(),
   updated_at         timestamptz   not null default now(),
@@ -107,9 +122,9 @@ create table public.care_orders (
   constraint care_orders_period check (end_at is null or end_at > start_at),
   constraint care_orders_schedule check (
     (schedule_type = 'DAILY_TIMES') = (coalesce(cardinality(daily_times), 0) > 0)
-    and (schedule_type = 'INTERVAL') = (interval_hours is not null)
+    and (schedule_type = 'INTERVAL') = (interval_minutes is not null)
     and (schedule_type = 'AS_NEEDED') = (as_needed_reason is not null)
-    and (schedule_type = 'AS_NEEDED' or num_nonnulls(min_interval_hours, max_per_24h) = 0)
+    and (schedule_type = 'AS_NEEDED' or num_nonnulls(min_interval_minutes, max_per_24h) = 0)
     and (schedule_type <> 'ONCE' or end_at is null)),
   constraint care_orders_stop_coherent
     check ((status = 'ACTIVE') = (num_nonnulls(stopped_at, stopped_by, stop_reason) = 0)
@@ -130,31 +145,61 @@ create table public.care_performances (
   performed_by               uuid         not null references public.profiles (id),
   -- Motif d'un soin non fait.
   not_done_reason            varchar(500),
+  -- Dose réellement donnée (médicament, perfusion) ; valeur relevée (surveillance).
+  dose_given                 varchar(100),
+  result                     varchar(300),
+  -- Provenance du produit : pharmacie (déduit), dotation, flacon déjà entamé, patient ou famille, dehors.
+  product_source             varchar(20)
+                               check (product_source in ('PHARMACY', 'WARD_STOCK', 'OPENED_CONTAINER', 'PATIENT', 'OUTSIDE')),
   note                       varchar(1000),
-  -- Produit de la pharmacie déduit dans la même opération.
-  pharmacy_administration_id uuid         references public.pharmacy_administrations (id),
+  -- Explication d'un écart avec la prescription ; seule chose qui lève un contrôle.
+  override_reason            varchar(500),
+  -- Donné hors prescription : après un arrêt, sur une prescription erronée, autre produit.
+  outside_prescription       boolean      not null default false,
   status                     varchar(20)  not null default 'RECORDED' check (status in ('RECORDED', 'ENTERED_IN_ERROR')),
   error_reason               varchar(500),
   error_at                   timestamptz,
   client_request_id          uuid,
+  request_hash               text,
   created_at                 timestamptz  not null default now(),
   created_by                 uuid         default auth.uid(),
   updated_at                 timestamptz  not null default now(),
   updated_by                 uuid,
+  constraint care_performances_same_facility unique (id, facility_id, organization_id),
   constraint care_performances_order
     foreign key (care_order_id, facility_id, organization_id) references public.care_orders (id, facility_id, organization_id),
   constraint care_performances_request_unique unique (organization_id, client_request_id),
   constraint care_performances_reason check ((outcome = 'NOT_DONE') = (not_done_reason is not null)),
-  constraint care_performances_product check (pharmacy_administration_id is null or outcome = 'DONE'),
+  constraint care_performances_done_only
+    check (outcome = 'DONE' or num_nonnulls(dose_given, result, product_source, override_reason) = 0),
+  constraint care_performances_outside check (not outside_prescription or override_reason is not null),
   constraint care_performances_error check ((status = 'ENTERED_IN_ERROR') = (num_nonnulls(error_reason, error_at) = 2))
 );
 comment on table public.care_performances is 'Soin réalisé, ou non réalisé avec un motif, pour une heure prévue (hospitalization.care).';
--- Une heure prévue n'est notée qu'une fois (jamais deux fois la même dose).
-create unique index care_performances_one_per_time on public.care_performances (care_order_id, planned_at)
+-- Une heure prévue n'est faite qu'une fois. Un soin « non fait » peut être fait plus tard : les deux
+-- lignes restent.
+create unique index care_performances_one_per_time on public.care_performances (care_order_id, planned_at, outcome)
   where status = 'RECORDED' and planned_at is not null;
-create unique index care_performances_administration on public.care_performances (pharmacy_administration_id)
-  where pharmacy_administration_id is not null;
 create index care_performances_order_idx on public.care_performances (care_order_id, performed_at);
+
+-- Produits de la pharmacie utilisés par un soin (plusieurs lots ou lignes possibles).
+create table public.care_performance_products (
+  id                         uuid primary key default gen_random_uuid(),
+  organization_id            uuid        not null references public.organizations (id),
+  facility_id                uuid        not null,
+  care_performance_id        uuid        not null,
+  pharmacy_administration_id uuid        not null references public.pharmacy_administrations (id),
+  -- Vrai : administration déjà notée dans la pharmacie, seulement rattachée ici.
+  was_linked                 boolean     not null default false,
+  created_at                 timestamptz not null default now(),
+  created_by                 uuid        default auth.uid(),
+  constraint care_performance_products_unique unique (care_performance_id, pharmacy_administration_id),
+  constraint care_performance_products_performance
+    foreign key (care_performance_id, facility_id, organization_id)
+    references public.care_performances (id, facility_id, organization_id)
+);
+comment on table public.care_performance_products is 'Administrations de la pharmacie rattachées à un soin réalisé.';
+create index care_performance_products_administration_idx on public.care_performance_products (pharmacy_administration_id);
 
 create table public.nursing_notes (
   id              uuid primary key default gen_random_uuid(),
@@ -171,10 +216,13 @@ create table public.nursing_notes (
   status          varchar(20)   not null default 'RECORDED' check (status in ('RECORDED', 'ENTERED_IN_ERROR')),
   error_reason    varchar(500),
   error_at        timestamptz,
+  client_request_id uuid,
+  request_hash    text,
   created_at      timestamptz   not null default now(),
   created_by      uuid          default auth.uid(),
   updated_at      timestamptz   not null default now(),
   updated_by      uuid,
+  constraint nursing_notes_request_unique unique (organization_id, client_request_id),
   constraint nursing_notes_admission
     foreign key (admission_id, facility_id, organization_id) references public.admissions (id, facility_id, organization_id),
   constraint nursing_notes_error check ((status = 'ENTERED_IN_ERROR') = (num_nonnulls(error_reason, error_at) = 2))
@@ -203,6 +251,8 @@ begin
     if old.status <> 'ENTERED_IN_ERROR' and new.status <> old.status and new.status <> 'ACTIVE' then
       v_free := v_free || array['status', 'stopped_at', 'stopped_by', 'stop_reason'];
     end if;
+  elsif tg_table_name = 'care_performance_products' then
+    null;
   elsif old.status = 'RECORDED' and new.status = 'ENTERED_IN_ERROR' then
     v_free := v_free || array['status', 'error_reason', 'error_at'];
   end if;
@@ -219,11 +269,13 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['inpatient_visits', 'care_orders', 'care_performances', 'nursing_notes'] loop
+  foreach t in array array['inpatient_visits', 'care_orders', 'care_performances', 'care_performance_products', 'nursing_notes'] loop
     execute format('create trigger set_created_by before insert on public.%I
                       for each row execute function app.set_created_by()', t);
-    execute format('create trigger set_updated_at before update on public.%I
-                      for each row execute function app.set_updated_at()', t);
+    if t <> 'care_performance_products' then
+      execute format('create trigger set_updated_at before update on public.%I
+                        for each row execute function app.set_updated_at()', t);
+    end if;
     execute format('create trigger audit after insert or update or delete on public.%I
                       for each row execute function app.audit_row(''hospitalization'')', t);
     execute format('create trigger guard_care before update or delete on public.%I
@@ -251,8 +303,9 @@ set search_path = ''
 as $$
 begin
   if new.status = 'ENTERED_IN_ERROR' and old.status <> 'ENTERED_IN_ERROR'
-     and exists (select 1 from public.care_performances c
-                 where c.pharmacy_administration_id = new.id and c.status = 'RECORDED') then
+     and exists (select 1 from public.care_performance_products l
+                 join public.care_performances c on c.id = l.care_performance_id and c.status = 'RECORDED'
+                 where l.pharmacy_administration_id = new.id) then
     raise exception 'Ce produit a été donné dans le plan de soins : signalez l''erreur depuis ce soin.'
       using errcode = '22023';
   end if;
@@ -313,27 +366,109 @@ as $$
 $$;
 revoke all on function app.care_end(uuid) from public;
 
--- Heure d'un geste : passée, pendant le séjour, avant un décès.
+-- Heure d'une saisie : passée, après l'installation, 48 h en arrière au plus (comptées depuis la fin
+-- du séjour s'il est terminé).
 create or replace function app.care_time(p_admission public.admissions, p_at timestamptz, p_label text)
 returns timestamptz
 language plpgsql
 stable
 set search_path = ''
 as $$
-declare
-  v_end timestamptz := app.care_end(p_admission.id);
-  v_at  timestamptz := app.stay_time(coalesce(p_at, least(now(), v_end)), interval '48 hours', p_label);
 begin
-  if date_trunc('minute', v_at) < date_trunc('minute', p_admission.admitted_at) then
+  if p_at is null then
+    return now();
+  end if;
+  if not isfinite(p_at) or p_at > now() + interval '5 minutes' then
+    raise exception '% : l''heure ne peut pas être dans le futur.', p_label using errcode = '22023';
+  end if;
+  if p_at < least(now(), app.care_end(p_admission.id)) - interval '48 hours' then
+    raise exception '% : heure trop ancienne.', p_label using errcode = '22023';
+  end if;
+  if date_trunc('minute', p_at) < date_trunc('minute', p_admission.admitted_at) then
     raise exception '% : l''heure doit être après l''installation du patient.', p_label using errcode = '22023';
   end if;
-  if v_at > v_end then
-    raise exception '% : l''heure doit être avant le départ ou le décès du patient.', p_label using errcode = '22023';
-  end if;
-  return v_at;
+  return least(p_at, now());
 end;
 $$;
 revoke all on function app.care_time(public.admissions, timestamptz, text) from public;
+
+-- Envoi rejoué (réseau coupé) : même identifiant et mêmes données = même résultat, sinon refus.
+create or replace function app.check_care_replay(p_hash text, p_expected text, p_status text)
+returns void
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if p_hash is distinct from p_expected then
+    raise exception 'Cette opération a déjà été enregistrée avec d''autres données. Rechargez la page.' using errcode = '22023';
+  end if;
+  if p_status = 'ENTERED_IN_ERROR' then
+    raise exception 'Cette saisie a déjà été enregistrée, puis signalée comme erronée.' using errcode = '22023';
+  end if;
+end;
+$$;
+revoke all on function app.check_care_replay(text, text, text) from public;
+
+-- Ce qui identifie un médicament : principe actif, sinon produit, sinon libellé écrit.
+create or replace function app.care_drug_key(p_product_id uuid, p_label text)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce((select 'inn:' || lower(btrim(p.inn)) from public.pharmacy_products p
+                   where p.id = p_product_id and btrim(p.inn) <> ''),
+                  'product:' || p_product_id::text, 'label:' || lower(btrim(p_label)))
+$$;
+revoke all on function app.care_drug_key(uuid, text) from public;
+
+-- Heures des soins faits qui comptent pour une prescription. Médicament : toutes les doses du même
+-- médicament pendant le séjour, y compris celles notées directement dans la pharmacie. Autre soin :
+-- cette prescription seulement.
+create or replace function app.care_done_times(p_order public.care_orders)
+returns setof timestamptz
+language sql
+stable
+set search_path = ''
+as $$
+  select c.performed_at
+  from public.care_performances c
+  join public.care_orders o on o.id = c.care_order_id
+  where o.admission_id = p_order.admission_id and c.status = 'RECORDED' and c.outcome = 'DONE'
+    and (o.id = p_order.id
+         or (p_order.care_type in ('MEDICATION', 'INFUSION') and o.care_type in ('MEDICATION', 'INFUSION')
+             and app.care_drug_key(o.product_id, o.label) = app.care_drug_key(p_order.product_id, p_order.label)))
+  union all
+  select pa.administered_at
+  from public.admissions a
+  join public.pharmacy_administrations pa on pa.patient_id = a.patient_id and pa.facility_id = a.facility_id
+  where a.id = p_order.admission_id and p_order.product_id is not null and pa.status = 'RECORDED'
+    and pa.administered_at >= a.admitted_at
+    and app.care_drug_key(pa.product_id, '') = app.care_drug_key(p_order.product_id, '')
+    and not exists (select 1 from public.care_performance_products l
+                    join public.care_performances c on c.id = l.care_performance_id and c.status = 'RECORDED'
+                    where l.pharmacy_administration_id = pa.id)
+$$;
+revoke all on function app.care_done_times(public.care_orders) from public;
+
+-- Écart normal entre deux soins d'une prescription planifiée (vide pour un soin unique).
+create or replace function app.care_gap(p_order public.care_orders)
+returns interval
+language sql
+immutable
+set search_path = ''
+as $$
+  select case p_order.schedule_type
+           when 'INTERVAL' then make_interval(mins => p_order.interval_minutes)
+           when 'DAILY_TIMES' then
+             (select min(coalesce(g.next_at, g.first_at + interval '24 hours') - g.at)
+              from (select h.at::interval as at, lead(h.at::interval) over (order by h.at) as next_at,
+                           min(h.at::interval) over () as first_at
+                    from unnest(p_order.daily_times) h (at)) g)
+         end
+$$;
+revoke all on function app.care_gap(public.care_orders) from public;
 
 -- Heures prévues d'une prescription entre p_from (compris) et p_to (non compris). p_as_prescribed :
 -- sans tenir compte d'un arrêt, d'un départ ou d'un décès (soin fait un peu en avance, juste avant).
@@ -356,10 +491,10 @@ as $$
   cross join lateral (
     select p_order.start_at as at where p_order.schedule_type = 'ONCE'
     union all
-    select p_order.start_at + make_interval(hours => (n * p_order.interval_hours)::int)
+    select p_order.start_at + make_interval(mins => (n * p_order.interval_minutes)::int)
     from generate_series(
-           ceil(extract(epoch from b.lo - p_order.start_at) / (p_order.interval_hours * 3600.0))::bigint,
-           floor(extract(epoch from b.hi - p_order.start_at) / (p_order.interval_hours * 3600.0))::bigint) n
+           ceil(extract(epoch from b.lo - p_order.start_at) / (p_order.interval_minutes * 60.0))::bigint,
+           floor(extract(epoch from b.hi - p_order.start_at) / (p_order.interval_minutes * 60.0))::bigint) n
     where p_order.schedule_type = 'INTERVAL'
     union all
     select (d.day::date + h.at) at time zone b.tz
@@ -368,7 +503,7 @@ as $$
     cross join unnest(p_order.daily_times) h (at)
     where p_order.schedule_type = 'DAILY_TIMES'
   ) t
-  where p_order.status <> 'ENTERED_IN_ERROR' and t.at >= b.lo and t.at < b.hi
+  where (p_as_prescribed or p_order.status <> 'ENTERED_IN_ERROR') and t.at >= b.lo and t.at < b.hi
 $$;
 revoke all on function app.care_due_times(public.care_orders, timestamptz, timestamptz, boolean) from public;
 
@@ -389,6 +524,8 @@ as $$
                         where v.admission_id = p_admission_id and v.status = 'RECORDED')
              or exists (select 1 from public.care_orders c
                         where c.admission_id = p_admission_id and c.status <> 'ENTERED_IN_ERROR')
+             or exists (select 1 from public.care_performances p join public.care_orders c on c.id = p.care_order_id
+                        where c.admission_id = p_admission_id and p.status = 'RECORDED')
              or exists (select 1 from public.nursing_notes n
                         where n.admission_id = p_admission_id and n.status = 'RECORDED')
              then 'Des visites, des soins ou des transmissions sont déjà notés pour ce séjour. S''ils sont faux, leurs auteurs signalent d''abord l''erreur.'
@@ -399,7 +536,8 @@ $$;
 -- Visites du médecin
 -- -----------------------------------------------------------------------------
 create or replace function public.record_inpatient_visit(p_admission_id uuid, p_observations text, p_plan text default null,
-                                                         p_visited_at timestamptz default null)
+                                                         p_visited_at timestamptz default null,
+                                                         p_request_id uuid default null)
 returns public.inpatient_visits
 language plpgsql
 security definer
@@ -409,14 +547,24 @@ declare
   v_adm public.admissions;
   v_obs text := app.optional_text(p_observations, 5000, 'Observations');
   v_row public.inpatient_visits;
+  v_hash text := md5(jsonb_build_array(auth.uid(), p_admission_id, p_observations, p_plan, p_visited_at)::text);
 begin
   v_adm := app.care_admission(p_admission_id, 'hospitalization.visit', 'Seul un médecin note une visite.', true);
+  if p_request_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended('inpatient_visits:' || p_request_id::text, 0));
+    select t.* into v_row from public.inpatient_visits t where t.organization_id = v_adm.organization_id and t.client_request_id = p_request_id;
+    if found then
+      perform app.check_care_replay(v_row.request_hash, v_hash, v_row.status);
+      return v_row;
+    end if;
+  end if;
   if v_obs is null then
     raise exception 'Écrivez vos observations.' using errcode = '22023';
   end if;
-  insert into public.inpatient_visits (organization_id, facility_id, admission_id, visited_at, doctor_id, observations, plan)
+  insert into public.inpatient_visits (organization_id, facility_id, admission_id, visited_at, doctor_id, observations, plan,
+                                       client_request_id, request_hash)
   values (v_adm.organization_id, v_adm.facility_id, v_adm.id, app.care_time(v_adm, p_visited_at, 'Heure de la visite'),
-          auth.uid(), v_obs, app.optional_text(p_plan, 2000, 'Conduite à tenir'))
+          auth.uid(), v_obs, app.optional_text(p_plan, 2000, 'Conduite à tenir'), p_request_id, v_hash)
   returning * into v_row;
   perform app.emit_event('admission.visited', 'inpatient_visit', v_row.id, v_row.facility_id,
                          jsonb_build_object('admission_id', v_adm.id));
@@ -429,7 +577,8 @@ comment on function public.record_inpatient_visit is 'Note une visite du médeci
 -- Transmissions
 -- -----------------------------------------------------------------------------
 create or replace function public.record_nursing_note(p_admission_id uuid, p_content text, p_topic text default null,
-                                                      p_is_important boolean default false, p_noted_at timestamptz default null)
+                                                      p_is_important boolean default false, p_noted_at timestamptz default null,
+                                                         p_request_id uuid default null)
 returns public.nursing_notes
 language plpgsql
 security definer
@@ -439,15 +588,25 @@ declare
   v_adm     public.admissions;
   v_content text := app.optional_text(p_content, 3000, 'Transmission');
   v_row     public.nursing_notes;
+  v_hash text := md5(jsonb_build_array(auth.uid(), p_admission_id, p_content, p_topic, p_is_important, p_noted_at)::text);
 begin
   v_adm := app.care_admission(p_admission_id, 'hospitalization.care',
                               'Vous n''avez pas le droit d''écrire une transmission.', true);
+  if p_request_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended('nursing_notes:' || p_request_id::text, 0));
+    select t.* into v_row from public.nursing_notes t where t.organization_id = v_adm.organization_id and t.client_request_id = p_request_id;
+    if found then
+      perform app.check_care_replay(v_row.request_hash, v_hash, v_row.status);
+      return v_row;
+    end if;
+  end if;
   if v_content is null then
     raise exception 'Écrivez la transmission.' using errcode = '22023';
   end if;
-  insert into public.nursing_notes (organization_id, facility_id, admission_id, noted_at, author_id, topic, content, is_important)
+  insert into public.nursing_notes (organization_id, facility_id, admission_id, noted_at, author_id, topic, content, is_important,
+                                    client_request_id, request_hash)
   values (v_adm.organization_id, v_adm.facility_id, v_adm.id, app.care_time(v_adm, p_noted_at, 'Heure de la transmission'),
-          auth.uid(), app.optional_text(p_topic, 100, 'Sujet'), v_content, coalesce(p_is_important, false))
+          auth.uid(), app.optional_text(p_topic, 100, 'Sujet'), v_content, coalesce(p_is_important, false), p_request_id, v_hash)
   returning * into v_row;
   perform app.emit_event('nursing_note.recorded', 'nursing_note', v_row.id, v_row.facility_id,
                          jsonb_build_object('admission_id', v_adm.id));
@@ -467,15 +626,16 @@ create or replace function public.prescribe_care(
   p_start_at           timestamptz default null,
   p_end_at             timestamptz default null,
   p_daily_times        time[]      default null,
-  p_interval_hours     integer     default null,
+  p_interval_minutes   integer     default null,
   p_as_needed_reason   text        default null,
-  p_min_interval_hours integer     default null,
+  p_min_interval_minutes integer   default null,
   p_max_per_24h        integer     default null,
   p_product_id         uuid        default null,
   p_dose               text        default null,
   p_route              text        default null,
   p_instructions       text        default null,
-  p_request_id         uuid        default null
+  p_request_id         uuid        default null,
+  p_confirm_duplicate  boolean     default false
 )
 returns public.care_orders
 language plpgsql
@@ -492,24 +652,38 @@ declare
   v_end     timestamptz := date_trunc('minute', p_end_at);
   v_times   time[];
   v_drug    boolean := coalesce(p_care_type in ('MEDICATION', 'INFUSION'), false);
+  v_now     timestamptz;
+  v_last    timestamptz;
+  v_late    boolean;
+  v_dead    boolean;
+  v_other   public.care_orders;
+  v_hash    text := md5(jsonb_build_array(auth.uid(), p_admission_id, p_care_type, p_label, p_schedule_type, p_start_at,
+                                          p_end_at, p_daily_times, p_interval_minutes, p_as_needed_reason,
+                                          p_min_interval_minutes, p_max_per_24h, p_product_id, p_dose, p_route,
+                                          p_instructions)::text);
   v_row     public.care_orders;
 begin
-  v_adm := app.care_admission(p_admission_id, 'hospitalization.prescribe_care', 'Seul un médecin prescrit un soin.', false);
+  v_adm := app.care_admission(p_admission_id, 'hospitalization.prescribe_care', 'Seul un médecin prescrit un soin.', true);
   if p_request_id is not null then
     perform pg_advisory_xact_lock(hashtextextended('care_order:' || p_request_id::text, 0));
     select c.* into v_row from public.care_orders c
     where c.organization_id = v_adm.organization_id and c.client_request_id = p_request_id;
     if found then
-      if v_row.prescribed_by <> auth.uid() or v_row.admission_id <> v_adm.id or v_row.label is distinct from v_label
-         or v_row.care_type is distinct from p_care_type or v_row.dose is distinct from v_dose
-         or v_row.product_id is distinct from p_product_id or v_row.schedule_type is distinct from p_schedule_type then
-        raise exception 'Cette opération a déjà été enregistrée avec d''autres données.' using errcode = '22023';
-      end if;
+      perform app.check_care_replay(v_row.request_hash, v_hash, v_row.status);
       return v_row;
     end if;
   end if;
-  if exists (select 1 from public.patients p where p.id = v_adm.patient_id and p.status = 'DECEASED') then
-    raise exception 'Ce patient est enregistré comme décédé.' using errcode = '22023';
+  -- Patient parti ou décédé : seulement un ordre donné oralement avant, écrit après coup, pour un soin
+  -- unique déjà passé.
+  select p.status = 'DECEASED' into v_dead from public.patients p where p.id = v_adm.patient_id;
+  v_late := v_dead or v_adm.status = 'DISCHARGED';
+  if v_late then
+    if p_schedule_type is distinct from 'ONCE' or p_start_at is null
+       or p_start_at > least(now(), app.care_end(v_adm.id)) then
+      raise exception '% : seul un soin unique, déjà donné sur votre ordre oral, peut encore être prescrit, avec son heure.',
+        case when v_dead then 'Ce patient est enregistré comme décédé' else 'Ce patient est déjà parti' end
+        using errcode = '22023';
+    end if;
   end if;
   if p_care_type is null or p_care_type not in ('MEDICATION', 'INFUSION', 'DRESSING', 'MONITORING', 'HYGIENE', 'OTHER') then
     raise exception 'Choisissez le type de soin.' using errcode = '22023';
@@ -531,8 +705,9 @@ begin
     end if;
   end if;
 
-  if v_start < date_trunc('minute', v_adm.admitted_at) or v_start < now() - interval '24 hours' then
-    raise exception 'Début : pas avant l''installation du patient, ni il y a plus de 24 heures.' using errcode = '22023';
+  if v_start < date_trunc('minute', v_adm.admitted_at)
+     or v_start < least(now(), app.care_end(v_adm.id)) - interval '48 hours' then
+    raise exception 'Début : pas avant l''installation du patient, ni il y a plus de 48 heures.' using errcode = '22023';
   end if;
   if v_start > now() + interval '30 days' then
     raise exception 'Début : 30 jours au plus à l''avance.' using errcode = '22023';
@@ -550,34 +725,62 @@ begin
         raise exception 'Indiquez de 1 à 12 heures par jour.' using errcode = '22023';
       end if;
     when 'INTERVAL' then
-      if p_interval_hours is null or p_interval_hours not between 1 and 168 then
-        raise exception 'Indiquez l''intervalle, de 1 à 168 heures.' using errcode = '22023';
+      if p_interval_minutes is null or p_interval_minutes not between 5 and 10080 then
+        raise exception 'Indiquez l''intervalle, de 5 minutes à 7 jours.' using errcode = '22023';
+      end if;
+      if p_interval_minutes < 60 and (v_end is null or v_end > v_start + interval '24 hours') then
+        raise exception 'Soin plus d''une fois par heure : indiquez la fin, dans les 24 heures.' using errcode = '22023';
       end if;
     when 'AS_NEEDED' then
       if v_case is null then
         raise exception 'Indiquez dans quel cas faire ce soin.' using errcode = '22023';
       end if;
-      if p_min_interval_hours not between 1 and 48 or p_max_per_24h not between 1 and 24 then
-        raise exception 'Délai minimum de 1 à 48 heures, maximum de 1 à 24 fois en 24 heures.' using errcode = '22023';
+      if p_min_interval_minutes not between 5 and 2880 or p_max_per_24h not between 1 and 24 then
+        raise exception 'Délai minimum de 5 minutes à 48 heures, maximum de 1 à 24 fois en 24 heures.' using errcode = '22023';
       end if;
-      if v_drug and p_min_interval_hours is null and p_max_per_24h is null then
-        raise exception 'Médicament si besoin : indiquez le délai minimum entre deux prises ou le maximum en 24 heures.'
+      if v_drug and p_min_interval_minutes is null then
+        raise exception 'Médicament si besoin : indiquez le délai minimum entre deux prises.'
           using errcode = '22023';
       end if;
     else
       raise exception 'Choisissez quand faire le soin.' using errcode = '22023';
   end case;
 
+  -- Même médicament déjà prescrit ou donné récemment (prescription changée, deux médecins) : confirmer.
+  if v_drug and not v_late and not coalesce(p_confirm_duplicate, false) then
+    -- Les prescriptions du séjour passent l'une après l'autre.
+    perform pg_advisory_xact_lock(hashtextextended('care_order_admission:' || v_adm.id::text, 0));
+    v_now := clock_timestamp();
+    select c.* into v_other from public.care_orders c
+    where c.admission_id = v_adm.id and c.status <> 'ENTERED_IN_ERROR' and c.care_type in ('MEDICATION', 'INFUSION')
+      and app.care_drug_key(c.product_id, c.label) = app.care_drug_key(p_product_id, v_label)
+    order by (c.status = 'ACTIVE' and coalesce(c.end_at > v_now, true)) desc, c.created_at desc limit 1;
+    if v_other.id is not null then
+      select max(t) into v_last from app.care_done_times(v_other) t where t > v_now - interval '24 hours';
+      if v_last is not null or (v_other.status = 'ACTIVE' and coalesce(v_other.end_at > v_now, true)
+                                and (v_other.schedule_type <> 'ONCE' or not exists (
+                                       select 1 from public.care_performances p
+                                       where p.care_order_id = v_other.id and p.status = 'RECORDED'))) then
+        raise exception 'Ce médicament est déjà prescrit ou donné pendant ce séjour%. Vérifiez, puis confirmez.',
+          coalesce(' (dernière dose le ' || to_char(v_last at time zone (select o.timezone from public.organizations o
+                                                                         where o.id = v_adm.organization_id),
+                                                    'DD/MM à HH24:MI') || ')', '')
+          using errcode = '22023', hint = 'CONFIRM_DUPLICATE';
+      end if;
+    end if;
+  end if;
+
   insert into public.care_orders (organization_id, facility_id, admission_id, care_type, label, product_id, dose, route,
-                                  instructions, schedule_type, daily_times, interval_hours, as_needed_reason,
-                                  min_interval_hours, max_per_24h, start_at, end_at, prescribed_by, client_request_id)
+                                  instructions, schedule_type, daily_times, interval_minutes, as_needed_reason,
+                                  min_interval_minutes, max_per_24h, start_at, end_at, prescribed_by, client_request_id,
+                                  request_hash)
   values (v_adm.organization_id, v_adm.facility_id, v_adm.id, p_care_type, v_label, p_product_id, v_dose,
           app.optional_text(p_route, 50, 'Voie'), app.optional_text(p_instructions, 1000, 'Consignes'), p_schedule_type,
-          v_times, case when p_schedule_type = 'INTERVAL' then p_interval_hours end,
+          v_times, case when p_schedule_type = 'INTERVAL' then p_interval_minutes end,
           case when p_schedule_type = 'AS_NEEDED' then v_case end,
-          case when p_schedule_type = 'AS_NEEDED' then p_min_interval_hours end,
+          case when p_schedule_type = 'AS_NEEDED' then p_min_interval_minutes end,
           case when p_schedule_type = 'AS_NEEDED' then p_max_per_24h end,
-          v_start, v_end, auth.uid(), p_request_id)
+          v_start, v_end, auth.uid(), p_request_id, v_hash)
   returning * into v_row;
   if p_schedule_type = 'DAILY_TIMES' and v_end is not null
      and not exists (select 1 from app.care_due_times(v_row, v_start, v_end)) then
@@ -645,20 +848,23 @@ comment on function public.stop_care_order is 'Arrête une prescription de soin,
 -- Soins réalisés
 -- -----------------------------------------------------------------------------
 
--- perform_care : l'infirmier note un soin fait ou non fait. Soin planifié : p_planned_at est une heure
--- du plan. Soin « si besoin » : pas d'heure prévue ; au-delà du délai ou du maximum prescrit, une
--- remarque est obligatoire (un soin réellement donné doit toujours pouvoir être noté).
--- p_request_item_id : produit remis par la pharmacie, déduit dans la même opération.
+-- perform_care : l'infirmier note un soin fait ou non fait.
+--   * soin planifié : p_planned_at est une heure du plan ; « si besoin » : pas d'heure prévue ;
+--   * p_products : produits de la pharmacie, [{"item_id", "quantity", "batch_id"}] à déduire, ou
+--     [{"administration_id"}] déjà notés dans la pharmacie, à rattacher sans déduire de nouveau ;
+--   * p_override_reason : explication obligatoire dès que le soin s'écarte de la prescription.
 create or replace function public.perform_care(
   p_order_id        uuid,
   p_outcome         text,
   p_planned_at      timestamptz default null,
   p_performed_at    timestamptz default null,
   p_not_done_reason text        default null,
+  p_dose_given      text        default null,
+  p_result          text        default null,
+  p_product_source  text        default null,
   p_note            text        default null,
-  p_request_item_id uuid        default null,
-  p_quantity        integer     default null,
-  p_batch_id        uuid        default null,
+  p_override_reason text        default null,
+  p_products        jsonb       default null,
   p_request_id      uuid        default null
 )
 returns public.care_performances
@@ -667,16 +873,37 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_order   public.care_orders;
-  v_adm     public.admissions;
-  v_at      timestamptz;
-  v_note    text := app.optional_text(p_note, 1000, 'Remarque');
-  v_reason  text := app.optional_text(p_not_done_reason, 500, 'Motif');
-  v_done    boolean := coalesce(p_outcome = 'DONE', false);
-  v_product public.pharmacy_products;
-  v_given   public.pharmacy_products;
-  v_admin   public.pharmacy_administrations;
-  v_row     public.care_performances;
+  v_order    public.care_orders;
+  v_adm      public.admissions;
+  v_end      timestamptz;
+  v_at       timestamptz := now();
+  v_done     boolean := coalesce(p_outcome = 'DONE', false);
+  v_drug     boolean;
+  v_reason   text := app.optional_text(p_not_done_reason, 500, 'Motif');
+  v_dose     text := app.optional_text(p_dose_given, 100, 'Dose donnée');
+  v_result   text := app.optional_text(p_result, 300, 'Résultat');
+  v_note     text := app.optional_text(p_note, 1000, 'Remarque');
+  v_override text := app.optional_text(p_override_reason, 500, 'Explication');
+  v_source   text := p_product_source;
+  v_products jsonb := coalesce(nullif(p_products, 'null'::jsonb), '[]'::jsonb);
+  v_gap      interval;
+  v_outside  boolean := false;
+  -- Écarts avec la prescription, à expliquer.
+  v_issues   text[] := array[]::text[];
+  -- Autres doses (sans les administrations que cette saisie rattache).
+  v_times    timestamptz[];
+  v_line     jsonb;
+  v_given    public.pharmacy_products;
+  v_key      text;
+  v_exact    boolean := false;
+  v_same     boolean := false;
+  v_admin    public.pharmacy_administrations;
+  v_admins   uuid[] := array[]::uuid[];
+  v_linked   uuid[] := array[]::uuid[];
+  v_hash     text := md5(jsonb_build_array(auth.uid(), p_order_id, p_outcome, p_planned_at, p_performed_at,
+                                           p_not_done_reason, p_dose_given, p_result, p_product_source, p_note,
+                                           p_override_reason, p_products)::text);
+  v_row      public.care_performances;
 begin
   select c.* into v_order from public.care_orders c
   where c.id = p_order_id and c.organization_id = app.current_organization_id();
@@ -685,36 +912,29 @@ begin
   end if;
   v_adm := app.care_admission(v_order.admission_id, 'hospitalization.care',
                               'Vous n''avez pas le droit de noter un soin.', true);
-  -- Deux saisies simultanées du même soin passent l'une après l'autre.
+  -- Les soins d'un même séjour se notent l'un après l'autre : deux prescriptions du même médicament
+  -- ne contournent pas le délai entre deux doses.
+  perform pg_advisory_xact_lock(hashtextextended('care_performance_admission:' || v_adm.id::text, 0));
   select c.* into v_order from public.care_orders c where c.id = p_order_id for update;
   if p_request_id is not null then
-    perform pg_advisory_xact_lock(hashtextextended('care_performance:' || p_request_id::text, 0));
     select c.* into v_row from public.care_performances c
     where c.organization_id = v_order.organization_id and c.client_request_id = p_request_id;
     if found then
-      if v_row.performed_by <> auth.uid() or v_row.care_order_id <> v_order.id or v_row.outcome is distinct from p_outcome
-         or v_row.planned_at is distinct from p_planned_at
-         or (v_row.pharmacy_administration_id is null) <> (p_request_item_id is null) then
-        raise exception 'Cette opération a déjà été enregistrée avec d''autres données.' using errcode = '22023';
-      end if;
+      perform app.check_care_replay(v_row.request_hash, v_hash, v_row.status);
       return v_row;
     end if;
   end if;
 
+  v_drug := v_order.care_type in ('MEDICATION', 'INFUSION');
+  v_end := app.care_end(v_adm.id);
   if p_outcome is null or p_outcome not in ('DONE', 'NOT_DONE') then
     raise exception 'Indiquez si le soin est fait ou non fait.' using errcode = '22023';
   end if;
-  if v_order.status = 'ENTERED_IN_ERROR' then
-    raise exception 'Cette prescription a été signalée comme erronée.' using errcode = '22023';
-  end if;
-  if not v_done and v_reason is null then
-    raise exception 'Indiquez pourquoi le soin n''est pas fait.' using errcode = '22023';
-  end if;
-  v_at := app.care_time(v_adm, p_performed_at, 'Heure du soin');
-  if v_done and date_trunc('minute', v_at) > v_order.stopped_at then
-    raise exception 'Ce soin a été arrêté par le médecin avant cette heure.' using errcode = '22023';
+  if jsonb_typeof(v_products) <> 'array' or jsonb_array_length(v_products) > 10 then
+    raise exception 'Produits utilisés : 10 au plus.' using errcode = '22023';
   end if;
 
+  -- Heure prévue ---------------------------------------------------------------------------
   if v_order.schedule_type = 'AS_NEEDED' then
     if p_planned_at is not null then
       raise exception 'Un soin « si besoin » n''a pas d''heure prévue.' using errcode = '22023';
@@ -722,88 +942,186 @@ begin
     if not v_done then
       raise exception 'Un soin « si besoin » ne se note que s''il est fait.' using errcode = '22023';
     end if;
-    if date_trunc('minute', v_at) < v_order.start_at or v_at >= v_order.end_at then
-      raise exception 'Cette heure est en dehors de la période prescrite.' using errcode = '22023';
-    end if;
-    if v_note is null and exists (
-         select 1 from public.care_performances c
-         where c.care_order_id = v_order.id and c.status = 'RECORDED'
-           and c.performed_at > v_at - make_interval(hours => v_order.min_interval_hours)
-           and c.performed_at < v_at + make_interval(hours => v_order.min_interval_hours)) then
-      raise exception 'Le délai minimum entre deux prises n''est pas respecté. Prévenez le médecin et expliquez dans la remarque.'
-        using errcode = '22023';
-    end if;
-    if v_note is null and (select count(*) from public.care_performances c
-                           where c.care_order_id = v_order.id and c.status = 'RECORDED'
-                             and c.performed_at > v_at - interval '24 hours' and c.performed_at <= v_at)
-                          >= v_order.max_per_24h then
-      raise exception 'Le maximum prescrit en 24 heures est atteint. Prévenez le médecin et expliquez dans la remarque.'
-        using errcode = '22023';
-    end if;
   else
-    if p_planned_at is null or not exists (
-         select 1 from app.care_due_times(v_order, p_planned_at, p_planned_at + interval '1 second', v_done) t
-         where t = p_planned_at) then
-      raise exception 'Cette heure n''est pas (ou plus) prévue dans le plan de soins. Rechargez-le.' using errcode = '22023';
+    if p_planned_at is null or not isfinite(p_planned_at) or p_planned_at < v_order.start_at then
+      raise exception 'Cette heure n''est pas prévue dans le plan de soins. Rechargez-le.' using errcode = '22023';
     end if;
     if p_planned_at > now() + interval '4 hours' then
       raise exception 'Ce soin est prévu dans plus de 4 heures.' using errcode = '22023';
     end if;
+    if not exists (select 1 from app.care_due_times(v_order, p_planned_at, p_planned_at + interval '1 second', v_done) t
+                   where t = p_planned_at) then
+      raise exception 'Cette heure n''est pas (ou plus) prévue dans le plan de soins. Rechargez-le.' using errcode = '22023';
+    end if;
     if exists (select 1 from public.care_performances c
-               where c.care_order_id = v_order.id and c.planned_at = p_planned_at and c.status = 'RECORDED') then
+               where c.care_order_id = v_order.id and c.planned_at = p_planned_at and c.status = 'RECORDED'
+                 and (c.outcome = 'DONE' or not v_done)) then
       raise exception 'Ce soin a déjà été noté pour cette heure. Rechargez le plan de soins.' using errcode = '40001';
     end if;
   end if;
 
-  if p_request_item_id is not null then
-    if not v_done then
+  if not v_done then
+    if v_reason is null then
+      raise exception 'Indiquez pourquoi le soin n''est pas fait.' using errcode = '22023';
+    end if;
+    if jsonb_array_length(v_products) > 0 then
       raise exception 'Un soin non fait n''utilise pas de produit.' using errcode = '22023';
     end if;
-    select p.* into v_given from public.pharmacy_request_items i
-    join public.pharmacy_requests r on r.id = i.request_id and r.facility_id = v_adm.facility_id
-    join public.pharmacy_products p on p.id = i.product_id
-    where i.id = p_request_item_id and i.organization_id = v_adm.organization_id;
-    if not found then
-      raise exception 'Ce produit n''a pas été remis dans cet établissement.' using errcode = '22023';
+    v_dose := null; v_result := null; v_source := null; v_override := null;
+  else
+    v_reason := null;
+    -- Heure réelle ---------------------------------------------------------------------------
+    if p_performed_at is null and (v_end is not null or p_planned_at < now() - interval '1 hour') then
+      raise exception 'Indiquez l''heure à laquelle le soin a été fait.' using errcode = '22023';
     end if;
-    -- Autre produit que le prescrit : même principe actif seulement, et expliqué.
-    if v_order.product_id is not null and v_order.product_id <> v_given.id then
-      select p.* into v_product from public.pharmacy_products p where p.id = v_order.product_id;
-      if v_product.inn is null or v_given.inn is null or lower(btrim(v_product.inn)) <> lower(btrim(v_given.inn)) then
-        raise exception 'Ce produit n''est pas celui qui est prescrit.' using errcode = '22023';
+    v_at := app.care_time(v_adm, p_performed_at, 'Heure du soin');
+    if v_at > v_adm.discharged_at then
+      raise exception 'Heure du soin : le patient était déjà parti.' using errcode = '22023';
+    end if;
+    -- Après un décès : seulement la toilette et les autres soins du corps.
+    if v_at > v_end and v_order.care_type not in ('HYGIENE', 'OTHER') then
+      raise exception 'Heure du soin : après l''heure du décès.' using errcode = '22023';
+    end if;
+    if v_end is null and v_order.care_type not in ('HYGIENE', 'OTHER')
+       and exists (select 1 from public.patients p where p.id = v_adm.patient_id and p.status = 'DECEASED') then
+      v_issues := v_issues || 'le patient est enregistré comme décédé'::text;
+    end if;
+
+    -- Dose, valeur, provenance ---------------------------------------------------------------
+    if v_drug and v_dose is null then
+      raise exception 'Indiquez la dose donnée.' using errcode = '22023';
+    end if;
+    if v_order.care_type = 'MONITORING' and v_result is null then
+      raise exception 'Indiquez le résultat relevé.' using errcode = '22023';
+    end if;
+    if jsonb_array_length(v_products) > 0 then
+      v_source := 'PHARMACY';
+    elsif v_source = 'PHARMACY' then
+      raise exception 'Choisissez le produit remis par la pharmacie.' using errcode = '22023';
+    elsif v_source is not null and v_source not in ('WARD_STOCK', 'OPENED_CONTAINER', 'PATIENT', 'OUTSIDE') then
+      raise exception 'Provenance inconnue.' using errcode = '22023';
+    elsif v_drug and v_source is null then
+      raise exception 'Choisissez le produit remis par la pharmacie, ou indiquez la provenance du médicament.'
+        using errcode = '22023';
+    end if;
+
+    -- Écarts avec la prescription --------------------------------------------------------------
+    if v_order.status = 'ENTERED_IN_ERROR' then
+      v_outside := true;
+      v_issues := v_issues || 'la prescription a été signalée comme erronée'::text;
+    elsif date_trunc('minute', v_at) > v_order.stopped_at then
+      v_outside := true;
+      v_issues := v_issues || 'le médecin avait arrêté ce soin'::text;
+    end if;
+    v_gap := app.care_gap(v_order);
+    select coalesce(array_agg(t), array[]::timestamptz[]) into v_times from app.care_done_times(v_order) t
+    where not exists (select 1 from jsonb_array_elements(v_products) l
+                      join public.pharmacy_administrations pa on pa.id::text = l.value ->> 'administration_id'
+                      where pa.patient_id = v_adm.patient_id and pa.administered_at = t);
+    if v_order.schedule_type = 'AS_NEEDED' then
+      if date_trunc('minute', v_at) < v_order.start_at or v_at >= v_order.end_at then
+        v_outside := true;
+        v_issues := v_issues || 'cette heure est en dehors de la période prescrite'::text;
       end if;
-      if v_note is null then
-        raise exception 'Produit différent du produit prescrit (même principe actif) : expliquez dans la remarque.'
-          using errcode = '22023';
+      if exists (select 1 from unnest(v_times) t
+                 where t > v_at - make_interval(mins => v_order.min_interval_minutes)
+                   and t < v_at + make_interval(mins => v_order.min_interval_minutes)) then
+        v_issues := v_issues || 'le délai minimum entre deux prises n''est pas respecté'::text;
+      end if;
+      -- Toute période de 24 heures qui contient cette heure.
+      if exists (select 1 from (select v_at as e union all
+                                select t from unnest(v_times) t where t > v_at and t < v_at + interval '24 hours') w
+                 where (select count(*) from unnest(v_times) t
+                        where t > w.e - interval '24 hours' and t <= w.e) >= v_order.max_per_24h) then
+        v_issues := v_issues || 'le maximum prescrit en 24 heures est dépassé'::text;
+      end if;
+    else
+      if p_planned_at - v_at > least(interval '4 hours', v_gap / 2)
+         or (v_drug and abs(extract(epoch from v_at - p_planned_at)) > 7200) then
+        v_issues := v_issues || 'l''heure du soin est loin de l''heure prévue'::text;
+      end if;
+      if v_drug and exists (select 1 from unnest(v_times) t
+                            where t > v_at - coalesce(v_gap / 2, interval '1 hour')
+                              and t < v_at + coalesce(v_gap / 2, interval '1 hour')) then
+        v_issues := v_issues || 'une dose du même médicament a été donnée peu avant ou peu après'::text;
       end if;
     end if;
-    v_admin := public.record_pharmacy_administration(
-      p_request_item_id => p_request_item_id, p_quantity => p_quantity, p_patient_id => v_adm.patient_id,
-      p_administered_at => v_at, p_batch_id => p_batch_id, p_request_id => p_request_id);
-  elsif v_done and v_order.care_type in ('MEDICATION', 'INFUSION') and v_note is null then
-    raise exception 'Choisissez le produit remis par la pharmacie, ou indiquez sa provenance dans la remarque.'
-      using errcode = '22023';
+
+    -- Produits de la pharmacie -----------------------------------------------------------------
+    v_key := app.care_drug_key(v_order.product_id, v_order.label);
+    for v_line in select l.value from jsonb_array_elements(v_products) l loop
+      if app.json_uuid(v_line, 'administration_id', 'Administration') is not null then
+        select a.* into v_admin from public.pharmacy_administrations a
+        where a.id = app.json_uuid(v_line, 'administration_id', 'Administration')
+          and a.patient_id = v_adm.patient_id and a.facility_id = v_adm.facility_id
+        for update;
+        if not found or v_admin.status <> 'RECORDED' or v_admin.administered_at < v_adm.admitted_at
+           or exists (select 1 from public.care_performance_products l
+                      join public.care_performances c on c.id = l.care_performance_id and c.status = 'RECORDED'
+                      where l.pharmacy_administration_id = v_admin.id) then
+          raise exception 'Cette administration n''est pas disponible pour ce soin. Rechargez la page.' using errcode = '22023';
+        end if;
+        v_linked := v_linked || v_admin.id;
+      else
+        if not exists (select 1 from public.pharmacy_request_items i
+                       join public.pharmacy_requests r on r.id = i.request_id and r.facility_id = v_adm.facility_id
+                       where i.id = app.json_uuid(v_line, 'item_id', 'Produit') and i.organization_id = v_adm.organization_id) then
+          raise exception 'Ce produit n''a pas été remis dans cet établissement.' using errcode = '22023';
+        end if;
+        if coalesce(v_line ->> 'quantity', '') !~ '^[0-9]{1,6}$' then
+          raise exception 'Quantité administrée : au moins 1.' using errcode = '22023';
+        end if;
+        v_admin := public.record_pharmacy_administration(
+          p_request_item_id => app.json_uuid(v_line, 'item_id', 'Produit'), p_quantity => (v_line ->> 'quantity')::integer,
+          p_patient_id => v_adm.patient_id, p_administered_at => v_at,
+          p_batch_id => app.json_uuid(v_line, 'batch_id', 'Lot'));
+      end if;
+      v_admins := v_admins || v_admin.id;
+      select p.* into v_given from public.pharmacy_products p where p.id = v_admin.product_id;
+      v_exact := v_exact or v_given.id = v_order.product_id;
+      v_same := v_same or app.care_drug_key(v_given.id, '') = v_key;
+    end loop;
+    if v_drug and jsonb_array_length(v_products) > 0 and not v_exact then
+      if v_order.product_id is null then
+        v_issues := v_issues || 'le médecin n''a pas choisi de produit précis, vérifiez que c''est le bon'::text;
+      elsif v_same then
+        v_issues := v_issues || 'le produit est différent du produit prescrit (même principe actif)'::text;
+      else
+        v_outside := true;
+        v_issues := v_issues || 'ce produit n''est pas celui qui est prescrit'::text;
+      end if;
+    end if;
+
+    if cardinality(v_issues) > 0 and v_override is null then
+      raise exception 'Attention : %. Si le soin a bien été donné, expliquez pourquoi et prévenez le médecin.',
+        array_to_string(v_issues, ' ; ') using errcode = '22023', hint = 'OVERRIDE_REASON';
+    end if;
   end if;
 
   insert into public.care_performances (organization_id, facility_id, care_order_id, planned_at, outcome, performed_at,
-                                        performed_by, not_done_reason, note, pharmacy_administration_id, client_request_id)
-  values (v_order.organization_id, v_order.facility_id, v_order.id, p_planned_at, p_outcome, v_at, auth.uid(),
-          case when not v_done then v_reason end, v_note, v_admin.id, p_request_id)
+                                        performed_by, not_done_reason, dose_given, result, product_source, note,
+                                        override_reason, outside_prescription, client_request_id, request_hash)
+  values (v_order.organization_id, v_order.facility_id, v_order.id, p_planned_at, p_outcome, v_at, auth.uid(), v_reason,
+          v_dose, v_result, v_source, v_note, v_override, v_outside, p_request_id, v_hash)
   returning * into v_row;
+  insert into public.care_performance_products (organization_id, facility_id, care_performance_id,
+                                                pharmacy_administration_id, was_linked)
+  select v_row.organization_id, v_row.facility_id, v_row.id, x, x = any (v_linked) from unnest(v_admins) x;
   perform app.emit_event('care.' || case when v_done then 'performed' else 'not_performed' end, 'care_performance',
                          v_row.id, v_row.facility_id, jsonb_build_object('admission_id', v_adm.id));
   return v_row;
 end;
 $$;
 comment on function public.perform_care is
-  'Note un soin fait ou non fait (hospitalization.care) ; déduit le produit remis par la pharmacie.';
+  'Note un soin fait ou non fait (hospitalization.care) ; déduit les produits remis par la pharmacie.';
 
 -- -----------------------------------------------------------------------------
 -- Signalement d'une erreur, par l'auteur
 -- -----------------------------------------------------------------------------
 
 -- mark_care_error : visite (VISIT), transmission (NOTE) ou soin (PERFORMANCE) saisi par erreur. Pour un
--- soin, le produit déduit redevient disponible au service et l'heure prévue est de nouveau à faire.
+-- soin, les produits déduits redeviennent disponibles au service et l'heure prévue est de nouveau à
+-- faire ; une administration seulement rattachée reste notée dans la pharmacie.
 create or replace function public.mark_care_error(p_kind text, p_id uuid, p_expected_updated_at timestamptz, p_reason text)
 returns void
 language plpgsql
@@ -817,7 +1135,7 @@ declare
   v_reason   text;
   v_row      jsonb;
   v_facility uuid;
-  v_admin    public.pharmacy_administrations;
+  v_admin    record;
 begin
   if v_table is null then
     raise exception 'Type de saisie inconnu.' using errcode = '22023';
@@ -841,10 +1159,15 @@ begin
   v_reason := app.hospitalization_reason(p_reason, 300);
   execute format('update public.%I set status = ''ENTERED_IN_ERROR'', error_reason = $2, error_at = now() where id = $1',
                  v_table) using p_id, v_reason;
-  if p_kind = 'PERFORMANCE' and v_row ->> 'pharmacy_administration_id' is not null then
-    select a.* into v_admin from public.pharmacy_administrations a
-    where a.id = (v_row ->> 'pharmacy_administration_id')::uuid;
-    perform public.mark_pharmacy_administration_error(v_admin.id, v_reason, v_admin.updated_at);
+  if p_kind = 'PERFORMANCE' then
+    for v_admin in
+      select a.id, a.updated_at from public.care_performance_products l
+      join public.pharmacy_administrations a on a.id = l.pharmacy_administration_id and a.status = 'RECORDED'
+      where l.care_performance_id = p_id and not l.was_linked
+      order by a.request_item_id, a.id
+    loop
+      perform public.mark_pharmacy_administration_error(v_admin.id, v_reason, v_admin.updated_at);
+    end loop;
   end if;
   perform app.emit_event('care.entered_in_error', lower(p_kind), p_id, v_facility, '{}'::jsonb);
 end;
@@ -852,12 +1175,150 @@ $$;
 comment on function public.mark_care_error is 'L''auteur signale une visite, une transmission ou un soin saisi par erreur.';
 
 -- -----------------------------------------------------------------------------
+-- Compléments du séjour : allergies, heure d'installation, heure de départ
+-- -----------------------------------------------------------------------------
+create or replace function public.set_admission_allergies(p_admission_id uuid, p_expected_updated_at timestamptz, p_allergies text)
+returns public.admissions
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row  public.admissions;
+  v_text text := app.optional_text(p_allergies, 500, 'Allergies');
+begin
+  v_row := app.lock_admission(p_admission_id, array['hospitalization.care', 'hospitalization.visit'],
+                              'Vous n''avez pas le droit de noter les allergies.', p_expected_updated_at);
+  if v_text is null then
+    raise exception 'Écrivez les allergies, ou « aucune connue ».' using errcode = '22023';
+  end if;
+  update public.admissions set allergies = v_text where id = v_row.id returning * into v_row;
+  return v_row;
+end;
+$$;
+comment on function public.set_admission_allergies is 'Note les allergies du patient hospitalisé (hospitalization.care ou visit).';
+
+-- Le verrou de la 1re tranche, plus une exception : l'heure de début peut être AVANCÉE
+-- (correct_admission_time). Le reste est identique.
+create or replace function app.guard_hospitalization()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_free text[] := array['updated_at', 'updated_by'];
+begin
+  if tg_op in ('DELETE', 'TRUNCATE') then
+    raise exception 'Les données d''hospitalisation ne s''effacent pas.' using errcode = '22023';
+  end if;
+  if tg_table_name = 'admissions' then
+    if old.status in ('DISCHARGED', 'CANCELLED') then
+      raise exception 'Cette hospitalisation est terminée ou annulée.' using errcode = '22023';
+    end if;
+    if new.patient_id <> old.patient_id or new.facility_id <> old.facility_id then
+      raise exception 'Une hospitalisation ne change ni de patient ni d''établissement.' using errcode = '22023';
+    end if;
+  elsif tg_table_name = 'bed_assignments' then
+    if old.status = 'ACTIVE' then
+      v_free := v_free || array['status', 'end_at', 'cancel_reason'];
+    elsif old.status = 'ENDED' and new.status = 'CANCELLED' then
+      v_free := v_free || array['status', 'cancel_reason'];
+    end if;
+    if old.status <> 'CANCELLED' and new.start_at < old.start_at then
+      v_free := v_free || array['start_at'];
+    end if;
+    if (to_jsonb(new) - v_free) <> (to_jsonb(old) - v_free) then
+      raise exception 'Une occupation de lit enregistrée ne se modifie pas.' using errcode = '22023';
+    end if;
+  elsif tg_table_name = 'discharges' then
+    if old.status = 'SIGNED' and new.status = 'REVOKED' then
+      v_free := v_free || array['status', 'revoked_at', 'revoked_by', 'revoke_reason'];
+    end if;
+    if (to_jsonb(new) - v_free) <> (to_jsonb(old) - v_free) then
+      raise exception 'Ce compte rendu de sortie est signé : ajoutez un avenant.' using errcode = '22023';
+    end if;
+  else
+    raise exception 'Un avenant ne se modifie pas.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+-- correct_admission_time : le patient était installé plus tôt que l'heure saisie (saisie faite après
+-- coup). Seulement plus tôt, dans les 48 h qui suivent la saisie.
+create or replace function public.correct_admission_time(p_admission_id uuid, p_expected_updated_at timestamptz,
+                                                         p_admitted_at timestamptz, p_reason text)
+returns public.admissions
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row    public.admissions;
+  v_first  public.bed_assignments;
+  v_reason text;
+begin
+  v_row := app.lock_admission(p_admission_id, array['hospitalization.manage_beds'],
+                              'Vous n''avez pas le droit de corriger une installation.', p_expected_updated_at);
+  v_reason := app.hospitalization_reason(p_reason);
+  if v_row.status not in ('ADMITTED', 'DISCHARGE_ORDERED') then
+    raise exception 'Ce patient n''est pas installé dans un lit.' using errcode = '22023';
+  end if;
+  select ba.* into v_first from public.bed_assignments ba
+  where ba.admission_id = v_row.id and ba.status <> 'CANCELLED' order by ba.start_at limit 1;
+  if v_first.created_at < now() - interval '48 hours' then
+    raise exception 'L''heure d''installation se corrige dans les 48 heures.' using errcode = '22023';
+  end if;
+  if p_admitted_at is null or not isfinite(p_admitted_at) or p_admitted_at >= v_row.admitted_at
+     or p_admitted_at < v_first.created_at - interval '48 hours' then
+    raise exception 'Indiquez une heure plus tôt que l''heure enregistrée, de 48 heures au plus.' using errcode = '22023';
+  end if;
+  begin
+    update public.bed_assignments set start_at = p_admitted_at where id = v_first.id;
+  exception when exclusion_violation then
+    raise exception 'À cette heure, ce lit était encore occupé par un autre patient. Corrigez l''heure.'
+      using errcode = '22023';
+  end;
+  update public.admissions set admitted_at = p_admitted_at, time_correction_reason = v_reason
+  where id = v_row.id returning * into v_row;
+  perform app.emit_event('admission.time_corrected', 'admission', v_row.id, v_row.facility_id, '{}'::jsonb);
+  return v_row;
+end;
+$$;
+comment on function public.correct_admission_time is 'Avance l''heure d''installation saisie trop tard (hospitalization.manage_beds).';
+
+-- Le départ ne précède pas un soin déjà noté « fait ».
+create or replace function app.check_departure_after_care()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.status = 'DISCHARGED' and exists (
+       select 1 from public.care_performances p join public.care_orders o on o.id = p.care_order_id
+       where o.admission_id = new.id and p.status = 'RECORDED' and p.outcome = 'DONE' and p.performed_at > new.discharged_at) then
+    raise exception 'Un soin a été fait après cette heure : corrigez l''heure de départ.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_departure_after_care() from public;
+create trigger check_departure_after_care before update of status on public.admissions
+  for each row execute function app.check_departure_after_care();
+
+-- -----------------------------------------------------------------------------
 -- Plan de soins
 -- -----------------------------------------------------------------------------
 
 -- care_plan : pour un patient ou tout un service, les heures prévues entre p_from et p_to et ce qui a
--- été noté. Un soin « si besoin » en cours donne une ligne sans heure prévue, plus une ligne par
--- soin fait. total_count permet à l'écran de signaler une liste coupée (1000 lignes au plus).
+-- été noté. En plus :
+--   * les soins oubliés des 24 dernières heures, même avant p_from (is_overdue) ;
+--   * un soin « si besoin » en cours donne une ligne sans heure prévue, plus une ligne par soin fait ;
+--   * is_closed : soin arrêté ou séjour terminé depuis moins de 24 h ; plus à faire, mais un soin
+--     donné juste avant peut encore se noter.
+-- Les lignes à faire viennent d'abord ; total_count signale une liste coupée (1000 lignes au plus :
+-- filtrer alors par service ou par patient).
 create or replace function public.care_plan(
   p_facility_id  uuid,
   p_from         timestamptz,
@@ -872,6 +1333,7 @@ returns table (
   patient_last_name   varchar,
   patient_first_name  varchar,
   patient_deceased    boolean,
+  allergies           varchar,
   room_code           varchar,
   bed_code            varchar,
   care_order_id       uuid,
@@ -885,19 +1347,32 @@ returns table (
   instructions        varchar,
   schedule_type       varchar,
   as_needed_reason    varchar,
-  min_interval_hours  smallint,
+  min_interval_minutes integer,
   max_per_24h         smallint,
   prescriber_name     varchar,
   planned_at          timestamptz,
+  is_overdue          boolean,
+  is_closed           boolean,
   performance_id      uuid,
   outcome             varchar,
   performed_at        timestamptz,
   performed_by        uuid,
   performer_name      varchar,
   not_done_reason     varchar,
+  dose_given          varchar,
+  result              varchar,
+  product_source      varchar,
+  -- Produits de la pharmacie réellement utilisés : [{"name", "quantity", "batch_number"}].
+  given_products      jsonb,
   note                varchar,
+  override_reason     varchar,
+  outside_prescription boolean,
+  -- Soin noté après l'heure du décès (à vérifier).
+  is_after_death      boolean,
+  -- Soin fait après avoir été noté « non fait » : le premier motif.
+  earlier_not_done_reason varchar,
   performance_updated_at timestamptz,
-  -- Dernier soin fait de cette prescription.
+  -- Dernière dose du même médicament pendant le séjour (ou dernier soin de cette prescription).
   last_done_at        timestamptz,
   total_count         bigint
 )
@@ -912,46 +1387,79 @@ begin
      or not app.has_permission('patient.view', p_facility_id) then
     raise exception 'Vous n''avez pas accès au plan de soins de cet établissement.' using errcode = '42501';
   end if;
-  if p_from is null or p_to is null or p_to <= p_from
+  if p_from is null or p_to is null or not isfinite(p_from) or not isfinite(p_to) or p_to <= p_from
      or p_to > p_from + (case when p_admission_id is null then interval '48 hours' else interval '8 days' end) then
     raise exception 'Période : 48 heures au plus pour un service, 8 jours pour un patient.' using errcode = '22023';
   end if;
   return query
   with orders as (
-    select c.* from public.care_orders c
+    select c as o, c.id as order_id, c.admission_id as adm_id,
+           -- Fin réelle ; décès déclaré ailleurs et pas encore signé ici : maintenant.
+           least(c.stopped_at, app.care_end(c.admission_id), case when pt.status = 'DECEASED' then now() end) as closed_at,
+           c.status = 'ENTERED_IN_ERROR' as is_error
+    from public.care_orders c
     join public.admissions a on a.id = c.admission_id
+    join public.patients pt on pt.id = a.patient_id
     where c.facility_id = p_facility_id and c.organization_id = app.current_organization_id()
-      and c.status <> 'ENTERED_IN_ERROR'
       and (p_admission_id is null or c.admission_id = p_admission_id)
       and (p_service_id is null or a.service_id = p_service_id)
       -- Tout un service : seulement les patients encore présents.
       and (p_admission_id is not null or a.status in ('ADMITTED', 'DISCHARGE_ORDERED'))
-  ), done as (
-    select p.* from public.care_performances p join orders o on o.id = p.care_order_id
+  ), planned as (
+    select x.order_id, t.at as slot_at, (x.is_error or coalesce(t.at >= x.closed_at, false)) as closed
+    from orders x
+    cross join lateral app.care_due_times(
+      x.o, case when p_to > now() then least(p_from, now() - interval '24 hours') else p_from end,
+      least(p_to, x.closed_at + interval '4 hours'), true) t (at)
+  ), slots as (
+    -- Heures prévues pas encore notées.
+    select s.order_id, null::uuid as perf_id, s.slot_at, s.closed from planned s
+    join orders x on x.order_id = s.order_id
+    where not exists (select 1 from public.care_performances p
+                      where p.care_order_id = s.order_id and p.planned_at = s.slot_at and p.status = 'RECORDED')
+      and (s.slot_at >= p_from or not s.closed)
+      and (not s.closed or x.closed_at > now() - interval '24 hours')
+    union all
+    -- Ce qui a été noté (un « non fait » suivi d'un « fait » ne donne qu'une ligne).
+    select p.care_order_id, p.id, p.planned_at, false
+    from public.care_performances p join orders x on x.order_id = p.care_order_id
     where p.status = 'RECORDED' and coalesce(p.planned_at, p.performed_at) >= p_from
       and coalesce(p.planned_at, p.performed_at) < p_to
-  ), slots as (
-    select o.id as order_id, d.id as perf_id, coalesce(d.planned_at, t.at) as at
-    from orders o
-    cross join lateral app.care_due_times(o::public.care_orders, p_from, p_to) t (at)
-    left join done d on d.care_order_id = o.id and d.planned_at = t.at
-    union
-    -- Soins notés dont l'heure n'est plus au plan (arrêt depuis), et soins « si besoin » faits.
-    select d.care_order_id, d.id, d.planned_at from done d
-    union
-    select o.id, null, null from orders o
-    where o.schedule_type = 'AS_NEEDED' and o.status = 'ACTIVE' and o.start_at < p_to
-      and (o.end_at is null or o.end_at > greatest(p_from, now())) and app.care_end(o.admission_id) is null
+      and not (p.outcome = 'NOT_DONE' and exists (
+                 select 1 from public.care_performances q
+                 where q.care_order_id = p.care_order_id and q.planned_at = p.planned_at and q.status = 'RECORDED'
+                   and q.outcome = 'DONE'))
+    union all
+    -- Soins « si besoin » disponibles.
+    select x.order_id, null, null, x.is_error or least(x.closed_at, (x.o).end_at) <= now() is true
+    from orders x
+    where (x.o).schedule_type = 'AS_NEEDED' and (x.o).start_at < p_to and p_to > now()
+      and coalesce(least(x.closed_at, (x.o).end_at) > now() - interval '24 hours', true)
   )
-  select a.id, a.admission_number, pt.id, pt.last_name, pt.first_name, pt.status = 'DECEASED', r.code, b.code,
+  select a.id, a.admission_number, pt.id, pt.last_name, pt.first_name, pt.status = 'DECEASED', a.allergies, r.code, b.code,
          o.id, o.status, o.care_type, o.label, o.product_id, pp.name, o.dose, o.route, o.instructions, o.schedule_type,
-         o.as_needed_reason, o.min_interval_hours, o.max_per_24h, dr.display_name, s.at,
-         d.id, d.outcome, d.performed_at, d.performed_by, nu.display_name, d.not_done_reason, d.note, d.updated_at,
-         (select max(l.performed_at) from public.care_performances l
-          where l.care_order_id = o.id and l.status = 'RECORDED' and l.outcome = 'DONE'),
+         o.as_needed_reason, o.min_interval_minutes, o.max_per_24h, dr.display_name, s.slot_at,
+         coalesce(s.perf_id is null and not s.closed and s.slot_at < now(), false), s.closed,
+         d.id, d.outcome, d.performed_at, d.performed_by, nu.display_name, d.not_done_reason, d.dose_given, d.result,
+         d.product_source,
+         (select jsonb_agg(jsonb_build_object('name', gp.name, 'quantity', pa.quantity, 'batch_number', gb.batch_number)
+                           order by gp.name, gb.batch_number)
+          from public.care_performance_products l
+          join public.pharmacy_administrations pa on pa.id = l.pharmacy_administration_id
+          join public.pharmacy_products gp on gp.id = pa.product_id
+          join public.pharmacy_batches gb on gb.id = pa.batch_id
+          where l.care_performance_id = d.id),
+         d.note, d.override_reason, coalesce(d.outside_prescription, false),
+         coalesce(d.outcome = 'DONE' and o.care_type not in ('HYGIENE', 'OTHER') and d.performed_at > app.care_end(a.id), false),
+         (select q.not_done_reason from public.care_performances q
+          where d.outcome = 'DONE' and q.care_order_id = d.care_order_id and q.planned_at = d.planned_at
+            and q.status = 'RECORDED' and q.outcome = 'NOT_DONE'),
+         d.updated_at,
+         (select max(t) from app.care_done_times(x.o) t),
          count(*) over ()
   from slots s
-  join orders o on o.id = s.order_id
+  join orders x on x.order_id = s.order_id
+  join public.care_orders o on o.id = s.order_id
   join public.admissions a on a.id = o.admission_id
   join public.patients pt on pt.id = a.patient_id
   join public.profiles dr on dr.id = o.prescribed_by
@@ -961,30 +1469,74 @@ begin
   left join public.bed_assignments ba on ba.admission_id = a.id and ba.status = 'ACTIVE'
   left join public.beds b on b.id = ba.bed_id
   left join public.rooms r on r.id = b.room_id
-  order by coalesce(s.at, d.performed_at) nulls last, r.code, b.code, o.label, o.id
+  order by (s.perf_id is not null), s.closed, coalesce(s.slot_at, d.performed_at) nulls first, r.code, b.code, o.label, o.id
   limit 1000;
 end;
 $$;
 comment on function public.care_plan is 'Plan de soins : heures prévues et soins notés (hospitalization.view_record et patient.view).';
 
+-- unlinked_administrations : produits donnés au patient pendant le séjour, notés dans la pharmacie sans
+-- passer par le plan de soins ; à montrer à côté du plan (risque de double dose) et à rattacher.
+create or replace function public.unlinked_administrations(p_admission_id uuid)
+returns table (administration_id uuid, product_id uuid, product_name varchar, batch_number varchar, quantity integer,
+               administered_at timestamptz, administered_by_name varchar, note varchar)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_adm public.admissions;
+begin
+  select a.* into v_adm from public.admissions a
+  where a.id = p_admission_id and a.organization_id = app.current_organization_id();
+  if not found or v_adm.facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('hospitalization.view_record', v_adm.facility_id)
+     or not app.has_permission('patient.view', v_adm.facility_id) then
+    raise exception 'Cette hospitalisation est introuvable.' using errcode = 'P0002';
+  end if;
+  return query
+  select pa.id, p.id, p.name, b.batch_number, pa.quantity, pa.administered_at, pr.display_name, pa.note
+  from public.pharmacy_administrations pa
+  join public.pharmacy_products p on p.id = pa.product_id
+  join public.pharmacy_batches b on b.id = pa.batch_id
+  join public.profiles pr on pr.id = pa.administered_by
+  where pa.patient_id = v_adm.patient_id and pa.facility_id = v_adm.facility_id and pa.status = 'RECORDED'
+    and pa.administered_at >= v_adm.admitted_at and (v_adm.discharged_at is null or pa.administered_at <= v_adm.discharged_at)
+    and not exists (select 1 from public.care_performance_products l
+                    join public.care_performances c on c.id = l.care_performance_id and c.status = 'RECORDED'
+                    where l.pharmacy_administration_id = pa.id)
+  order by pa.administered_at desc
+  limit 1000;
+end;
+$$;
+comment on function public.unlinked_administrations is
+  'Produits donnés pendant le séjour sans passer par le plan de soins (hospitalization.view_record et patient.view).';
+
 -- -----------------------------------------------------------------------------
 -- Droits d'exécution
 -- -----------------------------------------------------------------------------
 revoke all on function
-  public.record_inpatient_visit(uuid, text, text, timestamptz),
-  public.record_nursing_note(uuid, text, text, boolean, timestamptz),
-  public.prescribe_care(uuid, text, text, text, timestamptz, timestamptz, time[], integer, text, integer, integer, uuid, text, text, text, uuid),
+  public.record_inpatient_visit(uuid, text, text, timestamptz, uuid),
+  public.record_nursing_note(uuid, text, text, boolean, timestamptz, uuid),
+  public.prescribe_care(uuid, text, text, text, timestamptz, timestamptz, time[], integer, text, integer, integer, uuid, text, text, text, uuid, boolean),
   public.stop_care_order(uuid, timestamptz, text, boolean),
-  public.perform_care(uuid, text, timestamptz, timestamptz, text, text, uuid, integer, uuid, uuid),
+  public.perform_care(uuid, text, timestamptz, timestamptz, text, text, text, text, text, text, jsonb, uuid),
   public.mark_care_error(text, uuid, timestamptz, text),
-  public.care_plan(uuid, timestamptz, timestamptz, uuid, uuid)
+  public.care_plan(uuid, timestamptz, timestamptz, uuid, uuid),
+  public.unlinked_administrations(uuid),
+  public.set_admission_allergies(uuid, timestamptz, text),
+  public.correct_admission_time(uuid, timestamptz, timestamptz, text)
   from public, anon, service_role;
 grant execute on function
-  public.record_inpatient_visit(uuid, text, text, timestamptz),
-  public.record_nursing_note(uuid, text, text, boolean, timestamptz),
-  public.prescribe_care(uuid, text, text, text, timestamptz, timestamptz, time[], integer, text, integer, integer, uuid, text, text, text, uuid),
+  public.record_inpatient_visit(uuid, text, text, timestamptz, uuid),
+  public.record_nursing_note(uuid, text, text, boolean, timestamptz, uuid),
+  public.prescribe_care(uuid, text, text, text, timestamptz, timestamptz, time[], integer, text, integer, integer, uuid, text, text, text, uuid, boolean),
   public.stop_care_order(uuid, timestamptz, text, boolean),
-  public.perform_care(uuid, text, timestamptz, timestamptz, text, text, uuid, integer, uuid, uuid),
+  public.perform_care(uuid, text, timestamptz, timestamptz, text, text, text, text, text, text, jsonb, uuid),
   public.mark_care_error(text, uuid, timestamptz, text),
-  public.care_plan(uuid, timestamptz, timestamptz, uuid, uuid)
+  public.care_plan(uuid, timestamptz, timestamptz, uuid, uuid),
+  public.unlinked_administrations(uuid),
+  public.set_admission_allergies(uuid, timestamptz, text),
+  public.correct_admission_time(uuid, timestamptz, timestamptz, text)
   to authenticated;
