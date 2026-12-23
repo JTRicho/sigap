@@ -650,10 +650,10 @@ begin
   if date_trunc('minute', v_at) < date_trunc('minute', p_visit.arrived_at) or date_trunc('minute', v_at) > p_visit.departed_at then
     raise exception 'Heure du soin : entre l''arrivée et le départ du patient.' using errcode = '22023';
   end if;
-  -- Après un décès : seulement la toilette et les autres soins du corps.
+  -- Après l'heure du décès : à expliquer (soin réellement fait pendant la réanimation), sauf les soins du corps.
   if p_care.care_type not in ('HYGIENE', 'OTHER') then
     if v_at > p_visit.died_at then
-      raise exception 'Heure du soin : après l''heure du décès.' using errcode = '22023';
+      v_issues := v_issues || 'cette heure est après l''heure du décès déclarée'::text;
     elsif p_visit.died_at is null
        and exists (select 1 from public.patients p where p.id = p_visit.patient_id and p.status = 'DECEASED') then
       v_issues := v_issues || 'le patient est enregistré comme décédé'::text;
@@ -726,6 +726,15 @@ begin
       when p_care.product_id is null then 'le médecin n''a pas choisi de produit précis, vérifiez que c''est le bon'
       when v_same then 'le produit est différent du produit prescrit (même principe actif)'
       else 'ce produit n''est pas celui qui est prescrit' end::text;
+  end if;
+  -- Autre produit que celui de la prescription : a-t-il déjà été donné ?
+  if v_drug and exists (
+       select 1 from public.pharmacy_administrations pa
+       cross join lateral app.patient_drug_times(p_visit.patient_id, p_visit.facility_id, app.care_drug_key(pa.product_id, null),
+                                                 v_linked || v_admins) d (at)
+       where pa.id = any (v_admins) and app.care_drug_key(pa.product_id, null) <> v_key
+         and d.at > v_at - interval '1 hour' and d.at < v_at + interval '1 hour') then
+    v_issues := v_issues || 'le produit utilisé a déjà été donné moins d''une heure avant ou après'::text;
   end if;
   if cardinality(v_issues) > 0 and v_override is null then
     raise exception 'Attention : %. Si le soin a bien été donné, expliquez pourquoi et prévenez le médecin.',
@@ -1225,7 +1234,7 @@ set search_path = ''
 as $$
 begin
   if exists (select 1 from public.emergency_cares c
-             where c.visit_id = new.id and c.status = 'DONE' and c.performed_at > new.departed_at) then
+             where c.visit_id = new.id and c.status = 'DONE' and date_trunc('minute', c.performed_at) > new.departed_at) then
     raise exception 'Un soin a été fait après cette heure : corrigez l''heure de départ.' using errcode = '22023';
   end if;
   return new;
@@ -1369,10 +1378,11 @@ begin
     end if;
     return new;
   end if;
-  -- La venue d'un passage pris en charge : sa consultation est celle des urgences.
+  -- La venue d'un passage pris en charge, ou arrivé directement aux urgences : sa consultation est celle des urgences.
   if v_admission is null and exists (
        select 1 from public.invoices i
-       join public.emergency_visits v on v.patient_id = i.patient_id and v.status <> 'CANCELLED' and v.care_started_at is not null
+       join public.emergency_visits v on v.patient_id = i.patient_id and v.status <> 'CANCELLED'
+         and (v.care_started_at is not null or (v.status = 'WAITING' and not v.resumed_encounter))
          and i.encounter_id = any (v.previous_encounter_ids || v.encounter_id)
        join public.service_catalog c on c.id = new.service_id and c.category = 'CONSULTATION'
        where i.id = new.invoice_id) then
