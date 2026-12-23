@@ -37,6 +37,7 @@ vi.mock('./services/financeService', async (importOriginal) => {
     insurerHistory: vi.fn(),
     insurerReceivables: vi.fn(),
     getHospitalRates: vi.fn(),
+    setEmergencyRate: vi.fn(),
     setRoomRate: vi.fn(),
     setCareRate: vi.fn(),
   }
@@ -555,6 +556,19 @@ describe('prix de l’hospitalisation', () => {
     await userEvent.selectOptions(dressing, 'n3')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : Pansement' }))
     await waitFor(() => expect(service.setCareRate).toHaveBeenCalledWith('DRESSING', 'n3'))
+  })
+
+  it('choisit l’acte de la consultation d’urgence, parmi les consultations', async () => {
+    loginAs(DF)
+    service.listFullCatalog.mockResolvedValue([{ ...item('c1', 'CONS', 'Consultation', 5000), category: 'CONSULTATION' }, NIGHT, DRESSING])
+    service.getHospitalRates.mockResolvedValue({ rooms: {}, cares: {} })
+    service.setEmergencyRate.mockResolvedValue()
+    renderAt('/finances/hospitalisation')
+    const field = await screen.findByLabelText('Consultation d’urgence')
+    expect(within(field).queryByRole('option', { name: /Nuit|Pansement/ })).not.toBeInTheDocument()
+    await userEvent.selectOptions(field, 'c1')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : Consultation d’urgence' }))
+    await waitFor(() => expect(service.setEmergencyRate).toHaveBeenCalledWith('c1'))
   })
 
   it('le comptable sans droit sur les prix n’y a pas accès', async () => {

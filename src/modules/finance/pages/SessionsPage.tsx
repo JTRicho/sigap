@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { StaysToCheck } from '@/modules/cash/components/StaysToCheck'
+import { EmergenciesToCheck, StaysToCheck } from '@/modules/cash/components/StaysToCheck'
 import { DifferenceText } from '../components/DifferenceText'
 import { FinanceTabs } from '../components/FinanceTabs'
 import { useSessions } from '../hooks/useFinance'
@@ -78,6 +78,7 @@ export function SessionsPage() {
       ) : (
         <div className="space-y-6">
           {canSeeInvoices && user?.facilityId && <StaysToCheck facilityId={user.facilityId} />}
+          {canSeeInvoices && user?.facilityId && <EmergenciesToCheck facilityId={user.facilityId} />}
           <section aria-labelledby="a-valider">
             <h2 id="a-valider" className="mb-2 font-semibold text-(--mod)">
               {canValidate ? 'Clôtures à valider' : 'Clôturées, en attente de validation'} {mine > 0 && <span className="ml-1 rounded-sm bg-(--mod) px-1.5 text-sm text-white">{mine}</span>}

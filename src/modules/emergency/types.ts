@@ -3,8 +3,9 @@ import type { AdmissionStatus, CareType, ProductSource } from '@/modules/hospita
 import type { Patient } from '@/modules/patients/types'
 
 export type BoardRow = Database['public']['Functions']['emergency_board']['Returns'][number]
-export type TriageLevel = Pick<Database['public']['Tables']['emergency_triage_levels']['Row'], 'level' | 'name' | 'max_wait_minutes' | 'description'>
+export type TriageLevel = Pick<Database['public']['Tables']['emergency_triage_levels']['Row'], 'level' | 'name' | 'max_wait_minutes' | 'description' | 'updated_at'>
 export type TriageSign = Pick<Database['public']['Tables']['emergency_triage_signs']['Row'], 'id' | 'name' | 'level'> & { category: SignCategory }
+export type SignSetting = TriageSign & { is_active: boolean; updated_at: string }
 
 export type VisitStatus = 'WAITING' | 'IN_CARE' | 'ORIENTED'
 export type ArrivalMode = 'WALK_IN' | 'AMBULANCE' | 'RESCUE' | 'POLICE' | 'REFERRED' | 'OTHER'

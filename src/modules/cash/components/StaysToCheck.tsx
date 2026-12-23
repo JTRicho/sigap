@@ -4,7 +4,7 @@ import { useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
-import { useCancelUnpaidInvoice, useStaysToCheck } from '../hooks/useCash'
+import { useCancelUnpaidInvoice, useEmergenciesToCheck, useStaysToCheck } from '../hooks/useCash'
 import type { InvoiceToCheck } from '../types'
 import { nightsText } from './nights'
 
@@ -15,6 +15,7 @@ function NextStep({ invoice }: { invoice: InvoiceToCheck }) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
+  if (invoice.redo_pending) return <p>Le soin est à refaire : attendez qu’il soit noté avant d’annuler. La facture sera alors juste.</p>
   if (invoice.session_status === 'CLOSED') {
     return (
       <p>
@@ -52,21 +53,22 @@ function NextStep({ invoice }: { invoice: InvoiceToCheck }) {
   )
 }
 
-/** Séjours dont la facture ne correspond plus (départ corrigé, lit changé, soin noté par erreur). Rien n'est affiché s'il n'y en a pas. */
-export function StaysToCheck({ facilityId }: { facilityId: string }) {
-  const toCheck = useStaysToCheck(facilityId)
+interface Row { key: string; patientName: string; patientNumber: string; number: string; invoices: InvoiceToCheck[] }
+
+/** Factures à vérifier. Rien n'est affiché s'il n'y en a pas. */
+function ToCheck({ id, title, note, error, rows }: { id: string; title: string; note: string; error: Error | null; rows: Row[] | undefined }) {
   const { pathname } = useLocation()
-  if (toCheck.isError) return <p role="alert" className="text-sm text-red-800">Factures d’hospitalisation à vérifier : {toCheck.error.message}</p>
-  if (!toCheck.data || toCheck.data.length === 0) return null
+  if (error && !rows) return <p role="alert" className="text-sm text-red-800">{title} : {error.message}</p>
+  if (!rows || rows.length === 0) return null
   return (
-    <section aria-labelledby="sejours-a-verifier" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-slate-900">
-      <h2 id="sejours-a-verifier" className="font-semibold text-amber-950">Factures d’hospitalisation à vérifier ({toCheck.data.length})</h2>
-      <p>Le séjour a été corrigé après la facture.</p>
+    <section aria-labelledby={id} className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-slate-900">
+      <h2 id={id} className="font-semibold text-amber-950">{title} ({rows.length})</h2>
+      <p>{note}</p>
       <ul className="divide-y divide-amber-200">
-        {toCheck.data.map((s) => (
-          <li key={s.admission_id} className="space-y-1 py-2">
-            <strong>{s.patient_name}</strong> <span className="font-mono text-xs">{s.patient_number}</span> · {s.admission_number}
-            {(s.invoices ?? []).map((i) => (
+        {rows.map((s) => (
+          <li key={s.key} className="space-y-1 py-2">
+            <strong>{s.patientName}</strong> <span className="font-mono text-xs">{s.patientNumber}</span> · {s.number}
+            {s.invoices.map((i) => (
               <div key={i.invoice_id}>
                 <p>
                   Facture <Link to={`/caisse/recu/${i.invoice_id}?retour=${encodeURIComponent(pathname)}`} className="font-mono underline">{i.invoice_number}</Link>
@@ -80,5 +82,23 @@ export function StaysToCheck({ facilityId }: { facilityId: string }) {
         ))}
       </ul>
     </section>
+  )
+}
+
+/** Séjours corrigés après la facture (départ corrigé, lit changé, soin noté par erreur). */
+export function StaysToCheck({ facilityId }: { facilityId: string }) {
+  const { data, error } = useStaysToCheck(facilityId)
+  return (
+    <ToCheck id="sejours-a-verifier" title="Factures d’hospitalisation à vérifier" note="Le séjour a été corrigé après la facture." error={error}
+      rows={data?.map((s) => ({ key: s.admission_id, patientName: s.patient_name, patientNumber: s.patient_number, number: s.admission_number, invoices: s.invoices ?? [] }))} />
+  )
+}
+
+/** Passages aux urgences dont un soin facturé a ensuite été signalé en erreur. */
+export function EmergenciesToCheck({ facilityId }: { facilityId: string }) {
+  const { data, error } = useEmergenciesToCheck(facilityId)
+  return (
+    <ToCheck id="urgences-a-verifier" title="Factures des urgences à vérifier" note="Un soin facturé a ensuite été signalé comme noté par erreur." error={error}
+      rows={data?.map((v) => ({ key: v.visit_id, patientName: v.patient_name, patientNumber: v.patient_number, number: v.visit_number, invoices: v.invoices ?? [] }))} />
   )
 }

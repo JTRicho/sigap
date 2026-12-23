@@ -12,7 +12,7 @@ import { LevelBadge } from '../components/Parts'
 import { toTriageVitals } from '../components/triageForm'
 import { VisitGate } from '../components/VisitGate'
 import { useLevels, useSaveTriage, useSigns, useSuggestion } from '../hooks/useEmergency'
-import type { BoardRow, Consciousness, TriageFindings } from '../types'
+import type { BoardRow, Consciousness, TriageFindings, TriageSign } from '../types'
 
 const VITAL_FIELDS: { name: keyof VitalFormValues; label: string }[] = [
   { name: 'oxygenSaturation', label: 'Saturation (%)' }, { name: 'respiratoryRate', label: 'Respiration (/min)' },
@@ -27,7 +27,7 @@ function TriageForm({ row }: { row: BoardRow }) {
   const save = useSaveTriage()
   // Version lue à l'ouverture : si le passage change pendant la saisie, la base le signale.
   const [version, setVersion] = useState(row.updated_at)
-  const [signIds, setSignIds] = useState<string[]>([])
+  const [ticked, setTicked] = useState<TriageSign[]>([])
   const [consciousness, setConsciousness] = useState<Consciousness | ''>('')
   const [pain, setPain] = useState('')
   const [vitals, setVitals] = useState(EMPTY_VITAL_FORM)
@@ -42,6 +42,10 @@ function TriageForm({ row }: { row: BoardRow }) {
   const [problem, setProblem] = useState<string | null>(null)
 
   const measured = toTriageVitals(vitals)
+  // Un signe retiré des réglages pendant la saisie n'est plus envoyé, et l'écran le dit.
+  const offered = new Set(signs.data?.map((s) => s.id))
+  const signIds = ticked.filter((s) => offered.has(s.id)).map((s) => s.id)
+  const withdrawn = signs.data ? ticked.filter((s) => !offered.has(s.id)) : []
   const findings: TriageFindings = { signIds, consciousness, painScore: pain === '' ? null : Number(pain), vitals: measured.vitals }
   const suggestion = useSuggestion(row.visit_id, findings)
   const suggested = suggestion.data?.level ?? null
@@ -68,7 +72,14 @@ function TriageForm({ row }: { row: BoardRow }) {
         const chosen = levels.data?.find((l) => l.level === level)
         void navigate('/urgences', { state: { message: `${visitName(row)} : ${LEVEL_COLORS[level].toLowerCase()}, ${chosen?.name ?? ''}.` } })
       },
-      onError: (e) => { if (e instanceof ServiceError && e.hint === 'OVERRIDE_REASON') setRefused(choice) },
+      onError: async (e) => {
+        if (!(e instanceof ServiceError)) return
+        if (e.hint === 'OVERRIDE_REASON') return setRefused(choice)
+        // Peut-être un signe retiré à l'instant : la liste se relit, la saisie reste.
+        if (e.code !== '22023' || ticked.length === 0) return
+        const fresh = (await signs.refetch()).data
+        if (fresh && ticked.some((t) => !fresh.some((s) => s.id === t.id))) save.reset()
+      },
     })
   }
 
@@ -79,6 +90,12 @@ function TriageForm({ row }: { row: BoardRow }) {
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); submit() }}>
       {news.length > 0 && <Notice tone="info">Un collègue a modifié ce passage pendant votre saisie : {news.join(' ; ')}.</Notice>}
+      {withdrawn.length > 0 && (
+        <Notice tone="error">
+          L’administrateur vient de retirer du tri : {withdrawn.map((s) => `« ${s.name} »`).join(', ')}. Vérifiez le niveau choisi et écrivez ce signe dans les
+          remarques. Le reste de votre saisie est conservé.
+        </Notice>
+      )}
       <fieldset disabled={save.isPending} className="grid gap-5 xl:grid-cols-[1fr_22rem]">
         <div className="space-y-5">
           <Section title="1. Signes de gravité" aside="Cochez tout ce que vous constatez">
@@ -89,7 +106,7 @@ function TriageForm({ row }: { row: BoardRow }) {
                   {g.signs.map((s) => (
                     <label key={s.id} className="flex items-start gap-2 py-0.5 text-sm text-slate-900">
                       <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-red-700" checked={signIds.includes(s.id)}
-                        onChange={(e) => setSignIds((ids) => (e.target.checked ? [...ids, s.id] : ids.filter((i) => i !== s.id)))} />
+                        onChange={(e) => setTicked((list) => (e.target.checked ? [...list, s] : list.filter((i) => i.id !== s.id)))} />
                       <span aria-hidden="true" className={`mt-1 size-3 shrink-0 rounded-full ${LEVEL_TONES[s.level]}`} />
                       <span>{s.name}</span>
                     </label>
