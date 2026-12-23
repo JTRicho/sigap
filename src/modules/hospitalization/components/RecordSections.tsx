@@ -71,7 +71,7 @@ export function Allergies({ admission: a }: { admission: Admission }) {
 }
 
 /** L'auteur signale sa saisie comme erronée ; elle reste au dossier, barrée. */
-function MarkError({ kind, entry }: { kind: 'VISIT' | 'NOTE'; entry: { id: string; updated_at: string } }) {
+export function MarkError({ kind, entry }: { kind: 'VISIT' | 'NOTE' | 'PERFORMANCE'; entry: { id: string; updated_at: string } }) {
   const mark = useMarkError()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')

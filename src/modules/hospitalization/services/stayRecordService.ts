@@ -57,8 +57,10 @@ export async function recordNote(input: {
   if (error) throw toServiceError(error)
 }
 
-/** L'auteur signale sa visite ou sa transmission comme erronée ; elle reste visible, barrée. */
-export async function markError(kind: 'VISIT' | 'NOTE', entry: Versioned, reason: string): Promise<void> {
+export type EntryKind = 'VISIT' | 'NOTE' | 'PERFORMANCE'
+
+/** L'auteur signale sa visite, sa transmission ou son soin comme erroné ; rien ne s'efface. */
+export async function markError(kind: EntryKind, entry: Versioned, reason: string): Promise<void> {
   const { error } = await getSupabase().rpc('mark_care_error', {
     p_kind: kind, p_id: entry.id, p_expected_updated_at: entry.updatedAt, p_reason: reason,
   })

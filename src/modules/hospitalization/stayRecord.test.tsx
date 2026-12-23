@@ -15,6 +15,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn() }
 })
 vi.mock('./services/hospitalizationService', () => ({ getAdmission: vi.fn() }))
+vi.mock('./services/careService', () => ({ getCarePlan: vi.fn(async () => []), listOrders: vi.fn(async () => []), listUnlinked: vi.fn(async () => []) }))
 vi.mock('./services/stayRecordService', () => ({
   getStayRecord: vi.fn(), recordVisit: vi.fn(), recordNote: vi.fn(), markError: vi.fn(), setAllergies: vi.fn(),
   correctAdmissionTime: vi.fn(), orderDischarge: vi.fn(), revokeDischarge: vi.fn(), confirmDeparture: vi.fn(), addAddendum: vi.fn(),

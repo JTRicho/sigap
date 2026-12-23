@@ -102,6 +102,7 @@ function Board({ rows }: { rows: BedRow[] }) {
 export function BedBoardPage() {
   const { user } = useAuth()
   const canRequest = useCan('hospitalization.request')
+  const canOpen = useCan('hospitalization.view_record')
   const facilityId = user?.facilityId ?? ''
   const waiting = useWaiting(facilityId)
   const board = useBedBoard(facilityId)
@@ -119,6 +120,12 @@ export function BedBoardPage() {
       ) : (
         <div className="space-y-6">
           {message && <Notice tone="info">{message}</Notice>}
+          {canOpen && (
+            <Link to="/hospitalisation/plan-de-soins"
+              className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white hover:brightness-95">
+              Plan de soins du service
+            </Link>
+          )}
           {canRequest && (
             <p className="text-sm text-slate-700">
               Pour demander une hospitalisation, ouvrez le dossier du patient (menu <Link to="/patients" className="underline">Patients</Link>)

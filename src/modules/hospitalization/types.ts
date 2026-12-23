@@ -116,3 +116,28 @@ export interface StayRecord {
   notes: NursingNote[]
   discharges: Discharge[]
 }
+
+export type CareType = 'MEDICATION' | 'INFUSION' | 'DRESSING' | 'MONITORING' | 'HYGIENE' | 'OTHER'
+export type ScheduleType = 'ONCE' | 'DAILY_TIMES' | 'INTERVAL' | 'AS_NEEDED'
+export type ProductSource = 'PHARMACY' | 'WARD_STOCK' | 'OPENED_CONTAINER' | 'PATIENT' | 'OUTSIDE'
+
+/** Une ligne du plan de soins : une heure prévue, un soin noté, ou un soin « si besoin » disponible. */
+export type CarePlanRow = Nullable<
+  Omit<Functions['care_plan']['Returns'][number], 'care_type' | 'schedule_type' | 'outcome' | 'product_source' | 'given_products'>
+  & { outcome: 'DONE' | 'NOT_DONE'; product_source: ProductSource; given_products: { name: string; quantity: number; batch_number: string }[] },
+  'allergies' | 'room_code' | 'bed_code' | 'product_id' | 'product_name' | 'dose' | 'route' | 'instructions' | 'as_needed_reason'
+  | 'min_interval_minutes' | 'max_per_24h' | 'planned_at' | 'performance_id' | 'outcome' | 'performed_at' | 'performed_by'
+  | 'performer_name' | 'not_done_reason' | 'dose_given' | 'result' | 'product_source' | 'given_products' | 'note' | 'override_reason'
+  | 'earlier_not_done_reason' | 'performance_updated_at' | 'last_done_at' | 'patient_middle_name' | 'patient_gender' | 'patient_birth_date'
+> & { care_type: CareType; schedule_type: ScheduleType }
+
+/** Prescription de soin, active, arrêtée ou signalée erronée. */
+export type CareOrder = Omit<Tables['care_orders']['Row'], 'care_type' | 'schedule_type' | 'status'> & {
+  care_type: CareType
+  schedule_type: ScheduleType
+  status: 'ACTIVE' | 'STOPPED' | 'ENTERED_IN_ERROR'
+  prescriberName: string | null
+  stoppedByName: string | null
+}
+
+export type UnlinkedAdministration = Nullable<Functions['unlinked_administrations']['Returns'][number], 'note'>

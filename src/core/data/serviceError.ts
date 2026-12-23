@@ -4,9 +4,12 @@ import type { PostgrestError } from '@supabase/supabase-js'
 export class ServiceError extends Error {
   /** Code de la base, quand l'écran en a besoin (ex. 42501 = droit manquant). */
   readonly code: string | null
-  constructor(message: string, code: string | null = null) {
+  /** Indice posé par la base quand l'écran peut proposer une suite (ex. CONFIRM_DUPLICATE). */
+  readonly hint: string | null
+  constructor(message: string, code: string | null = null, hint: string | null = null) {
     super(message)
     this.code = code
+    this.hint = hint
   }
 }
 
@@ -17,7 +20,7 @@ export class ServiceError extends Error {
  */
 export function toServiceError(error: PostgrestError): ServiceError {
   if (['22023', '42501', 'P0002', '40001'].includes(error.code)) {
-    return new ServiceError(error.message, error.code)
+    return new ServiceError(error.message, error.code, error.hint || null)
   }
   return new ServiceError('Une erreur est survenue. Vérifiez le réseau puis réessayez.')
 }
