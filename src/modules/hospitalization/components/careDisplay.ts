@@ -105,9 +105,11 @@ export function groupOf(r: CarePlanRow, now = Date.now()): PlanGroup {
   return at < now - LATE_AFTER ? 'overdue' : at <= now + SOON ? 'now' : 'later'
 }
 
-/** « depuis 3 heures 20 » */
-export const lateText = (plannedAt: string, now = Date.now()) =>
-  `depuis ${formatMinutes(Math.max(1, Math.floor((now - Date.parse(plannedAt)) / MINUTE)))}`
+/** « depuis 3 h 20 », « depuis 45 min » */
+export function lateText(plannedAt: string, now = Date.now()): string {
+  const minutes = Math.max(1, Math.floor((now - Date.parse(plannedAt)) / MINUTE))
+  return minutes < 60 ? `depuis ${minutes} min` : `depuis ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
+}
 
 /** Soin « si besoin » : peut-on le refaire maintenant ? Lu avant de donner, pas après. */
 export function asNeededState(
