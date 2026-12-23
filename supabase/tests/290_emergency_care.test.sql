@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(125);
+select plan(135);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -67,7 +67,7 @@ create function pg_temp.state(p text) returns text language sql as $$
 do $$
 declare n text;
 begin
-  foreach n in array array['ZUN', 'ZDEUX', 'ZTROIS', 'ZQUATRE', 'ZCINQ', 'ZSIX', 'ZSEPT'] loop
+  foreach n in array array['ZUN', 'ZDEUX', 'ZTROIS', 'ZQUATRE', 'ZCINQ', 'ZSIX', 'ZSEPT', 'ZALLERGIE'] loop
     insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
     values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), n, 'Test', 'M', '1990-01-01');
   end loop;
@@ -92,6 +92,10 @@ select throws_ok($$select pg_temp.rx('ZUN', 'DRESSING', 'Pansement compressif')$
 select throws_ok($$select pg_temp.oral('ZUN', 5, 'OTHER', 'Oxygène')$$, '22023', null, 'un médecin ne se donne pas d''ordre oral');
 select pg_temp.login(3);
 select throws_ok($$select pg_temp.oral('ZUN', 5, 'OTHER', 'Oxygène')$$, 'P0002', null, 'l''aide-soignant ne note pas de soin');
+select throws_ok($$select * from public.emergency_doctors(pg_temp.fac())$$, '42501', null, 'l''aide-soignant ne lit pas la liste des médecins');
+select throws_ok($$select * from public.emergency_unlinked_administrations((select v.visit_id from public.emergency_board(pg_temp.fac()) v limit 1))$$, 'P0002', null, 'ni les produits donnés');
+select pg_temp.login(16);
+select set_eq($$select user_id from public.emergency_doctors(pg_temp.fac())$$, array[pg_temp.usr(5), pg_temp.usr(13), pg_temp.usr(17)], 'médecins qui prescrivent aux urgences');
 select pg_temp.login(16);
 select throws_ok($$select pg_temp.oral('ZUN', 4, 'OTHER', 'Oxygène')$$, '22023', 'Choisissez le médecin qui a donné l''ordre.', 'le caissier n''est pas médecin');
 select throws_ok($$select pg_temp.oral('ZUN', 5, 'MEDICATION', 'Adrénaline')$$, '22023', 'Indiquez la dose.', 'dose obligatoire');
@@ -157,7 +161,9 @@ select is((pg_temp.c('Ceftriaxone')).status::text, 'ORDERED', 'le soin se repré
 -- Déjà noté dans la pharmacie : rattaché sans seconde déduction, et laissé en place si le soin est une erreur.
 select public.record_pharmacy_administration((select v from t where k = 'C'), 1, pg_temp.pid('ZUN'));
 insert into t select 'A', id from public.pharmacy_administrations where patient_id = pg_temp.pid('ZUN') and status = 'RECORDED';
+select is((select count(*)::int from public.emergency_unlinked_administrations((pg_temp.v('ZUN')).id)), 1, 'produit noté seulement dans la pharmacie : montré');
 select lives_ok($$select pg_temp.done('Ceftriaxone', '1 g', null, jsonb_build_array(jsonb_build_object('administration_id', (select v from t where k = 'A'))))$$, 'administration rattachée');
+select is((select count(*)::int from public.emergency_unlinked_administrations((pg_temp.v('ZUN')).id)), 0, 'rattaché : plus montré');
 select is(pg_temp.left_((select v from t where k = 'C')), 2::bigint, 'sans nouvelle déduction');
 select throws_ok($$select pg_temp.done('Tension')$$, '22023', 'Indiquez le résultat relevé.', 'résultat obligatoire');
 select lives_ok($$select pg_temp.done('Tension', p_res => '12/8')$$, 'tension notée');
@@ -339,6 +345,27 @@ select throws_ok($$select pg_temp.done('Perfusion sept', '500 ml', 'WARD_STOCK')
 select is((public.confirm_emergency_departure((pg_temp.v('ZSEPT')).id, (pg_temp.v('ZSEPT')).updated_at, date_trunc('minute', now())) ->> 'open_cares')::int, 1, 'le départ passe et rappelle les soins non notés');
 select pg_temp.login(5);
 select lives_ok($$select public.cancel_emergency_care((pg_temp.c('Perfusion sept')).id, (pg_temp.c('Perfusion sept')).updated_at, 'Décès')$$, 'prescription restante annulée');
+
+-- Allergies reprises dans l'hospitalisation -------------------------------------------------------
+create function pg_temp.adm(p text) returns public.admissions language sql security definer as $$
+  select a.* from public.admissions a where a.id = (pg_temp.v(p)).admission_id $$;
+create function pg_temp.allergy(p text, p_text text) returns jsonb language sql as $$
+  select public.update_emergency_visit((pg_temp.v(p)).id, (pg_temp.v(p)).updated_at, null, false, p_text) $$;
+select pg_temp.come('ZALLERGIE');
+select pg_temp.allergy('ZALLERGIE', 'Pénicilline');
+select pg_temp.start('ZALLERGIE');
+select pg_temp.sign('ZALLERGIE');
+select public.decide_emergency_outcome((pg_temp.v('ZALLERGIE')).id, (pg_temp.v('ZALLERGIE')).updated_at, 'HOSPITALIZED',
+  p_service_id => (select x.id from public.services x where x.code = 'HMED'), p_attending_doctor_id => pg_temp.usr(5), p_admission_reason => 'Surveillance');
+select is((pg_temp.adm('ZALLERGIE')).allergies::text, 'Pénicilline', 'l''allergie des urgences suit dans l''hospitalisation');
+select matches((pg_temp.adm('ZALLERGIE')).allergies_history -> 0 ->> 'by', 'repris des urgences', 'avec son origine');
+select pg_temp.allergy('ZALLERGIE', 'Pénicilline ; Aspirine');
+select is((pg_temp.adm('ZALLERGIE')).allergies::text, 'Pénicilline ; Aspirine', 'une correction aux urgences suit aussi');
+select public.set_admission_allergies((pg_temp.adm('ZALLERGIE')).id, (pg_temp.adm('ZALLERGIE')).updated_at, 'Latex');
+select pg_temp.allergy('ZALLERGIE', 'Iode');
+select is((pg_temp.adm('ZALLERGIE')).allergies::text, 'Aux urgences : Iode ; dans le service : Latex', 'sans effacer ce que le service a noté');
+select pg_temp.allergy('ZALLERGIE', 'Aucune connue');
+select matches((pg_temp.adm('ZALLERGIE')).allergies::text, 'Iode', '« aucune connue » aux urgences n''efface rien dans le service');
 
 select * from finish();
 rollback;

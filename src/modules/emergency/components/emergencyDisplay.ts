@@ -38,7 +38,7 @@ export const LEVEL_EDGES = [
   'border-l-slate-400', 'border-l-red-700', 'border-l-orange-400', 'border-l-yellow-400', 'border-l-green-700', 'border-l-blue-700',
 ]
 
-type Person = Pick<BoardRow, 'last_name' | 'first_name' | 'middle_name' | 'gender' | 'birth_date' | 'birth_date_is_estimated'>
+type Person = Pick<BoardRow, 'last_name' | 'first_name' | 'gender' | 'birth_date' | 'birth_date_is_estimated'> & { middle_name: string | null }
 
 export const visitName = (r: Person) => [r.last_name, r.first_name, r.middle_name].filter(Boolean).join(' ')
 export const visitSexAge = (r: Person) =>

@@ -1,23 +1,21 @@
 import { useRef, useState } from 'react'
-import { useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { parseWhole } from '@/modules/pharmacy/components/pharmacyChecks'
-import { useAvailability } from '@/modules/pharmacy/hooks/usePharmacy'
 import { usePrescribeCare } from '../hooks/useCare'
 import { useRequestId } from '../hooks/useStayRecord'
-import type { Admission, CareOrder, CareType, ScheduleType } from '../types'
-import { CARE_LABELS, firstDailyTime, isDrug, SCHEDULE_LABELS, scheduleText } from './careDisplay'
+import type { Admission, CareOrder, ScheduleType } from '../types'
+import { careProblem, firstDailyTime, isDrug, NO_CARE, SCHEDULE_LABELS, scheduleText } from './careDisplay'
+import { CareFields } from './CareFields'
 import { isNoAllergy, optionalTime } from './hospitalizationDisplay'
 import { Notice, Section, TextAreaField, WriteError } from './Parts'
 
 const PRESETS: [string, string[]][] = [
   ['1 fois', ['08:00']], ['2 fois', ['08:00', '20:00']], ['3 fois', ['06:00', '14:00', '22:00']], ['4 fois', ['06:00', '12:00', '18:00', '00:00']],
 ]
-const ROUTES = ['Par la bouche', 'Intraveineuse', 'Intramusculaire', 'Sous-cutanée', 'Rectale', 'Inhalée', 'Sur la peau']
 
 /** « 6 » ou « 1,5 » heures → minutes ; null si illisible. */
 function hoursToMinutes(text: string): number | null {
@@ -35,16 +33,11 @@ export function PrescribeForm({ admission, active, late, onDone, onClose }: {
   onDone: (message: string) => void
   onClose: () => void
 }) {
-  const canSeeProducts = useCan('pharmacy.request')
-  const products = useAvailability(canSeeProducts ? admission.facility_id : '')
   const prescribe = usePrescribeCare()
   const request = useRequestId(prescribe)
   const inFlight = useRef(false)
-  const [type, setType] = useState<CareType | ''>('')
-  const [productId, setProductId] = useState('')
-  const [label, setLabel] = useState('')
-  const [dose, setDose] = useState('')
-  const [route, setRoute] = useState('')
+  const [what, setWhat] = useState(NO_CARE)
+  const { type, productId, label, dose, route } = what
   const [instructions, setInstructions] = useState('')
   const [chosen, setSchedule] = useState<ScheduleType | ''>('')
   const schedule = late ? 'ONCE' : chosen
@@ -62,17 +55,13 @@ export function PrescribeForm({ admission, active, late, onDone, onClose }: {
   const duplicate = prescribe.error instanceof ServiceError && prescribe.error.hint === 'CONFIRM_DUPLICATE'
   const allergic = admission.allergies !== null && !isNoAllergy(admission.allergies)
   const sortedTimes = [...new Set(times.filter((t) => t !== ''))].sort()
-  const drugs = (products.data ?? []).filter((p) => p.category === 'MEDICATION')
 
   const edit = <T,>(set: (v: T) => void) => (v: T) => { request.onEdit(); set(v) }
 
   /** Premier problème, ou null. */
   function problem(): string | null {
-    if (type === '') return 'Choisissez le type de soin.'
-    if (label.trim() === '') return drug ? 'Indiquez le médicament.' : 'Indiquez le soin à faire.'
-    if (drug && dose.trim() === '') return 'Indiquez la dose.'
-    if (drug && /^[\d\s.,/]+$/.test(dose)) return 'Écrivez l’unité de la dose : g, mg, ml, comprimé…'
-    if (drug && route.trim() === '') return 'Indiquez la voie : par la bouche, intraveineuse…'
+    const missing = careProblem(what)
+    if (missing) return missing
     if (schedule === '') return 'Choisissez quand faire le soin.'
     if (late && start === '') return 'Indiquez l’heure à laquelle le soin a été donné.'
     if (schedule === 'DAILY_TIMES' && sortedTimes.length === 0) return 'Indiquez au moins une heure.'
@@ -126,33 +115,7 @@ export function PrescribeForm({ admission, active, late, onDone, onClose }: {
       <form noValidate aria-label="Prescription" className="space-y-4" onSubmit={(e) => { e.preventDefault(); send(false) }}>
         <fieldset disabled={busy} className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
-            <SelectField label="Type de soin" value={type} placeholder="— choisir —"
-              options={(Object.keys(CARE_LABELS) as CareType[]).map((t) => ({ value: t, label: CARE_LABELS[t] }))}
-              onChange={(e) => {
-                const next = e.target.value as CareType | ''
-                edit(setType)(next)
-                // Un pansement n'a pas de produit prescrit : le nom repris du produit part avec lui.
-                if (productId && !(next && isDrug(next))) { setProductId(''); setLabel('') }
-              }} />
-            {drug && canSeeProducts && (
-              <SelectField label="Produit de la pharmacie (facultatif)" value={productId}
-                placeholder={products.isPending ? 'Chargement…' : products.isError ? 'Liste illisible' : '— pas dans la liste —'}
-                options={drugs.map((p) => ({ value: p.product_id, label: `${p.name}${p.quantity_available > 0 ? '' : ' (plus en stock)'}` }))}
-                onChange={(e) => {
-                  const p = drugs.find((d) => d.product_id === e.target.value)
-                  edit(setProductId)(e.target.value)
-                  // Le nom suit le produit : l'un ne doit pas contredire l'autre.
-                  setLabel(p?.name ?? '')
-                }} />
-            )}
-            <TextField label={drug ? 'Médicament' : 'Soin à faire'} maxLength={200} value={label} readOnly={drug && productId !== ''}
-              placeholder={drug ? 'ex. Paracétamol' : 'ex. Refaire le pansement du genou'} onChange={(e) => edit(setLabel)(e.target.value)} />
-            {drug && <TextField label="Dose à chaque fois" maxLength={100} value={dose} placeholder="ex. 1 g ; 500 ml en 4 heures" onChange={(e) => edit(setDose)(e.target.value)} />}
-            {drug && <TextField label="Voie" maxLength={50} placeholder="ex. Intraveineuse" list="care-routes" value={route} onChange={(e) => edit(setRoute)(e.target.value)} />}
-            {drug && productId === '' && (
-              <p className="text-xs text-slate-600 md:col-span-2">Écrivez le nom du principe actif (ex. « Paracétamol », pas la marque) : c’est lui qui sert à repérer une double prescription.</p>
-            )}
-            <datalist id="care-routes">{ROUTES.map((r) => <option key={r} value={r} />)}</datalist>
+            <CareFields what={what} facilityId={admission.facility_id} doseLabel="Dose à chaque fois" onChange={(next) => edit(setWhat)(next)} />
           </div>
           {!late && (
             <SelectField label="Quand" className="md:max-w-sm" value={schedule} placeholder="— choisir —"

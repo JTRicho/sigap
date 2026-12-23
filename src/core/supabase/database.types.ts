@@ -2442,6 +2442,12 @@ isOneToOne: false
       referencedRelation: "patients"
       referencedColumns: ["id","organization_id"]
     },{
+      foreignKeyName: "pharmacy_administrations_product"
+      columns: ["product_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_products"
+      referencedColumns: ["id","organization_id"]
+    },{
       foreignKeyName: "pharmacy_administrations_surgery_id_fkey"
       columns: ["surgery_id"]
 isOneToOne: false
@@ -5016,6 +5022,16 @@ isOneToOne: false
 "emergency_board":
 { Args: { "p_facility_id": string }; Returns: {
               "allergies": string,"arrival_mode": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"care_started_at": string,"daily_number": number,"doctor_name": string,"encounter_id": string,"first_name": string,"gender": string,"identity_pending": boolean,"last_name": string,"location": string,"middle_name": string,"observation_since": string,"outcome": string,"patient_id": string,"patient_number": string,"reason": string,"reserved_bed": string,"see_before": string,"status": string,"triage_level": number,"triage_name": string,"triaged_at": string,"updated_at": string,"visit_id": string,"visit_number": string
+            }[]
+                           },
+"emergency_doctors":
+{ Args: { "p_facility_id": string }; Returns: {
+              "display_name": string,"user_id": string
+            }[]
+                           },
+"emergency_unlinked_administrations":
+{ Args: { "p_visit_id": string }; Returns: {
+              "administered_at": string,"administered_by_name": string,"administration_id": string,"batch_number": string,"note": string,"product_id": string,"product_name": string,"quantity": number
             }[]
                            },
 "end_pharmacy_responsibility":

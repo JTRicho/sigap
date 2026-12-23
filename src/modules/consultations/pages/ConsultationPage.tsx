@@ -16,6 +16,7 @@ import { fromDetail, toPayload } from '../components/consultationForm'
 import { useAddAddendum, useConsultation, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
 import type { ConsultationDetail } from '../types'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
+import { EncounterAllergies } from '@/modules/emergency/components/EncounterAllergies'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 
 /** Refus venant de la fin du passage (et non de la consultation) : on peut signer sans terminer. */
@@ -31,7 +32,13 @@ function Notice({ tone, children }: { tone: 'info' | 'error'; children: React.Re
 }
 
 /** Brouillon du médecin connecté : enregistrer, signer. */
-function DraftForm({ detail, ticketId, onReload }: { detail: ConsultationDetail; ticketId?: string; onReload: () => void }) {
+function DraftForm({ detail, ticketId, backTo, onReload }: {
+  detail: ConsultationDetail
+  ticketId?: string
+  /** Écran d'où l'on vient, quand ce n'est pas la file (dossier des urgences). */
+  backTo?: string
+  onReload: () => void
+}) {
   const id = detail.consultation.id
   const navigate = useNavigate()
   const [values, setValues] = useState(() => fromDetail(detail))
@@ -100,7 +107,7 @@ function DraftForm({ detail, ticketId, onReload }: { detail: ConsultationDetail;
     }
     try {
       await sign.mutateAsync({ expectedUpdatedAt: v, ticketId: completeTicket })
-      navigate(completeTicket ? '/file-attente' : `/consultations/${id}`, { replace: true })
+      navigate(completeTicket ? '/file-attente' : backTo ?? `/consultations/${id}`, { replace: true })
     } catch {
       setConfirmSign(false)
     }
@@ -149,7 +156,7 @@ function DraftForm({ detail, ticketId, onReload }: { detail: ConsultationDetail;
                 )}
               </>
             )}
-            <Link to={ticketId ? '/file-attente' : '/consultations'} className="ml-auto inline-flex items-center text-sm underline">
+            <Link to={backTo ?? (ticketId ? '/file-attente' : '/consultations')} className="ml-auto inline-flex items-center text-sm underline">
               {dirty ? 'Quitter sans enregistrer' : 'Quitter'}
             </Link>
           </div>
@@ -235,11 +242,14 @@ function FinishTicket({ ticketId }: { ticketId: string }) {
 /**
  * Une consultation : formulaire si c'est le brouillon du médecin connecté, lecture sinon.
  * ?ticket=… quand on vient de la file : la signature termine aussi le passage.
+ * ?urgence=… quand on vient du dossier des urgences : on y revient après la signature.
  */
 export function ConsultationPage() {
   const { consultationId = '' } = useParams()
   const [params] = useSearchParams()
   const ticketId = params.get('ticket') ?? undefined
+  const emergencyId = params.get('urgence')
+  const backTo = emergencyId ? `/urgences/${encodeURIComponent(emergencyId)}` : undefined
   const { user } = useAuth()
   const canWrite = useCan('consultation.create')
   const canSign = useCan('consultation.sign')
@@ -270,6 +280,8 @@ export function ConsultationPage() {
                 <p className="text-sm text-slate-700">
                   <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
                 </p>
+                {backTo && !mine && <Link to={backTo} className="text-sm underline">Retour au dossier des urgences</Link>}
+                <EncounterAllergies encounterId={c.encounter_id} />
               </div>
             )}
             {mine ? (
@@ -277,6 +289,7 @@ export function ConsultationPage() {
                 key={`${consultationId}-${reloads}`}
                 detail={data}
                 ticketId={ticketId}
+                backTo={backTo}
                 onReload={() => void refetch().then((r) => { if (r.isSuccess) setReloads((n) => n + 1) })}
               />
             ) : (

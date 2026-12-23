@@ -36,6 +36,8 @@ function useInvalidate() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: consultationKeys.all }),
       queryClient.invalidateQueries({ queryKey: ['queue'] }),
+      // Le dossier des urgences montre si la consultation est signée.
+      queryClient.invalidateQueries({ queryKey: ['emergency', 'record'] }),
     ])
 }
 

@@ -25,6 +25,28 @@ export const SOURCE_LABELS: Record<Exclude<ProductSource, 'PHARMACY'>, string> =
 
 export const isDrug = (type: CareType) => type === 'MEDICATION' || type === 'INFUSION'
 
+/** Le soin prescrit : quoi, combien, par où. */
+export interface CareWhat {
+  type: CareType | ''
+  productId: string
+  label: string
+  dose: string
+  route: string
+}
+export const NO_CARE: CareWhat = { type: '', productId: '', label: '', dose: '', route: '' }
+
+/** Première chose à compléter, ou null. */
+export function careProblem({ type, label, dose, route }: CareWhat): string | null {
+  if (type === '') return 'Choisissez le type de soin.'
+  const drug = isDrug(type)
+  if (label.trim() === '') return drug ? 'Indiquez le médicament.' : 'Indiquez le soin à faire.'
+  if (!drug) return null
+  if (dose.trim() === '') return 'Indiquez la dose.'
+  if (/^[\d\s.,/]+$/.test(dose)) return 'Écrivez l’unité de la dose : g, mg, ml, comprimé…'
+  if (route.trim() === '') return 'Indiquez la voie : par la bouche, intraveineuse…'
+  return null
+}
+
 /** « 6 heures », « 1 heure 30 », « 45 minutes », « 2 jours » */
 export function formatMinutes(minutes: number): string {
   if (minutes >= 2880 && minutes % 1440 === 0) return `${minutes / 1440} jours`

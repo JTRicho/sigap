@@ -11,8 +11,11 @@ import {
   ARRIVAL_LABELS, arrivalPath, formatMinutes, groupBoard, identityPath, LEVEL_EDGES, minutesBetween, triagePath, visitName, visitSexAge, waitingLimit,
 } from '../components/emergencyDisplay'
 import { LevelBadge, UnknownBadge } from '../components/Parts'
+import { recordPath } from '../components/recordDisplay'
+import { OpenConsultationButton } from '../components/RecordPanels'
 import { WaitingActions } from '../components/WaitingActions'
 import { useBoard } from '../hooks/useEmergency'
+import { usePendingOrders } from '../hooks/useRecord'
 import type { ArrivalMode, BoardRow } from '../types'
 
 const LINK_BUTTON = 'inline-flex min-h-9 items-center rounded-sm px-3 py-1.5 text-sm font-medium'
@@ -22,6 +25,7 @@ function VisitCard({ row, now, onDone }: { row: BoardRow; now: number; onDone: (
   const canTreat = useCan('emergency.treat')
   const canRegister = useCan('emergency.register')
   const canOpenPatient = useCan('patient.view')
+  const canOpenRecord = useCan('emergency.view_record')
   const [acting, setActing] = useState(false)
   const name = visitName(row)
   const limit = waitingLimit(row, now)
@@ -32,8 +36,8 @@ function VisitCard({ row, now, onDone }: { row: BoardRow; now: number; onDone: (
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
         <div className="min-w-64 flex-1">
           <p className="flex flex-wrap items-center gap-2">
-            {canOpenPatient
-              ? <Link to={`/patients/${row.patient_id}`} className="font-semibold text-slate-900 underline">{name}</Link>
+            {canOpenRecord || canOpenPatient
+              ? <Link to={canOpenRecord ? recordPath(row.visit_id) : `/patients/${row.patient_id}`} className="font-semibold text-slate-900 underline">{name}</Link>
               : <span className="font-semibold text-slate-900">{name}</span>}
             <LevelBadge level={row.triage_level} name={row.triage_name} />
             {row.identity_pending && <UnknownBadge />}
@@ -58,7 +62,13 @@ function VisitCard({ row, now, onDone }: { row: BoardRow; now: number; onDone: (
           {row.observation_since && <p className="font-medium">En observation depuis {formatMinutes(minutesBetween(row.observation_since, now))}</p>}
           {row.reserved_bed && <p>Lit réservé : {row.reserved_bed}</p>}
         </div>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex flex-wrap items-start justify-end gap-2">
+          {waiting && canTreat && <OpenConsultationButton mode="start" visit={{ id: row.visit_id, updatedAt: row.updated_at }} name={name} />}
+          {canOpenRecord && !waiting && (
+            <Link to={recordPath(row.visit_id)} aria-label={`Ouvrir le dossier : ${name}`} className={`${LINK_BUTTON} bg-(--mod) text-white hover:brightness-95`}>
+              Ouvrir le dossier
+            </Link>
+          )}
           {canTriage && row.outcome !== 'DECEASED' && (
             <Link to={triagePath(row.visit_id)} aria-label={`${row.triage_level ? 'Trier de nouveau' : 'Trier'} : ${name}`}
               className={`${LINK_BUTTON} ${row.triage_level ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50' : 'bg-(--mod) text-white hover:brightness-95'}`}>
@@ -83,10 +93,28 @@ function VisitCard({ row, now, onDone }: { row: BoardRow; now: number; onDone: (
   )
 }
 
+/** Ordres oraux donnés en mon nom, à confirmer même si le patient est parti. */
+function PendingOrders({ doctorId }: { doctorId: string }) {
+  const { data = [], isError, error } = usePendingOrders(doctorId, true)
+  if (isError) return <Notice tone="error">Ordres oraux à confirmer illisibles : {error.message}</Notice>
+  if (data.length === 0) return null
+  return (
+    <section aria-labelledby="pending-orders" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-slate-900">
+      <h2 id="pending-orders" className="font-semibold">Ordres oraux donnés en votre nom, à confirmer ({data.length})</h2>
+      <ul className="list-disc pl-5">
+        {data.map((o) => (
+          <li key={o.id}><Link to={recordPath(o.visitId)} className="underline">{o.patientName}</Link> : {o.label}, le {formatDayTime(o.performedAt)}</li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** Tableau des urgences : à trier, en attente du médecin (du plus grave au moins grave), pris en charge, sur le départ. */
 export function EmergencyBoardPage() {
   const { user } = useAuth()
   const canRegister = useCan('emergency.register')
+  const canTreat = useCan('emergency.treat')
   const facilityId = user?.facilityId ?? ''
   const board = useBoard(facilityId)
   const now = useNow(15_000)
@@ -113,6 +141,7 @@ export function EmergencyBoardPage() {
             )}
             {board.data && <p className="ml-auto text-sm text-slate-700">{board.data.length} patient{board.data.length > 1 ? 's' : ''} aux urgences</p>}
           </div>
+          {canTreat && user && <PendingOrders doctorId={user.userId} />}
           <StaleNotice query={board} />
           {board.isError && !board.data && <Notice tone="error">{board.error.message}</Notice>}
           {board.isPending && <p className="text-sm text-slate-600">Chargement…</p>}
