@@ -16,7 +16,8 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn() }
 })
-vi.mock('./services/hospitalizationService', () => ({ getAdmission: vi.fn(), listServices: vi.fn() }))
+vi.mock('./services/hospitalizationService', () => ({
+  getStayBilling: vi.fn(async () => ({ status: 'NOTHING_DUE' })),  getAdmission: vi.fn(), listServices: vi.fn() }))
 vi.mock('./services/stayRecordService', () => ({ getStayRecord: vi.fn(), markError: vi.fn() }))
 vi.mock('./services/careService', () => ({
   getCarePlan: vi.fn(), listOrders: vi.fn(), listUnlinked: vi.fn(), prescribeCare: vi.fn(), stopOrder: vi.fn(), performCare: vi.fn(),

@@ -12,6 +12,7 @@ import { CorrectTimePanel, DeparturePanel, OrderDischargePanel, RevokeDischargeP
 import { DischargeSection } from '../components/DischargeSection'
 import { DeceasedBadge, Field, Notice, Section, StaleNotice, StatusBadge } from '../components/Parts'
 import { Allergies, NotesSection, RecordUnavailable, VisitsSection } from '../components/RecordSections'
+import { StayPayment } from '../components/StayPayment'
 import { CancelPanel, EditPanel, TransferPanel } from '../components/StayActions'
 import { useAdmission } from '../hooks/useHospitalization'
 import { useStayRecord } from '../hooks/useStayRecord'
@@ -162,6 +163,7 @@ function Stay({ admissionId }: { admissionId: string }) {
             </Notice>
           )}
           <Summary detail={data} />
+          {(inBed || status === 'DISCHARGED') && <StayPayment admissionId={a.id} present={inBed} />}
           {!panel && (
             <div className="flex flex-wrap gap-2">
               {waiting && !deceased && here && (canAdmit || canManage) && (

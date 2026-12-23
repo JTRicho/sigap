@@ -11,7 +11,7 @@ import type { Patient } from '@/modules/patients/types'
 import { canReceive, canStillUndo, groupBeds, optionalTime, requestPath, roommates } from './components/hospitalizationDisplay'
 import * as hospitalizationService from './services/hospitalizationService'
 import * as stayRecordService from './services/stayRecordService'
-import type { Admission, AdmissionDetail, BedRow, BedStay, WaitingRow } from './types'
+import type { Admission, AdmissionDetail, BedRow, BedStay, RoomDetail, WaitingRow } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -22,6 +22,7 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
   return { ...original, getPatient: vi.fn() }
 })
 vi.mock('./services/hospitalizationService', () => ({
+  getStayBilling: vi.fn(async () => ({ status: 'NOTHING_DUE' })), listRooms: vi.fn(), listCareServices: vi.fn(), saveRoom: vi.fn(), saveBed: vi.fn(),
   getBedBoard: vi.fn(), getWaiting: vi.fn(), listDoctors: vi.fn(), listServices: vi.fn(), listForPatient: vi.fn(),
   getAdmission: vi.fn(), requestAdmission: vi.fn(), updateAdmission: vi.fn(), reserveBed: vi.fn(), admitPatient: vi.fn(),
   transferPatient: vi.fn(), cancelAdmission: vi.fn(), undoAdmission: vi.fn(), setBedStatus: vi.fn(),
@@ -132,6 +133,8 @@ beforeEach(() => {
   service.listServices.mockResolvedValue([{ id: 's-chir', name: 'Chirurgie' }, { id: 's-med', name: 'Médecine' }])
   service.getAdmission.mockResolvedValue(detail())
   vi.mocked(stayRecordService).getStayRecord.mockResolvedValue({ visits: [], notes: [], discharges: [] })
+  service.getStayBilling.mockResolvedValue({ status: 'TO_BILL', total_nights: 3, unbilled_nights: 2, unbilled_cares: 1, amount_due: 0,
+                                            mismatched_nights: 0, mismatched_cares: 0 })
   service.requestAdmission.mockResolvedValue({ id: 'a1' })
   service.admitPatient.mockResolvedValue({ status: 'ADMITTED' })
 })
@@ -399,5 +402,75 @@ describe('séjour', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Annuler la demande' }))
     expect(await screen.findByText('Demande annulée.')).toBeInTheDocument()
     expect(service.cancelAdmission.mock.calls[0]).toEqual([{ id: 'a1', updatedAt: VERSION }, 'Patient reparti'])
+  })
+})
+
+describe('paiement du séjour', () => {
+  it('le dossier dit ce qui reste à passer à la caisse, sans bloquer la sortie', async () => {
+    loginAs(INFIRMIER)
+    service.getAdmission.mockResolvedValue(ADMITTED())
+    renderAt('/hospitalisation/sejours/a1')
+    expect(await screen.findByText(/À passer à la caisse : 2 nuits et 1 soin/)).toBeInTheDocument()
+    expect(screen.getByText(/n’empêche jamais la sortie/)).toBeInTheDocument()
+  })
+})
+
+describe('chambres et lits', () => {
+  const ADMIN: UserContext = { ...BASE, userId: 'u-admin', displayName: 'Admin', permissions: ['admin.manage_settings', 'admin.manage_users'] }
+  const ROOM = {
+    id: 'r1', facility_id: 'f1', service_id: 's-med', code: 'MED-1', name: 'Médecine, salle commune', room_type: 'WARD', floor: null,
+    is_active: true, updated_at: VERSION, serviceName: 'Médecine',
+    beds: [{ id: 'b1', room_id: 'r1', code: 'MED-1-A', bed_type: 'STANDARD', status: 'AVAILABLE', status_reason: null, updated_at: VERSION }],
+  } as unknown as RoomDetail
+  beforeEach(() => {
+    loginAs(ADMIN)
+    service.listRooms.mockResolvedValue([ROOM])
+    service.listCareServices.mockResolvedValue([{ id: 's-med', name: 'Médecine' }])
+    service.saveRoom.mockResolvedValue()
+    service.saveBed.mockResolvedValue()
+  })
+
+  it('l’administrateur arrive sur les chambres, jamais sur les patients', async () => {
+    const router = renderAt('/hospitalisation')
+    expect(await screen.findByRole('heading', { name: 'MED-1 · Médecine, salle commune' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/hospitalisation/chambres')
+    expect(service.getBedBoard).not.toHaveBeenCalled()
+  })
+
+  it('ajoute une chambre après contrôle', async () => {
+    renderAt('/hospitalisation/chambres')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter une chambre' }))
+    await userEvent.type(await screen.findByLabelText('Code'), 'méd 3')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la chambre' }))
+    expect(screen.getByText(/lettres sans accent/)).toBeInTheDocument()
+    await userEvent.clear(screen.getByLabelText('Code'))
+    await userEvent.type(screen.getByLabelText('Code'), 'MED-3')
+    await userEvent.type(screen.getByLabelText('Nom'), 'Médecine 3')
+    await userEvent.selectOptions(screen.getByLabelText(/^Service/), 's-med')
+    await userEvent.selectOptions(screen.getByLabelText(/^Catégorie/), 'WARD')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la chambre' }))
+    expect(await screen.findByText('Chambre MED-3 enregistrée.')).toBeInTheDocument()
+    expect(service.saveRoom.mock.calls[0]).toEqual([null, { facilityId: 'f1', serviceId: 's-med', code: 'MED-3', name: 'Médecine 3', roomType: 'WARD', floor: '', isActive: true }])
+  })
+
+  it('un lit à nettoyer ne se remet pas en service d’ici', async () => {
+    service.listRooms.mockResolvedValue([{ ...ROOM, beds: [{ ...ROOM.beds[0], status: 'CLEANING' }] }])
+    renderAt('/hospitalisation/chambres')
+    expect(await screen.findByText(/après nettoyage/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Remettre en service/ })).not.toBeInTheDocument()
+  })
+
+  it('ajoute un lit et met un lit hors service avec un motif', async () => {
+    renderAt('/hospitalisation/chambres')
+    await userEvent.click(await screen.findByRole('button', { name: /^Ajouter un lit/ }))
+    await userEvent.type(screen.getByLabelText('Code du lit'), 'B')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le lit' }))
+    await waitFor(() => expect(service.saveBed.mock.calls[0]).toEqual([null, { roomId: 'r1', code: 'MED-1-B', bedType: 'STANDARD' }]))
+    await userEvent.click(await screen.findByRole('button', { name: /^Mettre hors service/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Mettre hors service' }))
+    expect(service.setBedStatus).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByLabelText(/^Pourquoi/), 'Sommier cassé')
+    await userEvent.click(screen.getByRole('button', { name: 'Mettre hors service' }))
+    await waitFor(() => expect(service.setBedStatus).toHaveBeenCalled())
   })
 })

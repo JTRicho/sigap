@@ -8,6 +8,7 @@ import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as cashService from '@/modules/cash/services/cashService'
 import type { CatalogItem, SessionPayment } from '@/modules/cash/types'
+import { ROOM_TYPE_LABELS } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import * as financeService from './services/financeService'
 import type { Insurer, SessionSummary } from './types'
 
@@ -17,7 +18,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 })
 vi.mock('@/modules/cash/services/cashService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/cash/services/cashService')>()
-  return { ...original, listSessionPayments: vi.fn() }
+  return { ...original, listSessionPayments: vi.fn(), listStaysToCheck: vi.fn(async () => []) }
 })
 vi.mock('./services/financeService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/financeService')>()
@@ -35,6 +36,9 @@ vi.mock('./services/financeService', async (importOriginal) => {
     saveInsurer: vi.fn(),
     insurerHistory: vi.fn(),
     insurerReceivables: vi.fn(),
+    getHospitalRates: vi.fn(),
+    setRoomRate: vi.fn(),
+    setCareRate: vi.fn(),
   }
 })
 
@@ -529,5 +533,34 @@ describe('assureurs', () => {
     await waitFor(() => expect(service.insurerReceivables).toHaveBeenLastCalledWith('2026-12-01', ''))
     await userEvent.type(within(section).getByLabelText('Au'), '2026-11-01')
     expect(await within(section).findByRole('alert')).toHaveTextContent('doit précéder')
+  })
+})
+
+describe('prix de l’hospitalisation', () => {
+  const NIGHT = { ...item('n1', 'NUIT-COM', 'Nuit en salle commune', 5000), category: 'HOSPITALIZATION' }
+  const NIGHT_VIP = { ...item('n2', 'NUIT-VIP', 'Nuit VIP', 40000), category: 'HOSPITALIZATION' }
+  const DRESSING = { ...item('n3', 'PANS', 'Pansement simple', 1500), category: 'NURSING' }
+
+  it('choisit l’acte d’un soin sans prix, parmi les soins seulement', async () => {
+    loginAs(DF)
+    service.listFullCatalog.mockResolvedValue([item('c1', 'CONS', 'Consultation', 5000), NIGHT, NIGHT_VIP, DRESSING])
+    service.getHospitalRates.mockResolvedValue({ rooms: { WARD: 'n1' }, cares: {} })
+    service.setCareRate.mockResolvedValue()
+    renderAt('/finances/hospitalisation')
+    const dressing = await screen.findByLabelText('Pansement')
+    expect(within(dressing).queryByRole('option', { name: /Consultation|Nuit/ })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Salle commune')).toHaveValue('n1')
+    // Un acte déjà pris par une catégorie n'est pas proposé pour une autre.
+    expect(within(screen.getByLabelText(ROOM_TYPE_LABELS.VIP)).queryByRole('option', { name: /salle commune/ })).not.toBeInTheDocument()
+    await userEvent.selectOptions(dressing, 'n3')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : Pansement' }))
+    await waitFor(() => expect(service.setCareRate).toHaveBeenCalledWith('DRESSING', 'n3'))
+  })
+
+  it('le comptable sans droit sur les prix n’y a pas accès', async () => {
+    loginAs(COMPTABLE)
+    renderAt('/finances/hospitalisation')
+    expect(await screen.findByText(/prix de l’hospitalisation/)).toBeInTheDocument()
+    expect(service.getHospitalRates).not.toHaveBeenCalled()
   })
 })

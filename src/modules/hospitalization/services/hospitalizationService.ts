@@ -2,7 +2,7 @@ import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   Admission, AdmissionDetail, AdmissionOrigin, AdmissionStatus, AdmissionSummary, AdmissionType, BedRow, BedStay, BedStatus,
-  Option, WaitingRow,
+  BedType, Option, RoomDetail, RoomType, StayBilling, WaitingRow,
 } from '../types'
 
 type Name = { display_name: string } | null
@@ -188,6 +188,59 @@ export async function undoAdmission(a: Versioned, reason: string): Promise<void>
 export async function setBedStatus(bed: Versioned, status: BedStatus, reason: string): Promise<void> {
   const { error } = await getSupabase().rpc('set_bed_status', {
     p_bed_id: bed.id, p_expected_updated_at: bed.updatedAt, p_status: status, p_reason: opt(reason),
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** État du paiement du séjour ; il n'empêche jamais la sortie. */
+export async function getStayBilling(admissionId: string): Promise<StayBilling> {
+  const { data, error } = await getSupabase().rpc('admission_billing', { p_admission_id: admissionId })
+  if (error) throw toServiceError(error)
+  return data as unknown as StayBilling
+}
+
+/** Chambres et lits de l'établissement, sans les patients (administrateur). */
+export async function listRooms(facilityId: string): Promise<RoomDetail[]> {
+  const { data, error } = await getSupabase().from('rooms').select('*, service:services(name), beds(*)')
+    .eq('facility_id', facilityId).order('code')
+  if (error) throw toServiceError(error)
+  return (data as unknown as (Omit<RoomDetail, 'serviceName'> & { service: { name: string } | null })[])
+    .map(({ service, beds, ...room }) => ({
+      ...room, serviceName: service?.name ?? '', beds: [...beds].sort((a, b) => a.code.localeCompare(b.code, 'fr', { numeric: true })),
+    }))
+}
+
+/** Services de soins où une chambre peut être créée. */
+export async function listCareServices(facilityId: string): Promise<Option[]> {
+  const { data, error } = await getSupabase().from('services').select('id, name').eq('facility_id', facilityId)
+    .eq('is_active', true).in('service_type', ['MEDICAL', 'SURGICAL']).order('name')
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export interface RoomInput {
+  facilityId: string
+  serviceId: string
+  code: string
+  name: string
+  roomType: RoomType
+  floor: string
+  isActive: boolean
+}
+
+export async function saveRoom(room: Versioned | null, input: RoomInput): Promise<void> {
+  const { error } = await getSupabase().rpc('save_room', {
+    p_id: optNull(room?.id ?? ''), p_facility_id: input.facilityId, p_service_id: input.serviceId, p_code: input.code,
+    p_name: input.name, p_room_type: input.roomType, p_floor: optNull(input.floor), p_is_active: input.isActive,
+    p_expected_updated_at: room?.updatedAt,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function saveBed(bed: Versioned | null, input: { roomId: string; code: string; bedType: BedType }): Promise<void> {
+  const { error } = await getSupabase().rpc('save_bed', {
+    p_id: optNull(bed?.id ?? ''), p_room_id: input.roomId, p_code: input.code, p_bed_type: input.bedType,
+    p_expected_updated_at: bed?.updatedAt,
   })
   if (error) throw toServiceError(error)
 }

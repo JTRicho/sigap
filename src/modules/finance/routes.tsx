@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { CatalogPage } from './pages/CatalogPage'
 import { FinanceIndex } from './pages/FinanceIndex'
+import { HospitalRatesPage } from './pages/HospitalRatesPage'
 import { InsurersPage } from './pages/InsurersPage'
 import { SessionDetailPage } from './pages/SessionDetailPage'
 
@@ -26,6 +27,14 @@ export const financeRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['billing.manage_prices']} what="le catalogue des prix">
           <CatalogPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'hospitalisation',
+      element: (
+        <RequirePermission anyOf={['billing.manage_prices']} what="les prix de l’hospitalisation">
+          <HospitalRatesPage />
         </RequirePermission>
       ),
     },

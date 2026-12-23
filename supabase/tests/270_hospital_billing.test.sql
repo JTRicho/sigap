@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(88);
+select plan(91);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -196,6 +196,8 @@ set local session_replication_role = origin;
 set local role authenticated;
 select pg_temp.login(9);
 select is(pg_temp.state('DOSSOU'), 'SETTLED:0:0:2', 'le directeur financier voit deux nuits en trop');
+select is((select invoices -> 0 ->> 'session_status' from public.stays_to_check(pg_temp.fac()) where patient_name like 'DOSSOU%'), 'OPEN',
+          'la facture peut encore être annulée : session ouverte');
 select is((select mismatched_nights || ':' || jsonb_array_length(invoices) from public.stays_to_check(pg_temp.fac()) where patient_name like 'DOSSOU%'),
           '2:2', 'avec les factures à vérifier');
 select pg_temp.login(16);
@@ -252,6 +254,8 @@ select is((select count(*)::int from public.invoice_cares), 0, 'aucun encore fac
 select pg_temp.login(4);
 select is((select string_agg((i ->> 'name') || ' x' || (i ->> 'quantity'), ', ') from public.admissions_to_bill(pg_temp.fac()) b, jsonb_array_elements(b.items) i
            where b.patient_name like 'ADJOVI%'), 'Administration d''un médicament x3, Pansement simple x1', 'la caisse voit les actes');
+select is((select count(*)::int from public.admissions_to_bill(pg_temp.fac()) b, jsonb_array_elements(b.items) i where i ->> 'care_type' is not null), 0,
+          'le type d''un soin n''est pas donné quand son acte suffit');
 reset role;
 select pg_temp.care('ADJOVI', 'MEDICATION', 'Ibuprofène', 1, 5);
 set local role authenticated;
@@ -286,7 +290,7 @@ select pg_temp.care('ADJOVI', 'DRESSING', 'Pansement refait', 1);
 set local role authenticated;
 select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ADJOVI'), pg_temp.fac(),
                    jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2500)$$,
-                 '%Séjours à encaisser%', 'un soin du séjour à payer ne se facture pas aussi à la main');
+                 '%Hospitalisations à encaisser%', 'un soin du séjour à payer ne se facture pas aussi à la main');
 reset role;
 -- Pendant le paiement, un soin facturé est signalé en erreur : la facture garde la trace exacte.
 create function pg_temp.race() returns trigger language plpgsql security definer as $f$
@@ -310,6 +314,8 @@ select is((select remaining from public.admissions_to_bill(pg_temp.fac()) where 
 reset role;
 delete from public.care_rates where care_type = 'MEDICATION';
 set local role authenticated;
+select is((select i ->> 'care_type' from public.admissions_to_bill(pg_temp.fac()) b, jsonb_array_elements(b.items) i
+           where b.patient_name like 'ADJOVI%' and i ->> 'service_id' is null), 'MEDICATION', 'la caisse sait quel type de soin n''a pas de prix');
 select throws_ok($$select pg_temp.pay('ADJOVI', 1500)$$, '22023',
                  'Aucun prix n''est réglé pour un type de soin de ce séjour : prévenez le directeur financier.', 'prix manquant : message clair');
 select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('SOIN-MED'))$$, '42501', null, 'la caisse ne règle pas les prix');

@@ -1,6 +1,7 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { CashSession, CatalogItem, Invoice } from '@/modules/cash/types'
+import type { CareType, RoomType } from '@/modules/hospitalization/types'
 import type { ChangeEntry, Insurer, InsurerReceivable, SessionSummary } from '../types'
 
 const SESSION_SELECT = `*,
@@ -201,4 +202,33 @@ export async function insurerReceivables(from: string, to: string): Promise<Insu
   })
   if (error) throw toServiceError(error)
   return (data ?? []) as InsurerReceivable[]
+}
+
+/** Acte du catalogue choisi pour chaque catégorie de chambre et chaque type de soin. */
+export interface HospitalRates {
+  rooms: Partial<Record<RoomType, string>>
+  cares: Partial<Record<CareType, string>>
+}
+
+export async function getHospitalRates(): Promise<HospitalRates> {
+  const [rooms, cares] = await Promise.all([
+    getSupabase().from('room_night_rates').select('room_type, service_catalog_id'),
+    getSupabase().from('care_rates').select('care_type, service_catalog_id'),
+  ])
+  if (rooms.error) throw toServiceError(rooms.error)
+  if (cares.error) throw toServiceError(cares.error)
+  return {
+    rooms: Object.fromEntries(rooms.data.map((r) => [r.room_type, r.service_catalog_id])),
+    cares: Object.fromEntries(cares.data.map((r) => [r.care_type, r.service_catalog_id])),
+  }
+}
+
+export async function setRoomRate(type: RoomType, serviceId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('set_room_night_rate', { p_room_type: type, p_service_catalog_id: serviceId })
+  if (error) throw toServiceError(error)
+}
+
+export async function setCareRate(type: CareType, serviceId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('set_care_rate', { p_care_type: type, p_service_catalog_id: serviceId })
+  if (error) throw toServiceError(error)
 }

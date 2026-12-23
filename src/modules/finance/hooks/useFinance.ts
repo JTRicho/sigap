@@ -8,6 +8,7 @@ export const financeKeys = {
   session: (id: string) => ['finance', 'session', id] as const,
   catalog: ['finance', 'catalog'] as const,
   catalogHistory: (id: string) => ['finance', 'catalog-history', id] as const,
+  hospitalRates: ['finance', 'hospital-rates'] as const,
   insurers: ['finance', 'insurers'] as const,
   insurerHistory: (id: string) => ['finance', 'insurer-history', id] as const,
   receivables: (from: string, to: string) => ['finance', 'receivables', from, to] as const,
@@ -139,5 +140,23 @@ export function useInsurerReceivables(from: string, to: string, enabled = true) 
     queryKey: financeKeys.receivables(from, to),
     queryFn: () => service.insurerReceivables(from, to),
     enabled,
+  })
+}
+
+export function useHospitalRates() {
+  return useQuery({ queryKey: financeKeys.hospitalRates, queryFn: service.getHospitalRates })
+}
+
+/** Change l'acte d'une catégorie de chambre ou d'un type de soin ; la caisse voit le nouveau prix tout de suite. */
+export function useSetHospitalRate() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (save: () => Promise<void>) => save(),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeKeys.hospitalRates }),
+        queryClient.invalidateQueries({ queryKey: financeKeys.catalog }),
+        queryClient.invalidateQueries({ queryKey: ['cash'] }),
+      ]),
   })
 }

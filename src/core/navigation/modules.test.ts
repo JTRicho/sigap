@@ -24,8 +24,9 @@ describe('visibleModules', () => {
     expect(keys(finances)).toEqual(['patients', 'finance', 'report'])
   })
 
-  it("montre à l'administrateur l'administration, les rapports et la pharmacie (pharmacien responsable)", () => {
+  it("montre à l'administrateur l'administration, les rapports, l'hospitalisation (chambres) et la pharmacie (pharmacien responsable)", () => {
     expect(keys(['admin.manage_settings', 'admin.manage_users', 'audit.view', 'report.view'])).toEqual([
+      'hospitalization',
       'pharmacy',
       'report',
       'admin',

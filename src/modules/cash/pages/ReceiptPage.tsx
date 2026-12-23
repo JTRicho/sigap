@@ -8,6 +8,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { safeReturn } from '../components/cashPaths'
 import { formatFcfa } from '../components/money'
+import { nightsText } from '../components/nights'
 import { useReceipt } from '../hooks/useCash'
 import { InsuranceShares } from '../components/InsuranceShares'
 import { InsuranceCardDetails, InvoiceLines } from '../components/InvoiceLines'
@@ -82,6 +83,7 @@ export function ReceiptPage() {
             <InsuranceCardDetails insurer={data.insurer} priorAuthorization={data.invoice.prior_authorization_number} />
           </dl>
           <InvoiceLines items={data.items} insured={data.insurer !== null} cellClass="py-0.5" className="w-full border-y border-slate-300 text-left" />
+          {(data.nights ?? []).length > 0 && <p>Nuits d’hospitalisation (du soir au matin) : {nightsText(data.nights)}</p>}
           <dl className="grid grid-cols-[1fr_auto] gap-y-0.5">
             {data.invoice.tax_amount > 0 && (
               <>

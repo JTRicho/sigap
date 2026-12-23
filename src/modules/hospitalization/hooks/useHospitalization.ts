@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/hospitalizationService'
-import type { AdmissionOrigin, BedStatus } from '../types'
+import type { AdmissionOrigin, BedStatus, BedType } from '../types'
 
 export const hospitalizationKeys = {
   all: ['hospitalization'] as const,
@@ -13,6 +13,9 @@ export const hospitalizationKeys = {
   plan: (facilityId: string, period: string, scope: object) => ['hospitalization', 'plan', facilityId, period, scope] as const,
   patient: (patientId: string) => ['hospitalization', 'patient', patientId] as const,
   doctors: (facilityId: string) => ['hospitalization', 'doctors', facilityId] as const,
+  billing: (id: string) => ['hospitalization', 'billing', id] as const,
+  rooms: (facilityId: string) => ['hospitalization', 'rooms', facilityId] as const,
+  careServices: (facilityId: string) => ['hospitalization', 'care-services', facilityId] as const,
   services: (facilityId: string) => ['hospitalization', 'services', facilityId] as const,
 }
 
@@ -105,4 +108,24 @@ export function useUndoAdmission() {
 export function useSetBedStatus() {
   return useWrite((v: { bed: service.Versioned; status: BedStatus; reason: string }) =>
     service.setBedStatus(v.bed, v.status, v.reason))
+}
+
+export function useStayBilling(admissionId: string) {
+  return useQuery({
+    queryKey: hospitalizationKeys.billing(admissionId), queryFn: () => service.getStayBilling(admissionId), refetchInterval: 60_000,
+  })
+}
+
+export function useRooms(facilityId: string) {
+  return useQuery({ queryKey: hospitalizationKeys.rooms(facilityId), queryFn: () => service.listRooms(facilityId), enabled: facilityId !== '' })
+}
+export function useCareServices(facilityId: string) {
+  return useQuery({ queryKey: hospitalizationKeys.careServices(facilityId), queryFn: () => service.listCareServices(facilityId),
+                    enabled: facilityId !== '' })
+}
+export function useSaveRoom() {
+  return useWrite((v: { room: service.Versioned | null; input: service.RoomInput }) => service.saveRoom(v.room, v.input))
+}
+export function useSaveBed() {
+  return useWrite((v: { bed: service.Versioned | null; input: { roomId: string; code: string; bedType: BedType } }) => service.saveBed(v.bed, v.input))
 }
