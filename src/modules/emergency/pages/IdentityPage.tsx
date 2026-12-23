@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { birthDateFromAge, todayIso } from '@/core/format/dates'
+import { birthDateFromAge, birthDateFromMonths, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
@@ -16,7 +16,7 @@ function IdentityForm({ row }: { row: BoardRow }) {
   const identify = useIdentify()
   const [version, setVersion] = useState(row.updated_at)
   const [f, setF] = useState({
-    lastName: '', firstName: '', gender: row.gender === 'U' ? '' : row.gender, birthDate: '', age: '', phone: '',
+    lastName: '', firstName: '', gender: row.gender === 'U' ? '' : row.gender, birthDate: '', age: '', months: '', phone: '',
     contactName: '', contactRelationship: '', contactPhone: '',
   })
   const [problem, setProblem] = useState<string | null>(null)
@@ -24,16 +24,23 @@ function IdentityForm({ row }: { row: BoardRow }) {
   const duplicates = usePatientDuplicates({ lastName: f.lastName, firstName: f.firstName, birthDate: f.birthDate, phone: f.phone }, true)
   const others = (duplicates.data ?? []).filter((d) => d.id !== row.patient_id)
 
+  const age = /^\d{1,3}$/.test(f.age.trim()) && Number(f.age) <= 120 ? Number(f.age) : null
+  // Avant 2 ans, les mois comptent : les repères du tri changent avec l'âge.
+  const baby = f.birthDate === '' && age !== null && age < 2
+
   function submit() {
     if (identify.isPending) return
     if (f.lastName.trim() === '' || f.firstName.trim() === '') return setProblem('Indiquez le nom et le prénom.')
     if (!f.gender) return setProblem('Indiquez le sexe.')
-    const age = /^\d{1,3}$/.test(f.age.trim()) && Number(f.age) <= 120 ? Number(f.age) : null
+    const months = /^\d{1,2}$/.test(f.months.trim()) ? Number(f.months) : null
     if (f.birthDate === '' && f.age.trim() !== '' && age === null) return setProblem('Âge estimé : de 0 à 120 ans.')
+    if (baby && (months === null || Math.floor(months / 12) !== age)) {
+      return setProblem(age === 0 ? 'Avant 1 an, indiquez l’âge en mois, de 0 à 11.' : 'À 1 an, indiquez l’âge total en mois, de 12 à 23.')
+    }
     if (f.birthDate > todayIso()) return setProblem('La date de naissance ne peut pas être dans le futur.')
     setProblem(null)
     // Ni date ni âge : on garde l'âge estimé à l'arrivée.
-    const birthDate = f.birthDate || (age !== null ? birthDateFromAge(age) : row.birth_date)
+    const birthDate = f.birthDate || (baby && months !== null ? birthDateFromMonths(months) : age !== null ? birthDateFromAge(age) : row.birth_date)
     identify.mutate({ visit: { id: row.visit_id, updatedAt: version }, input: { ...f, birthDate, birthDateIsEstimated: f.birthDate === '' } }, {
       onSuccess: () => void navigate('/urgences', { state: { message: `Identité complétée : ${f.lastName.trim().toUpperCase()} ${f.firstName.trim()}.` } }),
     })
@@ -50,7 +57,10 @@ function IdentityForm({ row }: { row: BoardRow }) {
           options={Object.entries(GENDER_LABELS).map(([value, label]) => ({ value, label }))} />
         <TextField label="Téléphone (facultatif)" maxLength={30} value={f.phone} onChange={set('phone')} />
         <TextField label="Date de naissance" type="date" max={todayIso()} value={f.birthDate} onChange={set('birthDate')} />
-        <TextField label="ou âge estimé (années)" inputMode="numeric" value={f.age} disabled={f.birthDate !== ''} onChange={set('age')} />
+        <div className="flex gap-3">
+          <TextField className="flex-1" label="ou âge estimé (années)" inputMode="numeric" value={f.age} disabled={f.birthDate !== ''} onChange={set('age')} />
+          {baby && <TextField className="flex-1" label="Âge total en mois" inputMode="numeric" value={f.months} onChange={set('months')} />}
+        </div>
         <TextField label="Personne à prévenir (facultatif)" maxLength={150} value={f.contactName} onChange={set('contactName')} />
         <TextField label="Son lien avec le patient" maxLength={50} value={f.contactRelationship} onChange={set('contactRelationship')} />
         <TextField label="Son téléphone" maxLength={30} value={f.contactPhone} onChange={set('contactPhone')} />

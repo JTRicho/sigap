@@ -22,7 +22,7 @@ export function PatientEmergencyCard({ patientId }: { patientId: string }) {
             <LevelBadge level={row.triage_level} name={row.triage_name} />
             <Link to="/urgences" className="underline">Voir le tableau des urgences</Link>
           </p>
-        ) : board.isPending ? <p className="text-slate-600">Chargement…</p> : !board.isError && (
+        ) : board.isLoading ? <p className="text-slate-600">Chargement…</p> : !board.isError && (
           canRegister
             ? <Link to={arrivalPath(patientId)} className="inline-flex min-h-9 items-center rounded-sm bg-red-700 px-3 py-2 font-medium text-white hover:brightness-95">Enregistrer aux urgences</Link>
             : <p className="text-slate-600">Pas de passage en cours.</p>

@@ -6,6 +6,7 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
+import { birthDateFromMonths } from '@/core/format/dates'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import { EMPTY_VITAL_FORM } from '@/modules/vitals/types'
@@ -190,8 +191,10 @@ describe('urgences : arrivée', () => {
     await user.type(await screen.findByLabelText('Motif de l’arrivée'), 'Fièvre')
     await user.selectOptions(screen.getByLabelText('Comment est-il arrivé ?'), 'WALK_IN')
     await user.click(screen.getByRole('button', { name: 'Enregistrer l’arrivée' }))
-    await screen.findByRole('alert')
-    await user.click(screen.getByRole('button', { name: 'Enregistrer l’arrivée' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('peut-être déjà enregistrée')
+    // Une correction serait perdue si le premier envoi était passé : la saisie est figée.
+    expect(screen.getByLabelText('Motif de l’arrivée')).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Renvoyer' }))
     await waitFor(() => expect(service.registerArrival).toHaveBeenCalledTimes(2))
     expect(service.registerArrival.mock.calls[1][0].requestId).toBe(service.registerArrival.mock.calls[0][0].requestId)
   })
@@ -205,8 +208,8 @@ describe('urgences : arrivée', () => {
     await user.type(screen.getByLabelText('Motif de l’arrivée'), 'Convulsions')
     await user.selectOptions(screen.getByLabelText('Comment est-il arrivé ?'), 'POLICE')
     await user.click(screen.getByRole('button', { name: 'Enregistrer l’arrivée' }))
-    expect(screen.getByText(/l’âge estimé en mois/)).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Âge estimé en mois'), '7')
+    expect(screen.getByText(/l’âge en mois, de 0 à 11/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Âge total en mois'), '7')
     await user.click(screen.getByRole('button', { name: 'Enregistrer l’arrivée' }))
     await waitFor(() => expect(service.registerUnknown.mock.calls[0]?.[0]).toMatchObject({ gender: 'F', age: 0, ageMonths: 7 }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/urgences/v1/tri'))
@@ -254,6 +257,43 @@ describe('urgences : tri', () => {
     await user.click(screen.getByRole('button', { name: 'Enregistrer le tri' }))
     expect(await screen.findByLabelText(/Pourquoi un niveau moins grave/)).toBeInTheDocument()
   })
+  it('n’exige plus d’explication quand on choisit ensuite un niveau plus grave', async () => {
+    loginAs(INFIRMIER)
+    service.saveTriage.mockRejectedValueOnce(new ServiceError('Le niveau proposé est plus grave (niveau 1).', '22023', 'OVERRIDE_REASON'))
+    service.saveTriage.mockResolvedValue({} as never)
+    renderAt('/urgences/v1/tri')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('radio', { name: /Non urgent/ }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le tri' }))
+    await screen.findByLabelText(/Pourquoi un niveau moins grave/)
+    await user.click(screen.getByRole('radio', { name: /Immédiat/ }))
+    expect(screen.queryByLabelText(/Pourquoi un niveau moins grave/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le tri' }))
+    await waitFor(() => expect(service.saveTriage).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ level: 1, overrideReason: '' })))
+  })
+  it('garde l’allergie notée entre-temps par un collègue', async () => {
+    loginAs(INFIRMIER)
+    service.getBoard.mockResolvedValue([row('v1', { allergies: 'Aucune connue' })])
+    service.saveTriage.mockRejectedValueOnce(new ServiceError('Ce passage a été modifié.', '40001'))
+    service.saveTriage.mockResolvedValue({} as never)
+    renderAt('/urgences/v1/tri')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('radio', { name: /Immédiat/ }))
+    service.getBoard.mockResolvedValue([row('v1', { allergies: 'Pénicilline', updated_at: 'V2' })])
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le tri' }))
+    expect(await screen.findByText(/Un collègue a modifié ce passage.*allergies : Pénicilline/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Allergies')).toHaveValue('Pénicilline')
+    await user.click(screen.getByRole('button', { name: 'Reprendre avec la dernière version' }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le tri' }))
+    await waitFor(() => expect(service.saveTriage).toHaveBeenLastCalledWith({ id: 'v1', updatedAt: 'V2' }, expect.objectContaining({ allergies: '' })))
+  })
+  it('dit que la proposition est indisponible au lieu de « aucun niveau »', async () => {
+    loginAs(INFIRMIER)
+    service.suggestTriage.mockRejectedValue(new ServiceError('Une erreur est survenue.'))
+    renderAt('/urgences/v1/tri')
+    expect(await screen.findByText(/Proposition indisponible/, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.queryByText(/Aucun niveau proposé/)).toBeNull()
+  })
   it('refuse une constante impossible au lieu de l’ignorer', async () => {
     loginAs(INFIRMIER)
     renderAt('/urgences/v1/tri')
@@ -267,6 +307,24 @@ describe('urgences : tri', () => {
 })
 
 describe('urgences : identité et fiche patient', () => {
+  it('demande les mois avant 2 ans, pour que les repères du bébé restent justes', async () => {
+    expect(birthDateFromMonths(1, '2026-12-23')).toBe('2026-11-23')
+    expect(birthDateFromMonths(1, '2026-03-31')).toBe('2026-02-28')
+    loginAs(INFIRMIER)
+    service.identifyPatient.mockResolvedValue({} as never)
+    renderAt('/urgences/v4/identite')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Nom'), 'Kiki')
+    await user.type(screen.getByLabelText('Prénom(s)'), 'Paul')
+    await user.type(screen.getByLabelText('ou âge estimé (années)'), '1')
+    await user.type(screen.getByLabelText('Âge total en mois'), '3')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’identité' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('de 12 à 23')
+    await user.clear(screen.getByLabelText('Âge total en mois'))
+    await user.type(screen.getByLabelText('Âge total en mois'), '15')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’identité' }))
+    await waitFor(() => expect(service.identifyPatient.mock.calls[0]?.[1].birthDate).toBe(birthDateFromMonths(15)))
+  })
   it('complète l’identité d’un inconnu en gardant l’âge estimé', async () => {
     loginAs(INFIRMIER)
     service.identifyPatient.mockResolvedValue({} as never)

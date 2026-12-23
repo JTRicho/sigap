@@ -45,6 +45,8 @@ export function useSuggestion(visitId: string, findings: TriageFindings) {
     queryKey: emergencyKeys.suggestion(visitId, JSON.parse(debounced) as TriageFindings),
     queryFn: () => service.suggestTriage(visitId, JSON.parse(debounced) as TriageFindings),
     placeholderData: keepPreviousData,
+    // Sans réseau, le dire tout de suite plutôt que d'attendre en silence.
+    networkMode: 'always',
   })
   return { ...query, stale: text !== debounced || query.isPlaceholderData || query.isFetching }
 }
@@ -59,7 +61,10 @@ function useWrite<V, R>(mutationFn: (v: V) => Promise<R>) {
     networkMode: 'always',
     mutationFn: (v: V) => mutationFn(v),
     onSettled: () => {
-      for (const key of ['emergency', 'patients', 'queue', 'vitals']) void queryClient.invalidateQueries({ queryKey: [key] })
+      // Les niveaux et les signes ne changent pas : les relire ici viderait un écran en cours de saisie si le réseau tombe.
+      for (const queryKey of [['emergency', 'board'], ['emergency', 'suggestion'], ['patients'], ['queue'], ['vitals']]) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
     },
   })
 }

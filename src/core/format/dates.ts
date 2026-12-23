@@ -50,6 +50,15 @@ export function birthDateFromAge(age: number, todayIsoValue: string = todayIso()
   return `${year}-01-01`
 }
 
+/** Date de naissance estimée d'un enfant de moins de 2 ans, dont l'âge se dit en mois. */
+export function birthDateFromMonths(months: number, todayIsoValue: string = todayIso()): string {
+  const [year, month, day] = todayIsoValue.split('-').map(Number)
+  const first = new Date(Date.UTC(year, month - 1 - months, 1))
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  first.setUTCDate(Math.min(day, lastDay))
+  return first.toISOString().slice(0, 10)
+}
+
 const dateTimeFormat = new Intl.DateTimeFormat('fr-FR', {
   timeZone: DEMO_TIMEZONE,
   day: '2-digit',

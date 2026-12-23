@@ -59,13 +59,14 @@ function PatientSearch() {
 }
 
 function KnownArrival({ patientId, facilityId }: { patientId: string; facilityId: string }) {
-  const { data, isPending, isError, error } = usePatient(patientId)
+  const { data, isPending, error } = usePatient(patientId)
   const { row } = usePatientVisit(patientId)
   const register = useRegisterArrival()
   const after = useAfterArrival()
   const patient = data?.patient
   if (isPending) return <p className="text-slate-600">Chargement…</p>
-  if (isError) return <Notice tone="error">{error.message}</Notice>
+  // Relecture en échec après une coupure : la saisie en cours reste à l'écran.
+  if (!data && error) return <Notice tone="error">{error.message}</Notice>
   if (!patient) return <p className="text-slate-700">Ce patient est introuvable.</p>
   if (patient.status === 'DECEASED') return <p className="text-slate-700">Ce patient est enregistré comme décédé.</p>
   return (

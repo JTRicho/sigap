@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { Notice } from '@/modules/hospitalization/components/Parts'
+import { Notice, StaleNotice } from '@/modules/hospitalization/components/Parts'
 import { useBoard } from '../hooks/useEmergency'
 import type { BoardRow } from '../types'
 import { visitName, visitSexAge } from './emergencyDisplay'
@@ -30,10 +30,12 @@ export function VisitGate({ title, children }: { title: string; children: (row: 
               {visitSexAge(row)} · <span className="font-mono">{row.patient_number}</span> · <span className="font-mono">{row.visit_number}</span> · {row.reason}
             </p>
           </div>
+          <StaleNotice query={board} />
           {children(row)}
         </div>
       ) : board.isError ? <Notice tone="error">{board.error.message}</Notice>
-        : board.isPending && user?.facilityId ? <p className="text-slate-600">Chargement…</p>
+        // Arrivée tout juste enregistrée : le tableau en mémoire ne la connaît pas encore.
+        : board.fetchStatus !== 'idle' ? <p className="text-slate-600">Chargement…</p>
           : <p className="text-slate-700">Ce patient n’est plus aux urgences. <Link to="/urgences" className="underline">Retour au tableau</Link></p>}
     </ModulePage>
   )

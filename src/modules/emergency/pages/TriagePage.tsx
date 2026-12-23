@@ -32,11 +32,13 @@ function TriageForm({ row }: { row: BoardRow }) {
   const [pain, setPain] = useState('')
   const [vitals, setVitals] = useState(EMPTY_VITAL_FORM)
   const [level, setLevel] = useState<number | null>(null)
-  const [allergies, setAllergies] = useState(row.allergies ?? '')
-  const [location, setLocation] = useState(row.location ?? '')
+  // null = pas touché : l'écran suit ce qu'un collègue enregistre, et rien n'est renvoyé.
+  const [opened] = useState(row)
+  const [allergies, setAllergies] = useState<string | null>(null)
+  const [location, setLocation] = useState<string | null>(null)
   const [notes, setNotes] = useState('')
   const [override, setOverride] = useState('')
-  const [askOverride, setAskOverride] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
 
   const measured = toTriageVitals(vitals)
@@ -44,28 +46,39 @@ function TriageForm({ row }: { row: BoardRow }) {
   const suggestion = useSuggestion(row.visit_id, findings)
   const suggested = suggestion.data?.level ?? null
   const milder = level !== null && suggested !== null && level > suggested && !suggestion.stale
-  const needsReason = milder || askOverride
+  // La base a refusé ce choix précis : changer le niveau ou les constats remet la question à plat.
+  const choice = JSON.stringify([level, findings])
+  const needsReason = milder || refused === choice
+  const news = [
+    row.triage_level !== opened.triage_level && row.triage_level !== null && `trié ${LEVEL_COLORS[row.triage_level].toLowerCase()}`,
+    row.allergies !== opened.allergies && `allergies : ${row.allergies ?? 'effacées'}`,
+    row.location !== opened.location && `place : ${row.location ?? 'effacée'}`,
+  ].filter(Boolean)
 
   function submit() {
     if (save.isPending) return
     if (measured.problem) return setProblem(measured.problem.message)
     if (level === null) return setProblem('Choisissez le niveau de tri.')
     if (needsReason && override.trim() === '') return setProblem('Expliquez pourquoi vous choisissez un niveau moins grave.')
+    if (allergies?.trim() === '' && row.allergies) return setProblem('Pour corriger les allergies, écrivez la bonne information, par exemple « Aucune connue ».')
+    if (location?.trim() === '' && row.location) return setProblem('Indiquez la nouvelle place du patient.')
     setProblem(null)
-    save.mutate({ visit: { id: row.visit_id, updatedAt: version }, input: { ...findings, level, notes, allergies, location, overrideReason: needsReason ? override : '' } }, {
+    save.mutate({ visit: { id: row.visit_id, updatedAt: version }, input: { ...findings, level, notes, allergies: allergies ?? '', location: location ?? '', overrideReason: needsReason ? override : '' } }, {
       onSuccess: () => {
         const chosen = levels.data?.find((l) => l.level === level)
         void navigate('/urgences', { state: { message: `${visitName(row)} : ${LEVEL_COLORS[level].toLowerCase()}, ${chosen?.name ?? ''}.` } })
       },
-      onError: (e) => { if (e instanceof ServiceError && e.hint === 'OVERRIDE_REASON') setAskOverride(true) },
+      onError: (e) => { if (e instanceof ServiceError && e.hint === 'OVERRIDE_REASON') setRefused(choice) },
     })
   }
 
-  const loadError = levels.error ?? signs.error
-  if (loadError) return <Notice tone="error">{loadError.message}</Notice>
-  if (!levels.data || !signs.data) return <p className="text-slate-600">Chargement…</p>
+  if (!levels.data || !signs.data) {
+    const loadError = levels.error ?? signs.error
+    return loadError ? <Notice tone="error">{loadError.message}</Notice> : <p className="text-slate-600">Chargement…</p>
+  }
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); submit() }}>
+      {news.length > 0 && <Notice tone="info">Un collègue a modifié ce passage pendant votre saisie : {news.join(' ; ')}.</Notice>}
       <fieldset disabled={save.isPending} className="grid gap-5 xl:grid-cols-[1fr_22rem]">
         <div className="space-y-5">
           <Section title="1. Signes de gravité" aside="Cochez tout ce que vous constatez">
@@ -95,6 +108,7 @@ function TriageForm({ row }: { row: BoardRow }) {
                     {CONSCIOUSNESS_LABELS[c]}
                   </label>
                 ))}
+                {consciousness !== '' && <button type="button" className="underline" onClick={() => setConsciousness('')}>Non évaluée</button>}
               </div>
             </fieldset>
             <fieldset>
@@ -122,6 +136,7 @@ function TriageForm({ row }: { row: BoardRow }) {
           <Section title="3. Niveau de tri">
             <div aria-live="polite" className={`rounded-sm border border-slate-200 bg-slate-50 p-3 text-sm ${suggestion.stale ? 'opacity-60' : ''}`}>
               {suggestion.isError && !suggestion.data ? <p className="text-red-800">Proposition indisponible : décidez vous-même. {suggestion.error.message}</p>
+                : suggested === null && suggestion.stale ? <p className="text-slate-700">Calcul du niveau proposé…</p>
                 : suggested === null ? <p className="text-slate-700">Aucun niveau proposé pour l’instant : cochez les signes ou saisissez les constantes.</p>
                   : (
                     <>
@@ -139,7 +154,7 @@ function TriageForm({ row }: { row: BoardRow }) {
               <div className="space-y-1.5">
                 {levels.data.map((l) => (
                   <label key={l.level} className="flex cursor-pointer items-center gap-3 rounded-sm border border-slate-300 p-2 text-sm has-checked:border-slate-900 has-checked:ring-2 has-checked:ring-slate-900">
-                    <input type="radio" name="level" className="size-4 accent-slate-900" checked={level === l.level} onChange={() => { setLevel(l.level); setProblem(null) }} />
+                    <input type="radio" name="level" className="size-4 accent-slate-900" checked={level === l.level} onChange={() => { setLevel(l.level); setProblem(null); if (refused) save.reset() }} />
                     <span className={`rounded-sm px-2 py-0.5 text-xs font-bold ${LEVEL_TONES[l.level]}`}>{LEVEL_COLORS[l.level]}</span>
                     <span><strong>{l.name}</strong><span className="block text-xs text-slate-600">
                       {l.max_wait_minutes === 0 ? 'Médecin tout de suite' : `Médecin dans les ${formatMinutes(l.max_wait_minutes)}`}
@@ -158,8 +173,8 @@ function TriageForm({ row }: { row: BoardRow }) {
               <Link to="/urgences" className="text-sm underline">Plus tard</Link>
             </div>
           </Section>
-          <TextField label="Place (box, brancard…)" maxLength={50} value={location} onChange={(e) => setLocation(e.target.value)} />
-          <TextField label="Allergies" maxLength={500} value={allergies} onChange={(e) => setAllergies(e.target.value)} />
+          <TextField label="Place (box, brancard…)" maxLength={50} value={location ?? row.location ?? ''} onChange={(e) => setLocation(e.target.value)} />
+          <TextField label="Allergies" maxLength={500} value={allergies ?? row.allergies ?? ''} onChange={(e) => setAllergies(e.target.value)} />
           <TextAreaField label="Remarques" rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
       </fieldset>
