@@ -26,6 +26,7 @@ insert into public.services (facility_id, department_id, code, name, service_typ
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000203', 'MATER', 'Maternité',             'MEDICAL'),
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000201', 'HMED',  'Hospitalisation médecine',  'MEDICAL'),
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000202', 'HCHIR', 'Hospitalisation chirurgie', 'SURGICAL'),
+  ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000201', 'URG',   'Urgences',              'MEDICAL'),
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000204', 'CAISSE','Caisse',                'FINANCIAL');
 
 -- Circuit patient du MVP : constantes → caisse → consultation (l'accueil ouvre la venue).
@@ -39,7 +40,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif (16 comptes ; le médecin-chef est un médecin avec un rôle en plus).
+-- Comptes de démonstration : un par rôle actif (17 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -60,7 +61,8 @@ with demo (n, username, display_name, role_code) as (
     (13, 'medecinchef', 'Dr Kpadonou Médecin-chef', 'MEDECIN_GENERALISTE'),
     (14, 'laborantin',  'Inès Laboratoire',      'LABORANTIN'),
     (15, 'pharmacien',  'Dr Agossou Pharmacien', 'PHARMACIEN'),
-    (16, 'infirmier',   'Estelle Infirmière',    'INFIRMIER')
+    (16, 'infirmier',   'Estelle Infirmière',    'INFIRMIER'),
+    (17, 'urgentiste',  'Dr Bio Urgentiste',     'URGENTISTE')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -739,3 +741,62 @@ select '00000000-0000-4000-8000-000000000001', v.care_type, c.id
 from (values ('MEDICATION', 'SOIN-MED'), ('INFUSION', 'SOIN-PERF'), ('DRESSING', 'PANS'), ('MONITORING', 'SOIN-SURV'),
              ('HYGIENE', 'SOIN-HYG'), ('OTHER', 'SOIN-AUTRE')) as v (care_type, code)
 join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
+
+-- -----------------------------------------------------------------------------
+-- Urgences : numéro URG et échelle de Manchester (cinq niveaux et délais).
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'EMERGENCY', 'URG');
+insert into public.emergency_triage_levels (organization_id, level, name, max_wait_minutes, description) values
+  ('00000000-0000-4000-8000-000000000001', 1, 'Immédiat',       0, 'Rouge : la vie est menacée maintenant'),
+  ('00000000-0000-4000-8000-000000000001', 2, 'Très urgent',   10, 'Orange : risque d''aggravation rapide'),
+  ('00000000-0000-4000-8000-000000000001', 3, 'Urgent',        60, 'Jaune : examens ou soins nécessaires, état stable'),
+  ('00000000-0000-4000-8000-000000000001', 4, 'Standard',     120, 'Vert : soin simple, sans risque immédiat'),
+  ('00000000-0000-4000-8000-000000000001', 5, 'Non urgent',   240, 'Bleu : relève de la consultation ordinaire');
+-- Signes de gravité de DÉMONSTRATION, à valider par le médecin-chef.
+insert into public.emergency_triage_signs (organization_id, level, category, name)
+select '00000000-0000-4000-8000-000000000001', v.level, v.category, v.name
+from (values
+  (1, 'VITAL',     'Arrêt cardiaque ou respiratoire'),
+  (1, 'VITAL',     'Voies respiratoires bouchées ou menacées'),
+  (1, 'VITAL',     'Détresse respiratoire, lèvres bleues'),
+  (1, 'VITAL',     'Choc : extrémités froides, pouls faible et rapide'),
+  (1, 'VITAL',     'Hémorragie massive non contrôlée'),
+  (1, 'VITAL',     'Convulsions en cours'),
+  (1, 'VITAL',     'Glycémie très basse (moins de 0,54 g/L)'),
+  (2, 'MEDICAL',   'Douleur thoracique'),
+  (2, 'MEDICAL',   'Difficulté à respirer'),
+  (2, 'MEDICAL',   'Paralysie ou trouble de la parole récent'),
+  (2, 'MEDICAL',   'Confusion ou agitation récente'),
+  (2, 'MEDICAL',   'Vomissement ou crachat de sang'),
+  (2, 'MEDICAL',   'Intoxication ou surdose'),
+  (2, 'MEDICAL',   'Violence ou risque suicidaire'),
+  (3, 'MEDICAL',   'Vomissements ou diarrhée persistants'),
+  (3, 'MEDICAL',   'Malaise avec perte de connaissance, réveillé'),
+  (3, 'MEDICAL',   'Ne peut plus uriner'),
+  (1, 'TRAUMA',    'Brûlure du visage ou des voies respiratoires'),
+  (2, 'TRAUMA',    'Accident violent (route, chute de hauteur, arme)'),
+  (2, 'TRAUMA',    'Fracture ouverte ou membre menacé'),
+  (2, 'TRAUMA',    'Brûlure étendue, électrique ou chimique'),
+  (2, 'TRAUMA',    'Blessure de l''œil'),
+  (3, 'TRAUMA',    'Saignement contrôlé par compression'),
+  (3, 'TRAUMA',    'Fracture fermée ou déformation d''un membre'),
+  (3, 'TRAUMA',    'Autre brûlure'),
+  (4, 'TRAUMA',    'Plaie simple ou entorse'),
+  (1, 'CHILD',     'Enfant très abattu avec yeux enfoncés ou pli cutané'),
+  (2, 'CHILD',     'Enfant somnolent ou pleurs inconsolables'),
+  (3, 'CHILD',     'Enfant qui ne boit plus ou vomit tout'),
+  (3, 'CHILD',     'Malnutrition sévère : maigreur visible ou œdèmes'),
+  (1, 'PREGNANCY', 'Grossesse : convulsions ou saignement abondant'),
+  (2, 'PREGNANCY', 'Grossesse : douleur du ventre, saignement ou traumatisme'),
+  (2, 'PREGNANCY', 'Grossesse : fort mal de tête ou troubles de la vue'),
+  (2, 'PREGNANCY', 'Travail en cours'),
+  (1, 'LOCAL',     'Fièvre avec coma ou convulsions (paludisme grave, méningite)'),
+  (2, 'LOCAL',     'Fièvre avec grande faiblesse, pâleur sévère ou jaunisse'),
+  (2, 'LOCAL',     'Fièvre avec raideur de la nuque'),
+  (1, 'LOCAL',     'Morsure de serpent'),
+  (2, 'LOCAL',     'Crise drépanocytaire'),
+  (2, 'LOCAL',     'Diarrhée très abondante avec déshydratation (choléra possible)'),
+  (2, 'LOCAL',     'Suspicion de tétanos ou de rage'),
+  (2, 'LOCAL',     'Fièvre avec saignements (fièvre hémorragique possible : isoler)')
+) as v (level, category, name);

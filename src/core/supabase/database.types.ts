@@ -887,6 +887,164 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"emergency_triage_levels": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"description": string | null,"id": string,"level": number,"max_wait_minutes": number,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"level": number,"max_wait_minutes": number,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"level"?: number,"max_wait_minutes"?: number,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "emergency_triage_levels_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"emergency_triage_signs": {
+                  Row: {
+                    "category": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"level": number,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "category": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"level": number,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "category"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"level"?: number,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "emergency_triage_signs_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"emergency_triages": {
+                  Row: {
+                    "consciousness": string | null,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"level": number,"notes": string | null,"organization_id": string,"override_reason": string | null,"pain_score": number | null,"sign_ids": (string)[],"suggested_level": number | null,"suggestion": NonNullable<Json>,"triaged_at": string,"triaged_by": string,"visit_id": string,"vital_signs_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "consciousness"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"level": number,"notes"?: string | null,"organization_id": string,"override_reason"?: string | null,"pain_score"?: number | null,"sign_ids"?: (string)[],"suggested_level"?: number | null,"suggestion"?: NonNullable<Json>,"triaged_at"?: string,"triaged_by": string,"visit_id": string,"vital_signs_id"?: string | null
+                  }
+                  Update: {
+                    "consciousness"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"level"?: number,"notes"?: string | null,"organization_id"?: string,"override_reason"?: string | null,"pain_score"?: number | null,"sign_ids"?: (string)[],"suggested_level"?: number | null,"suggestion"?: NonNullable<Json>,"triaged_at"?: string,"triaged_by"?: string,"visit_id"?: string,"vital_signs_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "emergency_triages_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_triages_triaged_by_fkey"
+      columns: ["triaged_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_triages_visit"
+      columns: ["visit_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "emergency_visits"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "emergency_triages_vital_signs_id_fkey"
+      columns: ["vital_signs_id"]
+isOneToOne: false
+      referencedRelation: "vital_signs"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"emergency_visits": {
+                  Row: {
+                    "accompanied_by": string | null,"admission_id": string | null,"allergies": string | null,"arrival_mode": string,"arrived_at": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"care_started_at": string | null,"care_started_by": string | null,"client_request_id": string | null,"created_at": string,"created_by": string | null,"departed_at": string | null,"departed_by": string | null,"destination": string | null,"died_at": string | null,"encounter_id": string,"facility_id": string,"id": string,"identity_pending": boolean,"location": string | null,"observation_since": string | null,"organization_id": string,"outcome": string | null,"outcome_at": string | null,"outcome_by": string | null,"outcome_notes": string | null,"patient_id": string,"previous_priority": string | null,"reason": string,"registered_by": string,"resumed_encounter": boolean,"revoke_reason": string | null,"status": string,"triage_level": number | null,"triaged_at": string | null,"updated_at": string,"updated_by": string | null,"visit_number": string,"withdrawn_ticket_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accompanied_by"?: string | null,"admission_id"?: string | null,"allergies"?: string | null,"arrival_mode": string,"arrived_at": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"care_started_at"?: string | null,"care_started_by"?: string | null,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"departed_at"?: string | null,"departed_by"?: string | null,"destination"?: string | null,"died_at"?: string | null,"encounter_id": string,"facility_id": string,"id"?: string,"identity_pending"?: boolean,"location"?: string | null,"observation_since"?: string | null,"organization_id": string,"outcome"?: string | null,"outcome_at"?: string | null,"outcome_by"?: string | null,"outcome_notes"?: string | null,"patient_id": string,"previous_priority"?: string | null,"reason": string,"registered_by": string,"resumed_encounter"?: boolean,"revoke_reason"?: string | null,"status"?: string,"triage_level"?: number | null,"triaged_at"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"visit_number": string,"withdrawn_ticket_id"?: string | null
+                  }
+                  Update: {
+                    "accompanied_by"?: string | null,"admission_id"?: string | null,"allergies"?: string | null,"arrival_mode"?: string,"arrived_at"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"care_started_at"?: string | null,"care_started_by"?: string | null,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"departed_at"?: string | null,"departed_by"?: string | null,"destination"?: string | null,"died_at"?: string | null,"encounter_id"?: string,"facility_id"?: string,"id"?: string,"identity_pending"?: boolean,"location"?: string | null,"observation_since"?: string | null,"organization_id"?: string,"outcome"?: string | null,"outcome_at"?: string | null,"outcome_by"?: string | null,"outcome_notes"?: string | null,"patient_id"?: string,"previous_priority"?: string | null,"reason"?: string,"registered_by"?: string,"resumed_encounter"?: boolean,"revoke_reason"?: string | null,"status"?: string,"triage_level"?: number | null,"triaged_at"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"visit_number"?: string,"withdrawn_ticket_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "emergency_visits_admission"
+      columns: ["admission_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "admissions"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "emergency_visits_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_visits_care_started_by_fkey"
+      columns: ["care_started_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_visits_departed_by_fkey"
+      columns: ["departed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_visits_encounter"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "emergency_visits_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "emergency_visits_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_visits_outcome_by_fkey"
+      columns: ["outcome_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_visits_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "emergency_visits_registered_by_fkey"
+      columns: ["registered_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_visits_withdrawn_ticket_id_fkey"
+      columns: ["withdrawn_ticket_id"]
+isOneToOne: false
+      referencedRelation: "queue_tickets"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"encounters": {
                   Row: {
                     "arrival_date": string,"arrived_at": string,"cancel_reason": string | null,"closed_at": string | null,"created_at": string,"created_by": string | null,"daily_number": number,"encounter_number": string,"facility_id": string,"id": string,"organization_id": string,"patient_id": string,"priority": string,"reason": string | null,"status": string,"updated_at": string,"updated_by": string | null
@@ -3799,6 +3957,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_emergency_visit":
+{ Args: { "p_expected_updated_at": string,"p_reason": string,"p_visit_id": string }; Returns: Json
+                           },
 "cancel_encounter":
 { Args: { "p_encounter_id": string,"p_reason": string }; Returns: {
               "arrival_date": string,
@@ -4188,6 +4349,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"close_unseen_emergency":
+{ Args: { "p_expected_updated_at": string,"p_notes"?: string,"p_visit_id": string }; Returns: Json
+                           },
 "collect_lab_samples":
 { Args: { "p_order_id": string,"p_samples": Json }; Returns: {
               "collected_at": string,
@@ -4307,6 +4471,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"confirm_emergency_departure":
+{ Args: { "p_departed_at"?: string,"p_expected_updated_at": string,"p_visit_id": string }; Returns: Json
+                           },
 "correct_admission_time":
 { Args: { "p_admission_id": string,"p_admitted_at": string,"p_expected_updated_at": string,"p_reason": string }; Returns: {
               "admission_number": string,
@@ -4477,6 +4644,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"decide_emergency_outcome":
+{ Args: { "p_admission_reason"?: string,"p_attending_doctor_id"?: string,"p_destination"?: string,"p_died_at"?: string,"p_expected_updated_at": string,"p_notes"?: string,"p_outcome": string,"p_service_id"?: string,"p_visit_id": string }; Returns: Json
+                           },
 "decide_invoice_waiver":
 { Args: { "p_amount"?: number,"p_grant": boolean,"p_note"?: string,"p_waiver_id": string }; Returns: {
               "amount": number | null,
@@ -4583,6 +4753,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"emergency_board":
+{ Args: { "p_facility_id": string }; Returns: {
+              "allergies": string,"arrival_mode": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"care_started_at": string,"daily_number": number,"doctor_name": string,"encounter_id": string,"first_name": string,"gender": string,"identity_pending": boolean,"last_name": string,"location": string,"middle_name": string,"observation_since": string,"outcome": string,"patient_id": string,"patient_number": string,"reason": string,"reserved_bed": string,"see_before": string,"status": string,"triage_level": number,"triage_name": string,"triaged_at": string,"updated_at": string,"visit_id": string,"visit_number": string
+            }[]
+                           },
 "end_pharmacy_responsibility":
 { Args: { "p_ends_on": string,"p_id": string,"p_reason": string }; Returns: {
               "created_at": string,
@@ -4701,10 +4876,16 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"hand_over_emergency_visit":
+{ Args: { "p_expected_updated_at": string,"p_visit_id": string }; Returns: Json
+                           },
 "hospitalization_doctors":
 { Args: { "p_facility_id": string }; Returns: {
               "display_name": string,"user_id": string
             }[]
+                           },
+"identify_emergency_patient":
+{ Args: { "p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_expected_updated_at": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_phone"?: string,"p_visit_id": string }; Returns: Json
                            },
 "insurer_history":
 { Args: { "p_insurer_id": string }; Returns: {
@@ -5517,6 +5698,12 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"redirect_emergency_visit":
+{ Args: { "p_expected_updated_at": string,"p_notes"?: string,"p_visit_id": string }; Returns: Json
+                           },
+"register_emergency_arrival":
+{ Args: { "p_accompanied_by"?: string,"p_allergies"?: string,"p_arrival_mode": string,"p_arrived_at"?: string,"p_facility_id": string,"p_patient_id": string,"p_reason": string,"p_request_id"?: string }; Returns: Json
+                           },
 "register_pregnancy":
 { Args: { "p_estimated_weeks"?: number,"p_expected_due_date": string,"p_facility_id": string,"p_gravida": number,"p_lmp_date": string,"p_notes"?: string,"p_parity": number,"p_patient_id": string,"p_prior_visits_elsewhere"?: number,"p_referent_id"?: string,"p_risk_factors"?: string,"p_risk_level"?: string }; Returns: {
               "created_at": string,
@@ -5558,6 +5745,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"register_unknown_emergency":
+{ Args: { "p_accompanied_by"?: string,"p_arrival_mode": string,"p_arrived_at"?: string,"p_estimated_age": number,"p_estimated_age_months"?: number,"p_facility_id": string,"p_gender": string,"p_reason": string,"p_request_id"?: string }; Returns: Json
+                           },
 "reject_lab_sample":
 { Args: { "p_reason": string,"p_sample_id": string }; Returns: {
               "collected_at": string,
@@ -5970,6 +6160,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"revoke_emergency_outcome":
+{ Args: { "p_expected_updated_at": string,"p_reason": string,"p_visit_id": string }; Returns: Json
+                           },
 "save_anesthesia_record":
 { Args: { "p_anesthesia_type": string,"p_blood_loss_ml"?: number,"p_drugs": string,"p_expected_updated_at": string,"p_fluids"?: string,"p_incidents"?: string,"p_monitoring_notes"?: string,"p_surgery_id": string }; Returns: {
               "anesthesia_type": string | null,
@@ -6436,6 +6629,44 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"set_emergency_triage_level":
+{ Args: { "p_description"?: string,"p_level": number,"p_max_wait_minutes": number,"p_name": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"description": string | null,
+"id": string,
+"level": number,
+"max_wait_minutes": number,
+"name": string,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "emergency_triage_levels"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"set_emergency_triage_sign":
+{ Args: { "p_category": string,"p_id": string,"p_is_active"?: boolean,"p_level": number,"p_name": string }; Returns: {
+              "category": string,
+"created_at": string,
+"created_by": string | null,
+"id": string,
+"is_active": boolean,
+"level": number,
+"name": string,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "emergency_triage_signs"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "set_invoice_prior_authorization":
 { Args: { "p_invoice_id": string,"p_number": string }; Returns: {
               "admission_id": string | null,
@@ -6707,6 +6938,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"start_emergency_care":
+{ Args: { "p_expected_updated_at": string,"p_visit_id": string }; Returns: Json
+                           },
 "start_pharmacy_inventory":
 { Args: { "p_counted_on"?: string,"p_facility_id": string,"p_note"?: string,"p_product_ids"?: (string)[],"p_request_id"?: string }; Returns: {
               "approval_note": string | null,
@@ -6930,6 +7164,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"suggest_emergency_triage":
+{ Args: { "p_consciousness"?: string,"p_pain_score"?: number,"p_sign_ids"?: (string)[],"p_visit_id": string,"p_vitals"?: Json }; Returns: Json
+                           },
 "surgeries_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
               "patient_id": string,"patient_name": string,"patient_number": string,"planned_start_at": string,"service_active": boolean,"service_id": string,"service_name": string,"status": string,"surgery_id": string,"surgery_number": string,"tax_rate": number,"unit_price": number
@@ -7014,6 +7251,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"triage_emergency_patient":
+{ Args: { "p_allergies"?: string,"p_consciousness"?: string,"p_expected_updated_at": string,"p_level": number,"p_location"?: string,"p_notes"?: string,"p_override_reason"?: string,"p_pain_score"?: number,"p_sign_ids"?: (string)[],"p_visit_id": string,"p_vitals"?: Json }; Returns: Json
+                           },
 "undo_admission":
 { Args: { "p_admission_id": string,"p_expected_updated_at": string,"p_reason": string }; Returns: {
               "admission_number": string,
@@ -7103,6 +7343,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"update_emergency_visit":
+{ Args: { "p_allergies": string,"p_expected_updated_at": string,"p_in_observation": boolean,"p_location": string,"p_visit_id": string }; Returns: Json
+                           },
 "update_labor":
 { Args: { "p_delivery_id": string,"p_expected_updated_at": string,"p_labor_started_at": string,"p_notes": string,"p_room_id": string }; Returns: {
               "admission_notes": string | null,
