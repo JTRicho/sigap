@@ -15,6 +15,7 @@ import { ConsultationView } from '../components/ConsultationView'
 import { fromDetail, toPayload } from '../components/consultationForm'
 import { useAddAddendum, useConsultation, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
 import type { ConsultationDetail } from '../types'
+import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 
 /** Refus venant de la fin du passage (et non de la consultation) : on peut signer sans terminer. */
@@ -300,6 +301,8 @@ export function ConsultationPage() {
               <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={false} />
               <LabOrdersCard patientId={patient.id} deceased={patient.status === 'DECEASED'} origin={{ consultationId: c.id }}
                 title="Examens de cette consultation" />
+              <PatientHospitalizationsCard patientId={patient.id} deceased={patient.status === 'DECEASED'}
+                origin={{ encounterId: c.encounter_id }} />
             </aside>
           )}
         </div>

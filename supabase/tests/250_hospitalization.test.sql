@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(125);
+select plan(131);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -338,6 +338,8 @@ select pg_temp.login(5);
 select lives_ok($$select pg_temp.ask('DOSSOU')$$, 'demande pour la nouvelle chambre');
 select pg_temp.login(16);
 select lives_ok($$select pg_temp.admit('DOSSOU', 'MED-9-A', now() - interval '2 hours')$$, 'installé dans la nouvelle chambre');
+select is((select patient_birth_estimated::text || '/' || coalesce(patient_middle_name, '-') from public.bed_board(pg_temp.fac())
+           where bed_code = 'MED-9-A'), 'true/-', 'âge estimé signalé au tableau');
 select pg_temp.login(1);
 select throws_ok($$select public.save_room(r.id, r.facility_id, r.service_id, r.code, r.name, 'VIP', r.floor, true, r.updated_at)
                    from public.rooms r where r.code = 'MED-9'$$, '22023', null, 'catégorie figée tant qu''un lit est occupé');
@@ -345,6 +347,15 @@ select throws_ok($$select public.save_room(r.id, r.facility_id, r.service_id, r.
 -- ---------------------------------------------------------------------------
 -- Lecture et verrous
 -- ---------------------------------------------------------------------------
+select pg_temp.login(16);
+select lives_ok($$select pg_temp.move('DOSSOU', 'CHIR-1-D')$$, 'mis par erreur en chirurgie');
+select is((pg_temp.adm('DOSSOU')).service_id, pg_temp.svc('HCHIR'), 'le service suit la chambre');
+select lives_ok($$select public.undo_admission((pg_temp.adm('DOSSOU')).id, (pg_temp.adm('DOSSOU')).updated_at, 'Erreur')$$,
+                'installation annulée');
+select is((select service_id::text || '/' || patient_birth_estimated::text from public.admissions_waiting(pg_temp.fac())
+           where patient_last_name = 'DOSSOU'), pg_temp.svc('HMED')::text || '/true',
+          'la demande retrouve le service demandé par le médecin');
+select lives_ok($$select pg_temp.admit('DOSSOU', 'MED-1-D')$$, 'réinstallé');
 select pg_temp.login(3);
 select is_empty($$select 1 from public.discharges$$, 'l''aide-soignant ne lit pas les comptes rendus de sortie');
 select is_empty($$select 1 from public.admissions$$, 'ni le motif d''hospitalisation');
