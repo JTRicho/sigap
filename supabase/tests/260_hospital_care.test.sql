@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(134);
+select plan(143);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -40,8 +40,10 @@ begin
   perform pg_temp.login(5);
   perform public.request_admission(pg_temp.pid(p), pg_temp.fac(), pg_temp.svc('HMED'), 'URGENT', 'Paludisme grave',
                                    '00000000-0000-4000-8000-000000001005');
+  perform pg_temp.login(16);
   perform public.admit_patient((pg_temp.adm(p)).id, (pg_temp.adm(p)).updated_at,
                                (select b.id from public.beds b where b.code = p_bed), pg_temp.t0() - interval '1 hour');
+  perform pg_temp.login(5);
 end $$;
 create function pg_temp.freebed(p_n int) returns text language sql security definer as $$
   select b.code::text from public.beds b join public.rooms r on r.id = b.room_id join public.services s on s.id = r.service_id
@@ -113,8 +115,10 @@ select lives_ok($$select public.mark_care_error('VISIT', (select id from public.
 select throws_ok($$select public.mark_care_error('VISIT', (select id from public.inpatient_visits where observations = 'Erreur de patient'),
                    (select updated_at from public.inpatient_visits where observations = 'Erreur de patient'), 'x')$$, '22023', null, 'une seule fois');
 select throws_ok($$select public.mark_care_error('AUTRE', gen_random_uuid(), now(), 'x')$$, '22023', null, 'type inconnu');
+select pg_temp.login(16);
 select throws_ok($$select public.undo_admission((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, 'x')$$, '22023', null,
                  'installation non annulable quand des soins sont notés');
+select pg_temp.login(5);
 
 -- ---------------------------------------------------------------------------
 -- Prescriptions
@@ -257,7 +261,7 @@ select throws_ok($$select pg_temp.done('Ceftriaxone', 'infinity'::timestamptz)$$
 -- Une dose notée directement dans la pharmacie compte, puis se rattache sans être déduite deux fois.
 select public.record_pharmacy_administration((select v from t where k = 'C'), 1);
 select is((select count(*)::int from public.unlinked_administrations((pg_temp.adm('HOUNKPÈ')).id)), 1, 'administration hors plan visible');
-select lives_ok($$select pg_temp.done('Ceftriaxone', pg_temp.t0(), pg_temp.t0() + interval '10 minutes', p_products =>
+select lives_ok($$select pg_temp.done('Ceftriaxone', pg_temp.t0(), p_why => 'Donné en retard', p_products =>
                   jsonb_build_array(jsonb_build_object('administration_id', (select administration_id from public.unlinked_administrations((pg_temp.adm('HOUNKPÈ')).id)))))$$, 'rattachée au plan');
 select is(pg_temp.left_((select v from t where k = 'C')), 2::bigint, 'sans nouvelle déduction');
 select is((select count(*)::int from public.unlinked_administrations((pg_temp.adm('HOUNKPÈ')).id)), 0, 'plus rien hors plan');
@@ -279,6 +283,23 @@ select pg_temp.login(16);
 select throws_ok($$select public.correct_admission_time((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, now(), 'x')$$, '22023', null, 'heure plus tard refusée');
 select lives_ok($$select public.correct_admission_time((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, pg_temp.t0() - interval '3 hours', 'Saisi après coup')$$, 'installation avancée');
 select is((select start_at from public.bed_assignments where admission_id = (pg_temp.adm('HOUNKPÈ')).id), pg_temp.t0() - interval '3 hours', 'le lit suit');
+
+-- Le médicament compte selon le produit réellement donné, et selon son heure réelle.
+select pg_temp.login(5);
+select lives_ok($$select pg_temp.rx('MEDICATION', 'Gentamicine si besoin', 'AS_NEEDED', '80 mg', 'GENTA-80', p_case => 'Fièvre', p_min => 360, p_max => 1, p_start => pg_temp.t0())$$, 'gentamicine si besoin');
+select pg_temp.login(16);
+select public.record_pharmacy_administration((select v from t where k = 'G'), 1);
+select throws_like($$select pg_temp.done('Gentamicine si besoin', p_src => 'WARD_STOCK')$$, '%délai minimum%', 'dose notée dans la pharmacie : comptée');
+select throws_like($$select pg_temp.done('Ceftriaxone', pg_temp.t0() + interval '3 hours', pg_temp.t0() + interval '3 hours', p_products =>
+                   jsonb_build_array(jsonb_build_object('administration_id', (select administration_id from public.unlinked_administrations((pg_temp.adm('HOUNKPÈ')).id)))))$$,
+                   '%loin de l''heure prévue%pas celui qui est prescrit%', 'rattacher ne déplace pas l''heure réelle');
+select lives_ok($$select pg_temp.done('Ceftriaxone', pg_temp.t0() + interval '3 hours', p_why => 'Erreur de produit, médecin prévenu', p_products =>
+                   jsonb_build_array(jsonb_build_object('administration_id', (select administration_id from public.unlinked_administrations((pg_temp.adm('HOUNKPÈ')).id)))))$$, 'erreur de produit notée');
+select throws_like($$select pg_temp.done('Gentamicine si besoin', p_src => 'WARD_STOCK')$$, '%délai minimum%', 'elle compte toujours comme gentamicine');
+select pg_temp.login(5);
+select throws_like($$select pg_temp.rx('MEDICATION', 'Autre', 'ONCE', '80 mg', 'GENTA-80')$$, '%déjà prescrit ou donné%', 'et pour le médecin');
+select is((select count(*)::int from public.care_plan(pg_temp.fac(), now() + interval '18 hours', now() + interval '30 hours')
+           where planned_at > now() and planned_at < now() + interval '18 hours'), 0, 'le plan de demain ne montre pas les soins de ce soir');
 
 -- ---------------------------------------------------------------------------
 -- Arrêt, départ, décès
@@ -308,9 +329,11 @@ select throws_ok($$select public.perform_care((pg_temp.ord('Glycémie')).id, 'NO
 select pg_temp.login(5);
 select is(pg_temp.plan_('Toilette'), 'arrêté', 'prescription erronée : plus à faire');
 select lives_ok($$select public.order_discharge((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, 'HOME', 'Guéri', 'Évolution favorable')$$, 'sortie décidée');
+select pg_temp.login(16);
 select throws_ok($$select public.confirm_departure((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, pg_temp.t0() + interval '2 hours')$$,
                  '22023', 'Un soin a été fait après cette heure : corrigez l''heure de départ.', 'départ avant un soin fait refusé');
 select lives_ok($$select public.confirm_departure((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at)$$, 'départ');
+select pg_temp.login(5);
 select is(pg_temp.due('Ceftriaxone', now() + interval '1 minute', now() + interval '1 day'), 0, 'plus de soin après le départ');
 select throws_like($$select pg_temp.rx('DRESSING', 'x', 'INTERVAL', p_mins => 60)$$, 'Ce patient est déjà parti%', 'plus de prescription après le départ');
 select throws_like($$select pg_temp.rx('DRESSING', 'x', 'ONCE', p_start => now() + interval '1 hour')$$, 'Ce patient est déjà parti%', 'ni de soin à venir');
@@ -318,6 +341,15 @@ select lives_ok($$select pg_temp.rx('MEDICATION', 'Ordre oral', 'ONCE', '1 mg', 
 select pg_temp.login(16);
 select lives_ok($$select public.record_nursing_note((pg_temp.adm('HOUNKPÈ')).id, 'Parti avec sa famille')$$, 'transmission tardive possible');
 
+-- Deux séjours d'un même patient ne se chevauchent pas.
+select pg_temp.login(5);
+select throws_ok($$select public.record_inpatient_visit((pg_temp.adm('HOUNKPÈ')).id, 'x')$$, '22023', 'Indiquez l''heure de la visite.', 'pas de visite sans heure après le départ');
+select public.request_admission(pg_temp.pid('HOUNKPÈ'), pg_temp.fac(), pg_temp.svc('HMED'), 'URGENT', 'Rechute', '00000000-0000-4000-8000-000000001005');
+select pg_temp.login(16);
+select throws_like($$select public.admit_patient((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at,
+                   (select b.id from public.beds b join public.rooms r on r.id = b.room_id where r.service_id = pg_temp.svc('HMED') and b.status = 'AVAILABLE'
+                      and not exists (select 1 from public.bed_assignments x where x.bed_id = b.id and x.status = 'ACTIVE') limit 1), now() - interval '3 hours')$$,
+                   '%hospitalisation précédente%', 'pas de nouveau séjour avant la fin du précédent');
 select pg_temp.login(5);
 select lives_ok($$select pg_temp.rx('MONITORING', 'Tension', 'INTERVAL', p_mins => 60, p_start => pg_temp.t0(), p_patient => 'TOSSOU')$$, 'surveillance de TOSSOU');
 select public.order_discharge((pg_temp.adm('TOSSOU')).id, (pg_temp.adm('TOSSOU')).updated_at, 'DECEASED', 'Choc', 'Décès', p_died_at => pg_temp.t0() + interval '90 minutes');
