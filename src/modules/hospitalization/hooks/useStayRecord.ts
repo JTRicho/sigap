@@ -21,13 +21,14 @@ export function useStayRecord(admissionId: string) {
  */
 export function useRequestId(mutation: { error: Error | null; reset: () => void }) {
   const [id, setId] = useState(() => crypto.randomUUID())
+  const renew = () => setId(crypto.randomUUID())
   const onEdit = () => {
     if (mutation.error instanceof ServiceError && mutation.error.code !== null) {
       mutation.reset()
-      setId(crypto.randomUUID())
+      renew()
     }
   }
-  return { id, onEdit }
+  return { id, onEdit, renew }
 }
 
 export function useRecordVisit() {
@@ -37,7 +38,12 @@ export function useRecordNote() {
   return useWrite(service.recordNote)
 }
 export function useMarkError() {
-  return useWrite((v: { kind: 'VISIT' | 'NOTE'; entry: Versioned; reason: string }) => service.markError(v.kind, v.entry, v.reason))
+  const queryClient = useQueryClient()
+  return useWrite(async (v: { kind: service.EntryKind; entry: Versioned; reason: string }) => {
+    await service.markError(v.kind, v.entry, v.reason)
+    // Les produits déduits par le soin redeviennent disponibles au service.
+    if (v.kind === 'PERFORMANCE') void queryClient.invalidateQueries({ queryKey: ['pharmacy'] })
+  })
 }
 export function useSetAllergies() {
   return useWrite((v: { admission: Versioned; allergies: string }) => service.setAllergies(v.admission, v.allergies))

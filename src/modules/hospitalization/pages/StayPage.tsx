@@ -7,6 +7,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { patientFullName, patientOpenRecord, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { canCorrectTime, canStillUndo, installPath, TYPE_LABELS } from '../components/hospitalizationDisplay'
+import { CareSection } from '../components/CareSection'
 import { CorrectTimePanel, DeparturePanel, OrderDischargePanel, RevokeDischargePanel } from '../components/DischargePanels'
 import { DischargeSection } from '../components/DischargeSection'
 import { DeceasedBadge, Field, Notice, Section, StaleNotice, StatusBadge } from '../components/Parts'
@@ -197,6 +198,7 @@ function Stay({ admissionId }: { admissionId: string }) {
             <>
               <StaleNotice query={record} />
               <DischargeSection admissionId={a.id} discharges={record.data.discharges} />
+              <CareSection admission={a} ended={ended || deceased} />
               <div className="grid items-start gap-4 lg:grid-cols-2">
                 <VisitsSection admission={a} rows={record.data.visits} ended={ended} />
                 <NotesSection admission={a} rows={record.data.notes} />

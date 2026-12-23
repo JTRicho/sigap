@@ -27,6 +27,7 @@ vi.mock('./services/hospitalizationService', () => ({
   transferPatient: vi.fn(), cancelAdmission: vi.fn(), undoAdmission: vi.fn(), setBedStatus: vi.fn(),
 }))
 
+vi.mock('./services/careService', () => ({ getCarePlan: vi.fn(async () => []), listOrders: vi.fn(async () => []), listUnlinked: vi.fn(async () => []) }))
 vi.mock('./services/stayRecordService', () => ({ getStayRecord: vi.fn() }))
 
 const auth = vi.mocked(authService)
