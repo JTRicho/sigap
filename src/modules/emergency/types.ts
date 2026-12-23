@@ -1,4 +1,6 @@
 import type { Database } from '@/core/supabase/database.types'
+import type { AdmissionStatus, CareType, ProductSource } from '@/modules/hospitalization/types'
+import type { Patient } from '@/modules/patients/types'
 
 export type BoardRow = Database['public']['Functions']['emergency_board']['Returns'][number]
 export type TriageLevel = Pick<Database['public']['Tables']['emergency_triage_levels']['Row'], 'level' | 'name' | 'max_wait_minutes' | 'description'>
@@ -16,6 +18,9 @@ export interface VisitResult {
   status: string
   patient_id: string
   updated_at: string
+  /** Soins prescrits pas encore notés. */
+  open_cares?: number
+  consultation_id?: string
 }
 
 /** Passage visé et version lue à l'écran (renvoyée telle quelle à la base). */
@@ -56,4 +61,80 @@ export interface ArrivalFields {
   /** Vide : maintenant. */
   arrivedAt?: string
   accompaniedBy: string
+}
+
+// ---------------------------------------------------------------------------
+// Dossier d'un passage
+// ---------------------------------------------------------------------------
+type Tables = Database['public']['Tables']
+export type Outcome =
+  | 'HOME' | 'HOSPITALIZED' | 'SURGERY' | 'MATERNITY' | 'TRANSFERRED' | 'AGAINST_ADVICE' | 'ABSCONDED' | 'DECEASED'
+/** Suites décidées sans médecin des urgences. */
+export type AnyOutcome = Outcome | 'LEFT_WITHOUT_BEING_SEEN' | 'REDIRECTED'
+export type Visit = Omit<Tables['emergency_visits']['Row'], 'status' | 'outcome' | 'arrival_mode'> & {
+  status: VisitStatus | 'CLOSED' | 'CANCELLED'
+  outcome: AnyOutcome | null
+  arrival_mode: ArrivalMode
+}
+export type Triage = Omit<Tables['emergency_triages']['Row'], 'suggestion' | 'consciousness'> & {
+  suggestion: { label: string; level: number }[]
+  consciousness: Consciousness | null
+  authorName: string | null
+}
+export interface VisitConsultation {
+  id: string
+  consultation_number: string
+  encounter_id: string
+  status: 'DRAFT' | 'SIGNED'
+  consultation_date: string
+  doctor_id: string
+  doctorName: string | null
+}
+export interface VisitRecord {
+  visit: Visit
+  patient: Patient
+  registeredByName: string | null
+  careStartedByName: string | null
+  outcomeByName: string | null
+  departedByName: string | null
+  cancelledByName: string | null
+  admission: { id: string; admission_number: string; status: AdmissionStatus } | null
+  /** Du plus récent au plus ancien. */
+  triages: Triage[]
+  consultations: VisitConsultation[]
+}
+export interface PastVisit {
+  id: string
+  visit_number: string
+  status: Visit['status']
+  outcome: AnyOutcome | null
+  arrived_at: string
+  reason: string
+}
+
+export type CareStatus = 'ORDERED' | 'DONE' | 'NOT_DONE' | 'CANCELLED' | 'ENTERED_IN_ERROR'
+export type Care = Omit<Tables['emergency_cares']['Row'], 'care_type' | 'status' | 'verbal_status' | 'product_source'> & {
+  care_type: CareType
+  status: CareStatus
+  verbal_status: 'PENDING' | 'CONFIRMED' | 'DISPUTED' | null
+  product_source: ProductSource | null
+  orderedByName: string | null
+  performedByName: string | null
+  products: { name: string; quantity: number }[]
+}
+/** Ordre oral que le médecin connecté doit confirmer. */
+export interface PendingOrder {
+  id: string
+  visitId: string
+  label: string
+  performedAt: string
+  patientName: string
+}
+
+export interface EmergencyBilling {
+  status: 'TO_BILL' | 'WAIVER_PENDING' | 'DUE' | 'SETTLED' | 'NOTHING_DUE'
+  unbilled_consultation: boolean
+  unbilled_cares: number
+  amount_due: number
+  mismatched_cares: number
 }

@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(125);
+select plan(130);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -92,6 +92,10 @@ select throws_ok($$select pg_temp.rx('ZUN', 'DRESSING', 'Pansement compressif')$
 select throws_ok($$select pg_temp.oral('ZUN', 5, 'OTHER', 'Oxygène')$$, '22023', null, 'un médecin ne se donne pas d''ordre oral');
 select pg_temp.login(3);
 select throws_ok($$select pg_temp.oral('ZUN', 5, 'OTHER', 'Oxygène')$$, 'P0002', null, 'l''aide-soignant ne note pas de soin');
+select throws_ok($$select * from public.emergency_doctors(pg_temp.fac())$$, '42501', null, 'l''aide-soignant ne lit pas la liste des médecins');
+select throws_ok($$select * from public.emergency_unlinked_administrations((select v.visit_id from public.emergency_board(pg_temp.fac()) v limit 1))$$, 'P0002', null, 'ni les produits donnés');
+select pg_temp.login(16);
+select set_eq($$select user_id from public.emergency_doctors(pg_temp.fac())$$, array[pg_temp.usr(5), pg_temp.usr(13), pg_temp.usr(17)], 'médecins qui prescrivent aux urgences');
 select pg_temp.login(16);
 select throws_ok($$select pg_temp.oral('ZUN', 4, 'OTHER', 'Oxygène')$$, '22023', 'Choisissez le médecin qui a donné l''ordre.', 'le caissier n''est pas médecin');
 select throws_ok($$select pg_temp.oral('ZUN', 5, 'MEDICATION', 'Adrénaline')$$, '22023', 'Indiquez la dose.', 'dose obligatoire');
@@ -157,7 +161,9 @@ select is((pg_temp.c('Ceftriaxone')).status::text, 'ORDERED', 'le soin se repré
 -- Déjà noté dans la pharmacie : rattaché sans seconde déduction, et laissé en place si le soin est une erreur.
 select public.record_pharmacy_administration((select v from t where k = 'C'), 1, pg_temp.pid('ZUN'));
 insert into t select 'A', id from public.pharmacy_administrations where patient_id = pg_temp.pid('ZUN') and status = 'RECORDED';
+select is((select count(*)::int from public.emergency_unlinked_administrations((pg_temp.v('ZUN')).id)), 1, 'produit noté seulement dans la pharmacie : montré');
 select lives_ok($$select pg_temp.done('Ceftriaxone', '1 g', null, jsonb_build_array(jsonb_build_object('administration_id', (select v from t where k = 'A'))))$$, 'administration rattachée');
+select is((select count(*)::int from public.emergency_unlinked_administrations((pg_temp.v('ZUN')).id)), 0, 'rattaché : plus montré');
 select is(pg_temp.left_((select v from t where k = 'C')), 2::bigint, 'sans nouvelle déduction');
 select throws_ok($$select pg_temp.done('Tension')$$, '22023', 'Indiquez le résultat relevé.', 'résultat obligatoire');
 select lives_ok($$select pg_temp.done('Tension', p_res => '12/8')$$, 'tension notée');

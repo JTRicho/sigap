@@ -19,6 +19,7 @@ function isTicketError(error: Error | null): boolean {
  * Saisie des constantes d'un patient.
  * Depuis la file : ?patient=…&venue=…&ticket=…&suite=Caisse → enregistre et termine le passage.
  * Depuis la fiche : ?patient=… → enregistre seulement.
+ * Depuis les urgences : ?patient=…&venue=…&urgence=… → enregistre et revient au dossier des urgences.
  */
 export function VitalsEntryPage() {
   const [params] = useSearchParams()
@@ -32,7 +33,8 @@ export function VitalsEntryPage() {
   const record = useRecordVitals()
   const [withoutTicket, setWithoutTicket] = useState(false)
   const patient = data?.patient
-  const backTo = ticketId ? '/file-attente' : `/patients/${patientId}`
+  const emergencyId = params.get('urgence')
+  const backTo = ticketId ? '/file-attente' : emergencyId ? `/urgences/${encodeURIComponent(emergencyId)}` : `/patients/${patientId}`
 
   return (
     <ModulePage color="vitals" title="Prise des constantes" icon="pulse">

@@ -51,20 +51,22 @@ export function useSuggestion(visitId: string, findings: TriageFindings) {
   return { ...query, stale: text !== debounced || query.isPlaceholderData || query.isFetching }
 }
 
+/** Une prise en charge, un décès ou un soin se voit aussi ailleurs. */
+const OTHERS = ['patients', 'queue', 'vitals', 'consultations', 'hospitalization', 'pharmacy']
+
 /**
  * Toute écriture périme les écrans touchés (tableau, fiche patient, file d'attente), réussie ou non.
  * « always » : sans réseau, l'écriture échoue tout de suite, au lieu de partir plus tard avec une heure fausse.
  */
-function useWrite<V, R>(mutationFn: (v: V) => Promise<R>) {
+export function useWrite<V, R>(mutationFn: (v: V) => Promise<R>) {
   const queryClient = useQueryClient()
   return useMutation({
     networkMode: 'always',
     mutationFn: (v: V) => mutationFn(v),
     onSettled: () => {
       // Les niveaux et les signes ne changent pas : les relire ici viderait un écran en cours de saisie si le réseau tombe.
-      for (const queryKey of [['emergency', 'board'], ['emergency', 'suggestion'], ['patients'], ['queue'], ['vitals']]) {
-        void queryClient.invalidateQueries({ queryKey })
-      }
+      void queryClient.invalidateQueries({ predicate: ({ queryKey: [module, kind] }) =>
+        (module === 'emergency' && !['levels', 'signs', 'doctors'].includes(String(kind))) || OTHERS.includes(String(module)) })
     },
   })
 }
