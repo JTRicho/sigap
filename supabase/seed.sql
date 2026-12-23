@@ -711,3 +711,18 @@ with r as (
 insert into public.beds (organization_id, facility_id, room_id, code)
 select r.organization_id, r.facility_id, r.id, r.code || '-' || chr(64 + n)
 from r cross join lateral generate_series(1, case r.room_type when 'WARD' then 4 when 'DOUBLE' then 2 else 1 end) n;
+
+-- -----------------------------------------------------------------------------
+-- Prix des nuits d'hospitalisation (FICTIFS), par catégorie de chambre.
+-- -----------------------------------------------------------------------------
+insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price) values
+  ('00000000-0000-4000-8000-000000000001', 'NUIT-COMMUNE', 'Nuit en salle commune',          'HOSPITALIZATION',  5000,  6000),
+  ('00000000-0000-4000-8000-000000000001', 'NUIT-DOUBLE',  'Nuit en chambre à deux lits',    'HOSPITALIZATION', 10000, 12000),
+  ('00000000-0000-4000-8000-000000000001', 'NUIT-INDIV',   'Nuit en chambre individuelle',   'HOSPITALIZATION', 20000, 22000),
+  ('00000000-0000-4000-8000-000000000001', 'NUIT-VIP',     'Nuit en chambre VIP',            'HOSPITALIZATION', 40000, 45000),
+  ('00000000-0000-4000-8000-000000000001', 'NUIT-SI',      'Nuit en soins intensifs',        'HOSPITALIZATION', 50000, 55000);
+insert into public.room_night_rates (organization_id, room_type, service_catalog_id)
+select '00000000-0000-4000-8000-000000000001', v.room_type, c.id
+from (values ('WARD', 'NUIT-COMMUNE'), ('DOUBLE', 'NUIT-DOUBLE'), ('PRIVATE', 'NUIT-INDIV'), ('VIP', 'NUIT-VIP'),
+             ('INTENSIVE_CARE', 'NUIT-SI')) as v (room_type, code)
+join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;

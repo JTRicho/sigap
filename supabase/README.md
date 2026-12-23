@@ -241,3 +241,12 @@ Soins :
 | `mark_care_error(type, saisie, date lue, motif)` | l'auteur signale une visite, une transmission ou un soin saisi par erreur |
 | `care_plan(établissement, début, fin, hospitalisation, service)` | plan de soins : heures prévues (calculées), soins oubliés des 24 dernières heures et soins notés |
 | `unlinked_administrations(hospitalisation)` | produits donnés sans passer par le plan de soins, à rattacher |
+
+Facturation des nuits (une nuit = minuit passé, au prix de la chambre occupée à minuit ; une nuit au minimum) :
+
+| Fonction | Rôle |
+| --- | --- |
+| `admissions_to_bill(établissement)` | séjours qui ont des nuits à facturer, sorties décidées d'abord (`billing.create`) |
+| `bill_admission(...)`, `request_admission_waiver(...)` | encaisse les nuits pas encore facturées, ou demande une dispense ; plusieurs factures possibles par séjour |
+| `admission_billing(hospitalisation)` | nuits à facturer, reste à payer, nuits facturées qui ne correspondent plus au séjour |
+| `set_room_night_rate(catégorie, acte)` | acte facturé pour une nuit (`billing.manage_prices`) |
