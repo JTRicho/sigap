@@ -166,7 +166,7 @@ export function useInvoiceAndPay() {
         queryClient.invalidateQueries({ queryKey: ['surgery'] }),
         queryClient.invalidateQueries({ queryKey: ['maternity'] }),
         queryClient.invalidateQueries({ queryKey: ['lab'] }),
-      queryClient.invalidateQueries({ queryKey: ['hospitalization'] }),
+        queryClient.invalidateQueries({ queryKey: ['hospitalization'] }),
       ]),
     onError: (error) => {
       // Un prix, la carte ou ses taux ont changé entre-temps (40001) : on recharge le catalogue
@@ -175,12 +175,15 @@ export function useInvoiceAndPay() {
         return Promise.all([
           queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
+          queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] }),
         ])
       }
       // Forfait refusé (déjà facturé ailleurs, intervention annulée…) : les listes de la caisse se mettent à jour.
       if (error instanceof ServiceError && error.code === '22023') {
         void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
         void queryClient.invalidateQueries({ queryKey: ['cash', 'deliveries-to-bill'] })
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'lab-orders-to-bill'] })
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] })
       }
       // Session clôturée entre-temps (par le directeur financier…) : l'écran le montrera.
       if (error instanceof ServiceError && error.message.includes('session de caisse')) {
@@ -261,11 +264,14 @@ export function useRequestWaiver() {
       if (error instanceof ServiceError && error.code === '22023') {
         void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
         void queryClient.invalidateQueries({ queryKey: ['cash', 'deliveries-to-bill'] })
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'lab-orders-to-bill'] })
+        void queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] })
       }
       if (error instanceof ServiceError && (error.code === '40001' || error.code === '40P01')) {
         return Promise.all([
           queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
+          queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] }),
         ])
       }
     },
@@ -305,5 +311,14 @@ export function useSetPriorAuthorization() {
         queryClient.invalidateQueries({ queryKey: ['billing'] }),
         queryClient.invalidateQueries({ queryKey: ['finance', 'receivables'] }),
       ]),
+  })
+}
+
+/** Annule une facture d'hospitalisation sans paiement (billing.cancel) : elle ne figure dans aucune session de caisse. */
+export function useCancelUnpaidInvoice() {
+  const invalidate = useInvalidateBilling()
+  return useMutation({
+    mutationFn: (v: { invoiceId: string; reason: string }) => service.cancelUnpaidInvoice(v.invoiceId, v.reason),
+    onSettled: invalidate,
   })
 }

@@ -163,7 +163,7 @@ function Stay({ admissionId }: { admissionId: string }) {
             </Notice>
           )}
           <Summary detail={data} />
-          {(inBed || status === 'DISCHARGED') && <StayPayment admissionId={a.id} />}
+          {(inBed || status === 'DISCHARGED') && <StayPayment admissionId={a.id} present={inBed} />}
           {!panel && (
             <div className="flex flex-wrap gap-2">
               {waiting && !deceased && here && (canAdmit || canManage) && (

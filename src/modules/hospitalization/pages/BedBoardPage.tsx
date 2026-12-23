@@ -103,6 +103,7 @@ export function BedBoardPage() {
   const { user } = useAuth()
   const canRequest = useCan('hospitalization.request')
   const canOpen = useCan('hospitalization.view_record')
+  const canManageRooms = useCan('admin.manage_settings')
   const facilityId = user?.facilityId ?? ''
   const waiting = useWaiting(facilityId)
   const board = useBedBoard(facilityId)
@@ -126,6 +127,7 @@ export function BedBoardPage() {
               Plan de soins du service
             </Link>
           )}
+          {canManageRooms && <Link to="/hospitalisation/chambres" className="ml-4 text-sm underline">Chambres et lits</Link>}
           {canRequest && (
             <p className="text-sm text-slate-700">
               Pour demander une hospitalisation, ouvrez le dossier du patient (menu <Link to="/patients" className="underline">Patients</Link>)

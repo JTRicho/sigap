@@ -11,11 +11,12 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { formatFcfa, parseAmount } from '../components/money'
 import { invoiceDuePath, isTicketError } from '../components/cashPaths'
 import { useOpenEncounter } from '@/modules/queue/hooks/useQueues'
-import { stayToForfait } from '../components/stayBilling'
+import { nightsText } from '../components/nights'
+import { stayNights, stayToForfait } from '../components/stayBilling'
 import { WaiverFields } from '../components/WaiverFields'
 import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
 import { useCatalog, useDeliveriesToBill, useLabOrdersToBill, useEncounterOpenInvoice, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useStaysToBill, useSurgeriesToBill } from '../hooks/useCash'
-import type { CatalogItem, DraftLine, ForfaitToBill, PaymentMethod } from '../types'
+import type { CatalogItem, DraftLine, ForfaitToBill, PaymentMethod, StayToBill } from '../types'
 
 const FORFAIT_TITLES: Record<ForfaitToBill['kind'], (n: string) => string> = {
   surgery: (n) => `Forfait de l’intervention ${n}`,
@@ -71,19 +72,31 @@ interface FormProps {
   /** Forfait du bloc ou d'accouchement : une seule ligne, fixe (ni ajout, ni retrait, ni quantité). */
   forfait?: ForfaitToBill
   /** Séjour : le relire quand la base dit que le total a changé (soin noté ou corrigé entre-temps). */
-  onReload?: () => void
+  onReload?: (kept: KeptEntry) => void
+  /** Saisie gardée après cette relecture. */
+  kept?: KeptEntry | null
+  reloadError?: string | null
 }
 
-function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo, forfait, onReload }: FormProps) {
+/** Ce que le caissier a déjà saisi, repris après une relecture du séjour. */
+interface KeptEntry {
+  mode: 'pay' | 'waiver'
+  waiver: WaiverDraft
+  methodId: string
+  reference: string
+  previousToPay: number
+}
+
+function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo, forfait, onReload, kept, reloadError }: FormProps) {
   const navigate = useNavigate()
   const pay = useInvoiceAndPay()
   const defaultItem = catalog.find((c) => c.code === DEFAULT_SERVICE_CODE)
   const [lines, setLines] = useState<DraftLine[]>(
     forfait ? forfait.serviceIds.map((serviceId) => ({ serviceId, quantity: forfait.quantities?.[serviceId] ?? 1 })) : defaultItem ? [{ serviceId: defaultItem.id, quantity: 1 }] : [],
   )
-  const [methodId, setMethodId] = useState(methods.find((m) => m.method_type === 'CASH')?.id ?? methods[0]?.id ?? '')
+  const [methodId, setMethodId] = useState(kept?.methodId ?? methods.find((m) => m.method_type === 'CASH')?.id ?? methods[0]?.id ?? '')
   const [receivedText, setReceivedText] = useState('')
-  const [reference, setReference] = useState('')
+  const [reference, setReference] = useState(kept?.reference ?? '')
   const [withoutTicket, setWithoutTicket] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [toAdd, setToAdd] = useState('')
@@ -96,8 +109,8 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const waiverKey = forfait ? null : requestKey(userId, patientId, ticketId, 'waiver')
   const [waiverRequestId] = useState(() => loadRequestId(waiverKey))
   const askWaiver = useRequestWaiver()
-  const [mode, setMode] = useState<'pay' | 'waiver'>('pay')
-  const [waiver, setWaiver] = useState<WaiverDraft>({ reason: '', comment: '' })
+  const [mode, setMode] = useState<'pay' | 'waiver'>(kept?.mode ?? 'pay')
+  const [waiver, setWaiver] = useState<WaiverDraft>(kept?.waiver ?? { reason: '', comment: '' })
 
   const method = methods.find((m) => m.id === methodId)
   const isCash = method?.method_type === 'CASH'
@@ -212,8 +225,11 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const serverError = pay.error?.message ?? quote.error?.message
   const refused = pay.error ?? askWaiver.error
   // Un autre soin noté, corrigé ou déjà facturé : la liste gardée à l'écran est dépassée.
-  const reload = onReload && refused instanceof ServiceError && (refused.code === '40001' || refused.code === '22023') && (
-    <Button variant="outline" onClick={onReload}>Relire le séjour et recommencer</Button>
+  const reload = onReload && refused instanceof ServiceError && (refused.code === '40001' || /^(Rien à facturer|Aucun prix)/.test(refused.message)) && (
+    <>
+      <Button variant="outline" onClick={() => onReload({ mode, waiver, methodId, reference, previousToPay: toPay })}>Relire le séjour et recommencer</Button>
+      {reloadError && <p role="alert" className="text-sm text-red-800">{reloadError}</p>}
+    </>
   )
   const submitLabel = useTicket ? (nextName ? `Encaisser et envoyer à : ${nextName}` : 'Encaisser et terminer le passage') : 'Encaisser'
   return (
@@ -300,6 +316,12 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
             />
             <Button variant="dark" disabled={!toAdd} onClick={addLine}>Ajouter</Button>
           </div>
+        )}
+        {kept && quoteReady && (
+          <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            Séjour relu : le montant à payer {toPay === kept.previousToPay ? `reste ${formatFcfa(toPay)}` : `passe de ${formatFcfa(kept.previousToPay)} à ${formatFcfa(toPay)}`}.
+            {kept.reference && ' Si le patient a déjà payé l’ancien montant par téléphone ou par carte, prévenez le directeur financier avant de continuer.'}
+          </p>
         )}
         {forfait?.stay?.left && (
           <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
@@ -403,10 +425,10 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
  * Forfait du bloc : ?patient=…&intervention=… → une seule ligne, le forfait de l'intervention.
  * Forfait d'accouchement : ?patient=…&accouchement=… → le forfait du mode d'accouchement.
  * Examens : ?patient=…&examens=… → un acte par examen de la demande.
- * Séjour : ?patient=…&sejour=…(&partie=nuits|soins) → ses nuits et ses soins pas encore facturés.
+ * Séjour : ?patient=…&sejour=…(&partie=nuits|soins)(&jusqu=AAAA-MM-JJ) → ses nuits (jusqu'à cette date) et ses soins pas encore facturés.
  */
 export function InvoiceNewPage() {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const patientId = params.get('patient') ?? ''
   const encounterId = params.get('venue') ?? undefined
   const ticketId = params.get('ticket') ?? undefined
@@ -417,6 +439,7 @@ export function InvoiceNewPage() {
   const stayId = surgeryId || deliveryId || labOrderId ? '' : (params.get('sejour') ?? '')
   const partParam = params.get('partie')
   const stayPart = partParam === 'nuits' ? 'nights' : partParam === 'soins' ? 'cares' : 'all'
+  const stayUntil = params.get('jusqu') ?? undefined
   const forfaitId = surgeryId || deliveryId || labOrderId || stayId
   const { user } = useAuth()
   const session = useMyOpenSession(user?.userId ?? '')
@@ -437,21 +460,26 @@ export function InvoiceNewPage() {
       ? { kind: 'delivery', id: deliveryFound.delivery_id, number: deliveryFound.delivery_number, serviceIds: deliveryFound.service_id ? [deliveryFound.service_id] : [] }
       : labFound
         ? { kind: 'lab', id: labFound.lab_order_id, number: labFound.order_number, serviceIds: labFound.items.map((i) => i.service_id) }
-        : stayFound ? stayToForfait(stayFound, stayPart) : undefined
+        : undefined
   // Gardée une fois trouvée : la ligne ne disparaît pas de l'écran quand la liste est rafraîchie
   // (pendant l'encaissement) ; si un autre poste l'a facturée entre-temps, la base le dira.
   const [keptRow, setKeptRow] = useState<ForfaitToBill | undefined>(undefined)
-  // Séjour : le nombre de lectures demandées fait repartir le formulaire de la liste à jour.
-  const [reloads, setReloads] = useState(0)
   if (foundRow && foundRow.id !== keptRow?.id) setKeptRow(foundRow)
-  const reloadStay = () => {
-    void stays.refetch().then(({ data }) => {
-      const fresh = data?.find((t) => t.admission_id === stayId && t.patient_id === patientId)
-      setKeptRow(fresh && stayToForfait(fresh, stayPart))
-      setReloads((n) => n + 1)
+  // Séjour : même règle, avec une relecture demandée par le caissier quand la base refuse un total dépassé.
+  // « count » fait repartir le formulaire des lignes à jour ; « entry » lui rend ce qui était déjà saisi.
+  const [keptStay, setKeptStay] = useState<StayToBill | undefined>(undefined)
+  const [reread, setReread] = useState<{ stayId: string; count: number; entry: KeptEntry | null; error: string | null }>({ stayId: '', count: 0, entry: null, error: null })
+  if (stayFound && stayFound.admission_id !== keptStay?.admission_id && reread.stayId !== stayId) setKeptStay(stayFound)
+  const stayRow = keptStay?.admission_id === stayId && stayId !== '' ? keptStay : undefined
+  const reloadStay = (entry: KeptEntry) => {
+    void stays.refetch().then(({ data, error }) => {
+      if (error) return setReread((r) => ({ ...r, error: error.message }))
+      setKeptStay(data?.find((t) => t.admission_id === stayId && t.patient_id === patientId))
+      setReread((r) => ({ stayId, count: r.count + 1, entry, error: null }))
     })
   }
-  const forfaitRow = keptRow?.id === forfaitId && forfaitId !== '' ? keptRow : foundRow
+  const nights = stayRow && stayPart !== 'cares' ? stayNights(stayRow) : []
+  const forfaitRow = stayRow ? stayToForfait(stayRow, stayPart, stayUntil) : keptRow?.id === forfaitId && forfaitId !== '' ? keptRow : foundRow
   const patientQuery = usePatient(patientId)
   const catalog = useCatalog()
   const methods = usePaymentMethods()
@@ -464,7 +492,8 @@ export function InvoiceNewPage() {
   const lookupEncounter = forfaitId ? '' : (encounterId ?? openEncounter.data?.encounter.id ?? '')
   const openInvoice = useEncounterOpenInvoice(lookupEncounter)
   const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error ?? openEncounter.error
-    ?? toBill.error
+    // Une relecture automatique ratée ne ferme pas un encaissement commencé.
+    ?? (forfaitRow ? null : toBill.error)
   // Relue à l'ouverture de l'écran : une facture annulée entre-temps ne renvoie pas vers elle.
   if (openInvoice.data && openInvoice.isFetchedAfterMount) {
     return <Navigate to={invoiceDuePath(openInvoice.data, ticketId, nextName, backTo)} replace />
@@ -491,7 +520,7 @@ export function InvoiceNewPage() {
         <p className="text-slate-700">
           {surgeryId ? 'Cette intervention n’est plus à facturer (déjà facturée ou annulée).'
             : deliveryId ? 'Cet accouchement n’est pas (ou plus) à facturer dans votre établissement.'
-              : stayId ? 'Cette hospitalisation n’a plus rien à encaisser (déjà facturé).'
+              : stayId ? 'Cette hospitalisation n’a rien à encaisser pour l’instant.'
               : 'Ces examens ne sont pas (ou plus) à encaisser dans votre établissement (déjà facturés ou demande annulée).'}{' '}
           <Link to="/caisse" className="font-medium text-(--mod) underline">Revenir à la caisse</Link>
         </p>
@@ -510,10 +539,22 @@ export function InvoiceNewPage() {
               <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
             </p>
           </div>
+          {nights.length > 1 && (
+            <SelectField label="Nuits à payer maintenant" className="max-w-md" value={stayUntil && nights.includes(stayUntil) ? stayUntil : nights.at(-1)}
+              options={nights.map((n, i) => ({ value: n, label: `${i + 1} nuit${i > 0 ? 's' : ''} sur ${nights.length}, ${nightsText(nights.slice(0, i + 1))}` }))}
+              onChange={(e) => {
+                const next = new URLSearchParams(params)
+                next.set('jusqu', e.target.value)
+                setReread((r) => ({ ...r, entry: null }))
+                setParams(next, { replace: true })
+              }} />
+          )}
           <InvoiceForm
             // Un autre forfait (lien suivi sans quitter la page) : formulaire neuf, avec sa ligne et ses identifiants.
-            key={forfaitRow ? `${forfaitRow.kind}:${forfaitRow.id}:${stayPart}:${reloads}` : 'actes'}
+            key={forfaitRow ? `${forfaitRow.kind}:${forfaitRow.id}:${stayPart}:${stayUntil ?? ''}:${reread.count}` : 'actes'}
             onReload={stayId ? reloadStay : undefined}
+            kept={reread.stayId === stayId ? reread.entry : null}
+            reloadError={reread.error}
             userId={user.userId}
             patientId={patientId}
             facilityId={user.facilityId}

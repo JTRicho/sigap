@@ -30,6 +30,21 @@ function RoomForm({ room, facilityId, services, onDone, onClose }: {
   const [floor, setFloor] = useState(room?.floor ?? '')
   const [active, setActive] = useState(room?.is_active ?? true)
   const [formError, setFormError] = useState<string | null>(null)
+  // Modifiée par un collègue : ce qu'on n'a pas touché prend sa valeur, le reste garde la saisie.
+  const [opened, setOpened] = useState(room)
+  const resume = () => {
+    if (room && opened) {
+      if (code === opened.code) setCode(room.code)
+      if (name === opened.name) setName(room.name)
+      if (serviceId === opened.service_id) setServiceId(room.service_id)
+      if (type === opened.room_type) setType(room.room_type as RoomType)
+      if (floor === (opened.floor ?? '')) setFloor(room.floor ?? '')
+      if (active === opened.is_active) setActive(room.is_active)
+      setOpened(room)
+    }
+    setVersion(room?.updated_at)
+    save.reset()
+  }
   // Un service désactivé depuis reste affiché pour la chambre qui l'utilise.
   const options = room && !services.some((s) => s.id === room.service_id) ? [...services, { id: room.service_id, name: room.serviceName }] : services
   return (
@@ -50,7 +65,7 @@ function RoomForm({ room, facilityId, services, onDone, onClose }: {
           <TextField label="Code" maxLength={20} value={code} placeholder="ex. MED-3" onChange={(e) => setCode(e.target.value)} />
           <TextField label="Nom" maxLength={100} value={name} placeholder="ex. Médecine, chambre 3" onChange={(e) => setName(e.target.value)} />
           <TextField label="Étage (facultatif)" maxLength={30} value={floor} onChange={(e) => setFloor(e.target.value)} />
-          <SelectField label="Service" value={serviceId} placeholder="— choisir —" options={options.map((s) => ({ value: s.id, label: s.name }))}
+          <SelectField label="Service où dorment les patients" value={serviceId} placeholder="— choisir —" options={options.map((s) => ({ value: s.id, label: s.name }))}
             onChange={(e) => setServiceId(e.target.value)} />
           <SelectField label="Catégorie (fixe le prix de la nuit)" value={type} placeholder="— choisir —"
             options={(Object.keys(ROOM_TYPE_LABELS) as RoomType[]).map((t) => ({ value: t, label: ROOM_TYPE_LABELS[t] }))}
@@ -61,7 +76,7 @@ function RoomForm({ room, facilityId, services, onDone, onClose }: {
             </label>
           )}
         </fieldset>
-        <WriteError message={formError} error={save.error} onResume={() => { setVersion(room?.updated_at); save.reset() }} />
+        <WriteError message={formError} error={save.error} onResume={resume} />
         <div className="flex gap-2">
           <Button type="submit" variant="module" disabled={save.isPending}>Enregistrer la chambre</Button>
           <Button variant="outline" disabled={save.isPending} onClick={onClose}>Fermer</Button>
@@ -77,6 +92,16 @@ function BedForm({ room, bed, onDone, onClose }: { room: RoomDetail; bed: Bed | 
   const [code, setCode] = useState(bed?.code ?? `${room.code}-`)
   const [type, setType] = useState<BedType>((bed?.bed_type as BedType | undefined) ?? 'STANDARD')
   const [formError, setFormError] = useState<string | null>(null)
+  const [opened, setOpened] = useState(bed)
+  const resume = () => {
+    if (bed && opened) {
+      if (code === opened.code) setCode(bed.code)
+      if (type === opened.bed_type) setType(bed.bed_type as BedType)
+      setOpened(bed)
+    }
+    setVersion(bed?.updated_at)
+    save.reset()
+  }
   return (
     <form noValidate aria-label={bed ? `Modifier le lit ${bed.code}` : `Nouveau lit, chambre ${room.code}`}
       className="mt-2 flex flex-wrap items-end gap-3 rounded-sm border border-slate-300 bg-slate-50 p-3" onSubmit={(e) => {
@@ -92,7 +117,7 @@ function BedForm({ room, bed, onDone, onClose }: { room: RoomDetail; bed: Bed | 
         options={(Object.keys(BED_TYPES) as BedType[]).map((t) => ({ value: t, label: BED_TYPES[t] }))} onChange={(e) => setType(e.target.value as BedType)} />
       <Button type="submit" variant="module" disabled={save.isPending}>Enregistrer le lit</Button>
       <Button variant="outline" disabled={save.isPending} onClick={onClose}>Fermer</Button>
-      <div className="w-full"><WriteError message={formError} error={save.error} onResume={() => { setVersion(bed?.updated_at); save.reset() }} /></div>
+      <div className="w-full"><WriteError message={formError} error={save.error} onResume={resume} /></div>
     </form>
   )
 }
@@ -137,7 +162,8 @@ function BedLine({ room, bed, open, onOpen, onDone }: {
         {status !== 'AVAILABLE' && <span className="font-semibold text-amber-900">{OCCUPANCY_LABELS[status]}{bed.status_reason && ` : ${bed.status_reason}`}</span>}
         <span className="ml-auto flex gap-3">
           <button type="button" className="underline" onClick={() => onOpen(`edit ${bed.id}`)}>Modifier<span className="sr-only"> le lit {bed.code}</span></button>
-          {status === 'AVAILABLE'
+          {status === 'CLEANING' && <span className="text-slate-600">remis en service par le service, après nettoyage</span>}
+          {status === 'AVAILABLE' || status === 'CLEANING'
             ? <button type="button" className="underline" onClick={() => onOpen(`off ${bed.id}`)}>Mettre hors service<span className="sr-only"> le lit {bed.code}</span></button>
             : (
               <button type="button" className="underline" disabled={back.isPending}
@@ -168,13 +194,17 @@ export function RoomsPage() {
   const done = (m: string) => { setOpen(null); setMessage(m) }
   return (
     <ModulePage color="hospitalization" title="Chambres et lits" icon="bed">
+      {!facilityId ? (
+        <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : il faut en choisir un pour gérer les chambres.</p>
+      ) : (
       <div className="max-w-5xl space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="module" disabled={!services.data} onClick={() => show('new')}>Ajouter une chambre</Button>
           {canSeeBoard && <Link to="/hospitalisation" className="ml-auto text-sm underline">Retour au tableau des lits</Link>}
         </div>
         <p className="text-sm text-slate-700">
-          Une chambre ou un lit ne se supprime pas : on le met hors service. Un lit occupé ou réservé ne peut pas changer.
+          Une chambre ou un lit ne se supprime pas. Pour fermer une chambre : « Modifier », puis décocher « Chambre en service ».
+          Un lit occupé ou réservé ne peut pas être mis hors service, et sa chambre ne peut changer ni de service ni de catégorie.
         </p>
         <div role="status">{message && <Notice tone="info">{message}</Notice>}</div>
         {services.isError && <Notice tone="error">{services.error.message}</Notice>}
@@ -203,6 +233,7 @@ export function RoomsPage() {
                 </Section>
               ))}
       </div>
+      )}
     </ModulePage>
   )
 }

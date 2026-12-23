@@ -128,7 +128,7 @@ export const APP_MODULES: AppModule[] = [
     icon: 'bed',
     // L'administrateur y gère les chambres et les lits.
     anyOf: ['hospitalization.view', 'admin.manage_settings'],
-    description: 'Tableau des lits, demandes d’hospitalisation, installation et séjours.',
+    description: 'Tableau des lits, demandes, séjours, soins ; chambres et lits pour l’administrateur.',
   },
   {
     key: 'maternity',

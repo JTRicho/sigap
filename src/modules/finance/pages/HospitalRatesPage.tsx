@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -62,8 +63,9 @@ export function HospitalRatesPage() {
       <div className="max-w-4xl space-y-6">
         {canSeeInvoices && user?.facilityId && <StaysToCheck facilityId={user.facilityId} />}
         <p className="text-sm text-slate-700">
-          Choisissez l’acte facturé pour chaque nuit et chaque soin d’hospitalisation. Le montant se change dans l’onglet « Catalogue des prix ».
-          Un changement s’applique à tout ce qui n’est pas encore encaissé, même pour des nuits déjà passées.
+          Choisissez l’acte facturé pour chaque nuit et chaque soin d’hospitalisation. Le montant se change dans le{' '}
+          <Link to="/finances/catalogue" className="underline">catalogue des prix</Link>. Un changement s’applique à tout ce qui n’est pas encore facturé, même pour des nuits
+          déjà passées ; une facture déjà faite garde son prix. Un acte ne sert que pour une seule ligne : pour en changer, ajoutez-le d’abord au catalogue.
         </p>
         {error ? <p role="alert" className="text-red-800">{error.message}</p>
           : !catalog.data || !rates.data ? <p className="text-slate-600">Chargement…</p> : (
@@ -80,7 +82,7 @@ export function HospitalRatesPage() {
               </section>
               <section aria-labelledby="prix-soins">
                 <h2 id="prix-soins" className="font-semibold text-(--mod)">Prix d’un soin, par type</h2>
-                <p className="text-xs text-slate-600">Actes de la catégorie « soins infirmiers » du catalogue. Un prix de 0 FCFA rend le soin gratuit.</p>
+                <p className="text-xs text-slate-600">Actes de la catégorie « soins infirmiers » du catalogue. Pour un soin gratuit, mettez 0 FCFA aux deux prix, assuré et non assuré.</p>
                 <ul className="divide-y divide-slate-100">
                   {(Object.keys(CARE_LABELS) as CareType[]).map((t) => (
                     <RateRow key={t} label={CARE_LABELS[t]} current={rates.data.cares[t]} options={optionsFor('NURSING', rates.data.cares[t])}

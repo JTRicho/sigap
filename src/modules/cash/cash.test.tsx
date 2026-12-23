@@ -9,6 +9,8 @@ import { ServiceError } from '@/core/data/serviceError'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import * as queueService from '@/modules/queue/services/queueService'
+import { nightsText } from './components/nights'
+import { payableParts } from './components/stayBilling'
 import * as cashService from './services/cashService'
 import type { CashSession, CatalogItem, DeliveryToBill, InvoiceDue, LabOrderToBill, PaymentMethod, Receipt, StayToBill, SurgeryToBill, Waiver } from './types'
 
@@ -46,6 +48,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listLabOrdersToBill: vi.fn(),
     listStaysToBill: vi.fn(),
     listStaysToCheck: vi.fn(),
+    cancelUnpaidInvoice: vi.fn(),
     quoteInvoice: vi.fn(),
   }
 })
@@ -863,9 +866,9 @@ describe('examens à encaisser', () => {
 const NIGHT_ACT: CatalogItem = { ...item('c30', 'NUIT-COM', 'Nuit en salle commune', 5000), category: 'HOSPITALIZATION' }
 const CARE_ACT: CatalogItem = { ...item('c31', 'PANS', 'Pansement simple', 1500), category: 'NURSING' }
 const PRICED = { insured_price: null, tax_rate: 0, service_active: true }
-const NIGHTS = { kind: 'NIGHT' as const, room_type: 'WARD' as const, quantity: 3, first_night: '2026-12-20', last_night: '2026-12-22',
+const NIGHTS = { kind: 'NIGHT' as const, room_type: 'WARD' as const, quantity: 3, first_night: '2026-12-20', last_night: '2026-12-22', nights: ['2026-12-20', '2026-12-21', '2026-12-22'],
                  service_id: 'c30', name: 'Nuit en salle commune', unit_price: 5000, ...PRICED }
-const CARES = { kind: 'CARE' as const, care_type: 'DRESSING' as const, quantity: 2, service_id: 'c31', name: 'Pansement simple', unit_price: 1500, ...PRICED }
+const CARES = { kind: 'CARE' as const, care_type: null, quantity: 2, service_id: 'c31', name: 'Pansement simple', unit_price: 1500, ...PRICED }
 const NO_PRICE = { ...CARES, care_type: 'MEDICATION' as const, quantity: 1, service_id: null, name: null, unit_price: null, service_active: false }
 const STAY: StayToBill = {
   admission_id: 'a1', admission_number: 'HOS-2026-000001', status: 'DISCHARGE_ORDERED', admitted_at: '2026-12-20T09:00:00Z',
@@ -892,10 +895,10 @@ describe('hospitalisations à encaisser', () => {
     expect(await screen.findByRole('link', { name: /^Encaisser\s*HOS-2026-000001$/ })).toHaveAttribute('href', '/caisse/facturer?patient=p1&sejour=a1')
     expect(screen.getByRole('link', { name: /^Seulement les nuits\s*HOS-2026-000001$/ }))
       .toHaveAttribute('href', '/caisse/facturer?patient=p1&sejour=a1&partie=nuits')
-    expect(screen.getByText('Salle commune : 3 nuits, soirs du 20/12/2026 au 22/12/2026')).toBeInTheDocument()
+    expect(screen.getByText('Salle commune : 3 nuits, du 20/12 au 23/12/2026')).toBeInTheDocument()
     expect(screen.getByText('18 000 FCFA')).toBeInTheDocument()
-    expect(screen.getByText('Sortie décidée : va partir')).toBeInTheDocument()
-    expect(screen.getByText(/sans avoir tout réglé/)).toBeInTheDocument()
+    expect(screen.getByText('Sortie décidée')).toBeInTheDocument()
+    expect(screen.getByText(/reste à encaisser$/)).toBeInTheDocument()
   })
 
   it('un soin sans prix : le type est nommé et les nuits restent encaissables', async () => {
@@ -910,7 +913,7 @@ describe('hospitalisations à encaisser', () => {
     service.listStaysToBill.mockResolvedValue([STAY])
     const router = renderAt('/caisse/facturer?patient=p1&sejour=a1')
     expect(await screen.findByText('Hospitalisation HOS-2026-000001')).toBeInTheDocument()
-    expect(screen.getByText('soirs du 20/12/2026 au 22/12/2026')).toBeInTheDocument()
+    expect(screen.getByText('du 20/12 au 23/12/2026')).toBeInTheDocument()
     expect(screen.queryByLabelText('Ajouter un acte')).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '18000')
     await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
@@ -943,7 +946,8 @@ describe('hospitalisations à encaisser', () => {
     expect(await screen.findByText('Le total du séjour a changé.')).toBeInTheDocument()
     service.listStaysToBill.mockResolvedValue([{ ...STAY, items: [NIGHTS] }])
     await userEvent.click(screen.getByRole('button', { name: 'Relire le séjour et recommencer' }))
-    await waitFor(() => expect(screen.queryByText('Le total du séjour a changé.')).not.toBeInTheDocument())
+    expect(await screen.findByText(/passe de 18 000 FCFA à 15 000 FCFA/)).toBeInTheDocument()
+    expect(screen.queryByText('Le total du séjour a changé.')).not.toBeInTheDocument()
     expect(screen.queryByRole('cell', { name: /Pansement simple/ })).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '15000')
     await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
@@ -965,19 +969,72 @@ describe('hospitalisations à encaisser', () => {
     expect(service.requestWaiver.mock.calls[0][0]).toMatchObject({ expectedTotal: 18000, stay: { admissionId: 'a1', lastNight: '2026-12-22' } })
   })
 
+  it('paie une partie des nuits : seules les plus anciennes sont facturées', async () => {
+    service.listStaysToBill.mockResolvedValue([{ ...STAY, items: [NIGHTS] }])
+    renderAt('/caisse/facturer?patient=p1&sejour=a1')
+    await userEvent.selectOptions(await screen.findByLabelText('Nuits à payer maintenant'), '2026-12-21')
+    expect(await screen.findByText(/il restera à encaisser la nuit du 22\/12 au 23\/12\/2026/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '10000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(service.createInvoiceAndPay).toHaveBeenCalled())
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ expectedTotal: 10000, stay: { lastNight: '2026-12-21' }, lines: [{ serviceId: 'c30', quantity: 2 }] })
+  })
+
+  it('la relecture garde la dispense déjà rédigée ; une référence refusée ne propose pas de relire', async () => {
+    service.listStaysToBill.mockResolvedValue([STAY])
+    service.createInvoiceAndPay.mockRejectedValueOnce(new ServiceError('Cette référence a déjà été utilisée.', '22023'))
+    service.requestWaiver.mockRejectedValueOnce(new ServiceError('Le total du séjour a changé.', '40001'))
+    renderAt('/caisse/facturer?patient=p1&sejour=a1')
+    await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '18000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    expect(await screen.findByText('Cette référence a déjà été utilisée.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Relire/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Le patient ne peut pas payer : demander une dispense' }))
+    await userEvent.click(screen.getByLabelText('Urgence'))
+    await userEvent.type(screen.getByLabelText('Situation du patient (lue par le responsable)'), 'Famille absente')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande au responsable' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Relire/ }))
+    expect(await screen.findByText(/Séjour relu/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Situation du patient (lue par le responsable)')).toHaveValue('Famille absente')
+  })
+
+  it('des nuits qui ne se suivent pas sont montrées séparément', () => {
+    expect(nightsText(['2026-12-20', '2026-12-22', '2026-12-31'])).toBe('du 20/12 au 21/12/2026, du 22/12 au 23/12/2026 et du 31/12/2026 au 01/01/2027')
+  })
+
+  it('des nuits gratuites ne se proposent pas seules', () => {
+    expect(payableParts({ ...STAY, items: [{ ...NIGHTS, unit_price: 0 }, CARES] })).toEqual(['all', 'cares'])
+  })
+
+  it('facture sans paiement à vérifier : le directeur financier l’annule avec un motif', async () => {
+    loginAs({ ...CAISSIER, permissions: [...CAISSIER.permissions, 'billing.cancel'] })
+    service.listStaysToCheck.mockResolvedValue([{
+      admission_id: 'a3', admission_number: 'HOS-2026-000003', patient_id: 'p3', patient_number: 'PAT-2026-000003', patient_name: 'AGBO Rita',
+      mismatched_nights: 0, mismatched_cares: 1,
+      invoices: [{ invoice_id: 'i3', invoice_number: 'FAC-2026-000003', nights: [], error_cares: 1, session_status: 'NONE', session_id: null, cashier_name: null, paid_at: null }],
+    }])
+    service.cancelUnpaidInvoice.mockResolvedValue()
+    renderAt('/caisse')
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler la facture FAC-2026-000003' }))
+    await userEvent.type(screen.getByLabelText('Motif de l’annulation'), 'Soin noté par erreur')
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler la facture' }))
+    await waitFor(() => expect(service.cancelUnpaidInvoice).toHaveBeenCalledWith('i3', 'Soin noté par erreur'))
+  })
+
   it('séjour déjà facturé : rien à encaisser', async () => {
     renderAt('/caisse/facturer?patient=p1&sejour=a1')
-    expect(await screen.findByText(/n’a plus rien à encaisser/)).toBeInTheDocument()
+    expect(await screen.findByText(/n’a rien à encaisser pour l’instant/)).toBeInTheDocument()
   })
 
   it('signale une facture qui ne correspond plus au séjour', async () => {
     service.listStaysToCheck.mockResolvedValue([{
       admission_id: 'a3', admission_number: 'HOS-2026-000003', status: 'DISCHARGED', admitted_at: '', discharged_at: '', patient_id: 'p3',
       patient_number: 'PAT-2026-000003', patient_name: 'AGBO Rita', service_name: 'Médecine', mismatched_nights: 1, mismatched_cares: 0,
-      invoices: [{ invoice_id: 'i3', invoice_number: 'FAC-2026-000003', nights: ['2026-12-21'], error_cares: 0 }],
+      invoices: [{ invoice_id: 'i3', invoice_number: 'FAC-2026-000003', nights: ['2026-12-21'], error_cares: 0, session_status: 'CLOSED', session_id: 's0', cashier_name: 'Bella', paid_at: '2026-12-22T09:00:00Z' }],
     } as never])
     renderAt('/caisse')
     expect(await screen.findByRole('heading', { name: 'Factures d’hospitalisation à vérifier (1)' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'FAC-2026-000003' })).toHaveAttribute('href', '/caisse/recu/i3')
+    expect(screen.getByRole('link', { name: 'FAC-2026-000003' })).toHaveAttribute('href', '/caisse/recu/i3?retour=%2Fcaisse')
+    expect(screen.getByText(/ne peut plus être annulée dans SIGAP/)).toBeInTheDocument()
   })
 })

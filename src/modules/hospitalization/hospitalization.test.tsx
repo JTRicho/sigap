@@ -446,11 +446,18 @@ describe('chambres et lits', () => {
     await userEvent.clear(screen.getByLabelText('Code'))
     await userEvent.type(screen.getByLabelText('Code'), 'MED-3')
     await userEvent.type(screen.getByLabelText('Nom'), 'Médecine 3')
-    await userEvent.selectOptions(screen.getByLabelText('Service'), 's-med')
+    await userEvent.selectOptions(screen.getByLabelText(/^Service/), 's-med')
     await userEvent.selectOptions(screen.getByLabelText(/^Catégorie/), 'WARD')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la chambre' }))
     expect(await screen.findByText('Chambre MED-3 enregistrée.')).toBeInTheDocument()
     expect(service.saveRoom.mock.calls[0]).toEqual([null, { facilityId: 'f1', serviceId: 's-med', code: 'MED-3', name: 'Médecine 3', roomType: 'WARD', floor: '', isActive: true }])
+  })
+
+  it('un lit à nettoyer ne se remet pas en service d’ici', async () => {
+    service.listRooms.mockResolvedValue([{ ...ROOM, beds: [{ ...ROOM.beds[0], status: 'CLEANING' }] }])
+    renderAt('/hospitalisation/chambres')
+    expect(await screen.findByText(/après nettoyage/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Remettre en service/ })).not.toBeInTheDocument()
   })
 
   it('ajoute un lit et met un lit hors service avec un motif', async () => {

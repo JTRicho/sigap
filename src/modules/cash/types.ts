@@ -96,6 +96,8 @@ export interface Receipt {
   payment: (Payment & { method_name: string }) | null
   /** Montant effacé par les dispenses accordées (0 s'il n'y en a pas). */
   waivedAmount: number
+  /** Nuits d'hospitalisation payées par cette facture (dates des soirs). */
+  nights: string[]
 }
 
 export type WaiverReason = 'EMERGENCY' | 'INDIGENT'
@@ -210,10 +212,13 @@ export interface ForfaitToBill {
 export interface StayToBillItem {
   kind: 'NIGHT' | 'CARE'
   room_type?: RoomType
-  care_type?: CareType
+  /** Donné seulement si aucun prix n'est réglé pour ce type. */
+  care_type?: CareType | null
   quantity: number
   first_night?: string
   last_night?: string
+  /** Toutes les dates (soirs) des nuits de la ligne. */
+  nights?: string[]
   /** Vide : aucun prix réglé pour cette catégorie ou ce type. */
   service_id: string | null
   name: string | null
@@ -239,5 +244,16 @@ export interface StayScope {
 
 /** Séjour dont des nuits ou des soins facturés ne correspondent plus à ce qui a été fait. */
 export type StayToCheck = Omit<Functions['stays_to_check']['Returns'][number], 'invoices'> & {
-  invoices: { invoice_id: string; invoice_number: string; nights: string[]; error_cares: number }[] | null
+  invoices: InvoiceToCheck[] | null
+}
+export interface InvoiceToCheck {
+  invoice_id: string
+  invoice_number: string
+  nights: string[]
+  error_cares: number
+  /** NONE : aucun paiement ; OPEN : session ouverte (annulation possible) ; CLOSED : clôturée (annulation refusée). */
+  session_status: 'NONE' | 'OPEN' | 'CLOSED'
+  session_id: string | null
+  cashier_name: string | null
+  paid_at: string | null
 }
