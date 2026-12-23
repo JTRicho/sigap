@@ -212,6 +212,21 @@ au passage ; mort-né sans dossier patient ; devenir du nouveau-né noté à la 
 Décisions du 23/12/2026 : l'infirmier ou l'aide-soignant (la sage-femme aussi) installe dans un lit, pas le médecin ; pas d'acompte ; un reste
 à payer ne bloque jamais la sortie. Seul un médecin décide la sortie et déclare un décès.
 
+## Urgences
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Passage aux urgences | `emergency_visits` | numéro URG ; `WAITING` (attend) → `IN_CARE` (pris en charge) → `ORIENTED` (suite décidée) → `CLOSED` (parti) ; `CANCELLED` ; un seul en cours par patient ; rattaché à une venue sans ticket de file |
+| Suite du passage | `emergency_visits.outcome` | `HOME`, `HOSPITALIZED`, `SURGERY` (bloc), `MATERNITY`, `TRANSFERRED`, `AGAINST_ADVICE`, `ABSCONDED`, `DECEASED` ; sans médecin des urgences : `LEFT_WITHOUT_BEING_SEEN` (parti sans soins), `REDIRECTED` (renvoyé en consultation) |
+| Tri | `emergency_triages` | niveau choisi, niveau proposé et raisons ; un nouveau tri s'ajoute, rien ne se modifie |
+| Niveau de tri | `emergency_triage_levels` | échelle de Manchester : 1 rouge, 2 orange, 3 jaune, 4 vert, 5 bleu ; nom et délai modifiables |
+| Signe de gravité | `emergency_triage_signs` | donne au moins un niveau ; groupes `VITAL`, `MEDICAL`, `TRAUMA`, `CHILD`, `PREGNANCY`, `LOCAL` (fréquent en Afrique) |
+| Dossier provisoire | `emergency_visits.identity_pending` | patient « INCONNU » jusqu'à la saisie de son vrai nom |
+
+Le dossier médical du passage est la consultation de la venue (`consultations`). Décisions du 23/12/2026 : échelle de
+Manchester adaptée aux réalités africaines ; tri par l'infirmier ou un médecin ; paiement après les soins, sans bloquer
+le départ ; dossier provisoire pour un patient inconnu.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
@@ -246,7 +261,7 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `SAGE_FEMME` | Sage-femme | ✓ |
 | `GYNECOLOGUE` | Gynécologue (ajouté le 13/12/2026 : CPN et accouchements avec la sage-femme ; la césarienne reste au chirurgien) | ✓ |
 | `DIRECTEUR` | Directeur de la clinique (activé le 13/12/2026 : factures, dispenses de paiement) | ✓ |
-| `URGENTISTE` | Urgentiste | |
+| `URGENTISTE` | Urgentiste (activé le 23/12/2026 : droits du médecin généraliste, urgences, création de dossiers patients) | ✓ |
 | `INFIRMIER` | Infirmier (activé le 23/12/2026 avec l'hospitalisation) | ✓ |
 | `LABORANTIN` | Laborantin | ✓ |
 | `RADIOLOGUE` | Radiologue | |
