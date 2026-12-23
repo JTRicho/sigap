@@ -21,6 +21,9 @@ import type {
   SurgeryToBill,
   DeliveryToBill,
   LabOrderToBill,
+  StayScope,
+  StayToBill,
+  StayToCheck,
 } from '../types'
 
 /** Session ouverte de l'utilisateur connecté (au plus une), sinon null. */
@@ -160,9 +163,26 @@ export interface InvoiceAndPayInput {
   deliveryId?: string
   /** Demande d'examens : la base facture un acte par examen demandé (lines ignorées). */
   labOrderId?: string
+  /** Séjour : la base facture ses nuits et ses soins jusqu'à ces bornes (lines ignorées). */
+  stay?: StayScope & { admissionId: string }
 }
 
 export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<PaymentResult> {
+  if (input.stay) {
+    const { data, error } = await getSupabase().rpc('bill_admission', {
+      p_admission_id: input.stay.admissionId,
+      p_payment_method_id: input.paymentMethodId,
+      p_amount_received: input.amountReceived,
+      p_reference: input.reference?.trim() || undefined,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+      p_last_night: input.stay.lastNight,
+      p_cares_until: input.stay.caresUntil,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as PaymentResult
+  }
   if (input.surgeryId) {
     const { data, error } = await getSupabase().rpc('bill_surgery', {
       p_surgery_id: input.surgeryId,
@@ -396,9 +416,25 @@ export interface WaiverRequestInput {
   deliveryId?: string
   /** Demande d'examens : la base facture un acte par examen demandé (lines ignorées). */
   labOrderId?: string
+  /** Séjour : la base facture ses nuits et ses soins jusqu'à ces bornes (lines ignorées). */
+  stay?: StayScope & { admissionId: string }
 }
 
 export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRequestResult> {
+  if (input.stay) {
+    const { data, error } = await getSupabase().rpc('request_admission_waiver', {
+      p_admission_id: input.stay.admissionId,
+      p_reason_type: input.reason,
+      p_comment: input.comment,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+      p_last_night: input.stay.lastNight,
+      p_cares_until: input.stay.caresUntil,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as WaiverRequestResult
+  }
   if (input.surgeryId) {
     const { data, error } = await getSupabase().rpc('request_surgery_waiver', {
       p_surgery_id: input.surgeryId,
@@ -515,4 +551,18 @@ export async function setPriorAuthorization(invoiceId: string, number: string): 
     p_number: number.trim(),
   })
   if (error) throw toServiceError(error)
+}
+
+/** Séjours qui ont des nuits ou des soins à encaisser. */
+export async function listStaysToBill(facilityId: string): Promise<StayToBill[]> {
+  const { data, error } = await getSupabase().rpc('admissions_to_bill', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data as unknown as StayToBill[]
+}
+
+/** Séjours dont la facture ne correspond plus. */
+export async function listStaysToCheck(facilityId: string): Promise<StayToCheck[]> {
+  const { data, error } = await getSupabase().rpc('stays_to_check', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data as unknown as StayToCheck[]
 }

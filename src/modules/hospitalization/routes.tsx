@@ -1,22 +1,31 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { AdmissionRequestPage } from './pages/AdmissionRequestPage'
-import { BedBoardPage } from './pages/BedBoardPage'
 import { CarePlanPage } from './pages/CarePlanPage'
 import { DischargeReportPage } from './pages/DischargeReportPage'
+import { HospitalizationIndex } from './pages/HospitalizationIndex'
 import { InstallPage } from './pages/InstallPage'
+import { RoomsPage } from './pages/RoomsPage'
 import { StayPage } from './pages/StayPage'
 
 /** Routes du module Hospitalisation (sous /hospitalisation). */
 export const hospitalizationRoutes: RouteObject = {
   path: 'hospitalisation',
   element: (
-    <RequirePermission anyOf={['hospitalization.view']} what="l’espace d’hospitalisation">
+    <RequirePermission anyOf={['hospitalization.view', 'admin.manage_settings']} what="l’espace d’hospitalisation">
       <Outlet />
     </RequirePermission>
   ),
   children: [
-    { index: true, element: <BedBoardPage /> },
+    { index: true, element: <HospitalizationIndex /> },
+    {
+      path: 'chambres',
+      element: (
+        <RequirePermission anyOf={['admin.manage_settings']} what="les chambres et les lits">
+          <RoomsPage />
+        </RequirePermission>
+      ),
+    },
     {
       path: 'demande',
       element: (

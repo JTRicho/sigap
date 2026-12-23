@@ -14,6 +14,8 @@ export const cashKeys = {
   surgeriesToBill: (facilityId: string) => ['cash', 'surgeries-to-bill', facilityId] as const,
   deliveriesToBill: (facilityId: string) => ['cash', 'deliveries-to-bill', facilityId] as const,
   labOrdersToBill: (facilityId: string) => ['cash', 'lab-orders-to-bill', facilityId] as const,
+  staysToBill: (facilityId: string) => ['cash', 'stays-to-bill', facilityId] as const,
+  staysToCheck: (facilityId: string) => ['cash', 'stays-to-check', facilityId] as const,
   quote: (patientId: string, facilityId: string, lines: DraftLine[]) =>
     ['cash', 'quote', patientId, facilityId, lines.map((l) => `${l.serviceId}x${l.quantity}`).join(',')] as const,
 }
@@ -94,6 +96,26 @@ export function useDeliveriesToBill(facilityId: string) {
   })
 }
 
+/** Séjours d'hospitalisation à encaisser (rafraîchis toutes les minutes : les soins se notent pendant ce temps). */
+export function useStaysToBill(facilityId: string) {
+  return useQuery({
+    queryKey: cashKeys.staysToBill(facilityId),
+    queryFn: () => service.listStaysToBill(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Séjours dont la facture ne correspond plus à ce qui a été fait. */
+export function useStaysToCheck(facilityId: string) {
+  return useQuery({
+    queryKey: cashKeys.staysToCheck(facilityId),
+    queryFn: () => service.listStaysToCheck(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 300_000,
+  })
+}
+
 export function usePaymentMethods() {
   return useQuery({ queryKey: cashKeys.methods, queryFn: service.listPaymentMethods })
 }
@@ -144,6 +166,7 @@ export function useInvoiceAndPay() {
         queryClient.invalidateQueries({ queryKey: ['surgery'] }),
         queryClient.invalidateQueries({ queryKey: ['maternity'] }),
         queryClient.invalidateQueries({ queryKey: ['lab'] }),
+      queryClient.invalidateQueries({ queryKey: ['hospitalization'] }),
       ]),
     onError: (error) => {
       // Un prix, la carte ou ses taux ont changé entre-temps (40001) : on recharge le catalogue
@@ -224,6 +247,7 @@ function useInvalidateBilling() {
       queryClient.invalidateQueries({ queryKey: ['surgery'] }),
       queryClient.invalidateQueries({ queryKey: ['maternity'] }),
       queryClient.invalidateQueries({ queryKey: ['lab'] }),
+      queryClient.invalidateQueries({ queryKey: ['hospitalization'] }),
     ])
 }
 

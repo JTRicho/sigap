@@ -126,7 +126,8 @@ export const APP_MODULES: AppModule[] = [
     path: '/hospitalisation',
     color: 'hospitalization',
     icon: 'bed',
-    anyOf: ['hospitalization.view'],
+    // L'administrateur y gère les chambres et les lits.
+    anyOf: ['hospitalization.view', 'admin.manage_settings'],
     description: 'Tableau des lits, demandes d’hospitalisation, installation et séjours.',
   },
   {

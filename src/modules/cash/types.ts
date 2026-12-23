@@ -1,4 +1,5 @@
 import type { Database } from '@/core/supabase/database.types'
+import type { CareType, RoomType } from '@/modules/hospitalization/types'
 
 type Tables = Database['public']['Tables']
 type Functions = Database['public']['Functions']
@@ -193,10 +194,50 @@ export type LabOrderToBill = Omit<LabOrderToBillRow, 'items' | 'prescriber_name'
  * d'examens (une ligne par examen). Lignes fixes : ni ajout, ni retrait, ni quantité.
  */
 export interface ForfaitToBill {
-  kind: 'surgery' | 'delivery' | 'lab'
-  /** Intervention, accouchement ou demande d'examens. */
+  kind: 'surgery' | 'delivery' | 'lab' | 'stay'
+  /** Intervention, accouchement, demande d'examens ou séjour. */
   id: string
   number: string
   /** Actes facturés (vide : forfait absent du catalogue). */
   serviceIds: string[]
+  /** Séjour : quantité et détail (dates des nuits) de chaque acte, et ce que la facture couvre exactement. */
+  quantities?: Record<string, number>
+  details?: Record<string, string>
+  stay?: StayScope
+}
+
+/** Une ligne d'un séjour à encaisser : les nuits d'une catégorie de chambre, ou les soins d'un type. */
+export interface StayToBillItem {
+  kind: 'NIGHT' | 'CARE'
+  room_type?: RoomType
+  care_type?: CareType
+  quantity: number
+  first_night?: string
+  last_night?: string
+  /** Vide : aucun prix réglé pour cette catégorie ou ce type. */
+  service_id: string | null
+  name: string | null
+  unit_price: number | null
+  insured_price: number | null
+  tax_rate: number | null
+  service_active: boolean
+}
+
+/** Séjour qui a des nuits ou des soins à encaisser. */
+export type StayToBill = Omit<Functions['admissions_to_bill']['Returns'][number], 'items' | 'discharged_at'> & {
+  discharged_at: string | null
+  items: StayToBillItem[]
+}
+
+/** Ce que la facture d'un séjour couvre : la base refuse si le total ne correspond plus. */
+export interface StayScope {
+  lastNight: string
+  caresUntil: string
+  /** Nuits et soins laissés pour une autre facture. */
+  left: string | null
+}
+
+/** Séjour dont des nuits ou des soins facturés ne correspondent plus à ce qui a été fait. */
+export type StayToCheck = Omit<Functions['stays_to_check']['Returns'][number], 'invoices'> & {
+  invoices: { invoice_id: string; invoice_number: string; nights: string[]; error_cares: number }[] | null
 }

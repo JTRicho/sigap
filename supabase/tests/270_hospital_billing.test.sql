@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(88);
+select plan(89);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -310,6 +310,8 @@ select is((select remaining from public.admissions_to_bill(pg_temp.fac()) where 
 reset role;
 delete from public.care_rates where care_type = 'MEDICATION';
 set local role authenticated;
+select is((select i ->> 'care_type' from public.admissions_to_bill(pg_temp.fac()) b, jsonb_array_elements(b.items) i
+           where b.patient_name like 'ADJOVI%' and i ->> 'service_id' is null), 'MEDICATION', 'la caisse sait quel type de soin n''a pas de prix');
 select throws_ok($$select pg_temp.pay('ADJOVI', 1500)$$, '22023',
                  'Aucun prix n''est réglé pour un type de soin de ce séjour : prévenez le directeur financier.', 'prix manquant : message clair');
 select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('SOIN-MED'))$$, '42501', null, 'la caisse ne règle pas les prix');

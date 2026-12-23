@@ -141,3 +141,19 @@ export type CareOrder = Omit<Tables['care_orders']['Row'], 'care_type' | 'schedu
 }
 
 export type UnlinkedAdministration = Nullable<Functions['unlinked_administrations']['Returns'][number], 'note'>
+
+export type BedType = 'STANDARD' | 'PEDIATRIC' | 'INTENSIVE'
+export type Bed = Tables['beds']['Row']
+/** Chambre avec ses lits, pour l'administrateur (sans les patients). */
+export type RoomDetail = Tables['rooms']['Row'] & { serviceName: string; beds: Bed[] }
+
+/** Où en est le paiement d'un séjour. */
+export interface StayBilling {
+  status: 'TO_BILL' | 'WAIVER_PENDING' | 'DUE' | 'SETTLED' | 'NOTHING_DUE'
+  total_nights: number
+  unbilled_nights: number
+  unbilled_cares: number
+  amount_due: number
+  mismatched_nights: number
+  mismatched_cares: number
+}
