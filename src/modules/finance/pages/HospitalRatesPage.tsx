@@ -4,7 +4,7 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
-import { StaysToCheck } from '@/modules/cash/components/StaysToCheck'
+import { EmergenciesToCheck, StaysToCheck } from '@/modules/cash/components/StaysToCheck'
 import { formatFcfa } from '@/modules/cash/components/money'
 import type { CatalogItem } from '@/modules/cash/types'
 import { CARE_LABELS } from '@/modules/hospitalization/components/careDisplay'
@@ -47,7 +47,7 @@ function RateRow({ label, current, options, onSave }: {
   )
 }
 
-/** Quel acte du catalogue est facturé pour une nuit, selon la chambre, et pour chaque type de soin. */
+/** Quel acte du catalogue est facturé pour une nuit, selon la chambre, pour la consultation d'urgence et pour chaque type de soin. */
 export function HospitalRatesPage() {
   const { user } = useAuth()
   const canSeeInvoices = useCan('billing.view')
@@ -62,8 +62,9 @@ export function HospitalRatesPage() {
     <ModulePage color="finance" title="Finances" icon="shield-check" actions={<FinanceTabs />}>
       <div className="max-w-4xl space-y-6">
         {canSeeInvoices && user?.facilityId && <StaysToCheck facilityId={user.facilityId} />}
+        {canSeeInvoices && user?.facilityId && <EmergenciesToCheck facilityId={user.facilityId} />}
         <p className="text-sm text-slate-700">
-          Choisissez l’acte facturé pour chaque nuit et chaque soin d’hospitalisation. Le montant se change dans le{' '}
+          Choisissez l’acte facturé pour chaque nuit d’hospitalisation, pour la consultation d’urgence et pour chaque soin (mêmes prix aux urgences et en hospitalisation). Le montant se change dans le{' '}
           <Link to="/finances/catalogue" className="underline">catalogue des prix</Link>. Un changement s’applique à tout ce qui n’est pas encore facturé, même pour des nuits
           déjà passées ; une facture déjà faite garde son prix. Un acte ne sert que pour une seule ligne : pour en changer, ajoutez-le d’abord au catalogue.
         </p>
@@ -78,6 +79,14 @@ export function HospitalRatesPage() {
                     <RateRow key={t} label={ROOM_TYPE_LABELS[t]} current={rates.data.rooms[t]} options={optionsFor('HOSPITALIZATION', rates.data.rooms[t])}
                       onSave={(id) => service.setRoomRate(t, id)} />
                   ))}
+                </ul>
+              </section>
+              <section aria-labelledby="prix-urgence">
+                <h2 id="prix-urgence" className="font-semibold text-(--mod)">Prix de la consultation d’urgence</h2>
+                <p className="text-xs text-slate-600">Acte de la catégorie « consultation » du catalogue, facturé une seule fois par passage aux urgences.</p>
+                <ul>
+                  <RateRow label="Consultation d’urgence" current={rates.data.emergency} options={optionsFor('CONSULTATION', rates.data.emergency)}
+                    onSave={(id) => service.setEmergencyRate(id)} />
                 </ul>
               </section>
               <section aria-labelledby="prix-soins">

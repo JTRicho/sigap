@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(135);
+select plan(138);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -202,8 +202,15 @@ select is((pg_temp.inv('ZUN')).emergency_visit_id, null::uuid, 'sans lien avec l
 select pg_temp.login(16);
 select (pg_temp.err('Pansement jambe')).care_type;
 select is(pg_temp.state('ZUN'), 'SETTLED:false:0:0:1', 'soin facturé à vérifier');
+select throws_ok($$select * from public.emergencies_to_check(pg_temp.fac())$$, '42501', null, 'l''infirmier ne voit pas les factures');
+select pg_temp.login(4);
+select is((select mismatched_cares || ':' || (invoices -> 0 ->> 'error_cares') || ':' || (invoices -> 0 ->> 'session_status') from public.emergencies_to_check(pg_temp.fac())
+           where visit_id = (pg_temp.v('ZUN')).id), '1:1:OPEN', 'la caisse voit la facture à vérifier');
+select pg_temp.login(16);
 select pg_temp.done('Pansement jambe');
 select is(pg_temp.state('ZUN'), 'SETTLED:false:0:0:0', 'refait : compensé');
+select pg_temp.login(4);
+select is((select count(*)::int from public.emergencies_to_check(pg_temp.fac())), 0, 'plus rien à vérifier');
 -- Annulation puis soins notés après l'affichage de la caisse.
 select pg_temp.login(9);
 select throws_ok($$select public.set_emergency_rate(pg_temp.sid('PANS'))$$, '22023', null, 'prix : un acte de consultation');

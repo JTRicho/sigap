@@ -25,7 +25,7 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
 })
 vi.mock('./services/emergencyService', () => ({
   getBoard: vi.fn(), listLevels: vi.fn(), listSigns: vi.fn(), registerArrival: vi.fn(), registerUnknown: vi.fn(),
-  suggestTriage: vi.fn(), saveTriage: vi.fn(), identifyPatient: vi.fn(), endWaiting: vi.fn(),
+  listAllSigns: vi.fn(), setLevel: vi.fn(), setSign: vi.fn(), suggestTriage: vi.fn(), saveTriage: vi.fn(), identifyPatient: vi.fn(), endWaiting: vi.fn(),
 }))
 
 const auth = vi.mocked(authService)
@@ -341,5 +341,41 @@ describe('urgences : identité et fiche patient', () => {
     loginAs(ACCUEIL)
     renderAt('/patients/p1')
     expect(await screen.findByRole('link', { name: 'Enregistrer aux urgences' })).toHaveAttribute('href', '/urgences/arrivee?patient=p1')
+  })
+})
+
+describe('urgences : réglages du tri', () => {
+  const ADMIN: UserContext = { ...BASE, userId: 'u-admin', displayName: 'Admin', permissions: ['admin.manage_settings'] }
+  it('l’administrateur arrive sur les réglages, sans voir les patients, et change un délai', async () => {
+    loginAs(ADMIN)
+    service.listAllSigns.mockResolvedValue(SIGNS.map((s) => ({ ...s, is_active: true })))
+    service.setLevel.mockResolvedValue()
+    const router = renderAt('/urgences')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Modifier le niveau Orange' }))
+    expect(router.state.location.pathname).toBe('/urgences/reglages')
+    expect(service.getBoard).not.toHaveBeenCalled()
+    const minutes = screen.getByLabelText('Attente maximale (minutes)')
+    await user.clear(minutes)
+    await user.type(minutes, '15')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.setLevel).toHaveBeenCalledWith({ level: 2, name: 'Très urgent', minutes: 15, description: '' }))
+  })
+  it('retire un signe du tri sans l’effacer', async () => {
+    loginAs(ADMIN)
+    service.listAllSigns.mockResolvedValue(SIGNS.map((s) => ({ ...s, is_active: true })))
+    service.setSign.mockResolvedValue()
+    renderAt('/urgences/reglages')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Modifier : Morsure de serpent' }))
+    await user.click(screen.getByLabelText('Proposé pendant le tri'))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le signe' }))
+    await waitFor(() => expect(service.setSign).toHaveBeenCalledWith({ id: 's2', name: 'Morsure de serpent', level: 2, category: 'LOCAL', isActive: false }))
+  })
+  it('l’infirmier ne règle pas le tri', async () => {
+    loginAs(INFIRMIER)
+    renderAt('/urgences/reglages')
+    expect(await screen.findByText(/réglages du tri/)).toBeInTheDocument()
+    expect(service.listAllSigns).not.toHaveBeenCalled()
   })
 })

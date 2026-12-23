@@ -48,6 +48,8 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listLabOrdersToBill: vi.fn(),
     listStaysToBill: vi.fn(),
     listStaysToCheck: vi.fn(),
+    listEmergenciesToBill: vi.fn(),
+    listEmergenciesToCheck: vi.fn(),
     cancelUnpaidInvoice: vi.fn(),
     quoteInvoice: vi.fn(),
   }
@@ -142,6 +144,8 @@ beforeEach(() => {
   service.listLabOrdersToBill.mockResolvedValue([])
   service.listStaysToBill.mockResolvedValue([])
   service.listStaysToCheck.mockResolvedValue([])
+  service.listEmergenciesToBill.mockResolvedValue([])
+  service.listEmergenciesToCheck.mockResolvedValue([])
 })
 
 describe('session de caisse', () => {
@@ -1036,5 +1040,61 @@ describe('hospitalisations à encaisser', () => {
     expect(await screen.findByRole('heading', { name: 'Factures d’hospitalisation à vérifier (1)' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'FAC-2026-000003' })).toHaveAttribute('href', '/caisse/recu/i3?retour=%2Fcaisse')
     expect(screen.getByText(/ne peut plus être annulée dans SIGAP/)).toBeInTheDocument()
+  })
+})
+
+describe('urgences à encaisser', () => {
+  const CONSULT = { kind: 'CONSULTATION' as const, quantity: 1, service_id: 'c1', name: 'Consultation générale', unit_price: 5000, insured_price: 6000, tax_rate: 0, service_active: true }
+  const CARE = { kind: 'CARE' as const, quantity: 2, service_id: 'c31', name: 'Pansement simple', unit_price: 1500, insured_price: 2000, tax_rate: 0, service_active: true }
+  const VISIT = {
+    visit_id: 'v1', visit_number: 'URG-2026-000001', status: 'ORIENTED', arrived_at: '2026-12-23T08:00:00Z', departed_at: null, patient_id: 'p1',
+    patient_number: 'PAT-2026-000001', patient_name: 'KOUDJO Awa', items: [CONSULT, CARE], remaining: 0, as_of: '2026-12-23T10:00:00.123456+00:00',
+  }
+  beforeEach(() => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, CARE_ACT])
+    service.getReceipt.mockResolvedValue(null)
+  })
+
+  it('liste les passages, les prix manquants, et dit que rien ne retient le patient', async () => {
+    service.listEmergenciesToBill.mockResolvedValue([VISIT, {
+      ...VISIT, visit_id: 'v2', visit_number: 'URG-2026-000002', status: 'IN_CARE',
+      items: [{ ...CARE, service_id: null, name: null, care_type: 'MEDICATION', unit_price: null, insured_price: null, service_active: false }],
+    }])
+    renderAt('/caisse')
+    expect(await screen.findByRole('link', { name: /^Encaisser\s*URG-2026-000001$/ })).toHaveAttribute('href', '/caisse/facturer?patient=p1&urgence=v1')
+    expect(screen.getByText('8 000 FCFA')).toBeInTheDocument()
+    expect(screen.getByText(/Aucun prix réglé pour : soin « Médicament »/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /URG-2026-000002/ })).toBeNull()
+    expect(screen.getByText(/ne retenez jamais un patient/)).toBeInTheDocument()
+  })
+
+  it('relit le passage si un soin s’est ajouté, puis encaisse ce qui est affiché', async () => {
+    service.listEmergenciesToBill.mockResolvedValue([{ ...VISIT, items: [CONSULT] }])
+    service.createInvoiceAndPay.mockRejectedValueOnce(new ServiceError('Le total a changé.', '40001')).mockResolvedValue({
+      invoice_id: 'i9', invoice_number: 'F', status: 'PAID', payment_id: 'y', payment_number: 'P', total_amount: 8000, amount_received: 8000, change_given: 0,
+    })
+    const router = renderAt('/caisse/facturer?patient=p1&urgence=v1')
+    expect(await screen.findByText('Passage aux urgences URG-2026-000001')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    service.listEmergenciesToBill.mockResolvedValue([VISIT])
+    await userEvent.click(await screen.findByRole('button', { name: 'Relire le passage et recommencer' }))
+    expect(await screen.findByText(/passe de 5 000 FCFA à 8 000 FCFA/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '8000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i9'))
+    expect(service.createInvoiceAndPay.mock.calls[1][0]).toMatchObject({ expectedTotal: 8000, emergency: { visitId: 'v1', until: VISIT.as_of } })
+  })
+
+  it('signale un soin payé puis noté par erreur', async () => {
+    service.listEmergenciesToCheck.mockResolvedValue([{
+      visit_id: 'v3', visit_number: 'URG-2026-000003', patient_id: 'p3', patient_number: 'PAT-2026-000003', patient_name: 'AGBO Rita', mismatched_cares: 1,
+      invoices: [{ invoice_id: 'i3', invoice_number: 'FAC-2026-000003', nights: [], error_cares: 1, session_status: 'OPEN', session_id: 's1', cashier_name: 'Bella', paid_at: '2026-12-23T09:00:00Z' }],
+    }])
+    renderAt('/caisse')
+    expect(await screen.findByRole('heading', { name: 'Factures des urgences à vérifier (1)' })).toBeInTheDocument()
+    expect(screen.getByText(/1 soin noté par erreur/)).toBeInTheDocument()
   })
 })

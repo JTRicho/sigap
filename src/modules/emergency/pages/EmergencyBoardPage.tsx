@@ -115,6 +115,7 @@ export function EmergencyBoardPage() {
   const { user } = useAuth()
   const canRegister = useCan('emergency.register')
   const canTreat = useCan('emergency.treat')
+  const canSet = useCan('admin.manage_settings')
   const facilityId = user?.facilityId ?? ''
   const board = useBoard(facilityId)
   const now = useNow(15_000)
@@ -139,6 +140,7 @@ export function EmergencyBoardPage() {
                 <Link to="/urgences/inconnu" className={`${LINK_BUTTON} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`}>Patient inconnu</Link>
               </>
             )}
+            {canSet && <Link to="/urgences/reglages" className="text-sm underline">Réglages du tri</Link>}
             {board.data && <p className="ml-auto text-sm text-slate-700">{board.data.length} patient{board.data.length > 1 ? 's' : ''} aux urgences</p>}
           </div>
           {canTreat && user && <PendingOrders doctorId={user.userId} />}

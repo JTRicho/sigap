@@ -74,8 +74,8 @@ export function stayToForfait(t: StayToBill, part: StayPart, until?: string): Fo
     stay: {
       lastNight: nights.at(-1) ?? NONE,
       caresUntil: items.some((i) => i.kind === 'CARE') ? t.as_of : `${NONE}T00:00:00Z`,
-      left: left || null,
     },
+    left: left || null,
   }
 }
 

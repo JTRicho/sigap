@@ -10,7 +10,8 @@ import { formatFcfa, parseAmount } from '../components/money'
 import { DeliveriesToBill } from '../components/DeliveriesToBill'
 import { LabOrdersToBill } from '../components/LabOrdersToBill'
 import { StaysToBill } from '../components/StaysToBill'
-import { StaysToCheck } from '../components/StaysToCheck'
+import { EmergenciesToBill } from '../components/EmergenciesToBill'
+import { EmergenciesToCheck, StaysToCheck } from '../components/StaysToCheck'
 import { SurgeriesToBill } from '../components/SurgeriesToBill'
 import { useCloseSession, useMyOpenSession, useOpenSession, useRegisters, useSessionPayments } from '../hooks/useCash'
 import type { CashRegister, CashSession } from '../types'
@@ -125,6 +126,8 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
       </dl>
 
       <StaysToCheck facilityId={session.facility_id} />
+      <EmergenciesToCheck facilityId={session.facility_id} />
+      <EmergenciesToBill facilityId={session.facility_id} />
       <LabOrdersToBill facilityId={session.facility_id} />
       <StaysToBill facilityId={session.facility_id} />
       <SurgeriesToBill facilityId={session.facility_id} />

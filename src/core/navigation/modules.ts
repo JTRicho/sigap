@@ -117,8 +117,9 @@ export const APP_MODULES: AppModule[] = [
     path: '/urgences',
     color: 'emergency',
     icon: 'alert',
-    anyOf: ['emergency.view'],
-    description: 'Arrivées, tri par gravité et prise en charge des patients des urgences.',
+    // L'administrateur y règle le tri.
+    anyOf: ['emergency.view', 'admin.manage_settings'],
+    description: 'Arrivées, tri par gravité et prise en charge des patients ; réglages du tri pour l’administrateur.',
   },
   {
     key: 'surgery',

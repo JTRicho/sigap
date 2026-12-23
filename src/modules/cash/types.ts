@@ -196,8 +196,8 @@ export type LabOrderToBill = Omit<LabOrderToBillRow, 'items' | 'prescriber_name'
  * d'examens (une ligne par examen). Lignes fixes : ni ajout, ni retrait, ni quantité.
  */
 export interface ForfaitToBill {
-  kind: 'surgery' | 'delivery' | 'lab' | 'stay'
-  /** Intervention, accouchement, demande d'examens ou séjour. */
+  kind: 'surgery' | 'delivery' | 'lab' | 'stay' | 'emergency'
+  /** Intervention, accouchement, demande d'examens, séjour ou passage aux urgences. */
   id: string
   number: string
   /** Actes facturés (vide : forfait absent du catalogue). */
@@ -206,6 +206,10 @@ export interface ForfaitToBill {
   quantities?: Record<string, number>
   details?: Record<string, string>
   stay?: StayScope
+  /** Urgences : soins notés jusqu'à cette heure. */
+  emergencyUntil?: string
+  /** Ce qui reste pour une autre facture. */
+  left?: string | null
 }
 
 /** Une ligne d'un séjour à encaisser : les nuits d'une catégorie de chambre, ou les soins d'un type. */
@@ -238,8 +242,18 @@ export type StayToBill = Omit<Functions['admissions_to_bill']['Returns'][number]
 export interface StayScope {
   lastNight: string
   caresUntil: string
-  /** Nuits et soins laissés pour une autre facture. */
-  left: string | null
+}
+
+/** Une ligne d'un passage aux urgences : la consultation, ou les soins d'un type. */
+export interface EmergencyToBillItem extends Omit<StayToBillItem, 'kind' | 'room_type' | 'first_night' | 'last_night' | 'nights'> {
+  kind: 'CONSULTATION' | 'CARE'
+}
+export type EmergencyToBill = Omit<Functions['emergencies_to_bill']['Returns'][number], 'items' | 'departed_at'> & {
+  departed_at: string | null
+  items: EmergencyToBillItem[]
+}
+export type EmergencyToCheck = Omit<Functions['emergencies_to_check']['Returns'][number], 'invoices'> & {
+  invoices: InvoiceToCheck[] | null
 }
 
 /** Séjour dont des nuits ou des soins facturés ne correspondent plus à ce qui a été fait. */

@@ -5016,6 +5016,11 @@ isOneToOne: false
               "arrived_at": string,"as_of": string,"departed_at": string,"items": Json,"patient_id": string,"patient_name": string,"patient_number": string,"remaining": number,"status": string,"visit_id": string,"visit_number": string
             }[]
                            },
+"emergencies_to_check":
+{ Args: { "p_facility_id": string }; Returns: {
+              "invoices": Json,"mismatched_cares": number,"patient_id": string,"patient_name": string,"patient_number": string,"visit_id": string,"visit_number": string
+            }[]
+                           },
 "emergency_billing":
 { Args: { "p_visit_id": string }; Returns: Json
                            },
