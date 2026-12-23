@@ -1,0 +1,49 @@
+import { Outlet, type RouteObject } from 'react-router'
+import { RequirePermission } from '@/core/auth/RequirePermission'
+import { ImagingHomePage } from './pages/ImagingHomePage'
+import { ImagingOrderPage } from './pages/ImagingOrderPage'
+import { ImagingRequestPage } from './pages/ImagingRequestPage'
+
+/** Routes du module Radiologie (sous /radiologie). */
+export const imagingRoutes: RouteObject = {
+  path: 'radiologie',
+  element: (
+    <RequirePermission anyOf={['imaging.view', 'imaging.request_external']} what="l’espace de la radiologie">
+      <Outlet />
+    </RequirePermission>
+  ),
+  children: [
+    {
+      index: true,
+      element: (
+        <RequirePermission anyOf={['imaging.view']} what="l’espace de la radiologie">
+          <ImagingHomePage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'demande',
+      element: (
+        <RequirePermission anyOf={['imaging.request']} what="la demande d’examens de radiologie">
+          <ImagingRequestPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'ordonnance-exterieure',
+      element: (
+        <RequirePermission anyOf={['imaging.request_external']} what="la saisie d’une ordonnance extérieure">
+          <ImagingRequestPage external />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'demandes/:orderId',
+      element: (
+        <RequirePermission anyOf={['imaging.view']} what="ces demandes de radiologie">
+          <ImagingOrderPage />
+        </RequirePermission>
+      ),
+    },
+  ],
+}

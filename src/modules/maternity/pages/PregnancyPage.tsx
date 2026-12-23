@@ -15,6 +15,7 @@ import { ScreeningSection } from '../components/ScreeningSection'
 import { VisitsSection } from '../components/VisitsSection'
 import { useCompleteTicket, usePregnancy, useUpdatePregnancy } from '../hooks/useMaternity'
 import type { EndType, PregnancyDetail, PregnancyStatus, RiskLevel } from '../types'
+import { ImagingOrdersCard } from '@/modules/imaging/components/ImagingOrdersCard'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 
 /** Fin du passage au poste de consultation, une fois la CPN enregistrée. */
@@ -168,6 +169,18 @@ export function PregnancyPage() {
             title="Examens prénatals"
             // Demande rattachée à la dernière CPN ; la liste montre les examens de toutes les CPN de cette grossesse.
             // Sans CPN (ou grossesse terminée) : demander depuis la fiche de la patiente.
+            origin={lastVisit ? { antenatalVisitId: lastVisit.id } : {}}
+            canRequestHere={ongoing && lastVisit !== undefined}
+            note={lastVisit ? `La demande sera rattachée à la CPN ${lastVisit.visit_number} du ${formatDayTime(lastVisit.visited_at)}.` : undefined}
+            filter={(o) => o.antenatal_visit_id !== null && visitNumber.has(o.antenatal_visit_id)}
+          />
+        )}
+
+        {data.patient && (
+          <ImagingOrdersCard
+            patientId={data.patient.id}
+            deceased={data.patient.status === 'DECEASED'}
+            title="Échographies et radiologie"
             origin={lastVisit ? { antenatalVisitId: lastVisit.id } : {}}
             canRequestHere={ongoing && lastVisit !== undefined}
             note={lastVisit ? `La demande sera rattachée à la CPN ${lastVisit.visit_number} du ${formatDayTime(lastVisit.visited_at)}.` : undefined}

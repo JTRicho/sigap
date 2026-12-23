@@ -129,7 +129,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
               ? 'Demande urgente : envoyez le patient au laboratoire. Il réglera ensuite à la caisse.'
               : 'Envoyez le patient à la caisse pour régler les examens, puis au laboratoire pour le prélèvement.'}
           </p>
-          <p className="text-sm text-slate-700">La caisse retrouve la demande dans « Examens à encaisser ».</p>
+          <p className="text-sm text-slate-700">La caisse retrouve la demande dans « Examens de laboratoire à encaisser ».</p>
           <p className="text-sm text-slate-700">Erreur de saisie ? Demandez au laboratoire d’annuler la demande {done.order_number}.</p>
           <Link to={backTo} className="inline-block text-sm font-medium text-(--mod) underline">Retour au dossier du patient</Link>
         </div>

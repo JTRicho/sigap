@@ -11,6 +11,7 @@ import { PatientEmergencyCard } from '@/modules/emergency/components/PatientEmer
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { PatientSurgeriesCard } from '@/modules/surgery/components/PatientSurgeriesCard'
 import { PatientMaternityCard } from '@/modules/maternity/components/PatientMaternityCard'
+import { ImagingOrdersCard } from '@/modules/imaging/components/ImagingOrdersCard'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 import { PharmacyAdministrationsCard } from '@/modules/pharmacy/components/PharmacyAdministrationsCard'
 import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
@@ -119,6 +120,7 @@ export function PatientRecordPage() {
           <PatientSurgeriesCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
           <PatientMaternityCard patientId={patient.id} gender={patient.gender} birthDate={patient.birth_date} deceased={patient.status === 'DECEASED'} />
           <LabOrdersCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
+          <ImagingOrdersCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
           <PharmacyRequestsCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
           <PharmacyAdministrationsCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
           <PatientInvoicesCard patientId={patient.id} />

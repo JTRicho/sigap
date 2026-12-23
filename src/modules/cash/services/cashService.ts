@@ -20,6 +20,7 @@ import type {
   SessionPayment,
   SurgeryToBill,
   DeliveryToBill,
+  ImagingOrderToBill,
   LabOrderToBill,
   StayScope,
   StayToBill,
@@ -165,6 +166,8 @@ export interface InvoiceAndPayInput {
   deliveryId?: string
   /** Demande d'examens : la base facture un acte par examen demandé (lines ignorées). */
   labOrderId?: string
+  /** Demande de radiologie : la base facture ses examens (lines ignorées). */
+  imagingOrderId?: string
   /** Séjour : la base facture ses nuits et ses soins jusqu'à ces bornes (lines ignorées). */
   stay?: StayScope & { admissionId: string }
   /** Passage aux urgences : la base facture sa consultation et ses soins notés jusqu'à cette heure (lines ignorées). */
@@ -217,6 +220,19 @@ export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<Pa
   if (input.labOrderId) {
     const { data, error } = await getSupabase().rpc('bill_lab_order', {
       p_order_id: input.labOrderId,
+      p_payment_method_id: input.paymentMethodId,
+      p_amount_received: input.amountReceived,
+      p_reference: input.reference?.trim() || undefined,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as PaymentResult
+  }
+  if (input.imagingOrderId) {
+    const { data, error } = await getSupabase().rpc('bill_imaging_order', {
+      p_order_id: input.imagingOrderId,
       p_payment_method_id: input.paymentMethodId,
       p_amount_received: input.amountReceived,
       p_reference: input.reference?.trim() || undefined,
@@ -436,6 +452,8 @@ export interface WaiverRequestInput {
   deliveryId?: string
   /** Demande d'examens : la base facture un acte par examen demandé (lines ignorées). */
   labOrderId?: string
+  /** Demande de radiologie : la base facture ses examens (lines ignorées). */
+  imagingOrderId?: string
   /** Séjour : la base facture ses nuits et ses soins jusqu'à ces bornes (lines ignorées). */
   stay?: StayScope & { admissionId: string }
   /** Passage aux urgences : la base facture sa consultation et ses soins notés jusqu'à cette heure (lines ignorées). */
@@ -485,6 +503,18 @@ export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRe
   if (input.labOrderId) {
     const { data, error } = await getSupabase().rpc('request_lab_order_waiver', {
       p_order_id: input.labOrderId,
+      p_reason_type: input.reason,
+      p_comment: input.comment,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as WaiverRequestResult
+  }
+  if (input.imagingOrderId) {
+    const { data, error } = await getSupabase().rpc('request_imaging_order_waiver', {
+      p_order_id: input.imagingOrderId,
       p_reason_type: input.reason,
       p_comment: input.comment,
       p_expected_total: input.expectedTotal,
@@ -574,6 +604,13 @@ export async function listLabOrdersToBill(facilityId: string): Promise<LabOrderT
   const { data, error } = await getSupabase().rpc('lab_orders_to_bill', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
   return data as unknown as LabOrderToBill[]
+}
+
+/** Demandes de radiologie à encaisser dans l'établissement (urgentes d'abord). */
+export async function listImagingOrdersToBill(facilityId: string): Promise<ImagingOrderToBill[]> {
+  const { data, error } = await getSupabase().rpc('imaging_orders_to_bill', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data as unknown as ImagingOrderToBill[]
 }
 
 /**

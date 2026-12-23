@@ -13,6 +13,7 @@ import { ScheduleForm } from '../components/ScheduleForm'
 import { formatDuration, TEAM_ROLE_LABELS, URGENCY_LABELS } from '../components/surgeryDisplay'
 import { useCancelSurgery, useSurgery, useSurgeryBilling } from '../hooks/useSurgery'
 import type { SurgeryDetail, SurgeryStatus, TeamRole, Urgency } from '../types'
+import { ImagingOrdersCard } from '@/modules/imaging/components/ImagingOrdersCard'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
@@ -147,6 +148,11 @@ export function SurgeryPage() {
             <LabOrdersCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'}
               origin={{ surgeryId: s.id }} canRequestHere={s.status !== 'CANCELLED'} filter={(o) => o.surgery_id === s.id}
               title="Examens pour cette intervention" />
+          )}
+          {data.patient && (
+            <ImagingOrdersCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'}
+              origin={{ surgeryId: s.id }} canRequestHere={s.status !== 'CANCELLED'} filter={(o) => o.surgery_id === s.id}
+              title="Radiologie pour cette intervention" />
           )}
           {data.patient && (
             <PharmacyRequestsCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'} surgeryId={s.id}
