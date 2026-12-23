@@ -24,6 +24,8 @@ insert into public.services (facility_id, department_id, code, name, service_typ
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000201', 'CONS',  'Consultations',         'MEDICAL'),
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000202', 'BLOC',  'Bloc opératoire',       'SURGICAL'),
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000203', 'MATER', 'Maternité',             'MEDICAL'),
+  ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000201', 'HMED',  'Hospitalisation médecine',  'MEDICAL'),
+  ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000202', 'HCHIR', 'Hospitalisation chirurgie', 'SURGICAL'),
   ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000204', 'CAISSE','Caisse',                'FINANCIAL');
 
 -- Circuit patient du MVP : constantes → caisse → consultation (l'accueil ouvre la venue).
@@ -37,7 +39,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif (15 comptes ; le médecin-chef est un médecin avec un rôle en plus).
+-- Comptes de démonstration : un par rôle actif (16 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -57,7 +59,8 @@ with demo (n, username, display_name, role_code) as (
     -- Médecin-chef : un médecin généraliste qui a EN PLUS le rôle MEDECIN_CHEF (ajouté plus bas).
     (13, 'medecinchef', 'Dr Kpadonou Médecin-chef', 'MEDECIN_GENERALISTE'),
     (14, 'laborantin',  'Inès Laboratoire',      'LABORANTIN'),
-    (15, 'pharmacien',  'Dr Agossou Pharmacien', 'PHARMACIEN')
+    (15, 'pharmacien',  'Dr Agossou Pharmacien', 'PHARMACIEN'),
+    (16, 'infirmier',   'Estelle Infirmière',    'INFIRMIER')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -683,3 +686,28 @@ select b.organization_id, b.facility_id, b.id, b.product_id, 'RECEIPT', l.qty, l
 from seed_pharmacy_lots l
 join public.pharmacy_products p on p.organization_id = '00000000-0000-4000-8000-000000000001' and p.code = l.code
 join public.pharmacy_batches b on b.product_id = p.id and b.batch_number = l.lot;
+
+-- -----------------------------------------------------------------------------
+-- Hospitalisation : numéro HOS, chambres et lits de DÉMONSTRATION (fictifs).
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ADMISSION', 'HOS');
+
+with r as (
+  insert into public.rooms (organization_id, facility_id, service_id, code, name, room_type, floor)
+  select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', s.id, v.code, v.name, v.room_type, v.floor
+  from (values
+    ('HMED',  'MED-1',  'Médecine, salle commune',    'WARD',    'Rez-de-chaussée'),
+    ('HMED',  'MED-2',  'Médecine, chambre double',   'DOUBLE',  'Rez-de-chaussée'),
+    ('HMED',  'MED-3',  'Médecine, chambre individuelle', 'PRIVATE', 'Rez-de-chaussée'),
+    ('HCHIR', 'CHIR-1', 'Chirurgie, salle commune',   'WARD',    '1er étage'),
+    ('HCHIR', 'CHIR-2', 'Chirurgie, chambre individuelle', 'PRIVATE', '1er étage'),
+    ('MATER', 'MAT-1',  'Maternité, salle commune',   'WARD',    '1er étage'),
+    ('MATER', 'MAT-2',  'Maternité, chambre VIP',     'VIP',     '1er étage')
+  ) as v (service_code, code, name, room_type, floor)
+  join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code
+  returning id, organization_id, facility_id, code, room_type
+)
+insert into public.beds (organization_id, facility_id, room_id, code)
+select r.organization_id, r.facility_id, r.id, r.code || '-' || chr(64 + n)
+from r cross join lateral generate_series(1, case r.room_type when 'WARD' then 4 when 'DOUBLE' then 2 else 1 end) n;

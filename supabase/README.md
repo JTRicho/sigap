@@ -34,7 +34,7 @@ Docker (Docker Desktop sous Windows ou macOS). La CLI Supabase est installée pa
 
 ## Comptes de démonstration (local uniquement)
 
-Après `npm run db:reset`, 13 comptes existent pour la Clinique Sainte Léonie, un par rôle actif (le médecin-chef est un médecin qui a un rôle en plus).
+Après `npm run db:reset`, 16 comptes existent pour la Clinique Sainte Léonie, un par rôle actif (le médecin-chef est un médecin qui a un rôle en plus).
 Mot de passe commun : `Sigap2026!`
 
 | Identifiant | Rôle |
@@ -51,6 +51,7 @@ Mot de passe commun : `Sigap2026!`
 | `gynecologue@sainte-leonie.example` | GYNECOLOGUE |
 | `comptable@sainte-leonie.example` | COMPTABLE |
 | `directeur@sainte-leonie.example` | DIRECTEUR |
+| `infirmier@sainte-leonie.example` | INFIRMIER |
 | `medecinchef@sainte-leonie.example` | MEDECIN_GENERALISTE + MEDECIN_CHEF |
 
 ## Contrôle d'accès
@@ -205,3 +206,24 @@ ni l'issue). Le seed ajoute 5 salles de naissance et les numérotations GRO et A
 | `app.emit_event('invoice.validated', 'invoice', id, facility_id, payload)` | enregistre un événement métier depuis une RPC SECURITY DEFINER ; payload sans données cliniques ni nominatives |
 
 `audit_logs` et `domain_events` sont en ajout seul : personne ne les modifie ni ne les supprime via l'API.
+
+## Hospitalisation
+
+| Fonction | Rôle |
+| --- | --- |
+| `request_admission(...)` | un médecin ou une sage-femme demande l'hospitalisation (`hospitalization.request`) |
+| `update_admission(...)` | motif, médecin responsable, date prévue ; le service seulement avant l'installation |
+| `reserve_bed(hospitalisation, date lue, lit)` | réserve un lit pour une demande en attente (lit vide = libère) |
+| `admit_patient(hospitalisation, date lue, lit, heure)` | installe le patient (`hospitalization.admit` : infirmier, aide-soignant, sage-femme) |
+| `admissions_waiting(établissement)` | demandes en attente d'un lit, sans le motif |
+| `transfer_patient(hospitalisation, date lue, lit, motif, heure)` | change de lit ; l'ancien part au nettoyage |
+| `cancel_admission(hospitalisation, date lue, motif)` | annule une demande en attente |
+| `undo_admission(hospitalisation, date lue, motif)` | annule une installation par erreur, dans les 24 h après la saisie ; la demande redevient en attente |
+| `order_discharge(...)`, `revoke_discharge(...)` | le médecin décide la sortie et signe, ou l'annule avant le départ (`hospitalization.discharge`) |
+| `confirm_departure(hospitalisation, date lue, heure)` | départ confirmé, lit libéré |
+| `add_discharge_addendum(compte rendu, texte)` | avenant |
+| `set_bed_status(lit, date lue, état, motif)` | lit nettoyé (`hospitalization.clean_beds`), maintenance, hors service |
+| `save_room(...)`, `save_bed(...)` | chambres et lits (`admin.manage_settings`) |
+| `bed_board(établissement)`, `hospitalization_doctors(établissement)` | lecture pour les écrans |
+
+Toutes ces fonctions refusent (40001) un dossier modifié entre-temps. Ordre des verrous : patient, hospitalisation, lits.

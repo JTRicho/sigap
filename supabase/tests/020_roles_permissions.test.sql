@@ -7,13 +7,13 @@ select plan(37);
 
 -- Référentiel ----------------------------------------------------------------
 select is((select count(*)::int from public.roles), 20, '20 rôles au référentiel');
-select is((select count(*)::int from public.roles where is_active), 15, '15 rôles actifs');
+select is((select count(*)::int from public.roles where is_active), 16, '16 rôles actifs');
 select is(
   (select array_agg(code::text order by code) from public.roles where is_active),
   array['ADMIN_SYSTEME', 'AGENT_ACCUEIL', 'AIDE_SOIGNANT', 'ANESTHESISTE', 'CAISSIER',
-        'CHIRURGIEN', 'COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER', 'GYNECOLOGUE', 'LABORANTIN', 'MEDECIN_CHEF',
+        'CHIRURGIEN', 'COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER', 'GYNECOLOGUE', 'INFIRMIER', 'LABORANTIN', 'MEDECIN_CHEF',
         'MEDECIN_GENERALISTE', 'PHARMACIEN', 'SAGE_FEMME'],
-  'les 15 rôles actifs (MVP + laboratoire + pharmacie)'
+  'les 16 rôles actifs (MVP + laboratoire + pharmacie + infirmier)'
 );
 select throws_ok(
   $$insert into public.permissions (code, module, action, description) values ('Billing.Validate', 'Billing', 'Validate', 'x')$$,
@@ -34,11 +34,11 @@ select ok(
 select is(
   (select array_agg(p.code::text order by p.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
-   where r.code = 'GYNECOLOGUE'),
+   where r.code = 'GYNECOLOGUE' and p.module <> 'hospitalization'),
   (select array_agg(p.code::text order by p.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
-   where r.code = 'SAGE_FEMME'),
-  'le gynécologue a les mêmes droits que la sage-femme (CPN, accouchement, demande au bloc)'
+   where r.code = 'SAGE_FEMME' and p.module <> 'hospitalization'),
+  'le gynécologue a les mêmes droits que la sage-femme (CPN, accouchement, demande au bloc), hors hospitalisation : lui décide la sortie'
 );
 select ok(
   not exists (select 1 from public.role_permissions rp join public.roles r on r.id = rp.role_id
