@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "admissions": {
                   Row: {
-                    "admission_number": string,"admission_type": string,"admitted_at": string | null,"admitted_by": string | null,"attending_doctor_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"delivery_id": string | null,"discharged_at": string | null,"discharged_by": string | null,"encounter_id": string | null,"expected_discharge_date": string | null,"facility_id": string,"id": string,"notes": string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at": string,"requested_by": string,"reserved_bed_id": string | null,"service_id": string,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
+                    "admission_number": string,"admission_type": string,"admitted_at": string | null,"admitted_by": string | null,"allergies": string | null,"attending_doctor_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"delivery_id": string | null,"discharged_at": string | null,"discharged_by": string | null,"encounter_id": string | null,"expected_discharge_date": string | null,"facility_id": string,"id": string,"notes": string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at": string,"requested_by": string,"reserved_bed_id": string | null,"service_id": string,"status": string,"surgery_id": string | null,"time_correction_reason": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_number": string,"admission_type": string,"admitted_at"?: string | null,"admitted_by"?: string | null,"attending_doctor_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id": string,"id"?: string,"notes"?: string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at"?: string,"requested_by": string,"reserved_bed_id"?: string | null,"service_id": string,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_number": string,"admission_type": string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"attending_doctor_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id": string,"id"?: string,"notes"?: string | null,"organization_id": string,"patient_id": string,"reason": string,"requested_at"?: string,"requested_by": string,"reserved_bed_id"?: string | null,"service_id": string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admission_number"?: string,"admission_type"?: string,"admitted_at"?: string | null,"admitted_by"?: string | null,"attending_doctor_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"reason"?: string,"requested_at"?: string,"requested_by"?: string,"reserved_bed_id"?: string | null,"service_id"?: string,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_number"?: string,"admission_type"?: string,"admitted_at"?: string | null,"admitted_by"?: string | null,"allergies"?: string | null,"attending_doctor_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"encounter_id"?: string | null,"expected_discharge_date"?: string | null,"facility_id"?: string,"id"?: string,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"reason"?: string,"requested_at"?: string,"requested_by"?: string,"reserved_bed_id"?: string | null,"service_id"?: string,"status"?: string,"surgery_id"?: string | null,"time_correction_reason"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -296,6 +296,114 @@ isOneToOne: false
     },{
       foreignKeyName: "beds_status_changed_by_fkey"
       columns: ["status_changed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"care_orders": {
+                  Row: {
+                    "admission_id": string,"as_needed_reason": string | null,"care_type": string,"client_request_id": string | null,"created_at": string,"created_by": string | null,"daily_times": (string)[] | null,"dose": string | null,"end_at": string | null,"facility_id": string,"id": string,"instructions": string | null,"interval_minutes": number | null,"label": string,"max_per_24h": number | null,"min_interval_minutes": number | null,"organization_id": string,"prescribed_by": string,"product_id": string | null,"request_hash": string | null,"route": string | null,"schedule_type": string,"start_at": string,"status": string,"stop_reason": string | null,"stopped_at": string | null,"stopped_by": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admission_id": string,"as_needed_reason"?: string | null,"care_type": string,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"daily_times"?: (string)[] | null,"dose"?: string | null,"end_at"?: string | null,"facility_id": string,"id"?: string,"instructions"?: string | null,"interval_minutes"?: number | null,"label": string,"max_per_24h"?: number | null,"min_interval_minutes"?: number | null,"organization_id": string,"prescribed_by": string,"product_id"?: string | null,"request_hash"?: string | null,"route"?: string | null,"schedule_type": string,"start_at": string,"status"?: string,"stop_reason"?: string | null,"stopped_at"?: string | null,"stopped_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "admission_id"?: string,"as_needed_reason"?: string | null,"care_type"?: string,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"daily_times"?: (string)[] | null,"dose"?: string | null,"end_at"?: string | null,"facility_id"?: string,"id"?: string,"instructions"?: string | null,"interval_minutes"?: number | null,"label"?: string,"max_per_24h"?: number | null,"min_interval_minutes"?: number | null,"organization_id"?: string,"prescribed_by"?: string,"product_id"?: string | null,"request_hash"?: string | null,"route"?: string | null,"schedule_type"?: string,"start_at"?: string,"status"?: string,"stop_reason"?: string | null,"stopped_at"?: string | null,"stopped_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "care_orders_admission"
+      columns: ["admission_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "admissions"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "care_orders_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "care_orders_prescribed_by_fkey"
+      columns: ["prescribed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "care_orders_product"
+      columns: ["product_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_products"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "care_orders_stopped_by_fkey"
+      columns: ["stopped_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"care_performance_products": {
+                  Row: {
+                    "care_performance_id": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"pharmacy_administration_id": string,"was_linked": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "care_performance_id": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"pharmacy_administration_id": string,"was_linked"?: boolean
+                  }
+                  Update: {
+                    "care_performance_id"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"pharmacy_administration_id"?: string,"was_linked"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "care_performance_products_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "care_performance_products_performance"
+      columns: ["care_performance_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "care_performances"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "care_performance_products_pharmacy_administration_id_fkey"
+      columns: ["pharmacy_administration_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_administrations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"care_performances": {
+                  Row: {
+                    "care_order_id": string,"client_request_id": string | null,"created_at": string,"created_by": string | null,"dose_given": string | null,"error_at": string | null,"error_reason": string | null,"facility_id": string,"id": string,"not_done_reason": string | null,"note": string | null,"organization_id": string,"outcome": string,"outside_prescription": boolean,"override_reason": string | null,"performed_at": string,"performed_by": string,"planned_at": string | null,"product_source": string | null,"request_hash": string | null,"result": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "care_order_id": string,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"dose_given"?: string | null,"error_at"?: string | null,"error_reason"?: string | null,"facility_id": string,"id"?: string,"not_done_reason"?: string | null,"note"?: string | null,"organization_id": string,"outcome": string,"outside_prescription"?: boolean,"override_reason"?: string | null,"performed_at": string,"performed_by": string,"planned_at"?: string | null,"product_source"?: string | null,"request_hash"?: string | null,"result"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "care_order_id"?: string,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"dose_given"?: string | null,"error_at"?: string | null,"error_reason"?: string | null,"facility_id"?: string,"id"?: string,"not_done_reason"?: string | null,"note"?: string | null,"organization_id"?: string,"outcome"?: string,"outside_prescription"?: boolean,"override_reason"?: string | null,"performed_at"?: string,"performed_by"?: string,"planned_at"?: string | null,"product_source"?: string | null,"request_hash"?: string | null,"result"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "care_performances_order"
+      columns: ["care_order_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "care_orders"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "care_performances_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "care_performances_performed_by_fkey"
+      columns: ["performed_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -793,6 +901,38 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "facilities_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"inpatient_visits": {
+                  Row: {
+                    "admission_id": string,"client_request_id": string | null,"created_at": string,"created_by": string | null,"doctor_id": string,"error_at": string | null,"error_reason": string | null,"facility_id": string,"id": string,"observations": string,"organization_id": string,"plan": string | null,"request_hash": string | null,"status": string,"updated_at": string,"updated_by": string | null,"visited_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admission_id": string,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"doctor_id": string,"error_at"?: string | null,"error_reason"?: string | null,"facility_id": string,"id"?: string,"observations": string,"organization_id": string,"plan"?: string | null,"request_hash"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"visited_at": string
+                  }
+                  Update: {
+                    "admission_id"?: string,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string,"error_at"?: string | null,"error_reason"?: string | null,"facility_id"?: string,"id"?: string,"observations"?: string,"organization_id"?: string,"plan"?: string | null,"request_hash"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"visited_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inpatient_visits_admission"
+      columns: ["admission_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "admissions"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "inpatient_visits_doctor_id_fkey"
+      columns: ["doctor_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inpatient_visits_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
@@ -1433,6 +1573,38 @@ isOneToOne: false
       referencedColumns: ["id","organization_id"]
     },{
       foreignKeyName: "numbering_sequences_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"nursing_notes": {
+                  Row: {
+                    "admission_id": string,"author_id": string,"client_request_id": string | null,"content": string,"created_at": string,"created_by": string | null,"error_at": string | null,"error_reason": string | null,"facility_id": string,"id": string,"is_important": boolean,"noted_at": string,"organization_id": string,"request_hash": string | null,"status": string,"topic": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admission_id": string,"author_id": string,"client_request_id"?: string | null,"content": string,"created_at"?: string,"created_by"?: string | null,"error_at"?: string | null,"error_reason"?: string | null,"facility_id": string,"id"?: string,"is_important"?: boolean,"noted_at": string,"organization_id": string,"request_hash"?: string | null,"status"?: string,"topic"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "admission_id"?: string,"author_id"?: string,"client_request_id"?: string | null,"content"?: string,"created_at"?: string,"created_by"?: string | null,"error_at"?: string | null,"error_reason"?: string | null,"facility_id"?: string,"id"?: string,"is_important"?: boolean,"noted_at"?: string,"organization_id"?: string,"request_hash"?: string | null,"status"?: string,"topic"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "nursing_notes_admission"
+      columns: ["admission_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "admissions"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "nursing_notes_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "nursing_notes_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
@@ -3386,6 +3558,7 @@ isOneToOne: false
 "admission_type": string,
 "admitted_at": string | null,
 "admitted_by": string | null,
+"allergies": string | null,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -3409,6 +3582,7 @@ isOneToOne: false
 "service_id": string,
 "status": string,
 "surgery_id": string | null,
+"time_correction_reason": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -3737,6 +3911,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"care_plan":
+{ Args: { "p_admission_id"?: string,"p_facility_id": string,"p_from": string,"p_service_id"?: string,"p_to": string }; Returns: {
+              "admission_id": string,"admission_number": string,"allergies": string,"as_needed_reason": string,"bed_code": string,"care_order_id": string,"care_type": string,"dose": string,"dose_given": string,"earlier_not_done_reason": string,"given_products": Json,"instructions": string,"is_after_death": boolean,"is_closed": boolean,"is_overdue": boolean,"label": string,"last_done_at": string,"max_per_24h": number,"min_interval_minutes": number,"not_done_reason": string,"note": string,"order_status": string,"outcome": string,"outside_prescription": boolean,"override_reason": string,"patient_deceased": boolean,"patient_first_name": string,"patient_id": string,"patient_last_name": string,"performance_id": string,"performance_updated_at": string,"performed_at": string,"performed_by": string,"performer_name": string,"planned_at": string,"prescriber_name": string,"product_id": string,"product_name": string,"product_source": string,"result": string,"room_code": string,"route": string,"schedule_type": string,"total_count": number
+            }[]
+                           },
 "catalog_item_history":
 { Args: { "p_service_id": string }; Returns: {
               "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"user_name": string
@@ -3930,6 +4109,7 @@ isOneToOne: false
 "admission_type": string,
 "admitted_at": string | null,
 "admitted_by": string | null,
+"allergies": string | null,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -3953,6 +4133,47 @@ isOneToOne: false
 "service_id": string,
 "status": string,
 "surgery_id": string | null,
+"time_correction_reason": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "admissions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"correct_admission_time":
+{ Args: { "p_admission_id": string,"p_admitted_at": string,"p_expected_updated_at": string,"p_reason": string }; Returns: {
+              "admission_number": string,
+"admission_type": string,
+"admitted_at": string | null,
+"admitted_by": string | null,
+"allergies": string | null,
+"attending_doctor_id": string,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"delivery_id": string | null,
+"discharged_at": string | null,
+"discharged_by": string | null,
+"encounter_id": string | null,
+"expected_discharge_date": string | null,
+"facility_id": string,
+"id": string,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"reason": string,
+"requested_at": string,
+"requested_by": string,
+"reserved_bed_id": string | null,
+"service_id": string,
+"status": string,
+"surgery_id": string | null,
+"time_correction_reason": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -4347,6 +4568,9 @@ isOneToOne: false
               "can_collect": boolean,"collected_count": number,"completed_at": string,"entered_count": number,"lab_order_id": string,"not_done_count": number,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"pending_count": number,"prescriber_name": string,"priority": string,"requested_at": string,"status": string,"validated_count": number
             }[]
                            },
+"mark_care_error":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_kind": string,"p_reason": string }; Returns: undefined
+                           },
 "mark_lab_item_not_done":
 { Args: { "p_item_id": string,"p_reason": string }; Returns: {
               "correction_reason": string | null,
@@ -4546,6 +4770,39 @@ isOneToOne: false
 "pay_invoice_balance":
 { Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_invoice_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
                            },
+"perform_care":
+{ Args: { "p_dose_given"?: string,"p_not_done_reason"?: string,"p_note"?: string,"p_order_id": string,"p_outcome": string,"p_override_reason"?: string,"p_performed_at"?: string,"p_planned_at"?: string,"p_product_source"?: string,"p_products"?: Json,"p_request_id"?: string,"p_result"?: string }; Returns: {
+              "care_order_id": string,
+"client_request_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"dose_given": string | null,
+"error_at": string | null,
+"error_reason": string | null,
+"facility_id": string,
+"id": string,
+"not_done_reason": string | null,
+"note": string | null,
+"organization_id": string,
+"outcome": string,
+"outside_prescription": boolean,
+"override_reason": string | null,
+"performed_at": string,
+"performed_by": string,
+"planned_at": string | null,
+"product_source": string | null,
+"request_hash": string | null,
+"result": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "care_performances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "pharmacy_act_consumption_report":
 { Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
               "act_count": number,"act_kind": string,"consumption_value": number,"dispensing_unit": string,"procedure_id": string,"procedure_name": string,"product_code": string,"product_id": string,"product_name": string,"quantity": number
@@ -4621,6 +4878,44 @@ isOneToOne: false
               "above_maximum": boolean,"below_minimum": boolean,"category": string,"code": string,"dispensing_unit": string,"expiring_soon": boolean,"form": string,"has_expired_stock": boolean,"has_quarantine": boolean,"has_recalled": boolean,"inn": string,"maximum_stock": number,"minimum_stock": number,"name": string,"next_expiry": string,"out_of_stock": boolean,"product_id": string,"quantity_available": number,"quantity_blocked": number,"quantity_expired": number,"requires_prescription": boolean,"status": string,"stock_value": number,"strength": string,"usable_batch_count": number
             }[]
                            },
+"prescribe_care":
+{ Args: { "p_admission_id": string,"p_as_needed_reason"?: string,"p_care_type": string,"p_confirm_duplicate"?: boolean,"p_daily_times"?: (string)[],"p_dose"?: string,"p_end_at"?: string,"p_instructions"?: string,"p_interval_minutes"?: number,"p_label": string,"p_max_per_24h"?: number,"p_min_interval_minutes"?: number,"p_product_id"?: string,"p_request_id"?: string,"p_route"?: string,"p_schedule_type": string,"p_start_at"?: string }; Returns: {
+              "admission_id": string,
+"as_needed_reason": string | null,
+"care_type": string,
+"client_request_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"daily_times": (string)[] | null,
+"dose": string | null,
+"end_at": string | null,
+"facility_id": string,
+"id": string,
+"instructions": string | null,
+"interval_minutes": number | null,
+"label": string,
+"max_per_24h": number | null,
+"min_interval_minutes": number | null,
+"organization_id": string,
+"prescribed_by": string,
+"product_id": string | null,
+"request_hash": string | null,
+"route": string | null,
+"schedule_type": string,
+"start_at": string,
+"status": string,
+"stop_reason": string | null,
+"stopped_at": string | null,
+"stopped_by": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "care_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "queue_board":
 { Args: { "p_facility_id": string }; Returns: {
               "arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
@@ -4734,6 +5029,59 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "deliveries"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"record_inpatient_visit":
+{ Args: { "p_admission_id": string,"p_observations": string,"p_plan"?: string,"p_request_id"?: string,"p_visited_at"?: string }; Returns: {
+              "admission_id": string,
+"client_request_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"doctor_id": string,
+"error_at": string | null,
+"error_reason": string | null,
+"facility_id": string,
+"id": string,
+"observations": string,
+"organization_id": string,
+"plan": string | null,
+"request_hash": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"visited_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "inpatient_visits"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"record_nursing_note":
+{ Args: { "p_admission_id": string,"p_content": string,"p_is_important"?: boolean,"p_noted_at"?: string,"p_request_id"?: string,"p_topic"?: string }; Returns: {
+              "admission_id": string,
+"author_id": string,
+"client_request_id": string | null,
+"content": string,
+"created_at": string,
+"created_by": string | null,
+"error_at": string | null,
+"error_reason": string | null,
+"facility_id": string,
+"id": string,
+"is_important": boolean,
+"noted_at": string,
+"organization_id": string,
+"request_hash": string | null,
+"status": string,
+"topic": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "nursing_notes"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -5075,6 +5423,7 @@ isOneToOne: false
 "admission_type": string,
 "admitted_at": string | null,
 "admitted_by": string | null,
+"allergies": string | null,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -5098,6 +5447,7 @@ isOneToOne: false
 "service_id": string,
 "status": string,
 "surgery_id": string | null,
+"time_correction_reason": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -5301,6 +5651,7 @@ isOneToOne: false
 "admission_type": string,
 "admitted_at": string | null,
 "admitted_by": string | null,
+"allergies": string | null,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -5324,6 +5675,7 @@ isOneToOne: false
 "service_id": string,
 "status": string,
 "surgery_id": string | null,
+"time_correction_reason": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -5409,6 +5761,7 @@ isOneToOne: false
 "admission_type": string,
 "admitted_at": string | null,
 "admitted_by": string | null,
+"allergies": string | null,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -5432,6 +5785,7 @@ isOneToOne: false
 "service_id": string,
 "status": string,
 "surgery_id": string | null,
+"time_correction_reason": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -5825,6 +6179,46 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"set_admission_allergies":
+{ Args: { "p_admission_id": string,"p_allergies": string,"p_expected_updated_at": string }; Returns: {
+              "admission_number": string,
+"admission_type": string,
+"admitted_at": string | null,
+"admitted_by": string | null,
+"allergies": string | null,
+"attending_doctor_id": string,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"delivery_id": string | null,
+"discharged_at": string | null,
+"discharged_by": string | null,
+"encounter_id": string | null,
+"expected_discharge_date": string | null,
+"facility_id": string,
+"id": string,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"reason": string,
+"requested_at": string,
+"requested_by": string,
+"reserved_bed_id": string | null,
+"service_id": string,
+"status": string,
+"surgery_id": string | null,
+"time_correction_reason": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "admissions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "set_bed_status":
 { Args: { "p_bed_id": string,"p_expected_updated_at": string,"p_reason"?: string,"p_status": string }; Returns: {
               "bed_type": string,
@@ -6211,6 +6605,44 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"stop_care_order":
+{ Args: { "p_entered_in_error"?: boolean,"p_expected_updated_at": string,"p_order_id": string,"p_reason": string }; Returns: {
+              "admission_id": string,
+"as_needed_reason": string | null,
+"care_type": string,
+"client_request_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"daily_times": (string)[] | null,
+"dose": string | null,
+"end_at": string | null,
+"facility_id": string,
+"id": string,
+"instructions": string | null,
+"interval_minutes": number | null,
+"label": string,
+"max_per_24h": number | null,
+"min_interval_minutes": number | null,
+"organization_id": string,
+"prescribed_by": string,
+"product_id": string | null,
+"request_hash": string | null,
+"route": string | null,
+"schedule_type": string,
+"start_at": string,
+"status": string,
+"stop_reason": string | null,
+"stopped_at": string | null,
+"stopped_by": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "care_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "submit_pharmacy_inventory":
 { Args: { "p_expected_updated_at": string,"p_id": string }; Returns: {
               "approval_note": string | null,
@@ -6329,6 +6761,7 @@ isOneToOne: false
 "admission_type": string,
 "admitted_at": string | null,
 "admitted_by": string | null,
+"allergies": string | null,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -6352,6 +6785,7 @@ isOneToOne: false
 "service_id": string,
 "status": string,
 "surgery_id": string | null,
+"time_correction_reason": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -6367,6 +6801,7 @@ isOneToOne: false
 "admission_type": string,
 "admitted_at": string | null,
 "admitted_by": string | null,
+"allergies": string | null,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -6390,6 +6825,7 @@ isOneToOne: false
 "service_id": string,
 "status": string,
 "surgery_id": string | null,
+"time_correction_reason": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -6399,12 +6835,18 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"unlinked_administrations":
+{ Args: { "p_admission_id": string }; Returns: {
+              "administered_at": string,"administered_by_name": string,"administration_id": string,"batch_number": string,"note": string,"product_id": string,"product_name": string,"quantity": number
+            }[]
+                           },
 "update_admission":
 { Args: { "p_admission_id": string,"p_admission_type": string,"p_attending_doctor_id": string,"p_expected_discharge_date": string,"p_expected_updated_at": string,"p_notes": string,"p_reason": string,"p_service_id": string }; Returns: {
               "admission_number": string,
 "admission_type": string,
 "admitted_at": string | null,
 "admitted_by": string | null,
+"allergies": string | null,
 "attending_doctor_id": string,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -6428,6 +6870,7 @@ isOneToOne: false
 "service_id": string,
 "status": string,
 "surgery_id": string | null,
+"time_correction_reason": string | null,
 "updated_at": string,
 "updated_by": string | null
             }

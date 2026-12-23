@@ -76,7 +76,7 @@ select is(
   (select array_agg(p.code::text order by p.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
    where r.code = 'INFIRMIER'),
-  array['consultation.view', 'hospitalization.admit', 'hospitalization.clean_beds', 'hospitalization.manage_beds', 'hospitalization.view',
+  array['consultation.view', 'hospitalization.admit', 'hospitalization.care', 'hospitalization.clean_beds', 'hospitalization.manage_beds', 'hospitalization.view',
         'hospitalization.view_record', 'patient.view', 'pharmacy.administer', 'pharmacy.request', 'queue.call',
         'queue.view', 'vitals.create', 'vitals.update', 'vitals.view'],
   'droits de l''infirmier');

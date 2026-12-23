@@ -198,6 +198,12 @@ au passage ; mort-né sans dossier patient ; devenir du nouveau-né noté à la 
 | Occupation d'un lit | `bed_assignments` | un changement de lit ferme la ligne et en ouvre une autre, avec un motif ; la base interdit deux patients dans un lit au même moment |
 | Compte rendu de sortie | `discharges` | signé par le médecin : `HOME`, `TRANSFERRED`, `AGAINST_ADVICE` (contre avis médical), `ABSCONDED` (parti sans prévenir), `DECEASED` ; `REVOKED` si la sortie est annulée avant le départ |
 | Avenant (sortie) | `discharge_addenda` | complète un compte rendu signé |
+| Visite (hospitalisation) | `inpatient_visits` | observations et conduite à tenir du médecin |
+| Soin prescrit | `care_orders` | `MEDICATION`, `INFUSION` (perfusion), `DRESSING` (pansement), `MONITORING` (surveillance), `HYGIENE`, `OTHER` ; rythme `ONCE`, `DAILY_TIMES` (heures fixes), `INTERVAL`, `AS_NEEDED` (si besoin) ; ne se modifie pas, s'arrête |
+| Soin réalisé | `care_performances` | `DONE` (fait) ou `NOT_DONE` (non fait, avec motif) pour une heure prévue ; dose donnée, résultat, provenance du produit ; un écart avec la prescription est expliqué (`override_reason`) |
+| Produit d'un soin | `care_performance_products` | administrations de la pharmacie rattachées au soin |
+| Plan de soins | `care_plan()` | heures calculées à la lecture, jamais enregistrées |
+| Transmission | `nursing_notes` | écrite par l'infirmier ou la sage-femme |
 
 Décisions du 23/12/2026 : l'infirmier ou l'aide-soignant (la sage-femme aussi) installe dans un lit, pas le médecin ; pas d'acompte ; un reste
 à payer ne bloque jamais la sortie. Seul un médecin décide la sortie et déclare un décès.
