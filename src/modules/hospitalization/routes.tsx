@@ -2,6 +2,7 @@ import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { AdmissionRequestPage } from './pages/AdmissionRequestPage'
 import { BedBoardPage } from './pages/BedBoardPage'
+import { DischargeReportPage } from './pages/DischargeReportPage'
 import { InstallPage } from './pages/InstallPage'
 import { StayPage } from './pages/StayPage'
 
@@ -36,6 +37,14 @@ export const hospitalizationRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['hospitalization.view_record']} what="les dossiers d’hospitalisation">
           <StayPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'sejours/:admissionId/compte-rendu',
+      element: (
+        <RequirePermission anyOf={['hospitalization.view_record']} what="les dossiers d’hospitalisation">
+          <DischargeReportPage />
         </RequirePermission>
       ),
     },

@@ -11,7 +11,7 @@ import { BedPicker } from './BedPicker'
 import { canReceive, optionalTime } from './hospitalizationDisplay'
 import { Notice, Section, StaleNotice, TextAreaField, WriteError } from './Parts'
 
-interface PanelProps {
+export interface PanelProps {
   detail: AdmissionDetail
   onDone: (message: string) => void
   onClose: () => void

@@ -7,6 +7,7 @@ export const hospitalizationKeys = {
   board: (facilityId: string) => ['hospitalization', 'board', facilityId] as const,
   waiting: (facilityId: string) => ['hospitalization', 'waiting', facilityId] as const,
   detail: (id: string) => ['hospitalization', 'detail', id] as const,
+  record: (id: string) => ['hospitalization', 'record', id] as const,
   patient: (patientId: string) => ['hospitalization', 'patient', patientId] as const,
   doctors: (facilityId: string) => ['hospitalization', 'doctors', facilityId] as const,
   services: (facilityId: string) => ['hospitalization', 'services', facilityId] as const,
@@ -31,8 +32,14 @@ export function useWaiting(facilityId: string) {
   })
 }
 
+/** Relu chaque minute : allergies, lit ou sortie peuvent changer pendant que l'écran est ouvert. */
 export function useAdmission(id: string) {
-  return useQuery({ queryKey: hospitalizationKeys.detail(id), queryFn: () => service.getAdmission(id), enabled: id !== '' })
+  return useQuery({
+    queryKey: hospitalizationKeys.detail(id),
+    queryFn: () => service.getAdmission(id),
+    enabled: id !== '',
+    refetchInterval: 60_000,
+  })
 }
 
 export function usePatientAdmissions(patientId: string, enabled: boolean) {
@@ -58,7 +65,7 @@ export function useWardServices(facilityId: string) {
  * On n'attend pas la relecture : l'écran qui a écrit change de page tout de suite.
  * « always » : sans réseau, l'écriture échoue tout de suite, au lieu de partir plus tard avec une heure fausse.
  */
-function useWrite<V, R>(mutationFn: (v: V) => Promise<R>) {
+export function useWrite<V, R>(mutationFn: (v: V) => Promise<R>) {
   const queryClient = useQueryClient()
   return useMutation({
     networkMode: 'always',

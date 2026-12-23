@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(131);
+select plan(134);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -265,6 +265,11 @@ select throws_ok($$select public.add_discharge_addendum((select id from public.d
 select pg_temp.login(5);
 select lives_ok($$select public.add_discharge_addendum((select id from public.discharges
                     where admission_id = (pg_temp.adm('HOUNKPÈ')).id and status = 'SIGNED'), 'Résultat reçu')$$, 'avenant après le départ');
+select lives_ok(format($$select public.add_discharge_addendum(%L, 'Culture négative', 'aaaaaaaa-0000-4000-8000-000000000001')$$,
+                       (select id from public.discharges where admission_id = (pg_temp.adm('HOUNKPÈ')).id and status = 'SIGNED')), 'avenant envoyé');
+select lives_ok(format($$select public.add_discharge_addendum(%L, 'Culture négative', 'aaaaaaaa-0000-4000-8000-000000000001')$$,
+                       (select id from public.discharges where admission_id = (pg_temp.adm('HOUNKPÈ')).id and status = 'SIGNED')), 'même envoi répété accepté');
+select is((select count(*)::int from public.discharge_addenda where content = 'Culture négative'), 1, 'sans doublon');
 select throws_ok($$select public.add_discharge_addendum((select id from public.discharges
                     where admission_id = (pg_temp.adm('HOUNKPÈ')).id and status = 'REVOKED'), 'x')$$, '22023', null,
                  'pas d''avenant sur une décision annulée');

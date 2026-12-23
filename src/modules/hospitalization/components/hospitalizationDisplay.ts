@@ -1,6 +1,6 @@
-import { ageInYears, formatAge } from '@/core/format/dates'
+import { ageInYears, formatAge, formatDayTime, formatTimestampDate } from '@/core/format/dates'
 import { GENDER_LABELS, type Gender } from '@/modules/patients/types'
-import type { AdmissionOrigin, AdmissionStatus, AdmissionType, BedRow, Occupancy, RoomType } from '../types'
+import type { AdmissionOrigin, AdmissionStatus, AdmissionType, BedRow, DischargeType, Occupancy, RoomType } from '../types'
 
 export const STATUS_LABELS: Record<AdmissionStatus, string> = {
   REQUESTED: 'En attente d’un lit',
@@ -131,6 +131,7 @@ export function optionalTime(value: string): string | undefined {
 }
 
 export const stayPath = (admissionId: string) => `/hospitalisation/sejours/${admissionId}`
+export const reportPath = (admissionId: string) => `${stayPath(admissionId)}/compte-rendu`
 export const installPath = (admissionId: string) => `/hospitalisation/demandes/${admissionId}/lit`
 export const requestPath = (patientId: string, origin: AdmissionOrigin = {}) => {
   const params = new URLSearchParams({ patient: patientId })
@@ -138,4 +139,34 @@ export const requestPath = (patientId: string, origin: AdmissionOrigin = {}) => 
   if (origin.surgeryId) params.set('intervention', origin.surgeryId)
   if (origin.deliveryId) params.set('accouchement', origin.deliveryId)
   return `/hospitalisation/demande?${params}`
+}
+
+export const DISCHARGE_LABELS: Record<DischargeType, string> = {
+  HOME: 'Retour à domicile',
+  TRANSFERRED: 'Transfert vers un autre établissement',
+  AGAINST_ADVICE: 'Sortie contre avis médical',
+  ABSCONDED: 'Parti sans prévenir',
+  DECEASED: 'Décès',
+}
+
+/** « 23/12/2026 à 10:05 », avec l'année : pour un document qui se garde. */
+export function formatFullDateTime(timestamp: string): string {
+  return `${formatTimestampDate(timestamp)} à ${formatDayTime(timestamp).slice(-5)}`
+}
+
+/** « Aucune connue » et rien d'autre : au moindre mot en plus, on affiche comme une allergie. */
+export function isNoAllergy(text: string): boolean {
+  return /^(aucune?( allergie)?( connue)?|néant|ras)[\s.]*$/i.test(text.trim())
+}
+
+/** Visites et transmissions : pendant le séjour, puis encore 24 h après le départ (oublis). */
+export function canStillWrite(a: { status: string; updated_at: string }, now = Date.now()): boolean {
+  return a.status === 'ADMITTED' || a.status === 'DISCHARGE_ORDERED'
+    || (a.status === 'DISCHARGED' && now - Date.parse(a.updated_at) < 24 * HOUR)
+}
+
+/** L'heure d'installation se corrige dans les 48 h qui suivent sa première saisie. */
+export function canCorrectTime(beds: { status: string; start_at: string; created_at: string }[], now = Date.now()): boolean {
+  const first = beds.filter((b) => b.status !== 'CANCELLED').sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))[0]
+  return first !== undefined && now - Date.parse(first.created_at) < 48 * HOUR
 }

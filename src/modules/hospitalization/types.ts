@@ -63,7 +63,10 @@ export interface AdmissionDetail {
     birth_date: string
     birth_date_is_estimated: boolean
     status: string
+    phone: string | null
   } | null
+  /** Pour l'en-tête du compte rendu imprimé. */
+  facility: { name: string; address: string | null; phone: string | null } | null
   serviceName: string
   /** Lit réservé pendant l'attente. */
   reservedBedCode: string | null
@@ -79,4 +82,37 @@ export interface AdmissionOrigin {
   encounterId?: string
   surgeryId?: string
   deliveryId?: string
+}
+
+/** Une saisie d'allergies ; les précédentes restent lisibles. */
+export interface AllergyEntry {
+  text: string
+  at: string
+  by: string | null
+}
+
+export type DischargeType = 'HOME' | 'TRANSFERRED' | 'AGAINST_ADVICE' | 'ABSCONDED' | 'DECEASED'
+
+/** Visite d'un médecin, avec le nom de l'auteur. */
+export type Visit = Tables['inpatient_visits']['Row'] & { authorName: string | null }
+/** Transmission d'une équipe à l'autre. */
+export type NursingNote = Tables['nursing_notes']['Row'] & { authorName: string | null }
+export interface DischargeAddendum {
+  id: string
+  content: string
+  created_at: string
+  authorName: string | null
+}
+export type Discharge = Omit<Tables['discharges']['Row'], 'discharge_type'> & {
+  discharge_type: DischargeType
+  doctorName: string | null
+  revokedByName: string | null
+  addenda: DischargeAddendum[]
+}
+
+/** Ce qui s'écrit pendant le séjour, du plus récent au plus ancien. */
+export interface StayRecord {
+  visits: Visit[]
+  notes: NursingNote[]
+  discharges: Discharge[]
 }
