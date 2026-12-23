@@ -307,12 +307,182 @@ revoke insert, update, delete, truncate, references, trigger, maintain
 grant select on public.emergency_cares, public.emergency_care_products, public.emergency_rates, public.invoice_emergency_items
   to authenticated;
 
+-- -----------------------------------------------------------------------------
+-- Même médicament, même produit : urgences, pharmacie et service d'hospitalisation se voient
+-- -----------------------------------------------------------------------------
+
+-- Administration de la pharmacie rattachée à un soin des urgences fait.
+create or replace function app.given_in_emergency(p_administration_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.emergency_care_products l
+                 join public.emergency_cares c on c.id = l.emergency_care_id and c.status = 'DONE'
+                 where l.pharmacy_administration_id = p_administration_id)
+$$;
+revoke all on function app.given_in_emergency(uuid) from public;
+
+-- Ce soin fait est-il ce médicament ? (produit réellement donné, sinon prescription)
+create or replace function app.emergency_care_is_drug(p_care public.emergency_cares, p_key text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_care.status = 'DONE' and p_care.care_type in ('MEDICATION', 'INFUSION')
+    and case when exists (select 1 from public.emergency_care_products l where l.emergency_care_id = p_care.id) then
+               exists (select 1 from public.emergency_care_products l
+                       join public.pharmacy_administrations pa on pa.id = l.pharmacy_administration_id
+                       where l.emergency_care_id = p_care.id and app.care_drug_key(pa.product_id, null) = p_key)
+               or (p_care.product_id is null and app.care_drug_key(null, p_care.label) = p_key)
+             else app.care_drug_key(p_care.product_id, p_care.label) = p_key end
+$$;
+revoke all on function app.emergency_care_is_drug(public.emergency_cares, text) from public;
+
+-- Toutes les heures où ce patient a reçu ce médicament : urgences, service, ou noté seulement dans la pharmacie.
+create or replace function app.patient_drug_times(p_patient_id uuid, p_facility_id uuid, p_key text, p_exclude uuid[] default '{}')
+returns setof timestamptz
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select c.performed_at from public.emergency_visits v
+  join public.emergency_cares c on c.visit_id = v.id
+  where v.patient_id = p_patient_id and v.facility_id = p_facility_id and app.emergency_care_is_drug(c, p_key)
+  union all
+  select t from public.admissions a cross join lateral app.drug_given_times(a.id, p_key, p_exclude) t
+  where a.patient_id = p_patient_id and a.facility_id = p_facility_id
+    and a.admitted_at is not null and coalesce(a.discharged_at, now()) > now() - interval '4 days'
+  union all
+  select pa.administered_at from public.pharmacy_administrations pa
+  where pa.patient_id = p_patient_id and pa.facility_id = p_facility_id and pa.status = 'RECORDED' and pa.id <> all (p_exclude)
+    and app.care_drug_key(pa.product_id, null) = p_key and not app.given_in_emergency(pa.id)
+$$;
+revoke all on function app.patient_drug_times(uuid, uuid, text, uuid[]) from public;
+
+create or replace function app.drug_given_times(p_admission_id uuid, p_key text, p_exclude uuid[] default array[]::uuid[])
+returns setof timestamptz
+language sql
+stable
+set search_path = ''
+as $$
+  select c.performed_at
+  from public.care_orders o
+  join public.care_performances c on c.care_order_id = o.id and c.status = 'RECORDED' and c.outcome = 'DONE'
+  where o.admission_id = p_admission_id and o.care_type in ('MEDICATION', 'INFUSION')
+    and case when exists (select 1 from public.care_performance_products l where l.care_performance_id = c.id) then
+               exists (select 1 from public.care_performance_products l
+                       join public.pharmacy_administrations pa on pa.id = l.pharmacy_administration_id
+                       where l.care_performance_id = c.id and app.care_drug_key(pa.product_id, null) = p_key)
+               -- Prescription sans produit précis : elle compte aussi sous son propre libellé.
+               or (o.product_id is null and app.care_drug_key(null, o.label) = p_key)
+             else app.care_drug_key(o.product_id, o.label) = p_key end
+  union all
+  select pa.administered_at
+  from public.admissions a
+  join public.pharmacy_administrations pa on pa.patient_id = a.patient_id and pa.facility_id = a.facility_id
+  where a.id = p_admission_id and pa.status = 'RECORDED' and pa.administered_at >= a.admitted_at - interval '24 hours'
+    and pa.administered_at <= coalesce(a.discharged_at, 'infinity') and pa.id <> all (p_exclude)
+    and app.care_drug_key(pa.product_id, null) = p_key
+    and not exists (select 1 from public.care_performance_products l
+                    join public.care_performances c on c.id = l.care_performance_id and c.status = 'RECORDED'
+                    where l.pharmacy_administration_id = pa.id)
+    and not app.given_in_emergency(pa.id)
+  union all
+  -- Donné aux urgences dans les 24 heures avant l'installation.
+  select c.performed_at
+  from public.admissions a
+  join public.emergency_visits v on v.patient_id = a.patient_id and v.facility_id = a.facility_id
+  join public.emergency_cares c on c.visit_id = v.id
+  where a.id = p_admission_id and c.performed_at >= a.admitted_at - interval '24 hours'
+    and c.performed_at <= coalesce(a.discharged_at, 'infinity') and app.emergency_care_is_drug(c, p_key)
+$$;
+
+create or replace function app.check_care_administration()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.status = 'ENTERED_IN_ERROR' and old.status <> 'ENTERED_IN_ERROR'
+     and exists (select 1 from public.care_performance_products l
+                 join public.care_performances c on c.id = l.care_performance_id and c.status = 'RECORDED'
+                 where l.pharmacy_administration_id = new.id) then
+    raise exception 'Ce produit a été donné dans le plan de soins : signalez l''erreur depuis ce soin.'
+      using errcode = '22023';
+  end if;
+  if new.status = 'ENTERED_IN_ERROR' and old.status <> 'ENTERED_IN_ERROR' and app.given_in_emergency(new.id) then
+    raise exception 'Ce produit a été donné pour un soin des urgences : signalez l''erreur depuis ce soin.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.unlinked_administrations(p_admission_id uuid)
+returns table (administration_id uuid, product_id uuid, product_name varchar, batch_number varchar, quantity integer,
+               administered_at timestamptz, administered_by_name varchar, note varchar)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_adm public.admissions;
+begin
+  select a.* into v_adm from public.admissions a
+  where a.id = p_admission_id and a.organization_id = app.current_organization_id();
+  if not found or v_adm.facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('hospitalization.view_record', v_adm.facility_id)
+     or not app.has_permission('patient.view', v_adm.facility_id) then
+    raise exception 'Cette hospitalisation est introuvable.' using errcode = 'P0002';
+  end if;
+  return query
+  select pa.id, p.id, p.name, b.batch_number, pa.quantity, pa.administered_at, pr.display_name, pa.note
+  from public.pharmacy_administrations pa
+  join public.pharmacy_products p on p.id = pa.product_id
+  join public.pharmacy_batches b on b.id = pa.batch_id
+  join public.profiles pr on pr.id = pa.administered_by
+  where pa.patient_id = v_adm.patient_id and pa.facility_id = v_adm.facility_id and pa.status = 'RECORDED'
+    and pa.administered_at >= v_adm.admitted_at and (v_adm.discharged_at is null or pa.administered_at <= v_adm.discharged_at)
+    and not exists (select 1 from public.care_performance_products l
+                    join public.care_performances c on c.id = l.care_performance_id and c.status = 'RECORDED'
+                    where l.pharmacy_administration_id = pa.id)
+    and not app.given_in_emergency(pa.id)
+  order by pa.administered_at desc
+  limit 1000;
+end;
+$$;
+
+-- Un produit déjà rattaché à un soin des urgences ne se rattache pas aussi au plan de soins du service.
+create or replace function app.check_care_product()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if app.given_in_emergency(new.pharmacy_administration_id) then
+    raise exception 'Ce produit a déjà été noté pour un soin des urgences.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_care_product() from public;
+create trigger check_product before insert on public.care_performance_products
+  for each row execute function app.check_care_product();
+
 -- =============================================================================
 -- Soins
 -- =============================================================================
 
--- Passage verrouillé pour écrire un soin. p_late : jusqu'à 24 heures après le départ (soin noté après coup).
-create or replace function app.emergency_care_visit(p_visit_id uuid, p_permission text, p_denied text, p_late boolean)
+-- Passage verrouillé pour écrire un soin. p_late : délai accepté après le départ (vide : patient encore présent).
+create or replace function app.emergency_care_visit(p_visit_id uuid, p_permission text, p_denied text, p_late interval)
 returns public.emergency_visits
 language plpgsql
 set search_path = ''
@@ -330,18 +500,20 @@ begin
     raise exception '%', p_denied using errcode = '42501';
   end if;
   perform 1 from public.patients p where p.id = v_row.patient_id for no key update;
+  -- Relu après le verrou : une nouvelle consultation a pu changer la venue.
+  select v.* into v_row from public.emergency_visits v where v.id = p_visit_id;
   perform 1 from public.encounters e where e.id = v_row.encounter_id for update;
   select v.* into v_row from public.emergency_visits v where v.id = p_visit_id for update;
   if v_row.status = 'CANCELLED' then
     raise exception 'Cette arrivée a été annulée.' using errcode = '22023';
   end if;
-  if v_row.status = 'CLOSED' and not (p_late and v_row.departed_at > now() - interval '24 hours') then
+  if v_row.status = 'CLOSED' and not coalesce(v_row.departed_at > now() - p_late, false) then
     raise exception 'Ce patient a quitté les urgences.' using errcode = '22023';
   end if;
   return v_row;
 end;
 $$;
-revoke all on function app.emergency_care_visit(uuid, text, text, boolean) from public;
+revoke all on function app.emergency_care_visit(uuid, text, text, interval) from public;
 
 -- Contrôles communs d'une prescription et d'un ordre oral.
 create or replace function app.check_emergency_order(p_organization_id uuid, p_care_type text, p_label text, p_dose text, p_product_id uuid)
@@ -387,7 +559,7 @@ declare
   v_key   text;
   v_row   public.emergency_cares;
 begin
-  v_visit := app.emergency_care_visit(p_visit_id, 'emergency.treat', 'Seul un médecin prescrit un soin.', true);
+  v_visit := app.emergency_care_visit(p_visit_id, 'emergency.treat', 'Seul un médecin prescrit un soin.', interval '24 hours');
   if p_request_id is not null then
     perform pg_advisory_xact_lock(hashtextextended('emergency_order:' || p_request_id::text, 0));
     select c.* into v_row from public.emergency_cares c
@@ -404,13 +576,18 @@ begin
     raise exception 'Prenez d''abord ce patient en charge.' using errcode = '22023';
   end if;
   perform app.check_emergency_order(v_visit.organization_id, p_care_type, p_label, p_dose, p_product_id);
+  if p_care_type not in ('HYGIENE', 'OTHER')
+     and exists (select 1 from public.patients p where p.id = v_visit.patient_id and p.status = 'DECEASED') then
+    raise exception 'Ce patient est décédé : seuls la toilette et les autres soins du corps se prescrivent.' using errcode = '22023';
+  end if;
   -- Même médicament déjà prescrit et pas encore donné, ou donné il y a moins d'une heure.
   v_key := app.care_drug_key(p_product_id, p_label);
   if p_care_type in ('MEDICATION', 'INFUSION') and not coalesce(p_confirm_duplicate, false) and exists (
        select 1 from public.emergency_cares c
        where c.visit_id = v_visit.id and c.care_type in ('MEDICATION', 'INFUSION')
-         and app.care_drug_key(c.product_id, c.label) = v_key
-         and (c.status = 'ORDERED' or (c.status = 'DONE' and c.performed_at > now() - interval '1 hour'))) then
+         and app.care_drug_key(c.product_id, c.label) = v_key and c.status = 'ORDERED'
+       union all
+       select 1 from app.patient_drug_times(v_visit.patient_id, v_visit.facility_id, v_key) d (at) where d.at > now() - interval '1 hour') then
     raise exception 'Ce médicament est déjà prescrit, ou vient d''être donné. Confirmez si c''est voulu.'
       using errcode = '22023', hint = 'CONFIRM_DUPLICATE';
   end if;
@@ -430,7 +607,7 @@ comment on function public.order_emergency_care is 'Prescrit un soin à faire un
 -- Enregistre qu'un soin est fait : heure, dose, valeur, produits de la pharmacie, écarts expliqués.
 create or replace function app.perform_emergency_care(
   p_visit public.emergency_visits, p_care public.emergency_cares, p_performed_at timestamptz, p_dose_given text, p_result text,
-  p_product_source text, p_products jsonb, p_note text, p_override_reason text, p_request_id uuid, p_hash text)
+  p_product_source text, p_products jsonb, p_note text, p_override_reason text, p_request_id uuid, p_hash text, p_verbal boolean)
 returns public.emergency_cares
 language plpgsql
 set search_path = ''
@@ -449,6 +626,8 @@ declare
   v_admin    public.pharmacy_administrations;
   v_line     jsonb;
   v_at       timestamptz;
+  v_last     timestamptz;
+  v_key      text := app.care_drug_key(p_care.product_id, p_care.label);
   v_exact    boolean := false;
   v_same     boolean := false;
 begin
@@ -459,14 +638,26 @@ begin
   select coalesce(array_agg(distinct x.id), array[]::uuid[]) into v_linked
   from (select app.json_uuid(l.value, 'administration_id', 'Administration') as id from jsonb_array_elements(v_products) l) x
   where x.id is not null;
-  select min(a.administered_at) into v_at from public.pharmacy_administrations a
+  select min(a.administered_at), max(a.administered_at) into v_at, v_last from public.pharmacy_administrations a
   where a.id = any (v_linked) and a.patient_id = p_visit.patient_id and a.facility_id = p_visit.facility_id;
+  if v_last - v_at > interval '30 minutes' then
+    raise exception 'Ces administrations sont deux doses différentes : notez-les séparément.' using errcode = '22023';
+  end if;
   if v_at is null and p_performed_at is null and p_visit.status = 'CLOSED' then
     raise exception 'Indiquez l''heure à laquelle le soin a été fait.' using errcode = '22023';
   end if;
   v_at := app.stay_time(coalesce(v_at, p_performed_at), interval '3 days', 'Heure du soin');
   if date_trunc('minute', v_at) < date_trunc('minute', p_visit.arrived_at) or date_trunc('minute', v_at) > p_visit.departed_at then
     raise exception 'Heure du soin : entre l''arrivée et le départ du patient.' using errcode = '22023';
+  end if;
+  -- Après un décès : seulement la toilette et les autres soins du corps.
+  if p_care.care_type not in ('HYGIENE', 'OTHER') then
+    if v_at > p_visit.died_at then
+      raise exception 'Heure du soin : après l''heure du décès.' using errcode = '22023';
+    elsif p_visit.died_at is null
+       and exists (select 1 from public.patients p where p.id = p_visit.patient_id and p.status = 'DECEASED') then
+      v_issues := v_issues || 'le patient est enregistré comme décédé'::text;
+    end if;
   end if;
   if v_drug and v_dose is null then
     raise exception 'Indiquez la dose donnée.' using errcode = '22023';
@@ -486,12 +677,15 @@ begin
   if v_drug and app.dose_key(v_dose) is distinct from app.dose_key(p_care.dose) then
     v_issues := v_issues || format('la dose donnée (%s) n''est pas la dose prescrite (%s)', v_dose, p_care.dose);
   end if;
-  if v_drug and exists (select 1 from public.emergency_cares c
-                        where c.visit_id = p_visit.id and c.id <> p_care.id and c.status = 'DONE'
-                          and c.care_type in ('MEDICATION', 'INFUSION')
-                          and app.care_drug_key(c.product_id, c.label) = app.care_drug_key(p_care.product_id, p_care.label)
-                          and c.performed_at between v_at - interval '15 minutes' and v_at + interval '15 minutes') then
-    v_issues := v_issues || 'le même médicament a été noté il y a moins de 15 minutes'::text;
+  if v_drug and exists (select 1 from app.patient_drug_times(p_visit.patient_id, p_visit.facility_id, v_key, v_linked) d (at)
+                        where d.at > v_at - interval '1 hour' and d.at < v_at + interval '1 hour') then
+    v_issues := v_issues || 'ce médicament a déjà été donné moins d''une heure avant ou après'::text;
+  end if;
+  if v_drug and p_verbal and exists (
+       select 1 from public.emergency_cares c
+       where c.visit_id = p_visit.id and c.id <> p_care.id and c.status = 'ORDERED' and c.care_type in ('MEDICATION', 'INFUSION')
+         and app.care_drug_key(c.product_id, c.label) = v_key) then
+    v_issues := v_issues || 'ce médicament est déjà prescrit et attend d''être noté : si c''est la même dose, notez plutôt la prescription'::text;
   end if;
   for v_line in select l.value from jsonb_array_elements(v_products) l
                 order by l.value ->> 'administration_id', l.value ->> 'item_id', l.value ->> 'batch_id' loop
@@ -525,7 +719,7 @@ begin
     end if;
     v_admins := v_admins || v_admin.id;
     v_exact := v_exact or v_admin.product_id = p_care.product_id;
-    v_same := v_same or app.care_drug_key(v_admin.product_id, null) = app.care_drug_key(p_care.product_id, p_care.label);
+    v_same := v_same or app.care_drug_key(v_admin.product_id, null) = v_key;
   end loop;
   if v_drug and jsonb_array_length(v_products) > 0 and not coalesce(v_exact, false) then
     v_issues := v_issues || case
@@ -552,7 +746,7 @@ begin
 end;
 $$;
 revoke all on function app.perform_emergency_care(public.emergency_visits, public.emergency_cares, timestamptz, text, text, text, jsonb,
-                                                  text, text, uuid, text) from public;
+                                                  text, text, uuid, text, boolean) from public;
 
 -- p_products : [{"item_id", "batch_id"?, "quantity"} | {"administration_id"}], comme en hospitalisation.
 create or replace function public.record_emergency_care(
@@ -575,7 +769,7 @@ begin
   if not found then
     raise exception 'Ce soin est introuvable.' using errcode = 'P0002';
   end if;
-  v_visit := app.emergency_care_visit(v_row.visit_id, 'emergency.care', 'Vous n''avez pas le droit de noter un soin.', true);
+  v_visit := app.emergency_care_visit(v_row.visit_id, 'emergency.care', 'Vous n''avez pas le droit de noter un soin.', interval '24 hours');
   select c.* into v_row from public.emergency_cares c where c.id = p_care_id for update;
   if p_request_id is not null and v_row.record_request_id = p_request_id then
     perform app.check_care_replay(v_row.record_hash, v_hash, v_row.status);
@@ -586,7 +780,7 @@ begin
   end if;
   if p_outcome = 'DONE' then
     return app.perform_emergency_care(v_visit, v_row, p_performed_at, p_dose_given, p_result, p_product_source, p_products, p_note,
-                                      p_override_reason, p_request_id, v_hash);
+                                      p_override_reason, p_request_id, v_hash, false);
   elsif p_outcome is distinct from 'NOT_DONE' then
     raise exception 'Indiquez si le soin est fait ou non fait.' using errcode = '22023';
   end if;
@@ -625,7 +819,7 @@ declare
   v_hash  text := md5(jsonb_build_array(auth.uid(), p_visit_id, p_doctor_id, p_care_type, p_label, p_product_id, p_dose, p_route,
                                         p_performed_at, p_result, p_product_source, p_products, p_note, p_override_reason)::text);
 begin
-  v_visit := app.emergency_care_visit(p_visit_id, 'emergency.care', 'Vous n''avez pas le droit de noter un soin.', true);
+  v_visit := app.emergency_care_visit(p_visit_id, 'emergency.care', 'Vous n''avez pas le droit de noter un soin.', interval '24 hours');
   if p_request_id is not null then
     perform pg_advisory_xact_lock(hashtextextended('emergency_order:' || p_request_id::text, 0));
     select c.* into v_row from public.emergency_cares c
@@ -648,7 +842,7 @@ begin
           app.optional_text(p_dose, 100, 'Dose'), app.optional_text(p_route, 50, 'Voie'), p_doctor_id, p_request_id, v_hash)
   returning * into v_row;
   v_row := app.perform_emergency_care(v_visit, v_row, p_performed_at, p_dose, p_result, p_product_source, p_products, p_note,
-                                      p_override_reason, null, null);
+                                      p_override_reason, null, null, true);
   update public.emergency_cares set verbal_status = 'PENDING' where id = v_row.id returning * into v_row;
   return v_row;
 end;
@@ -713,7 +907,7 @@ begin
   if not found then
     raise exception 'Ce soin est introuvable.' using errcode = 'P0002';
   end if;
-  perform app.emergency_care_visit(v_row.visit_id, 'emergency.treat', 'Seul un médecin annule une prescription.', true);
+  perform app.emergency_care_visit(v_row.visit_id, 'emergency.treat', 'Seul un médecin annule une prescription.', interval '100 years');
   select c.* into v_row from public.emergency_cares c where c.id = p_care_id for update;
   if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
     raise exception 'Ce soin a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
@@ -797,6 +991,9 @@ security definer
 set search_path = ''
 as $$
 begin
+  if cardinality(new.previous_encounter_ids) > 0 then
+    raise exception 'Une consultation de ce passage est signée : il ne s''annule plus.' using errcode = '22023';
+  end if;
   if exists (select 1 from public.emergency_cares c where c.visit_id = new.id and c.status = 'DONE') then
     raise exception 'Des soins ont été notés : ce passage ne s''annule plus, notez le départ du patient.' using errcode = '22023';
   end if;
@@ -921,6 +1118,124 @@ end;
 $$;
 comment on function public.restart_emergency_consultation is
   'Ouvre une nouvelle consultation pendant le même passage, la précédente étant signée (emergency.treat).';
+
+-- Constantes et demande d'hospitalisation d'une venue précédente du même passage : toujours prises en compte.
+create or replace function app.emergency_triage_suggestion(
+  p_visit public.emergency_visits, p_sign_ids uuid[], p_consciousness text, p_pain_score integer, p_vitals public.vital_signs)
+returns jsonb
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_vitals public.vital_signs;
+  v_days   integer;
+  v_pregnant boolean := exists (select 1 from public.pregnancies g where g.patient_id = p_visit.patient_id and g.status = 'ONGOING')
+    or exists (select 1 from public.emergency_triage_signs s where s.id = any (p_sign_ids) and s.category = 'PREGNANCY');
+begin
+  if p_consciousness is not null and p_consciousness not in ('ALERT', 'VOICE', 'PAIN', 'UNRESPONSIVE') then
+    raise exception 'État de conscience inconnu.' using errcode = '22023';
+  end if;
+  if p_pain_score is not null and p_pain_score not between 0 and 10 then
+    raise exception 'La douleur se note de 0 à 10.' using errcode = '22023';
+  end if;
+  if exists (select 1 from unnest(p_sign_ids) x (id)
+             where not exists (select 1 from public.emergency_triage_signs s
+                               where s.id = x.id and s.organization_id = p_visit.organization_id and s.is_active)) then
+    raise exception 'Un signe de gravité n''existe plus. Rechargez la page.' using errcode = '22023';
+  end if;
+  -- Champ par champ : une température seule n'efface pas l'oxygène bas relevé dix minutes plus tôt.
+  with recent as (
+    select s.* from public.vital_signs s
+    where s.encounter_id = any (p_visit.previous_encounter_ids || p_visit.encounter_id) and s.status = 'ACTIVE' and s.recorded_at > now() - interval '1 hour'
+  )
+  select coalesce(p_vitals.temperature, (select x.temperature from recent x where x.temperature is not null order by x.recorded_at desc limit 1)),
+         coalesce(p_vitals.heart_rate, (select x.heart_rate from recent x where x.heart_rate is not null order by x.recorded_at desc limit 1)),
+         coalesce(p_vitals.respiratory_rate, (select x.respiratory_rate from recent x where x.respiratory_rate is not null order by x.recorded_at desc limit 1)),
+         coalesce(p_vitals.oxygen_saturation, (select x.oxygen_saturation from recent x where x.oxygen_saturation is not null order by x.recorded_at desc limit 1)),
+         coalesce(p_vitals.systolic_bp, (select x.systolic_bp from recent x where x.systolic_bp is not null order by x.recorded_at desc limit 1)),
+         coalesce(p_vitals.diastolic_bp, (select x.diastolic_bp from recent x where x.diastolic_bp is not null order by x.recorded_at desc limit 1))
+  into v_vitals.temperature, v_vitals.heart_rate, v_vitals.respiratory_rate, v_vitals.oxygen_saturation, v_vitals.systolic_bp,
+       v_vitals.diastolic_bp;
+  select app.org_today(p_visit.organization_id) - p.birth_date into v_days from public.patients p where p.id = p_visit.patient_id;
+  return (select jsonb_build_object('level', min(r.level),
+                                    'reasons', coalesce(jsonb_agg(jsonb_build_object('label', r.label, 'level', r.level)
+                                                                  order by r.level, r.label), '[]'::jsonb))
+          from app.emergency_triage_reasons(p_visit.organization_id, v_days, coalesce(p_sign_ids, '{}'), p_consciousness,
+                                            p_pain_score, v_vitals, v_pregnant) r);
+end;
+$$;
+
+create or replace function public.revoke_emergency_outcome(p_visit_id uuid, p_expected_updated_at timestamptz, p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row       public.emergency_visits;
+  v_admission public.admissions;
+  v_reason    text;
+begin
+  v_row := app.lock_emergency_visit(p_visit_id, array['emergency.treat'], 'Seul un médecin annule sa décision.',
+                                    p_expected_updated_at);
+  v_reason := app.hospitalization_reason(p_reason);
+  if v_row.status <> 'ORIENTED' then
+    raise exception 'Aucune décision à annuler : la suite n''est pas décidée, ou le patient est parti.' using errcode = '22023';
+  end if;
+  if v_row.outcome = 'DECEASED' then
+    raise exception 'Un décès déclaré ne s''annule pas ici.' using errcode = '22023';
+  end if;
+  if v_row.admission_id is not null then
+    select a.* into v_admission from public.admissions a where a.id = v_row.admission_id for update;
+  end if;
+  update public.emergency_visits
+  set status = 'IN_CARE', outcome = null, outcome_at = null, outcome_by = null, outcome_notes = null, destination = null,
+      admission_id = null, revoke_reason = v_reason
+  where id = v_row.id
+  returning * into v_row;
+  if v_admission.status = 'REQUESTED' and v_admission.encounter_id = any (v_row.previous_encounter_ids || v_row.encounter_id) then
+    perform public.cancel_admission(v_admission.id, v_admission.updated_at, v_reason);
+  end if;
+  perform app.emit_event('emergency.outcome_revoked', 'emergency_visit', v_row.id, v_row.facility_id, '{}'::jsonb);
+  return app.emergency_visit_result(v_row);
+end;
+$$;
+
+-- open_cares : soins prescrits pas encore notés ; l'écran le rappelle, le départ n'est jamais bloqué.
+create or replace function app.emergency_visit_result(p_visit public.emergency_visits)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select jsonb_build_object('id', p_visit.id, 'visit_number', p_visit.visit_number, 'status', p_visit.status,
+                            'patient_id', p_visit.patient_id, 'encounter_id', p_visit.encounter_id,
+                            'admission_id', p_visit.admission_id, 'updated_at', p_visit.updated_at,
+                            'open_cares', (select count(*) from public.emergency_cares c
+                                           where c.visit_id = p_visit.id and c.status = 'ORDERED'))
+$$;
+
+-- L'heure de départ confirmée ne précède pas un soin fait.
+create or replace function app.check_emergency_departure()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.emergency_cares c
+             where c.visit_id = new.id and c.status = 'DONE' and c.performed_at > new.departed_at) then
+    raise exception 'Un soin a été fait après cette heure : corrigez l''heure de départ.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_emergency_departure() from public;
+-- Seulement un départ confirmé à la main : l'installation dans un lit ou au bloc n'est jamais empêchée.
+create trigger check_departure before update of status on public.emergency_visits
+  for each row when (new.status = 'CLOSED' and old.status = 'ORIENTED' and new.outcome = old.outcome and new.outcome <> 'HOSPITALIZED')
+  execute function app.check_emergency_departure();
 
 -- =============================================================================
 -- Facturation
@@ -1054,6 +1369,15 @@ begin
     end if;
     return new;
   end if;
+  -- La venue d'un passage pris en charge : sa consultation est celle des urgences.
+  if v_admission is null and exists (
+       select 1 from public.invoices i
+       join public.emergency_visits v on v.patient_id = i.patient_id and v.status <> 'CANCELLED' and v.care_started_at is not null
+         and i.encounter_id = any (v.previous_encounter_ids || v.encounter_id)
+       join public.service_catalog c on c.id = new.service_id and c.category = 'CONSULTATION'
+       where i.id = new.invoice_id) then
+    raise exception 'Ce patient est suivi aux urgences : sa consultation se facture depuis « Urgences à encaisser ».' using errcode = '22023';
+  end if;
   if v_admission is null and exists (
        select 1 from public.invoices i
        join public.emergency_visits v on v.patient_id = i.patient_id and v.facility_id = i.facility_id and v.status <> 'CANCELLED'
@@ -1125,6 +1449,8 @@ begin
     raise exception 'Vous n''avez pas le droit de facturer ce passage aux urgences.' using errcode = '42501';
   end if;
   perform 1 from public.patients p where p.id = v_row.patient_id for no key update;
+  -- Relu après le verrou : une nouvelle consultation a pu changer la venue.
+  select v.* into v_row from public.emergency_visits v where v.id = p_visit_id;
   perform 1 from public.encounters e where e.id = v_row.encounter_id for update;
   select v.* into v_row from public.emergency_visits v where v.id = p_visit_id for update;
   if p_request_id is not null then
@@ -1230,7 +1556,8 @@ $$;
 comment on function public.request_emergency_waiver is
   'Facture le passage aux urgences sans encaisser et demande une dispense (billing.create + payment.create).';
 
--- emergencies_to_bill : passages à encaisser. Suite décidée d'abord (le patient va partir), puis partis, puis en cours.
+-- emergencies_to_bill : passages à encaisser. Suite décidée d'abord (le patient va partir), puis partis
+-- depuis moins d'un jour, puis en cours, puis les anciens impayés.
 -- Ni motif, ni tri, ni suite.
 create or replace function public.emergencies_to_bill(p_facility_id uuid)
 returns table (
@@ -1279,7 +1606,9 @@ begin
   join public.emergency_visits v on v.id = l.id
   join public.patients p on p.id = v.patient_id
   where app.stay_lines_payable(l.lines, v.patient_id, app.org_today(v.organization_id))
-  order by case v.status when 'ORIENTED' then 0 when 'CLOSED' then 1 else 2 end, v.arrived_at;
+  order by case when v.status = 'ORIENTED' then 0 when v.departed_at > now() - interval '24 hours' then 1
+                when v.status <> 'CLOSED' then 2 else 3 end,
+           v.departed_at desc nulls last, v.arrived_at;
 end;
 $$;
 comment on function public.emergencies_to_bill is 'Passages aux urgences à encaisser, départs d''abord (billing.create).';

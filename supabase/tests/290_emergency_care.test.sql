@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(104);
+select plan(123);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -67,7 +67,7 @@ create function pg_temp.state(p text) returns text language sql as $$
 do $$
 declare n text;
 begin
-  foreach n in array array['ZUN', 'ZDEUX', 'ZTROIS', 'ZQUATRE', 'ZCINQ'] loop
+  foreach n in array array['ZUN', 'ZDEUX', 'ZTROIS', 'ZQUATRE', 'ZCINQ', 'ZSIX', 'ZSEPT'] loop
     insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
     values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), n, 'Test', 'M', '1990-01-01');
   end loop;
@@ -272,6 +272,65 @@ set local role authenticated;
 select is(pg_temp.state('ZTROIS'), 'NOTHING_DUE:false:0:0:0', 'le nouveau prix ne le fait pas revenir');
 select pg_temp.login(2);
 select throws_ok($$select public.emergency_billing((pg_temp.v('ZUN')).id)$$, 'P0002', null, 'l''accueil ne voit pas le paiement');
+
+-- Même médicament : urgences, pharmacie et service se voient -----------------------------------
+select pg_temp.login(2);
+select pg_temp.come(x) from unnest(array['ZSIX', 'ZSEPT']) x;
+select pg_temp.login(5);
+select pg_temp.start(x) from unnest(array['ZSIX', 'ZSEPT']) x;
+select pg_temp.rx('ZSIX', 'MEDICATION', 'Morphine', '10 mg');
+select pg_temp.login(16);
+select throws_like($$select pg_temp.oral('ZSIX', 5, 'MEDICATION', 'Morphine', '10 mg', 'WARD_STOCK')$$, '%déjà prescrit et attend%', 'ordre oral : prescription en attente signalée');
+select lives_ok($$select pg_temp.done('Morphine', '10 mg', 'WARD_STOCK', p_at => now() - interval '40 minutes')$$, 'morphine donnée');
+select throws_like($$select pg_temp.oral('ZSIX', 5, 'MEDICATION', 'Morphine', '10 mg', 'WARD_STOCK')$$, '%déjà été donné%', '40 minutes après : à expliquer');
+select public.record_pharmacy_administration((select v from t where k = 'C'), 1, pg_temp.pid('ZSIX'));
+select pg_temp.login(5);
+select throws_like($$select pg_temp.rx('ZSIX', 'MEDICATION', 'Ceftriaxone six', '1 g', 'CEFTRI-1G')$$, '%vient d''être donné%', 'dose notée dans la pharmacie vue par le médecin');
+select pg_temp.rx('ZSIX', 'MEDICATION', 'Ceftriaxone six', '1 g', 'CEFTRI-1G', true);
+select pg_temp.login(16);
+select throws_like($$select pg_temp.done('Ceftriaxone six', '1 g', null, jsonb_build_array(jsonb_build_object('item_id', (select v from t where k = 'C'), 'quantity', 1)))$$, '%déjà été donné%', 'et par l''infirmier');
+insert into t select 'A6', id from public.pharmacy_administrations where patient_id = pg_temp.pid('ZSIX') and status = 'RECORDED';
+select lives_ok($$select pg_temp.done('Ceftriaxone six', '1 g', null, jsonb_build_array(jsonb_build_object('administration_id', (select v from t where k = 'A6'))))$$, 'rattachée : aucune alerte');
+select throws_like($$select public.mark_pharmacy_administration_error((select v from t where k = 'A6'), 'x', (select updated_at from public.pharmacy_administrations where id = (select v from t where k = 'A6')))$$, '%soin des urgences%', 'le produit d''un soin fait ne s''annule pas dans la pharmacie');
+reset role;
+insert into public.admissions (organization_id, facility_id, patient_id, admission_type, service_id, attending_doctor_id, reason, requested_by, status, admitted_at, admitted_by)
+select '00000000-0000-4000-8000-000000000001', facility_id, pg_temp.pid('ZSIX'), 'URGENT', id, pg_temp.usr(5), 'x', pg_temp.usr(5), 'ADMITTED', now(), pg_temp.usr(16) from public.services where code = 'HMED';
+select is((select count(*)::int from app.drug_given_times((select id from public.admissions where patient_id = pg_temp.pid('ZSIX')), app.care_drug_key(pg_temp.prod('CEFTRI-1G'), null))), 1, 'le service voit la dose des urgences, une seule fois');
+set local role authenticated;
+select is((select count(*)::int from public.unlinked_administrations((select id from public.admissions where patient_id = pg_temp.pid('ZSIX')))), 0, 'et ne la propose pas au rattachement');
+reset role;
+select throws_ok($$insert into public.care_performance_products (organization_id, facility_id, care_performance_id, pharmacy_administration_id, was_linked)
+  select '00000000-0000-4000-8000-000000000001', pg_temp.fac(), gen_random_uuid(), v, true from t where k = 'A6'$$, '22023', 'Ce produit a déjà été noté pour un soin des urgences.', 'jamais rattachée des deux côtés');
+set local role authenticated;
+
+-- Consultation des urgences et facture ordinaire ---------------------------------------------------
+select pg_temp.login(4);
+select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ZSEPT'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-CTL'), 'quantity', 1)), pg_temp.mid('CASH'), null, 3000)$$, '%suivi aux urgences%', 'une autre consultation ne remplace pas celle des urgences');
+
+-- Nouvelle consultation : constantes et demande d'hospitalisation gardées ---------------------------
+select pg_temp.login(16);
+select public.record_vital_signs(pg_temp.pid('ZSEPT'), pg_temp.fac(), p_encounter_id => (pg_temp.v('ZSEPT')).encounter_id, p_oxygen_saturation => 75);
+select pg_temp.login(5);
+select pg_temp.sign('ZSEPT');
+select public.restart_emergency_consultation((pg_temp.v('ZSEPT')).id, (pg_temp.v('ZSEPT')).updated_at);
+select is((public.suggest_emergency_triage((pg_temp.v('ZSEPT')).id) ->> 'level')::int, 1, 'l''oxygène bas compte toujours');
+
+-- Départ et décès ------------------------------------------------------------------------------------
+select pg_temp.rx('ZSEPT', 'DRESSING', 'Pansement sept');
+select pg_temp.rx('ZSEPT', 'INFUSION', 'Perfusion sept', '500 ml');
+select pg_temp.login(16);
+select pg_temp.done('Pansement sept');
+select pg_temp.login(5);
+select pg_temp.sign('ZSEPT');
+select lives_ok($$select public.decide_emergency_outcome((pg_temp.v('ZSEPT')).id, (pg_temp.v('ZSEPT')).updated_at, 'DECEASED', 'Arrêt cardiaque', p_died_at => now() - interval '10 minutes')$$, 'décès');
+select throws_like($$select pg_temp.rx('ZSEPT', 'MONITORING', 'Tension sept')$$, '%décédé%', 'plus de soin prescrit');
+select lives_ok($$select pg_temp.rx('ZSEPT', 'HYGIENE', 'Toilette sept')$$, 'sauf la toilette');
+select throws_ok($$select public.confirm_emergency_departure((pg_temp.v('ZSEPT')).id, (pg_temp.v('ZSEPT')).updated_at, now() - interval '5 minutes')$$, '22023', null, 'départ avant un soin fait refusé');
+select pg_temp.login(16);
+select throws_ok($$select pg_temp.done('Perfusion sept', '500 ml', 'WARD_STOCK')$$, '22023', 'Heure du soin : après l''heure du décès.', 'pas de perfusion après le décès');
+select is((pg_temp.gone('ZSEPT') ->> 'open_cares')::int, 2, 'le départ passe et rappelle les soins non notés');
+select pg_temp.login(5);
+select lives_ok($$select public.cancel_emergency_care((pg_temp.c('Perfusion sept')).id, (pg_temp.c('Perfusion sept')).updated_at, 'Décès')$$, 'prescription restante annulée');
 
 select * from finish();
 rollback;
