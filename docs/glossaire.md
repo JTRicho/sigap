@@ -188,6 +188,20 @@ Décisions du 13/12/2026 : CPN par la sage-femme et/ou le gynécologue (mêmes d
 chirurgien au bloc ; 5 salles de naissance. Choix provisoires (registre) : admission sans dossier = grossesse ouverte
 au passage ; mort-né sans dossier patient ; devenir du nouveau-né noté à la sortie de la mère ; aucun seuil fausse couche / accouchement imposé.
 
+## Hospitalisation
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Chambre | `rooms` | par service ; catégorie `WARD` (salle commune), `DOUBLE`, `PRIVATE` (individuelle), `VIP`, `INTENSIVE_CARE` : elle fixera le prix de la nuit |
+| Lit | `beds` | état matériel `AVAILABLE`, `CLEANING` (à nettoyer), `MAINTENANCE`, `OUT_OF_SERVICE` ; « occupé » et « réservé » se déduisent des occupations et des demandes |
+| Hospitalisation | `admissions` | numéro HOS ; `REQUESTED` (demandée) → `ADMITTED` (installée) → `DISCHARGE_ORDERED` (sortie décidée) → `DISCHARGED` (partie) ; `CANCELLED` ; type `SCHEDULED` ou `URGENT` ; une seule en cours par patient |
+| Occupation d'un lit | `bed_assignments` | un changement de lit ferme la ligne et en ouvre une autre, avec un motif ; la base interdit deux patients dans un lit au même moment |
+| Compte rendu de sortie | `discharges` | signé par le médecin : `HOME`, `TRANSFERRED`, `AGAINST_ADVICE` (contre avis médical), `ABSCONDED` (parti sans prévenir), `DECEASED` ; `REVOKED` si la sortie est annulée avant le départ |
+| Avenant (sortie) | `discharge_addenda` | complète un compte rendu signé |
+
+Choix provisoires (note du 23/12/2026) : l'infirmier ou le médecin installe dans un lit ; pas d'acompte ; un reste
+à payer ne bloque jamais la sortie. Seul un médecin décide la sortie et déclare un décès.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
@@ -205,9 +219,9 @@ au passage ; mort-né sans dossier patient ; devenir du nouveau-né noté à la 
 - Actions courantes : `view`, `create`, `update`, `cancel`, `validate`, `sign`, `manage`. Des actions métier précises sont permises quand elles parlent mieux (`queue.call`, `surgery.schedule`, `anesthesia.assess`, `maternity.record_delivery`).
 - Les gestes automatiques du circuit (passer à la file suivante, créer la venue, créer le dossier du nouveau-né) sont faits par la fonction serveur du geste principal, sans permission séparée.
 
-## Rôles (19)
+## Rôles (20)
 
-Le MVP active 11 rôles (marqués ✓) ; les 8 autres existent dans le référentiel mais restent inactifs.
+16 rôles sont actifs (marqués ✓) ; les 4 autres existent dans le référentiel mais restent inactifs.
 Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le comptable clôture à la place d'un caissier absent (jamais le directeur financier) ; le directeur financier valide les clôtures de caisse, gère le catalogue des prix, et seul lui annule une facture ou un paiement (jamais un paiement qu'il a encaissé lui-même).
 
 | Code | Libellé | MVP |
@@ -223,10 +237,10 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `GYNECOLOGUE` | Gynécologue (ajouté le 13/12/2026 : CPN et accouchements avec la sage-femme ; la césarienne reste au chirurgien) | ✓ |
 | `DIRECTEUR` | Directeur de la clinique (activé le 13/12/2026 : factures, dispenses de paiement) | ✓ |
 | `URGENTISTE` | Urgentiste | |
-| `INFIRMIER` | Infirmier | |
-| `LABORANTIN` | Laborantin | |
+| `INFIRMIER` | Infirmier (activé le 23/12/2026 avec l'hospitalisation) | ✓ |
+| `LABORANTIN` | Laborantin | ✓ |
 | `RADIOLOGUE` | Radiologue | |
-| `PHARMACIEN` | Pharmacien | |
+| `PHARMACIEN` | Pharmacien | ✓ |
 | `COMPTABLE` | Comptable (activé le 13/12/2026 : clôture la caisse d'un caissier absent, consulte factures et encaissements) | ✓ |
 | `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
 | `MEDECIN_CHEF` | Médecin-chef (ajouté le 13/12/2026 : rôle EN PLUS de celui de médecin ; dispenses de paiement) | ✓ |
