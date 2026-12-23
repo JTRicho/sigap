@@ -17,7 +17,7 @@ export const SCHEDULE_LABELS: Record<ScheduleType, string> = {
 }
 /** Provenances sans déduction du stock. */
 export const SOURCE_LABELS: Record<Exclude<ProductSource, 'PHARMACY'>, string> = {
-  WARD_STOCK: 'Armoire du service (sans déduire le stock)',
+  WARD_STOCK: 'Pris dans l’armoire du service, non compté',
   OPENED_CONTAINER: 'Flacon ou boîte déjà entamé',
   PATIENT: 'Apporté par le patient ou sa famille',
   OUTSIDE: 'Acheté en dehors de la clinique',
@@ -58,42 +58,90 @@ export function asNeededText(o: Pick<CarePlanRow, 'as_needed_reason' | 'min_inte
   return `si besoin : ${o.as_needed_reason ?? ''}${limits && ` (${limits})`}`
 }
 
-export type PlanPeriod = 'now' | 'next' | 'past'
+export type PlanPeriod = 'now' | 'next' | 'past' | 'past3' | 'past7'
 export const PERIOD_LABELS: Record<PlanPeriod, string> = {
-  now: 'Maintenant (12 heures avant et après)',
+  now: 'Maintenant (± 12 heures)',
   next: '24 prochaines heures',
   past: '24 dernières heures',
+  past3: '3 derniers jours',
+  past7: '7 derniers jours',
 }
+/** La base limite un service entier à 48 heures ; un seul patient va jusqu'à 8 jours. */
+export const WARD_PERIODS: PlanPeriod[] = ['now', 'next', 'past']
+export const STAY_PERIODS = Object.keys(PERIOD_LABELS) as PlanPeriod[]
 
+const MINUTE = 60_000
 const HOUR = 3_600_000
 
 /** Bornes du plan ; les soins oubliés des 24 dernières heures sont ajoutés par la base. */
 export function planRange(period: PlanPeriod, now = Date.now()): { from: string; to: string } {
-  const at = (h: number) => new Date(now + h * HOUR).toISOString()
-  // « past » va un peu après maintenant : un soin noté à l'instant doit y figurer.
-  return period === 'now' ? { from: at(-12), to: at(12) } : period === 'next' ? { from: at(0), to: at(24) } : { from: at(-24), to: at(0.1) }
-}
-
-export interface PlanGroups {
-  overdue: CarePlanRow[]
-  todo: CarePlanRow[]
-  asNeeded: CarePlanRow[]
-  /** Soin arrêté ou séjour terminé : plus à faire, mais un soin déjà donné peut encore se noter. */
-  closed: CarePlanRow[]
-  noted: CarePlanRow[]
-}
-
-export function groupPlan(rows: CarePlanRow[]): PlanGroups {
-  const g: PlanGroups = { overdue: [], todo: [], asNeeded: [], closed: [], noted: [] }
-  for (const r of rows) {
-    if (r.performance_id) g.noted.push(r)
-    else if (r.is_closed) g.closed.push(r)
-    else if (r.planned_at === null) g.asNeeded.push(r)
-    else if (r.is_overdue) g.overdue.push(r)
-    else g.todo.push(r)
+  const range = (from: number, to: number) => ({ from: new Date(now + from * HOUR).toISOString(), to: new Date(now + to * HOUR).toISOString() })
+  switch (period) {
+    case 'now': return range(-12, 12)
+    case 'next': return range(0, 24)
+    // Un peu après maintenant : un soin noté à l'instant doit y figurer.
+    case 'past': return range(-24, 0.1)
+    case 'past3': return range(-72, 0.1)
+    case 'past7': return range(-168, 0.1)
   }
-  g.noted.reverse()
-  return g
+}
+
+/** Tolérances d'affichage (provisoires, au registre des questions). */
+const LATE_AFTER = 30 * MINUTE
+const SOON = HOUR
+
+export type PlanGroup = 'overdue' | 'now' | 'later' | 'asNeeded' | 'stopped' | 'noted'
+
+/** Prescription arrêtée ou erronée, séjour terminé, patient décédé : ne plus rien donner. */
+export function isStopped(r: Pick<CarePlanRow, 'is_closed' | 'order_status' | 'patient_deceased'>): boolean {
+  return r.is_closed || r.order_status !== 'ACTIVE' || r.patient_deceased
+}
+
+export function groupOf(r: CarePlanRow, now = Date.now()): PlanGroup {
+  if (r.performance_id) return 'noted'
+  if (isStopped(r)) return 'stopped'
+  if (r.planned_at === null) return 'asNeeded'
+  const at = Date.parse(r.planned_at)
+  return at < now - LATE_AFTER ? 'overdue' : at <= now + SOON ? 'now' : 'later'
+}
+
+/** « depuis 3 heures 20 » */
+export const lateText = (plannedAt: string, now = Date.now()) =>
+  `depuis ${formatMinutes(Math.max(1, Math.floor((now - Date.parse(plannedAt)) / MINUTE)))}`
+
+/** Soin « si besoin » : peut-on le refaire maintenant ? Lu avant de donner, pas après. */
+export function asNeededState(
+  r: Pick<CarePlanRow, 'start_at' | 'last_done_at' | 'min_interval_minutes' | 'max_per_24h' | 'done_last_24h'>, now = Date.now(),
+): { ok: boolean; text: string } {
+  const count = r.max_per_24h ? `${r.done_last_24h} fois sur ${r.max_per_24h} en 24 heures` : ''
+  const say = (ok: boolean, text: string) => ({ ok, text: [text, count].filter(Boolean).join(' · ') })
+  if (Date.parse(r.start_at) > now) return say(false, `Pas avant le ${formatDayTime(r.start_at)} (début de la prescription)`)
+  if (r.max_per_24h && r.done_last_24h >= r.max_per_24h) return say(false, 'Maximum atteint : ne pas redonner')
+  const next = r.last_done_at && r.min_interval_minutes ? Date.parse(r.last_done_at) + r.min_interval_minutes * MINUTE : 0
+  if (next > now) return say(false, `Pas avant le ${formatDayTime(new Date(next).toISOString())}`)
+  return say(true, 'Possible maintenant')
+}
+
+/** « 1,5 G » et « 1.5 g » : même règle que la base. */
+const doseKey = (dose: string) => dose.replace(/\s/g, '').replace(/,/g, '.').toLowerCase()
+export const sameDose = (a: string | null, b: string | null) => doseKey(a ?? '') === doseKey(b ?? '')
+
+/** Première heure de soin d'une prescription à heures fixes (heure du Bénin, UTC+1). */
+export function firstDailyTime(times: string[], start: string): string | null {
+  const from = Date.parse(start)
+  const day = new Date(from + HOUR).toISOString().slice(0, 10)
+  const all = [0, 1].flatMap((d) => times.map((t) => Date.parse(`${day}T${t.slice(0, 5)}:00+01:00`) + d * 24 * HOUR)).filter((t) => t >= from)
+  return all.length > 0 ? new Date(Math.min(...all)).toISOString() : null
+}
+
+/** Patients différents qui portent le même nom dans la liste. */
+export function homonyms(rows: CarePlanRow[]): Set<string> {
+  const byName = new Map<string, Set<string>>()
+  for (const r of rows) {
+    const name = `${r.patient_last_name} ${r.patient_first_name}`.toLowerCase()
+    byName.set(name, (byName.get(name) ?? new Set()).add(r.patient_id))
+  }
+  return new Set([...byName.values()].filter((ids) => ids.size > 1).flatMap((ids) => [...ids]))
 }
 
 /** La base refuse de noter un soin prévu dans plus de 4 heures. */

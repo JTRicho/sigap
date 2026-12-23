@@ -243,14 +243,22 @@ export function usePatientAdministrations(patientId: string, facilityId: string,
   })
 }
 
+/** Une dose notée ici compte aussi dans le plan de soins du patient hospitalisé. */
+function useRefreshCarePlan() {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: ['hospitalization'] })
+}
+
 export function useRecordAdministration() {
   const invalidate = useInvalidate()
-  return useMutation({ mutationFn: service.recordAdministration, onSettled: invalidate })
+  const refreshCarePlan = useRefreshCarePlan()
+  return useMutation({ mutationFn: service.recordAdministration, onSettled: () => Promise.all([invalidate(), refreshCarePlan()]) })
 }
 
 export function useMarkAdministrationError() {
   const invalidate = useInvalidate()
-  return useMutation({ mutationFn: service.markAdministrationError, onSettled: invalidate })
+  const refreshCarePlan = useRefreshCarePlan()
+  return useMutation({ mutationFn: service.markAdministrationError, onSettled: () => Promise.all([invalidate(), refreshCarePlan()]) })
 }
 
 export function useRecordReturn() {

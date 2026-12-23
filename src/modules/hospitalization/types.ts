@@ -128,7 +128,7 @@ export type CarePlanRow = Nullable<
   'allergies' | 'room_code' | 'bed_code' | 'product_id' | 'product_name' | 'dose' | 'route' | 'instructions' | 'as_needed_reason'
   | 'min_interval_minutes' | 'max_per_24h' | 'planned_at' | 'performance_id' | 'outcome' | 'performed_at' | 'performed_by'
   | 'performer_name' | 'not_done_reason' | 'dose_given' | 'result' | 'product_source' | 'given_products' | 'note' | 'override_reason'
-  | 'earlier_not_done_reason' | 'performance_updated_at' | 'last_done_at'
+  | 'earlier_not_done_reason' | 'performance_updated_at' | 'last_done_at' | 'patient_middle_name' | 'patient_gender' | 'patient_birth_date'
 > & { care_type: CareType; schedule_type: ScheduleType }
 
 /** Prescription de soin, active, arrêtée ou signalée erronée. */

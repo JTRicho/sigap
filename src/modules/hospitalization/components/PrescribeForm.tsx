@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useCan } from '@/core/auth/useAuth'
+import { formatDayTime } from '@/core/format/dates'
 import { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
@@ -8,8 +9,8 @@ import { parseWhole } from '@/modules/pharmacy/components/pharmacyChecks'
 import { useAvailability } from '@/modules/pharmacy/hooks/usePharmacy'
 import { usePrescribeCare } from '../hooks/useCare'
 import { useRequestId } from '../hooks/useStayRecord'
-import type { Admission, CareType, ScheduleType } from '../types'
-import { CARE_LABELS, isDrug, SCHEDULE_LABELS, scheduleText } from './careDisplay'
+import type { Admission, CareOrder, CareType, ScheduleType } from '../types'
+import { CARE_LABELS, firstDailyTime, isDrug, SCHEDULE_LABELS, scheduleText } from './careDisplay'
 import { isNoAllergy, optionalTime } from './hospitalizationDisplay'
 import { Notice, Section, TextAreaField, WriteError } from './Parts'
 
@@ -25,8 +26,10 @@ function hoursToMinutes(text: string): number | null {
 }
 
 /** Prescription d'un soin. Elle ne se modifie pas ensuite : on l'arrête et on en écrit une autre. */
-export function PrescribeForm({ admission, late, onDone, onClose }: {
+export function PrescribeForm({ admission, active, late, onDone, onClose }: {
   admission: Admission
+  /** Prescriptions en cours, rappelées pour éviter un doublon. */
+  active: CareOrder[]
   /** Patient parti ou décédé : seul un soin déjà donné sur ordre oral peut encore être écrit. */
   late: boolean
   onDone: (message: string) => void
@@ -68,6 +71,8 @@ export function PrescribeForm({ admission, late, onDone, onClose }: {
     if (type === '') return 'Choisissez le type de soin.'
     if (label.trim() === '') return drug ? 'Indiquez le médicament.' : 'Indiquez le soin à faire.'
     if (drug && dose.trim() === '') return 'Indiquez la dose.'
+    if (drug && /^[\d\s.,/]+$/.test(dose)) return 'Écrivez l’unité de la dose : g, mg, ml, comprimé…'
+    if (drug && route.trim() === '') return 'Indiquez la voie : par la bouche, intraveineuse…'
     if (schedule === '') return 'Choisissez quand faire le soin.'
     if (late && start === '') return 'Indiquez l’heure à laquelle le soin a été donné.'
     if (schedule === 'DAILY_TIMES' && sortedTimes.length === 0) return 'Indiquez au moins une heure.'
@@ -107,18 +112,28 @@ export function PrescribeForm({ admission, late, onDone, onClose }: {
       min_interval_minutes: hoursToMinutes(gap), max_per_24h: parseWhole(max), start_at: optionalTime(start) ?? openedAt,
     }),
   ].filter(Boolean).join(', ')
+  const startAt = optionalTime(start) ?? openedAt
+  const first = schedule === 'DAILY_TIMES' ? firstDailyTime(sortedTimes, startAt) : startAt
 
   return (
     <Section title="Prescrire un soin" focusOnOpen>
       {allergic && <Notice tone="error"><strong>Allergie : {admission.allergies}</strong></Notice>}
       {admission.allergies === null && <p className="text-sm font-semibold text-amber-900">Les allergies n’ont pas encore été demandées au patient.</p>}
       {late && <Notice tone="info">Patient parti ou décédé : écrivez seulement un soin déjà donné sur votre ordre oral, avec son heure.</Notice>}
+      {active.length > 0 && (
+        <p className="text-sm text-slate-700">Déjà prescrits : {active.map((o) => [o.label, o.dose].filter(Boolean).join(' ')).join(' ; ')}.</p>
+      )}
       <form noValidate aria-label="Prescription" className="space-y-4" onSubmit={(e) => { e.preventDefault(); send(false) }}>
         <fieldset disabled={busy} className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
             <SelectField label="Type de soin" value={type} placeholder="— choisir —"
               options={(Object.keys(CARE_LABELS) as CareType[]).map((t) => ({ value: t, label: CARE_LABELS[t] }))}
-              onChange={(e) => edit(setType)(e.target.value as CareType | '')} />
+              onChange={(e) => {
+                const next = e.target.value as CareType | ''
+                edit(setType)(next)
+                // Un pansement n'a pas de produit prescrit : le nom repris du produit part avec lui.
+                if (productId && !(next && isDrug(next))) { setProductId(''); setLabel('') }
+              }} />
             {drug && canSeeProducts && (
               <SelectField label="Produit de la pharmacie (facultatif)" value={productId}
                 placeholder={products.isPending ? 'Chargement…' : products.isError ? 'Liste illisible' : '— pas dans la liste —'}
@@ -133,7 +148,10 @@ export function PrescribeForm({ admission, late, onDone, onClose }: {
             <TextField label={drug ? 'Médicament' : 'Soin à faire'} maxLength={200} value={label} readOnly={drug && productId !== ''}
               placeholder={drug ? 'ex. Paracétamol' : 'ex. Refaire le pansement du genou'} onChange={(e) => edit(setLabel)(e.target.value)} />
             {drug && <TextField label="Dose à chaque fois" maxLength={100} value={dose} placeholder="ex. 1 g ; 500 ml en 4 heures" onChange={(e) => edit(setDose)(e.target.value)} />}
-            {drug && <TextField label="Voie (facultatif)" maxLength={50} list="care-routes" value={route} onChange={(e) => edit(setRoute)(e.target.value)} />}
+            {drug && <TextField label="Voie" maxLength={50} placeholder="ex. Intraveineuse" list="care-routes" value={route} onChange={(e) => edit(setRoute)(e.target.value)} />}
+            {drug && productId === '' && (
+              <p className="text-xs text-slate-600 md:col-span-2">Écrivez le nom du principe actif (ex. « Paracétamol », pas la marque) : c’est lui qui sert à repérer une double prescription.</p>
+            )}
             <datalist id="care-routes">{ROUTES.map((r) => <option key={r} value={r} />)}</datalist>
           </div>
           {!late && (
@@ -183,7 +201,18 @@ export function PrescribeForm({ admission, late, onDone, onClose }: {
           <TextAreaField label="Consignes pour l’infirmier (facultatif)" rows={2} maxLength={1000} value={instructions}
             onChange={(e) => edit(setInstructions)(e.target.value)} />
         </fieldset>
-        {summary && <p className="rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900">L’infirmier lira : <strong>{summary}</strong></p>}
+        {summary && (
+          <div className="rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm text-slate-900">
+            <p>L’infirmier lira : <strong>{summary}</strong></p>
+            {instructions.trim() && <p>Consignes : {instructions.trim()}</p>}
+            {schedule !== 'ONCE' && first && (
+              <p>
+                {schedule === 'AS_NEEDED' ? 'Possible à partir du' : 'Première fois : le'} <strong>{formatDayTime(first)}</strong>
+                {optionalTime(end) ? <>, fin le <strong>{formatDayTime(optionalTime(end)!)}</strong> (rien à cette heure-là ni après)</> : ', jusqu’à l’arrêt'}.
+              </p>
+            )}
+          </div>
+        )}
         <WriteError message={formError} error={prescribe.error} onResume={() => prescribe.reset()} />
         <div className="flex flex-wrap gap-2">
           {duplicate && !formError

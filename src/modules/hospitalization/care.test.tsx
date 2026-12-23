@@ -6,7 +6,7 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as pharmacyService from '@/modules/pharmacy/services/pharmacyService'
-import { asNeededText, canNote, formatMinutes, groupPlan, needsTime, planRange, scheduleText } from './components/careDisplay'
+import { asNeededState, asNeededText, canNote, firstDailyTime, formatMinutes, groupOf, needsTime, planRange, scheduleText } from './components/careDisplay'
 import * as careService from './services/careService'
 import * as hospitalizationService from './services/hospitalizationService'
 import * as stayRecordService from './services/stayRecordService'
@@ -42,7 +42,8 @@ function row(over: Partial<CarePlanRow> = {}): CarePlanRow {
     planned_at: inHours(0.2), is_overdue: false, is_closed: false, performance_id: null, outcome: null, performed_at: null, performed_by: null,
     performer_name: null, not_done_reason: null, dose_given: null, result: null, product_source: null, given_products: null, note: null,
     override_reason: null, outside_prescription: false, is_after_death: false, earlier_not_done_reason: null, performance_updated_at: null,
-    last_done_at: null, total_count: 1, ...over,
+    last_done_at: null, total_count: 1, done_last_24h: 0, start_at: '2026-12-20T08:00:00Z',
+    patient_number: 'PAT-2', patient_middle_name: null, patient_gender: 'M', patient_birth_date: '1985-01-01', patient_birth_estimated: false, ...over,
   }
 }
 const TEMP = { care_order_id: 'o2', care_type: 'MONITORING', label: 'Température', dose: null, route: null, product_id: null } as Partial<CarePlanRow>
@@ -65,6 +66,7 @@ function open(permissions: string[], userId = 'u1', path = '/hospitalisation/sej
 
 beforeEach(() => {
   vi.resetAllMocks()
+  localStorage.clear()
   vi.mocked(hospitalizationService).getAdmission.mockResolvedValue({
     admission: {
       id: 'a1', facility_id: 'f1', patient_id: 'p1', admission_number: 'HOS-1', status: 'ADMITTED', admission_type: 'URGENT', service_id: 's1',
@@ -101,9 +103,32 @@ describe('aides', () => {
     expect(needsTime({ planned_at: '2026-12-23T10:59:00Z', is_closed: false, patient_deceased: false }, now)).toBe(true)
     expect(needsTime({ planned_at: null, is_closed: false, patient_deceased: false }, now)).toBe(false)
     expect(needsTime({ planned_at: null, is_closed: true, patient_deceased: false }, now)).toBe(true)
-    const g = groupPlan([row({ is_overdue: true }), row(), row({ planned_at: null }), row({ is_closed: true }), row({ performance_id: 'x' })])
-    expect(Object.values(g).map((l) => l.length)).toEqual([1, 1, 1, 1, 1])
+    const at = (planned_at: string | null, over: Partial<CarePlanRow> = {}) => groupOf(row({ planned_at, ...over }), now)
+    expect(at('2026-12-23T11:29:00Z')).toBe('overdue')
+    expect(at('2026-12-23T11:31:00Z')).toBe('now')
+    expect(at('2026-12-23T13:01:00Z')).toBe('later')
+    expect(at(null)).toBe('asNeeded')
+    // Une dose oubliée d'avant l'arrêt n'est plus « en retard » : elle ne doit pas être donnée.
+    expect(at('2026-12-23T08:00:00Z', { order_status: 'STOPPED' })).toBe('stopped')
+    expect(at('2026-12-23T08:00:00Z', { patient_deceased: true })).toBe('stopped')
+    expect(at('2026-12-23T08:00:00Z', { performance_id: 'x' })).toBe('noted')
     expect(planRange('now', now)).toEqual({ from: '2026-12-23T00:00:00.000Z', to: '2026-12-24T00:00:00.000Z' })
+  })
+})
+
+describe('si besoin et première dose', () => {
+  const now = Date.parse('2026-12-23T19:00:00Z')
+  const r = { start_at: '2026-12-23T08:00:00Z', last_done_at: '2026-12-23T15:57:00Z', min_interval_minutes: 360, max_per_24h: 4, done_last_24h: 2 }
+  it('dit avant de donner si c’est possible', () => {
+    expect(asNeededState(r, now)).toEqual({ ok: false, text: 'Pas avant le 23/12 22:57 · 2 fois sur 4 en 24 heures' })
+    expect(asNeededState({ ...r, last_done_at: null, done_last_24h: 0 }, now)).toEqual({ ok: true, text: 'Possible maintenant · 0 fois sur 4 en 24 heures' })
+    expect(asNeededState({ ...r, done_last_24h: 4 }, now).text).toMatch(/^Maximum atteint/)
+    expect(asNeededState({ ...r, start_at: '2026-12-23T20:00:00Z' }, now).text).toMatch(/début de la prescription/)
+  })
+  it('première heure fixe après le début, à l’heure du Bénin', () => {
+    const times = ['06:00', '14:00', '22:00']
+    expect(firstDailyTime(times, '2026-12-23T13:30:00Z')).toBe('2026-12-23T21:00:00.000Z')
+    expect(firstDailyTime(times, '2026-12-23T23:30:00Z')).toBe('2026-12-24T05:00:00.000Z')
   })
 })
 
@@ -121,8 +146,13 @@ describe('prescrire', () => {
     await userEvent.click(within(form).getByRole('button', { name: '2 fois' }))
     await userEvent.click(within(form).getByRole('button', { name: 'Prescrire' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Indiquez la dose.')
-    await userEvent.type(within(form).getByLabelText('Dose à chaque fois'), '1 g')
-    expect(within(form).getByText('Ceftriaxone 1 g, 1 g, chaque jour à 08:00, 20:00')).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText('Dose à chaque fois'), '1')
+    await userEvent.type(within(form).getByLabelText('Voie'), 'Intraveineuse')
+    await userEvent.click(within(form).getByRole('button', { name: 'Prescrire' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Écrivez l’unité de la dose')
+    await userEvent.type(within(form).getByLabelText('Dose à chaque fois'), ' g')
+    expect(within(form).getByText(/^Première fois/)).toBeInTheDocument()
+    expect(within(form).getByText('Ceftriaxone 1 g, 1 g, Intraveineuse, chaque jour à 08:00, 20:00')).toBeInTheDocument()
     await userEvent.click(within(form).getByRole('button', { name: 'Prescrire' }))
     await userEvent.click(await within(form).findByRole('button', { name: /prescrire quand même/ }))
     expect(await screen.findByText(/il est dans le plan de soins/)).toBeInTheDocument()
@@ -137,6 +167,7 @@ describe('prescrire', () => {
     await userEvent.selectOptions(screen.getByLabelText('Type de soin'), 'MEDICATION')
     await userEvent.type(screen.getByLabelText('Médicament'), 'Paracétamol')
     await userEvent.type(screen.getByLabelText('Dose à chaque fois'), '1 g')
+    await userEvent.type(screen.getByLabelText('Voie'), 'Par la bouche')
     await userEvent.selectOptions(screen.getByLabelText('Quand'), 'AS_NEEDED')
     await userEvent.type(screen.getByLabelText('Dans quel cas'), 'douleur')
     await userEvent.click(screen.getByRole('button', { name: 'Prescrire' }))
@@ -145,6 +176,18 @@ describe('prescrire', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Prescrire' }))
     await waitFor(() => expect(care.prescribeCare).toHaveBeenCalled())
     expect(care.prescribeCare.mock.calls[0][0]).toMatchObject({ schedule: 'AS_NEEDED', minIntervalMinutes: 90, productId: undefined, maxPer24h: undefined })
+  })
+  it('changer le type de soin retire le produit choisi', async () => {
+    open(MEDECIN)
+    await userEvent.click(await screen.findByRole('button', { name: 'Prescrire un soin' }))
+    expect(screen.getByText('Déjà prescrits : Ceftriaxone 2 g.')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Type de soin'), 'MEDICATION')
+    await screen.findByRole('option', { name: /plus en stock/ })
+    await userEvent.selectOptions(screen.getByLabelText(/^Produit de la pharmacie/), 'pr1')
+    await userEvent.selectOptions(screen.getByLabelText('Type de soin'), 'DRESSING')
+    expect(screen.getByLabelText('Soin à faire')).toHaveValue('')
+    await userEvent.selectOptions(screen.getByLabelText('Type de soin'), 'MEDICATION')
+    expect(screen.getByLabelText(/^Produit de la pharmacie/)).toHaveValue('')
   })
   it('arrêter demande un motif ; l’infirmier ne prescrit ni n’arrête', async () => {
     care.stopOrder.mockResolvedValue(undefined)
@@ -170,13 +213,14 @@ describe('noter un soin', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Noter : Ceftriaxone/ }))
     const form = screen.getByRole('form', { name: 'Noter : Ceftriaxone' })
     await within(form).findByRole('option', { name: /^Produit prescrit — Remis pour ce patient/ })
+    expect(within(form).getByText(/DOSSOU Jean/).parentElement).toHaveTextContent('DOSSOU Jean · Masculin, 41 ans · PAT-2 · lit MED-1-A')
+    // Le seul produit prescrit remis à ce patient est proposé ; la quantité reste à écrire.
+    expect(within(form).getByLabelText('Produit utilisé')).toHaveValue('item:i1')
     await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer : soin fait' }))
-    expect(within(form).getByRole('alert')).toHaveTextContent('Indiquez d’où vient le médicament.')
-    await userEvent.selectOptions(within(form).getByLabelText('Produit utilisé'), 'item:i1')
-    await userEvent.clear(within(form).getByLabelText('Quantité'))
-    await userEvent.type(within(form).getByLabelText('Quantité'), '2')
+    expect(within(form).getByRole('alert')).toHaveTextContent('Indiquez la quantité utilisée (flacon).')
+    await userEvent.type(within(form).getByLabelText('Quantité (flacon)'), '2')
     await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer : soin fait' }))
-    await waitFor(() => expect(care.performCare).toHaveBeenCalled())
+    expect(await screen.findByText('Noté : Ceftriaxone, DOSSOU Jean.')).toBeInTheDocument()
     expect(care.performCare.mock.calls[0][0]).toMatchObject({
       orderId: 'o1', outcome: 'DONE', plannedAt: planned, performedAt: undefined, doseGiven: '2 g', products: [{ item_id: 'i1', quantity: 2 }],
     })
@@ -197,6 +241,46 @@ describe('noter un soin', () => {
     expect(first.overrideReason).toBeUndefined()
     expect(second).toMatchObject({ overrideReason: 'Patient au bloc', source: 'PATIENT', products: [] })
     expect(second.requestId).not.toBe(first.requestId)
+  })
+  it('le plan relu ne vide pas la saisie, même quand le soin devient en retard ou disparaît', async () => {
+    // La base refuse l'écart et tout est relu : entre-temps le soin est passé en retard.
+    const planned = inHours(0)
+    care.getCarePlan.mockResolvedValueOnce([row({ planned_at: planned })])
+      .mockResolvedValueOnce([row({ planned_at: planned, is_overdue: true, order_status: 'STOPPED' })]).mockResolvedValue([])
+    care.performCare.mockRejectedValue(new ServiceError('Attention : le médecin avait arrêté ce soin.', '22023', 'OVERRIDE_REASON'))
+    open(INFIRMIER, 'u2')
+    await userEvent.click(await screen.findByRole('button', { name: /^Noter : Ceftriaxone/ }))
+    await screen.findByRole('option', { name: /Remis pour ce patient/ })
+    await userEvent.selectOptions(screen.getByLabelText('Produit utilisé'), 'PATIENT')
+    await userEvent.type(screen.getByLabelText('Remarque (facultatif)'), 'Bien toléré')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : soin fait' }))
+    await screen.findByLabelText(/^Explication de l’écart/)
+    expect((await screen.findAllByText(/ARRÊTÉ : ne pas donner/)).length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('Remarque (facultatif)')).toHaveValue('Bien toléré')
+    await userEvent.type(screen.getByLabelText(/^Explication de l’écart/), 'Donné avant l’arrêt')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : soin fait' }))
+    expect(await screen.findByText(/Cette ligne a changé pendant votre saisie/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Remarque (facultatif)')).toHaveValue('Bien toléré')
+  })
+  it('soin arrêté : plus en retard, et pas de choix « pas fait »', async () => {
+    care.getCarePlan.mockResolvedValue([row({ planned_at: inHours(-2), is_overdue: true, order_status: 'STOPPED', is_closed: true })])
+    open(INFIRMIER, 'u2')
+    expect(await screen.findByText('Arrêtés (1)')).toBeInTheDocument()
+    expect(screen.queryByText(/^En retard/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Noter : Ceftriaxone/ }))
+    expect(screen.queryByLabelText('Pas fait')).not.toBeInTheDocument()
+  })
+  it('pansement : un produit utilisé peut être ajouté', async () => {
+    care.getCarePlan.mockResolvedValue([row({ care_type: 'DRESSING', label: 'Pansement', dose: null, route: null, product_id: null })])
+    care.performCare.mockResolvedValue(undefined)
+    open(INFIRMIER, 'u2')
+    await userEvent.click(await screen.findByRole('button', { name: /^Noter : Pansement/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Ajouter un produit utilisé/ }))
+    await screen.findByRole('option', { name: /Remis pour ce patient/ })
+    await userEvent.selectOptions(screen.getByLabelText('Produit utilisé'), 'item:i1')
+    await userEvent.type(screen.getByLabelText('Quantité (flacon)'), '1')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : soin fait' }))
+    await waitFor(() => expect(care.performCare.mock.calls[0][0]).toMatchObject({ products: [{ item_id: 'i1', quantity: 1 }], doseGiven: undefined }))
   })
   it('déjà noté dans la pharmacie : signalé, puis rattaché sans nouvelle heure', async () => {
     care.listUnlinked.mockResolvedValue([{ administration_id: 'ad1', product_id: 'pr1', product_name: 'Ceftriaxone 1 g', batch_number: 'L1', quantity: 2,
@@ -235,10 +319,11 @@ describe('noter un soin', () => {
     expect(care.performCare.mock.calls[0][0].products).toBeUndefined()
   })
   it('le médecin lit le plan sans noter ; un soin fait montre l’écart', async () => {
-    care.getCarePlan.mockResolvedValue([row({ performance_id: 'x', outcome: 'DONE', performed_at: inHours(-1), performed_by: 'u2', performer_name: 'Estelle',
+    care.getCarePlan.mockResolvedValue([row({ performance_id: 'x', outcome: 'DONE', performed_at: inHours(-1), performed_by: 'u2', performer_name: 'Estelle', dose_given: '1 g',
                                               override_reason: 'Autre produit', outside_prescription: true, performance_updated_at: VERSION })])
     open(MEDECIN)
     expect(await screen.findByText(/Donné hors prescription : Autre produit/)).toBeInTheDocument()
+    expect(screen.getByText(/donné 1 g, prescrit 2 g/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Noter : / })).not.toBeInTheDocument()
   })
 })
@@ -252,6 +337,14 @@ describe('plan du service', () => {
     expect(care.getCarePlan.mock.calls[0][0]).toMatchObject({ facilityId: 'f1', serviceId: 's1' })
     await userEvent.selectOptions(screen.getByLabelText('Service'), 's2')
     await waitFor(() => expect(care.getCarePlan.mock.lastCall?.[0]).toMatchObject({ serviceId: 's2' }))
+    expect(localStorage.getItem('sigap.plan-de-soins.service')).toBe('s2')
+  })
+  it('homonymes et allergies pas demandées : signalés', async () => {
+    care.getCarePlan.mockResolvedValue([row({ allergies: null }), row({ patient_id: 'p9', patient_number: 'PAT-9', care_order_id: 'o9', admission_id: 'a9' })])
+    open(INFIRMIER, 'u2', '/hospitalisation/plan-de-soins')
+    expect(await screen.findByText('Homonyme : PAT-9')).toBeInTheDocument()
+    expect(screen.getByText('Homonyme : PAT-2')).toBeInTheDocument()
+    expect(screen.getByText('Allergies pas demandées')).toBeInTheDocument()
   })
   it('liste coupée : dite clairement', async () => {
     care.getCarePlan.mockResolvedValue([row({ total_count: 1200 })])

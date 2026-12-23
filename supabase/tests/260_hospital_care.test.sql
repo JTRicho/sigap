@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(145);
+select plan(149);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -33,6 +33,7 @@ create function pg_temp.left_(p uuid) returns bigint language sql security defin
   select app.pharmacy_item_remaining(p) $$;
 create function pg_temp.due(p text, p_from timestamptz, p_to timestamptz) returns int language sql security definer as $$
   select count(*)::int from app.care_due_times(pg_temp.ord(p), p_from, p_to) $$;
+create function pg_temp.same_dose(a text, b text) returns boolean language sql security definer as $$ select app.dose_key(a) = app.dose_key(b) $$;
 -- Début commun : il y a 6 heures, à la minute.
 create function pg_temp.t0() returns timestamptz language sql as $$ select date_trunc('minute', now()) - interval '6 hours' $$;
 create function pg_temp.install(p text, p_bed text) returns void language plpgsql as $$
@@ -176,7 +177,7 @@ create function pg_temp.done(p text, p_planned timestamptz default null, p_at ti
                              p_src text default null, p_products jsonb default null)
 returns public.care_performances language sql as $$
   select public.perform_care((pg_temp.ord(p)).id, 'DONE', p_planned, p_at, null,
-    case when (pg_temp.ord(p)).care_type in ('MEDICATION', 'INFUSION') then '1 g' end,
+    (pg_temp.ord(p)).dose,
     case when (pg_temp.ord(p)).care_type = 'MONITORING' then coalesce(p_note, 'normal') end, p_src, p_note, p_why,
     coalesce(p_products, case when p_item is not null then jsonb_build_array(jsonb_build_object('item_id', p_item, 'quantity', p_qty)) end),
     p_req)
@@ -216,6 +217,9 @@ select pg_temp.approve_serve((select v from t where k = 'P'));
 insert into t select 'C', pg_temp.item((select v from t where k = 'P'), 'CEFTRI-1G');
 insert into t select 'G', pg_temp.item((select v from t where k = 'P'), 'GENTA-80');
 select pg_temp.login(16);
+select throws_like($$select public.perform_care((pg_temp.ord('Ceftriaxone')).id, 'DONE', pg_temp.t0() + interval '6 hours', null, null, '20 g', p_product_source => 'WARD_STOCK')$$,
+                 '%la dose donnée (20 g) n''est pas la dose prescrite%', 'autre dose que la dose prescrite : à expliquer');
+select is(app_dose, true, 'même dose écrite autrement') from (select pg_temp.same_dose('1,5 G', '1.5 g') as app_dose) x;
 select throws_ok($$select pg_temp.done('Ceftriaxone', pg_temp.t0() + interval '6 hours', null, 'x', (select v from t where k = 'G'), 1)$$,
                  '22023', 'Attention : ce produit n''est pas celui qui est prescrit. Si le soin a bien été donné, expliquez pourquoi et prévenez le médecin.', 'mauvais produit : à expliquer');
 select throws_ok($$select pg_temp.done('Ceftriaxone', pg_temp.t0() + interval '6 hours', null, null, (select v from t where k = 'C'), 9)$$,
@@ -242,6 +246,9 @@ $$;
 select is(pg_temp.plan_('Glycémie'), 'DONE,NOT_DONE,à faire', 'plan : fait, non fait, à faire');
 select is(pg_temp.plan_('Paracétamol si douleur'), 'DONE,DONE,si besoin', 'plan : si besoin');
 select is(pg_temp.plan_('Ceftriaxone', (pg_temp.adm('HOUNKPÈ')).id), 'en retard,en retard,DONE,à faire', 'plan d''un patient ; l''erreur ne compte pas');
+select is((select done_last_24h from public.care_plan(pg_temp.fac(), now(), now() + interval '1 hour') where label = 'Paracétamol si douleur' and performance_id is null),
+          2, 'si besoin : nombre de prises en 24 heures');
+select isnt((select min(patient_number) from public.care_plan(pg_temp.fac(), now(), now() + interval '1 hour')), null, 'numéro du patient dans le plan');
 select is(pg_temp.plan_('Glycémie', (pg_temp.adm('TOSSOU')).id), null, 'rien chez l''autre patient');
 select throws_ok($$select * from public.care_plan(pg_temp.fac(), now(), now() + interval '3 days')$$, '22023', null, 'période limitée');
 select pg_temp.login(3);

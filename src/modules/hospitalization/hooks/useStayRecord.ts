@@ -23,7 +23,9 @@ export function useRequestId(mutation: { error: Error | null; reset: () => void 
   const [id, setId] = useState(() => crypto.randomUUID())
   const renew = () => setId(crypto.randomUUID())
   const onEdit = () => {
-    if (mutation.error instanceof ServiceError && mutation.error.code !== null) {
+    if (mutation.error instanceof ServiceError && mutation.error.code !== null
+        // Le premier envoi est en base : un nouvel identifiant créerait un doublon.
+        && !mutation.error.message.includes('déjà été enregistrée')) {
       mutation.reset()
       renew()
     }

@@ -6,7 +6,7 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { useCareOrders, useCarePlan, useStopOrder, useUnlinked } from '../hooks/useCare'
 import type { Admission, CareOrder } from '../types'
-import { CARE_LABELS, PERIOD_LABELS, scheduleText, type PlanPeriod } from './careDisplay'
+import { CARE_LABELS, PERIOD_LABELS, scheduleText, STAY_PERIODS, type PlanPeriod } from './careDisplay'
 import { CarePlanList } from './CarePlanList'
 import { canStillWrite } from './hospitalizationDisplay'
 import { Notice, Section, StaleNotice, WriteError } from './Parts'
@@ -94,17 +94,17 @@ export function CareSection({ admission: a, ended }: { admission: Admission; end
     <>
       <div role="status">{message && <Notice tone="info">{message}</Notice>}</div>
       {prescribing && writable && (
-        <PrescribeForm admission={a} late={ended} onClose={() => setPrescribing(false)} onDone={(m) => { setPrescribing(false); setMessage(m) }} />
+        <PrescribeForm admission={a} active={active} late={ended} onClose={() => setPrescribing(false)} onDone={(m) => { setPrescribing(false); setMessage(m) }} />
       )}
       <Section title="Plan de soins">
         <SelectField label="Période" className="max-w-sm" value={period} placeholder="— choisir —"
-          options={(Object.keys(PERIOD_LABELS) as PlanPeriod[]).map((p) => ({ value: p, label: PERIOD_LABELS[p] }))}
+          options={STAY_PERIODS.map((p) => ({ value: p, label: PERIOD_LABELS[p] }))}
           onChange={(e) => setPeriod((e.target.value || 'now') as PlanPeriod)} />
         <StaleNotice query={plan} />
         {unlinked.isError && <Notice tone="error">Produits notés dans la pharmacie illisibles : vérifiez avant de donner un médicament. {unlinked.error.message}</Notice>}
         {unlinked.data && unlinked.data.length > 0 && (
           <div className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-slate-900">
-            <p className="font-semibold">Déjà donnés, notés seulement dans la pharmacie. Vérifiez avant de redonner :</p>
+            <p className="font-semibold">Produits déjà donnés, notés seulement dans la pharmacie. Vérifiez avant de redonner :</p>
             <ul className="list-disc pl-5">
               {unlinked.data.map((u) => (
                 <li key={u.administration_id}>
