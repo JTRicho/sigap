@@ -1205,6 +1205,232 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"imaging_exams": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"modality": string,"name": string,"organization_id": string,"preparation": string | null,"report_conclusion": string | null,"report_findings": string | null,"report_technique": string | null,"requires_side": boolean,"service_catalog_id": string,"updated_at": string,"updated_by": string | null,"uses_contrast": boolean,"uses_radiation": boolean | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality": string,"name": string,"organization_id": string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id": string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality"?: string,"name"?: string,"organization_id"?: string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id"?: string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "imaging_exams_catalog_same_org"
+      columns: ["service_catalog_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "service_catalog"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "imaging_exams_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"imaging_order_items": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"facility_id": string,"id": string,"imaging_exam_id": string,"imaging_order_id": string,"not_done_at": string | null,"not_done_by": string | null,"not_done_reason": string | null,"organization_id": string,"performance_id": string | null,"side": string | null,"status": string,"updated_at": string,"updated_by": string | null,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"imaging_exam_id": string,"imaging_order_id": string,"not_done_at"?: string | null,"not_done_by"?: string | null,"not_done_reason"?: string | null,"organization_id": string,"performance_id"?: string | null,"side"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"version"?: number
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"imaging_exam_id"?: string,"imaging_order_id"?: string,"not_done_at"?: string | null,"not_done_by"?: string | null,"not_done_reason"?: string | null,"organization_id"?: string,"performance_id"?: string | null,"side"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "imaging_order_items_exam_same_org"
+      columns: ["imaging_exam_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "imaging_exams"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "imaging_order_items_not_done_by_fkey"
+      columns: ["not_done_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_order_items_order"
+      columns: ["imaging_order_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "imaging_orders"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "imaging_order_items_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_order_items_performance_same_item"
+      columns: ["performance_id","id"]
+isOneToOne: false
+      referencedRelation: "imaging_performances"
+      referencedColumns: ["id","imaging_order_item_id"]
+    }
+                  ]
+                },"imaging_orders": {
+                  Row: {
+                    "antenatal_visit_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"clinical_info": string,"completed_at": string | null,"consultation_id": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"external_contact": string | null,"external_origin": string | null,"external_prescriber": string | null,"facility_id": string,"id": string,"order_number": string,"organization_id": string,"patient_id": string,"prescriber_id": string | null,"priority": string,"request_id": string | null,"requested_at": string,"results_seen_at": string | null,"results_seen_by": string | null,"schedule_note": string | null,"scheduled_at": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"clinical_info": string,"completed_at"?: string | null,"consultation_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"external_contact"?: string | null,"external_origin"?: string | null,"external_prescriber"?: string | null,"facility_id": string,"id"?: string,"order_number": string,"organization_id": string,"patient_id": string,"prescriber_id"?: string | null,"priority"?: string,"request_id"?: string | null,"requested_at"?: string,"results_seen_at"?: string | null,"results_seen_by"?: string | null,"schedule_note"?: string | null,"scheduled_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"clinical_info"?: string,"completed_at"?: string | null,"consultation_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"external_contact"?: string | null,"external_origin"?: string | null,"external_prescriber"?: string | null,"facility_id"?: string,"id"?: string,"order_number"?: string,"organization_id"?: string,"patient_id"?: string,"prescriber_id"?: string | null,"priority"?: string,"request_id"?: string | null,"requested_at"?: string,"results_seen_at"?: string | null,"results_seen_by"?: string | null,"schedule_note"?: string | null,"scheduled_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "imaging_orders_antenatal_visit_fk"
+      columns: ["antenatal_visit_id"]
+isOneToOne: false
+      referencedRelation: "antenatal_visits"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_orders_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_orders_consultation_coherent"
+      columns: ["consultation_id","facility_id","organization_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id","facility_id","organization_id","patient_id"]
+    },{
+      foreignKeyName: "imaging_orders_encounter_coherent"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "imaging_orders_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "imaging_orders_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_orders_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "imaging_orders_prescriber_id_fkey"
+      columns: ["prescriber_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_orders_results_seen_by_fkey"
+      columns: ["results_seen_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_orders_surgery_fk"
+      columns: ["surgery_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"imaging_performances": {
+                  Row: {
+                    "contrast_checked": boolean,"contrast_product": string | null,"created_at": string,"created_by": string | null,"dose": string | null,"facility_id": string,"id": string,"images_count": number | null,"imaging_order_item_id": string,"note": string | null,"organization_id": string,"performed_at": string,"performed_by": string,"pregnancy": string | null,"pregnancy_note": string | null,"reject_reason": string | null,"rejected_at": string | null,"rejected_by": string | null,"side": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "contrast_checked"?: boolean,"contrast_product"?: string | null,"created_at"?: string,"created_by"?: string | null,"dose"?: string | null,"facility_id": string,"id"?: string,"images_count"?: number | null,"imaging_order_item_id": string,"note"?: string | null,"organization_id": string,"performed_at": string,"performed_by": string,"pregnancy"?: string | null,"pregnancy_note"?: string | null,"reject_reason"?: string | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"side"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "contrast_checked"?: boolean,"contrast_product"?: string | null,"created_at"?: string,"created_by"?: string | null,"dose"?: string | null,"facility_id"?: string,"id"?: string,"images_count"?: number | null,"imaging_order_item_id"?: string,"note"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string,"pregnancy"?: string | null,"pregnancy_note"?: string | null,"reject_reason"?: string | null,"rejected_at"?: string | null,"rejected_by"?: string | null,"side"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "imaging_performances_item"
+      columns: ["imaging_order_item_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "imaging_order_items"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "imaging_performances_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_performances_performed_by_fkey"
+      columns: ["performed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_performances_rejected_by_fkey"
+      columns: ["rejected_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"imaging_reports": {
+                  Row: {
+                    "conclusion": string | null,"correction_reason": string | null,"created_at": string,"created_by": string | null,"critical_notice": string | null,"facility_id": string,"findings": string | null,"id": string,"imaging_order_item_id": string,"is_critical": boolean,"organization_id": string,"performance_id": string,"technique": string | null,"updated_at": string,"updated_by": string | null,"validated_at": string | null,"validated_by": string | null,"version": number,"written_at": string,"written_by": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conclusion"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"critical_notice"?: string | null,"facility_id": string,"findings"?: string | null,"id"?: string,"imaging_order_item_id": string,"is_critical"?: boolean,"organization_id": string,"performance_id": string,"technique"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version": number,"written_at"?: string,"written_by": string
+                  }
+                  Update: {
+                    "conclusion"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"critical_notice"?: string | null,"facility_id"?: string,"findings"?: string | null,"id"?: string,"imaging_order_item_id"?: string,"is_critical"?: boolean,"organization_id"?: string,"performance_id"?: string,"technique"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number,"written_at"?: string,"written_by"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "imaging_reports_item"
+      columns: ["imaging_order_item_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "imaging_order_items"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "imaging_reports_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_reports_performance"
+      columns: ["performance_id","imaging_order_item_id"]
+isOneToOne: false
+      referencedRelation: "imaging_performances"
+      referencedColumns: ["id","imaging_order_item_id"]
+    },{
+      foreignKeyName: "imaging_reports_validated_by_fkey"
+      columns: ["validated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_reports_written_by_fkey"
+      columns: ["written_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"inpatient_visits": {
                   Row: {
                     "admission_id": string,"client_request_id": string | null,"created_at": string,"created_by": string | null,"doctor_id": string,"error_at": string | null,"error_reason": string | null,"facility_id": string,"id": string,"observations": string,"organization_id": string,"plan": string | null,"request_hash": string | null,"status": string,"updated_at": string,"updated_by": string | null,"visited_at": string
@@ -1499,14 +1725,14 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "admission_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"delivery_id": string | null,"emergency_visit_id": string | null,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"insurer_amount": number,"insurer_id": string | null,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"lab_order_id": string | null,"organization_id": string,"patient_amount": number | null,"patient_id": string,"patient_insurance_id": string | null,"prior_authorization_number": string | null,"request_id": string | null,"status": string,"subtotal": number,"surgery_id": string | null,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
+                    "admission_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"created_at": string,"created_by": string | null,"currency_code": string,"delivery_id": string | null,"emergency_visit_id": string | null,"encounter_id": string | null,"exchange_rate": number,"facility_id": string,"id": string,"imaging_order_id": string | null,"insurer_amount": number,"insurer_id": string | null,"invoice_date": string,"invoice_number": string,"issued_at": string,"issued_by": string,"lab_order_id": string | null,"organization_id": string,"patient_amount": number | null,"patient_id": string,"patient_insurance_id": string | null,"prior_authorization_number": string | null,"request_id": string | null,"status": string,"subtotal": number,"surgery_id": string | null,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"emergency_visit_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"lab_order_id"?: string | null,"organization_id": string,"patient_amount"?: never,"patient_id": string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"emergency_visit_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id": string,"id"?: string,"imaging_order_id"?: string | null,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date": string,"invoice_number": string,"issued_at"?: string,"issued_by": string,"lab_order_id"?: string | null,"organization_id": string,"patient_amount"?: never,"patient_id": string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"emergency_visit_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"lab_order_id"?: string | null,"organization_id"?: string,"patient_amount"?: never,"patient_id"?: string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency_code"?: string,"delivery_id"?: string | null,"emergency_visit_id"?: string | null,"encounter_id"?: string | null,"exchange_rate"?: number,"facility_id"?: string,"id"?: string,"imaging_order_id"?: string | null,"insurer_amount"?: number,"insurer_id"?: string | null,"invoice_date"?: string,"invoice_number"?: string,"issued_at"?: string,"issued_by"?: string,"lab_order_id"?: string | null,"organization_id"?: string,"patient_amount"?: never,"patient_id"?: string,"patient_insurance_id"?: string | null,"prior_authorization_number"?: string | null,"request_id"?: string | null,"status"?: string,"subtotal"?: number,"surgery_id"?: string | null,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1545,6 +1771,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "facilities"
       referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "invoices_imaging_order_same_facility"
+      columns: ["imaging_order_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "imaging_orders"
+      referencedColumns: ["id","facility_id","patient_id"]
     },{
       foreignKeyName: "invoices_insurance_same_org"
       columns: ["patient_insurance_id","organization_id"]
@@ -4010,6 +4242,9 @@ isOneToOne: false
 "bill_emergency":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_until"?: string,"p_visit_id": string }; Returns: Json
                            },
+"bill_imaging_order":
+{ Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_order_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+                           },
 "bill_lab_order":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_order_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
@@ -4243,6 +4478,45 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_imaging_order":
+{ Args: { "p_order_id": string,"p_reason": string }; Returns: {
+              "antenatal_visit_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"clinical_info": string,
+"completed_at": string | null,
+"consultation_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"external_contact": string | null,
+"external_origin": string | null,
+"external_prescriber": string | null,
+"facility_id": string,
+"id": string,
+"order_number": string,
+"organization_id": string,
+"patient_id": string,
+"prescriber_id": string | null,
+"priority": string,
+"request_id": string | null,
+"requested_at": string,
+"results_seen_at": string | null,
+"results_seen_by": string | null,
+"schedule_note": string | null,
+"scheduled_at": string | null,
+"status": string,
+"surgery_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "cancel_invoice":
 { Args: { "p_invoice_id": string,"p_reason": string }; Returns: {
               "admission_id": string | null,
@@ -4259,6 +4533,7 @@ isOneToOne: false
 "exchange_rate": number,
 "facility_id": string,
 "id": string,
+"imaging_order_id": string | null,
 "insurer_amount": number,
 "insurer_id": string | null,
 "invoice_date": string,
@@ -4774,6 +5049,31 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"correct_imaging_report":
+{ Args: { "p_conclusion": string,"p_critical_notice": string,"p_expected_updated_at": string,"p_findings": string,"p_is_critical": boolean,"p_item_id": string,"p_reason": string,"p_technique": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"imaging_exam_id": string,
+"imaging_order_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
+"organization_id": string,
+"performance_id": string | null,
+"side": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "correct_lab_results":
 { Args: { "p_comment": string,"p_expected_updated_at": string,"p_item_id": string,"p_reason": string,"p_values": Json }; Returns: {
               "correction_reason": string | null,
@@ -5168,6 +5468,27 @@ isOneToOne: false
 "identify_emergency_patient":
 { Args: { "p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_expected_updated_at": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_phone"?: string,"p_visit_id": string }; Returns: Json
                            },
+"imaging_order_billing":
+{ Args: { "p_order_id": string }; Returns: Json
+                           },
+"imaging_orders_to_bill":
+{ Args: { "p_facility_id": string }; Returns: {
+              "imaging_order_id": string,"items": Json,"order_number": string,"patient_id": string,"patient_name": string,"patient_number": string,"prescriber_name": string,"priority": string,"requested_at": string,"status": string
+            }[]
+                           },
+"imaging_pending_exams":
+{ Args: { "p_exam_ids": (string)[],"p_facility_id": string,"p_patient_id": string }; Returns: {
+              "imaging_exam_id": string,"order_number": string
+            }[]
+                           },
+"imaging_pregnancy_check":
+{ Args: { "p_facility_id": string,"p_patient_id": string }; Returns: Json
+                           },
+"imaging_worklist":
+{ Args: { "p_facility_id": string,"p_since"?: string }; Returns: {
+              "can_perform": boolean,"completed_at": string,"imaging_order_id": string,"items": Json,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"prescriber_name": string,"priority": string,"requested_at": string,"scheduled_at": string,"status": string
+            }[]
+                           },
 "insurer_history":
 { Args: { "p_insurer_id": string }; Returns: {
               "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"table_name": string,"user_name": string
@@ -5241,6 +5562,70 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "emergency_cares"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"mark_imaging_item_not_done":
+{ Args: { "p_expected_updated_at": string,"p_item_id": string,"p_reason": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"imaging_exam_id": string,
+"imaging_order_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
+"organization_id": string,
+"performance_id": string | null,
+"side": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"mark_imaging_results_seen":
+{ Args: { "p_order_id": string,"p_seen": Json }; Returns: {
+              "antenatal_visit_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"clinical_info": string,
+"completed_at": string | null,
+"consultation_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"external_contact": string | null,
+"external_origin": string | null,
+"external_prescriber": string | null,
+"facility_id": string,
+"id": string,
+"order_number": string,
+"organization_id": string,
+"patient_id": string,
+"prescriber_id": string | null,
+"priority": string,
+"request_id": string | null,
+"requested_at": string,
+"results_seen_at": string | null,
+"results_seen_by": string | null,
+"schedule_note": string | null,
+"scheduled_at": string | null,
+"status": string,
+"surgery_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_orders"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -5518,6 +5903,31 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "care_performances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"perform_imaging_exam":
+{ Args: { "p_contrast_checked"?: boolean,"p_contrast_product"?: string,"p_dose"?: string,"p_expected_updated_at": string,"p_images_count"?: number,"p_item_id": string,"p_note"?: string,"p_performed_at"?: string,"p_pregnancy"?: string,"p_pregnancy_note"?: string,"p_side"?: string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"imaging_exam_id": string,
+"imaging_order_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
+"organization_id": string,
+"performance_id": string | null,
+"side": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_order_items"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -6162,6 +6572,31 @@ isOneToOne: false
 "redirect_emergency_visit":
 { Args: { "p_expected_updated_at": string,"p_notes"?: string,"p_visit_id": string }; Returns: Json
                            },
+"redo_imaging_exam":
+{ Args: { "p_expected_updated_at": string,"p_item_id": string,"p_reason": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"imaging_exam_id": string,
+"imaging_order_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
+"organization_id": string,
+"performance_id": string | null,
+"side": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "register_emergency_arrival":
 { Args: { "p_accompanied_by"?: string,"p_allergies"?: string,"p_arrival_mode": string,"p_arrived_at"?: string,"p_facility_id": string,"p_patient_id": string,"p_reason": string,"p_request_id"?: string }; Returns: Json
                            },
@@ -6285,6 +6720,45 @@ isOneToOne: false
 "request_emergency_waiver":
 { Args: { "p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string,"p_until"?: string,"p_visit_id": string }; Returns: Json
                            },
+"request_external_imaging_order":
+{ Args: { "p_clinical_info": string,"p_contact"?: string,"p_facility_id": string,"p_items": Json,"p_origin"?: string,"p_patient_id": string,"p_prescriber": string,"p_priority"?: string,"p_request_id"?: string }; Returns: {
+              "antenatal_visit_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"clinical_info": string,
+"completed_at": string | null,
+"consultation_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"external_contact": string | null,
+"external_origin": string | null,
+"external_prescriber": string | null,
+"facility_id": string,
+"id": string,
+"order_number": string,
+"organization_id": string,
+"patient_id": string,
+"prescriber_id": string | null,
+"priority": string,
+"request_id": string | null,
+"requested_at": string,
+"results_seen_at": string | null,
+"results_seen_by": string | null,
+"schedule_note": string | null,
+"scheduled_at": string | null,
+"status": string,
+"surgery_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "request_external_lab_order":
 { Args: { "p_clinical_info"?: string,"p_contact"?: string,"p_facility_id": string,"p_origin"?: string,"p_patient_id": string,"p_prescriber": string,"p_priority"?: string,"p_request_id"?: string,"p_test_ids": (string)[] }; Returns: {
               "antenatal_visit_id": string | null,
@@ -6322,6 +6796,48 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"request_imaging_order":
+{ Args: { "p_antenatal_visit_id"?: string,"p_clinical_info": string,"p_consultation_id"?: string,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_priority"?: string,"p_request_id"?: string,"p_surgery_id"?: string }; Returns: {
+              "antenatal_visit_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"clinical_info": string,
+"completed_at": string | null,
+"consultation_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"external_contact": string | null,
+"external_origin": string | null,
+"external_prescriber": string | null,
+"facility_id": string,
+"id": string,
+"order_number": string,
+"organization_id": string,
+"patient_id": string,
+"prescriber_id": string | null,
+"priority": string,
+"request_id": string | null,
+"requested_at": string,
+"results_seen_at": string | null,
+"results_seen_by": string | null,
+"schedule_note": string | null,
+"scheduled_at": string | null,
+"status": string,
+"surgery_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"request_imaging_order_waiver":
+{ Args: { "p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_order_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+                           },
 "request_invoice_waiver":
 { Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
@@ -6515,6 +7031,31 @@ isOneToOne: false
 "restart_emergency_consultation":
 { Args: { "p_expected_updated_at": string,"p_visit_id": string }; Returns: Json
                            },
+"restore_imaging_item":
+{ Args: { "p_expected_updated_at": string,"p_item_id": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"imaging_exam_id": string,
+"imaging_order_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
+"organization_id": string,
+"performance_id": string | null,
+"side": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "review_pharmacy_inventory":
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_note"?: string }; Returns: {
               "approval_note": string | null,
@@ -6731,6 +7272,59 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_imaging_exam":
+{ Args: { "p_code": string,"p_display_order"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_modality": string,"p_name": string,"p_preparation"?: string,"p_report_conclusion"?: string,"p_report_findings"?: string,"p_report_technique"?: string,"p_requires_side"?: boolean,"p_service_catalog_id": string,"p_uses_contrast"?: boolean }; Returns: {
+              "code": string,
+"created_at": string,
+"created_by": string | null,
+"display_order": number,
+"id": string,
+"is_active": boolean,
+"modality": string,
+"name": string,
+"organization_id": string,
+"preparation": string | null,
+"report_conclusion": string | null,
+"report_findings": string | null,
+"report_technique": string | null,
+"requires_side": boolean,
+"service_catalog_id": string,
+"updated_at": string,
+"updated_by": string | null,
+"uses_contrast": boolean,
+"uses_radiation": boolean | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_exams"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_imaging_report":
+{ Args: { "p_conclusion": string,"p_critical_notice"?: string,"p_expected_updated_at": string,"p_findings": string,"p_is_critical"?: boolean,"p_item_id": string,"p_technique": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"imaging_exam_id": string,
+"imaging_order_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
+"organization_id": string,
+"performance_id": string | null,
+"side": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "save_insurer":
 { Args: { "p_address"?: string,"p_code": string,"p_correspondent_email"?: string,"p_correspondent_name"?: string,"p_correspondent_phone"?: string,"p_default_rates"?: Json,"p_email"?: string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_phone"?: string }; Returns: {
               "address": string | null,
@@ -6912,6 +7506,45 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "rooms"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"schedule_imaging_order":
+{ Args: { "p_expected_updated_at": string,"p_note"?: string,"p_order_id": string,"p_scheduled_at": string }; Returns: {
+              "antenatal_visit_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"clinical_info": string,
+"completed_at": string | null,
+"consultation_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"external_contact": string | null,
+"external_origin": string | null,
+"external_prescriber": string | null,
+"facility_id": string,
+"id": string,
+"order_number": string,
+"organization_id": string,
+"patient_id": string,
+"prescriber_id": string | null,
+"priority": string,
+"request_id": string | null,
+"requested_at": string,
+"results_seen_at": string | null,
+"results_seen_by": string | null,
+"schedule_note": string | null,
+"scheduled_at": string | null,
+"status": string,
+"surgery_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_orders"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -7166,6 +7799,7 @@ isOneToOne: false
 "exchange_rate": number,
 "facility_id": string,
 "id": string,
+"imaging_order_id": string | null,
 "insurer_amount": number,
 "insurer_id": string | null,
 "invoice_date": string,
@@ -8042,6 +8676,31 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "cash_sessions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"validate_imaging_report":
+{ Args: { "p_expected_updated_at": string,"p_item_id": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"imaging_exam_id": string,
+"imaging_order_id": string,
+"not_done_at": string | null,
+"not_done_by": string | null,
+"not_done_reason": string | null,
+"organization_id": string,
+"performance_id": string | null,
+"side": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"version": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_order_items"
         isOneToOne: true
         isSetofReturn: false
       } },
