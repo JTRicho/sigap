@@ -3589,7 +3589,7 @@ isOneToOne: false
             }[]
                            },
 "bill_admission":
-{ Args: { "p_admission_id": string,"p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_admission_id": string,"p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_last_night"?: string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
 "bill_delivery":
 { Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
@@ -4791,6 +4791,11 @@ isOneToOne: false
 "my_permissions":
 { Args: { "p_facility_id"?: string }; Returns: string[]
                            },
+"nights_to_check":
+{ Args: { "p_facility_id": string }; Returns: {
+              "admission_id": string,"admission_number": string,"invoices": Json,"mismatched_nights": number,"patient_id": string,"patient_name": string,"patient_number": string
+            }[]
+                           },
 "open_cash_session":
 { Args: { "p_cash_register_id": string,"p_opening_float": number }; Returns: {
               "cash_difference": number | null,
@@ -5572,7 +5577,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "request_admission_waiver":
-{ Args: { "p_admission_id": string,"p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_admission_id": string,"p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_last_night"?: string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_delivery_waiver":
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json

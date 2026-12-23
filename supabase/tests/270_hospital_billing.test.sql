@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(45);
+select plan(60);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -45,7 +45,7 @@ begin
          '00000000-0000-4000-8000-000000001016' from public.rooms r where r.code = p_room;
 end $$;
 create function pg_temp.pay(p text, p_amount int, p_total int default null, p_req uuid default null) returns jsonb language sql as $$
-  select public.bill_admission((pg_temp.adm(p)).id, pg_temp.mid('CASH'), p_amount, null, p_total, p_req) $$;
+  select public.bill_admission((pg_temp.adm(p)).id, pg_temp.mid('CASH'), p_amount, null, coalesce(p_total, p_amount), p_req) $$;
 create function pg_temp.state(p text) returns text language sql as $$
   select (b ->> 'status') || ':' || (b ->> 'unbilled_nights') || ':' || (b ->> 'amount_due') || ':' || (b ->> 'mismatched_nights')
   from public.admission_billing((pg_temp.adm(p)).id) b $$;
@@ -159,6 +159,60 @@ select pg_temp.login(9);
 select throws_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('PANS'))$$, '22023', null, 'acte d''une autre catégorie refusé');
 select throws_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('NUIT-SI'))$$, '22023', 'Cet acte sert déjà pour une autre catégorie de chambre.', 'acte déjà utilisé');
 select lives_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('NUIT-VIP'))$$, 'réglage du directeur financier');
+
+select throws_ok($$update public.service_catalog set category = 'NURSING' where code = 'NUIT-VIP'$$, '42501', null, 'pas d''écriture directe au catalogue');
+reset role;
+select throws_ok($$update public.service_catalog set category = 'NURSING' where code = 'NUIT-VIP'$$, '22023', null, 'l''acte d''une nuit garde sa catégorie');
+
+-- Heure d'arrivée corrigée après la facture : la nuit payée compte pour la nouvelle date
+set local role authenticated;
+select pg_temp.login(4);
+select throws_ok($$select public.bill_admission((pg_temp.adm('DOSSOU')).id, pg_temp.mid('CASH'), 20000)$$, '22023', 'Indiquez le total affiché.', 'total affiché obligatoire');
+select lives_ok($$select pg_temp.pay('DOSSOU', 20000)$$, 'nuit minimale payée');
+reset role;
+set local session_replication_role = replica;
+update public.admissions set admitted_at = pg_temp.mn(0) - interval '2 hours' where id = (pg_temp.adm('DOSSOU')).id;
+update public.bed_assignments set start_at = pg_temp.mn(0) - interval '2 hours' where admission_id = (pg_temp.adm('DOSSOU')).id;
+set local session_replication_role = origin;
+set local role authenticated;
+select is(pg_temp.state('DOSSOU'), 'SETTLED:0:0:0', 'une seule nuit due : rien de plus à payer');
+select is((select count(*)::int from public.admissions_to_bill(pg_temp.fac()) where patient_name like 'DOSSOU%'), 0, 'le séjour ne revient pas à la caisse');
+
+-- Paiement en plusieurs fois, et nuits facturées en trop
+reset role;
+set local session_replication_role = replica;
+update public.admissions set admitted_at = pg_temp.mn(4) - interval '2 hours' where id = (pg_temp.adm('DOSSOU')).id;
+update public.bed_assignments set start_at = pg_temp.mn(4) - interval '2 hours' where admission_id = (pg_temp.adm('DOSSOU')).id;
+set local session_replication_role = origin;
+select is((select count(*)::int from app.unbilled_nights((pg_temp.adm('DOSSOU')).id)), 4, 'cinq nuits, une déjà payée');
+set local role authenticated;
+select lives_ok($$select public.bill_admission((pg_temp.adm('DOSSOU')).id, pg_temp.mid('CASH'), 40000, null, 40000, null, null,
+                   (now() at time zone 'Africa/Porto-Novo')::date - 3)$$, 'la famille paie les deux premières nuits');
+select is(pg_temp.state('DOSSOU'), 'TO_BILL:2:0:0', 'il en reste deux');
+reset role;
+set local session_replication_role = replica;
+update public.admissions set admitted_at = pg_temp.mn(0) - interval '2 hours' where id = (pg_temp.adm('DOSSOU')).id;
+set local session_replication_role = origin;
+set local role authenticated;
+select pg_temp.login(9);
+select is(pg_temp.state('DOSSOU'), 'SETTLED:0:0:2', 'le directeur financier voit deux nuits en trop');
+select is((select mismatched_nights || ':' || jsonb_array_length(invoices) from public.nights_to_check(pg_temp.fac()) where patient_name like 'DOSSOU%'),
+          '2:2', 'avec les factures à vérifier');
+select pg_temp.login(16);
+select throws_ok($$select * from public.nights_to_check(pg_temp.fac())$$, '42501', null, 'pas l''infirmier');
+
+-- Nuits gratuites
+reset role;
+update public.service_catalog set unit_price = 0, insured_price = 0 where code = 'NUIT-DOUBLE';
+set local session_replication_role = replica;
+update public.admissions set admitted_at = pg_temp.mn(4) + interval '1 hour' where id = (pg_temp.adm('HOUNSOU')).id;
+update public.bed_assignments set start_at = pg_temp.mn(4) + interval '1 hour' where admission_id = (pg_temp.adm('HOUNSOU')).id;
+set local session_replication_role = origin;
+select is((select count(*)::int from app.unbilled_nights((pg_temp.adm('HOUNSOU')).id)), 2, 'deux nuits gratuites');
+set local role authenticated;
+select pg_temp.login(4);
+select is(pg_temp.state('HOUNSOU'), 'SETTLED:0:0:0', 'rien à payer');
+select is((select count(*)::int from public.admissions_to_bill(pg_temp.fac()) where patient_name like 'HOUNSOU%'), 0, 'ni à encaisser');
 
 select * from finish();
 rollback;

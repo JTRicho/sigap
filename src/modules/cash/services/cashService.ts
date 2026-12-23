@@ -112,17 +112,19 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
 export async function listCatalog(): Promise<CatalogItem[]> {
   const { data, error } = await getSupabase()
     .from('service_catalog')
-    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id)')
+    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id), room_night_rates(id)')
     .eq('is_active', true)
     .order('category')
     .order('name')
   if (error) throw toServiceError(error)
   // Lien un-à-un (objet ou null) ou un-à-plusieurs (tableau) selon la relation.
   const linked = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined)
-  // Forfaits et examens de laboratoire : facturés seulement depuis leur dossier (jamais ajoutés à la main).
-  return data.map(({ delivery_forfaits, surgical_procedures, lab_tests, ...item }) => ({
+  // Forfaits, examens de laboratoire et nuits : facturés seulement depuis leur dossier (jamais ajoutés à la main).
+  return data.map(({ delivery_forfaits, surgical_procedures, lab_tests, room_night_rates, ...item }) => ({
     ...item,
-    forfait: item.category === 'SURGERY' || linked(delivery_forfaits) || linked(surgical_procedures) || linked(lab_tests),
+    forfait:
+      item.category === 'SURGERY' ||
+      [delivery_forfaits, surgical_procedures, lab_tests, room_night_rates].some(linked),
   }))
 }
 

@@ -247,6 +247,7 @@ Facturation des nuits (une nuit = minuit passé, au prix de la chambre occupée 
 | Fonction | Rôle |
 | --- | --- |
 | `admissions_to_bill(établissement)` | séjours qui ont des nuits à facturer, sorties décidées d'abord (`billing.create`) |
-| `bill_admission(...)`, `request_admission_waiver(...)` | encaisse les nuits pas encore facturées, ou demande une dispense ; plusieurs factures possibles par séjour |
+| `bill_admission(...)`, `request_admission_waiver(...)` | encaisse les nuits pas encore facturées, ou demande une dispense ; plusieurs factures possibles par séjour ; total affiché obligatoire, `p_last_night` = dernière nuit affichée (paiement d'une partie des nuits, les plus anciennes d'abord) |
+| `nights_to_check(établissement)` | nuits facturées qui ne correspondent plus au séjour, avec leurs factures (`billing.view`). Limite connue : une fois la session de caisse clôturée, la facture ne s'annule plus, donc l'excédent n'est pas encore remboursable dans SIGAP |
 | `admission_billing(hospitalisation)` | nuits à facturer, reste à payer, nuits facturées qui ne correspondent plus au séjour |
 | `set_room_night_rate(catégorie, acte)` | acte facturé pour une nuit (`billing.manage_prices`) |

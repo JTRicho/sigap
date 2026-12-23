@@ -161,8 +161,11 @@ declare
   v_admission uuid;
   v_night     boolean := exists (select 1 from public.room_night_rates r where r.service_catalog_id = new.service_id);
 begin
+  -- Un ancien acte de nuit (remplacé depuis) ne se facture pas non plus à la main.
   select i.admission_id into v_admission from public.invoices i where i.id = new.invoice_id;
-  if v_night and v_admission is null then
+  if v_admission is null and (v_night or exists (
+       select 1 from public.invoice_items it join public.invoices i on i.id = it.invoice_id
+       where it.service_id = new.service_id and i.admission_id is not null)) then
     raise exception 'Une nuit d''hospitalisation se facture depuis le séjour (liste « Séjours à encaisser » de la caisse).'
       using errcode = '22023';
   end if;
@@ -175,6 +178,26 @@ $$;
 revoke all on function app.check_night_invoice_line() from public;
 create trigger check_night_line before insert on public.invoice_items
   for each row execute function app.check_night_invoice_line();
+create index invoice_items_service_idx on public.invoice_items (service_id);
+
+-- Le taux de l'assureur dépend de la catégorie : l'acte d'une nuit reste dans « Hospitalisation ».
+create or replace function app.check_night_service_category()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.category <> 'HOSPITALIZATION'
+     and exists (select 1 from public.room_night_rates r where r.service_catalog_id = new.id) then
+    raise exception 'Cet acte est le prix d''une nuit : il reste dans la catégorie « Hospitalisation ».'
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_night_service_category() from public;
+create trigger check_night_category before update of category on public.service_catalog
+  for each row execute function app.check_night_service_category();
 
 -- -----------------------------------------------------------------------------
 -- Calcul des nuits
@@ -215,20 +238,55 @@ as $$
 $$;
 revoke all on function app.admission_nights(uuid) from public;
 
+-- Nuits déjà facturées qui ne sont plus dans le séjour (heure d'arrivée ou de départ corrigée après la
+-- facture) : le patient les a payées, elles comptent donc pour les plus anciennes nuits non facturées.
 create or replace function app.unbilled_nights(p_admission_id uuid)
 returns table (night date, room_type varchar)
 language sql
 stable
 set search_path = ''
 as $$
-  select n.night, n.room_type from app.admission_nights(p_admission_id) n
-  where not exists (select 1 from public.invoice_nights x
-                    where x.admission_id = p_admission_id and x.night = n.night and not x.released)
+  with stay as materialized (select * from app.admission_nights(p_admission_id)),
+  billed as materialized (
+    select x.night from public.invoice_nights x where x.admission_id = p_admission_id and not x.released
+  )
+  select n.night, n.room_type from stay n
+  where not exists (select 1 from billed b where b.night = n.night)
+  order by n.night
+  offset (select count(*) from billed b where not exists (select 1 from stay n where n.night = b.night))
 $$;
 revoke all on function app.unbilled_nights(uuid) from public;
 
--- Résumé pour la caisse : nuits à facturer par catégorie, avec le prix du catalogue.
-create or replace function app.night_lines(p_admission_id uuid)
+-- Nuits facturées en trop, ou dans une autre catégorie de chambre que celle du séjour. Tant que le
+-- patient est là, la nuit en cours compte (sortie décidée, nuit payée, puis sortie annulée).
+create or replace function app.mismatched_nights(p_admission_id uuid)
+returns integer
+language sql
+stable
+set search_path = ''
+as $$
+  with billed as materialized (
+    select x.night, x.room_type from public.invoice_nights x where x.admission_id = p_admission_id and not x.released
+  ), covered as (
+    select n.room_type from app.admission_nights(p_admission_id) n
+    where not exists (select 1 from app.unbilled_nights(p_admission_id) u where u.night = n.night)
+    union all
+    select ba.room_type
+    from public.admissions a
+    join public.organizations o on o.id = a.organization_id
+    join public.bed_assignments ba on ba.admission_id = a.id and ba.status = 'ACTIVE'
+    where a.id = p_admission_id and a.status = 'ADMITTED'
+      and exists (select 1 from billed b where b.night = (now() at time zone o.timezone)::date)
+  )
+  select coalesce(sum(greatest(b.n - coalesce(c.n, 0), 0)), 0)::int
+  from (select room_type, count(*) as n from billed group by room_type) b
+  left join (select room_type, count(*) as n from covered group by room_type) c on c.room_type = b.room_type
+$$;
+revoke all on function app.mismatched_nights(uuid) from public;
+
+-- Résumé pour la caisse : nuits à facturer par catégorie, avec le prix du catalogue. p_last_night : ne pas
+-- aller au-delà de cette nuit.
+create or replace function app.night_lines(p_admission_id uuid, p_last_night date default null)
 returns jsonb
 language sql
 stable
@@ -240,13 +298,30 @@ as $$
            'tax_rate', c.tax_rate, 'service_active', coalesce(c.is_active, false)) order by g.first_night, g.room_type), '[]'::jsonb)
   from (select u.room_type, count(*)::int as nights, min(u.night) as first_night, max(u.night) as last_night
         -- 100 nuits au plus par facture (les plus anciennes d'abord) : le reste vient ensuite.
-        from (select * from app.unbilled_nights(p_admission_id) order by night limit 100) u
+        from (select * from app.unbilled_nights(p_admission_id) x
+              where p_last_night is null or x.night <= p_last_night
+              order by x.night limit 100) u
         group by u.room_type) g
   join public.admissions a on a.id = p_admission_id
   left join public.room_night_rates r on r.organization_id = a.organization_id and r.room_type = g.room_type
   left join public.service_catalog c on c.id = r.service_catalog_id
 $$;
-revoke all on function app.night_lines(uuid) from public;
+revoke all on function app.night_lines(uuid, date) from public;
+
+-- Ces nuits coûtent-elles quelque chose au tarif du patient (assuré ou non) ? Vrai aussi si un prix
+-- manque : la caisse doit le voir. Des nuits toutes gratuites ne se facturent pas.
+create or replace function app.night_lines_payable(p_lines jsonb, p_patient_id uuid, p_on date)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(bool_or(coalesce(
+           (case when t.insured then l.value ->> 'insured_price' else l.value ->> 'unit_price' end)::int, 1) > 0), false)
+  from (select app.applicable_patient_insurance(p_patient_id, p_on) is not null as insured) t
+  cross join jsonb_array_elements(p_lines) l
+$$;
+revoke all on function app.night_lines_payable(jsonb, uuid, date) from public;
 
 -- Un séjour facturé ne s'annule plus (complète la 2e tranche).
 alter function app.admission_cancel_blocker(uuid) rename to admission_care_blocker;
@@ -732,7 +807,8 @@ $$;
 -- =============================================================================
 
 -- Hospitalisation verrouillée pour la facturer (ordre : patient, hospitalisation, session de caisse).
-create or replace function app.lock_admission_for_billing(p_admission_id uuid, p_request_id uuid)
+create or replace function app.lock_admission_for_billing(
+  p_admission_id uuid, p_request_id uuid, p_expected_total integer, p_last_night date)
 returns public.admissions
 language plpgsql
 set search_path = ''
@@ -763,13 +839,18 @@ begin
       return v_row;
     end if;
   end if;
-  if not exists (select 1 from app.unbilled_nights(p_admission_id)) then
+  if not exists (select 1 from app.unbilled_nights(p_admission_id) u
+                 where p_last_night is null or u.night <= p_last_night) then
     raise exception 'Aucune nuit à facturer pour ce séjour.' using errcode = '22023';
+  end if;
+  -- Minuit peut passer entre l'affichage et le paiement : jamais une nuit de plus sans le dire.
+  if p_expected_total is null then
+    raise exception 'Indiquez le total affiché.' using errcode = '22023';
   end if;
   return v_row;
 end;
 $$;
-revoke all on function app.lock_admission_for_billing(uuid, uuid) from public;
+revoke all on function app.lock_admission_for_billing(uuid, uuid, integer, date) from public;
 
 -- Lignes de la facture (une par catégorie de chambre).
 create or replace function app.admission_billing_items(p_lines jsonb)
@@ -798,7 +879,7 @@ $$;
 revoke all on function app.admission_billing_items(jsonb) from public;
 
 -- Retient les nuits de la facture qui vient d'être créée (rien si c'est un envoi rejoué).
-create or replace function app.save_invoice_nights(p_admission public.admissions, p_invoice_id uuid)
+create or replace function app.save_invoice_nights(p_admission public.admissions, p_invoice_id uuid, p_last_night date)
 returns void
 language plpgsql
 set search_path = ''
@@ -810,13 +891,16 @@ begin
   insert into public.invoice_nights (organization_id, facility_id, invoice_id, admission_id, night, room_type)
   select p_admission.organization_id, p_admission.facility_id, p_invoice_id, p_admission.id, u.night, u.room_type
   from app.unbilled_nights(p_admission.id) u
+  where p_last_night is null or u.night <= p_last_night
   order by u.night limit 100;
 end;
 $$;
-revoke all on function app.save_invoice_nights(public.admissions, uuid) from public;
+revoke all on function app.save_invoice_nights(public.admissions, uuid, date) from public;
 
 -- bill_admission : le caissier encaisse la part du patient pour les nuits passées pas encore
--- facturées, dans SA session ouverte (mêmes contrôles que create_invoice_and_pay).
+-- facturées, dans SA session ouverte (mêmes contrôles que create_invoice_and_pay). p_last_night : dernière
+-- nuit affichée ; la famille peut ainsi ne payer qu'une partie des nuits, les plus anciennes d'abord, et
+-- le montant reste encaissable si minuit passe pendant le paiement.
 create or replace function public.bill_admission(
   p_admission_id            uuid,
   p_payment_method_id       uuid,
@@ -824,7 +908,8 @@ create or replace function public.bill_admission(
   p_reference               text    default null,
   p_expected_total          integer default null,
   p_request_id              uuid    default null,
-  p_expected_patient_amount integer default null
+  p_expected_patient_amount integer default null,
+  p_last_night              date    default null
 )
 returns jsonb
 language plpgsql
@@ -836,13 +921,13 @@ declare
   v_replay boolean;
   v_result jsonb;
 begin
-  v_row := app.lock_admission_for_billing(p_admission_id, p_request_id);
+  v_row := app.lock_admission_for_billing(p_admission_id, p_request_id, p_expected_total, p_last_night);
   v_replay := exists (select 1 from public.invoices i where i.organization_id = v_row.organization_id and i.request_id = p_request_id);
   perform set_config('sigap.billing_admission_id', v_row.id::text, true);
   v_result := public.create_invoice_and_pay(
     p_patient_id        => v_row.patient_id,
     p_facility_id       => v_row.facility_id,
-    p_items             => case when v_replay then '[]'::jsonb else app.admission_billing_items(app.night_lines(v_row.id)) end,
+    p_items             => case when v_replay then '[]'::jsonb else app.admission_billing_items(app.night_lines(v_row.id, p_last_night)) end,
     p_payment_method_id => p_payment_method_id,
     p_amount_received   => p_amount_received,
     p_reference         => p_reference,
@@ -850,7 +935,7 @@ begin
     p_request_id        => p_request_id,
     p_expected_patient_amount => p_expected_patient_amount);
   perform set_config('sigap.billing_admission_id', '', true);
-  perform app.save_invoice_nights(v_row, (v_result ->> 'invoice_id')::uuid);
+  perform app.save_invoice_nights(v_row, (v_result ->> 'invoice_id')::uuid, p_last_night);
   return v_result || jsonb_build_object('admission_id', v_row.id);
 end;
 $$;
@@ -864,7 +949,8 @@ create or replace function public.request_admission_waiver(
   p_comment                 text,
   p_expected_total          integer default null,
   p_request_id              uuid    default null,
-  p_expected_patient_amount integer default null
+  p_expected_patient_amount integer default null,
+  p_last_night              date    default null
 )
 returns jsonb
 language plpgsql
@@ -876,20 +962,20 @@ declare
   v_replay boolean;
   v_result jsonb;
 begin
-  v_row := app.lock_admission_for_billing(p_admission_id, p_request_id);
+  v_row := app.lock_admission_for_billing(p_admission_id, p_request_id, p_expected_total, p_last_night);
   v_replay := exists (select 1 from public.invoices i where i.organization_id = v_row.organization_id and i.request_id = p_request_id);
   perform set_config('sigap.billing_admission_id', v_row.id::text, true);
   v_result := public.request_invoice_waiver(
     p_patient_id     => v_row.patient_id,
     p_facility_id    => v_row.facility_id,
-    p_items          => case when v_replay then '[]'::jsonb else app.admission_billing_items(app.night_lines(v_row.id)) end,
+    p_items          => case when v_replay then '[]'::jsonb else app.admission_billing_items(app.night_lines(v_row.id, p_last_night)) end,
     p_reason_type    => p_reason_type,
     p_comment        => p_comment,
     p_expected_total => p_expected_total,
     p_request_id     => p_request_id,
     p_expected_patient_amount => p_expected_patient_amount);
   perform set_config('sigap.billing_admission_id', '', true);
-  perform app.save_invoice_nights(v_row, (v_result ->> 'invoice_id')::uuid);
+  perform app.save_invoice_nights(v_row, (v_result ->> 'invoice_id')::uuid, p_last_night);
   return v_result || jsonb_build_object('admission_id', v_row.id);
 end;
 $$;
@@ -917,19 +1003,35 @@ stable
 security definer
 set search_path = ''
 as $$
+#variable_conflict use_column
 begin
   if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
      or not app.has_permission('billing.create', p_facility_id) then
     raise exception 'Vous n''avez pas le droit de facturer dans cet établissement.' using errcode = '42501';
   end if;
   return query
+  -- D'abord un simple compte (nuits dues d'après les dates, moins nuits facturées), pour ne pas recalculer
+  -- les chambres de tous les séjours passés.
+  with candidates as materialized (
+    select a.id
+    from public.admissions a
+    join public.organizations o on o.id = a.organization_id
+    left join public.discharges d on d.admission_id = a.id and d.status = 'SIGNED'
+    left join (select x.admission_id, count(*) as billed from public.invoice_nights x
+               where x.facility_id = p_facility_id and not x.released group by x.admission_id) b on b.admission_id = a.id
+    where a.facility_id = p_facility_id and a.status in ('ADMITTED', 'DISCHARGE_ORDERED', 'DISCHARGED')
+      and greatest((least(a.discharged_at, now(), d.died_at) at time zone o.timezone)::date
+                     - (a.admitted_at at time zone o.timezone)::date,
+                   case when a.status = 'ADMITTED' then 0 else 1 end) > coalesce(b.billed, 0)
+  )
   select a.id, a.admission_number, a.status, a.admitted_at, a.discharged_at, pa.id, pa.patient_number,
-         (pa.last_name || ' ' || pa.first_name)::text, s.name, app.night_lines(a.id)
-  from public.admissions a
+         (pa.last_name || ' ' || pa.first_name)::text, s.name, l.lines
+  from candidates c
+  join public.admissions a on a.id = c.id
+  cross join lateral (select app.night_lines(a.id) as lines) l
   join public.patients pa on pa.id = a.patient_id
   join public.services s on s.id = a.service_id
-  where a.facility_id = p_facility_id and a.status in ('ADMITTED', 'DISCHARGE_ORDERED', 'DISCHARGED')
-    and exists (select 1 from app.unbilled_nights(a.id))
+  where app.night_lines_payable(l.lines, a.patient_id, app.org_today(a.organization_id))
   order by case a.status when 'DISCHARGE_ORDERED' then 0 when 'DISCHARGED' then 1 else 2 end, a.admitted_at;
 end;
 $$;
@@ -955,10 +1057,15 @@ begin
   where a.id = p_admission_id and a.organization_id = app.current_organization_id();
   if not found or v_row.facility_id not in (select app.current_facility_ids())
      or not (app.has_permission('hospitalization.view_record', v_row.facility_id)
-             or app.has_permission('billing.create', v_row.facility_id)) then
+             or app.has_permission('billing.view', v_row.facility_id)) then
     raise exception 'Cette hospitalisation est introuvable.' using errcode = 'P0002';
   end if;
-  select count(*)::int into v_unbilled from app.unbilled_nights(v_row.id);
+  -- Des nuits gratuites ne sont pas à facturer.
+  if app.night_lines_payable(app.night_lines(v_row.id), v_row.patient_id, app.org_today(v_row.organization_id)) then
+    select count(*)::int into v_unbilled from app.unbilled_nights(v_row.id);
+  else
+    v_unbilled := 0;
+  end if;
   select coalesce(sum(app.invoice_balance_due(i.id)), 0)::int,
          coalesce(bool_or(exists (select 1 from public.invoice_waivers w
                                   where w.invoice_id = i.id and w.status = 'REQUESTED')), false)
@@ -972,14 +1079,58 @@ begin
     'total_nights', (select count(*) from app.admission_nights(v_row.id)),
     'unbilled_nights', v_unbilled,
     'amount_due', v_due,
-    'mismatched_nights', (select count(*) from public.invoice_nights x
-                          where x.admission_id = v_row.id and not x.released
-                            and not exists (select 1 from app.admission_nights(v_row.id) n
-                                            where n.night = x.night and n.room_type = x.room_type)));
+    'mismatched_nights', app.mismatched_nights(v_row.id));
 end;
 $$;
 comment on function public.admission_billing is
-  'État du paiement d''un séjour (hospitalization.view_record ou billing.create) ; n''empêche jamais la sortie.';
+  'État du paiement d''un séjour (hospitalization.view_record ou billing.view) ; n''empêche jamais la sortie.';
+
+-- nights_to_check : séjours (en cours ou terminés depuis un an) dont des nuits facturées ne correspondent
+-- plus au séjour, avec leurs factures (billing.view : la caisse signale, le directeur financier corrige).
+create or replace function public.nights_to_check(p_facility_id uuid)
+returns table (
+  admission_id      uuid,
+  admission_number  varchar,
+  patient_id        uuid,
+  patient_number    varchar,
+  patient_name      text,
+  mismatched_nights integer,
+  -- Factures actives du séjour qui portent une nuit absente du séjour ou d'une autre catégorie.
+  invoices          jsonb
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('billing.view', p_facility_id) then
+    raise exception 'Vous n''avez pas le droit de voir les factures de cet établissement.' using errcode = '42501';
+  end if;
+  return query
+  select a.id, a.admission_number, pa.id, pa.patient_number, (pa.last_name || ' ' || pa.first_name)::text, m.nights,
+         (select jsonb_agg(jsonb_build_object('invoice_id', i.id, 'invoice_number', i.invoice_number, 'nights', w.nights)
+                           order by i.invoice_number)
+          from (select x.invoice_id, jsonb_agg(x.night order by x.night) as nights
+                from public.invoice_nights x
+                where x.admission_id = a.id and not x.released
+                  and not exists (select 1 from app.admission_nights(a.id) n
+                                  where n.night = x.night and n.room_type = x.room_type)
+                group by x.invoice_id) w
+          join public.invoices i on i.id = w.invoice_id)
+  from public.admissions a
+  join public.patients pa on pa.id = a.patient_id
+  cross join lateral (select app.mismatched_nights(a.id) as nights) m
+  where a.facility_id = p_facility_id
+    and (a.discharged_at is null or a.discharged_at > now() - interval '1 year')
+    and exists (select 1 from public.invoice_nights x where x.admission_id = a.id and not x.released)
+    and m.nights > 0
+  order by a.admitted_at desc;
+end;
+$$;
+comment on function public.nights_to_check is 'Séjours dont des nuits facturées ne correspondent plus au séjour (billing.view).';
 
 -- set_room_night_rate : relie une catégorie de chambre à un acte « hospitalisation » du catalogue.
 create or replace function public.set_room_night_rate(p_room_type text, p_service_catalog_id uuid)
@@ -1003,6 +1154,10 @@ begin
                    and c.category = 'HOSPITALIZATION') then
     raise exception 'Choisissez un acte actif de la catégorie « hospitalisation ».' using errcode = '22023';
   end if;
+  if exists (select 1 from public.delivery_forfaits f where f.service_catalog_id = p_service_catalog_id)
+     or exists (select 1 from public.surgical_procedures sp where sp.service_catalog_id = p_service_catalog_id) then
+    raise exception 'Cet acte est déjà le forfait d''un accouchement ou d''une intervention.' using errcode = '22023';
+  end if;
   insert into public.room_night_rates (organization_id, room_type, service_catalog_id)
   values (v_org, p_room_type, p_service_catalog_id)
   on conflict (organization_id, room_type) do update set service_catalog_id = excluded.service_catalog_id
@@ -1018,16 +1173,18 @@ comment on function public.set_room_night_rate is 'Choisit l''acte facturé pour
 -- Droits d'exécution
 -- -----------------------------------------------------------------------------
 revoke all on function
-  public.bill_admission(uuid, uuid, integer, text, integer, uuid, integer),
-  public.request_admission_waiver(uuid, text, text, integer, uuid, integer),
+  public.bill_admission(uuid, uuid, integer, text, integer, uuid, integer, date),
+  public.request_admission_waiver(uuid, text, text, integer, uuid, integer, date),
   public.admissions_to_bill(uuid),
   public.admission_billing(uuid),
+  public.nights_to_check(uuid),
   public.set_room_night_rate(text, uuid)
   from public, anon, service_role;
 grant execute on function
-  public.bill_admission(uuid, uuid, integer, text, integer, uuid, integer),
-  public.request_admission_waiver(uuid, text, text, integer, uuid, integer),
+  public.bill_admission(uuid, uuid, integer, text, integer, uuid, integer, date),
+  public.request_admission_waiver(uuid, text, text, integer, uuid, integer, date),
   public.admissions_to_bill(uuid),
   public.admission_billing(uuid),
+  public.nights_to_check(uuid),
   public.set_room_night_rate(text, uuid)
   to authenticated;
