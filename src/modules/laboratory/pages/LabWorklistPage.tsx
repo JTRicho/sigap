@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatAge, formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { BILLING_LABELS } from '../components/labDisplay'
+import { paymentDisplay } from '../components/labDisplay'
 import { labOrderPath } from '../components/labPaths'
 import { OrderStatusBadge, PriorityBadge } from '../components/Parts'
 import { useWorklist } from '../hooks/useLab'
@@ -31,6 +31,11 @@ function todo(r: LabWorklistRow): string[] {
   if (r.not_done_count > 0) out.push(`${r.not_done_count} non réalisé${r.not_done_count > 1 ? 's' : ''}`)
   if (r.status === 'COMPLETED' && r.not_done_count === 0) out.push('Terminée')
   return out
+}
+
+/** Aucun examen réalisable : rien n'est facturé. */
+function allNotDone(r: LabWorklistRow): boolean {
+  return r.not_done_count > 0 && r.pending_count + r.collected_count + r.entered_count + r.validated_count === 0
 }
 
 function sexAge(r: LabWorklistRow): string {
@@ -106,7 +111,9 @@ export function LabWorklistPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {shown.map((r) => (
+              {shown.map((r) => {
+                const payment = paymentDisplay(r.payment as LabBillingStatus, allNotDone(r))
+                return (
                 <tr key={r.lab_order_id} className="align-top">
                   <td className="py-1.5 pr-3">
                     <Link to={labOrderPath(r.lab_order_id, '/laboratoire')} className="font-mono text-(--mod) underline">{r.order_number}</Link>
@@ -120,8 +127,8 @@ export function LabWorklistPage() {
                     </span>
                   </td>
                   <td className="py-1.5 pr-3">
-                    <span className={r.payment === 'PAID' || r.payment === 'WAIVED' ? 'text-slate-700' : 'font-semibold text-amber-900'}>
-                      {BILLING_LABELS[r.payment as LabBillingStatus] ?? r.payment}
+                    <span className={payment.toPay ? 'font-semibold text-amber-900' : 'text-slate-700'}>
+                      {payment.label}
                     </span>
                     {r.priority === 'URGENT' && r.payment !== 'PAID' && r.payment !== 'WAIVED' && r.status !== 'COMPLETED' && (
                       <span className="block text-xs text-slate-600">Urgent : prélever sans attendre</span>
@@ -130,7 +137,8 @@ export function LabWorklistPage() {
                   <td className="py-1.5 pr-3">{todo(r).join(' · ')}</td>
                   <td className="py-1.5"><OrderStatusBadge status={r.status as LabOrderStatus} /></td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         )}

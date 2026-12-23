@@ -57,6 +57,14 @@ export const BILLING_LABELS: Record<LabBillingStatus, string> = {
   WAIVED: 'Dispense accordée',
 }
 
+/** Paiement en clair. Un examen non réalisé n'est pas facturé : s'il n'y a que cela, rien à payer. */
+export function paymentDisplay(status: LabBillingStatus, allNotDone: boolean): { label: string; toPay: boolean } {
+  if (allNotDone && status === 'NOT_BILLED') return { label: 'Rien à payer', toPay: false }
+  // Facturé avant : la base refuse désormais le paiement et la dispense.
+  if (allNotDone && (status === 'DUE' || status === 'WAIVER_PENDING')) return { label: 'Rien à payer : facture à annuler', toPay: false }
+  return { label: BILLING_LABELS[status] ?? status, toPay: status !== 'PAID' && status !== 'WAIVED' }
+}
+
 /** Délai habituel en clair (« 30 min », « 2 h », « 3 j »). */
 export function formatTurnaround(minutes: number | null): string {
   if (minutes === null) return ''

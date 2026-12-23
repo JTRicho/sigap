@@ -8,7 +8,7 @@ import { patientFullName, patientSexAge } from '@/modules/patients/components/pa
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { CollectSection } from '../components/CollectSection'
 import { ItemCard, type LabPatientInfo } from '../components/ItemCard'
-import { BILLING_LABELS } from '../components/labDisplay'
+import { paymentDisplay } from '../components/labDisplay'
 import { labReportPath, safeReturn } from '../components/labPaths'
 import { isCritical } from '../components/labResults'
 import { OrderStatusBadge, PriorityBadge } from '../components/Parts'
@@ -62,6 +62,8 @@ export function LabOrderPage() {
   const backTo = safeReturn(params.get('retour'), order ? `/patients/${order.patient_id}` : '/patients')
   const items = data?.items ?? []
   const cancellable = order?.status === 'REQUESTED' && items.every((i) => i.status === 'PENDING')
+  const payment = billing.isSuccess
+    ? paymentDisplay(billing.data.status, items.length > 0 && items.every((i) => i.status === 'NOT_DONE')) : undefined
   // Tant que l'état du paiement n'est pas connu, on ne propose ni l'annulation ni le prélèvement.
   const billed = !billing.isSuccess || billing.data.status !== 'NOT_BILLED'
   const paid = billing.isSuccess && (billing.data.status === 'PAID' || billing.data.status === 'WAIVED')
@@ -128,8 +130,8 @@ export function LabOrderPage() {
                 <dd>
                   {billing.isPending ? '…' : billing.isError ? <span className="text-red-800">{billing.error.message}</span>
                     : (
-                      <span className={billing.data.status === 'NOT_BILLED' || billing.data.status === 'DUE' ? 'font-semibold text-amber-900' : ''}>
-                        {BILLING_LABELS[billing.data.status]}
+                      <span className={payment?.toPay ? 'font-semibold text-amber-900' : ''}>
+                        {payment?.label}
                         {billing.data.invoice_number ? ` (facture ${billing.data.invoice_number})` : ''}
                       </span>
                     )}

@@ -311,6 +311,14 @@ describe('laboratoire', () => {
     payment: 'PAID', can_collect: true, pending_count: 2, collected_count: 0, entered_count: 0, validated_count: 0, not_done_count: 0,
   }
 
+  it('aucun examen réalisable : rien à payer', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(detail({ status: 'COMPLETED' }, [itemOf({ status: 'NOT_DONE', not_done_reason: 'Automate en panne' })]))
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText('Rien à payer')).toBeInTheDocument()
+    expect(screen.queryByText('À payer à la caisse')).not.toBeInTheDocument()
+  })
+
   it('le laborantin arrive sur sa liste de travail, filtrable', async () => {
     loginAs(LABORANTIN)
     service.getWorklist.mockResolvedValue([
