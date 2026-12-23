@@ -222,6 +222,10 @@ Décisions du 23/12/2026 : l'infirmier ou l'aide-soignant (la sage-femme aussi) 
 | Niveau de tri | `emergency_triage_levels` | échelle de Manchester : 1 rouge, 2 orange, 3 jaune, 4 vert, 5 bleu ; nom et délai modifiables |
 | Signe de gravité | `emergency_triage_signs` | donne au moins un niveau ; groupes `VITAL`, `MEDICAL`, `TRAUMA`, `CHILD`, `PREGNANCY`, `LOCAL` (fréquent en Afrique) |
 | Dossier provisoire | `emergency_visits.identity_pending` | patient « INCONNU » jusqu'à la saisie de son vrai nom |
+| Soin des urgences | `emergency_cares` | fait une fois : `ORDERED` (prescrit) → `DONE` / `NOT_DONE` ; `CANCELLED`, `ENTERED_IN_ERROR` ; produits dans `emergency_care_products` |
+| Ordre oral | `emergency_cares.verbal_status` | soin noté par l'infirmier, qui nomme le médecin : `PENDING` → `CONFIRMED` / `DISPUTED` |
+| Prix de la consultation d'urgence | `emergency_rates` | acte du catalogue, facturé une fois par passage ; les soins sont au prix de l'hospitalisation (`care_rates`) |
+| Trace de facturation | `invoice_emergency_items` | consultation et soins portés sur chaque facture (`invoices.emergency_visit_id`) |
 
 Le dossier médical du passage est la consultation de la venue (`consultations`). Décisions du 23/12/2026 : échelle de
 Manchester adaptée aux réalités africaines ; tri par l'infirmier ou un médecin ; paiement après les soins, sans bloquer

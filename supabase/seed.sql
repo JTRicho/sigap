@@ -134,6 +134,7 @@ insert into public.payment_methods (organization_id, code, name, method_type, re
 
 insert into public.service_catalog (organization_id, code, name, category, unit_price) values
   ('00000000-0000-4000-8000-000000000001', 'CONS-GEN', 'Consultation générale',         'CONSULTATION', 5000),
+  ('00000000-0000-4000-8000-000000000001', 'CONS-URG', 'Consultation d''urgence',        'CONSULTATION', 7000),
   ('00000000-0000-4000-8000-000000000001', 'CONS-CTL', 'Consultation de contrôle',      'CONSULTATION', 3000),
   ('00000000-0000-4000-8000-000000000001', 'CPN',      'Consultation prénatale (CPN)',  'MATERNITY',    3000),
   ('00000000-0000-4000-8000-000000000001', 'PANS',     'Pansement simple',              'NURSING',      2000),
@@ -329,7 +330,7 @@ join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-
 -- Les autres actes gardent tarif assuré = tarif non assuré.
 -- -----------------------------------------------------------------------------
 update public.service_catalog c set insured_price = v.insured_price
-from (values ('CONS-GEN', 6000), ('CONS-CTL', 3500), ('CPN', 3500), ('PANS', 2500), ('INJ', 1500))
+from (values ('CONS-GEN', 6000), ('CONS-URG', 8000), ('CONS-CTL', 3500), ('CPN', 3500), ('PANS', 2500), ('INJ', 1500))
   as v (code, insured_price)
 where c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
 
@@ -800,3 +801,6 @@ from (values
   (2, 'LOCAL',     'Suspicion de tétanos ou de rage'),
   (2, 'LOCAL',     'Fièvre avec saignements (fièvre hémorragique possible : isoler)')
 ) as v (level, category, name);
+insert into public.emergency_rates (organization_id, service_catalog_id)
+select '00000000-0000-4000-8000-000000000001', c.id from public.service_catalog c
+where c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'CONS-URG';
