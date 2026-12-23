@@ -12,7 +12,7 @@ export function LabOrdersToBill({ facilityId }: { facilityId: string }) {
   const list = toBill.data ?? []
   return (
     <section aria-labelledby="examens-a-encaisser">
-      <h2 id="examens-a-encaisser" className="font-semibold text-(--mod)">Examens à encaisser</h2>
+      <h2 id="examens-a-encaisser" className="font-semibold text-(--mod)">Examens de laboratoire à encaisser</h2>
       <p className="mb-2 text-sm text-slate-600">Patient assuré : il paie seulement sa part, affichée en cliquant sur « Encaisser ».</p>
       {toBill.isPending ? (
         <p className="text-slate-600">Chargement…</p>

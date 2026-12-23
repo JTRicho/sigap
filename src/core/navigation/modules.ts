@@ -11,6 +11,7 @@ export type ModuleColor =
   | 'surgery'
   | 'maternity'
   | 'lab'
+  | 'imaging'
   | 'pharmacy'
   | 'hospitalization'
   | 'emergency'
@@ -161,6 +162,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'flask',
     anyOf: ['lab.view'],
     description: 'Demandes d’examens, prélèvements, saisie et validation des résultats.',
+  },
+  {
+    key: 'imaging',
+    label: 'Radiologie',
+    shortLabel: 'radio',
+    path: '/radiologie',
+    color: 'imaging',
+    icon: 'scan',
+    anyOf: ['imaging.view'],
+    description: 'Radios, échographies et scanners : demandes, réalisation et comptes rendus.',
   },
   {
     key: 'pharmacy',

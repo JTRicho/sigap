@@ -191,12 +191,18 @@ export type LabOrderToBill = Omit<LabOrderToBillRow, 'items' | 'prescriber_name'
   items: LabOrderToBillItem[]
 }
 
+/** Demande de radiologie sans facture : urgentes d'abord. Quantité 2 : examen des deux côtés. */
+export type ImagingOrderToBill = Omit<Functions['imaging_orders_to_bill']['Returns'][number], 'items' | 'prescriber_name'> & {
+  prescriber_name: string | null
+  items: (LabOrderToBillItem & { quantity: number })[]
+}
+
 /**
  * Facture préparée depuis son dossier : forfait du bloc ou d'accouchement (une ligne), ou demande
  * d'examens (une ligne par examen). Lignes fixes : ni ajout, ni retrait, ni quantité.
  */
 export interface ForfaitToBill {
-  kind: 'surgery' | 'delivery' | 'lab' | 'stay' | 'emergency'
+  kind: 'surgery' | 'delivery' | 'lab' | 'imaging' | 'stay' | 'emergency'
   /** Intervention, accouchement, demande d'examens, séjour ou passage aux urgences. */
   id: string
   number: string

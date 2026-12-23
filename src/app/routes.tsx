@@ -8,6 +8,7 @@ import { consultationRoutes } from '@/modules/consultations/routes'
 import { financeRoutes } from '@/modules/finance/routes'
 import { emergencyRoutes } from '@/modules/emergency/routes'
 import { hospitalizationRoutes } from '@/modules/hospitalization/routes'
+import { imagingRoutes } from '@/modules/imaging/routes'
 import { labRoutes } from '@/modules/laboratory/routes'
 import { maternityRoutes } from '@/modules/maternity/routes'
 import { patientRoutes } from '@/modules/patients/routes'
@@ -22,7 +23,7 @@ import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
 /** Modules qui ont déjà leurs propres routes. */
-const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'waivers', 'surgery', 'maternity', 'lab', 'pharmacy', 'hospitalization', 'emergency'])
+const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'waivers', 'surgery', 'maternity', 'lab', 'imaging', 'pharmacy', 'hospitalization', 'emergency'])
 
 /** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [
@@ -52,6 +53,7 @@ export const routes: RouteObject[] = [
           surgeryRoutes,
           maternityRoutes,
           labRoutes,
+          imagingRoutes,
           pharmacyRoutes,
           hospitalizationRoutes,
           emergencyRoutes,

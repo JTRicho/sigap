@@ -7,6 +7,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { isNoAllergy, stayPath } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import { DeceasedBadge, Field, Notice, Section, StaleNotice } from '@/modules/hospitalization/components/Parts'
+import { ImagingOrdersCard } from '@/modules/imaging/components/ImagingOrdersCard'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 import { patientOpenRecord } from '@/modules/patients/components/patientDisplay'
 import { PatientSurgeriesCard } from '@/modules/surgery/components/PatientSurgeriesCard'
@@ -222,6 +223,8 @@ function Record({ visitId }: { visitId: string }) {
         <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={false} />
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <LabOrdersCard patientId={patient.id} deceased={deceased} title="Examens de ce passage" canRequestHere={present && consultation !== undefined}
+            origin={consultation && { consultationId: consultation.id }} filter={(o) => record.consultations.some((c) => c.id === o.consultation_id)} />
+          <ImagingOrdersCard patientId={patient.id} deceased={deceased} title="Radiologie de ce passage" canRequestHere={present && consultation !== undefined}
             origin={consultation && { consultationId: consultation.id }} filter={(o) => record.consultations.some((c) => c.id === o.consultation_id)} />
           <PatientSurgeriesCard patientId={patient.id} deceased={deceased} />
         </div>

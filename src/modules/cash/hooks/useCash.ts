@@ -13,6 +13,7 @@ export const cashKeys = {
   receipt: (invoiceId: string) => ['cash', 'receipt', invoiceId] as const,
   surgeriesToBill: (facilityId: string) => ['cash', 'surgeries-to-bill', facilityId] as const,
   deliveriesToBill: (facilityId: string) => ['cash', 'deliveries-to-bill', facilityId] as const,
+  imagingOrdersToBill: (facilityId: string) => ['cash', 'imaging-orders-to-bill', facilityId] as const,
   labOrdersToBill: (facilityId: string) => ['cash', 'lab-orders-to-bill', facilityId] as const,
   staysToBill: (facilityId: string) => ['cash', 'stays-to-bill', facilityId] as const,
   staysToCheck: (facilityId: string) => ['cash', 'stays-to-check', facilityId] as const,
@@ -73,6 +74,16 @@ export function useLabOrdersToBill(facilityId: string) {
   return useQuery({
     queryKey: cashKeys.labOrdersToBill(facilityId),
     queryFn: () => service.listLabOrdersToBill(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Demandes de radiologie à encaisser (urgentes d'abord). */
+export function useImagingOrdersToBill(facilityId: string) {
+  return useQuery({
+    queryKey: cashKeys.imagingOrdersToBill(facilityId),
+    queryFn: () => service.listImagingOrdersToBill(facilityId),
     enabled: facilityId !== '',
     refetchInterval: 60_000,
   })
@@ -188,6 +199,7 @@ export function useInvoiceAndPay() {
         queryClient.invalidateQueries({ queryKey: ['surgery'] }),
         queryClient.invalidateQueries({ queryKey: ['maternity'] }),
         queryClient.invalidateQueries({ queryKey: ['lab'] }),
+        queryClient.invalidateQueries({ queryKey: ['imaging'] }),
         queryClient.invalidateQueries({ queryKey: ['hospitalization'] }),
         queryClient.invalidateQueries({ queryKey: ['emergency', 'billing'] }),
       ]),
@@ -280,6 +292,7 @@ function useInvalidateBilling() {
       queryClient.invalidateQueries({ queryKey: ['surgery'] }),
       queryClient.invalidateQueries({ queryKey: ['maternity'] }),
       queryClient.invalidateQueries({ queryKey: ['lab'] }),
+      queryClient.invalidateQueries({ queryKey: ['imaging'] }),
       queryClient.invalidateQueries({ queryKey: ['hospitalization'] }),
       queryClient.invalidateQueries({ queryKey: ['emergency', 'billing'] }),
     ])

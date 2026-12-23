@@ -16,12 +16,13 @@ import { emergencyToForfait } from '../components/emergencyBilling'
 import { stayNights, stayToForfait } from '../components/stayBilling'
 import { WaiverFields } from '../components/WaiverFields'
 import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
-import { useCatalog, useDeliveriesToBill, useEmergenciesToBill, useLabOrdersToBill, useEncounterOpenInvoice, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useStaysToBill, useSurgeriesToBill } from '../hooks/useCash'
+import { useCatalog, useDeliveriesToBill, useEmergenciesToBill, useImagingOrdersToBill, useLabOrdersToBill, useEncounterOpenInvoice, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useStaysToBill, useSurgeriesToBill } from '../hooks/useCash'
 import type { CatalogItem, DraftLine, EmergencyToBill, ForfaitToBill, PaymentMethod, StayToBill } from '../types'
 
 const FORFAIT_TITLES: Record<ForfaitToBill['kind'], (n: string) => string> = {
   surgery: (n) => `Forfait de l’intervention ${n}`,
   delivery: (n) => `Forfait de l’accouchement ${n}`,
+  imaging: (n) => `Examens de radiologie de la demande ${n}`,
   lab: (n) => `Examens de la demande ${n}`,
   stay: (n) => `Hospitalisation ${n}`,
   emergency: (n) => `Passage aux urgences ${n}`,
@@ -73,7 +74,7 @@ interface FormProps {
   backTo: string
   /** Forfait du bloc ou d'accouchement : une seule ligne, fixe (ni ajout, ni retrait, ni quantité). */
   forfait?: ForfaitToBill
-  /** Séjour : le relire quand la base dit que le total a changé (soin noté ou corrigé entre-temps). */
+  /** Séjour, passage ou demande d'examens : relire quand la base dit que le total a changé (soin noté, examen non réalisé…). */
   onReload?: (kept: KeptEntry) => void
   /** Saisie gardée après cette relecture. */
   kept?: KeptEntry | null
@@ -167,6 +168,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         surgeryId: forfait?.kind === 'surgery' ? forfait.id : undefined,
         deliveryId: forfait?.kind === 'delivery' ? forfait.id : undefined,
         labOrderId: forfait?.kind === 'lab' ? forfait.id : undefined,
+        imagingOrderId: forfait?.kind === 'imaging' ? forfait.id : undefined,
         stay: forfait?.stay ? { ...forfait.stay, admissionId: forfait.id } : undefined,
         emergency: forfait?.kind === 'emergency' ? { visitId: forfait.id, until: forfait.emergencyUntil } : undefined,
       })
@@ -203,6 +205,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         surgeryId: forfait?.kind === 'surgery' ? forfait.id : undefined,
         deliveryId: forfait?.kind === 'delivery' ? forfait.id : undefined,
         labOrderId: forfait?.kind === 'lab' ? forfait.id : undefined,
+        imagingOrderId: forfait?.kind === 'imaging' ? forfait.id : undefined,
         stay: forfait?.stay ? { ...forfait.stay, admissionId: forfait.id } : undefined,
         emergency: forfait?.kind === 'emergency' ? { visitId: forfait.id, until: forfait.emergencyUntil } : undefined,
       })
@@ -229,9 +232,9 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const serverError = pay.error?.message ?? quote.error?.message
   const refused = pay.error ?? askWaiver.error
   // Un autre soin noté, corrigé ou déjà facturé : la liste gardée à l'écran est dépassée.
-  const reload = onReload && refused instanceof ServiceError && (refused.code === '40001' || /^(Rien à facturer|Aucun prix)/.test(refused.message)) && (
+  const reload = onReload && refused instanceof ServiceError && (refused.code === '40001' || /^(Rien à facturer|Aucun prix|Tous les examens)/.test(refused.message)) && (
     <>
-      <Button variant="outline" onClick={() => onReload({ mode, waiver, methodId, reference, previousToPay: toPay })}>Relire {forfait?.kind === 'emergency' ? 'le passage' : 'le séjour'} et recommencer</Button>
+      <Button variant="outline" onClick={() => onReload({ mode, waiver, methodId, reference, previousToPay: toPay })}>Relire {forfait?.kind === 'emergency' ? 'le passage' : forfait?.kind === 'stay' ? 'le séjour' : 'la demande'} et recommencer</Button>
       {reloadError && <p role="alert" className="text-sm text-red-800">{reloadError}</p>}
     </>
   )
@@ -323,7 +326,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         )}
         {kept && quoteReady && (
           <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-            {forfait?.kind === 'emergency' ? 'Passage relu' : 'Séjour relu'} : le montant à payer {toPay === kept.previousToPay ? `reste ${formatFcfa(toPay)}` : `passe de ${formatFcfa(kept.previousToPay)} à ${formatFcfa(toPay)}`}.
+            {forfait?.kind === 'emergency' ? 'Passage relu' : forfait?.kind === 'stay' ? 'Séjour relu' : 'Demande relue'} : le montant à payer {toPay === kept.previousToPay ? `reste ${formatFcfa(toPay)}` : `passe de ${formatFcfa(kept.previousToPay)} à ${formatFcfa(toPay)}`}.
             {kept.reference && ' Si le patient a déjà payé l’ancien montant par téléphone ou par carte, prévenez le directeur financier avant de continuer.'}
           </p>
         )}
@@ -441,14 +444,15 @@ export function InvoiceNewPage() {
   const surgeryId = params.get('intervention') ?? ''
   const deliveryId = surgeryId ? '' : (params.get('accouchement') ?? '')
   const labOrderId = surgeryId || deliveryId ? '' : (params.get('examens') ?? '')
-  const stayId = surgeryId || deliveryId || labOrderId ? '' : (params.get('sejour') ?? '')
+  const imagingOrderId = surgeryId || deliveryId || labOrderId ? '' : (params.get('radiologie') ?? '')
+  const stayId = surgeryId || deliveryId || labOrderId || imagingOrderId ? '' : (params.get('sejour') ?? '')
   const partParam = params.get('partie')
   const stayPart = partParam === 'nuits' ? 'nights' : partParam === 'soins' ? 'cares' : 'all'
   const stayUntil = params.get('jusqu') ?? undefined
-  const emergencyId = surgeryId || deliveryId || labOrderId || stayId ? '' : (params.get('urgence') ?? '')
+  const emergencyId = surgeryId || deliveryId || labOrderId || imagingOrderId || stayId ? '' : (params.get('urgence') ?? '')
   // Séjour ou passage : des soins peuvent s'ajouter pendant l'encaissement, la liste se relit.
   const liveId = stayId || emergencyId
-  const forfaitId = surgeryId || deliveryId || labOrderId || liveId
+  const forfaitId = surgeryId || deliveryId || labOrderId || imagingOrderId || liveId
   const { user } = useAuth()
   const session = useMyOpenSession(user?.userId ?? '')
   // Liste de l'établissement de la session de caisse (c'est là que la base facture).
@@ -456,21 +460,30 @@ export function InvoiceNewPage() {
   const surgeries = useSurgeriesToBill(surgeryId ? sessionFacility : '')
   const deliveries = useDeliveriesToBill(deliveryId ? sessionFacility : '')
   const labOrders = useLabOrdersToBill(labOrderId ? sessionFacility : '')
+  const imagingOrders = useImagingOrdersToBill(imagingOrderId ? sessionFacility : '')
   const stays = useStaysToBill(stayId ? sessionFacility : '')
   const emergencies = useEmergenciesToBill(emergencyId ? sessionFacility : '')
-  const toBill = surgeryId ? surgeries : deliveryId ? deliveries : stayId ? stays : emergencyId ? emergencies : labOrders
+  const toBill = surgeryId ? surgeries : deliveryId ? deliveries : stayId ? stays : emergencyId ? emergencies : imagingOrderId ? imagingOrders : labOrders
   const emergencyFound = emergencies.data?.find((t) => t.visit_id === emergencyId && t.patient_id === patientId)
   const stayFound = stays.data?.find((t) => t.admission_id === stayId && t.patient_id === patientId)
   const surgeryFound = surgeries.data?.find((t) => t.surgery_id === surgeryId && t.patient_id === patientId)
   const deliveryFound = deliveries.data?.find((t) => t.delivery_id === deliveryId && t.patient_id === patientId)
   const labFound = labOrders.data?.find((t) => t.lab_order_id === labOrderId && t.patient_id === patientId)
+  const imagingFound = imagingOrders.data?.find((t) => t.imaging_order_id === imagingOrderId && t.patient_id === patientId)
   const foundRow: ForfaitToBill | undefined = surgeryFound
     ? { kind: 'surgery', id: surgeryFound.surgery_id, number: surgeryFound.surgery_number, serviceIds: surgeryFound.service_id ? [surgeryFound.service_id] : [] }
     : deliveryFound
       ? { kind: 'delivery', id: deliveryFound.delivery_id, number: deliveryFound.delivery_number, serviceIds: deliveryFound.service_id ? [deliveryFound.service_id] : [] }
       : labFound
         ? { kind: 'lab', id: labFound.lab_order_id, number: labFound.order_number, serviceIds: labFound.items.map((i) => i.service_id) }
-        : undefined
+        : imagingFound
+          ? {
+              kind: 'imaging', id: imagingFound.imaging_order_id, number: imagingFound.order_number,
+              serviceIds: imagingFound.items.map((i) => i.service_id),
+              quantities: Object.fromEntries(imagingFound.items.map((i) => [i.service_id, i.quantity])),
+              details: Object.fromEntries(imagingFound.items.filter((i) => i.quantity > 1).map((i) => [i.service_id, 'les deux côtés'])),
+            }
+          : undefined
   // Gardée une fois trouvée : la ligne ne disparaît pas de l'écran quand la liste est rafraîchie
   // (pendant l'encaissement) ; si un autre poste l'a facturée entre-temps, la base le dira.
   const [keptRow, setKeptRow] = useState<ForfaitToBill | undefined>(undefined)
@@ -499,6 +512,15 @@ export function InvoiceNewPage() {
       if (error) return failed(error)
       setKeptStay(data?.find((t) => t.admission_id === stayId && t.patient_id === patientId))
       done()
+    })
+  }
+  // Demande d'examens : un examen a pu être noté non réalisé (il n'est plus facturé).
+  const orderId = labOrderId || imagingOrderId
+  const reloadOrder = (entry: KeptEntry) => {
+    void (labOrderId ? labOrders : imagingOrders).refetch().then(({ error }) => {
+      if (error) return setReread((r) => ({ ...r, error: error.message }))
+      setKeptRow(undefined)
+      setReread((r) => ({ id: orderId, count: r.count + 1, entry, error: null }))
     })
   }
   const nights = stayRow && stayPart !== 'cares' ? stayNights(stayRow) : []
@@ -550,7 +572,7 @@ export function InvoiceNewPage() {
         </p>
       ) : forfaitRow && (forfaitRow.serviceIds.length === 0 || !forfaitRow.serviceIds.every((id) => catalog.data?.some((c) => c.id === id))) ? (
         <p className="text-slate-700">
-          {forfaitRow.kind === 'lab'
+          {forfaitRow.kind === 'lab' || forfaitRow.kind === 'imaging'
             ? 'Un examen de cette demande n’est plus au catalogue des prix'
             : forfaitRow.kind === 'stay' ? 'Une nuit ou un soin de ce séjour n’a pas de prix au catalogue'
             : forfaitRow.kind === 'emergency' ? 'La consultation ou un soin de ce passage n’a pas de prix au catalogue'
@@ -577,8 +599,8 @@ export function InvoiceNewPage() {
           <InvoiceForm
             // Un autre forfait (lien suivi sans quitter la page) : formulaire neuf, avec sa ligne et ses identifiants.
             key={forfaitRow ? `${forfaitRow.kind}:${forfaitRow.id}:${stayPart}:${stayUntil ?? ''}:${reread.count}` : 'actes'}
-            onReload={liveId ? reloadLive : undefined}
-            kept={reread.id === liveId ? reread.entry : null}
+            onReload={liveId ? reloadLive : orderId ? reloadOrder : undefined}
+            kept={reread.id === (liveId || orderId) ? reread.entry : null}
             reloadError={reread.error}
             userId={user.userId}
             patientId={patientId}

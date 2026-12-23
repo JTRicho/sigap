@@ -44,6 +44,7 @@ bouton principal. On sait où on est d'un coup d'œil.
 | Finances | `--color-mod-finance` | violet `#6f4bb0` |
 | Bloc opératoire | `--color-mod-surgery` | indigo `#4352b0` |
 | Maternité | `--color-mod-maternity` | rose `#c42a78` |
+| Radiologie | `--color-mod-imaging` | olive `#5c6414` |
 | Hospitalisation | `--color-mod-hospitalization` | prune `#8a3a8f` |
 | Rapports | `--color-mod-report` | ocre `#8f6210` |
 | Administration | `--color-mod-admin` | ardoise `#55606b` |

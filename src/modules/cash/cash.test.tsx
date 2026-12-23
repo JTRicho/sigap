@@ -12,7 +12,7 @@ import * as queueService from '@/modules/queue/services/queueService'
 import { nightsText } from './components/nights'
 import { payableParts } from './components/stayBilling'
 import * as cashService from './services/cashService'
-import type { CashSession, CatalogItem, DeliveryToBill, InvoiceDue, LabOrderToBill, PaymentMethod, Receipt, StayToBill, SurgeryToBill, Waiver } from './types'
+import type { CashSession, CatalogItem, DeliveryToBill, InvoiceDue, ImagingOrderToBill, LabOrderToBill, PaymentMethod, Receipt, StayToBill, SurgeryToBill, Waiver } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -46,6 +46,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listSurgeriesToBill: vi.fn(),
     listDeliveriesToBill: vi.fn(),
     listLabOrdersToBill: vi.fn(),
+    listImagingOrdersToBill: vi.fn(),
     listStaysToBill: vi.fn(),
     listStaysToCheck: vi.fn(),
     listEmergenciesToBill: vi.fn(),
@@ -125,7 +126,7 @@ beforeEach(() => {
   service.listCatalog.mockResolvedValue(CATALOG)
   // Devis par défaut : patient non assuré, prix du catalogue.
   service.quoteInvoice.mockImplementation(async (_patientId, _facilityId, lines) => {
-    const known = [...CATALOG, FORFAIT, ACC_FORFAIT, LAB_GE, LAB_NFS, NIGHT_ACT, CARE_ACT]
+    const known = [...CATALOG, FORFAIT, ACC_FORFAIT, LAB_GE, LAB_NFS, NIGHT_ACT, CARE_ACT, RAD_THORAX, RAD_GENOU]
     const priced = lines.map((l) => {
       const c = known.find((k) => k.id === l.serviceId)!
       const total = l.quantity * c.unit_price
@@ -142,6 +143,7 @@ beforeEach(() => {
   service.listSurgeriesToBill.mockResolvedValue([])
   service.listDeliveriesToBill.mockResolvedValue([])
   service.listLabOrdersToBill.mockResolvedValue([])
+  service.listImagingOrdersToBill.mockResolvedValue([])
   service.listStaysToBill.mockResolvedValue([])
   service.listStaysToCheck.mockResolvedValue([])
   service.listEmergenciesToBill.mockResolvedValue([])
@@ -1112,5 +1114,81 @@ describe('urgences à encaisser', () => {
     renderAt('/caisse')
     expect(await screen.findByRole('heading', { name: 'Factures des urgences à vérifier (1)' })).toBeInTheDocument()
     expect(screen.getByText(/1 soin noté par erreur/)).toBeInTheDocument()
+  })
+})
+
+const RAD_THORAX = { ...item('c60', 'RAD-THORAX', 'Radiographie du thorax', 8000), category: 'IMAGING', forfait: true }
+const RAD_GENOU = { ...item('c61', 'RAD-GENOU', 'Radiographie du genou', 7000), category: 'IMAGING', forfait: true }
+const IMAGING_TO_BILL: ImagingOrderToBill = {
+  imaging_order_id: 'io1', order_number: 'RAD-2026-000001', priority: 'ROUTINE', status: 'REQUESTED',
+  requested_at: '2026-12-23T08:00:00Z', patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc',
+  prescriber_name: 'Dr Mensah',
+  items: [
+    { service_id: 'c60', name: 'Radiographie du thorax', unit_price: 8000, insured_price: null, tax_rate: 0, service_active: true, quantity: 1 },
+    { service_id: 'c61', name: 'Radiographie du genou', unit_price: 7000, insured_price: null, tax_rate: 0, service_active: true, quantity: 2 },
+  ],
+}
+
+describe('examens de radiologie à encaisser', () => {
+  it('la caisse liste les demandes ; les deux côtés comptent double', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listImagingOrdersToBill.mockResolvedValue([
+      { ...IMAGING_TO_BILL, imaging_order_id: 'io2', order_number: 'RAD-2026-000002', priority: 'URGENT', status: 'IN_PROGRESS' },
+      IMAGING_TO_BILL,
+    ])
+    renderAt('/caisse')
+    expect(await screen.findByRole('link', { name: /^Encaisser\s*RAD-2026-000001$/ }))
+      .toHaveAttribute('href', '/caisse/facturer?patient=p1&radiologie=io1')
+    expect(screen.getByText(/Prise en charge commencée/)).toBeInTheDocument()
+    expect(screen.getAllByText('22 000 FCFA')).toHaveLength(2)
+    expect(screen.getAllByText(/Radiographie du genou \(deux côtés\)/)).toHaveLength(2)
+  })
+
+  it('encaisse la demande avec la quantité 2 pour les deux côtés', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, RAD_THORAX, RAD_GENOU])
+    service.listImagingOrdersToBill.mockResolvedValue([IMAGING_TO_BILL])
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i9', invoice_number: 'FAC-2026-000009', status: 'PAID', payment_id: 'y9',
+      payment_number: 'PAY-2026-000009', total_amount: 22000, amount_received: 22000, change_given: 0,
+    })
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse/facturer?patient=p1&radiologie=io1')
+    expect(await screen.findByText('Examens de radiologie de la demande RAD-2026-000001')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '22000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i9'))
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({
+      patientId: 'p1', imagingOrderId: 'io1', expectedTotal: 22000,
+      lines: [{ serviceId: 'c60', quantity: 1 }, { serviceId: 'c61', quantity: 2 }],
+    })
+    expect(service.createInvoiceAndPay.mock.calls[0][0].labOrderId).toBeUndefined()
+  })
+
+  it('examen noté non réalisé entre-temps : relire la demande enlève sa ligne', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, RAD_THORAX, RAD_GENOU])
+    service.listImagingOrdersToBill.mockResolvedValue([IMAGING_TO_BILL])
+    service.createInvoiceAndPay.mockRejectedValue(new ServiceError('Les prix ont changé', '40001'))
+    renderAt('/caisse/facturer?patient=p1&radiologie=io1')
+    await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '22000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    const reload = await screen.findByRole('button', { name: 'Relire la demande et recommencer' })
+    service.listImagingOrdersToBill.mockResolvedValue([{ ...IMAGING_TO_BILL, items: [IMAGING_TO_BILL.items[0]] }])
+    await userEvent.click(reload)
+    await waitFor(() => expect(screen.queryByText('Radiographie du genou')).not.toBeInTheDocument())
+    expect(screen.getByText('Radiographie du thorax')).toBeInTheDocument()
+    expect(await screen.findByText(/^Demande relue/)).toBeInTheDocument()
+  })
+
+  it('demande déjà encaissée ou annulée : rien à encaisser', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    renderAt('/caisse/facturer?patient=p1&radiologie=io1')
+    expect(await screen.findByText(/à encaisser/)).toBeInTheDocument()
+    expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
   })
 })

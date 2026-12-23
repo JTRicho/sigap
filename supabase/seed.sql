@@ -615,7 +615,7 @@ insert into seed_imaging values
    'Pas de trait de fracture visible.', 'Jambe sans anomalie visible.'),
   ('CHEVILLE', 'Radiographie de la cheville et du pied', 'XRAY', true, false, 8000, 120, null,
    'Cheville et pied de face et de profil.', 'Pas de trait de fracture visible.', 'Cheville et pied sans anomalie visible.'),
-  ('ECHO_ABDO', 'Échographie abdominale', 'ULTRASOUND', false, false, 15000, 200, 'Être à jeun depuis 6 heures.',
+  ('ECHO_ABDO', 'Échographie abdominale', 'ULTRASOUND', false, false, 15000, 200, 'Ne rien manger pendant les 6 heures avant l''examen ; l''eau est permise.',
    'Échographie de l''abdomen par voie transpariétale.',
    E'Foie de taille et d''échostructure normales.\nVésicule biliaire à paroi fine, sans calcul.\nPancréas et rate sans anomalie.\nReins de taille normale, sans dilatation.\nPas d''épanchement.',
    'Échographie abdominale sans anomalie visible.'),
