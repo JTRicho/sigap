@@ -80,3 +80,29 @@ export interface AdmissionOrigin {
   surgeryId?: string
   deliveryId?: string
 }
+
+export type DischargeType = 'HOME' | 'TRANSFERRED' | 'AGAINST_ADVICE' | 'ABSCONDED' | 'DECEASED'
+
+/** Visite d'un médecin, avec le nom de l'auteur. */
+export type Visit = Tables['inpatient_visits']['Row'] & { authorName: string | null }
+/** Transmission d'une équipe à l'autre. */
+export type NursingNote = Tables['nursing_notes']['Row'] & { authorName: string | null }
+export interface DischargeAddendum {
+  id: string
+  content: string
+  created_at: string
+  authorName: string | null
+}
+export type Discharge = Omit<Tables['discharges']['Row'], 'discharge_type'> & {
+  discharge_type: DischargeType
+  doctorName: string | null
+  revokedByName: string | null
+  addenda: DischargeAddendum[]
+}
+
+/** Ce qui s'écrit pendant le séjour, du plus récent au plus ancien. */
+export interface StayRecord {
+  visits: Visit[]
+  notes: NursingNote[]
+  discharges: Discharge[]
+}

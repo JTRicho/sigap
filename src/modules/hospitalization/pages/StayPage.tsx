@@ -5,13 +5,17 @@ import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
-import { canStillUndo, installPath, TYPE_LABELS } from '../components/hospitalizationDisplay'
+import { canCorrectTime, canStillUndo, installPath, TYPE_LABELS } from '../components/hospitalizationDisplay'
+import { CorrectTimePanel, DeparturePanel, OrderDischargePanel, RevokeDischargePanel } from '../components/DischargePanels'
+import { DischargeSection } from '../components/DischargeSection'
 import { DeceasedBadge, Field, Notice, Section, StaleNotice, StatusBadge } from '../components/Parts'
+import { Allergies, NotesSection, RecordUnavailable, VisitsSection } from '../components/RecordSections'
 import { CancelPanel, EditPanel, TransferPanel } from '../components/StayActions'
 import { useAdmission } from '../hooks/useHospitalization'
+import { useStayRecord } from '../hooks/useStayRecord'
 import type { AdmissionDetail, AdmissionStatus, AdmissionType } from '../types'
 
-type Panel = 'transfer' | 'cancel' | 'undo' | 'edit'
+type Panel = 'transfer' | 'cancel' | 'undo' | 'edit' | 'discharge' | 'revoke' | 'departure' | 'time'
 
 function Summary({ detail }: { detail: AdmissionDetail }) {
   const a = detail.admission
@@ -27,6 +31,7 @@ function Summary({ detail }: { detail: AdmissionDetail }) {
       <Field label="Type" value={TYPE_LABELS[a.admission_type as AdmissionType]} />
       <Field label="Installé le" value={a.admitted_at && formatDayTime(a.admitted_at)} />
       <Field label="Sortie prévue" value={formatDate(a.expected_discharge_date)} />
+      {a.time_correction_reason && <Field label="Heure d’installation corrigée" value={a.time_correction_reason} />}
       {a.discharged_at && <Field label="Parti le" value={formatDayTime(a.discharged_at)} />}
       {a.status === 'CANCELLED' && (
         <div className="sm:col-span-3">
@@ -68,9 +73,11 @@ function Stay({ admissionId }: { admissionId: string }) {
   const canAdmit = useCan('hospitalization.admit')
   const canManage = useCan('hospitalization.manage_beds')
   const canRequest = useCan('hospitalization.request')
+  const canDischarge = useCan('hospitalization.discharge')
   const { user } = useAuth()
   const query = useAdmission(admissionId)
   const { data, isPending, isError, error } = query
+  const record = useStayRecord(admissionId)
   const [opening, setOpening] = useState(false)
   const [panel, setPanel] = useState<Panel | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -82,17 +89,26 @@ function Stay({ admissionId }: { admissionId: string }) {
   const waiting = status === 'REQUESTED'
   const inBed = status === 'ADMITTED' || status === 'DISCHARGE_ORDERED'
 
+  const signed = record.data?.discharges.find((d) => d.status === 'SIGNED')
+  const ended = a?.discharged_at != null || signed?.died_at != null
+  // Décès déclaré ailleurs (bloc, maternité) après une sortie « vivant » : le médecin annule puis signe le décès.
+  const deathToSign = status === 'DISCHARGE_ORDERED' && deceased && signed !== undefined && signed.discharge_type !== 'DECEASED'
+
   const allowed: Record<Panel, boolean> = {
     transfer: inBed && canManage && here,
     edit: (waiting || status === 'ADMITTED') && canRequest,
     cancel: waiting && (canRequest || canManage),
     undo: status === 'ADMITTED' && canManage && !deceased && canStillUndo(data?.beds ?? []),
+    discharge: status === 'ADMITTED' && canDischarge,
+    revoke: status === 'DISCHARGE_ORDERED' && canDischarge && signed !== undefined && signed.discharge_type !== 'DECEASED',
+    departure: status === 'DISCHARGE_ORDERED' && canManage && here && !deathToSign,
+    time: inBed && canManage && here && canCorrectTime(data?.beds ?? []),
   }
   // On relit le séjour avant d'ouvrir : le panneau part de la dernière version.
   const open = (p: Panel) => {
     setOpening(true)
     setMessage(null)
-    void query.refetch().finally(() => { setOpening(false); setPanel(p) })
+    void Promise.all([query.refetch(), record.refetch()]).finally(() => { setOpening(false); setPanel(p) })
   }
   const close = () => setPanel(null)
   const done = (m: string) => { setPanel(null); setMessage(m) }
@@ -130,6 +146,12 @@ function Stay({ admissionId }: { admissionId: string }) {
           <div role="status">
             {message && <p className="rounded-sm border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">{message}</p>}
           </div>
+          {status !== 'CANCELLED' && <Allergies admission={a} />}
+          {deathToSign && (
+            <Notice tone="error">
+              Ce patient est décédé après la décision de sortie. Le médecin doit annuler cette sortie, puis en signer une autre pour décès.
+            </Notice>
+          )}
           <Summary detail={data} />
           {!panel && (
             <div className="flex flex-wrap gap-2">
@@ -139,9 +161,13 @@ function Stay({ admissionId }: { admissionId: string }) {
                   {canAdmit ? (canManage ? 'Installer ou réserver un lit' : 'Installer dans un lit') : 'Réserver un lit'}
                 </Link>
               )}
-              {allowed.transfer && <Button variant="module" disabled={opening} onClick={() => open('transfer')}>Changer de lit</Button>}
+              {allowed.departure && <Button variant="module" disabled={opening} onClick={() => open('departure')}>Confirmer le départ</Button>}
+              {allowed.discharge && <Button variant="module" disabled={opening} onClick={() => open('discharge')}>Décider la sortie</Button>}
+              {allowed.revoke && <Button variant="outline" disabled={opening} onClick={() => open('revoke')}>Annuler la sortie</Button>}
+              {allowed.transfer && <Button variant="outline" disabled={opening} onClick={() => open('transfer')}>Changer de lit</Button>}
               {allowed.edit && <Button variant="outline" disabled={opening} onClick={() => open('edit')}>Modifier</Button>}
               {allowed.cancel && <Button variant="outline" disabled={opening} onClick={() => open('cancel')}>Annuler la demande</Button>}
+              {allowed.time && <Button variant="outline" disabled={opening} onClick={() => open('time')}>Corriger l’heure d’installation</Button>}
               {allowed.undo && <Button variant="outline" disabled={opening} onClick={() => open('undo')}>Annuler l’installation (erreur)</Button>}
             </div>
           )}
@@ -149,12 +175,26 @@ function Stay({ admissionId }: { admissionId: string }) {
           {panel === 'edit' && allowed.edit && <EditPanel detail={data} onDone={done} onClose={close} />}
           {panel === 'cancel' && allowed.cancel && <CancelPanel mode="request" detail={data} onDone={done} onClose={close} />}
           {panel === 'undo' && allowed.undo && <CancelPanel mode="installation" detail={data} onDone={done} onClose={close} />}
+          {panel === 'discharge' && allowed.discharge && <OrderDischargePanel detail={data} onDone={done} onClose={close} />}
+          {panel === 'revoke' && allowed.revoke && <RevokeDischargePanel detail={data} onDone={done} onClose={close} />}
+          {panel === 'departure' && allowed.departure && <DeparturePanel detail={data} onDone={done} onClose={close} />}
+          {panel === 'time' && allowed.time && <CorrectTimePanel detail={data} onDone={done} onClose={close} />}
           {panel && !allowed[panel] && (
             <Notice tone="info">
               Ce séjour a changé entre-temps : cette action n’est plus possible.{' '}
               <button type="button" className="underline" onClick={close}>Fermer</button>
             </Notice>
           )}
+          {(inBed || status === 'DISCHARGED') && (record.data ? (
+            <>
+              <StaleNotice query={record} />
+              <DischargeSection admissionId={a.id} discharges={record.data.discharges} />
+              <div className="grid items-start gap-4 lg:grid-cols-2">
+                <VisitsSection admission={a} rows={record.data.visits} ended={ended} />
+                <NotesSection admission={a} rows={record.data.notes} />
+              </div>
+            </>
+          ) : record.isError ? <RecordUnavailable message={record.error.message} /> : <p className="text-sm text-slate-600">Chargement du dossier…</p>)}
           <BedHistory detail={data} />
         </div>
       )}

@@ -10,6 +10,7 @@ import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import { canReceive, canStillUndo, groupBeds, optionalTime, requestPath, roommates } from './components/hospitalizationDisplay'
 import * as hospitalizationService from './services/hospitalizationService'
+import * as stayRecordService from './services/stayRecordService'
 import type { Admission, AdmissionDetail, BedRow, BedStay, WaitingRow } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
@@ -25,6 +26,8 @@ vi.mock('./services/hospitalizationService', () => ({
   getAdmission: vi.fn(), requestAdmission: vi.fn(), updateAdmission: vi.fn(), reserveBed: vi.fn(), admitPatient: vi.fn(),
   transferPatient: vi.fn(), cancelAdmission: vi.fn(), undoAdmission: vi.fn(), setBedStatus: vi.fn(),
 }))
+
+vi.mock('./services/stayRecordService', () => ({ getStayRecord: vi.fn() }))
 
 const auth = vi.mocked(authService)
 const patients = vi.mocked(patientService)
@@ -126,6 +129,7 @@ beforeEach(() => {
   service.listDoctors.mockResolvedValue([{ id: 'u-med', name: 'Dr Mensah' }, { id: 'u-chir', name: 'Dr Adjovi' }])
   service.listServices.mockResolvedValue([{ id: 's-chir', name: 'Chirurgie' }, { id: 's-med', name: 'Médecine' }])
   service.getAdmission.mockResolvedValue(detail())
+  vi.mocked(stayRecordService).getStayRecord.mockResolvedValue({ visits: [], notes: [], discharges: [] })
   service.requestAdmission.mockResolvedValue({ id: 'a1' })
   service.admitPatient.mockResolvedValue({ status: 'ADMITTED' })
 })
