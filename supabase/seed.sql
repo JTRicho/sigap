@@ -40,7 +40,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif (17 comptes ; le médecin-chef est un médecin avec un rôle en plus).
+-- Comptes de démonstration : un par rôle actif (19 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -62,7 +62,9 @@ with demo (n, username, display_name, role_code) as (
     (14, 'laborantin',  'Inès Laboratoire',      'LABORANTIN'),
     (15, 'pharmacien',  'Dr Agossou Pharmacien', 'PHARMACIEN'),
     (16, 'infirmier',   'Estelle Infirmière',    'INFIRMIER'),
-    (17, 'urgentiste',  'Dr Bio Urgentiste',     'URGENTISTE')
+    (17, 'urgentiste',  'Dr Bio Urgentiste',     'URGENTISTE'),
+    (18, 'radiologue',  'Dr Zinsou Radiologue',  'RADIOLOGUE'),
+    (19, 'manipulateur', 'Luc Manipulateur',     'MANIPULATEUR_RADIO')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -565,6 +567,94 @@ select p.organization_id, p.id, r.sex, r.age_min, r.age_max, r.low, r.high, r.cr
 from seed_lab_ranges r
 join public.lab_tests t on t.organization_id = '00000000-0000-4000-8000-000000000001' and t.code = r.test
 join public.lab_test_parameters p on p.lab_test_id = t.id and p.code = r.param;
+
+-- -----------------------------------------------------------------------------
+-- Radiologie : numéro RAD, 25 examens courants (prix FICTIFS) avec leur préparation et un modèle
+-- de compte rendu de DÉMONSTRATION (à faire relire par un radiologue avant tout usage réel).
+-- « ___ » marque une précision à compléter : la validation est refusée tant qu'il en reste.
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'IMAGING_ORDER', 'RAD');
+
+create temporary table seed_imaging (code text, name text, modality text, side boolean, contrast boolean, price int,
+                                     display_order int, preparation text, technique text, findings text,
+                                     conclusion text) on commit drop;
+insert into seed_imaging values
+  ('THORAX',   'Radiographie du thorax', 'XRAY', false, false, 8000, 10, 'Retirer bijoux et vêtements du haut.',
+   'Radiographie du thorax de face, debout, en inspiration.',
+   E'Parenchyme pulmonaire sans foyer visible.\nPas de pneumothorax visible.\nCuls-de-sac pleuraux libres.\nSilhouette cardiaque de taille normale.\nCadre osseux sans lésion visible.',
+   'Radiographie du thorax sans anomalie visible.'),
+  ('ASP',      'Radiographie de l''abdomen sans préparation', 'XRAY', false, false, 8000, 20, null,
+   'Radiographie de l''abdomen de face, position : ___ (debout ou couché).',
+   E'Pas de niveau hydro-aérique.\nPas de pneumopéritoine visible.\nPas de calcification anormale.',
+   'Abdomen sans préparation sans anomalie visible.'),
+  ('BASSIN',   'Radiographie du bassin', 'XRAY', false, false, 8000, 30, null, 'Radiographie du bassin de face.',
+   E'Interlignes articulaires des hanches conservés.\nPas de trait de fracture visible.', 'Bassin sans anomalie visible.'),
+  ('RACH_CERV', 'Radiographie du rachis cervical', 'XRAY', false, false, 10000, 40, 'Retirer colliers et boucles d''oreilles.',
+   'Rachis cervical de face et de profil.', E'Alignement vertébral conservé.\nPas de trait de fracture ni de tassement visible.\nDisques de hauteur normale.',
+   'Rachis cervical sans anomalie visible.'),
+  ('RACH_LOMB', 'Radiographie du rachis lombaire', 'XRAY', false, false, 12000, 50, null, 'Rachis lombaire de face et de profil.',
+   E'Alignement vertébral conservé.\nPas de trait de fracture ni de tassement visible.\nDisques de hauteur normale.', 'Rachis lombaire sans anomalie visible.'),
+  ('CRANE',    'Radiographie du crâne', 'XRAY', false, false, 10000, 60, 'Retirer lunettes, barrettes et prothèses dentaires.',
+   'Crâne de face et de profil.', 'Pas de trait de fracture visible.', 'Crâne sans anomalie visible.'),
+  ('EPAULE',   'Radiographie de l''épaule', 'XRAY', true, false, 8000, 70, null, 'Épaule de face et de profil.',
+   E'Pas de fracture ni de luxation visible.\nPas de calcification.', 'Épaule sans anomalie visible.'),
+  ('HUMERUS',  'Radiographie du bras (humérus)', 'XRAY', true, false, 8000, 72, null, 'Humérus de face et de profil.',
+   'Pas de trait de fracture visible.', 'Humérus sans anomalie visible.'),
+  ('COUDE',    'Radiographie du coude', 'XRAY', true, false, 7000, 80, null, 'Coude de face et de profil.',
+   'Pas de fracture ni de luxation visible.', 'Coude sans anomalie visible.'),
+  ('AVANT_BRAS', 'Radiographie de l''avant-bras', 'XRAY', true, false, 7000, 85, null, 'Avant-bras de face et de profil.',
+   'Pas de trait de fracture visible.', 'Avant-bras sans anomalie visible.'),
+  ('MAIN',     'Radiographie du poignet et de la main', 'XRAY', true, false, 7000, 90, 'Retirer bagues et bracelets.',
+   'Poignet et main de face et de profil.', 'Pas de trait de fracture visible.', 'Poignet et main sans anomalie visible.'),
+  ('FEMUR',    'Radiographie du fémur', 'XRAY', true, false, 8000, 100, null, 'Fémur de face et de profil.',
+   'Pas de trait de fracture visible.', 'Fémur sans anomalie visible.'),
+  ('GENOU',    'Radiographie du genou', 'XRAY', true, false, 8000, 110, null, 'Genou de face et de profil.',
+   E'Interlignes articulaires conservés.\nPas de fracture visible.\nPas d''épanchement visible.', 'Genou sans anomalie visible.'),
+  ('JAMBE',    'Radiographie de la jambe (tibia et péroné)', 'XRAY', true, false, 8000, 115, null, 'Jambe de face et de profil.',
+   'Pas de trait de fracture visible.', 'Jambe sans anomalie visible.'),
+  ('CHEVILLE', 'Radiographie de la cheville et du pied', 'XRAY', true, false, 8000, 120, null,
+   'Cheville et pied de face et de profil.', 'Pas de trait de fracture visible.', 'Cheville et pied sans anomalie visible.'),
+  ('ECHO_ABDO', 'Échographie abdominale', 'ULTRASOUND', false, false, 15000, 200, 'Être à jeun depuis 6 heures.',
+   'Échographie de l''abdomen par voie transpariétale.',
+   E'Foie de taille et d''échostructure normales.\nVésicule biliaire à paroi fine, sans calcul.\nPancréas et rate sans anomalie.\nReins de taille normale, sans dilatation.\nPas d''épanchement.',
+   'Échographie abdominale sans anomalie visible.'),
+  ('ECHO_PELV', 'Échographie pelvienne', 'ULTRASOUND', false, false, 15000, 210, 'Boire un litre d''eau une heure avant ; ne pas uriner.',
+   'Échographie pelvienne, vessie pleine.',
+   E'Utérus de ___ mm, régulier.\nOvaires sans anomalie visible.\nPas d''épanchement.', 'Échographie pelvienne sans anomalie visible.'),
+  ('ECHO_OBS', 'Échographie obstétricale', 'ULTRASOUND', false, false, 15000, 220, 'Avant 12 SA : venir la vessie pleine.',
+   'Échographie obstétricale.',
+   E'Nombre de fœtus : ___.\nActivité cardiaque : ___ battements/min.\nPrésentation : ___.\nBiométrie : BIP ___ mm, PC ___ mm, PA ___ mm, LF ___ mm.\nPlacenta : ___.\nLiquide amniotique : ___.',
+   'Grossesse ___ (évolutive, arrêtée ou à recontrôler), ___ SA.'),
+  ('ECHO_REN', 'Échographie des reins et de la vessie', 'ULTRASOUND', false, false, 15000, 230, 'Venir la vessie pleine.',
+   'Échographie rénale et vésicale.', E'Reins de taille normale, bien différenciés.\nPas de dilatation ni de calcul visible.\nVessie à paroi régulière.',
+   'Reins et vessie sans anomalie visible.'),
+  ('ECHO_THYR', 'Échographie de la thyroïde', 'ULTRASOUND', false, false, 15000, 240, null, 'Échographie cervicale.',
+   E'Lobe droit : ___ mm.\nLobe gauche : ___ mm.\nÉchostructure homogène, sans nodule.', 'Thyroïde sans anomalie visible.'),
+  ('ECHO_SEIN', 'Échographie du sein', 'ULTRASOUND', true, false, 15000, 250, null, 'Échographie mammaire et du creux axillaire.',
+   E'Pas de masse suspecte visible.\nPas d''adénopathie axillaire.', 'Échographie mammaire sans anomalie suspecte. Classification ACR : ___.'),
+  ('MAMMO',    'Mammographie', 'MAMMOGRAPHY', true, false, 25000, 300, 'Ne pas mettre de déodorant, de talc ni de crème.',
+   'Mammographie, incidences de face et oblique.', E'Densité mammaire : ___.\nPas de masse ni de foyer de microcalcifications suspect.',
+   'Mammographie sans anomalie suspecte. Classification ACR : ___.'),
+  ('TDM_CER',  'Scanner cérébral sans injection', 'CT', false, false, 60000, 400, 'Retirer bijoux, lunettes et prothèses dentaires.',
+   'Scanner cérébral sans injection.',
+   E'Pas de saignement visible.\nPas d''hypodensité visible.\nPas de déviation de la ligne médiane.\nVentricules de taille normale.', 'Scanner cérébral sans anomalie visible (un scanner précoce n''élimine pas un AVC récent).'),
+  ('TDM_THOR', 'Scanner thoracique avec injection', 'CT', false, true, 90000, 410, 'À jeun depuis 4 heures. Apporter une créatininémie récente.',
+   'Scanner thoracique avec injection de produit de contraste iodé.',
+   E'Artères pulmonaires : ___.\nParenchyme pulmonaire sans lésion visible.\nPas d''adénopathie médiastinale.\nPas d''épanchement.', 'Scanner thoracique sans anomalie visible.'),
+  ('TDM_ABDO', 'Scanner abdomino-pelvien avec injection', 'CT', false, true, 100000, 420, 'À jeun depuis 4 heures. Apporter une créatininémie récente.',
+   'Scanner abdomino-pelvien avec injection de produit de contraste iodé.',
+   E'Foie, rate, pancréas et reins sans lésion visible.\nPas d''épanchement.\nPas d''adénopathie.', 'Scanner abdomino-pelvien sans anomalie visible.');
+
+insert into public.service_catalog (organization_id, code, name, category, unit_price)
+select '00000000-0000-4000-8000-000000000001', 'RAD-' || i.code, i.name, 'IMAGING', i.price from seed_imaging i;
+
+insert into public.imaging_exams (organization_id, code, name, modality, requires_side, uses_contrast, preparation,
+                                  report_technique, report_findings, report_conclusion, service_catalog_id, display_order)
+select c.organization_id, i.code, i.name, i.modality, i.side, i.contrast, i.preparation, i.technique, i.findings,
+       i.conclusion, c.id, i.display_order
+from seed_imaging i
+join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'RAD-' || i.code;
 
 -- -----------------------------------------------------------------------------
 -- Pharmacie à usage intérieur : numéro REC, pharmacien responsable, fournisseurs et produits de

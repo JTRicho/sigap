@@ -231,6 +231,19 @@ Le dossier médical du passage est la consultation de la venue (`consultations`)
 Manchester adaptée aux réalités africaines ; tri par l'infirmier ou un médecin ; paiement après les soins, sans bloquer
 le départ ; dossier provisoire pour un patient inconnu.
 
+## Radiologie (imagerie)
+
+| Français | Table ou colonne | Notes |
+| --- | --- | --- |
+| Examen d'imagerie | `imaging_exams` | type d'appareil `modality` : `XRAY`, `ULTRASOUND` (échographie), `CT` (scanner), `MRI`, `MAMMOGRAPHY`, `FLUOROSCOPY` ; prix = acte relié du catalogue (catégorie `IMAGING`) ; modèle de compte rendu |
+| Demande d'imagerie | `imaging_orders` | numéro RAD ; `REQUESTED` → `IN_PROGRESS` → `PARTIAL` → `COMPLETED` ; `CANCELLED` avant toute réalisation et toute facture ; motif `clinical_info` obligatoire ; prescripteur de la clinique ou extérieur ; rendez-vous facultatif `scheduled_at` |
+| Examen demandé | `imaging_order_items` | `PENDING` → `PERFORMED` → `REPORTED` (brouillon) → `VALIDATED` ; `NOT_DONE` (motif, non facturé, peut être remis à faire) ; côté `LEFT` / `RIGHT` / `BOTH` (les deux : facturé deux fois) |
+| Réalisation | `imaging_performances` | dose, nombre d'images, question de la grossesse, produit de contraste ; côté confirmé ; `REJECTED` = à refaire (motif), l'ancienne reste ; si son compte rendu était validé, il est annulé |
+| Compte rendu | `imaging_reports` | une ligne par version ; brouillon lu par le radiologue seulement ; validé = verrouillé, une correction crée une version avec un motif ; `is_critical` = à signaler tout de suite, avec la personne prévenue |
+
+Permissions `imaging.` : `view`, `request`, `request_external` (ordonnance extérieure), `perform` (rendez-vous, réalisation), `report` (compte rendu), `manage_catalog`.
+Un examen se réalise une fois payé ou dispensé, sauf demande urgente. Les images ne sont pas enregistrées dans SIGAP.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
@@ -248,9 +261,9 @@ le départ ; dossier provisoire pour un patient inconnu.
 - Actions courantes : `view`, `create`, `update`, `cancel`, `validate`, `sign`, `manage`. Des actions métier précises sont permises quand elles parlent mieux (`queue.call`, `surgery.schedule`, `anesthesia.assess`, `maternity.record_delivery`).
 - Les gestes automatiques du circuit (passer à la file suivante, créer la venue, créer le dossier du nouveau-né) sont faits par la fonction serveur du geste principal, sans permission séparée.
 
-## Rôles (20)
+## Rôles (21)
 
-16 rôles sont actifs (marqués ✓) ; les 4 autres existent dans le référentiel mais restent inactifs.
+19 rôles sont actifs (marqués ✓) ; les 2 autres existent dans le référentiel mais restent inactifs.
 Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le comptable clôture à la place d'un caissier absent (jamais le directeur financier) ; le directeur financier valide les clôtures de caisse, gère le catalogue des prix, et seul lui annule une facture ou un paiement (jamais un paiement qu'il a encaissé lui-même).
 
 | Code | Libellé | MVP |
@@ -268,7 +281,8 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `URGENTISTE` | Urgentiste (activé le 23/12/2026 : droits du médecin généraliste, urgences, création de dossiers patients) | ✓ |
 | `INFIRMIER` | Infirmier (activé le 23/12/2026 avec l'hospitalisation) | ✓ |
 | `LABORANTIN` | Laborantin | ✓ |
-| `RADIOLOGUE` | Radiologue | |
+| `RADIOLOGUE` | Radiologue (activé le 23/12/2026 : comptes rendus, peut aussi réaliser les examens) | ✓ |
+| `MANIPULATEUR_RADIO` | Manipulateur en imagerie (ajouté le 23/12/2026 : rendez-vous, réalisation des examens) | ✓ |
 | `PHARMACIEN` | Pharmacien | ✓ |
 | `COMPTABLE` | Comptable (activé le 13/12/2026 : clôture la caisse d'un caissier absent, consulte factures et encaissements) | ✓ |
 | `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |

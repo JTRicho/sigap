@@ -88,7 +88,7 @@ select is_empty($$select t.code from public.lab_tests t
                   where not exists (select 1 from public.lab_test_parameters p where p.lab_test_id = t.id)$$,
                 'chaque examen a au moins un paramètre');
 select ok((select is_active from public.roles where code = 'LABORANTIN'), 'le rôle laborantin est actif');
-select is((select count(*)::int from public.roles where is_active), 17, '17 rôles actifs (urgentiste ajouté)');
+select is((select count(*)::int from public.roles where is_active), 19, '19 rôles actifs (radiologie ajoutée)');
 
 -- Données de préparation : une consultation pour DOSSOU, un patient décédé.
 insert into public.encounters (id, organization_id, facility_id, patient_id, encounter_number, arrival_date, daily_number)
