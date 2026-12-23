@@ -726,3 +726,16 @@ select '00000000-0000-4000-8000-000000000001', v.room_type, c.id
 from (values ('WARD', 'NUIT-COMMUNE'), ('DOUBLE', 'NUIT-DOUBLE'), ('PRIVATE', 'NUIT-INDIV'), ('VIP', 'NUIT-VIP'),
              ('INTENSIVE_CARE', 'NUIT-SI')) as v (room_type, code)
 join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
+
+-- Prix des soins infirmiers pendant une hospitalisation (FICTIFS), par type de soin.
+insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price) values
+  ('00000000-0000-4000-8000-000000000001', 'SOIN-MED',   'Administration d''un médicament', 'NURSING',  500,  600),
+  ('00000000-0000-4000-8000-000000000001', 'SOIN-PERF',  'Perfusion',                       'NURSING', 1500, 1800),
+  ('00000000-0000-4000-8000-000000000001', 'SOIN-SURV',  'Surveillance infirmière',         'NURSING',  300,  400),
+  ('00000000-0000-4000-8000-000000000001', 'SOIN-HYG',   'Soin d''hygiène',                 'NURSING',  500,  600),
+  ('00000000-0000-4000-8000-000000000001', 'SOIN-AUTRE', 'Autre soin infirmier',            'NURSING',  500,  600);
+insert into public.care_rates (organization_id, care_type, service_catalog_id)
+select '00000000-0000-4000-8000-000000000001', v.care_type, c.id
+from (values ('MEDICATION', 'SOIN-MED'), ('INFUSION', 'SOIN-PERF'), ('DRESSING', 'PANS'), ('MONITORING', 'SOIN-SURV'),
+             ('HYGIENE', 'SOIN-HYG'), ('OTHER', 'SOIN-AUTRE')) as v (care_type, code)
+join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;

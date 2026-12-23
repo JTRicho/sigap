@@ -204,6 +204,8 @@ au passage ; mort-né sans dossier patient ; devenir du nouveau-né noté à la 
 | Produit d'un soin | `care_performance_products` | administrations de la pharmacie rattachées au soin |
 | Plan de soins | `care_plan()` | heures calculées à la lecture, jamais enregistrées |
 | Prix de la nuit | `room_night_rates` | relie une catégorie de chambre à un acte du catalogue |
+| Prix d'un soin | `care_rates` | relie un type de soin à un acte du catalogue |
+| Soin facturé | `invoice_cares` | un soin fait n'est facturé qu'une fois ; libéré si la facture est annulée |
 | Nuit facturée | `invoice_nights` | date du soir ; jamais facturée deux fois ; libérée si la facture est annulée |
 | Transmission | `nursing_notes` | écrite par l'infirmier ou la sage-femme |
 

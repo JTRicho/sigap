@@ -409,6 +409,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"care_rates": {
+                  Row: {
+                    "care_type": string,"created_at": string,"created_by": string | null,"id": string,"organization_id": string,"service_catalog_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "care_type": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id": string,"service_catalog_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "care_type"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id"?: string,"service_catalog_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "care_rates_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "care_rates_service"
+      columns: ["service_catalog_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "service_catalog"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"cash_registers": {
                   Row: {
                     "code": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
@@ -977,6 +1003,50 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"invoice_cares": {
+                  Row: {
+                    "admission_id": string,"care_performance_id": string,"care_type": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"invoice_id": string,"organization_id": string,"released": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admission_id": string,"care_performance_id": string,"care_type": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"invoice_id": string,"organization_id": string,"released"?: boolean
+                  }
+                  Update: {
+                    "admission_id"?: string,"care_performance_id"?: string,"care_type"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string,"organization_id"?: string,"released"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "invoice_cares_admission"
+      columns: ["admission_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "admissions"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "invoice_cares_invoice"
+      columns: ["invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "invoice_balances"
+      referencedColumns: ["invoice_id","facility_id"]
+    },{
+      foreignKeyName: "invoice_cares_invoice"
+      columns: ["invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "invoices"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "invoice_cares_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoice_cares_performance"
+      columns: ["care_performance_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "care_performances"
+      referencedColumns: ["id","facility_id","organization_id"]
     }
                   ]
                 },"invoice_items": {
@@ -3494,7 +3564,12 @@ isOneToOne: false
                            },
 "admissions_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
-              "admission_id": string,"admission_number": string,"admitted_at": string,"discharged_at": string,"items": Json,"patient_id": string,"patient_name": string,"patient_number": string,"service_name": string,"status": string
+              "admission_id": string,"admission_number": string,"admitted_at": string,"as_of": string,"discharged_at": string,"items": Json,"patient_id": string,"patient_name": string,"patient_number": string,"service_name": string,"status": string
+            }[]
+                           },
+"admissions_waiting":
+{ Args: { "p_facility_id": string }; Returns: {
+              "admission_id": string,"admission_number": string,"admission_type": string,"attending_doctor_name": string,"patient_birth_date": string,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_number": string,"requested_at": string,"reserved_bed_code": string,"reserved_bed_id": string,"service_id": string,"service_name": string,"updated_at": string
             }[]
                            },
 "admit_for_delivery":
@@ -3544,52 +3619,15 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "admit_patient":
-{ Args: { "p_admission_id": string,"p_admitted_at"?: string,"p_bed_id": string,"p_expected_updated_at": string }; Returns: {
-              "admission_number": string,
-"admission_type": string,
-"admitted_at": string | null,
-"admitted_by": string | null,
-"allergies": string | null,
-"attending_doctor_id": string,
-"cancel_reason": string | null,
-"cancelled_at": string | null,
-"cancelled_by": string | null,
-"created_at": string,
-"created_by": string | null,
-"delivery_id": string | null,
-"discharged_at": string | null,
-"discharged_by": string | null,
-"encounter_id": string | null,
-"expected_discharge_date": string | null,
-"facility_id": string,
-"id": string,
-"notes": string | null,
-"organization_id": string,
-"patient_id": string,
-"reason": string,
-"requested_at": string,
-"requested_by": string,
-"reserved_bed_id": string | null,
-"service_id": string,
-"status": string,
-"surgery_id": string | null,
-"time_correction_reason": string | null,
-"updated_at": string,
-"updated_by": string | null
-            }
-                          SetofOptions: {
-        from: "*"
-        to: "admissions"
-        isOneToOne: true
-        isSetofReturn: false
-      } },
+{ Args: { "p_admission_id": string,"p_admitted_at"?: string,"p_bed_id": string,"p_expected_updated_at": string }; Returns: Json
+                           },
 "bed_board":
 { Args: { "p_facility_id": string }; Returns: {
               "admission_id": string,"admission_number": string,"admission_status": string,"admitted_at": string,"attending_doctor_name": string,"bed_code": string,"bed_id": string,"bed_status": string,"bed_status_reason": string,"bed_type": string,"bed_updated_at": string,"expected_discharge_date": string,"occupancy": string,"occupied_since": string,"patient_birth_date": string,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_number": string,"room_code": string,"room_floor": string,"room_id": string,"room_name": string,"room_type": string,"service_id": string,"service_name": string
             }[]
                            },
 "bill_admission":
-{ Args: { "p_admission_id": string,"p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_last_night"?: string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_admission_id": string,"p_amount_received"?: number,"p_cares_until"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_last_night"?: string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
 "bill_delivery":
 { Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
@@ -4791,11 +4829,6 @@ isOneToOne: false
 "my_permissions":
 { Args: { "p_facility_id"?: string }; Returns: string[]
                            },
-"nights_to_check":
-{ Args: { "p_facility_id": string }; Returns: {
-              "admission_id": string,"admission_number": string,"invoices": Json,"mismatched_nights": number,"patient_id": string,"patient_name": string,"patient_number": string
-            }[]
-                           },
 "open_cash_session":
 { Args: { "p_cash_register_id": string,"p_opening_float": number }; Returns: {
               "cash_difference": number | null,
@@ -5577,7 +5610,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "request_admission_waiver":
-{ Args: { "p_admission_id": string,"p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_last_night"?: string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+{ Args: { "p_admission_id": string,"p_cares_until"?: string,"p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_last_night"?: string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_delivery_waiver":
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
@@ -6364,6 +6397,23 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"set_care_rate":
+{ Args: { "p_care_type": string,"p_service_catalog_id": string }; Returns: {
+              "care_type": string,
+"created_at": string,
+"created_by": string | null,
+"id": string,
+"organization_id": string,
+"service_catalog_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "care_rates"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "set_invoice_prior_authorization":
 { Args: { "p_invoice_id": string,"p_number": string }; Returns: {
               "admission_id": string | null,
@@ -6745,6 +6795,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"stays_to_check":
+{ Args: { "p_facility_id": string }; Returns: {
+              "admission_id": string,"admission_number": string,"invoices": Json,"mismatched_cares": number,"mismatched_nights": number,"patient_id": string,"patient_name": string,"patient_number": string
+            }[]
+                           },
 "stop_care_order":
 { Args: { "p_entered_in_error"?: boolean,"p_expected_updated_at": string,"p_order_id": string,"p_reason": string }; Returns: {
               "admission_id": string,
