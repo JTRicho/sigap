@@ -965,6 +965,132 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"asset_inventories": {
+                  Row: {
+                    "cancel_reason": string | null,"count_date": string,"counters": (string)[],"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"facility_id": string,"id": string,"inventory_number": string,"opened_by": string,"organization_id": string,"return_reason": string | null,"service_id": string | null,"status": string,"submitted_at": string | null,"submitted_by": string | null,"unassigned": boolean,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancel_reason"?: string | null,"count_date": string,"counters": (string)[],"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"facility_id": string,"id"?: string,"inventory_number": string,"opened_by": string,"organization_id": string,"return_reason"?: string | null,"service_id"?: string | null,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"unassigned"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "cancel_reason"?: string | null,"count_date"?: string,"counters"?: (string)[],"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"facility_id"?: string,"id"?: string,"inventory_number"?: string,"opened_by"?: string,"organization_id"?: string,"return_reason"?: string | null,"service_id"?: string | null,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"unassigned"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_inventories_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_inventories_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "asset_inventories_opened_by_fkey"
+      columns: ["opened_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_inventories_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_inventories_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_inventories_submitted_by_fkey"
+      columns: ["submitted_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_inventory_extras": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"description": string,"facility_id": string,"id": string,"inventory_id": string,"location": string | null,"organization_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"description": string,"facility_id": string,"id"?: string,"inventory_id": string,"location"?: string | null,"organization_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"description"?: string,"facility_id"?: string,"id"?: string,"inventory_id"?: string,"location"?: string | null,"organization_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_inventory_extras_inventory"
+      columns: ["inventory_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "asset_inventories"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "asset_inventory_extras_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_inventory_lines": {
+                  Row: {
+                    "added": boolean,"asset_id": string,"counted_at": string | null,"counted_by": string | null,"expected_condition": string,"expected_location": string | null,"expected_service_id": string | null,"facility_id": string,"found_condition": string | null,"found_location": string | null,"found_service_id": string | null,"id": string,"inventory_id": string,"note": string | null,"organization_id": string,"result": string | null,"skipped": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added"?: boolean,"asset_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition": string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id": string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"id"?: string,"inventory_id": string,"note"?: string | null,"organization_id": string,"result"?: string | null,"skipped"?: boolean
+                  }
+                  Update: {
+                    "added"?: boolean,"asset_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition"?: string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id"?: string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"id"?: string,"inventory_id"?: string,"note"?: string | null,"organization_id"?: string,"result"?: string | null,"skipped"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_inventory_lines_asset"
+      columns: ["asset_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "asset_inventory_lines_counted_by_fkey"
+      columns: ["counted_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_inventory_lines_expected_service_id_fkey"
+      columns: ["expected_service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_inventory_lines_found_service_id_fkey"
+      columns: ["found_service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_inventory_lines_inventory"
+      columns: ["inventory_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "asset_inventories"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "asset_inventory_lines_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"asset_movements": {
                   Row: {
                     "asset_id": string,"condition": string,"created_at": string,"created_by": string | null,"custodian": string | null,"facility_id": string,"id": string,"location": string | null,"moved_on": string,"note": string | null,"organization_id": string,"service_id": string | null
@@ -6047,6 +6173,23 @@ isOneToOne: false
               "account_class": number,"account_id": string,"auxiliary_type": string,"code": string,"default_code": string,"is_optional": boolean,"method_name": string
             }[]
                            },
+"add_asset_inventory_extra":
+{ Args: { "p_description": string,"p_inventory_id": string,"p_location"?: string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"description": string,
+"facility_id": string,
+"id": string,
+"inventory_id": string,
+"location": string | null,
+"organization_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_inventory_extras"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "add_consultation_addendum":
 { Args: { "p_consultation_id": string,"p_content": string }; Returns: {
               "author_id": string,
@@ -6352,6 +6495,25 @@ isOneToOne: false
 { Args: { "p_facility_id": string }; Returns: {
               "account_id": string,"account_name": string,"account_number": string,"difference": number,"ledger_balance": number,"register_balance": number
             }[]
+                           },
+"asset_cancelled_purchases":
+{ Args: { "p_facility_id": string }; Returns: {
+              "asset_id": string,"asset_name": string,"asset_number": string,"asset_status": string,"document_reference": string
+            }[]
+                           },
+"asset_disposal_preview":
+{ Args: { "p_date": string,"p_id": string }; Returns: {
+              "accumulated": number,"cost": number,"net_value": number
+            }[]
+                           },
+"asset_last_counts":
+{ Args: { "p_facility_id": string }; Returns: Json
+                           },
+"asset_period_report":
+{ Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: Json
+                           },
+"asset_sale_receivable":
+{ Args: { "p_facility_id": string }; Returns: number
                            },
 "asset_schedule":
 { Args: { "p_id": string,"p_year"?: number }; Returns: {
@@ -7912,6 +8074,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"count_assets":
+{ Args: { "p_inventory_id": string,"p_lines": Json }; Returns: number
+                           },
 "create_invoice_and_pay":
 { Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
@@ -8027,6 +8192,35 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"decide_asset_inventory":
+{ Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_reason"?: string }; Returns: {
+              "cancel_reason": string | null,
+"count_date": string,
+"counters": (string)[],
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"facility_id": string,
+"id": string,
+"inventory_number": string,
+"opened_by": string,
+"organization_id": string,
+"return_reason": string | null,
+"service_id": string | null,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"unassigned": boolean,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_inventories"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "decide_asset_plan":
 { Args: { "p_decision": string,"p_plan_id": string,"p_reason"?: string }; Returns: {
               "asset_id": string,
@@ -8058,6 +8252,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"decide_asset_requests":
+{ Args: { "p_accept": boolean,"p_disposal_ids": (string)[],"p_plan_ids": (string)[],"p_reason"?: string }; Returns: number
+                           },
 "decide_assets":
 { Args: { "p_assets": Json,"p_decision": string,"p_reason"?: string }; Returns: {
               "acquisition_date": string,
@@ -8686,6 +8883,9 @@ isOneToOne: false
               "auxiliary_name": string,"balance": number,"credit": number,"debit": number,"description": string,"document_reference": string,"entry_date": string,"entry_id": string,"entry_number": string,"journal_code": string
             }[]
                            },
+"get_asset_inventory":
+{ Args: { "p_id": string }; Returns: Json
+                           },
 "get_reminder_consent":
 { Args: { "p_patient_id": string }; Returns: {
               "accepts": boolean,"phone_ok": boolean,"stopped_at": string
@@ -8787,6 +8987,11 @@ isOneToOne: false
 "list_appointments":
 { Args: { "p_appointment_id"?: string,"p_facility_id": string,"p_from"?: string,"p_patient_id"?: string,"p_practitioner_id"?: string,"p_to"?: string }; Returns: {
               "appointment_number": string,"appointment_type": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"can_manage": boolean,"cancel_origin": string,"cancel_reason": string,"cancelled_at": string,"confirmed_at": string,"created_at": string,"created_by_name": string,"encounter_id": string,"ends_at": string,"first_name": string,"gender": string,"id": string,"last_call_at": string,"last_name": string,"notes": string,"patient_id": string,"patient_number": string,"patient_status": string,"phone": string,"practitioner_absent": boolean,"practitioner_id": string,"practitioner_name": string,"previous_starts_at": string,"reason": string,"replaced_by_id": string,"replaced_starts_at": string,"rescheduled_from_id": string,"seen_by_name": string,"service_id": string,"service_name": string,"starts_at": string,"status": string,"unanswered_calls": number,"updated_at": string
+            }[]
+                           },
+"list_asset_inventories":
+{ Args: { "p_facility_id": string }; Returns: {
+              "changed": number,"count_date": string,"counted": number,"decided_at": string,"decided_by_name": string,"extras": number,"inventory_id": string,"inventory_number": string,"missing": number,"opened_by_name": string,"service_name": string,"status": string,"total": number
             }[]
                            },
 "list_assets":
@@ -9123,6 +9328,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"move_assets":
+{ Args: { "p_assets": Json,"p_changes": Json,"p_moved_on": string,"p_note"?: string }; Returns: number
+                           },
 "my_permissions":
 { Args: { "p_facility_id"?: string }; Returns: string[]
                            },
@@ -10600,6 +10808,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"remove_asset_inventory_extra":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
 "reopen_accounting_period":
 { Args: { "p_period_id": string,"p_reason": string }; Returns: {
               "closed_at": string | null,
@@ -10836,6 +11047,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"request_assets_in_service":
+{ Args: { "p_date": string,"p_ids": (string)[] }; Returns: number
+                           },
 "request_delivery_waiver":
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
@@ -12542,6 +12756,35 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"start_asset_inventory":
+{ Args: { "p_count_date": string,"p_facility_id": string,"p_service_id"?: string,"p_unassigned"?: boolean }; Returns: {
+              "cancel_reason": string | null,
+"count_date": string,
+"counters": (string)[],
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"facility_id": string,
+"id": string,
+"inventory_number": string,
+"opened_by": string,
+"organization_id": string,
+"return_reason": string | null,
+"service_id": string | null,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"unassigned": boolean,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_inventories"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "start_consultation":
 { Args: { "p_ticket_id": string }; Returns: {
               "clinical_notes": string | null,
@@ -12730,6 +12973,35 @@ isOneToOne: false
 "stop_reminders_for_phone":
 { Args: { "p_phone": string }; Returns: number
                            },
+"submit_asset_inventory":
+{ Args: { "p_id": string }; Returns: {
+              "cancel_reason": string | null,
+"count_date": string,
+"counters": (string)[],
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"facility_id": string,
+"id": string,
+"inventory_number": string,
+"opened_by": string,
+"organization_id": string,
+"return_reason": string | null,
+"service_id": string | null,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"unassigned": boolean,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_inventories"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "submit_pharmacy_inventory":
 { Args: { "p_expected_updated_at": string,"p_id": string }; Returns: {
               "approval_note": string | null,

@@ -159,3 +159,169 @@ export interface AccountCheck {
 
 /** Champs d'une fiche tels que la base les attend. */
 export type AssetValues = Record<string, string | number | null | { entry_line_id: string; amount: number }[]>
+
+export type DisposalType = 'SALE' | 'SCRAP' | 'LOSS' | 'DONATION'
+export type DisposalStatus = 'TO_VALIDATE' | 'CONFIRMED' | 'REFUSED' | 'CANCELLED'
+
+/** Sortie d'un bien : demandée par le comptable, validée par le directeur financier. */
+export interface Disposal extends Omit<Tables['asset_disposals']['Row'], 'disposal_type' | 'status'> {
+  disposal_type: DisposalType
+  status: DisposalStatus
+  asset_number: string
+  asset_name: string
+  recorded_by_name: string | null
+  confirmed_by_name: string | null
+  ended_by_name: string | null
+}
+
+/** Ce que vaut un bien un jour donné. */
+export interface DisposalPreview {
+  cost: number
+  accumulated: number
+  net_value: number
+}
+
+/** Bien dont la facture a été annulée et dont la fiche reste à annuler. */
+export interface CancelledPurchase {
+  asset_id: string
+  asset_number: string
+  asset_name: string
+  asset_status: AssetStatus
+  document_reference: string
+}
+
+export type InventoryStatus = 'OPEN' | 'SUBMITTED' | 'CLOSED' | 'CANCELLED'
+
+export interface InventoryRow {
+  inventory_id: string
+  inventory_number: string
+  count_date: string
+  service_name: string | null
+  status: InventoryStatus
+  opened_by_name: string | null
+  decided_by_name: string | null
+  decided_at: string | null
+  total: number
+  counted: number
+  missing: number
+  /** Vus ailleurs que prévu, ou dans un autre état. */
+  changed: number
+  extras: number
+}
+
+/** Un bien à retrouver : où il devait être, puis ce qui a été vu. */
+export interface InventoryLine {
+  asset_id: string
+  asset_number: string
+  name: string
+  tag: string | null
+  serial_number: string | null
+  category_name: string
+  asset_status: AssetStatus
+  cost: number
+  net_value: number
+  has_disposal: boolean
+  expected_service_id: string | null
+  expected_service_name: string | null
+  expected_location: string | null
+  expected_condition: Condition
+  /** Hors de la liste de départ : vu ici alors qu'on ne l'y attendait pas. */
+  added: boolean
+  /** Sa fiche en sait plus (changée depuis, ou recompté ailleurs) : la validation n'y reporte pas l'écart. */
+  skipped: boolean
+  /** Vide : pas encore compté. */
+  result: 'FOUND' | 'MISSING' | null
+  found_service_id: string | null
+  found_service_name: string | null
+  found_location: string | null
+  found_condition: Condition | null
+  note: string | null
+  counted_by_name: string | null
+  counted_at: string | null
+}
+
+export interface Inventory {
+  id: string
+  inventory_number: string
+  count_date: string
+  status: InventoryStatus
+  updated_at: string
+  service_id: string | null
+  service_name: string | null
+  opened_by_name: string | null
+  submitted_by_name: string | null
+  submitted_at: string | null
+  decided_by_name: string | null
+  decided_at: string | null
+  return_reason: string | null
+  cancel_reason: string | null
+  /** La personne connectée a compté : elle ne valide pas. */
+  has_counted: boolean
+  counters: string[]
+  lines: InventoryLine[]
+  extras: { id: string; description: string; location: string | null }[]
+}
+
+export interface CountInput {
+  asset_id: string
+  result: 'FOUND' | 'MISSING' | null
+  service_id?: string | null
+  location?: string | null
+  condition?: Condition
+  note?: string | null
+}
+
+/** Un bien dans le tableau d'une période. */
+export interface PeriodAsset {
+  asset_id: string
+  asset_number: string
+  name: string
+  category_name: string
+  account_number: string
+  account_name: string
+  depreciation_account_number: string | null
+  acquisition_date: string
+  in_service_date: string | null
+  cost_start: number
+  cost_in: number
+  cost_out: number
+  accumulated_start: number
+  accumulated_in: number
+  accumulated_out: number
+}
+
+export interface PeriodDisposal {
+  disposal_id: string
+  disposal_number: string
+  asset_id: string
+  asset_number: string
+  name: string
+  disposal_type: DisposalType
+  disposal_date: string
+  cost: number
+  accumulated: number
+  price: number
+  /** Sortie d'une année précédente, annulée pendant celle-ci : montants négatifs. */
+  is_reversal: boolean
+}
+
+export interface PeriodReport {
+  assets: PeriodAsset[]
+  disposals: PeriodDisposal[]
+  ledger: LedgerBalance[]
+  /** Comptes du bilan qui ne sont pas dans ce tableau (en cours, avances, titres et prêts). */
+  excluded: LedgerBalance[]
+}
+
+export interface LedgerBalance { account_number: string; account_name: string; balance: number }
+
+/** Dernier inventaire validé de chaque bien. */
+export type LastCounts = Record<string, { count_date: string; result: 'FOUND' | 'MISSING' }>
+
+/** Déplacement : seuls les champs présents changent. */
+export interface PlaceChanges {
+  service_id?: string | null
+  location?: string | null
+  custodian?: string | null
+  condition?: Condition
+}

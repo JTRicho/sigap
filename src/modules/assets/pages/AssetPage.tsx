@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -11,12 +11,14 @@ import { numberInput, parseWhole } from '@/modules/purchasing/components/purchas
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { canDecideAsset, lifeMonths } from '../components/assetChecks'
-import { CONDITION_LABELS, FUNDING_LABELS, METHOD_LABELS, planText, planTitle } from '../components/assetDisplay'
-import { AssetsPage, AssetStatusBadge, Fact, Section } from '../components/Parts'
+import { CONDITION_LABELS, DISPOSAL_LABELS, DISPOSAL_STATUS, FUNDING_LABELS, METHOD_LABELS, placeText, planText, planTitle } from '../components/assetDisplay'
+import { DisposalDone, DisposalForm, DisposalRequest } from '../components/Disposals'
+import { MoveForm } from '../components/MoveForm'
+import { AssetsPage, AssetStatusBadge, CancelledPurchases, Fact, Section } from '../components/Parts'
 import { PlanRequest } from '../components/PlanRequest'
 import { Schedule } from '../components/Schedule'
-import { useAsset, useCancelAsset, useDecideAssets, useMovements, usePlans, useRegister, useRegisterRow, useRequestInService, useRequestRevision } from '../hooks/useAssets'
-import type { Asset, AssetPlan, RegisterRow } from '../types'
+import { useAsset, useAssetDisposals, useCancelAsset, useDecideAssets, useMovements, usePlans, useRegister, useRegisterRow, useRequestInService, useRequestRevision } from '../hooks/useAssets'
+import type { Asset, AssetPlan, Disposal, DisposalType, RegisterRow } from '../types'
 
 const FORM = 'max-w-xl space-y-2 rounded-sm border border-slate-300 p-3'
 
@@ -93,10 +95,18 @@ function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; pla
   const { user } = useAuth()
   const canRecord = useCan('asset.record')
   const canValidate = useCan('asset.validate')
-  const [form, setForm] = useState<'refuse' | 'cancel' | 'service' | 'revision' | null>(null)
+  // L'inventaire ouvre la fiche d'un bien pas trouvé sur sa demande de sortie.
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('sortie')
+  const [form, setForm] = useState<'refuse' | 'cancel' | 'service' | 'revision' | 'move' | 'dispose' | null>(asked !== null && a.status === 'ACTIVE' && canRecord ? 'dispose' : null)
+  const register = useRegister(a.facility_id)
   const decide = useDecideAssets()
   const cancel = useCancelAsset()
-  const close = () => setForm(null)
+  const close = () => {
+    setForm(null)
+    if (asked !== null) setParams({}, { replace: true })
+  }
+  const parts = register.data?.filter((r) => r.parent_asset_number === a.asset_number && (r.status === 'ACTIVE' || r.status === 'TO_VALIDATE')).length ?? 0
   const decides = canValidate && canDecideAsset(a, user?.userId)
   const editor = user !== null && a.editors.includes(user.userId)
   const pending = row.has_pending_plan || row.has_pending_disposal
@@ -117,6 +127,10 @@ function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; pla
         action={{ mutateAsync: (reason) => cancel.mutateAsync({ id: a.id, reason }), isPending: cancel.isPending, error: cancel.error }} />
     )
   }
+  if (form === 'move') return <MoveForm asset={a} onDone={close} />
+  if (form === 'dispose' && active && !pending && parts === 0) {
+    return <DisposalForm asset={a} type={asked !== null && asked in DISPOSAL_LABELS ? asked as DisposalType : ''} reason={params.get('motif') ?? ''} date={params.get('date') ?? undefined} onDone={close} />
+  }
   if (form === 'service') return <InServiceForm asset={a} onDone={close} />
   if (form === 'revision' && current) return <RevisionForm asset={a} row={row} current={current} onDone={close} />
   return (
@@ -131,9 +145,12 @@ function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; pla
         {canRecord && (before || active) && !row.has_pending_disposal && <LinkButton to={`/immobilisations/biens/${a.id}/modifier`}>{active ? 'Modifier la description' : 'Corriger la fiche'}</LinkButton>}
         {canRecord && active && !pending && a.in_service_date === null && <Button variant="outline" onClick={() => setForm('service')}>{a.method === 'NONE' ? 'Mettre en service' : 'Demander la mise en service'}</Button>}
         {canRecord && active && !pending && current && <Button variant="outline" onClick={() => setForm('revision')}>Changer la durée ou le mode</Button>}
+        {canRecord && active && <Button variant="outline" onClick={() => setForm('move')}>Déplacer ou changer l’état</Button>}
+        {canRecord && active && !pending && parts === 0 && <Button variant="outline" onClick={() => setForm('dispose')}>Sortir du registre</Button>}
         {canCancel && <Button variant="outline" onClick={() => setForm('cancel')}>Annuler la fiche</Button>}
       </div>
       {a.status === 'TO_VALIDATE' && !decides && <p className="text-sm text-slate-700">{canValidate && editor ? 'Vous avez rempli ou corrigé cette fiche : un autre responsable doit la valider.' : 'Elle attend le directeur financier.'}</p>}
+      {canRecord && active && parts > 0 && <p className="text-sm text-slate-700">Ce bien a des parties au registre : pour le sortir, sortez-les d’abord.</p>}
       {decide.isError && <ErrorText>{decide.error.message}</ErrorText>}
     </div>
   )
@@ -165,7 +182,7 @@ function Movements({ assetId }: { assetId: string }) {
         <ul className="space-y-1 text-sm">
           {rows.map((m) => (
             <li key={m.id}>
-              <span className="font-medium">{formatDate(m.moved_on)}</span> : {[m.service_name ?? 'service non précisé', m.location, m.custodian && `responsable ${m.custodian}`, CONDITION_LABELS[m.condition].toLowerCase()].filter(Boolean).join(', ')}
+              <span className="font-medium">{formatDate(m.moved_on)}</span> : {[placeText(m.service_name, m.location), m.custodian && `responsable ${m.custodian}`, CONDITION_LABELS[m.condition].toLowerCase()].filter(Boolean).join(', ')}
               <span className="text-xs text-slate-600">{m.note && ` « ${m.note} »`}{m.created_by_name && ` (${m.created_by_name})`}</span>
             </li>
           ))}
@@ -193,7 +210,21 @@ function Family({ asset: a }: { asset: Asset }) {
   )
 }
 
-function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans: AssetPlan[] }) {
+/** Demandes de sortie refusées, retirées ou annulées. */
+function PastDisposals({ rows }: { rows: Disposal[] }) {
+  if (rows.length === 0) return null
+  return (
+    <Section id="sorties" title="Sorties abandonnées">
+      <ul className="space-y-1 text-sm">
+        {rows.map((d) => (
+          <li key={d.id}>{d.disposal_number} : {DISPOSAL_LABELS[d.disposal_type].toLowerCase()} du {formatDate(d.disposal_date)}, {DISPOSAL_STATUS[d.status].toLowerCase()} par {d.ended_by_name} : « {d.end_reason} »</li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+function Card({ asset: a, row, plans, disposals }: { asset: Asset; row: RegisterRow; plans: AssetPlan[]; disposals: Disposal[] }) {
   const pending = plans.find((p) => p.status === 'TO_VALIDATE')
   const current = currentPlan(plans)
   const revised = current !== undefined && planTitle(current) === 'Révision'
@@ -208,10 +239,11 @@ function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans:
         </div>
         {a.status === 'REFUSED' && a.decision_note && <Hint><p>Refusée par {a.decided_by_name} : « {a.decision_note} »</p></Hint>}
         {a.status === 'CANCELLED' && <Hint><p>Annulée par {a.cancelled_by_name}{a.cancelled_at && ` le ${formatFullDayTime(a.cancelled_at)}`} : « {a.cancel_reason} »</p></Hint>}
-        {row.has_pending_disposal && <Hint><p>La sortie de ce bien attend le directeur financier.</p></Hint>}
+        <CancelledPurchases assetId={a.id} />
+        {disposals.map((d) => (d.status === 'TO_VALIDATE' ? <DisposalRequest key={d.id} disposal={d} /> : d.status === 'CONFIRMED' ? <DisposalDone key={d.id} disposal={d} /> : null))}
         {pending && <PlanRequest key={pending.id} plan={pending} />}
         {/* Pas la version dans la clé : après un refus de la base, le message et le motif saisi restent. */}
-        <Actions key={`${a.status}-${pending?.id}`} asset={a} row={row} plans={plans} />
+        <Actions key={`${a.status}-${pending?.id}-${row.has_pending_disposal}`} asset={a} row={row} plans={plans} />
       </div>
       <dl className="grid max-w-4xl grid-cols-2 gap-3 text-sm md:grid-cols-4">
         <Fact label="Valeur d’achat">{formatFcfa(a.cost)}</Fact>
@@ -248,6 +280,7 @@ function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans:
           ))}
         </ul>
       </Section>
+      <PastDisposals rows={disposals.filter((d) => d.status === 'REFUSED' || d.status === 'CANCELLED')} />
       <Section id="mouvements" title="Emplacements successifs"><Movements assetId={a.id} /></Section>
     </div>
   )
@@ -259,7 +292,8 @@ export function AssetPage() {
   const asset = useAsset(assetId)
   const row = useRegisterRow(asset.data?.facility_id ?? '', assetId)
   const plans = usePlans(assetId)
-  const failed = [asset, row, plans].find((q) => q.isError)
-  const query = { data: asset.data && row.data && plans.data ? { asset: asset.data, row: row.data, plans: plans.data } : undefined, isError: failed !== undefined, error: failed?.error ?? null }
+  const disposals = useAssetDisposals(assetId)
+  const failed = [asset, row, plans, disposals].find((q) => q.isError)
+  const query = { data: asset.data && row.data && plans.data && disposals.data ? { asset: asset.data, row: row.data, plans: plans.data, disposals: disposals.data } : undefined, isError: failed !== undefined, error: failed?.error ?? null }
   return <AssetsPage title="fiche d’un bien"><Loaded query={query}>{(data) => <Card key={data.asset.id} {...data} />}</Loaded></AssetsPage>
 }

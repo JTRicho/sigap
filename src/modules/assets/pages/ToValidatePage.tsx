@@ -7,13 +7,15 @@ import { Hint, Loaded } from '@/modules/accounting/components/Parts'
 import { useHasAutomaticEntries } from '@/modules/accounting/hooks/useAccounting'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
+import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { canDecideAsset, catchUp, isSmallEquipment, openingGap } from '../components/assetChecks'
 import { FUNDING_LABELS, lifeText, planText, SMALL_EQUIPMENT_NOTE } from '../components/assetDisplay'
-import { AssetsPage, Section } from '../components/Parts'
+import { DisposalRequest } from '../components/Disposals'
+import { AssetsPage, CancelledPurchases, Section } from '../components/Parts'
 import { PlanRequest } from '../components/PlanRequest'
-import { useAssetsToValidate, useCategories, useDecideAssets, usePlansToValidate } from '../hooks/useAssets'
-import { DECISION_LIMIT } from '../services/assetService'
-import type { Asset, Category } from '../types'
+import { useAssetsToValidate, useCategories, useDecideAssets, useDecideRequests, useDisposalsToValidate, usePlansToValidate } from '../hooks/useAssets'
+import { BATCH_LIMIT, DECISION_LIMIT } from '../services/assetService'
+import type { Asset, AssetPlan, Category, Disposal } from '../types'
 
 function Fiche({ asset: a, category, checked, onCheck }: { asset: Asset; category: Category | undefined; checked: boolean; onCheck: ((on: boolean) => void) | null }) {
   const late = catchUp(a, todayIso())
@@ -59,6 +61,7 @@ function Fiches({ rows }: { rows: Asset[] }) {
   const canValidate = useCan('asset.validate')
   // On garde la version lue : une fiche corrigée entre-temps se décoche.
   const [chosen, setChosen] = useState<Record<string, string>>({})
+  const [refusing, setRefusing] = useState(false)
   const decide = useDecideAssets()
   const categories = useCategories()
   const mine = rows.filter((a) => canValidate && canDecideAsset(a, user?.userId))
@@ -66,7 +69,12 @@ function Fiches({ rows }: { rows: Asset[] }) {
   if (rows.length === 0) return <p className="text-slate-600">Aucune fiche n’attend de validation.</p>
   return (
     <>
-      {mine.length > 0 && (
+      {refusing && picked.length > 0 && (
+        <ReasonForm title="Refuser les fiches choisies" label="Motif du refus" placeholder="ex. la durée est de 5 ans" submitLabel={picked.length > 1 ? `Refuser les ${picked.length} fiches` : 'Refuser la fiche'} missing="Indiquez le motif du refus."
+          warning="Le comptable verra ce motif sur chaque fiche et pourra la corriger." onDone={() => setRefusing(false)}
+          action={{ mutateAsync: (reason) => decide.mutateAsync({ assets: picked, decision: 'REFUSED', reason }), isPending: decide.isPending, error: decide.error }} />
+      )}
+      {mine.length > 0 && !(refusing && picked.length > 0) && (
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex min-h-9 items-center gap-2 text-sm">
             <input type="checkbox" checked={picked.length === mine.length} onChange={(e) => setChosen(e.target.checked ? Object.fromEntries(mine.map((a) => [a.id, a.updated_at])) : {})} /> Tout choisir
@@ -74,11 +82,11 @@ function Fiches({ rows }: { rows: Asset[] }) {
           <Button variant="module" disabled={picked.length === 0 || decide.isPending} onClick={() => decide.mutate({ assets: picked, decision: 'ACTIVE', reason: '' })}>
             {decide.isPending ? 'Validation…' : picked.length > 1 ? `Valider les ${picked.length} fiches choisies` : 'Valider la fiche choisie'}
           </Button>
+          <Button variant="outline" disabled={picked.length === 0 || decide.isPending} onClick={() => setRefusing(true)}>Refuser</Button>
           {picked.length > 0 && <span className="text-sm">{formatFcfa(picked.reduce((sum, a) => sum + a.cost, 0))} en tout</span>}
-          <span className="text-sm text-slate-700">Pour refuser, ouvrez la fiche.</span>
         </div>
       )}
-      {decide.isError && <ErrorText>{decide.error.message}</ErrorText>}
+      {decide.isError && !refusing && <ErrorText>{decide.error.message}</ErrorText>}
       <ul aria-label="Fiches à valider">
         {rows.map((a) => (
           <Fiche key={a.id} asset={a} category={categories.data?.find((c) => c.id === a.category_id)} checked={chosen[a.id] === a.updated_at}
@@ -90,27 +98,76 @@ function Fiches({ rows }: { rows: Asset[] }) {
   )
 }
 
-/** Ce qui attend le directeur financier : fiches, mises en service et révisions. */
+/** Mises en service, révisions et sorties : une par une, ou plusieurs à la fois. */
+function Requests({ plans, disposals }: { plans: AssetPlan[]; disposals: Disposal[] }) {
+  const { user } = useAuth()
+  const canValidate = useCan('asset.validate')
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
+  const [refusing, setRefusing] = useState(false)
+  const decide = useDecideRequests()
+  const rows = [
+    ...plans.map((p) => ({ id: p.id, assetId: p.asset_id, label: `${p.asset_number} ${p.asset_name}`, by: p.recorded_by, plan: true, body: <PlanRequest plan={p} /> })),
+    ...disposals.map((d) => ({ id: d.id, assetId: d.asset_id, label: `${d.asset_number} ${d.asset_name}`, by: d.recorded_by, plan: false, body: <DisposalRequest disposal={d} /> })),
+  ]
+  const mine = rows.filter((r) => canValidate && r.by !== user?.userId)
+  const picked = mine.filter((r) => chosen.has(r.id))
+  const input = { planIds: picked.filter((r) => r.plan).map((r) => r.id), disposalIds: picked.filter((r) => !r.plan).map((r) => r.id) }
+  if (rows.length === 0) return <p className="text-slate-600">Aucune demande n’attend de validation.</p>
+  return (
+    <>
+      {refusing && picked.length > 0 && (
+        <ReasonForm title="Refuser les demandes choisies" label="Motif du refus" placeholder="ex. date à revoir" submitLabel={`Refuser (${picked.length})`} missing="Indiquez le motif du refus." warning="Rien ne change pour ces biens. De nouvelles demandes restent possibles."
+          onDone={() => setRefusing(false)} action={{ mutateAsync: (reason) => decide.mutateAsync({ ...input, accept: false, reason }), isPending: decide.isPending, error: decide.error }} />
+      )}
+      {mine.length > 1 && !(refusing && picked.length > 0) && (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex min-h-9 items-center gap-2 text-sm">
+            <input type="checkbox" checked={picked.length === Math.min(mine.length, BATCH_LIMIT)} onChange={(e) => setChosen(new Set(e.target.checked ? mine.slice(0, BATCH_LIMIT).map((r) => r.id) : []))} /> {mine.length > BATCH_LIMIT ? `Choisir les ${BATCH_LIMIT} premières demandes` : 'Choisir toutes les demandes'}
+          </label>
+          <Button variant="module" disabled={picked.length === 0 || decide.isPending} onClick={() => decide.mutate({ ...input, accept: true, reason: '' })}>{decide.isPending ? 'Validation…' : `Valider les demandes choisies (${picked.length})`}</Button>
+          <Button variant="outline" disabled={picked.length === 0 || decide.isPending} onClick={() => setRefusing(true)}>Refuser les demandes choisies</Button>
+        </div>
+      )}
+      {decide.isError && !refusing && <ErrorText>{decide.error.message}</ErrorText>}
+      <ul aria-label="Demandes à valider" className="space-y-3">
+        {rows.map((r) => (
+          <li key={r.id} className="space-y-1">
+            <div className="flex items-center gap-2">
+              {mine.length > 1 && mine.includes(r) && (
+                <input type="checkbox" className="size-4" aria-label={`Choisir la demande sur ${r.label}`} checked={chosen.has(r.id)} onChange={(e) => setChosen((all) => {
+                  const next = new Set(all)
+                  if (e.target.checked) next.add(r.id)
+                  else next.delete(r.id)
+                  return next
+                })} />
+              )}
+              <Link className="text-sm font-semibold text-(--mod) underline" to={`/immobilisations/biens/${r.assetId}`}>{r.label}</Link>
+            </div>
+            {r.body}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+/** Ce qui attend le directeur financier : fiches, mises en service, révisions et sorties. */
 export function ToValidatePage() {
   const { user } = useAuth()
   const facilityId = user?.facilityId ?? ''
   const assets = useAssetsToValidate(facilityId)
   const plans = usePlansToValidate(facilityId)
+  const disposals = useDisposalsToValidate(facilityId)
   const started = useHasAutomaticEntries()
   return (
     <AssetsPage title="à valider">
       <div className="space-y-6">
         <Hint><p>Une fiche validée entre au registre et s’amortit toute seule, {started.data === false ? 'dès que le comptable aura lancé le premier passage (Comptabilité, « À comptabiliser »)' : 'dans le quart d’heure'}, puis chaque mois. Les mois finis depuis la mise en service passent aussitôt, chacun à sa date ; ceux des mois clôturés s’ajoutent au premier mois encore ouvert (si une année est déjà close, voyez d’abord votre expert-comptable). Vérifiez surtout la valeur, la date de mise en service et la durée : elles décident de l’amortissement. Celui qui a rempli une fiche ne la valide pas.</p></Hint>
+        <CancelledPurchases />
         <Section id="fiches" title="Fiches"><Loaded query={assets}>{(rows) => <Fiches rows={rows} />}</Loaded></Section>
-        <Section id="demandes" title="Mises en service et révisions">
-          <Loaded query={plans}>
-            {(rows) => rows.length === 0 ? <p className="text-slate-600">Aucune demande n’attend de validation.</p> : (
-              <ul className="space-y-3">
-                {rows.map((p) => (
-                  <li key={p.id} className="space-y-1"><Link className="text-sm font-semibold text-(--mod) underline" to={`/immobilisations/biens/${p.asset_id}`}>{p.asset_number} {p.asset_name}</Link><PlanRequest plan={p} /></li>
-                ))}
-              </ul>
-            )}
+        <Section id="demandes" title="Mises en service, révisions et sorties">
+          <Loaded query={{ data: plans.data && disposals.data ? { plans: plans.data, disposals: disposals.data } : undefined, isError: plans.isError || disposals.isError, error: plans.error ?? disposals.error }}>
+            {(data) => <Requests {...data} />}
           </Loaded>
         </Section>
       </div>

@@ -422,15 +422,21 @@ La comptabilité doit être démarrée. Personne n'écrit dans les tables : tout
 | `update_asset(...)` | corrige toute la fiche avant sa validation, puis seulement sa description |
 | `decide_assets(fiches lues, décision, motif)` | le directeur financier (`asset.validate`) valide ou refuse, plusieurs fiches à la fois |
 | `cancel_asset(id, motif)` | fiche fausse : par le comptable avant la validation, par le directeur financier ensuite ; ses amortissements sont repris |
-| `move_asset(...)` | déplacement, responsable, état |
+| `move_asset(...)`, `move_assets(fiches lues, changements, date, note)` | déplacement, responsable, état ; pour plusieurs biens, seuls les champs cités changent |
 | `request_asset_in_service(id, date)`, `request_asset_revision(...)`, `decide_asset_plan(id, décision, motif)` | mise en service d'un bien déjà validé (l'amortissement commence ce jour-là) ; nouvelle durée, nouveau mode ou nouvelle valeur en fin de vie, pour la suite seulement ; validées par le directeur financier |
 | `request_asset_disposal(...)`, `decide_asset_disposal(id, décision, motif)` | sortie ; une sortie validée s'annule par le directeur financier |
+| `request_assets_in_service(biens, date)`, `decide_asset_requests(plans, sorties, accord, motif)` | les mêmes demandes et décisions pour plusieurs biens : tout passe, ou rien |
+| `asset_disposal_preview(id, date)`, `asset_sale_receivable(site)`, `asset_cancelled_purchases(site)` | valeur nette un jour donné ; ventes pas encore encaissées (485) ; biens dont la facture est annulée |
+| `start_asset_inventory(site, date, service, sans service)`, `count_assets(inventaire, constats)`, `add_asset_inventory_extra(...)`, `submit_asset_inventory(id)` | inventaire physique, compté par le comptable : toute la clinique, un service ou les biens sans service ; un seul comptage ouvert à la fois. Un bien du registre vu hors de la liste s'y ajoute |
+| `decide_asset_inventory(id, décision, version lue, motif)` | `CLOSED` valide et corrige les fiches des biens vus ailleurs ou dans un autre état ; `OPEN` rend au comptage ; `CANCELLED` abandonne. Une personne qui a compté ne valide pas |
+| `asset_last_counts(site)` | dernier inventaire validé de chaque bien |
+| `asset_period_report(site, du, au)` | tableau des immobilisations et des amortissements d'une période, biens sortis, soldes comptables à comparer |
 | `save_asset_category(...)` | familles, comptes et durées proposées (`asset.record`, toute l'organisation) |
 | `list_assets(site, état, fiche)`, `asset_schedule(fiche, année)`, `asset_account_check(site)` | registre, tableau d'amortissement, écart entre le registre et la comptabilité |
 
 Calcul : l'amortissement cumulé visé à la fin du mois, moins ce qui est déjà passé. Un mois compte 30 jours. Le linéaire commence le jour de la mise en service, le dégressif le premier jour de ce mois (taux linéaire × 1,5 sous 5 ans, 2 jusqu'à 6 ans, 2,5 au-delà). Une fiche validée en retard se rattrape dans le premier mois ouvert. `app.run_posting` prépare les dotations des mois finis avant de passer les documents : rien n'est à lancer. Une fiche annulée ou une sortie datée du passé reprend chaque dotation à sa propre date : chaque année garde son vrai montant.
 
-Écritures, dans le journal `OD` : dotation 681 à 28 ; reprise 28 à 681 ; sortie 28 et 81 (valeur nette) à 2, et pour une vente 485 à 82. L'encaissement d'une vente se saisit à la main, sur 485. Une facture qui contient un équipement doit la part de l'équipement sur 481 et porte sa TVA récupérée en 4451 ; chaque paiement solde 481 et 4011 en proportion. Si un paiement est passé avant la facture, tout reste en 4011.
+Écritures, dans le journal `OD` : dotation 681 à 28 ; reprise 28 à 681 ; sortie 28 et 81 (valeur nette) à 2, et pour une vente 485 à 82. L'encaissement d'une vente se saisit à la main avec le modèle « Encaissement d'un bien vendu » (5211 à 485). Payée en espèces à la caisse, elle y passe d'abord en excédent (75881) : le modèle « Bien vendu payé en espèces à la caisse » le reclasse en 485. Une facture qui contient un équipement doit la part de l'équipement sur 481 et porte sa TVA récupérée en 4451 ; chaque paiement solde 481 et 4011 en proportion. Si un paiement est passé avant la facture, tout reste en 4011.
 
 À savoir :
 
@@ -439,8 +445,10 @@ Calcul : l'amortissement cumulé visé à la fin du mois, moins ce qui est déj�
 - Les comptes en cours (239, 249) ne s'inscrivent pas : le bien s'inscrit quand il passe sur son compte définitif.
 - La TVA et la dette d'une facture mixte se répartissent selon les montants hors taxe. Si seule une partie est taxée, le comptable ajuste entre 4451 et 4452.
 - Le dégressif n'est pas vérifié contre la loi (matériel neuf d'au moins 10 millions, plus de 3 ans, régime réel) : le comptable en juge. De même pour le petit matériel de moins de 250 000 FCFA, qui peut passer en charge.
+- Un bien pas trouvé à l'inventaire reste au registre : sa sortie se demande et se valide à part. La clôture de l'année signale, sans bloquer, un inventaire manquant et les biens pas trouvés encore au registre. Un comptage de janvier à mars vaut pour l'année d'avant.
+- La validation d'un inventaire ne change que ce qui a été vu différent, et pas une fiche modifiée depuis le comptage.
 - Un compte 281, 283 ou 284 qui avait déjà des écritures n'est pas subdivisé : les familles l'utilisent tel quel.
 
-Écrans : `/immobilisations` (`src/modules/assets`) : registre, achats à inscrire, fiches, validations, familles, contrôle avec la comptabilité. Pas encore d'écran pour `move_asset` et les sorties.
+Écrans : `/immobilisations` (`src/modules/assets`) : registre, achats à inscrire, fiches, validations, familles, sorties, inventaires, étiquettes, tableaux de l'année, contrôle avec la comptabilité. Les étiquettes (planches A4 de 24, 70 × 37 mm) portent le numéro du bien en Code 128 : un lecteur de codes-barres USB suffit pour l'inventaire.
 
-Mise en service : créer les numérotations `ASSET` (IMM) et `ASSET_DISPOSAL` (SIM) de chaque nouvel établissement. Les biens d'avant SIGAP s'inscrivent depuis les soldes de départ (journal `AN`), avec l'amortissement déjà passé.
+Mise en service : créer les numérotations `ASSET` (IMM), `ASSET_DISPOSAL` (SIM) et `ASSET_INVENTORY` (IPH) de chaque nouvel établissement. Les biens d'avant SIGAP s'inscrivent depuis les soldes de départ (journal `AN`), avec l'amortissement déjà passé.

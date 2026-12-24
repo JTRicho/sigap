@@ -321,6 +321,8 @@ Permissions `treasury.` : `view` (comptable, directeur financier, directeur, aud
 | Dotation | `asset_depreciations`, `asset_depreciation_lines` | calculée par SIGAP à chaque fin de mois ; un montant négatif reprend un amortissement |
 | Sortie | `asset_disposals` | numéro SIM ; `SALE` vente, `SCRAP` rebut, `LOSS` perte ou vol, `DONATION` don ; `TO_VALIDATE` → `CONFIRMED`, ou `REFUSED`, `CANCELLED` |
 | Achat laissé de côté | `asset_ignored_lines` | ligne d'écriture hors du registre, avec un motif |
+| Inventaire physique | `asset_inventories`, `asset_inventory_lines` | numéro IPH ; `OPEN` en comptage → `SUBMITTED` à valider → `CLOSED` validé, ou `CANCELLED` abandonné ; constat : `FOUND` vu, `MISSING` pas trouvé |
+| Bien trouvé sans fiche | `asset_inventory_extras` | vu sur place, absent du registre |
 
 Permissions `asset.` : `view` (comptable, directeur financier, directeur, auditeur), `record` (comptable), `validate` (directeur financier).
 
