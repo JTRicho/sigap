@@ -108,6 +108,11 @@ select is(pg_temp.sheet('Caisse', pg_temp.monday()), 'DONE 0 0 420, DONE 0 60 36
 select is((select string_agg(continued::text, ',') from public.team_attendance(pg_temp.fac(), pg_temp.monday(), pg_temp.monday()) where employee_id = pg_temp.emp('Caisse')), 'false,true', 'le second est la suite du premier');
 select is((pg_temp.at('Caisse')).handed_to_id, pg_temp.emp('Accueil'), 'la passation est notée par le responsable');
 
+select lives_ok($$select public.save_attendance(a.employee_id, a.attendance_id, a.clocked_in_at, (pg_temp.monday() + time '14:20') at time zone 'Africa/Porto-Novo', 'Relève en retard', a.updated_at)
+  from public.team_attendance(pg_temp.fac(), pg_temp.monday(), pg_temp.monday()) a where a.employee_id = pg_temp.emp('Caisse') and not a.continued$$, 'elle attend vingt minutes la relève');
+select lives_ok($$select public.save_attendance(pg_temp.emp('Caisse'), null, (pg_temp.monday() + time '16:00') at time zone 'Africa/Porto-Novo', (pg_temp.monday() + time '21:00') at time zone 'Africa/Porto-Novo', 'Oubli')$$, 'puis revient à 16 h');
+select is(pg_temp.sheet('Caisse', pg_temp.monday()), 'DONE 0 0 440, DONE 120 0 300', 'le retard du soir se voit');
+
 -- Pause : retirée d'une journée continue
 select pg_temp.login(12);
 select lives_ok($$select public.save_attendance(pg_temp.emp('Finances'), null, (pg_temp.monday() + time '08:00') at time zone 'Africa/Porto-Novo',
@@ -154,6 +159,9 @@ select throws_ok($$select public.save_attendance(a.employee_id, a.attendance_id,
 select is((select count(*)::int from public.team_attendance(pg_temp.fac(), current_date - 2, current_date) where employee_id = pg_temp.emp('Accueil') and state = 'FORGOTTEN'), 1, 'les RH voient l''oubli');
 select lives_ok($$select public.save_attendance(a.employee_id, a.attendance_id, a.clocked_in_at, a.clocked_in_at + interval '8 hours', 'Oubli', a.updated_at)
   from public.team_attendance(pg_temp.fac(), current_date - 2, current_date) a where a.employee_id = pg_temp.emp('Accueil') and a.state = 'FORGOTTEN'$$, 'et le corrigent');
+select lives_ok($$select public.save_attendance(a.employee_id, a.attendance_id, a.clocked_in_at, a.clocked_in_at + interval '1 minute', 'Oubli', a.updated_at)
+  from public.team_attendance(pg_temp.fac(), current_date - 2, current_date) a where a.employee_id = pg_temp.emp('Comptable') and a.state = 'FORGOTTEN'$$, 'l''oubli déclaré se corrige aussi');
+select is((select count(*)::int from public.attendances where employee_id = pg_temp.emp('Comptable') and forgotten_at is not null), 0, 'et n''est plus un oubli');
 select throws_ok($$select public.save_attendance(pg_temp.emp('Accueil'), null, now() - interval '1 minute', null, 'x')$$, '22023', null, 'une présence en cours occupe déjà ces heures');
 
 -- Équipe -------------------------------------------------------------------------
@@ -173,6 +181,12 @@ select throws_ok($$select public.plan_shifts(pg_temp.emp('Tossou'), pg_temp.st('
 reset role;
 update public.employees set departure_date = null, departure_reason = null where last_name = 'Tossou';
 select is((pg_temp.sh('Tossou', current_date + 8)).status, 'PLANNED', 'départ annulé : la nuit revient');
+-- Un vrai retour après un départ : l'ancien planning ne revient jamais
+update public.employees set departure_date = current_date + 5, departure_reason = 'RESIGNATION' where last_name = 'Tossou';
+update public.employees set departure_date = null, departure_reason = null, hire_date = hire_date + 1 where last_name = 'Tossou';
+update public.employees set departure_date = current_date + 6, departure_reason = 'RESIGNATION' where last_name = 'Tossou';
+update public.employees set departure_date = null, departure_reason = null where last_name = 'Tossou';
+select is((pg_temp.sh('Tossou', current_date + 8)).status, 'CANCELLED', 'retour après un départ : l''ancienne nuit reste retirée');
 -- Départ antidaté : les heures déjà pointées restent visibles
 select pg_temp.open('Tossou', interval '10 hours');
 update public.attendances set clocked_out_at = now() - interval '2 hours' where employee_id = pg_temp.emp('Tossou') and clocked_out_at is null;

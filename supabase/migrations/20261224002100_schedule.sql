@@ -387,7 +387,9 @@ begin
   update public.shifts set status = 'CANCELLED', cancel_reason = 'Départ de l''agent', departure_cancelled = true
   where employee_id = new.id and status = 'PLANNED' and work_date > new.departure_date;
   -- Un retour après un vrai départ change la date d'embauche : l'ancien planning ne revient pas.
-  if old.departure_date is not null and new.hire_date = old.hire_date then
+  if new.hire_date <> old.hire_date then
+    update public.shifts set departure_cancelled = false where employee_id = new.id and departure_cancelled;
+  elsif old.departure_date is not null then
     for v_id in
       select s.id from public.shifts s where s.employee_id = new.id and s.departure_cancelled and s.work_date > old.departure_date
         and s.work_date <= coalesce(new.departure_date, 'infinity'::date) order by s.updated_at desc
@@ -569,7 +571,7 @@ begin
     insert into public.attendances (organization_id, facility_id, employee_id, clocked_in_at, clocked_out_at, handed_to_id, corrected_by, corrected_at, correction_reason)
     values (v_person.organization_id, v_person.facility_id, p_employee_id, p_in, p_out, p_handed_to_id, auth.uid(), now(), v_reason) returning * into v_row;
   else
-    update public.attendances set clocked_in_at = p_in, clocked_out_at = p_out, handed_to_id = p_handed_to_id, corrected_by = auth.uid(), corrected_at = now(), correction_reason = v_reason
+    update public.attendances set clocked_in_at = p_in, clocked_out_at = p_out, forgotten_at = null, handed_to_id = p_handed_to_id, corrected_by = auth.uid(), corrected_at = now(), correction_reason = v_reason
     where id = p_id returning * into v_row;
   end if;
   perform app.match_attendances(p_employee_id, p_in, p_in);
@@ -664,9 +666,9 @@ as $$
     union all
     select a.id, s.id, s.starts_at, true
     from presences a join public.shifts s on s.employee_id = a.employee_id and s.status = 'PLANNED' and s.id is distinct from a.shift_id and s.starts_at > a.clocked_in_at
-      -- Encore là dix minutes après le début ; une présence en cours ne couvre que son propre service.
-      and s.starts_at + interval '10 minutes' < coalesce(a.clocked_out_at, now())
-      and (a.clocked_out_at is not null or (not a.forgotten and s.starts_at < app.service_end(a.shift_id)))
+      -- Rester moins d'une heure de plus, c'est attendre la relève, pas tenir l'horaire suivant. Une présence en cours ne couvre que son propre service.
+      and case when a.clocked_out_at is not null then s.starts_at + interval '1 hour' <= a.clocked_out_at
+               else not a.forgotten and s.starts_at + interval '10 minutes' < now() and s.starts_at < app.service_end(a.shift_id) end
   ), cut as (
     select x.*, lead(x.part_in) over (partition by x.id order by x.part_in) as next_in from parts x
   ), clocked as (
