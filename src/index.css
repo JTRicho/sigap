@@ -99,6 +99,13 @@
     margin: 0 auto;
     padding: 0;
   }
+  /* Un total ne s'imprime qu'une fois, à la fin, et non au bas de chaque page. */
+  .sigap-print tfoot {
+    display: table-row-group;
+  }
+  .sigap-print tr {
+    break-inside: avoid;
+  }
   @page {
     margin: 10mm;
   }

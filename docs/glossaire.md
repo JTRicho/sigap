@@ -284,7 +284,9 @@ Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_hi
 | Compte par défaut | `accounting_mappings` | compte utilisé par les écritures automatiques, par usage |
 | Modèle d'écriture | `accounting_entry_templates`, `accounting_entry_template_lines` | par type d'opération (loyer, salaire, frais bancaires) : `side` `DEBIT` ou `CREDIT`, montant habituel facultatif |
 | Journal | `accounting_journals` | `VE` ventes, `AC` achats, `CA` caisse, `MM` mobile money, `BQ` banque, `OD` opérations diverses, `AN` soldes de départ ; pas de saisie dans `VE` et `AC` |
-| Exercice, mois | `fiscal_years`, `accounting_periods` | mois `OPEN` ou `CLOSED` |
+| Exercice, mois | `fiscal_years`, `accounting_periods` | mois et exercice `OPEN` ou `CLOSED` ; `locked_at` : mois arrêté définitivement (trimestre ou année) |
+| Réouverture d'un mois | `accounting_period_reopenings` | toutes, avec auteur et motif |
+| Résultat d'un exercice clos | `fiscal_year_results` | un par établissement, avec son écriture de clôture (`source_type` `YEAR_RESULT`) |
 | Écriture | `accounting_entries` | `origin` `AUTO` ou `MANUAL` ; `TO_VALIDATE` → `POSTED` (seule à compter) ou `REFUSED`, `CANCELLED` ; numéro par journal et par exercice, par exemple VE-2026-000001 |
 | Ligne d'écriture | `accounting_entry_lines` | débit ou crédit, en FCFA entiers ; négatif seulement pour annuler une écriture |
 | Contre-passation | `reversal_of_entry_id`, `reversed_by_entry_id` | écriture en négatif qui annule une écriture validée |

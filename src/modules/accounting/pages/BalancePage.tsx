@@ -3,9 +3,11 @@ import { Link } from 'react-router'
 import { todayIso } from '@/core/format/dates'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, CLASS_LABELS, periodProblem, yearBounds } from '../components/accountingDisplay'
+import { amountText, CLASS_LABELS, lastDay, periodProblem, periodText, yearBounds } from '../components/accountingDisplay'
+import { saveCsv } from '../components/csv'
 import { AccountingPage, Loaded } from '../components/Parts'
 import { PeriodFields } from '../components/PeriodFields'
+import { ReportActions, ReportSheet } from '../components/Report'
 import { useBalance, usePeriods } from '../hooks/useAccounting'
 import type { BalanceRow, PeriodRow } from '../types'
 
@@ -20,14 +22,14 @@ function Amounts({ values, zero = false }: { values: number[]; zero?: boolean })
 }
 
 function Balance({ periods }: { periods: PeriodRow[] }) {
-  const today = todayIso()
+  const today = lastDay(periods, todayIso())
   const [dates, setDates] = useState({ from: yearBounds(periods, today)?.from ?? today, to: today })
   const problem = periodProblem(dates.from, dates.to)
   const balance = useBalance(dates, problem === null)
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3"><PeriodFields {...dates} onChange={setDates} /></div>
-      <p className="text-sm text-slate-700">Chaque compte sur une ligne : ce qu’il avait au début, ce qui a bougé, ce qu’il a à la fin. Seules les écritures validées comptent.</p>
+      <p className="text-sm text-slate-700">Chaque compte sur une ligne : ce qu’il avait au début, ce qui a bougé, ce qu’il a à la fin. Seules les écritures validées comptent. Une année close se lit avant son écriture de clôture, et les soldes de départ sont au début, pas dans les mouvements : le livre-journal, lui, contient les deux.</p>
       {problem ? <ErrorText>{problem}</ErrorText> : (
         <Loaded query={balance}>
           {(rows) => {
@@ -37,6 +39,11 @@ function Balance({ periods }: { periods: PeriodRow[] }) {
             const classes = [...new Set(rows.map((r) => Number(r.account_number[0])))]
             return (
               <>
+                <ReportActions onCsv={() => saveCsv(`balance-${dates.from}-${dates.to}`, [
+                  ['Compte', (r) => r.account_number], ['Nom', (r) => r.account_name], ['Début, débit', (r) => r.opening_debit], ['Début, crédit', (r) => r.opening_credit],
+                  ['Mouvements, débit', (r) => r.debit], ['Mouvements, crédit', (r) => r.credit], ['Fin, débit', (r) => r.closing_debit], ['Fin, crédit', (r) => r.closing_credit],
+                ], rows)} />
+                <ReportSheet title="Balance générale" period={periodText(dates.from, dates.to)}>
                 <table aria-label="Balance générale" className="w-full text-left text-sm">
                   <thead className="text-slate-600">
                     <tr>
@@ -67,6 +74,7 @@ function Balance({ periods }: { periods: PeriodRow[] }) {
                   })}
                   <tfoot><tr className="font-semibold"><td className="py-2 pr-3">Total</td><Amounts values={total} zero /></tr></tfoot>
                 </table>
+                </ReportSheet>
                 {balanced ? <p className="text-sm text-emerald-900">La balance est équilibrée : le débit et le crédit sont égaux. Cela ne prouve pas que chaque compte est le bon.</p>
                   : <ErrorText>Le débit et le crédit ne sont pas égaux. Prévenez l’administrateur.</ErrorText>}
               </>

@@ -76,3 +76,13 @@ export function periodFromParams(params: URLSearchParams): ReportPeriod {
   const p = { from: params.get('du') ?? '', to: params.get('au') ?? '' }
   return /^\d{4}-\d{2}-\d{2}$/.test(p.from) && /^\d{4}-\d{2}-\d{2}$/.test(p.to) && checkPeriod(p) === null ? p : presetPeriod('month')
 }
+
+/** Enregistre un fichier CSV sur l'ordinateur. */
+export function download(name: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
+}

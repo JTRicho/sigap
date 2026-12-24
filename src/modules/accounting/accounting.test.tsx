@@ -6,10 +6,11 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
-import { checkText, openDate, usageLabel, yearBounds } from './components/accountingDisplay'
+import { checkText, endedQuarters, openDate, shownRows, usageLabel, yearBounds } from './components/accountingDisplay'
 import { checkEntry, emptyLine, findAccount, invoiceAccounts, linesFromTemplate, missing } from './components/entryChecks'
+import { buildFullLedger } from './services/fullLedger'
 import * as accountingService from './services/accountingService'
-import type { AccountRow, Entry, PeriodRow, SettingsRow, Template, ToPost } from './types'
+import type { AccountRow, BalanceRow, Entry, IncomeRow, JournalLine, PeriodRow, SettingsRow, SheetRow, YearRow, Template, ToPost } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -98,6 +99,8 @@ beforeEach(() => {
   service.hasAutomaticEntries.mockResolvedValue(true)
   service.countToValidate.mockResolvedValue(0)
   service.listEntries.mockResolvedValue([])
+  service.listReopenings.mockResolvedValue([])
+  service.listYears.mockResolvedValue([])
 })
 
 describe('contrôles de saisie', () => {
@@ -362,5 +365,161 @@ describe('balance', () => {
     renderAt('/comptabilite/balance')
     expect(await screen.findByText(/La balance est équilibrée/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '622' })).toHaveAttribute('href', '/comptabilite/grand-livre?compte=622&du=2026-10-01&au=2026-12-24')
+  })
+})
+
+function sheetRow(side: SheetRow['side'], code: string, label: string, net: number, over: Partial<SheetRow> = {}): SheetRow {
+  return { side, code, label, is_total: false, gross: net, reduction: 0, net, previous_net: null, ...over }
+}
+function income(code: string, amount: number, over: Partial<IncomeRow> = {}): IncomeRow {
+  return { code, label: `Poste ${code}`, is_total: code.startsWith('X'), amount, previous_amount: null, ...over }
+}
+/** L'année 2025, terminée, avec ses douze mois. */
+const PAST = Array.from({ length: 12 }, (_, i): PeriodRow => {
+  const mm = String(i + 1).padStart(2, '0')
+  return { ...month(i + 1), id: `q${i + 1}`, fiscal_year_id: 'y25', start_date: `2025-${mm}-01`, end_date: `2025-${mm}-${new Date(2025, i + 1, 0).getDate()}`, status: 'CLOSED', closed_at: '2026-02-01T09:00:00Z', locked_at: null } as PeriodRow
+})
+const YEAR_2025 = { id: 'y25', code: '2025', start_date: '2025-01-01', end_date: '2025-12-31', status: 'OPEN', closed_at: null } as YearRow
+
+describe('états', () => {
+  it('le bilan cache les lignes vides, montre les totaux et dit le résultat', async () => {
+    service.getBalanceSheet.mockResolvedValue([
+      sheetRow('ASSETS', 'AJ', 'Terrains', 0), sheetRow('ASSETS', 'BS', 'Banques', 700), sheetRow('ASSETS', 'BZ', 'Total général', 700, { is_total: true }),
+      sheetRow('LIABILITIES', 'PRIOR', 'Résultat des années précédentes', 0), sheetRow('LIABILITIES', 'CJ', 'Résultat net', 700), sheetRow('LIABILITIES', 'DZ', 'Total général', 700, { is_total: true }),
+    ])
+    loginAs(AUDITEUR)
+    renderAt('/comptabilite/etats')
+    const assets = await screen.findByRole('table', { name: /^Actif/ })
+    expect(within(assets).queryByText('Terrains')).not.toBeInTheDocument()
+    expect(within(assets).getByText('Total général')).toBeInTheDocument()
+    expect(screen.getByText('de bénéfice', { exact: false })).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Montrer aussi les lignes vides'))
+    expect(screen.getByText('Terrains')).toBeInTheDocument()
+    expect(screen.queryByText('Résultat des années précédentes')).not.toBeInTheDocument()
+    expect(screen.queryByText(/ne sont pas égaux/)).not.toBeInTheDocument()
+  })
+
+  it('un bilan déséquilibré se signale', async () => {
+    service.getBalanceSheet.mockResolvedValue([sheetRow('ASSETS', 'BZ', 'Total général', 700, { is_total: true }), sheetRow('LIABILITIES', 'DZ', 'Total général', 600, { is_total: true })])
+    loginAs(AUDITEUR)
+    renderAt('/comptabilite/etats/bilan')
+    expect(await screen.findByText(/ne sont pas égaux/)).toBeInTheDocument()
+  })
+
+  it('le compte de résultat part du début de l’année et annonce une perte', async () => {
+    service.getIncomeStatement.mockResolvedValue([income('TC', 500), income('RE', -800), income('XI', -300)])
+    loginAs(AUDITEUR)
+    renderAt('/comptabilite/etats/resultat')
+    expect(await screen.findByText(/^Perte/)).toHaveTextContent('300 FCFA')
+    expect(service.getIncomeStatement).toHaveBeenCalledWith({ from: '2026-01-01', to: '2026-12-24' })
+    expect(screen.queryByText('Même période, un an plus tôt')).not.toBeInTheDocument()
+  })
+
+  it('créances et dettes se séparent, chacune en positif', async () => {
+    const row = { account_number: '4011', up_to_60: 0, up_to_90: 0, oldest_date: '2026-09-01', from_opening: false }
+    service.getAging.mockResolvedValue([
+      { ...row, auxiliary_id: 's1', auxiliary_name: 'Papeterie Démo', balance: -900, up_to_30: -200, over_90: -700 }, { ...row, auxiliary_id: 's2', auxiliary_name: 'Équipement Démo', balance: 50, up_to_30: 50, over_90: 0 },
+    ])
+    loginAs(AUDITEUR)
+    renderAt('/comptabilite/etats/creances-dettes')
+    const debts = await screen.findByRole('table', { name: 'La clinique leur doit' })
+    expect(within(debts).getByRole('row', { name: /Papeterie Démo/ })).toHaveTextContent('200700900')
+    expect(within(screen.getByRole('table', { name: 'Ils doivent à la clinique' })).getByText('Équipement Démo')).toBeInTheDocument()
+  })
+
+  it('le livre-journal donne les deux dates et les totaux des journaux', async () => {
+    const line = { entry_id: 'e1', entry_date: '2026-12-02', posted_at: '2026-12-05T10:00:00Z', journal_code: 'BQ', entry_number: 'BQ-2026-000001', document_date: '2026-12-02', document_reference: 'R-1', description: 'Loyer', auxiliary_name: null, is_closing: false }
+    service.getJournalLines.mockResolvedValue([
+      { ...line, line_number: 1, account_number: '622', account_name: 'Locations', debit: 900, credit: 0 }, { ...line, line_number: 2, account_number: '5211', account_name: 'Banque', debit: 0, credit: 900 },
+    ])
+    service.getJournalTotals.mockResolvedValue([{ month: '2026-12-01', journal_code: 'BQ', journal_name: 'Banque', entries: 1, debit: 900, credit: 900 }])
+    loginAs(AUDITEUR)
+    renderAt('/comptabilite/etats/journal')
+    expect(await screen.findAllByRole('link', { name: 'BQ-2026-000001' })).toHaveLength(1)
+    expect(screen.getByText(/validée le/)).toBeInTheDocument()
+    expect(within(await screen.findByRole('table', { name: 'Totaux des journaux' })).getByText('décembre 2026')).toBeInTheDocument()
+  })
+
+  it('grand livre complet : ouverture, solde suivi, sans l’écriture de clôture ni les soldes de départ', () => {
+    const line = (over: Partial<JournalLine>) => ({ account_number: '5211', journal_code: 'BQ', debit: 0, credit: 0, is_closing: false, ...over }) as JournalLine
+    const balance = [{ account_id: 'a1', account_number: '5211', account_name: 'Banque', opening_debit: 100, opening_credit: 0 }] as BalanceRow[]
+    const rows = buildFullLedger(balance, [line({ journal_code: 'AN', debit: 100 }), line({ credit: 30 }), line({ debit: 5 }), line({ is_closing: true, credit: 75 })], '2026-01-01')
+    expect(rows.map((r) => r.balance)).toEqual([100, 70, 75])
+    // Un compte dont la seule écriture est annulée n'est pas dans la balance, mais reste dans le grand livre.
+    const cancelled = buildFullLedger(balance, [line({ account_number: '622', debit: 9 }), line({ account_number: '622', debit: -9 })], '2026-01-01')
+    expect(cancelled.map((r) => [r.account_number, r.balance])).toEqual([['5211', 100], ['622', 0], ['622', 9], ['622', 0]])
+  })
+
+  it('un poste vide se cache, un total reste', () => {
+    const rows = [income('TA', 0), income('XB', 0), income('TC', 5)]
+    expect(shownRows(rows, (r) => [r.amount], false).map((r) => r.code)).toEqual(['XB', 'TC'])
+  })
+})
+
+describe('trimestres et années', () => {
+  it('donne l’état et la date limite de chaque trimestre terminé', () => {
+    const locked = PAST.map((p, i) => (i < 3 ? { ...p, locked_at: '2025-05-01T09:00:00Z' } : i > 8 ? { ...p, status: 'OPEN' } : p)) as PeriodRow[]
+    expect(endedQuarters(locked, 'y25', '2026-12-24').map((q) => [q.state, q.deadline])).toEqual([
+      ['LOCKED', '2025-06-30'], ['READY', '2025-09-30'], ['READY', '2025-12-31'], ['WITH_YEAR', '2026-03-31'],
+    ])
+    expect(endedQuarters(PAST, 'y25', '2026-12-24', true)[0].state).toBe('PREVIOUS_YEAR')
+    expect(endedQuarters(PAST, 'y25', '2025-06-30').map((q) => q.number)).toEqual([1])
+  })
+
+  it('arrêter un trimestre demande une confirmation', async () => {
+    service.listPeriods.mockResolvedValue(PAST)
+    service.listYears.mockResolvedValue([YEAR_2025])
+    service.lockQuarter.mockResolvedValue()
+    loginAs(FINANCES)
+    renderAt('/comptabilite/mois')
+    await userEvent.click(await screen.findByRole('button', { name: 'Arrêter le 1er trimestre 2025' }))
+    expect(service.lockQuarter).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Arrêter définitivement' }))
+    expect(service.lockQuarter.mock.calls[0][0]).toEqual({ yearId: 'y25', quarter: 1 })
+  })
+
+  it('la clôture de l’année envoie le résultat affiché, après confirmation', async () => {
+    // Départ en juillet : le résultat se lit quand même depuis le 1er janvier.
+    service.listPeriods.mockResolvedValue(PAST.slice(6))
+    service.listYears.mockResolvedValue([YEAR_2025])
+    service.checkYear.mockResolvedValue([{ code: 'NO_INCOME_TAX', is_blocking: false, items: 1, detail: null }])
+    service.getIncomeStatement.mockResolvedValue([income('XI', -4000)])
+    service.closeYear.mockResolvedValue()
+    loginAs(FINANCES)
+    renderAt('/comptabilite/mois')
+    await userEvent.click(await screen.findByRole('button', { name: 'Clôturer l’année 2025…' }))
+    const button = await screen.findByRole('button', { name: 'Clôturer l’année 2025' })
+    expect(screen.getByText(/Aucun impôt sur le résultat/)).toBeInTheDocument()
+    expect(button).toBeDisabled()
+    await userEvent.click(screen.getByLabelText(/L’expert-comptable a relu/))
+    await userEvent.click(button)
+    expect(service.closeYear.mock.calls[0][0]).toEqual({ yearId: 'y25', expectedResult: -4000 })
+    expect(service.getIncomeStatement).toHaveBeenCalledWith({ from: '2025-01-01', to: '2025-12-31' })
+  })
+
+  it('un mois ouvert bloque la clôture de l’année', async () => {
+    service.listPeriods.mockResolvedValue(PAST)
+    service.listYears.mockResolvedValue([YEAR_2025])
+    service.checkYear.mockResolvedValue([{ code: 'MONTHS_OPEN', is_blocking: true, items: 2, detail: null }])
+    service.getIncomeStatement.mockResolvedValue([income('XI', 10)])
+    loginAs(FINANCES)
+    renderAt('/comptabilite/mois')
+    await userEvent.click(await screen.findByRole('button', { name: 'Clôturer l’année 2025…' }))
+    expect(await screen.findByText(/2 mois de cet exercice sont encore ouverts/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clôturer l’année 2025' })).not.toBeInTheDocument()
+  })
+
+  it('sans le droit de clôturer, aucun bouton ; les réouvertures se lisent toutes', async () => {
+    service.listPeriods.mockResolvedValue(PAST)
+    service.listYears.mockResolvedValue([YEAR_2025])
+    service.listReopenings.mockResolvedValue(['Facture oubliée', 'Erreur de date'].map((reason, i) => ({
+      id: `r${i}`, accounting_period_id: 'q3', reason, reopened_at: '2025-05-02T09:00:00Z', reopened_by_name: 'Paul',
+    })) as never)
+    loginAs(COMPTABLE)
+    renderAt('/comptabilite/mois')
+    expect(await screen.findByText(/Facture oubliée/)).toBeInTheDocument()
+    expect(screen.getByText(/Erreur de date/)).toBeInTheDocument()
+    expect(await screen.findByText('1er trimestre 2025')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Arrêter|Clôturer|Rouvrir/ })).not.toBeInTheDocument()
   })
 })

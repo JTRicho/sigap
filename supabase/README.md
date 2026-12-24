@@ -348,11 +348,16 @@ Comptabilité en partie double, selon le SYSCOHADA révisé, exercice du 1er jan
 | `record_manual_entry(...)`, `cancel_manual_entry(id, motif)` | écriture saisie par le comptable, sans effet avant sa validation ; seul son auteur la retire |
 | `decide_manual_entry(id, décision, motif)` | `POSTED` ou `REFUSED` (`accounting.validate`, jamais celui qui a saisi) ; le numéro est attribué à la validation, sans trou |
 | `request_entry_reversal(id, date, motif)` | annule une écriture manuelle validée par une écriture en négatif (AUDCIF, article 20), elle aussi à valider |
-| `close_accounting_period(id)`, `reopen_accounting_period(id, motif)` | clôture d'un mois, dans l'ordre ; seul le dernier mois clos se rouvre (`accounting.close`) |
+| `close_accounting_period(id)`, `reopen_accounting_period(id, motif)` | clôture d'un mois, dans l'ordre ; seul le dernier mois clos se rouvre, tant qu'il n'est pas arrêté (`accounting.close`) ; chaque réouverture reste dans `accounting_period_reopenings` |
+| `lock_accounting_quarter(exercice, trimestre)` | arrête définitivement un trimestre dont les mois sont clos (AUDCIF, article 22) : il ne se rouvre plus ; le quatrième s'arrête avec l'année, après l'inventaire |
+| `fiscal_year_checks(exercice)`, `close_fiscal_year(exercice, résultat affiché)` | clôture de l'année, sans retour : une écriture au 31 décembre par établissement solde les classes 6 à 8 par 131 (bénéfice) ou 139 (perte) et tous les mois s'arrêtent ; `40001` si le résultat a changé depuis l'affichage |
+| `balance_sheet(date, site)`, `income_statement(du, au, site)` | bilan et compte de résultat aux postes du SYSCOHADA révisé, avec l'année précédente ; `app.statement_line_of(compte)` donne le poste d'un compte |
+| `auxiliary_aging(nature, date, site)` | solde de chaque tiers par ancienneté ; les règlements soldent d'abord les pièces les plus anciennes |
+| `journal_lines(du, au, journal, site, départ, nombre)`, `journal_totals(du, au, site)` | livre-journal par pages de 1 000 lignes, totaux des journaux mois par mois |
 | `save_accounting_account(...)`, `set_accounting_mapping(usage, compte)`, `save_accounting_third_party(...)` | plan comptable, comptes utilisés par les écritures automatiques, débiteurs et créditeurs divers (`accounting.manage_accounts`) |
 | `set_accounting_tax_regime(régime, TVA récupérée)` | régime fiscal (`TPS` ou `REAL`, le réel) et TVA des fournisseurs, par le directeur financier (`accounting.close`) ; jamais récupérée avec la TPS |
 | `set_accounting_entry_rules(chiffres d'un compte, pièce, libellé)` | longueur des nouveaux comptes qui reçoivent des écritures (vide : libre), longueurs minimales du numéro de pièce et du libellé d'une saisie manuelle (`accounting.manage_accounts`) |
-| `save_accounting_template(...)` | modèle d'écriture : journal, libellé, comptes, côtés, montants habituels facultatifs (`accounting.record`, toute l'organisation) ; treize modèles sont posés au démarrage ; un modèle remplit la saisie, il ne passe rien |
+| `save_accounting_template(...)` | modèle d'écriture : journal, libellé, comptes, côtés, montants habituels facultatifs (`accounting.record`, toute l'organisation) ; seize modèles sont posés au démarrage ; un modèle remplit la saisie, il ne passe rien |
 | `accounting_entry_details(écritures)`, `search_accounting_parties(nature, texte)`, `accounting_usages()` | lectures pour les écrans : lignes avec comptes et tiers, recherche d'un tiers (trois lettres pour un patient), comptes utilisés par usage |
 | `accounting_period_checks(mois)` | lecture : ce qui bloque la clôture (mêmes règles que `close_accounting_period`) et ce qui mérite un regard : documents prêts que la clôture passera, factures sans bon à payer, caisse ou mobile money au crédit, virements de fonds (585) en suspens |
 | `decide_cash_shortage(session, à la charge du caissier, motif)` | le directeur financier met un manque de caisse à la charge du caissier (423, à son nom) ou de la clinique (65881) |
@@ -378,7 +383,7 @@ En attendant les étapes suivantes :
 - Un avoir de fournisseur se saisit dans le journal `OD`, sur 4011 au nom du fournisseur.
 - La facture finale après un acompte porté en 4091 : une écriture solde 4091 par le compte de charge.
 
-Mise en service : le directeur financier appelle `start_accounting` avec le premier jour du mois de départ, puis le comptable vérifie la liste « à comptabiliser », lance le premier passage (`post_pending_entries`) et saisit les soldes de départ dans le journal `AN`, à cette même date. Après ce passage, la date de départ ne change plus. Les années suivantes, SIGAP reporte les soldes seul. La base de démonstration est déjà démarrée au 1er janvier.
+Mise en service : le directeur financier appelle `start_accounting` avec le premier jour du mois de départ, puis le comptable vérifie la liste « à comptabiliser », lance le premier passage (`post_pending_entries`) et saisit les soldes de départ dans le journal `AN`, à cette même date. Après ce passage, la date de départ ne change plus. Les années suivantes, SIGAP reporte les soldes seul : rien à ressaisir. Les états et la balance d'une année se lisent avant son écriture de clôture ; l'année suivante s'ouvre après elle. La base de démonstration est déjà démarrée au 1er janvier.
 
 ## Trésorerie
 
