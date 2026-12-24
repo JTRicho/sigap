@@ -435,6 +435,31 @@ describe('après les relectures', () => {
     expect(screen.getByLabelText(/^Prix hors taxes/)).toHaveValue('200000')
   })
 
+  it('après une panne, la même commande peut repartir même si le budget relu la compte déjà', async () => {
+    loginAs(ACHETEUR)
+    service.getBudget.mockResolvedValue({ authorized: 200000, committed: 0 })
+    renderAt('/achats/demandes/r1/commander')
+    await userEvent.selectOptions(await screen.findByLabelText('Fournisseur'), 's1')
+    await userEvent.type(screen.getByLabelText(/^Prix hors taxes/), '200000')
+    await userEvent.type(screen.getByLabelText('TVA (%)'), '0')
+    service.createOrder.mockRejectedValue(new ServiceError('Panne'))
+    service.getBudget.mockResolvedValue({ authorized: 200000, committed: 200000 })
+    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    await screen.findByText(/L’envoi est peut-être passé/)
+    expect(screen.queryByText(/devra être validée/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    await waitFor(() => expect(service.createOrder).toHaveBeenCalledTimes(2))
+    expect(service.createOrder.mock.calls[1][0].submissionId).toBe(service.createOrder.mock.calls[0][0].submissionId)
+  })
+
+  it('pas de bon tant qu’une réception annulée est à ressaisir', async () => {
+    loginAs(ACHETEUR)
+    service.getOrder.mockResolvedValue(orderDetail({ status: 'CLOSED', correctable: true }))
+    renderAt('/achats/commandes/o1/bon')
+    expect(await screen.findByText(/est à ressaisir/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
+  })
+
   it('l’onglet signale les commandes à valider, et l’écran dit qu’il n’y a pas de devis', async () => {
     loginAs(FINANCES)
     const o = { status: 'TO_APPROVE', approval_amount: 600000, missing: ['FINANCE', 'DIRECTION'] as const, can_decide: true }

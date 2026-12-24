@@ -69,7 +69,8 @@ function Items({ detail }: { detail: OrderDetail }) {
 
 function Receipts({ detail }: { detail: OrderDetail }) {
   const canOpen = useCan('pharmacy.view')
-  const rejected = detail.receipts.some((r) => !r.cancelled_at && r.lines.some((l) => l.quantity_rejected > 0))
+  const rejected = detail.receipts.some((r) => !r.cancelled_at && r.lines.some((l) => l.quantity_rejected > 0
+    && detail.items.some((i) => i.description === l.description && i.units_left > 0)))
   if (detail.receipts.length === 0) return null
   return (
     <section aria-labelledby="receptions" className="space-y-1 text-sm">
@@ -145,7 +146,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
   const orderedByMe = o.ordered_by === user?.userId
   const mayReceive = kind === 'HEALTH' ? pharmacyReceive : canReceive || (canRequest && o.requested_by === user?.userId)
   const receivable = awaitsDelivery(o) && !orderedByMe && mayReceive
-  const printable = canView && isPrintable(o)
+  const printable = canView && isPrintable(o) && !o.correctable
   const canEnd = canOrder && (o.status === 'TO_APPROVE' || (o.status === 'ISSUED' && o.delivery !== 'COMPLETE'))
   const canReopen = canOrder && o.status === 'CLOSED'
   const nothingReceived = o.delivery === 'NONE'

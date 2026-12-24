@@ -75,7 +75,7 @@ function ArticleLine({ index, kind, line, products, lastPrice, disabled, canRemo
         <TextField label={`Prix pour 1 ${unit || 'unité'}`} className="sm:col-span-2" inputMode="numeric" value={line.price} disabled={disabled}
           placeholder="FCFA estimé" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
       </div>
-      <TextField label="Précision (facultative)" value={line.notes} maxLength={300} disabled={disabled}
+      <TextField label="Précision pour le fournisseur, imprimée sur le bon (facultative)" value={line.notes} maxLength={300} disabled={disabled}
         placeholder="modèle, marque, dimensions, référence…" onChange={(e) => onChange({ notes: e.target.value })} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <span>

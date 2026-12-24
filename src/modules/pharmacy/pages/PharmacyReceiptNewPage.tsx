@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
+import { ServiceError } from '@/core/data/serviceError'
 import { todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -134,7 +135,8 @@ function LineEditor({ index, line, ordered, products, batches, disabled, canRemo
           À contrôler (quarantaine)
         </label>
       </div>
-      {ordered && (
+      {ordered && !product && <p className="text-sm font-medium text-red-800">{ordered.description} : ne peut pas être reçu.</p>}
+      {ordered && product && (
         <p className="text-xs text-slate-700">
           Reste à recevoir : <strong>{unitsLeft(ordered, product)}</strong>.{' '}
           {repacked ? 'Le conditionnement a changé depuis la commande : comptez en unités et indiquez le coût.' : (
@@ -274,7 +276,9 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
   }
 
   const loading = products.isPending || suppliers.isPending || batches.isPending
-  const loadError = products.error ?? suppliers.error ?? batches.error
+  // Seulement si rien n'a été lu : une relecture qui échoue ne doit pas effacer la saisie.
+  const loadError = [products, suppliers, batches].find((q) => q.data === undefined)?.error ?? null
+  const unsure = !error && record.error instanceof ServiceError && record.error.code === null
 
   return (
     <ModulePage color="pharmacy" icon="pill" title="Pharmacie : nouvelle réception">
@@ -296,7 +300,7 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
           {blocked.length > 0 && (
             <p role="alert" className="text-sm text-red-800">
               {blocked.map((i) => i.description).join(', ')} : suspendu ou retiré du catalogue, donc pas de réception possible. Mettez
-              {' '}ces articles de côté et prévenez le pharmacien responsable ; retirez leur ligne pour recevoir le reste.
+              {' '}ces articles de côté et prévenez le pharmacien responsable.{awaited.length > blocked.length && ' Retirez leur ligne pour recevoir le reste.'}
             </p>
           )}
           {!order && deliverable.length === 0 && (
@@ -325,7 +329,7 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
                   <li key={o.id}><Link className="font-medium underline" to={`/pharmacie/receptions/nouvelle?commande=${o.id}`}>Recevoir la commande {o.order_number}</Link> du {frDate(o.order_date)}</li>
                 ))}
               </ul>
-              <p>Continuez ici seulement pour ce qui n’est pas commandé, comme des unités gratuites (notez-les avec un coût de 0).</p>
+              <p>Continuez ici seulement pour ce qui n’est pas commandé, comme des unités gratuites (laissez alors leur coût vide).</p>
             </div>
           )}
           <p className="text-xs text-slate-600">
@@ -351,7 +355,7 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
 
           <TextAreaField label="Remarques (facultatif)" rows={2} maxLength={500} value={notes} disabled={locked} onChange={(e) => setNotes(e.target.value)} />
 
-          {(error ?? record.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? record.error?.message}</p>}
+          {(error ?? record.error?.message) && <p role="alert" className="text-sm text-red-800">{error ?? record.error?.message}{unsure && ' L’envoi est peut-être passé : réessayez sans rien changer, ou regardez d’abord la liste des réceptions.'}</p>}
 
           {confirming ? (
             <div role="alertdialog" aria-label="Confirmer la réception" className="space-y-2 rounded-sm border border-slate-300 bg-slate-50 p-3">

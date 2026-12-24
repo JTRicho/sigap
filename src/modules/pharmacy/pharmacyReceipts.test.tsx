@@ -341,6 +341,31 @@ describe('réception d’une commande des achats', () => {
     expect(within(l3).getByLabelText('Compté en')).toHaveValue('packs')
   })
 
+  it('une panne pendant l’envoi garde la saisie, même si les relectures échouent', async () => {
+    loginAs(PHARMACIEN)
+    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
+    const l1 = await screen.findByRole('group', { name: 'Ligne 1' })
+    await userEvent.type(screen.getByLabelText('N° de facture'), 'FA-9')
+    await userEvent.type(within(l1).getByLabelText('N° de lot'), 'AMX-9')
+    await userEvent.type(within(l1).getByLabelText('Péremption'), '11/2030')
+    await userEvent.type(within(l1).getByLabelText('Quantité (boîte)'), '8')
+    const down = new ServiceError('Panne')
+    service.receiveOrder.mockRejectedValue(down)
+    service.listProducts.mockRejectedValue(down)
+    service.listFacilityBatches.mockRejectedValue(down)
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la réception' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Oui, enregistrer la réception' }))
+    expect(await screen.findByText(/L’envoi est peut-être passé/)).toBeInTheDocument()
+    expect(screen.getByLabelText('N° de facture')).toHaveValue('FA-9')
+  })
+
+  it('un produit commandé puis suspendu est nommé sur sa ligne', async () => {
+    loginAs(PHARMACIEN)
+    service.listProducts.mockResolvedValue([product({ status: 'SUSPENDED' })])
+    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
+    expect(await screen.findByRole('group', { name: 'Ligne 1' })).toHaveTextContent('ne peut pas être reçu')
+  })
+
   it('celui qui a commandé ne reçoit pas', async () => {
     loginAs({ ...PHARMACIEN, userId: 'u-ach' })
     renderAt('/pharmacie/receptions/nouvelle?commande=bc1')

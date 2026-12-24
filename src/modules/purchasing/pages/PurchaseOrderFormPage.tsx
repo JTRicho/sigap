@@ -127,8 +127,10 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
   const proposed = days != null ? addDays(today, days) : r.needed_by && r.needed_by >= today ? r.needed_by : ''
   const expectedOn = typedDate ?? (supplierId ? proposed : '')
   const committed = budget.data?.committed ?? 0
-  const over = total > 0 && budget.data !== undefined && committed + total > budget.data.authorized
-  const why = supplierId && total > 0 && settings.data ? whyReasonNeeded({
+  // Envoi au résultat inconnu : la commande est peut-être déjà comptée, ces contrôles seraient faux. La base tranche.
+  const uncertain = create.error instanceof ServiceError && create.error.code === null
+  const over = !uncertain && total > 0 && budget.data !== undefined && committed + total > budget.data.authorized
+  const why = !uncertain && supplierId && total > 0 && settings.data ? whyReasonNeeded({
     supplierId, total, requestTotal: r.estimated_total, committed, threshold: settings.data.highValueThreshold,
     quotesRequired: settings.data.quotesRequired, quotes: quotes.data ?? [], today,
   }) : null
@@ -162,7 +164,6 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
   }
 
   const message = error ?? create.error?.message
-  const unsure = !error && create.error instanceof ServiceError && create.error.code === null
   return (
     <PurchasingPage title={`Achats : commander la demande ${r.request_number}`}>
       {loading ? <p className="text-slate-600">Chargement…</p> : loadError ? <ErrorText>{loadError.message}</ErrorText> : (
@@ -183,7 +184,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
               {kind === 'HEALTH' ? 'Aucun fournisseur n’est agréé par le pharmacien pour les produits de santé.' : 'Aucun fournisseur utilisable : ajoutez-le dans « Fournisseurs ».'}
             </p>
           )}
-          <p className="text-sm">Recopiez les prix du devis, hors taxes et remise déduite. Laissez la quantité vide pour un article que vous commanderez plus tard ou ailleurs.</p>
+          <p className="text-sm">Recopiez les prix du devis, hors taxes et remise déduite. Les précisions du demandeur sont imprimées sur le bon. Laissez la quantité vide pour un article que vous commanderez plus tard ou ailleurs.</p>
           <div className="space-y-3">
             {lines.map((l) => (
               <OrderLine key={l.requestItemId} line={l} item={detail.items.find((i) => i.id === l.requestItemId) as RequestItem} disabled={busy}
@@ -211,7 +212,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
             value={selectionReason} disabled={busy} onChange={(e) => setSelectionReason(e.target.value)} />
           <TextAreaField label="Message au fournisseur, imprimé sur le bon (facultatif)" rows={2} maxLength={500} className="max-w-2xl"
             value={notes} disabled={busy} onChange={(e) => setNotes(e.target.value)} />
-          {message && <ErrorText>{message}{unsure && ' L’envoi est peut-être passé : réessayez sans rien changer, ou regardez d’abord les commandes de la demande.'}</ErrorText>}
+          {message && <ErrorText>{message}{!error && uncertain && ' L’envoi est peut-être passé : réessayez sans rien changer, ou regardez d’abord les commandes de la demande.'}</ErrorText>}
           <div className="flex gap-2">
             <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : over ? 'Envoyer la commande à valider' : 'Passer la commande'}</Button>
             {!busy && <Link to={`/achats/demandes/${r.id}`} className="inline-flex items-center px-3 text-sm underline">Annuler</Link>}

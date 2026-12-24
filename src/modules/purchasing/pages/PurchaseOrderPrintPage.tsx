@@ -18,7 +18,8 @@ export function PurchaseOrderPrintPage() {
   // Avant d'imprimer, on relit la commande : elle a pu être annulée. L'impression part une fois la relecture affichée.
   const [wanted, setWanted] = useState(0)
   const printed = useRef(0)
-  const ready = data !== undefined && isPrintable(data.order) && !isError
+  const correcting = data?.order.correctable === true
+  const ready = data !== undefined && isPrintable(data.order) && !correcting && !isError
 
   useEffect(() => {
     if (!ready || isFetching || wanted === 0 || printed.current === wanted || dataUpdatedAt < wanted) return
@@ -28,7 +29,7 @@ export function PurchaseOrderPrintPage() {
 
   async function onPrint() {
     const fresh = await refetch()
-    if (fresh.isSuccess && isPrintable(fresh.data.order)) setWanted(fresh.dataUpdatedAt)
+    if (fresh.isSuccess && isPrintable(fresh.data.order) && !fresh.data.order.correctable) setWanted(fresh.dataUpdatedAt)
   }
 
   return (
@@ -37,7 +38,8 @@ export function PurchaseOrderPrintPage() {
       footer={<Link to={`/achats/commandes/${orderId}`} className="text-sm font-medium text-(--mod) underline">Retour à la commande</Link>}>
       {isPending ? <p className="text-slate-600">Chargement…</p>
         : isError ? <ErrorText>{error.message}</ErrorText>
-          : !ready ? <p className="text-slate-700">Cette commande n’est pas passée au fournisseur (à valider, ou refusée) : rien à imprimer.</p>
+          : correcting ? <p className="text-slate-700">Une réception annulée est à ressaisir : le bon s’imprimera ensuite, avec les bonnes quantités livrées.</p>
+          : !ready ? <p className="text-slate-700">Cette commande n’est pas passée au fournisseur (à valider, refusée ou annulée avant l’accord) : rien à imprimer.</p>
             : <OrderSheet detail={data} printedBy={user?.displayName ?? ''} at={dataUpdatedAt} />}
     </ModulePage>
   )
