@@ -256,6 +256,21 @@ Un examen se réalise une fois payé ou dispensé, sauf demande urgente. Les ima
 Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `manage_own` (le praticien, son agenda ; c'est aussi ce droit qui rend un compte « réservable »).
 Écart au dictionnaire : `doctor_id` devient `practitioner_id` (une sage-femme reçoit aussi), `appointment_date` + heures deviennent `starts_at` / `ends_at`.
 
+## Achats et fournisseurs
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Règles des achats | `purchasing_settings` | seuil de double validation (500 000 FCFA), tolérance (10 %), nombre de devis (3) |
+| Fournisseur | `pharmacy_suppliers` | un seul référentiel ; `supplies_health_products` : vrai = agréé par le pharmacien, faux = tenu par les achats |
+| Demande d'achat | `purchase_requests`, `purchase_request_items` | numéro DA ; `kind` `HEALTH` (produits de santé, par le pharmacien) ou `GENERAL` ; `SUBMITTED` → `APPROVED` ; `CHANGES_REQUESTED` (renvoyée), `REFUSED`, `CANCELLED` (retirée par le demandeur), `CLOSED` (close par les achats) |
+| Validation | `purchase_approvals` | `capacity` `FINANCE` ou `DIRECTION` ; les deux à partir du seuil |
+| Devis | `purchase_quotes` | `ACTIVE`, `REPLACED`, `WITHDRAWN` ; montant total taxes comprises |
+| Bon de commande | `purchase_orders`, `purchase_order_items` | numéro BC ; `TO_APPROVE` (dépasse le montant validé), `ISSUED` (passée), `REFUSED`, `CANCELLED` (rien reçu), `CLOSED` (soldée, peut se rouvrir). « Reçue en partie / en totalité » se calcule |
+| Réception hors pharmacie | `purchase_receipts`, `purchase_receipt_items` | numéro BR ; se corrige par annulation |
+| Réception de produits de santé | `purchase_order_pharmacy_receipts` | relie la réception de la pharmacie (REC) à sa commande |
+
+Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_high` (direction), `order`, `receive` (livraisons à la place du demandeur), `manage_suppliers`, `manage_settings`.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
@@ -272,9 +287,9 @@ Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `mana
 - Actions courantes : `view`, `create`, `update`, `cancel`, `validate`, `sign`, `manage`. Des actions métier précises sont permises quand elles parlent mieux (`queue.call`, `surgery.schedule`, `anesthesia.assess`, `maternity.record_delivery`).
 - Les gestes automatiques du circuit (passer à la file suivante, créer la venue, créer le dossier du nouveau-né) sont faits par la fonction serveur du geste principal, sans permission séparée.
 
-## Rôles (21)
+## Rôles (22)
 
-19 rôles sont actifs (marqués ✓) ; les 2 autres existent dans le référentiel mais restent inactifs.
+20 rôles sont actifs (marqués ✓) ; les 2 autres existent dans le référentiel mais restent inactifs.
 Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le comptable clôture à la place d'un caissier absent (jamais le directeur financier) ; le directeur financier valide les clôtures de caisse, gère le catalogue des prix, et seul lui annule une facture ou un paiement (jamais un paiement qu'il a encaissé lui-même).
 
 | Code | Libellé | MVP |
@@ -295,6 +310,7 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `RADIOLOGUE` | Radiologue (activé le 23/12/2026 : comptes rendus, peut aussi réaliser les examens) | ✓ |
 | `MANIPULATEUR_RADIO` | Manipulateur en imagerie (ajouté le 23/12/2026 : rendez-vous, réalisation des examens) | ✓ |
 | `PHARMACIEN` | Pharmacien | ✓ |
+| `ACHETEUR` | Responsable des achats (ajouté le 24/12/2026 : fournisseurs, devis, commandes ; ne valide pas et ne reçoit pas ce qu'il commande) | ✓ |
 | `COMPTABLE` | Comptable (activé le 13/12/2026 : clôture la caisse d'un caissier absent, consulte factures et encaissements) | ✓ |
 | `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
 | `MEDECIN_CHEF` | Médecin-chef (ajouté le 13/12/2026 : rôle EN PLUS de celui de médecin ; dispenses de paiement) | ✓ |
