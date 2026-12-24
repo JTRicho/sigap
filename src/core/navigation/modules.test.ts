@@ -52,6 +52,10 @@ describe('visibleModules', () => {
     expect(keys(['asset.view'])).toEqual(['assets'])
   })
 
+  it('montre le personnel à chacun : annuaire et son propre dossier', () => {
+    expect(keys(['hr.self'])).toEqual(['hr'])
+  })
+
   it("garde l'ordre du menu quel que soit l'ordre des permissions", () => {
     expect(keys(['maternity.view', 'patient.view', 'surgery.view'])).toEqual(['patients', 'surgery', 'maternity'])
   })

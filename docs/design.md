@@ -50,6 +50,7 @@ bouton principal. On sait où on est d'un coup d'œil.
 | Comptabilité | `--color-mod-accounting` | bleu nuit `#2b4a8b` |
 | Trésorerie | `--color-mod-treasury` | bordeaux `#7b2d52` |
 | Immobilisations | `--color-mod-assets` | vert sapin `#3d5a45` |
+| Personnel | `--color-mod-hr` | mauve gris `#6b4e71` |
 | Rapports | `--color-mod-report` | ocre `#8f6210` |
 | Administration | `--color-mod-admin` | ardoise `#55606b` |
 

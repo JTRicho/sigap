@@ -1,0 +1,276 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { routes } from '@/app/routes'
+import * as authService from '@/core/auth/authService'
+import type { UserContext } from '@/core/auth/authService'
+import { ServiceError } from '@/core/data/serviceError'
+import { checkContract, checkIdentity, checkTerm, contractValues, effectiveMonths, EMPTY_IDENTITY, isBelowMinimum, parseHours, termValues } from './components/hrChecks'
+import { alertText, seniorityText } from './components/hrDisplay'
+import * as hrService from './services/hrService'
+import type { Contract, Employee, Proposal, StaffRow, Term } from './types'
+
+vi.mock('@/core/auth/authService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/core/auth/authService')>()
+  return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
+})
+vi.mock('./services/hrService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/hrService')>()
+  return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
+})
+vi.mock('@/core/format/dates', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/core/format/dates')>()
+  return { ...original, todayIso: () => '2026-12-24' }
+})
+
+const auth = vi.mocked(authService)
+const service = vi.mocked(hrService)
+
+const BASE = { roleLabels: [], facilityId: 'f1', facilityName: 'Clinique Sainte Léonie — Cotonou' }
+const ACCUEIL: UserContext = { ...BASE, userId: 'u-acc', displayName: 'Awa', permissions: ['hr.self'] }
+const RH: UserContext = { ...BASE, userId: 'u-rh', displayName: 'Solange', permissions: ['hr.self', 'hr.view', 'hr.view_salary', 'hr.manage'] }
+const DIRECTRICE: UserContext = { ...BASE, userId: 'u-dir', displayName: 'Clarisse', permissions: ['hr.self', 'hr.view', 'hr.view_salary', 'hr.validate'] }
+const FINANCES: UserContext = { ...BASE, userId: 'u-fin', displayName: 'Paul', permissions: ['hr.self', 'hr.view_salary', 'hr.validate'] }
+
+const STAMP = { organization_id: 'o1', facility_id: 'f1', created_at: '2026-01-02T09:00:00Z', created_by: null, updated_at: '2026-01-02T09:00:00Z', updated_by: null }
+const employee = (over: Partial<Employee> = {}): Employee => ({
+  ...STAMP, id: 'e1', employee_number: 'MAT-1', last_name: 'Tossou', first_name: 'Prosper', sex: 'M', birth_date: '1981-11-23', birth_place: null, nationality: 'Béninoise', marital_status: null, dependent_children: 2,
+  work_phone: null, work_email: null, personal_phone: '+229 01', personal_email: null, address: 'Cotonou', national_id: null, cnss_number: null, tax_id: null, emergency_contact_name: null, emergency_contact_phone: null,
+  emergency_contact_relation: null, position_id: 'p1', service_id: null, manager_id: null, profile_id: null, hire_date: '2020-01-01', departure_date: null, departure_reason: null, submission_id: null, account_name: null, ...over,
+})
+const row = (over: Partial<StaffRow> = {}): StaffRow => ({
+  employee_id: 'e1', employee_number: 'MAT-1', last_name: 'Tossou', first_name: 'Prosper', position_name: 'Gardien', category: 'WORKER', service_name: null, manager_name: null, has_account: false, hire_date: '2020-01-01',
+  departure_date: null, is_gone: false, contract_id: 'c1', contract_type: 'PERMANENT', contract_end_date: null, base_salary: 65000, has_pending_term: false, ...over,
+})
+const term = (over: Partial<Term> = {}): Term => ({
+  ...STAMP, id: 't1', contract_id: 'c1', term_number: 1, effective_date: '2020-01-01', base_salary: 65000, weekly_hours: 40, reason: null, status: 'ACTIVE', recorded_by: 'u-rh', decided_by: 'u-dir', decided_at: null,
+  decision_note: null, allowances: [{ allowance_type_id: 'a1', name: 'Transport', amount: 10000 }], recorded_by_name: 'Solange', decided_by_name: 'Clarisse', ...over,
+})
+const contract = (over: Partial<Contract> = {}): Contract => ({
+  ...STAMP, id: 'c1', employee_id: 'e1', contract_number: 'CTR-1', contract_type: 'PERMANENT', start_date: '2020-01-01', end_date: null, trial_end_date: null, ended_on: null, end_reason: null, ended_by_departure: false,
+  status: 'ACTIVE', submission_id: null, terms: [term()], ...over,
+})
+const proposal = (over: Partial<Proposal> = {}): Proposal => ({
+  term_id: 't2', contract_id: 'c1', contract_number: 'CTR-1', employee_id: 'e1', employee_number: 'MAT-1', employee_name: 'Prosper Tossou', position_name: 'Gardien', contract_type: 'PERMANENT', start_date: '2020-01-01',
+  end_date: null, trial_end_date: null, term_number: 2, effective_date: '2027-01-01', base_salary: 45000, weekly_hours: 40, allowances: [], reason: 'Révision', previous_salary: 65000, previous_allowances: 10000,
+  recorded_by: 'u-rh', recorded_by_name: 'Solange', recorded_at: '2026-12-23T09:00:00Z', is_mine: false, below_minimum: true, ...over,
+})
+
+function renderAs(user: UserContext, path: string) {
+  auth.onSessionChange.mockImplementation((callback) => {
+    queueMicrotask(() => callback({ user: { id: user.userId } } as never))
+    return () => {}
+  })
+  auth.loadUserContext.mockResolvedValue(user)
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  service.listDirectory.mockResolvedValue([
+    { employee_id: 'e1', last_name: 'Tossou', first_name: 'Prosper', position_name: 'Gardien', service_name: null, work_phone: '+229 01 02', work_email: null, manager_name: null },
+    { employee_id: 'e2', last_name: 'Mensah', first_name: 'Didier', position_name: 'Médecin généraliste', service_name: 'Consultation', work_phone: null, work_email: null, manager_name: null },
+  ])
+  service.listStaff.mockResolvedValue([row(), row({ employee_id: 'e3', employee_number: 'MAT-3', last_name: 'Ancien', is_gone: true, departure_date: '2026-01-31', contract_type: null, base_salary: null })])
+  service.getStaffRow.mockResolvedValue(row())
+  service.getEmployee.mockResolvedValue(employee())
+  service.getOwnEmployee.mockResolvedValue(null)
+  service.listContracts.mockResolvedValue([contract()])
+  service.listHistory.mockResolvedValue([])
+  service.listQualifications.mockResolvedValue([])
+  service.listProposals.mockResolvedValue([])
+  service.listAlerts.mockResolvedValue([])
+  service.listAccounts.mockResolvedValue([])
+  service.listServices.mockResolvedValue([{ id: 's1', name: 'Consultation' }])
+  service.listPositions.mockResolvedValue([{ ...STAMP, id: 'p1', name: 'Gardien', category: 'WORKER', requires_license: false, is_active: true }])
+  service.listAllowanceTypes.mockResolvedValue([{ ...STAMP, id: 'a1', name: 'Transport', is_active: true }])
+})
+
+describe('règles des formulaires', () => {
+  it('contrôle l’identité', () => {
+    const ok = { ...EMPTY_IDENTITY, last_name: 'A', first_name: 'B', sex: 'F', birth_date: '1990-01-01' }
+    expect(checkIdentity(ok)).toBeNull()
+    expect(checkIdentity({ ...ok, last_name: ' ' })).toMatch(/nom et le prénom/)
+    expect(checkIdentity({ ...ok, dependent_children: '31' })).toMatch(/30 au plus/)
+  })
+
+  it('lit les heures avec une virgule', () => {
+    expect([parseHours('37,5'), parseHours('40'), parseHours('0'), parseHours('61'), parseHours('')]).toEqual([37.5, 40, null, null, null])
+  })
+
+  it('compare au SMIG selon le temps de travail', () => {
+    const d = (base_salary: string, weekly_hours: string) => ({ base_salary, weekly_hours, allowances: [] })
+    expect(isBelowMinimum('PERMANENT', d('51 999', '40'))).toBe(true)
+    expect(isBelowMinimum('PERMANENT', d('52 000', '48'))).toBe(false)
+    expect(isBelowMinimum('PERMANENT', d('26 000', '20'))).toBe(false)
+    expect(isBelowMinimum('INTERNSHIP', d('10 000', '40'))).toBe(false)
+  })
+
+  it('demande une fin pour un CDD et oublie celle d’un CDI', () => {
+    const d = { contract_type: 'FIXED_TERM', start_date: '2027-01-01', end_date: '', trial_end_date: '', base_salary: '100 000', weekly_hours: '40', allowances: [] }
+    expect(checkContract(d)).toBe('Indiquez la date de fin.')
+    expect(contractValues({ ...d, contract_type: 'PERMANENT', end_date: '2027-06-30' })).toMatchObject({ end_date: null, base_salary: 100000, weekly_hours: '40' })
+  })
+
+  it('n’envoie ni heures ni primes pour un vacataire', () => {
+    const d = { base_salary: '15000', weekly_hours: '', allowances: [{ allowance_type_id: 'a1', amount: '5' }] }
+    expect(checkTerm('SESSIONAL', d)).toBeNull()
+    expect(termValues('SESSIONAL', d)).toEqual({ base_salary: 15000, weekly_hours: null, allowances: [] })
+    expect(checkTerm('PERMANENT', { ...d, weekly_hours: '40', allowances: [...d.allowances, ...d.allowances] })).toMatch(/deux fois/)
+  })
+
+  it('propose des premiers jours de mois après la dernière condition, avant la fin du contrat', () => {
+    expect(effectiveMonths('2026-12-24', '2026-12-01', '2027-03-15')).toEqual(['2027-01-01', '2027-02-01', '2027-03-01'])
+    expect(effectiveMonths('2026-12-24', '2020-01-01', null)[0]).toBe('2026-11-01')
+  })
+
+  it('dit l’ancienneté et les alertes en clair', () => {
+    expect(seniorityText('2020-01-01', '2026-12-24')).toBe('6 ans et 11 mois')
+    expect(seniorityText('2026-12-01', '2026-12-24')).toBe('moins d’un mois')
+    expect(alertText({ code: 'CONTRACT_ENDING', employee_id: 'e1', employee_number: '', employee_name: '', due_date: '2027-01-15', detail: 'CTR-9' }).text).toBe('Son contrat CTR-9 finit le 15/01/2027')
+  })
+})
+
+describe('annuaire et dossier personnel', () => {
+  it('l’accueil cherche dans l’annuaire et ne voit pas les autres onglets', async () => {
+    renderAs(ACCUEIL, '/personnel')
+    const table = await screen.findByRole('table', { name: 'Annuaire' })
+    expect(within(table).getAllByRole('row')).toHaveLength(3)
+    await userEvent.type(screen.getByLabelText(/Chercher un nom/), 'medecin')
+    expect(within(screen.getByRole('table', { name: 'Annuaire' })).getAllByRole('row')).toHaveLength(2)
+    const nav = screen.getByRole('navigation', { name: 'Personnel' })
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Annuaire', 'Mon dossier'])
+  })
+
+  it('explique un compte sans dossier', async () => {
+    renderAs(ACCUEIL, '/personnel/mon-dossier')
+    expect(await screen.findByText(/pas encore relié à un dossier/)).toBeInTheDocument()
+  })
+
+  it('montre son contrat à l’agent, sans rien à modifier', async () => {
+    service.getOwnEmployee.mockResolvedValue(employee())
+    renderAs(ACCUEIL, '/personnel/mon-dossier')
+    expect(await screen.findByText(/CDI depuis le 01\/01\/2020/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Modifier|Ajouter|Proposer/ })).not.toBeInTheDocument()
+  })
+
+  it('refuse les dossiers à l’accueil', async () => {
+    renderAs(ACCUEIL, '/personnel/dossiers')
+    expect(await screen.findByText(/Votre rôle ne donne pas accès aux dossiers du personnel/)).toBeInTheDocument()
+    expect(service.listStaff).not.toHaveBeenCalled()
+  })
+})
+
+describe('dossiers', () => {
+  it('sépare les présents et les partis', async () => {
+    renderAs(RH, '/personnel/dossiers')
+    expect(await screen.findByRole('link', { name: 'Tossou Prosper' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Ancien Prosper' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Partis' }))
+    expect(screen.getByRole('link', { name: 'Ancien Prosper' })).toBeInTheDocument()
+  })
+
+  it('crée un dossier, puis demande confirmation pour un homonyme', async () => {
+    service.registerEmployee.mockRejectedValueOnce(new ServiceError('Une personne du même nom est née le même jour (MAT-9).', '22023', 'CONFIRM_DUPLICATE')).mockResolvedValueOnce('e9')
+    const router = renderAs(RH, '/personnel/dossiers/nouveau')
+    await userEvent.click(await screen.findByRole('button', { name: 'Créer le dossier' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Le nom et le prénom sont obligatoires.')
+    await userEvent.type(screen.getByLabelText('Nom'), 'Zola')
+    await userEvent.type(screen.getByLabelText('Prénom'), 'Ama')
+    await userEvent.selectOptions(screen.getByLabelText('Sexe'), 'F')
+    await userEvent.type(screen.getByLabelText('Date de naissance'), '1995-03-02')
+    await userEvent.selectOptions(screen.getByLabelText('Poste'), 'p1')
+    await userEvent.click(screen.getByRole('button', { name: 'Créer le dossier' }))
+    await userEvent.click(await screen.findByRole('button', { name: /créer quand même/ }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/personnel/dossiers/e9'))
+    const [first, second] = service.registerEmployee.mock.calls.map(([input]) => input)
+    expect(first).toMatchObject({ confirmDuplicate: false, values: { last_name: 'Zola', position_id: 'p1', service_id: null, hire_date: '2026-12-24', dependent_children: 0 } })
+    expect(second).toMatchObject({ confirmDuplicate: true, submissionId: first.submissionId })
+  })
+
+  it('propose une augmentation depuis le dossier', async () => {
+    renderAs(RH, '/personnel/dossiers/e1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Changer le salaire ou les primes' }))
+    const form = screen.getByRole('form', { name: 'Changer le salaire' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer pour validation' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Changez le salaire, les heures ou une prime.')
+    const salary = within(form).getByLabelText(/Salaire de base/)
+    await userEvent.clear(salary)
+    await userEvent.type(salary, '80 000')
+    await userEvent.selectOptions(within(form).getByLabelText('À partir du'), '2027-01-01')
+    await userEvent.type(within(form).getByLabelText('Motif'), 'Ancienneté')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer pour validation' }))
+    await waitFor(() => expect(service.proposeChange).toHaveBeenCalledWith({
+      contractId: 'c1', values: { base_salary: 80000, weekly_hours: '40', allowances: [{ allowance_type_id: 'a1', amount: 10000 }] }, date: '2027-01-01', reason: 'Ancienneté',
+    }, expect.anything()))
+  })
+
+  it('une proposition en attente se retire, et bloque les autres', async () => {
+    service.listContracts.mockResolvedValue([contract({ terms: [term(), term({ id: 't2', term_number: 2, status: 'TO_VALIDATE' })] })])
+    renderAs(RH, '/personnel/dossiers/e1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Retirer la proposition' }))
+    expect(service.withdrawTerm).toHaveBeenCalledWith('t2', expect.anything())
+    expect(screen.queryByRole('button', { name: /Proposer un/ })).not.toBeInTheDocument()
+  })
+
+  it('note un départ avec la version lue', async () => {
+    renderAs(RH, '/personnel/dossiers/e1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Noter un départ' }))
+    const form = screen.getByRole('form', { name: 'Noter un départ' })
+    await userEvent.type(within(form).getByLabelText('Dernier jour de travail'), '2026-12-31')
+    await userEvent.selectOptions(within(form).getByLabelText('Raison'), 'RESIGNATION')
+    await userEvent.click(within(form).getByRole('button', { name: 'Noter le départ' }))
+    await waitFor(() => expect(service.recordDeparture).toHaveBeenCalledWith({ id: 'e1', date: '2026-12-31', reason: 'RESIGNATION', note: '', updatedAt: STAMP.updated_at }, expect.anything()))
+  })
+
+  it('le directeur financier voit les contrats, pas l’identité', async () => {
+    renderAs(FINANCES, '/personnel/dossiers/e1')
+    expect(await screen.findByText(/CDI depuis le/)).toBeInTheDocument()
+    expect(screen.queryByText('Identité et coordonnées')).not.toBeInTheDocument()
+    expect(service.getEmployee).not.toHaveBeenCalled()
+    expect(service.listHistory).not.toHaveBeenCalled()
+  })
+})
+
+describe('contrats à valider', () => {
+  it('la directrice accepte, ou refuse avec un motif', async () => {
+    service.listProposals.mockResolvedValue([proposal()])
+    renderAs(DIRECTRICE, '/personnel/contrats')
+    expect(await screen.findByText(/moins que le minimum légal/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Refuser la proposition/ }))
+    const form = screen.getByRole('form', { name: 'Refuser la proposition' })
+    await userEvent.type(within(form).getByLabelText('Motif du refus'), 'Trop bas')
+    await userEvent.click(within(form).getByRole('button', { name: 'Refuser' }))
+    await waitFor(() => expect(service.decideTerm).toHaveBeenCalledWith({ termId: 't2', accept: false, reason: 'Trop bas' }, expect.anything()))
+  })
+
+  it('personne ne répond pour son propre contrat', async () => {
+    service.listProposals.mockResolvedValue([proposal({ is_mine: true })])
+    renderAs(DIRECTRICE, '/personnel/contrats')
+    expect(await screen.findByText(/votre propre contrat/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Accepter/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('à faire et réglages', () => {
+  it('met le plus pressé en tête', async () => {
+    const base = { employee_id: 'e1', employee_number: 'MAT-1', detail: null, due_date: null }
+    service.listAlerts.mockResolvedValue([{ ...base, code: 'CNSS_MISSING', employee_name: 'Awa' }, { ...base, code: 'NO_CONTRACT', employee_name: 'Prosper' }])
+    renderAs(RH, '/personnel/alertes')
+    const items = within(await screen.findByRole('list', { name: 'À faire' })).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('Prosper')
+    expect(items[1]).toHaveTextContent('Pas de numéro CNSS')
+  })
+
+  it('ajoute un poste', async () => {
+    renderAs(RH, '/personnel/reglages')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter un poste' }))
+    await userEvent.type(screen.getByLabelText('Nom du poste'), 'Kinésithérapeute')
+    await userEvent.selectOptions(screen.getByLabelText('Catégorie'), 'SUPERVISOR')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.savePosition).toHaveBeenCalledWith({ id: null, name: 'Kinésithérapeute', category: 'SUPERVISOR', requiresLicense: false, isActive: true, updatedAt: null }, expect.anything()))
+  })
+})

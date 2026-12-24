@@ -18,6 +18,7 @@ export type ModuleColor =
   | 'accounting'
   | 'treasury'
   | 'assets'
+  | 'hr'
   | 'hospitalization'
   | 'emergency'
   | 'report'
@@ -237,6 +238,17 @@ export const APP_MODULES: AppModule[] = [
     icon: 'building',
     anyOf: ['asset.view'],
     description: 'Registre des équipements, des bâtiments et du mobilier : fiches, amortissements et valeur restante.',
+  },
+  {
+    key: 'hr',
+    label: 'Personnel',
+    shortLabel: 'personnel',
+    path: '/personnel',
+    color: 'hr',
+    icon: 'id-card',
+    // Chacun y trouve l'annuaire et son propre dossier.
+    anyOf: ['hr.self'],
+    description: 'Annuaire, dossiers du personnel, contrats et salaires.',
   },
   {
     key: 'report',

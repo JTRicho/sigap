@@ -144,6 +144,13 @@ const PATHS = {
       <path d="M8.5 7.5h3M8.5 11.5h3M8.5 15.5h3" />
     </>
   ),
+  'id-card': (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="8.5" cy="11" r="2" />
+      <path d="M5.5 16c.4-1.6 1.5-2.5 3-2.5s2.6.9 3 2.5M14.5 10h3.5M14.5 14h3.5" />
+    </>
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   search: (

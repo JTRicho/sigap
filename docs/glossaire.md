@@ -326,6 +326,21 @@ Permissions `treasury.` : `view` (comptable, directeur financier, directeur, aud
 
 Permissions `asset.` : `view` (comptable, directeur financier, directeur, auditeur), `record` (comptable), `validate` (directeur financier).
 
+## Ressources humaines
+
+| Terme (interface) | Table | Notes |
+| --- | --- | --- |
+| Poste | `positions` | catégorie de la convention collective : `WORKER` agent d'exécution, `SUPERVISOR` agent de maîtrise, `EXECUTIVE` cadre ; `requires_license` : inscription à l'ordre attendue |
+| Agent, dossier | `employees` | numéro MAT ; avec ou sans compte SIGAP (`profile_id`) ; `hire_date` : départ de l'ancienneté ; « parti » se déduit de `departure_date` |
+| Responsable direct | `employees.manager_id` | jamais en boucle |
+| Historique | `employee_history` | `HIRED` embauche, `ASSIGNMENT` affectation, `DEPARTURE` départ, `DEPARTURE_CANCELLED` départ annulé, `RETURN` retour |
+| Contrat | `employment_contracts` | numéro CTR ; `PERMANENT` CDI, `FIXED_TERM` CDD, `INTERNSHIP` stage, `SESSIONAL` vacations ; `TO_VALIDATE` → `ACTIVE` → `ENDED`, ou `REFUSED`, `CANCELLED` |
+| Salaire, heures | `contract_terms` | conditions d'un contrat : une augmentation ajoute une ligne au premier jour d'un mois ; `base_salary` : par mois, ou par vacation |
+| Prime fixe | `allowance_types`, `contract_allowances` | logement, transport… ; montant par mois |
+| Diplôme, ordre, certificat | `employee_qualifications` | `DIPLOMA`, `LICENSE`, `CERTIFICATE` ; `expires_on` : fin de validité |
+
+Permissions `hr.` : `self` (tous les rôles : annuaire et son propre dossier), `view` (RH, directeur), `view_salary` (RH, directeur, directeur financier), `manage` (RH), `validate` (directeur, directeur financier).
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
@@ -344,7 +359,7 @@ Permissions `asset.` : `view` (comptable, directeur financier, directeur, audite
 
 ## Rôles (22)
 
-20 rôles sont actifs (marqués ✓) ; les 2 autres existent dans le référentiel mais restent inactifs.
+21 rôles sont actifs (marqués ✓) ; le dernier existe dans le référentiel mais reste inactif.
 Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le comptable clôture à la place d'un caissier absent (jamais le directeur financier) ; le directeur financier valide les clôtures de caisse, gère le catalogue des prix, et seul lui annule une facture ou un paiement (jamais un paiement qu'il a encaissé lui-même).
 
 | Code | Libellé | MVP |
@@ -369,5 +384,5 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `COMPTABLE` | Comptable (activé le 13/12/2026 : clôture la caisse d'un caissier absent, consulte factures et encaissements) | ✓ |
 | `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
 | `MEDECIN_CHEF` | Médecin-chef (ajouté le 13/12/2026 : rôle EN PLUS de celui de médecin ; dispenses de paiement) | ✓ |
-| `RH` | Ressources humaines | |
+| `RH` | Ressources humaines (activé le 24/12/2026 : dossiers du personnel, contrats proposés) | ✓ |
 | `AUDITEUR` | Auditeur (lecture seule) | |

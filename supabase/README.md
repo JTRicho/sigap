@@ -34,7 +34,7 @@ Docker (Docker Desktop sous Windows ou macOS). La CLI Supabase est installée pa
 
 ## Comptes de démonstration (local uniquement)
 
-Après `npm run db:reset`, 20 comptes existent pour la Clinique Sainte Léonie, un par rôle actif (le médecin-chef est un médecin qui a un rôle en plus).
+Après `npm run db:reset`, 21 comptes existent pour la Clinique Sainte Léonie, un par rôle actif (le médecin-chef est un médecin qui a un rôle en plus).
 Mot de passe commun : `Sigap2026!`
 
 | Identifiant | Rôle |
@@ -58,6 +58,7 @@ Mot de passe commun : `Sigap2026!`
 | `radiologue@sainte-leonie.example` | RADIOLOGUE |
 | `manipulateur@sainte-leonie.example` | MANIPULATEUR_RADIO |
 | `acheteur@sainte-leonie.example` | ACHETEUR |
+| `rh@sainte-leonie.example` | RH |
 | `medecinchef@sainte-leonie.example` | MEDECIN_GENERALISTE + MEDECIN_CHEF |
 
 ## Contrôle d'accès
@@ -452,3 +453,33 @@ Calcul : l'amortissement cumulé visé à la fin du mois, moins ce qui est déj�
 Écrans : `/immobilisations` (`src/modules/assets`) : registre, achats à inscrire, fiches, validations, familles, sorties, inventaires, étiquettes, tableaux de l'année, contrôle avec la comptabilité. Les étiquettes (planches A4 de 24, 70 × 37 mm) portent le numéro du bien en Code 128 : un lecteur de codes-barres USB suffit pour l'inventaire.
 
 Mise en service : créer les numérotations `ASSET` (IMM), `ASSET_DISPOSAL` (SIM) et `ASSET_INVENTORY` (IPH) de chaque nouvel établissement. Les biens d'avant SIGAP s'inscrivent depuis les soldes de départ (journal `AN`), avec l'amortissement déjà passé.
+
+## Ressources humaines
+
+Personne n'écrit dans les tables : tout passe par les fonctions.
+
+| Fonction | Rôle |
+| --- | --- |
+| `register_employee(site, valeurs, clé, confirmer)` | les RH (`hr.manage`) créent un dossier ; même nom et même naissance : à confirmer (`CONFIRM_DUPLICATE`) |
+| `update_employee(...)`, `change_employee_assignment(id, valeurs, date, note, version lue)` | identité et coordonnées ; poste, service, responsable, avec l'historique |
+| `link_employee_account(id, compte)`, `linkable_accounts(site)` | relie un dossier à un compte SIGAP, ou l'en détache ; comptes sans dossier |
+| `save_employee_qualification(...)` | diplôme, inscription à l'ordre, certificat |
+| `propose_contract(agent, valeurs, clé)`, `propose_contract_change(contrat, valeurs, date, motif)` | contrat, ou nouveau salaire au premier jour d'un mois ; une seule proposition en attente par agent |
+| `decide_contract_term(proposition, décision, motif)` | le directeur ou le directeur financier (`hr.validate`) accepte ou refuse, jamais son propre contrat ni sa propre proposition |
+| `withdraw_contract_term(proposition)` | les RH retirent une proposition sans réponse |
+| `record_departure(...)`, `cancel_departure(id, motif)`, `rehire_employee(id, valeurs, date)` | départ passé ou annoncé, annulé, retour d'un ancien agent |
+| `save_position(...)`, `save_allowance_type(...)` | listes communes (`hr.manage`, toute l'organisation) |
+| `staff_directory(site)` | annuaire, pour tous (`hr.self`) : rien de personnel |
+| `list_employees(site, agent)`, `contract_proposals(site)`, `hr_alerts(site)` | dossiers avec le contrat du jour, propositions en attente, ce qui demande une action |
+
+À savoir :
+
+- Un contrat ou un salaire ne compte qu'une fois accepté. Un nouveau contrat accepté ferme le précédent la veille de son début.
+- Un départ ferme le contrat, mais pas le compte SIGAP : une alerte rappelle de demander sa fermeture à l'administrateur.
+- Un départ annulé rouvre le contrat ; un retour garde l'ancien contrat fermé et fait repartir l'ancienneté.
+- Le directeur financier lit les contrats et les salaires, pas l'identité ni les coordonnées.
+- Le SMIG (52 000 FCFA par mois pour 40 heures) donne un avertissement, sans bloquer.
+
+Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, dossiers, contrats à valider, à faire, postes et primes.
+
+Mise en service : créer les numérotations `EMPLOYEE` (MAT) et `EMPLOYMENT_CONTRACT` (CTR) de chaque nouvel établissement, et appeler `app.install_hr(organisation)` pour une nouvelle organisation. Donner le rôle RH pour toute l'organisation si la personne doit régler les postes et les primes.
