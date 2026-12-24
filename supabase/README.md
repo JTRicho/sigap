@@ -342,9 +342,9 @@ Comptabilité en partie double, selon le SYSCOHADA révisé, exercice du 1er jan
 | `start_accounting(date)` | installe le plan comptable et ouvre le premier exercice, un premier du mois (`accounting.close`, toute l'organisation) ; la date se corrige tant qu'il n'y a pas d'écriture |
 | `open_fiscal_year()` | ouvre l'exercice suivant et ses douze mois |
 | `accounting_to_post(site)` | lecture : documents pas encore comptabilisés et pourquoi (prêt, compte à choisir, solde de départ à corriger, mois non ouvert, erreur) |
-| `post_pending_entries(site)` | comptabilise tout ce qui est prêt (`accounting.record`) ; la base le fait aussi seule tous les quarts d'heure (tâche `accounting-posting`) |
+| `post_pending_entries(site)` | comptabilise tout ce qui est prêt (`accounting.record`) ; après ce premier passage, la base le fait aussi seule tous les quarts d'heure (tâche `accounting-posting`) |
 | `post_supplier_invoice(facture, lignes)` | facture d'un fournisseur sans commande de santé, ou avec une remise ou un acompte déduit : le comptable choisit les comptes (charge, immobilisation, acompte versé 4091, charge d'avance 476) |
-| `settle_opening_document(nature, id, événement, motif)` | document d'avant le départ déjà compris dans les soldes de départ : il sort de la liste sans écriture |
+| `settle_opening_document(nature, id, événement, motif)`, `unsettle_opening_document(id)` | le directeur financier (`accounting.validate`) : document d'avant le départ déjà compris dans les soldes de départ, il sort de la liste sans écriture ; se défait |
 | `record_manual_entry(...)`, `cancel_manual_entry(id, motif)` | écriture saisie par le comptable, sans effet avant sa validation ; seul son auteur la retire |
 | `decide_manual_entry(id, décision, motif)` | `POSTED` ou `REFUSED` (`accounting.validate`, jamais celui qui a saisi) ; le numéro est attribué à la validation, sans trou |
 | `request_entry_reversal(id, date, motif)` | annule une écriture manuelle validée par une écriture en négatif (AUDCIF, article 20), elle aussi à valider |
@@ -364,7 +364,9 @@ En attendant les étapes suivantes :
 
 - Une dépense payée avec l'argent de la caisse apparaît comme un manque (65881) à la clôture. Le comptable la reclasse ensuite par une écriture : débit du compte de charge, crédit de 65881. Il ne crédite pas 5711 une deuxième fois.
 - Un mauvais compte de charge sur une facture de fournisseur se corrige par une écriture de reclassement. Si la facture est ensuite annulée, ce reclassement s'annule aussi à la main.
+- Un solde de départ faux se corrige, une fois le premier mois clos, par une écriture dans le journal `OD`.
+- Avec la TVA récupérable, une remise ou un acompte réduit la TVA dans la même proportion que la facture. Si une partie n'est pas taxée (livraison), le comptable ajuste par une écriture.
 - Un avoir de fournisseur se saisit dans le journal `OD`, sur 4011 au nom du fournisseur.
 - La facture finale après un acompte porté en 4091 : une écriture solde 4091 par le compte de charge.
 
-Mise en service : le directeur financier appelle `start_accounting` avec le premier jour du mois de départ, puis le comptable saisit les soldes de départ dans le journal `AN`, à cette même date. Les années suivantes, SIGAP reporte les soldes seul. La base de démonstration est déjà démarrée au 1er janvier.
+Mise en service : le directeur financier appelle `start_accounting` avec le premier jour du mois de départ, puis le comptable vérifie la liste « à comptabiliser », lance le premier passage (`post_pending_entries`) et saisit les soldes de départ dans le journal `AN`, à cette même date. Après ce passage, la date de départ ne change plus. Les années suivantes, SIGAP reporte les soldes seul. La base de démonstration est déjà démarrée au 1er janvier.

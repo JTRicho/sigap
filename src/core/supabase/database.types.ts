@@ -11100,6 +11100,9 @@ isOneToOne: false
               "administered_at": string,"administered_by_name": string,"administration_id": string,"batch_number": string,"note": string,"product_id": string,"product_name": string,"quantity": number
             }[]
                            },
+"unsettle_opening_document":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
 "update_admission":
 { Args: { "p_admission_id": string,"p_admission_type": string,"p_attending_doctor_id": string,"p_expected_discharge_date": string,"p_expected_updated_at": string,"p_notes": string,"p_reason": string,"p_service_id": string }; Returns: {
               "admission_number": string,

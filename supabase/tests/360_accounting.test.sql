@@ -132,6 +132,10 @@ select throws_ok($$select public.post_pending_entries(pg_temp.fac())$$, '42501',
 select pg_temp.login(11);
 select results_eq($$select source_type, count(*)::int from public.accounting_to_post(pg_temp.fac()) where reason = 'READY' group by 1 order by 1$$,
   $$values ('CASH_SESSION'::text, 1), ('INVOICE', 4), ('PAYMENT', 2), ('WAIVER', 1)$$, 'session validée : tout est prêt');
+reset role;
+select app.post_all_pending_entries();
+select is_empty($$select 1 from public.accounting_entries$$, 'le passage automatique attend le premier passage du comptable');
+set local role authenticated;
 select is(public.post_pending_entries(pg_temp.fac()), '{"posted": 8, "errors": 0}'::jsonb, 'tout passe');
 set constraints all immediate;
 set constraints all deferred;
@@ -206,7 +210,14 @@ select pg_temp.bill('SOLDE', 100000, 11800, 18, 0, current_date, 106200);
 select is((select cost_amount from public.accounting_to_post(pg_temp.fac())), 10000::bigint, 'facture de solde : la charge reste positive');
 select public.post_supplier_invoice((pg_temp.ff('SOLDE')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc('6052'), 'amount', 10000)));
 select pg_temp.login(9);
-select public.cancel_supplier_invoice((pg_temp.ff(x)).id, 'Fin de l''essai') from unnest(array['REMISE', 'SOLDE']) x;
+select pg_temp.bill('AIB', 100000, 1000, 18, 1000, current_date, 118000);
+select lives_ok($$select public.post_supplier_invoice((pg_temp.ff('AIB')).id, '[]')$$, 'acompte qui couvre tout sauf l''AIB : aucune charge');
+select is(pg_temp.entry('SUPPLIER_INVOICE', (pg_temp.ff('AIB')).id), '4492 D 1000, 4011 C 1000', 'seulement l''AIB et la dette');
+select pg_temp.bill('TROP', 100000, 500, 18, 1000, current_date, 118500);
+select public.post_supplier_invoice((pg_temp.ff('TROP')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc('6052'), 'amount', 500)));
+select is(pg_temp.entry('SUPPLIER_INVOICE', (pg_temp.ff('TROP')).id), '6052 C 500, 4492 D 1000, 4011 C 500', 'déduction plus forte : en moins des charges');
+select pg_temp.login(9);
+select public.cancel_supplier_invoice((pg_temp.ff(x)).id, 'Fin de l''essai') from unnest(array['REMISE', 'SOLDE', 'AIB', 'TROP']) x;
 select pg_temp.login(11);
 select public.post_pending_entries(pg_temp.fac());
 select pg_temp.bill('EL-2', 10000, 11800, 18);
@@ -226,17 +237,25 @@ select is((select e.entry_date from public.accounting_entries e where e.source_i
 
 -- Déjà dans les soldes de départ : elle sort de la liste sans écriture ; annulée ensuite, elle demande de corriger le solde.
 select pg_temp.bill('REPRISE', 7000, 7000, 0, 0, (date_trunc('month', current_date) - interval '3 months')::date);
+select throws_ok($$select public.settle_opening_document('SUPPLIER_INVOICE', (pg_temp.ff('REPRISE')).id, 'POST', 'x')$$, '42501', null, 'le comptable ne l''écarte pas seul');
+select pg_temp.login(9);
 select throws_ok($$select public.settle_opening_document('SUPPLIER_INVOICE', (pg_temp.ff('REPRISE')).id, 'POST', ' ')$$, '22023', null, 'il faut dire pourquoi');
 select lives_ok($$select public.settle_opening_document('SUPPLIER_INVOICE', (pg_temp.ff('REPRISE')).id, 'POST', 'Dans les soldes de départ')$$, 'facture déjà dans les soldes de départ');
 select is_empty($$select 1 from public.accounting_to_post(pg_temp.fac())$$, 'elle n''attend plus');
+select lives_ok($$select public.unsettle_opening_document((select id from public.accounting_opening_documents))$$, 'un rattachement par erreur se défait');
+select is(pg_temp.reason((pg_temp.ff('REPRISE')).id), 'CHOOSE_ACCOUNT', 'la facture revient dans la liste');
+select public.settle_opening_document('SUPPLIER_INVOICE', (pg_temp.ff('REPRISE')).id, 'POST', 'Dans les soldes de départ');
+select pg_temp.login(11);
+select throws_ok($$select public.unsettle_opening_document((select id from public.accounting_opening_documents))$$, '42501', null, 'pas par le comptable');
 select pg_temp.login(9);
 select public.cancel_supplier_invoice((pg_temp.ff('REPRISE')).id, 'Erreur');
-select throws_ok($$select public.settle_opening_document('SUPPLIER_INVOICE', (pg_temp.ff('REPRISE')).id, 'CANCEL', 'x')$$, 'P0002', null, 'réservé au comptable');
-select pg_temp.login(11);
 select is(pg_temp.reason((pg_temp.ff('REPRISE')).id), 'OPENING_BALANCE', 'annulée depuis : le solde de départ est à corriger');
 select public.settle_opening_document('SUPPLIER_INVOICE', (pg_temp.ff('REPRISE')).id, 'CANCEL', 'Corrigé par OD');
+select throws_ok($$select public.unsettle_opening_document((select id from public.accounting_opening_documents where source_event = 'POST'))$$, '22023', null, 'une facture annulée ne revient pas');
 select pg_temp.bill('RECENTE', 7000, 7000);
+select pg_temp.login(9);
 select throws_ok($$select public.settle_opening_document('SUPPLIER_INVOICE', (pg_temp.ff('RECENTE')).id, 'POST', 'x')$$, '22023', null, 'pas pour une facture d''après le départ');
+select pg_temp.login(11);
 select public.post_supplier_invoice((pg_temp.ff('RECENTE')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc('6052'), 'amount', 7000)));
 
 -- ------------------------------------------------------------ plan comptable

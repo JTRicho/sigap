@@ -854,7 +854,7 @@ set search_path = ''
 as $$
   select case when not p_recover_vat then 0
               when p_invoice.deduction = 0 then p_invoice.tax_amount
-              else least(p_invoice.tax_amount, round(p_invoice.tax_amount * (p_invoice.total_amount - p_invoice.aib_amount)
+              else greatest(0, round(p_invoice.tax_amount * (p_invoice.total_amount - p_invoice.aib_amount)
                                                      / (p_invoice.total_amount - p_invoice.aib_amount + p_invoice.deduction))) end::bigint
 $$;
 
@@ -904,7 +904,8 @@ begin
 end;
 $$;
 
--- Toutes les quinze minutes, sans utilisateur connecté.
+-- Toutes les quinze minutes, sans utilisateur connecté. Le premier passage revient au comptable (post_pending_entries) :
+-- tant que rien n'est écrit, une date de départ erronée se corrige encore.
 create or replace function app.post_all_pending_entries()
 returns void
 language plpgsql
@@ -914,7 +915,8 @@ as $$
 declare
   v_org uuid;
 begin
-  for v_org in select s.organization_id from public.accounting_settings s join public.organizations o on o.id = s.organization_id and o.status = 'ACTIVE' loop
+  for v_org in select s.organization_id from public.accounting_settings s join public.organizations o on o.id = s.organization_id and o.status = 'ACTIVE'
+               where exists (select 1 from public.accounting_entries e where e.organization_id = s.organization_id) loop
     begin
       perform app.run_posting(v_org, null, 500);
     exception when others then
@@ -1114,7 +1116,7 @@ begin
   -- Une date de départ erronée se corrige tant que rien n'est enregistré.
   if exists (select 1 from public.accounting_entries e where e.organization_id = v_org)
      or exists (select 1 from public.accounting_opening_documents x where x.organization_id = v_org) then
-    raise exception 'La comptabilité a déjà des écritures : sa date de départ ne change plus.' using errcode = '22023';
+    raise exception 'La comptabilité a déjà des écritures ou des documents rattachés aux soldes de départ : sa date de départ ne change plus.' using errcode = '22023';
   end if;
   v_today := app.org_today(v_org);
   if p_start_date is null or p_start_date > v_today or p_start_date < make_date(extract(year from v_today)::int - 1, 1, 1)
@@ -1455,7 +1457,8 @@ begin
     raise exception 'Cette facture est déjà comptabilisée, ou elle n''a pas son bon à payer.' using errcode = '22023';
   end if;
   select app.supplier_invoice_cost(v_invoice, x.recover_vat) into v_cost from public.accounting_settings x where x.organization_id = v_org;
-  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) not between 1 and 50 then
+  -- Sans charge (un acompte couvre tout sauf l'AIB), aucun compte n'est à choisir.
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) not between (v_cost <> 0)::int and 50 then
     raise exception 'Choisissez au moins un compte (50 au plus).' using errcode = '22023';
   end if;
   for v_rec in select l.value as line, l.n from jsonb_array_elements(p_lines) with ordinality as l (value, n) order by l.n loop
@@ -1476,11 +1479,12 @@ begin
       raise exception '% (%) : indiquez un montant en FCFA entiers.', v_label, v_account.account_number using errcode = '22023';
     end if;
     v_sum := v_sum + v_amount;
-    v_lines := v_lines || jsonb_build_array(jsonb_build_object('account_id', v_account.id, 'debit', v_amount,
+    v_lines := v_lines || jsonb_build_array(jsonb_build_object('account_id', v_account.id, case when v_cost < 0 then 'credit' else 'debit' end, v_amount,
       'auxiliary_id', case when v_account.auxiliary_type = 'SUPPLIER' then v_invoice.supplier_id end,
       'description', app.json_text(v_rec.line, 'description', 200, v_label || ' : libellé')));
   end loop;
-  if v_sum <> v_cost then
+  -- Déduction plus forte que la facture : la différence vient en moins des charges, au crédit.
+  if v_sum <> abs(v_cost) then
     raise exception 'Les lignes font % FCFA, la charge de la facture est % FCFA.', app.fcfa(v_sum), app.fcfa(v_cost) using errcode = '22023';
   end if;
   v_entry := app.post_source(v_org, 'SUPPLIER_INVOICE', p_invoice_id, 'POST', v_source.operation_date, v_lines);
@@ -1506,8 +1510,13 @@ begin
   perform app.lock_accounting(v_org);
   select s.* into v_source from app.accounting_sources(v_org) s
   where s.source_type = p_source_type and s.source_id = p_source_id and s.source_event = p_source_event;
-  if not found or not app.can_account('accounting.record', v_source.facility_id) then
+  if not found or not app.can_account('accounting.view', v_source.facility_id) then
     raise exception 'Ce document est introuvable parmi ceux à comptabiliser.' using errcode = 'P0002';
+  end if;
+  -- Ce document échappera à la comptabilité : c'est une décision du directeur financier, jamais de celui qui l'a saisi.
+  if not app.can_account('accounting.validate', v_source.facility_id)
+     or exists (select 1 from public.supplier_invoices f where f.id = p_source_id and f.recorded_by = auth.uid()) then
+    raise exception 'Seul le directeur financier dit qu''un document est déjà dans les soldes de départ, et jamais pour une facture qu''il a saisie.' using errcode = '42501';
   end if;
   if not v_source.needs_account
      or (p_source_event = 'POST' and not exists (select 1 from public.supplier_invoices f join public.accounting_settings x on x.organization_id = f.organization_id
@@ -1519,11 +1528,43 @@ begin
   end if;
   insert into public.accounting_opening_documents (organization_id, facility_id, source_type, source_id, source_event, reason)
   values (v_org, v_source.facility_id, p_source_type, p_source_id, p_source_event, v_reason) returning * into v_row;
+  perform app.emit_event('accounting_document.settled', 'accounting_opening_document', v_row.id,
+    case when v_row.facility_id in (select app.current_facility_ids()) then v_row.facility_id end, '{}'::jsonb, v_org);
   return v_row;
 end;
 $$;
 comment on function public.settle_opening_document is
-  'Retire de la liste un document d''avant le départ déjà compris dans les soldes de départ, ou son annulation une fois le solde corrigé (accounting.record).';
+  'Retire de la liste un document d''avant le départ déjà compris dans les soldes de départ, ou son annulation une fois le solde corrigé (accounting.validate).';
+
+create or replace function public.unsettle_opening_document(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid := app.current_organization_id();
+  v_row public.accounting_opening_documents;
+begin
+  perform app.lock_accounting(v_org);
+  select x.* into v_row from public.accounting_opening_documents x where x.id = p_id and x.organization_id = v_org for update;
+  if v_row.id is null or not app.can_account('accounting.view', v_row.facility_id) then
+    raise exception 'Ce document est introuvable.' using errcode = 'P0002';
+  end if;
+  if not app.can_account('accounting.validate', v_row.facility_id) then
+    raise exception 'Vous n''avez pas ce droit sur ce document.' using errcode = '42501';
+  end if;
+  -- Une facture annulée depuis n'a plus rien à comptabiliser : c'est ce rattachement qui rappelle de corriger le solde.
+  if v_row.source_event = 'POST' and exists (select 1 from public.supplier_invoices f where f.id = v_row.source_id and f.status = 'CANCELLED') then
+    raise exception 'Cette facture est annulée depuis : elle ne se remet pas dans la liste.' using errcode = '22023';
+  end if;
+  -- L'effacement et son auteur restent dans le journal d'audit.
+  delete from public.accounting_opening_documents x where x.id = p_id;
+  perform app.emit_event('accounting_document.unsettled', 'accounting_opening_document', p_id,
+    case when v_row.facility_id in (select app.current_facility_ids()) then v_row.facility_id end, '{}'::jsonb, v_org);
+end;
+$$;
+comment on function public.unsettle_opening_document is 'Remet dans la liste un document rattaché par erreur aux soldes de départ (accounting.validate).';
 
 -- -----------------------------------------------------------------------------
 -- Écritures manuelles
@@ -1552,8 +1593,8 @@ declare
   v_lines       jsonb := '[]'::jsonb;
   v_entry       public.accounting_entries;
 begin
-  if v_org is null or auth.uid() is null or p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
-     or not app.has_permission('accounting.record', p_facility_id) then
+  if not exists (select 1 from public.facilities f where f.id = p_facility_id and f.organization_id = v_org)
+     or not app.can_account('accounting.record', p_facility_id) then
     raise exception 'Vous n''avez pas le droit de saisir une écriture.' using errcode = '42501';
   end if;
   perform app.lock_accounting(v_org);
@@ -1577,7 +1618,7 @@ begin
     raise exception 'La date de l''écriture est au plus tard aujourd''hui.' using errcode = '22023';
   end if;
   if p_journal_code = 'AN' and p_entry_date <> (select s.start_date from public.accounting_settings s where s.organization_id = v_org) then
-    raise exception 'Les soldes de départ se datent du premier jour de la comptabilité ; ensuite, SIGAP les reporte seul d''une année à l''autre.' using errcode = '22023';
+    raise exception 'Les soldes de départ se datent du premier jour de la comptabilité. Pour les corriger plus tard, passez une écriture d''opérations diverses (OD).' using errcode = '22023';
   end if;
   if v_reference is null then
     raise exception 'Indiquez le numéro de la pièce (relevé, bordereau, décision…).' using errcode = '22023';
@@ -1741,8 +1782,11 @@ begin
   if p_entry_date is null or p_entry_date < v_row.entry_date or p_entry_date > app.org_today(v_row.organization_id) then
     raise exception 'La contre-passation est datée entre l''écriture d''origine et aujourd''hui.' using errcode = '22023';
   end if;
-  if p_entry_date <> v_row.entry_date and exists (select 1 from public.accounting_journals j where j.id = v_row.journal_id and j.code = 'AN') then
-    raise exception 'Un solde de départ se corrige à la date du départ (%).', to_char(v_row.entry_date, 'DD/MM/YYYY') using errcode = '22023';
+  if exists (select 1 from public.accounting_journals j where j.id = v_row.journal_id and j.code = 'AN')
+     and (p_entry_date <> v_row.entry_date
+          or exists (select 1 from public.accounting_periods p where p.id = v_row.accounting_period_id and p.status = 'CLOSED')) then
+    raise exception 'Un solde de départ s''annule à la date du départ (%), si ce mois est ouvert. Sinon, corrigez-le par une écriture d''opérations diverses (OD).',
+      to_char(v_row.entry_date, 'DD/MM/YYYY') using errcode = '22023';
   end if;
   if v_reason is null then
     raise exception 'Indiquez pourquoi vous contre-passez cette écriture.' using errcode = '22023';
@@ -1979,7 +2023,7 @@ begin
     select p.oid::regprocedure from pg_proc p
     where p.pronamespace = 'public'::regnamespace
       and p.proname in ('start_accounting', 'open_fiscal_year', 'close_accounting_period', 'reopen_accounting_period', 'save_accounting_account',
-                        'set_accounting_mapping', 'set_accounting_vat', 'post_pending_entries', 'post_supplier_invoice', 'settle_opening_document', 'record_manual_entry',
+                        'set_accounting_mapping', 'set_accounting_vat', 'post_pending_entries', 'post_supplier_invoice', 'settle_opening_document', 'unsettle_opening_document', 'record_manual_entry',
                         'decide_manual_entry', 'cancel_manual_entry', 'request_entry_reversal', 'accounting_to_post', 'trial_balance',
                         'general_ledger', 'auxiliary_balance')
   loop
