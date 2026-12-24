@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(241);
+select plan(251);
 
 -- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -327,8 +327,6 @@ select pg_temp.login(20);
 select is((end_purchase_order((pg_temp.bc('BC1')).id, 'Rupture')).status::text, 'CLOSED', 'reçue en partie : soldée');
 select is((select quantity_left from purchase_request_progress((pg_temp.da('Fournitures')).id)), 4::bigint, 'le reste redevient à commander');
 select pg_temp.login(2);
-select throws_ok($$select cancel_purchase_receipt((select id from purchase_receipts where received_by = pg_temp.uid(2)), 'x')$$, '22023', null, 'soldée : réception définitive');
-select throws_ok($$select pg_temp.get('BC1', 1)$$, '22023', null, 'soldée : plus de réception');
 select pg_temp.login(20);
 select is((close_purchase_request((pg_temp.da('Fournitures')).id, 'Assez')).status::text, 'CLOSED', 'demande close par les achats');
 select throws_ok($$select pg_temp.buy('Fournitures', 'non', 1, 1000)$$, '22023', null, 'close : plus de commande');
@@ -398,6 +396,15 @@ select pg_temp.login(20);
 select is((end_purchase_order((pg_temp.bc('RP1')).id, 'Autre fournisseur')).status::text, 'CANCELLED', 'annulée');
 select is(pg_temp.buy('Reprise', 'RP2', 1, 400000), 'TO_APPROVE', 'une nouvelle commande est revalidée');
 select is((end_purchase_order((pg_temp.bc('RP2')).id, 'x')).status::text, 'CANCELLED', 'annulée aussi');
+-- Un dépassement refusé ne revient pas par une commande sœur acceptée.
+select is(pg_temp.buy('Reprise', 'SA', 1, 300000), 'TO_APPROVE', 'grosse commande');
+select is(pg_temp.buy('Reprise', 'SB', 1, 10000), 'TO_APPROVE', 'petite commande sœur');
+select pg_temp.login(9);
+select is((decide_purchase_order((pg_temp.bc('SB')).id, 'APPROVED', null, (pg_temp.bc('SB')).updated_at)).status::text, 'ISSUED', 'la petite est acceptée');
+select is((decide_purchase_order((pg_temp.bc('SA')).id, 'REFUSED', 'Trop cher', (pg_temp.bc('SA')).updated_at)).status::text, 'REFUSED', 'la grosse refusée');
+select pg_temp.login(20);
+select is(pg_temp.buy('Reprise', 'SC', 1, 300000), 'TO_APPROVE', 'repassée : à revalider');
+select ok((end_purchase_order((pg_temp.bc('SB')).id, 'x')).status = 'CANCELLED' and (end_purchase_order((pg_temp.bc('SC')).id, 'x')).status = 'CANCELLED', 'annulées');
 -- Frais de livraison, à part, comptés dans le total.
 select ok((select status = 'ISSUED' and delivery_fee = 5000 and total_amount = 45000 from create_purchase_order((pg_temp.da('Reprise')).id, pg_temp.sup('Papeterie'),
   jsonb_build_array(jsonb_build_object('request_item_id', pg_temp.dai('Reprise'), 'quantity', 1, 'unit_price', 40000)), 45000, null, null, 'RP3', null, 5000)), 'frais de livraison');
@@ -425,7 +432,16 @@ select is((end_purchase_order((pg_temp.bc('DV')).id, 'Rupture')).status::text, '
 select throws_ok($$select reopen_purchase_order((pg_temp.bc('DV')).id, ' ')$$, '22023', null, 'motif de réouverture');
 select ok((select status = 'ISSUED' and ended_at is null and reopen_reason = 'Livré enfin' from reopen_purchase_order((pg_temp.bc('DV')).id, 'Livré enfin')), 'rouverte');
 select is((end_purchase_order((pg_temp.bc('DV')).id, 'Rupture')).status::text, 'CLOSED', 'soldée de nouveau');
-select is(pg_temp.buy('Devis', 'DV2', 1, 7000, 'Papeterie', 'Reste'), 'ISSUED', 'reste recommandé');
+select is(pg_temp.buy('Devis', 'DV2', 1, 7500), 'ISSUED', 'reste recommandé au prix du devis, sans raison à donner');
+select throws_ok($$select record_purchase_quote((pg_temp.da('Devis')).id, pg_temp.sup('Papeterie'), 15000, current_date - 90)$$, '22023', null, 'un vieux devis ne remplace pas le récent');
+select throws_like($$select record_purchase_quote((pg_temp.da('Devis')).id, pg_temp.sup('Papeterie'), 20000)$$, '%plus cher%', 'hausse de prix : à expliquer');
+-- Réception fausse d'une commande soldée, reste déjà recommandé : corrigée sans réouverture.
+select pg_temp.login(16);
+select throws_ok($$select pg_temp.get('DV', 1)$$, '22023', null, 'soldée : pas de livraison en plus');
+select lives_ok($$select cancel_purchase_receipt((select id from purchase_receipts where purchase_order_id = (pg_temp.bc('DV')).id), 'Mauvais jour')$$, 'réception annulée après solde');
+select throws_like($$select pg_temp.get('DV', 2)$$, '%recommandé ailleurs%', 'pas plus que la demande');
+select lives_ok($$select pg_temp.get('DV', 1)$$, 'bonne quantité saisie');
+select pg_temp.login(20);
 select throws_ok($$select reopen_purchase_order((pg_temp.bc('DV')).id, 'x')$$, '22023', null, 'recommandé ailleurs : pas de réouverture');
 select pg_temp.login(16);
 select throws_ok($$select reopen_purchase_order((pg_temp.bc('DV')).id, 'x')$$, '42501', null, 'par les achats seulement');
@@ -453,8 +469,10 @@ create temp table rel as select * from pg_temp.pharma('REL', 'IBU-400', 1);
 select pg_temp.login(20);
 select is((end_purchase_order((pg_temp.bc('REL')).id, 'Rupture')).status::text, 'CLOSED', 'soldée');
 select pg_temp.login(15);
-select throws_like($$select cancel_pharmacy_receipt((select id from rel), 'Lot faux')$$, '%soldée%', 'rouvrir avant d''annuler la réception');
 select throws_like($$select pg_temp.pharma('REL', 'IBU-400', 1)$$, '%rouvrir%', 'soldée : message clair');
+select throws_like(format($$select record_pharmacy_receipt(pg_temp.fac(), pg_temp.sup('Grossiste'), jsonb_build_array(jsonb_build_object('product_id', %L::uuid,
+  'batch_number', 'Z', 'expiry_date', (current_date + 400)::text, 'quantity', 1, 'unit_cost', 10)), 'F1', null, %L)$$, pg_temp.prod('IBU-400'), (pg_temp.bc('REL')).order_number),
+  '%sans indiquer le numéro%', 'soldée : la sortie est indiquée');
 select pg_temp.login(20);
 select is((reopen_purchase_order((pg_temp.bc('REL')).id, 'Lot à corriger')).status::text, 'ISSUED', 'rouverte');
 reset role;

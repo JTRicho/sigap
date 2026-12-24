@@ -385,6 +385,9 @@ create table public.purchase_orders (
   status              varchar(20)   not null check (status in ('TO_APPROVE', 'ISSUED', 'REFUSED', 'CANCELLED', 'CLOSED')),
   -- Montant à revalider : total de toutes les commandes de la demande, celle-ci comprise.
   approval_amount     numeric(18,2),
+  -- Les autres commandes comptées dans ce montant : si l'une est ensuite refusée ou annulée, l'accord
+  -- donné ne couvre plus sa part.
+  approval_order_ids  uuid[]        not null default '{}',
   ordered_by          uuid          not null references public.profiles (id),
   ordered_at          timestamptz   not null default now(),
   issued_at           timestamptz,
@@ -684,8 +687,7 @@ create trigger guard_lines before insert or update or delete on public.purchase_
   for each row execute function app.guard_purchasing();
 
 -- Réceptions de la pharmacie liées à une commande : une livraison qui porte le numéro d'une commande
--- en cours passe par cette commande ; celui qui a commandé n'annule pas la réception ; une commande
--- soldée est d'abord rouverte (sinon la réception corrigée ne pourrait plus y être rattachée).
+-- en cours passe par cette commande ; celui qui a commandé n'annule pas la réception.
 create or replace function app.check_ordered_pharmacy_receipt()
 returns trigger
 language plpgsql
@@ -695,13 +697,23 @@ declare
   v_order public.purchase_orders;
 begin
   if tg_op = 'INSERT' then
-    if new.order_reference is not null
-       and coalesce(current_setting('sigap.purchase_order_receipt', true), '') <> 'on'
-       and exists (select 1 from public.purchase_orders o
-                   where o.facility_id = new.facility_id and o.status = 'ISSUED'
-                     and upper(o.order_number) = upper(btrim(new.order_reference))) then
-      raise exception 'La commande % est en cours : enregistrez cette livraison depuis la commande.', btrim(new.order_reference)
-        using errcode = '22023';
+    if new.order_reference is not null and coalesce(current_setting('sigap.purchase_order_receipt', true), '') <> 'on' then
+      select o.* into v_order from public.purchase_orders o
+      where o.facility_id = new.facility_id and upper(o.order_number) = upper(btrim(new.order_reference));
+      if v_order.status = 'TO_APPROVE' then
+        raise exception 'La commande % attend encore une validation : elle ne se reçoit pas.', v_order.order_number using errcode = '22023';
+      elsif v_order.status in ('REFUSED', 'CANCELLED') then
+        raise exception 'La commande % est refusée ou annulée : voyez avec le responsable des achats.', v_order.order_number
+          using errcode = '22023';
+      elsif v_order.status = 'CLOSED' then
+        raise exception 'La commande % est soldée : demandez au responsable des achats de la rouvrir, ou recevez cette livraison sans indiquer le numéro de commande.',
+          v_order.order_number using errcode = '22023';
+      elsif exists (select 1 from public.purchase_order_items i where i.purchase_order_id = v_order.id
+                    and app.purchase_item_received(i.id) < i.quantity::bigint * i.units_per_unit) then
+        -- Entièrement reçue : ce qui arrive en plus (unités gratuites) peut porter son numéro.
+        raise exception 'La commande % est en cours : enregistrez cette livraison depuis la commande.', v_order.order_number
+          using errcode = '22023';
+      end if;
     end if;
     return new;
   end if;
@@ -711,10 +723,6 @@ begin
     where l.pharmacy_receipt_id = new.id;
     if v_order.ordered_by = auth.uid() then
       raise exception 'Celui qui a passé la commande n''annule pas la réception.' using errcode = '42501';
-    end if;
-    if v_order.id is not null and v_order.status <> 'ISSUED' then
-      raise exception 'La commande % est soldée : demandez au responsable des achats de la rouvrir avant d''annuler la réception.',
-        v_order.order_number using errcode = '22023';
     end if;
   end if;
   return new;
@@ -922,7 +930,7 @@ revoke all on function app.purchase_item_ordered(uuid) from public;
 
 -- Montant engagé d'une demande : commandes en cours, et la part reçue des commandes soldées (frais de
 -- livraison compris).
-create or replace function app.purchase_committed_amount(p_request_id uuid)
+create or replace function app.purchase_committed_amount(p_request_id uuid, p_supplier_id uuid default null)
 returns numeric
 language sql
 stable
@@ -935,8 +943,9 @@ as $$
            else o.total_amount end), 0)
   from public.purchase_orders o
   where o.purchase_request_id = p_request_id and o.status in ('TO_APPROVE', 'ISSUED', 'CLOSED')
+    and (p_supplier_id is null or o.supplier_id = p_supplier_id)
 $$;
-revoke all on function app.purchase_committed_amount(uuid) from public;
+revoke all on function app.purchase_committed_amount(uuid, uuid) from public;
 
 -- Montant que les commandes d'une demande peuvent atteindre sans nouvelle validation : le montant
 -- validé + la tolérance (qui ne fait jamais franchir le seuil de double validation), ou un
@@ -952,7 +961,10 @@ as $$
            then least(floor(p_request.estimated_total * (100 + s.order_tolerance_percent) / 100),
                       greatest(p_request.approval_threshold - 1, p_request.estimated_total))
          else floor(p_request.estimated_total * (100 + s.order_tolerance_percent) / 100) end,
-    (select coalesce(max(o.approval_amount), 0) from public.purchase_orders o
+    (select coalesce(max(o.approval_amount - (select coalesce(sum(x.total_amount), 0) from public.purchase_orders x
+                                              where x.id = any (o.approval_order_ids)
+                                                and x.status in ('REFUSED', 'CANCELLED'))), 0)
+     from public.purchase_orders o
      where o.purchase_request_id = p_request.id and o.status in ('ISSUED', 'CLOSED')))
   from app.get_purchasing_settings(p_request.organization_id) s
 $$;
@@ -1527,7 +1539,8 @@ begin
           or app.has_permission('purchasing.approve_high', v_row.facility_id)) then
     raise exception 'Vous n''avez pas le droit de valider une demande d''achat.' using errcode = '42501';
   end if;
-  if v_row.requested_by = auth.uid() then
+  -- created_by : la demande d'un pharmacien reprise par un collègue reste aussi la sienne.
+  if auth.uid() in (v_row.requested_by, v_row.created_by) then
     raise exception 'Personne ne valide sa propre demande d''achat.' using errcode = '42501';
   end if;
   if p_decision is null or p_decision not in ('APPROVED', 'REFUSED', 'CHANGES_REQUESTED') then
@@ -1543,13 +1556,16 @@ begin
   if p_decision <> 'APPROVED' and v_reason is null then
     raise exception 'Indiquez le motif, le demandeur le lira.' using errcode = '22023';
   end if;
-  if exists (select 1 from public.purchase_approvals a
+  if v_row.status = 'SUBMITTED'
+     and exists (select 1 from public.purchase_approvals a
              where a.purchase_request_id = p_id and a.purchase_order_id is null and a.round = v_row.round
                and a.decision = 'APPROVED' and a.decided_by = auth.uid()) then
     raise exception 'Vous avez déjà validé cette demande : une autre personne doit la valider.' using errcode = '22023';
   end if;
   v_capacity := app.purchase_decider_capacity(
-    v_row.facility_id, app.purchase_missing_capacities(v_row, null, v_row.round, v_row.estimated_total));
+    v_row.facility_id,
+    case when v_row.status = 'CHANGES_REQUESTED' then array['FINANCE', 'DIRECTION']
+         else app.purchase_missing_capacities(v_row, null, v_row.round, v_row.estimated_total) end);
   insert into public.purchase_approvals (organization_id, facility_id, purchase_request_id, round, capacity, decision,
                                          amount, reason, decided_by)
   values (v_row.organization_id, v_row.facility_id, p_id, v_row.round, v_capacity, p_decision, v_row.estimated_total,
@@ -1647,6 +1663,17 @@ begin
     raise exception 'Le délai de livraison va de 0 à 365 jours.' using errcode = '22023';
   end if;
   -- Un nouveau devis du même fournisseur remplace le précédent, qui reste au dossier.
+  select q.* into v_row from public.purchase_quotes q
+  where q.purchase_request_id = p_purchase_request_id and q.supplier_id = p_supplier_id and q.status = 'ACTIVE';
+  if v_row.id is not null then
+    if v_on < v_row.quoted_on or p_valid_until < v_today then
+      raise exception 'Ce devis est plus ancien que celui déjà noté pour %, ou il est périmé.', v_supplier.name using errcode = '22023';
+    end if;
+    if p_total_amount > v_row.total_amount and app.optional_text(p_notes, 500, 'Remarques') is null then
+      raise exception 'Ce devis est plus cher que le précédent de % (% FCFA) : écrivez pourquoi dans les remarques.',
+        v_supplier.name, app.fcfa(v_row.total_amount) using errcode = '22023';
+    end if;
+  end if;
   update public.purchase_quotes set status = 'REPLACED'
   where purchase_request_id = p_purchase_request_id and supplier_id = p_supplier_id and status = 'ACTIVE';
   insert into public.purchase_quotes (organization_id, facility_id, purchase_request_id, supplier_id, supplier_name,
@@ -1866,8 +1893,7 @@ begin
       raise exception 'Ce fournisseur n''a pas fait l''offre la moins chère : écrivez pourquoi vous le choisissez.'
         using errcode = '22023';
     end if;
-    select v_total + coalesce(sum(o.total_amount), 0) into v_supplied from public.purchase_orders o
-    where o.purchase_request_id = v_req.id and o.quote_id = v_quote.id and o.status in ('TO_APPROVE', 'ISSUED', 'CLOSED');
+    v_supplied := v_total + app.purchase_committed_amount(v_req.id, p_supplier_id);
     if v_supplied > v_quote.total_amount then
       raise exception 'Avec cette commande, % dépasse son devis (% FCFA au lieu de %) : écrivez pourquoi.',
         v_supplier.name, app.fcfa(v_supplied), app.fcfa(v_quote.total_amount) using errcode = '22023';
@@ -1877,12 +1903,15 @@ begin
 
   insert into public.purchase_orders (organization_id, facility_id, purchase_request_id, kind, requested_by, supplier_id,
                                       supplier_name, quote_id, selection_reason, order_date, expected_on, payment_days, notes,
-                                      subtotal, tax_amount, delivery_fee, total_amount, status, approval_amount, ordered_by, issued_at,
+                                      subtotal, tax_amount, delivery_fee, total_amount, status, approval_amount,
+                                      approval_order_ids, ordered_by, issued_at,
                                       submission_id)
   values (v_req.organization_id, v_req.facility_id, v_req.id, v_req.kind, v_req.requested_by, p_supplier_id,
           v_supplier.name, v_quote.id, v_selection, v_today, p_expected_on, v_supplier.payment_days,
           app.optional_text(p_notes, 500, 'Remarques'), v_subtotal, v_tax, v_fee, v_total,
-          case when v_over then 'TO_APPROVE' else 'ISSUED' end, case when v_over then v_committed end, auth.uid(),
+          case when v_over then 'TO_APPROVE' else 'ISSUED' end, case when v_over then v_committed end,
+          case when v_over then array(select o.id from public.purchase_orders o where o.purchase_request_id = v_req.id
+                                      and o.status in ('TO_APPROVE', 'ISSUED', 'CLOSED')) else '{}' end, auth.uid(),
           case when not v_over then now() end, p_submission_id)
   returning * into v_row;
   insert into public.purchase_order_items (organization_id, facility_id, purchase_order_id, purchase_request_id, purchase_request_item_id, line_number,
@@ -2034,6 +2063,7 @@ begin
   if v_reason is null then
     raise exception 'Indiquez pourquoi vous rouvrez cette commande.' using errcode = '22023';
   end if;
+  perform app.check_purchase_supplier(v_row.organization_id, v_row.supplier_id, v_row.kind);
   update public.purchase_orders
      set status = 'ISSUED', ended_at = null, ended_by = null, end_reason = null, reopened_at = now(), reopened_by = auth.uid(),
          reopen_reason = v_reason
@@ -2046,7 +2076,9 @@ begin
     raise exception 'Le reste a déjà été recommandé ailleurs (%) : cette commande ne se rouvre pas.', v_name using errcode = '22023';
   end if;
   select r.* into v_req from public.purchase_requests r where r.id = v_row.purchase_request_id;
-  if app.purchase_committed_amount(v_req.id) > app.purchase_authorized_amount(v_req) then
+  if exists (select 1 from public.purchase_orders o where o.purchase_request_id = v_req.id and o.id <> p_id
+             and o.status in ('TO_APPROVE', 'ISSUED', 'CLOSED'))
+     and app.purchase_committed_amount(v_req.id) > app.purchase_authorized_amount(v_req) then
     raise exception 'Avec les autres commandes de la demande, le montant validé serait dépassé : cette commande ne se rouvre pas.'
       using errcode = '22023';
   end if;
@@ -2070,9 +2102,15 @@ begin
   if p_order.ordered_by = auth.uid() then
     raise exception 'Celui qui a passé la commande ne reçoit pas la livraison.' using errcode = '42501';
   end if;
-  if p_order.status = 'CLOSED' then
+  -- Commande soldée : seulement pour corriger une réception annulée depuis.
+  if p_order.status = 'CLOSED'
+     and not exists (select 1 from public.purchase_receipts r
+                     where r.purchase_order_id = p_order.id and r.cancelled_at >= p_order.ended_at)
+     and not exists (select 1 from public.purchase_order_pharmacy_receipts l
+                     join public.pharmacy_receipts pr on pr.id = l.pharmacy_receipt_id
+                     where l.purchase_order_id = p_order.id and pr.cancelled_at >= p_order.ended_at) then
     raise exception 'Cette commande est soldée : demandez au responsable des achats de la rouvrir.' using errcode = '22023';
-  elsif p_order.status <> 'ISSUED' then
+  elsif p_order.status not in ('ISSUED', 'CLOSED') then
     raise exception 'Cette commande n''attend pas de livraison (à valider, refusée ou annulée).' using errcode = '22023';
   end if;
   if p_received_on > app.org_today(p_order.organization_id) or p_received_on < p_order.order_date then
@@ -2082,6 +2120,30 @@ begin
 end;
 $$;
 revoke all on function app.check_purchase_reception(public.purchase_orders, date) from public;
+
+-- Après la correction d'une réception d'une commande soldée : ce qui a été recommandé ailleurs entre-temps
+-- et ce qui est reçu ici ne dépassent pas la demande.
+create or replace function app.check_corrected_reception(p_order public.purchase_orders)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_name text;
+begin
+  if p_order.status = 'CLOSED' then
+    select i.description into v_name
+    from public.purchase_order_items i join public.purchase_request_items r on r.id = i.purchase_request_item_id
+    where i.purchase_order_id = p_order.id and app.purchase_item_ordered(r.id) > r.quantity limit 1;
+    if found then
+      raise exception '% : le reste a été recommandé ailleurs, la quantité reçue ici dépasserait la demande.', v_name
+        using errcode = '22023';
+    end if;
+  end if;
+end;
+$$;
+revoke all on function app.check_corrected_reception(public.purchase_orders) from public;
 
 -- receive_purchase_order : achats généraux. p_lines = [{order_item_id, quantity_received,
 -- quantity_rejected, reject_reason}]. Par le demandeur, ou par purchasing.receive (accueil).
@@ -2174,6 +2236,7 @@ begin
                                                quantity_received, quantity_rejected, reject_reason)
     values (v_order.organization_id, v_order.facility_id, v_row.id, p_order_id, v_item.id, v_qty, v_rejected, case when v_rejected > 0 then v_reason end);
   end loop;
+  perform app.check_corrected_reception(v_order);
   perform app.emit_event('purchasing.order_received', 'purchase_order', p_order_id, v_order.facility_id, '{}'::jsonb);
   return v_row;
 end;
@@ -2207,9 +2270,6 @@ begin
   if v_row.cancelled_at is not null then
     raise exception 'Cette réception est déjà annulée.' using errcode = '22023';
   end if;
-  if v_order.status <> 'ISSUED' then
-    raise exception 'La commande est soldée : demandez au responsable des achats de la rouvrir avant d''annuler la réception.' using errcode = '22023';
-  end if;
   if v_row.created_at < now() - interval '7 days' then
     raise exception 'Une réception ne s''annule que dans les 7 jours.' using errcode = '22023';
   end if;
@@ -2222,7 +2282,7 @@ begin
   return v_row;
 end;
 $$;
-comment on function public.cancel_purchase_receipt is 'Annule une réception mal saisie, dans les 7 jours, si la commande n''est pas soldée.';
+comment on function public.cancel_purchase_receipt is 'Annule une réception mal saisie, dans les 7 jours, même si la commande est soldée (la bonne quantité se saisit ensuite).';
 
 -- receive_pharmacy_order : livraison d'une commande de produits de santé. Même saisie que
 -- record_pharmacy_receipt (qui fait l'entrée en stock et tous ses contrôles) ; le fournisseur et la
@@ -2274,7 +2334,8 @@ begin
     join public.purchase_order_items i on i.purchase_order_id = p_order_id and jsonb_typeof(l) = 'object'
                                           and i.product_id::text = lower(l ->> 'product_id')
     join public.pharmacy_products p on p.id = i.product_id and p.units_per_purchase_unit <> i.units_per_unit
-    where coalesce(jsonb_typeof(l -> 'packs'), 'null') <> 'null' limit 1;
+    where coalesce(jsonb_typeof(l -> 'packs'), 'null') <> 'null' or coalesce(jsonb_typeof(l -> 'pack_cost'), 'null') <> 'null'
+    limit 1;
     if found then
       raise exception '% : le conditionnement a changé depuis la commande, saisissez la quantité et le coût en unités.', v_bad.name
         using errcode = '22023';
@@ -2314,9 +2375,10 @@ begin
   where i.purchase_order_id = p_order_id and app.purchase_item_received(i.id) > i.quantity::bigint * i.units_per_unit
   limit 1;
   if found then
-    raise exception '% : % unités reçues en tout pour % commandées. Ce qui est en plus (unités gratuites…) se reçoit à part, sans commande.',
+    raise exception '% : % unités reçues en tout pour % commandées. Ce qui est en plus (unités gratuites…) se reçoit à part, sans indiquer le numéro de commande.',
       v_bad.description, v_bad.received, v_bad.ordered using errcode = '22023';
   end if;
+  perform app.check_corrected_reception(v_order);
   perform app.emit_event('purchasing.order_received', 'purchase_order', p_order_id, v_order.facility_id, '{}'::jsonb);
   return v_row;
 end;

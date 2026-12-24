@@ -3755,14 +3755,14 @@ isOneToOne: false
                   ]
                 },"purchase_orders": {
                   Row: {
-                    "approval_amount": number | null,"created_at": string,"created_by": string | null,"delivery_fee": number,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"expected_on": string | null,"facility_id": string,"id": string,"issued_at": string | null,"kind": string,"notes": string | null,"order_date": string,"order_number": string,"ordered_at": string,"ordered_by": string,"organization_id": string,"payment_days": number | null,"purchase_request_id": string,"quote_id": string | null,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"requested_by": string,"selection_reason": string | null,"status": string,"submission_id": string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
+                    "approval_amount": number | null,"approval_order_ids": (string)[],"created_at": string,"created_by": string | null,"delivery_fee": number,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"expected_on": string | null,"facility_id": string,"id": string,"issued_at": string | null,"kind": string,"notes": string | null,"order_date": string,"order_number": string,"ordered_at": string,"ordered_by": string,"organization_id": string,"payment_days": number | null,"purchase_request_id": string,"quote_id": string | null,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"requested_by": string,"selection_reason": string | null,"status": string,"submission_id": string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approval_amount"?: number | null,"created_at"?: string,"created_by"?: string | null,"delivery_fee"?: number,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"expected_on"?: string | null,"facility_id": string,"id"?: string,"issued_at"?: string | null,"kind": string,"notes"?: string | null,"order_date": string,"order_number": string,"ordered_at"?: string,"ordered_by": string,"organization_id": string,"payment_days"?: number | null,"purchase_request_id": string,"quote_id"?: string | null,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"requested_by": string,"selection_reason"?: string | null,"status": string,"submission_id"?: string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"tax_amount": number,"total_amount": number,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_amount"?: number | null,"approval_order_ids"?: (string)[],"created_at"?: string,"created_by"?: string | null,"delivery_fee"?: number,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"expected_on"?: string | null,"facility_id": string,"id"?: string,"issued_at"?: string | null,"kind": string,"notes"?: string | null,"order_date": string,"order_number": string,"ordered_at"?: string,"ordered_by": string,"organization_id": string,"payment_days"?: number | null,"purchase_request_id": string,"quote_id"?: string | null,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"requested_by": string,"selection_reason"?: string | null,"status": string,"submission_id"?: string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"tax_amount": number,"total_amount": number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "approval_amount"?: number | null,"created_at"?: string,"created_by"?: string | null,"delivery_fee"?: number,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"expected_on"?: string | null,"facility_id"?: string,"id"?: string,"issued_at"?: string | null,"kind"?: string,"notes"?: string | null,"order_date"?: string,"order_number"?: string,"ordered_at"?: string,"ordered_by"?: string,"organization_id"?: string,"payment_days"?: number | null,"purchase_request_id"?: string,"quote_id"?: string | null,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"requested_by"?: string,"selection_reason"?: string | null,"status"?: string,"submission_id"?: string | null,"subtotal"?: number,"supplier_id"?: string,"supplier_name"?: string,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_amount"?: number | null,"approval_order_ids"?: (string)[],"created_at"?: string,"created_by"?: string | null,"delivery_fee"?: number,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"expected_on"?: string | null,"facility_id"?: string,"id"?: string,"issued_at"?: string | null,"kind"?: string,"notes"?: string | null,"order_date"?: string,"order_number"?: string,"ordered_at"?: string,"ordered_by"?: string,"organization_id"?: string,"payment_days"?: number | null,"purchase_request_id"?: string,"quote_id"?: string | null,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"requested_by"?: string,"selection_reason"?: string | null,"status"?: string,"submission_id"?: string | null,"subtotal"?: number,"supplier_id"?: string,"supplier_name"?: string,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -6236,6 +6236,7 @@ isOneToOne: false
 "create_purchase_order":
 { Args: { "p_delivery_fee"?: number,"p_expected_on"?: string,"p_expected_total": number,"p_lines": Json,"p_notes"?: string,"p_purchase_request_id": string,"p_selection_reason"?: string,"p_submission_id"?: string,"p_supplier_id": string }; Returns: {
               "approval_amount": number | null,
+"approval_order_ids": (string)[],
 "created_at": string,
 "created_by": string | null,
 "delivery_fee": number,
@@ -6311,6 +6312,7 @@ isOneToOne: false
 "decide_purchase_order":
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "approval_amount": number | null,
+"approval_order_ids": (string)[],
 "created_at": string,
 "created_by": string | null,
 "delivery_fee": number,
@@ -6518,6 +6520,7 @@ isOneToOne: false
 "end_purchase_order":
 { Args: { "p_id": string,"p_reason": string }; Returns: {
               "approval_amount": number | null,
+"approval_order_ids": (string)[],
 "created_at": string,
 "created_by": string | null,
 "delivery_fee": number,
@@ -8077,6 +8080,7 @@ isOneToOne: false
 "reopen_purchase_order":
 { Args: { "p_id": string,"p_reason": string }; Returns: {
               "approval_amount": number | null,
+"approval_order_ids": (string)[],
 "created_at": string,
 "created_by": string | null,
 "delivery_fee": number,
