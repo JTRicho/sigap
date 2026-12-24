@@ -16,6 +16,8 @@ create table public.asset_inventories (
   count_date       date         not null,
   -- Vide : tout l'établissement.
   service_id       uuid         references public.services (id),
+  -- Seulement les biens dont la fiche ne dit pas le service.
+  unassigned       boolean      not null default false,
   -- OPEN comptage en cours ; SUBMITTED attend le directeur financier ; CLOSED validé ; CANCELLED abandonné.
   status           varchar(10)  not null default 'OPEN' check (status in ('OPEN', 'SUBMITTED', 'CLOSED', 'CANCELLED')),
   opened_by        uuid         not null references public.profiles (id),
@@ -35,6 +37,7 @@ create table public.asset_inventories (
   constraint asset_inventories_number_unique unique (organization_id, inventory_number),
   constraint asset_inventories_same_facility unique (id, facility_id),
   constraint asset_inventories_facility foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
+  constraint asset_inventories_scope check (not (unassigned and service_id is not null)),
   constraint asset_inventories_submitted check (num_nonnulls(submitted_by, submitted_at) in (0, 2)
                                                 and case status when 'OPEN' then submitted_by is null when 'CANCELLED' then true else submitted_by is not null end),
   constraint asset_inventories_decided check (num_nonnulls(decided_by, decided_at) = case when status in ('CLOSED', 'CANCELLED') then 2 else 0 end),
@@ -42,11 +45,13 @@ create table public.asset_inventories (
   constraint asset_inventories_two_people check (opened_by = any (counters) and (status <> 'CLOSED' or decided_by <> all (counters)))
 );
 comment on table public.asset_inventories is 'Inventaires physiques des immobilisations : comptés par le comptable, validés par une autre personne.';
-create unique index asset_inventories_one_open on public.asset_inventories (facility_id) where status in ('OPEN', 'SUBMITTED');
+-- Un seul comptage à la fois ; un inventaire qui attend sa validation n'empêche pas de compter le service suivant.
+create unique index asset_inventories_one_open on public.asset_inventories (facility_id) where status = 'OPEN';
 create index asset_inventories_facility_idx on public.asset_inventories (facility_id, count_date desc);
 create index asset_inventories_service_idx on public.asset_inventories (service_id);
 
 create table public.asset_inventory_lines (
+  id                  uuid         not null default gen_random_uuid() unique,
   inventory_id        uuid         not null,
   asset_id            uuid         not null,
   organization_id     uuid         not null references public.organizations (id),
@@ -55,6 +60,8 @@ create table public.asset_inventory_lines (
   expected_service_id uuid         references public.services (id),
   expected_location   varchar(150),
   expected_condition  varchar(10)  not null,
+  -- Hors de la liste de départ, mais vu pendant le comptage : un bien d'un autre service, par exemple.
+  added               boolean      not null default false,
   -- Vide : pas encore compté.
   result              varchar(10)  check (result in ('FOUND', 'MISSING')),
   found_service_id    uuid         references public.services (id),
@@ -66,6 +73,7 @@ create table public.asset_inventory_lines (
   primary key (inventory_id, asset_id),
   constraint asset_inventory_lines_inventory foreign key (inventory_id, facility_id) references public.asset_inventories (id, facility_id),
   constraint asset_inventory_lines_asset foreign key (asset_id, facility_id) references public.assets (id, facility_id),
+  constraint asset_inventory_lines_added check (not added or result is not distinct from 'FOUND'),
   constraint asset_inventory_lines_counted check (num_nonnulls(counted_by, counted_at) = case when result is null then 0 else 2 end),
   constraint asset_inventory_lines_found check ((result is not distinct from 'FOUND') = (found_condition is not null)
                                                 and (found_condition is not null or num_nonnulls(found_service_id, found_location) = 0))
@@ -108,8 +116,9 @@ begin
     else
       select i.status into v_status from public.asset_inventories i
       where i.id = (case tg_op when 'INSERT' then to_jsonb(new) else to_jsonb(old) end ->> 'inventory_id')::uuid;
+      -- Un bien de la liste de départ n'en sort pas.
       if tg_table_name = 'asset_inventory_lines' and tg_op = 'DELETE' then
-        v_status := 'CLOSED';
+        v_status := case when (to_jsonb(old) ->> 'added')::boolean then v_status else 'CLOSED' end;
       end if;
     end if;
     if v_status = 'OPEN' then
@@ -184,7 +193,7 @@ begin
 end;
 $$;
 
-create or replace function public.start_asset_inventory(p_facility_id uuid, p_count_date date, p_service_id uuid default null)
+create or replace function public.start_asset_inventory(p_facility_id uuid, p_count_date date, p_service_id uuid default null, p_unassigned boolean default false)
 returns public.asset_inventories
 language plpgsql
 security definer
@@ -201,17 +210,20 @@ begin
     raise exception 'Ce service n''est pas dans cet établissement.' using errcode = '22023';
   end if;
   perform app.lock_accounting(v_org);
-  if exists (select 1 from public.asset_inventories i where i.facility_id = p_facility_id and i.status in ('OPEN', 'SUBMITTED')) then
-    raise exception 'Un inventaire est déjà en cours : terminez-le ou abandonnez-le d''abord.' using errcode = '22023';
+  if p_service_id is not null and coalesce(p_unassigned, false) then
+    raise exception 'Choisissez un service, ou les biens sans service.' using errcode = '22023';
   end if;
-  insert into public.asset_inventories (organization_id, facility_id, count_date, service_id, opened_by, counters)
-  values (v_org, p_facility_id, p_count_date, p_service_id, auth.uid(), array[auth.uid()]) returning * into v_row;
+  if exists (select 1 from public.asset_inventories i where i.facility_id = p_facility_id and i.status = 'OPEN') then
+    raise exception 'Un comptage est déjà en cours : terminez-le ou abandonnez-le d''abord.' using errcode = '22023';
+  end if;
+  insert into public.asset_inventories (organization_id, facility_id, count_date, service_id, unassigned, opened_by, counters)
+  values (v_org, p_facility_id, p_count_date, p_service_id, coalesce(p_unassigned, false), auth.uid(), array[auth.uid()]) returning * into v_row;
   -- Un logiciel (21) ne se compte pas.
   insert into public.asset_inventory_lines (inventory_id, asset_id, organization_id, facility_id, expected_service_id, expected_location, expected_condition)
   select v_row.id, a.id, v_org, p_facility_id, a.service_id, a.location, a.condition
   from public.assets a join public.accounting_accounts n on n.id = a.asset_account_id
   where a.facility_id = p_facility_id and a.status = 'ACTIVE' and a.acquisition_date <= p_count_date and n.account_number !~ '^21'
-    and (p_service_id is null or a.service_id = p_service_id);
+    and (p_service_id is null or a.service_id = p_service_id) and (not v_row.unassigned or a.service_id is null);
   if not found then
     raise exception 'Aucun bien à compter pour ce choix.' using errcode = '22023';
   end if;
@@ -220,10 +232,11 @@ begin
 end;
 $$;
 comment on function public.start_asset_inventory is
-  'Ouvre un inventaire physique, pour tout l''établissement ou un service : la liste des biens est figée (asset.record).';
+  'Ouvre un inventaire physique, pour tout l''établissement, un service ou les biens sans service : la liste des biens est figée (asset.record).';
 
 -- p_lines = [{asset_id, result, service_id, location, condition, note}] ; result FOUND, MISSING, ou vide pour effacer. Un bien vu sans
--- autre précision est à sa place, dans l'état connu.
+-- autre précision est à sa place, dans l'état connu. Un bien du registre absent de la liste s'y ajoute quand il est vu : il est peut-être
+-- arrivé d'un autre service.
 create or replace function public.count_assets(p_inventory_id uuid, p_lines jsonb)
 returns integer
 language plpgsql
@@ -247,18 +260,48 @@ begin
     end if;
     select l.* into v_line from public.asset_inventory_lines l
     where l.inventory_id = p_inventory_id and l.asset_id = app.json_uuid(v_rec.line, 'asset_id', 'Bien');
-    if v_line.asset_id is null then
-      raise exception 'Ce bien n''est pas dans cet inventaire.' using errcode = '22023';
-    end if;
     v_result := app.json_text(v_rec.line, 'result', 10, 'Résultat');
     if v_result not in ('FOUND', 'MISSING') then
       raise exception 'Résultat inconnu.' using errcode = '22023';
+    end if;
+    if v_line.asset_id is null then
+      select a.* into v_place from public.assets a where a.id = app.json_uuid(v_rec.line, 'asset_id', 'Bien') and a.facility_id = v_inventory.facility_id;
+      if v_place.id is null or v_result is distinct from 'FOUND' then
+        raise exception 'Ce bien n''est pas dans cet inventaire.' using errcode = '22023';
+      elsif v_place.status <> 'ACTIVE' then
+        raise exception 'La fiche de ce bien %.', case v_place.status when 'TO_VALIDATE' then 'attend encore sa validation : il se comptera après'
+          when 'REFUSED' then 'a été refusée : corrigez-la d''abord' when 'DISPOSED' then 'dit qu''il est sorti du registre : si vous l''avez sous les yeux, il faut annuler sa sortie'
+          else 'a été annulée' end using errcode = '22023';
+      elsif v_place.acquisition_date > v_inventory.count_date then
+        raise exception 'Ce bien a été acheté après la date de l''inventaire.' using errcode = '22023';
+      elsif exists (select 1 from public.accounting_accounts n where n.id = v_place.asset_account_id and n.account_number ~ '^21') then
+        raise exception 'Un logiciel ne se compte pas.' using errcode = '22023';
+      end if;
+      v_line := null;
+      v_line.asset_id := v_place.id;
+      v_line.expected_service_id := v_place.service_id;
+      v_line.expected_location := v_place.location;
+      v_line.expected_condition := v_place.condition;
+      v_line.added := true;
+    elsif v_line.added and v_result is distinct from 'FOUND' then
+      delete from public.asset_inventory_lines where id = v_line.id;
+      v_done := v_done + 1;
+      continue;
     end if;
     v_place := null;
     if v_result = 'FOUND' then
       v_place.facility_id := v_inventory.facility_id;
       v_place := app.read_asset_place(v_place, jsonb_build_object('service_id', v_line.expected_service_id, 'location', v_line.expected_location,
                                                                   'condition', v_line.expected_condition) || v_rec.line, '');
+    end if;
+    if v_line.id is null then
+      insert into public.asset_inventory_lines (inventory_id, asset_id, organization_id, facility_id, expected_service_id, expected_location, expected_condition, added,
+                                                result, found_service_id, found_location, found_condition, note, counted_by, counted_at)
+      values (p_inventory_id, v_line.asset_id, v_inventory.organization_id, v_inventory.facility_id, v_line.expected_service_id, v_line.expected_location,
+              v_line.expected_condition, true, v_result, v_place.service_id, v_place.location, v_place.condition, app.json_text(v_rec.line, 'note', 300, 'Remarque'),
+              auth.uid(), clock_timestamp());
+      v_done := v_done + 1;
+      continue;
     end if;
     update public.asset_inventory_lines
        set result = v_result, found_service_id = v_place.service_id, found_location = v_place.location, found_condition = v_place.condition,
@@ -270,7 +313,7 @@ begin
   return v_done;
 end;
 $$;
-comment on function public.count_assets is 'Note les biens vus ou pas trouvés pendant un inventaire ouvert (asset.record).';
+comment on function public.count_assets is 'Note les biens vus ou pas trouvés pendant un inventaire ouvert ; un bien vu hors de la liste s''y ajoute (asset.record).';
 
 create or replace function public.add_asset_inventory_extra(p_inventory_id uuid, p_description text, p_location text default null)
 returns public.asset_inventory_extras
@@ -365,6 +408,11 @@ begin
     if auth.uid() = any (v_row.counters) then
       raise exception 'Celui qui a compté ne valide pas l''inventaire.' using errcode = '42501';
     end if;
+    -- Une sortie annulée pendant l'attente remet au registre un bien que personne n'a compté.
+    if exists (select 1 from public.asset_inventory_lines l join public.assets a on a.id = l.asset_id
+               where l.inventory_id = p_id and l.result is null and a.status = 'ACTIVE') then
+      raise exception 'Un bien revenu au registre n''est pas compté : rendez l''inventaire au comptage.' using errcode = '22023';
+    end if;
     for v_rec in
       select l.* from public.asset_inventory_lines l
       where l.inventory_id = p_id and l.result = 'FOUND'
@@ -372,18 +420,31 @@ begin
       order by l.asset_id
     loop
       select a.* into v_asset from public.assets a where a.id = v_rec.asset_id for update;
-      -- Déplacé depuis le comptage, ou après la date de l'inventaire : le plus récent fait foi.
-      continue when v_asset.status <> 'ACTIVE'
-        or (v_asset.service_id, v_asset.location, v_asset.condition) is not distinct from (v_rec.found_service_id, v_rec.found_location, v_rec.found_condition)
-        or exists (select 1 from public.asset_movements m where m.asset_id = v_asset.id and (m.moved_on > v_row.count_date or m.created_at > v_rec.counted_at));
-      update public.assets set service_id = v_rec.found_service_id, location = v_rec.found_location, condition = v_rec.found_condition
-      where id = v_asset.id returning * into v_asset;
-      perform app.insert_asset_movement(v_asset, v_row.count_date, 'Inventaire ' || v_row.inventory_number || coalesce(' : ' || left(v_rec.note, 240), ''));
+      -- Changé depuis qu'il a été vu : la fiche fait foi.
+      continue when v_asset.status <> 'ACTIVE' or exists (select 1 from public.asset_movements m where m.asset_id = v_asset.id and m.created_at > v_rec.counted_at);
+      -- Seul ce qui a été vu différent change : le reste a pu bouger pendant le comptage.
+      if v_rec.found_service_id is distinct from v_rec.expected_service_id then
+        v_asset.service_id := v_rec.found_service_id;
+        v_asset.location := v_rec.found_location;
+      elsif v_rec.found_location is distinct from v_rec.expected_location then
+        v_asset.location := v_rec.found_location;
+      end if;
+      if v_rec.found_condition <> v_rec.expected_condition then
+        v_asset.condition := v_rec.found_condition;
+      end if;
+      update public.assets a set service_id = v_asset.service_id, location = v_asset.location, condition = v_asset.condition
+      where a.id = v_asset.id and (a.service_id, a.location, a.condition) is distinct from (v_asset.service_id, v_asset.location, v_asset.condition);
+      continue when not found;
+      perform app.insert_asset_movement(v_asset, greatest(v_row.count_date, (select max(m.moved_on) from public.asset_movements m where m.asset_id = v_asset.id)),
+                                        'Inventaire ' || v_row.inventory_number || coalesce(' : ' || left(v_rec.note, 240), ''));
     end loop;
     update public.asset_inventories set status = 'CLOSED', decided_by = auth.uid(), decided_at = now() where id = p_id returning * into v_row;
   elsif p_decision = 'OPEN' then
     if v_reason is null and not app.has_permission('asset.record', v_row.facility_id) then
       raise exception 'Indiquez ce qu''il faut recompter.' using errcode = '22023';
+    end if;
+    if exists (select 1 from public.asset_inventories i where i.facility_id = v_row.facility_id and i.status = 'OPEN') then
+      raise exception 'Un autre comptage est en cours : il doit d''abord se terminer.' using errcode = '22023';
     end if;
     update public.asset_inventories set status = 'OPEN', submitted_by = null, submitted_at = null, return_reason = v_reason where id = p_id returning * into v_row;
   else
@@ -411,7 +472,7 @@ declare
   v_org uuid := app.require_asset_permission(p_facility_id, 'asset.view');
 begin
   return query
-  select i.id, i.inventory_number::text, i.count_date, s.name::text, i.status::text, app.person_name(i.opened_by), app.person_name(i.decided_by), i.decided_at,
+  select i.id, i.inventory_number::text, i.count_date, case when i.unassigned then 'Biens sans service' else s.name::text end, i.status::text, app.person_name(i.opened_by), app.person_name(i.decided_by), i.decided_at,
          l.total, l.counted, l.missing, l.changed, (select count(*) from public.asset_inventory_extras x where x.inventory_id = i.id)
   from public.asset_inventories i
   left join public.services s on s.id = i.service_id
@@ -437,9 +498,11 @@ as $$
 declare
   v_row public.asset_inventories := app.read_asset_inventory(p_id);
 begin
+  -- Valeurs nettes au jour de l'inventaire : le procès-verbal réimprimé plus tard dit la même chose.
   return jsonb_build_object(
     'id', v_row.id, 'inventory_number', v_row.inventory_number, 'count_date', v_row.count_date, 'status', v_row.status, 'updated_at', v_row.updated_at,
-    'service_name', (select s.name from public.services s where s.id = v_row.service_id),
+    'service_id', v_row.service_id,
+    'service_name', case when v_row.unassigned then 'Biens sans service' else (select s.name from public.services s where s.id = v_row.service_id) end,
     'opened_by_name', app.person_name(v_row.opened_by), 'submitted_by_name', app.person_name(v_row.submitted_by), 'submitted_at', v_row.submitted_at,
     'decided_by_name', app.person_name(v_row.decided_by), 'decided_at', v_row.decided_at, 'return_reason', v_row.return_reason,
     'cancel_reason', v_row.cancel_reason, 'has_counted', auth.uid() = any (v_row.counters),
@@ -447,16 +510,17 @@ begin
     'lines', coalesce((
       select jsonb_agg(jsonb_build_object(
         'asset_id', a.id, 'asset_number', a.asset_number, 'name', a.name, 'tag', a.tag, 'serial_number', a.serial_number, 'category_name', c.name,
-        'asset_status', a.status, 'cost', a.cost, 'net_value', a.cost - b.accumulated,
+        'asset_status', a.status, 'cost', a.cost, 'net_value', a.cost - app.asset_accumulated(a.id, v_row.count_date),
         'has_disposal', exists (select 1 from public.asset_disposals d where d.asset_id = a.id and d.status in ('TO_VALIDATE', 'CONFIRMED')),
         'expected_service_id', l.expected_service_id, 'expected_service_name', e.name, 'expected_location', l.expected_location,
-        'expected_condition', l.expected_condition, 'result', l.result, 'found_service_id', l.found_service_id, 'found_service_name', f.name,
+        'expected_condition', l.expected_condition, 'added', l.added,
+        'moved_since', exists (select 1 from public.asset_movements m where m.asset_id = a.id and m.created_at > l.counted_at and m.created_at < coalesce(v_row.decided_at, 'infinity')),
+        'result', l.result, 'found_service_id', l.found_service_id, 'found_service_name', f.name,
         'found_location', l.found_location, 'found_condition', l.found_condition, 'note', l.note, 'counted_by_name', app.person_name(l.counted_by),
         'counted_at', l.counted_at) order by e.name nulls last, l.expected_location nulls last, a.asset_number)
       from public.asset_inventory_lines l
       join public.assets a on a.id = l.asset_id
       join public.asset_categories c on c.id = a.category_id
-      cross join lateral app.asset_booked(a.id) b
       left join public.services e on e.id = l.expected_service_id
       left join public.services f on f.id = l.found_service_id
       where l.inventory_id = p_id), '[]'::jsonb),
@@ -466,6 +530,27 @@ begin
 end;
 $$;
 comment on function public.get_asset_inventory is 'Un inventaire physique, ses biens et ce qui a été vu (asset.view).';
+
+-- Dernier comptage validé de chaque bien ; en un seul objet, comme plus haut.
+create or replace function public.asset_last_counts(p_facility_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid := app.require_asset_permission(p_facility_id, 'asset.view');
+begin
+  return coalesce((
+    select jsonb_object_agg(x.asset_id, jsonb_build_object('count_date', x.count_date, 'result', x.result))
+    from (select distinct on (l.asset_id) l.asset_id, i.count_date, l.result
+          from public.asset_inventory_lines l join public.asset_inventories i on i.id = l.inventory_id
+          where i.organization_id = v_org and i.facility_id = p_facility_id and i.status = 'CLOSED' and l.result is not null
+          order by l.asset_id, i.count_date desc, l.counted_at desc) x), '{}'::jsonb);
+end;
+$$;
+comment on function public.asset_last_counts is 'Dernier inventaire validé de chaque bien : la date, et s''il a été vu (asset.view).';
 
 -- -----------------------------------------------------------------------------
 -- Plusieurs biens à la fois : tout passe, ou rien. Chaque bien repasse par la fonction qui le traite seul, avec ses contrôles.
@@ -479,6 +564,8 @@ as $$
 declare
   v_rec   record;
   v_asset public.assets;
+  v_new   public.assets;
+  v_place jsonb;
   v_done  integer := 0;
 begin
   if p_assets is null or jsonb_typeof(p_assets) <> 'array' or jsonb_array_length(p_assets) not between 1 and 200 then
@@ -493,13 +580,20 @@ begin
       raise exception '% : la fiche a changé entre-temps. Relisez-la.', v_asset.asset_number using errcode = '40001';
     end if;
     begin
-      perform public.move_asset(v_asset.id, jsonb_build_object('service_id', v_asset.service_id, 'location', v_asset.location, 'custodian', v_asset.custodian,
-                                                               'condition', v_asset.condition) || p_changes, p_moved_on, p_note, v_rec.updated_at::timestamptz);
+      v_place := jsonb_build_object('service_id', v_asset.service_id, 'location', v_asset.location, 'custodian', v_asset.custodian, 'condition', v_asset.condition) || p_changes;
+      v_new := app.read_asset_place(v_asset, v_place, '');
+      -- Dans un lot, un bien déjà à sa nouvelle place n'arrête pas les autres.
+      continue when jsonb_array_length(p_assets) > 1 and v_asset.updated_at = v_rec.updated_at::timestamptz
+        and (v_new.service_id, v_new.location, v_new.custodian, v_new.condition) is not distinct from (v_asset.service_id, v_asset.location, v_asset.custodian, v_asset.condition);
+      perform public.move_asset(v_asset.id, v_place, p_moved_on, p_note, v_rec.updated_at::timestamptz);
     exception when sqlstate '22023' or sqlstate '40001' then
       raise exception '% : %', v_asset.asset_number, sqlerrm using errcode = sqlstate;
     end;
     v_done := v_done + 1;
   end loop;
+  if v_done = 0 then
+    raise exception 'Rien n''a changé : ces biens sont déjà à cette place.' using errcode = '22023';
+  end if;
   return v_done;
 end;
 $$;
@@ -538,8 +632,8 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_id     uuid;
-  v_number text;
+  v_id    uuid;
+  v_asset public.assets;
 begin
   if p_accept is null then
     raise exception 'Décision inconnue.' using errcode = '22023';
@@ -547,20 +641,23 @@ begin
   if coalesce(cardinality(p_plan_ids), 0) + coalesce(cardinality(p_disposal_ids), 0) not between 1 and 200 then
     raise exception 'Choisissez de 1 à 200 demandes.' using errcode = '22023';
   end if;
+  perform app.optional_text(p_reason, 300, 'Motif');
   foreach v_id in array coalesce(p_plan_ids, '{}') loop
+    -- Lu avec les droits de la personne : un message ne nomme jamais un bien qu'elle ne voit pas.
+    v_asset := app.read_asset((select p.asset_id from public.asset_plans p where p.id = v_id));
     begin
       perform public.decide_asset_plan(v_id, case when p_accept then 'ACTIVE' else 'REFUSED' end, p_reason);
     exception when sqlstate '22023' or sqlstate '42501' then
-      select a.asset_number into v_number from public.asset_plans p join public.assets a on a.id = p.asset_id where p.id = v_id;
-      raise exception '% : %', v_number, sqlerrm using errcode = sqlstate;
+      raise exception '% : %', v_asset.asset_number, sqlerrm using errcode = sqlstate;
     end;
   end loop;
   foreach v_id in array coalesce(p_disposal_ids, '{}') loop
+    -- Lu avec les droits de la personne : un message ne nomme jamais un bien qu'elle ne voit pas.
+    v_asset := app.read_asset((select d.asset_id from public.asset_disposals d where d.id = v_id));
     begin
       perform public.decide_asset_disposal(v_id, case when p_accept then 'CONFIRMED' else 'REFUSED' end, p_reason);
     exception when sqlstate '22023' or sqlstate '42501' then
-      select a.asset_number into v_number from public.asset_disposals d join public.assets a on a.id = d.asset_id where d.id = v_id;
-      raise exception '% : %', v_number, sqlerrm using errcode = sqlstate;
+      raise exception '% : %', v_asset.asset_number, sqlerrm using errcode = sqlstate;
     end;
   end loop;
   return coalesce(cardinality(p_plan_ids), 0) + coalesce(cardinality(p_disposal_ids), 0);
@@ -568,6 +665,21 @@ end;
 $$;
 comment on function public.decide_asset_requests is
   'Valide ou refuse plusieurs demandes à la fois : mises en service, révisions et sorties (asset.validate).';
+
+-- Un don dit à qui, comme une vente.
+create or replace function app.check_asset_recipient()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.disposal_type = 'DONATION' and new.buyer is null then
+    raise exception 'Indiquez à qui le bien est donné.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+create trigger check_recipient before insert on public.asset_disposals for each row execute function app.check_asset_recipient();
 
 -- -----------------------------------------------------------------------------
 -- Lectures
@@ -662,16 +774,17 @@ begin
         select a.id, 'IN', (select min(s.day) from sources s where s.asset_id = a.id), 0, a.opening_accumulated
         from public.assets a where a.facility_id = p_facility_id and a.organization_id = v_org and a.status in ('ACTIVE', 'DISPOSED') and a.opening_accumulated > 0
         union all
+        -- Une fiche annulée garde ce qu'elle avait passé, puis sa reprise : le tableau d'une année close ne change pas.
         select l.asset_id, 'IN', e.entry_date, 0, l.amount
         from public.asset_depreciation_lines l
-        join public.assets a on a.id = l.asset_id and a.status in ('ACTIVE', 'DISPOSED')
+        join public.assets a on a.id = l.asset_id and a.status in ('ACTIVE', 'DISPOSED', 'CANCELLED')
         join public.accounting_entries e on e.source_type = 'DEPRECIATION' and e.source_id = l.depreciation_id and e.source_event = 'POST'
         where l.organization_id = v_org and l.facility_id = p_facility_id
         union all
         -- Une sortie annulée revient, à la date de son annulation.
         select d.asset_id, 'OUT', e.entry_date, x.sign * d.cost, x.sign * d.accumulated
         from public.asset_disposals d
-        join public.assets a on a.id = d.asset_id and a.status in ('ACTIVE', 'DISPOSED')
+        join public.assets a on a.id = d.asset_id and a.status in ('ACTIVE', 'DISPOSED', 'CANCELLED')
         join public.accounting_entries e on e.source_type = 'ASSET_DISPOSAL' and e.source_id = d.id
         cross join lateral (select case e.source_event when 'POST' then -1 else 1 end as sign) x
         where d.organization_id = v_org and d.facility_id = p_facility_id
@@ -685,7 +798,8 @@ begin
         from events v where v.day <= p_to group by v.asset_id
       )
       select jsonb_agg(jsonb_build_object(
-        'asset_id', a.id, 'asset_number', a.asset_number, 'name', a.name, 'category_name', c.name, 'account_number', n.account_number,
+        'asset_id', a.id, 'asset_number', a.asset_number, 'name', a.name || case a.status when 'CANCELLED' then ' (fiche annulée depuis)' else '' end,
+        'category_name', c.name, 'account_number', n.account_number,
         'account_name', n.account_name, 'depreciation_account_number', m.account_number, 'acquisition_date', a.acquisition_date,
         'in_service_date', a.in_service_date, 'cost_start', t.cost_start, 'cost_in', t.cost_in, 'cost_out', t.cost_out,
         'accumulated_start', t.accumulated_start, 'accumulated_in', t.accumulated_in, 'accumulated_out', t.accumulated_out)
@@ -698,17 +812,19 @@ begin
       -- Sorti avant la période : plus rien à montrer.
       where num_nonnulls(nullif(t.cost_start, 0), nullif(t.cost_in, 0), nullif(t.cost_out, 0), nullif(t.accumulated_start, 0), nullif(t.accumulated_in, 0),
                          nullif(t.accumulated_out, 0)) > 0), '[]'::jsonb),
+    -- Une sortie annulée la même année ne se montre pas ; annulée une année suivante, elle y revient en négatif.
     'disposals', coalesce((
       select jsonb_agg(jsonb_build_object(
         'disposal_id', d.id, 'disposal_number', d.disposal_number, 'asset_id', a.id, 'asset_number', a.asset_number, 'name', a.name,
-        'disposal_type', d.disposal_type, 'disposal_date', d.disposal_date, 'cost', d.cost, 'accumulated', d.accumulated, 'price', d.price)
-        order by d.disposal_date, d.disposal_number)
+        'disposal_type', d.disposal_type, 'disposal_date', d.disposal_date, 'cost', x.sign * d.cost, 'accumulated', x.sign * d.accumulated, 'price', x.sign * d.price,
+        'is_reversal', x.sign < 0) order by d.disposal_date, d.disposal_number)
       from public.asset_disposals d
       join public.assets a on a.id = d.asset_id
       join public.accounting_entries e on e.source_type = 'ASSET_DISPOSAL' and e.source_id = d.id and e.source_event = 'POST'
-      where d.organization_id = v_org and d.facility_id = p_facility_id and e.entry_date between p_from and p_to
-        and not exists (select 1 from public.accounting_entries x where x.source_type = 'ASSET_DISPOSAL' and x.source_id = d.id and x.source_event = 'CANCEL'
-                          and x.entry_date <= p_to)), '[]'::jsonb),
+      left join public.accounting_entries r on r.source_type = 'ASSET_DISPOSAL' and r.source_id = d.id and r.source_event = 'CANCEL' and r.entry_date <= p_to
+      cross join lateral (select case when e.entry_date between p_from and p_to and r.id is null then 1
+                                      when e.entry_date < p_from and r.entry_date >= p_from then -1 end as sign) x
+      where d.organization_id = v_org and d.facility_id = p_facility_id and x.sign is not null), '[]'::jsonb),
     -- Ce que dit la comptabilité à la fin de la période.
     'ledger', coalesce((
       select jsonb_agg(jsonb_build_object('account_number', z.account_number, 'account_name', z.account_name, 'balance', z.balance) order by z.account_number)
@@ -717,6 +833,16 @@ begin
             join public.accounting_entry_lines l on l.account_id = a.id
             join public.accounting_entries e on e.id = l.accounting_entry_id
             where a.organization_id = v_org and a.account_number ~ '^2([1-4]|8)' and a.account_number !~ '^2[1-4]9' and e.status = 'POSTED'
+              and e.facility_id = p_facility_id and e.entry_date <= p_to
+            group by a.account_number, a.account_name) z where z.balance <> 0), '[]'::jsonb),
+    -- Au bilan, mais hors de ce tableau : en cours, avances, titres et prêts, dépréciations.
+    'excluded', coalesce((
+      select jsonb_agg(jsonb_build_object('account_number', z.account_number, 'account_name', z.account_name, 'balance', z.balance) order by z.account_number)
+      from (select a.account_number, a.account_name, sum(l.debit - l.credit) as balance
+            from public.accounting_accounts a
+            join public.accounting_entry_lines l on l.account_id = a.id
+            join public.accounting_entries e on e.id = l.accounting_entry_id
+            where a.organization_id = v_org and a.account_number ~ '^2' and (a.account_number !~ '^2([1-4]|8)' or a.account_number ~ '^2[1-4]9') and e.status = 'POSTED'
               and e.facility_id = p_facility_id and e.entry_date <= p_to
             group by a.account_number, a.account_name) z where z.balance <> 0), '[]'::jsonb));
 end;
@@ -733,12 +859,22 @@ language sql
 stable
 set search_path = ''
 as $$
-  -- Compté pendant l'année, ou dans les trois mois qui suivent.
+  -- Compté à partir du quatrième mois, et jusqu'à trois mois après la fin : un comptage de février vaut pour l'année d'avant, pas pour les deux.
   select 'ASSET_INVENTORY_MISSING', false, count(*), min(a.asset_number)
   from public.assets a join public.accounting_accounts n on n.id = a.asset_account_id
   where a.organization_id = p_org and a.status = 'ACTIVE' and a.acquisition_date <= p_end and n.account_number !~ '^21'
     and not exists (select 1 from public.asset_inventory_lines l join public.asset_inventories i on i.id = l.inventory_id
-                    where l.asset_id = a.id and i.status = 'CLOSED' and i.count_date between p_start and (p_end + interval '3 months')::date)
+                    where l.asset_id = a.id and i.status = 'CLOSED' and l.result is not null
+                      and i.count_date between (p_start + interval '3 months')::date and (p_end + interval '3 months')::date)
+  having count(*) > 0
+  union all
+  -- Pas trouvé la dernière fois qu'on l'a cherché, et toujours au registre.
+  select 'ASSET_NOT_FOUND', false, count(*), min(a.asset_number)
+  from public.assets a
+  cross join lateral (select l.result from public.asset_inventory_lines l join public.asset_inventories i on i.id = l.inventory_id
+                      where l.asset_id = a.id and i.status = 'CLOSED' and l.result is not null and i.count_date <= (p_end + interval '3 months')::date
+                      order by i.count_date desc, l.counted_at desc limit 1) c
+  where a.organization_id = p_org and a.status = 'ACTIVE' and a.acquisition_date <= p_end and c.result = 'MISSING'
   having count(*) > 0
 $$;
 
@@ -764,18 +900,27 @@ language plpgsql
 set search_path = ''
 as $$
 declare
-  v_id uuid;
+  v_model record;
+  v_id    uuid;
 begin
-  insert into public.accounting_entry_templates (organization_id, name, journal_id, description)
-  select p_org, 'Encaissement d''un bien vendu', j.id, 'Prix de vente d''un bien reçu en banque' from public.accounting_journals j
-  where j.organization_id = p_org and j.code = 'BQ'
-    and (select count(*) from public.accounting_accounts a
-         where a.organization_id = p_org and a.account_number in ('5211', '485') and a.allows_posting and a.is_active) = 2
-  on conflict do nothing returning id into v_id;
-  insert into public.accounting_entry_template_lines (organization_id, template_id, line_number, account_id, side)
-  select p_org, v_id, x.n, a.id, x.side from (values (1, '5211', 'DEBIT'), (2, '485', 'CREDIT')) x (n, number, side)
-  join public.accounting_accounts a on a.organization_id = p_org and a.account_number = x.number
-  where v_id is not null;
+  for v_model in
+    select * from (values
+      ('Encaissement d''un bien vendu', 'Prix de vente d''un bien reçu en banque', 'BQ', '5211', '485'),
+      -- Le tiroir a déjà reçu l'argent : il est passé en excédent de caisse à la clôture de la session.
+      ('Bien vendu payé en espèces à la caisse', 'Une fois la caisse validée : l''excédent devient le prix de vente', 'OD', '75881', '485')) x (name, description, journal, debit, credit)
+  loop
+    v_id := null;
+    insert into public.accounting_entry_templates (organization_id, name, journal_id, description)
+    select p_org, v_model.name, j.id, v_model.description from public.accounting_journals j
+    where j.organization_id = p_org and j.code = v_model.journal
+      and (select count(*) from public.accounting_accounts a
+           where a.organization_id = p_org and a.account_number in (v_model.debit, v_model.credit) and a.allows_posting and a.is_active) = 2
+    on conflict do nothing returning id into v_id;
+    insert into public.accounting_entry_template_lines (organization_id, template_id, line_number, account_id, side)
+    select p_org, v_id, x.n, a.id, x.side from (values (1, v_model.debit, 'DEBIT'), (2, v_model.credit, 'CREDIT')) x (n, number, side)
+    join public.accounting_accounts a on a.organization_id = p_org and a.account_number = x.number
+    where v_id is not null;
+  end loop;
 end;
 $$;
 create or replace function app.install_asset_template_on_start()
@@ -798,13 +943,13 @@ declare
   f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-             and p.proname in ('guard_asset_inventory', 'read_asset_inventory', 'lock_asset_count', 'asset_inventory_checks', 'install_asset_template',
+             and p.proname in ('check_asset_recipient', 'guard_asset_inventory', 'read_asset_inventory', 'lock_asset_count', 'asset_inventory_checks', 'install_asset_template',
                                'install_asset_template_on_start') loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace
              and p.proname in ('start_asset_inventory', 'count_assets', 'add_asset_inventory_extra', 'remove_asset_inventory_extra', 'submit_asset_inventory',
-                               'decide_asset_inventory', 'list_asset_inventories', 'get_asset_inventory', 'move_assets', 'request_assets_in_service',
+                               'decide_asset_inventory', 'list_asset_inventories', 'get_asset_inventory', 'asset_last_counts', 'move_assets', 'request_assets_in_service',
                                'decide_asset_requests', 'asset_disposal_preview', 'asset_sale_receivable', 'asset_cancelled_purchases', 'asset_period_report') loop
     execute format('revoke all on function %s from public, anon, service_role', f);
     execute format('grant execute on function %s to authenticated', f);

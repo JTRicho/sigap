@@ -32,3 +32,10 @@ export function barcodeBars(text: string): { bars: { x: number; width: number }[
   }
   return { bars, width: x }
 }
+
+const AZERTY = new Map([...'à&é"\'(-è_ç'].map((c, n) => [c, String(n)] as const).concat([[')', '-'], ['?', 'M'], [',', 'M'], ['Q', 'A'], ['A', 'Q'], ['W', 'Z'], ['Z', 'W']]))
+
+/** Ce qu'un lecteur réglé sur un clavier américain a voulu taper sur un ordinateur au clavier français : « I??)éàéè » se lit « IMM-2027 ». */
+export function fromAzerty(text: string): string {
+  return [...text].map((c) => AZERTY.get(c) ?? AZERTY.get(c.toUpperCase()) ?? c).join('')
+}

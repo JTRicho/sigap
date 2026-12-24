@@ -73,6 +73,9 @@ export function useCancelledPurchases(facilityId: string) {
 export function useInventories(facilityId: string, enabled = true) {
   return useQuery({ queryKey: [root, 'inventories', facilityId], queryFn: () => service.listInventories(facilityId), enabled: enabled && facilityId !== '', refetchOnMount: 'always' })
 }
+export function useLastCounts(facilityId: string) {
+  return useQuery({ queryKey: [root, 'last-counts', facilityId], queryFn: () => service.getLastCounts(facilityId), enabled: facilityId !== '', refetchOnMount: 'always' })
+}
 export function useInventory(id: string) {
   return useQuery({ queryKey: [root, 'inventory', id], queryFn: () => service.getInventory(id), refetchOnMount: 'always' })
 }

@@ -25,7 +25,7 @@ function Receivable({ facilityId }: { facilityId: string }) {
   return (
     <Hint>
       {amount.data > 0
-        ? <p>Il reste <strong>{formatFcfa(amount.data)}</strong> à encaisser sur des ventes de biens (compte 485). {canRecord ? <>Quand l’argent arrive, passez l’écriture avec le modèle « Encaissement d’un bien vendu », dans <Link className="text-(--mod) underline" to="/comptabilite/ecritures/nouvelle">Comptabilité, nouvelle écriture</Link>.</> : 'Le comptable note l’argent à son arrivée.'}</p>
+        ? <p>Il reste <strong>{formatFcfa(amount.data)}</strong> à encaisser sur des ventes de biens (compte 485). {canRecord ? <>Quand l’argent arrive, passez l’écriture avec le modèle « Encaissement d’un bien vendu », dans <Link className="text-(--mod) underline" to="/comptabilite/ecritures/nouvelle">Comptabilité, nouvelle écriture</Link>, en changeant le compte si ce n’est pas la bonne banque. L’acheteur a payé en espèces à la caisse ? L’argent y est déjà compté en excédent : une fois la caisse validée, prenez plutôt le modèle « Bien vendu payé en espèces à la caisse ».</> : 'Le comptable note l’argent à son arrivée.'}</p>
         : <p>Le compte 485 (ventes de biens à encaisser) montre {formatFcfa(-amount.data)} de trop : un encaissement a été passé deux fois, ou une vente annulée est à rembourser.</p>}
     </Hint>
   )

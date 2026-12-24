@@ -13,9 +13,9 @@ import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
 import { CONDITION_LABELS, lifeText, METHOD_LABELS, options, STATUS_LABELS } from '../components/assetDisplay'
 import { MoveManyForm } from '../components/MoveForm'
 import { AssetsPage, AssetStatusBadge } from '../components/Parts'
-import { useRegister, useRequestAllInService, useRevisions } from '../hooks/useAssets'
-import { LIST_LIMIT } from '../services/assetService'
-import type { RegisterRow, Revision } from '../types'
+import { useLastCounts, useRegister, useRequestAllInService, useRevisions } from '../hooks/useAssets'
+import { BATCH_LIMIT, LIST_LIMIT } from '../services/assetService'
+import type { LastCounts, RegisterRow, Revision } from '../types'
 
 const names = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => v !== null))].sort((a, b) => a.localeCompare(b, 'fr')).map((v) => ({ value: v, label: v }))
 const total = (rows: RegisterRow[], key: 'cost' | 'accumulated' | 'net_value') => rows.reduce((sum, a) => sum + a[key], 0)
@@ -59,17 +59,27 @@ function Selection({ chosen, facilityId, onDone }: { chosen: RegisterRow[]; faci
   const canRecord = useCan('asset.record')
   const [form, setForm] = useState<'move' | 'service' | null>(null)
   const waiting = chosen.every((a) => a.in_service_date === null && !a.has_pending_plan && !a.has_pending_disposal)
+  const tooMany = chosen.length > BATCH_LIMIT
   if (form === 'move') return <MoveManyForm assets={chosen.map((a) => ({ id: a.asset_id, updated_at: a.updated_at }))} facilityId={facilityId} onDone={onDone} />
   if (form === 'service' && waiting) return <InServiceManyForm assets={chosen} onDone={onDone} />
   return (
     <div role="group" aria-label="Biens choisis" className="flex flex-wrap items-center gap-3 rounded-sm border border-slate-300 bg-slate-50 px-3 py-2 text-sm">
       <strong>{chosen.length} {chosen.length > 1 ? 'biens choisis' : 'bien choisi'}</strong>
-      {canRecord && <Button variant="outline" onClick={() => setForm('move')}>Déplacer</Button>}
-      {canRecord && waiting && <Button variant="outline" onClick={() => setForm('service')}>Mettre en service</Button>}
+      {canRecord && !tooMany && <Button variant="outline" onClick={() => setForm('move')}>Déplacer</Button>}
+      {canRecord && !tooMany && waiting && <Button variant="outline" onClick={() => setForm('service')}>Mettre en service</Button>}
       <Button variant="outline" onClick={() => void navigate('/immobilisations/etiquettes', { state: { ids: chosen.map((a) => a.asset_id) } })}>Imprimer les étiquettes</Button>
       <button type="button" className="text-(--mod) underline" onClick={onDone}>Ne rien choisir</button>
+      {canRecord && tooMany && <span>Pour déplacer ou mettre en service, choisissez {BATCH_LIMIT} biens au plus : filtrez par service ou par famille.</span>}
     </div>
   )
+}
+
+/** Un logiciel (21) ne se compte pas ; un bien sorti ou à valider non plus. */
+function isCountCase(a: RegisterRow, last: LastCounts[string] | undefined, kind: string) {
+  if (a.status !== 'ACTIVE' || a.account_number.startsWith('21')) return false
+  if (kind === 'missing') return last?.result === 'MISSING'
+  const today = todayIso()
+  return !last || last.count_date <= `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`
 }
 
 function Register({ rows, revised, facilityId }: { rows: RegisterRow[]; revised: Map<string, Revision>; facilityId: string }) {
@@ -79,10 +89,13 @@ function Register({ rows, revised, facilityId }: { rows: RegisterRow[]; revised:
   const [service, setService] = useState('')
   const [condition, setCondition] = useState('')
   const [search, setSearch] = useState('')
+  const [count, setCount] = useState('')
+  const counts = useLastCounts(facilityId).data
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
   const words = fold(search).split(/\s+/).filter(Boolean)
   const shown = rows.filter((a) => (status === 'ALL' || a.status === status) && (!category || a.category_name === category) && (!service || a.service_name === service)
     && (!condition || a.condition === condition)
+    && (!count || !counts || isCountCase(a, counts[a.asset_id], count))
     && words.every((w) => fold([a.asset_number, a.name, a.tag, a.location, a.supplier_name].join(' ')).includes(w)))
   // Seuls les biens validés et présents comptent dans la valeur du registre.
   const counted = shown.filter((a) => a.status === 'ACTIVE')
@@ -97,6 +110,7 @@ function Register({ rows, revised, facilityId }: { rows: RegisterRow[]; revised:
         <SelectField label="Famille" className="w-40" value={category} placeholder="Toutes" options={names(rows.map((a) => a.category_name))} onChange={(e) => setCategory(e.target.value)} />
         <SelectField label="Service" className="w-36" value={service} placeholder="Tous" options={names(rows.map((a) => a.service_name))} onChange={(e) => setService(e.target.value)} />
         <SelectField label="État du bien" className="w-36" value={condition} placeholder="Tous" options={options(CONDITION_LABELS)} onChange={(e) => setCondition(e.target.value)} />
+        <SelectField label="Inventaire" className="w-52" value={count} placeholder="Tous" options={[{ value: 'late', label: 'Pas comptés depuis un an' }, { value: 'missing', label: 'Pas trouvés' }]} onChange={(e) => setCount(e.target.value)} />
         <Button variant="outline" disabled={shown.length === 0} onClick={() => exportRegister(shown, revised)}>Télécharger pour Excel (CSV)</Button>
       </div>
       {shown.length === 0 ? (

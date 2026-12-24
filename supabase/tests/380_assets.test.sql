@@ -339,7 +339,7 @@ select is((select accumulated from public.list_assets(pg_temp.fac(), null, (pg_t
            where s.end_date < date_trunc('month', current_date)), 'les mois manqués sont rattrapés');
 select is(pg_temp.gaps(), 1::bigint, 'toujours d''accord');
 select pg_temp.login(11);
-select public.request_asset_disposal((pg_temp.asset('Parcelle')).id, 'DONATION', current_date, 'Don à la mairie');
+select public.request_asset_disposal((pg_temp.asset('Parcelle')).id, 'DONATION', current_date, 'Don à la mairie', 0, 'Mairie');
 select pg_temp.login(9);
 select is((public.decide_asset_disposal((pg_temp.disposal('Parcelle')).id, 'REFUSED', 'Non')).status, 'REFUSED', 'sortie refusée');
 select is((pg_temp.asset('Parcelle')).status, 'ACTIVE', 'le bien reste');

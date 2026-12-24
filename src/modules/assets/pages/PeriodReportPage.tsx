@@ -56,7 +56,7 @@ function Disposals({ rows }: { rows: PeriodDisposal[] }) {
         {rows.map((d) => (
           <tr key={d.disposal_id} className="border-b border-slate-100">
             <td className="py-1 pr-3"><span className="whitespace-nowrap">{d.asset_number}</span> {d.name}</td>
-            <td className="py-1 pr-3">{DISPOSAL_LABELS[d.disposal_type]}, {formatDate(d.disposal_date)}</td>
+            <td className="py-1 pr-3">{DISPOSAL_LABELS[d.disposal_type]}, {formatDate(d.disposal_date)}{d.is_reversal && ', annulée cette année'}</td>
             {[d.cost, d.accumulated, d.cost - d.accumulated, d.price, result(d)].map((v, n) => <td key={n} className={CELL}>{amountText(v)}</td>)}
           </tr>
         ))}
@@ -100,6 +100,7 @@ function Report({ report, year }: { report: PeriodReport; year: string }) {
         <Table title="Amortissements" headers={['Au début', 'De l’année', 'Des biens sortis', 'À la fin', 'Valeur nette']} groups={groups} detail={detail}
           amounts={(r) => [r.accumulated_start, r.accumulated_in, r.accumulated_out, accumulatedEnd(r), costEnd(r) - accumulatedEnd(r)]} />
         <Disposals rows={report.disposals} />
+        {report.excluded.length > 0 && <p className="text-xs text-slate-600">Au bilan, mais pas dans ce tableau : {report.excluded.map((e) => `${e.account_number} ${e.account_name}, ${formatNumber(e.balance)}`).join(' ; ')}.</p>}
         <p className="text-xs text-slate-600">Chaque mouvement compte à la date de son écriture en comptabilité.{running && ' L’amortissement des mois à venir n’est pas compris.'}</p>
       </ReportSheet>
     </div>

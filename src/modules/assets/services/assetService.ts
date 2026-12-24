@@ -3,13 +3,15 @@ import type { Json } from '@/core/supabase/database.types'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   AccountCheck, Asset, AssetMovement, AssetPlan, AssetSource, AssetValues, CancelledPurchase, Category, CategoryInput, CountInput, Disposal, DisposalPreview, DisposalType,
-  Inventory, InventoryRow, PeriodReport, PlaceChanges, PurchaseLine, RegisterRow, Revision, ScheduleRow,
+  Inventory, InventoryRow, LastCounts, PeriodReport, PlaceChanges, PurchaseLine, RegisterRow, Revision, ScheduleRow,
 } from '../types'
 
 /** Nombre de lignes lues au plus dans une liste (limite de la base). */
 export const LIST_LIMIT = 1000
 /** Nombre de fiches à valider lues à la fois : la base en décide 200 au plus d'un coup. */
 export const DECISION_LIMIT = 200
+/** Biens ou demandes traités d'un coup, au plus : la base refuse au-delà. */
+export const BATCH_LIMIT = 200
 
 const UUID = /^[0-9a-f-]{36}$/i
 const NOT_FOUND = 'Cette fiche est introuvable, ou vous n’y avez pas accès.'
@@ -331,6 +333,12 @@ export async function listInventories(facilityId: string): Promise<InventoryRow[
   return data as InventoryRow[]
 }
 
+export async function getLastCounts(facilityId: string): Promise<LastCounts> {
+  const { data, error } = await getSupabase().rpc('asset_last_counts', { p_facility_id: facilityId })
+  if (error) throw toError(error)
+  return data as unknown as LastCounts
+}
+
 export async function getInventory(id: string): Promise<Inventory> {
   if (!UUID.test(id)) throw new ServiceError('Cet inventaire est introuvable.', 'P0002')
   const { data, error } = await getSupabase().rpc('get_asset_inventory', { p_id: id })
@@ -338,8 +346,8 @@ export async function getInventory(id: string): Promise<Inventory> {
   return data as unknown as Inventory
 }
 
-export async function startInventory(input: { facilityId: string; date: string; serviceId: string }): Promise<string> {
-  const { data, error } = await getSupabase().rpc('start_asset_inventory', { p_facility_id: input.facilityId, p_count_date: input.date, p_service_id: opt(input.serviceId) })
+export async function startInventory(input: { facilityId: string; date: string; serviceId: string; unassigned: boolean }): Promise<string> {
+  const { data, error } = await getSupabase().rpc('start_asset_inventory', { p_facility_id: input.facilityId, p_count_date: input.date, p_service_id: opt(input.serviceId), p_unassigned: input.unassigned })
   if (error) throw toError(error)
   return data.id
 }

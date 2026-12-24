@@ -129,7 +129,7 @@ function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; pla
   }
   if (form === 'move') return <MoveForm asset={a} onDone={close} />
   if (form === 'dispose' && active && !pending && parts === 0) {
-    return <DisposalForm asset={a} type={asked !== null && asked in DISPOSAL_LABELS ? asked as DisposalType : ''} reason={params.get('motif') ?? ''} onDone={close} />
+    return <DisposalForm asset={a} type={asked !== null && asked in DISPOSAL_LABELS ? asked as DisposalType : ''} reason={params.get('motif') ?? ''} date={params.get('date') ?? undefined} onDone={close} />
   }
   if (form === 'service') return <InServiceForm asset={a} onDone={close} />
   if (form === 'revision' && current) return <RevisionForm asset={a} row={row} current={current} onDone={close} />

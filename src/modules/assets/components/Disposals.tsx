@@ -13,11 +13,11 @@ import type { Asset, Disposal, DisposalType } from '../types'
 import { DISPOSAL_LABELS, options, outcomeText } from './assetDisplay'
 
 /** Demande de sortie, avec ce que le bien vaut encore à la date choisie. */
-export function DisposalForm({ asset: a, type: initialType = '', reason: initialReason = '', onDone }: { asset: Asset; type?: DisposalType | ''; reason?: string; onDone: () => void }) {
+export function DisposalForm({ asset: a, type: initialType = '', reason: initialReason = '', date: initialDate, onDone }: { asset: Asset; type?: DisposalType | ''; reason?: string; date?: string; onDone: () => void }) {
   const today = todayIso()
   const min = a.in_service_date && a.in_service_date > a.acquisition_date ? a.in_service_date : a.acquisition_date
   const [type, setType] = useState<DisposalType | ''>(initialType)
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState(initialDate ?? today)
   const [price, setPrice] = useState('')
   const [buyer, setBuyer] = useState('')
   const [reason, setReason] = useState(initialReason)
@@ -37,6 +37,7 @@ export function DisposalForm({ asset: a, type: initialType = '', reason: initial
       if (!valid) return setError(`La date de sortie est entre le ${formatDate(min)} et aujourd’hui.`)
       if (sale && !amount) return setError('Indiquez le prix de vente, en FCFA entiers.')
       if (sale && !buyer.trim()) return setError('Indiquez qui achète.')
+      if (type === 'DONATION' && !buyer.trim()) return setError('Indiquez à qui le bien est donné.')
       if (!reason.trim()) return setError('Indiquez pourquoi ce bien sort.')
       setError(null)
       inFlight.current = true
@@ -56,7 +57,9 @@ export function DisposalForm({ asset: a, type: initialType = '', reason: initial
           {type && (!sale || !!amount) && ` La sortie donnerait : ${outcomeText(sale ? amount! : 0, preview.data.net_value)}.`}
         </p>
       )}
-      {sale && <p className="text-sm text-slate-700">Écrivez le prix sans TVA. Si cette vente en porte une, passez-la à part avec votre expert-comptable.</p>}
+      {sale && <p className="text-sm text-slate-700">Écrivez le prix sans TVA. Si cette vente en porte une, passez-la à part avec votre expert-comptable. Demandez de préférence un virement, un chèque ou un versement en banque : l’argent d’un bien ne se mélange pas à celui des patients.</p>}
+      {type === 'SCRAP' && <p className="text-sm text-slate-700">Gardez un procès-verbal de mise au rebut signé : la date, le bien, la raison et les témoins.</p>}
+      {type === 'DONATION' && <p className="text-sm text-slate-700">Gardez une attestation signée par celui qui reçoit. Tous les dons ne se déduisent pas de l’impôt : voyez votre expert-comptable.</p>}
       {type === 'LOSS' && <p className="text-sm text-slate-700">Pour un vol, gardez la déclaration à la police : l’assurance et les impôts peuvent la demander.</p>}
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
@@ -117,7 +120,9 @@ export function DisposalRequest({ disposal: d }: { disposal: Disposal }) {
 
 /** Sortie validée : ce qu'elle a donné, et son annulation si elle est fausse. */
 export function DisposalDone({ disposal: d }: { disposal: Disposal }) {
-  const canValidate = useCan('asset.validate')
+  const { user } = useAuth()
+  // Celui qui a demandé une sortie ne décide pas de son annulation.
+  const canCancel = useCan('asset.validate') && d.recorded_by !== user?.userId
   const [open, setOpen] = useState(false)
   const decide = useDecideDisposal()
   const net = (d.cost ?? 0) - (d.accumulated ?? 0)
@@ -132,7 +137,7 @@ export function DisposalDone({ disposal: d }: { disposal: Disposal }) {
     <div className="max-w-4xl space-y-1.5 rounded-sm border border-slate-300 bg-slate-50 px-3 py-2 text-sm">
       <p>{d.disposal_number} : <DisposalText disposal={d} /></p>
       <p>Il valait encore {formatFcfa(net)} : <strong>{outcomeText(d.price, net)}</strong>. Demandée par {d.recorded_by_name}, validée par {d.confirmed_by_name}{d.confirmed_at && ` le ${formatFullDayTime(d.confirmed_at)}`}.</p>
-      {canValidate && <Button variant="outline" onClick={() => setOpen(true)}>Annuler la sortie</Button>}
+      {canCancel && <Button variant="outline" onClick={() => setOpen(true)}>Annuler la sortie</Button>}
     </div>
   )
 }

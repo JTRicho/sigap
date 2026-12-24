@@ -139,6 +139,9 @@ create function pg_temp.ychk(p_code text) returns text language sql as $$
   select c.items || case when c.is_blocking then ' bloque' else ' avertit' end || ' ' || c.detail
   from public.fiscal_year_checks((select id from public.fiscal_years where start_date = pg_temp.d(1, 1))) c where c.code = p_code
 $$;
+create function pg_temp.checks(p_from date, p_to date) returns text language sql security definer as $$
+  select string_agg(c.code || ' ' || c.items, ', ' order by c.code) from app.asset_inventory_checks((select organization_id from public.facilities where id = pg_temp.fac()), p_from, p_to) c
+$$;
 grant execute on all functions in schema pg_temp to authenticated;
 
 delete from public.accounting_entry_template_lines; delete from public.accounting_entry_templates;
@@ -175,6 +178,9 @@ select is((select custodian from public.assets where name = 'Échographe'), 'Mme
 select throws_ok($$select public.request_assets_in_service('{}', current_date)$$, '22023', null, 'au moins un bien à mettre en service');
 select throws_like($$select public.request_assets_in_service(pg_temp.ids(array['Lit A', 'Ambulance']), current_date)$$, 'IMM-%', 'un bien déjà en service bloque tout');
 select is((select count(*)::int from public.asset_plans where status = 'TO_VALIDATE'), 0, 'et rien n''est demandé');
+select throws_ok($$select public.move_assets(pg_temp.vers(array['Lit A', 'Lit B']), '{"location": "Étage 1"}', current_date)$$, '22023', null, 'rien ne change : refusé');
+select public.move_assets(pg_temp.vers(array['Lit B']), '{"location": "Étage 4"}', current_date);
+select is(public.move_assets(pg_temp.vers(array['Lit A', 'Lit B']), '{"location": "Étage 1"}', current_date), 1, 'un bien déjà en place n''arrête pas les autres');
 select is(public.request_assets_in_service(pg_temp.ids(array['Lit A', 'Lit B']), pg_temp.d(7, 1)), 2, 'deux mises en service demandées');
 select throws_ok($$select public.decide_asset_requests(array[(pg_temp.plan('Lit A')).id], null, true)$$, '42501', null, 'le comptable ne les valide pas');
 select pg_temp.login(9);
@@ -249,6 +255,55 @@ select is((pg_temp.asset('Rénovation')).location, null, 'rien ne change pour un
 select throws_ok($$select pg_temp.decide_inv('OPEN', 'x')$$, '22023', null, 'validé, il ne se rouvre pas');
 select is((select count(*)::int from public.asset_inventories), 2, 'deux inventaires gardés');
 
+select is((public.asset_last_counts(pg_temp.fac()) -> (pg_temp.asset('Lit B')).id::text) ->> 'result', 'MISSING', 'dernier comptage : pas trouvé');
+select is(pg_temp.checks((current_date - interval '3 months')::date, current_date), 'ASSET_NOT_FOUND 1', 'compté pour l''année ; le bien pas trouvé se rappelle');
+select is(pg_temp.checks((current_date - interval '1 month')::date, (current_date + interval '11 months')::date), 'ASSET_INVENTORY_MISSING 5, ASSET_NOT_FOUND 1', 'un comptage de début d''année ne vaut pas aussi pour elle');
+
+-- Service par service : le lit B, cherché en maternité, se trouve en consultation ; le comptage suivant n'attend pas le directeur financier.
+select pg_temp.login(11);
+select public.start_asset_inventory(pg_temp.fac(), current_date, pg_temp.svc('MATER'));
+select pg_temp.seen('Lit A', 'FOUND'); select pg_temp.seen('Lit B', 'MISSING');
+select public.submit_asset_inventory((pg_temp.inv()).id);
+select lives_ok($$select public.start_asset_inventory(pg_temp.fac(), current_date, pg_temp.svc('CONS'))$$, 'un autre service se compte pendant l''attente');
+select throws_ok($$select public.decide_asset_inventory(i.id, 'OPEN', i.updated_at) from public.asset_inventories i where i.status = 'SUBMITTED'$$, '22023', null, 'mais un seul comptage à la fois');
+select throws_ok($$select pg_temp.seen('Lit B', 'MISSING')$$, '22023', null, 'hors de la liste, seul un bien vu s''ajoute');
+select pg_temp.seen('Lit B', 'FOUND', jsonb_build_object('service_id', pg_temp.svc('CONS'), 'location', 'Box 1'));
+select is((select count(*)::int from public.asset_inventory_lines where inventory_id = (pg_temp.inv()).id and added), 1, 'le lit s''ajoute à la liste');
+select pg_temp.seen('Lit B', null);
+select is((select count(*)::int from public.asset_inventory_lines where inventory_id = (pg_temp.inv()).id and added), 0, 'noté par erreur, il en repart');
+select pg_temp.seen('Lit B', 'FOUND', jsonb_build_object('service_id', pg_temp.svc('CONS'), 'location', 'Box 1'));
+-- L'échographe change de salle pendant le comptage, puis son état seul est noté.
+select public.move_assets(pg_temp.vers(array['Échographe']), '{"location": "Salle 7"}', current_date);
+select pg_temp.seen('Échographe', 'FOUND', '{"condition": "REPAIR"}');
+select public.submit_asset_inventory((pg_temp.inv()).id);
+select pg_temp.login(9);
+select is(pg_temp.decide_inv('CLOSED'), 'CLOSED', 'consultation validée');
+select results_eq($$select service_id, location::text from public.assets where name = 'Lit B'$$, $$select pg_temp.svc('CONS'), 'Box 1'::text$$, 'le lit suit');
+select results_eq($$select location::text, condition::text from public.assets where name = 'Échographe'$$, $$values ('Salle 7'::text, 'REPAIR'::text)$$, 'seul ce qui a été vu différent change');
+select is((select count(*)::int from public.decide_asset_inventory((select id from public.asset_inventories where status = 'SUBMITTED'), 'CLOSED', (select updated_at from public.asset_inventories where status = 'SUBMITTED'))), 1, 'maternité validée ensuite');
+select is((public.asset_last_counts(pg_temp.fac()) -> (pg_temp.asset('Lit B')).id::text) ->> 'result', 'FOUND', 'le lit retrouvé n''est plus à chercher');
+select is((public.get_asset_inventory((pg_temp.inv()).id) -> 'lines' -> 0 ->> 'net_value')::bigint, (select net_value from public.asset_disposal_preview((public.get_asset_inventory((pg_temp.inv()).id) -> 'lines' -> 0 ->> 'asset_id')::uuid, current_date)), 'valeur nette au jour de l''inventaire');
+select pg_temp.login(11);
+select throws_ok($$select public.start_asset_inventory(pg_temp.fac(), current_date, pg_temp.svc('CONS'), true)$$, '22023', null, 'un service, ou aucun');
+select public.start_asset_inventory(pg_temp.fac(), current_date, null, true);
+select is(jsonb_array_length(public.get_asset_inventory((pg_temp.inv()).id) -> 'lines'), 2, 'biens sans service');
+select pg_temp.decide_inv('CANCELLED', 'Essai');
+-- Une sortie annulée pendant l'attente : le bien revenu doit être compté.
+select public.request_asset_disposal((pg_temp.asset('Lit B')).id, 'SCRAP', current_date, 'Cassé');
+select throws_ok($$select public.request_asset_disposal((pg_temp.asset('Lit A')).id, 'DONATION', current_date, 'Don')$$, '22023', null, 'un don dit à qui');
+select public.start_asset_inventory(pg_temp.fac(), current_date, pg_temp.svc('CONS'));
+select pg_temp.seen('Échographe', 'FOUND');
+select pg_temp.login(9);
+select public.decide_asset_disposal((pg_temp.disposal('Lit B')).id, 'CONFIRMED');
+select pg_temp.login(11);
+select public.submit_asset_inventory((pg_temp.inv()).id);
+select pg_temp.login(9);
+select public.decide_asset_disposal((pg_temp.disposal('Lit B')).id, 'CANCELLED', 'Réparable');
+select throws_ok($$select pg_temp.decide_inv('CLOSED')$$, '22023', null, 'pas de validation avec un bien jamais compté');
+select pg_temp.login(11);
+select pg_temp.decide_inv('CANCELLED', 'Essai');
+select pg_temp.login(9);
+
 -- ------------------------------------------------------------------ sorties, et tableau de l'année
 select results_eq($$select cost, accumulated, net_value from public.asset_disposal_preview((pg_temp.asset('Ambulance')).id, pg_temp.d(9, 19))$$, $$values (12000000::bigint, 1000000::bigint, 11000000::bigint)$$, 'ce qu''il en reste ce jour-là');
 select is_empty($$select 1 from public.asset_disposal_preview((pg_temp.asset('Ambulance')).id, null)$$, 'sans date, rien');
@@ -280,6 +335,9 @@ select public.decide_asset_disposal((pg_temp.disposal('Ambulance')).id, 'CANCELL
 select pg_temp.run();
 select is((select r [1] + r [2] - r [3] from pg_temp.rep(pg_temp.d(1, 1), current_date, 'Ambulance') r), 12000000::bigint, 'vente annulée : le bien revient dans le tableau');
 
+select is((select sum((x ->> 'price')::bigint)::bigint from jsonb_array_elements(public.asset_period_report(pg_temp.fac(), pg_temp.d(1, 1, 1), pg_temp.d(12, 31, 1)) -> 'disposals') x where x ->> 'name' = 'Ambulance' and (x ->> 'is_reversal')::boolean),
+  (select case when e.entry_date > pg_temp.d(12, 31) then -11500000 end::bigint from public.accounting_entries e where e.source_type = 'ASSET_DISPOSAL' and e.source_id = (pg_temp.disposal('Ambulance')).id and e.source_event = 'CANCEL'), 'annulée une année plus tard, la vente y revient en négatif');
+
 -- ------------------------------------------------------------------ facture annulée
 select pg_temp.bill('EQ-1', 2000000, 0);
 select public.post_supplier_invoice((pg_temp.ff('EQ-1')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc('2411'), 'amount', 2360000)));
@@ -296,6 +354,9 @@ select is_empty($$select 1 from public.asset_cancelled_purchases(pg_temp.fac())$
 
 -- ------------------------------------------------------------------ droits
 select pg_temp.login(4);
+select throws_ok($$select public.decide_asset_requests(null, array[(pg_temp.disposal('Ambulance')).id], false, repeat('x', 301))$$, '22023', 'Motif : 300 caractères au plus.', 'un message ne nomme pas un bien à qui ne le voit pas');
+select throws_ok($$select public.decide_asset_requests(null, array[(pg_temp.disposal('Ambulance')).id], true)$$, 'P0002', null, 'ni ne décide');
+select throws_ok($$select public.asset_last_counts(pg_temp.fac())$$, '42501', null, 'ni ne lit les derniers comptages');
 select throws_ok($$select public.start_asset_inventory(pg_temp.fac(), current_date)$$, '42501', null, 'le caissier n''ouvre pas d''inventaire');
 select throws_ok($$select public.get_asset_inventory((pg_temp.inv()).id)$$, 'P0002', null, 'ni ne le lit');
 select throws_ok($$select pg_temp.seen('Lit A', 'FOUND')$$, 'P0002', null, 'ni n''y compte');
@@ -310,7 +371,7 @@ select throws_ok($$select public.asset_cancelled_purchases(pg_temp.fac())$$, '42
 select throws_ok($$select public.asset_disposal_preview((pg_temp.asset('Lit A')).id, current_date)$$, 'P0002', null, 'ni la valeur d''un bien');
 select is_empty($$select 1 from public.asset_inventories union all select 1 from public.asset_inventory_lines union all select 1 from public.asset_inventory_extras$$, 'aucune table ne lui est lisible');
 select pg_temp.login(12);
-select is((select count(*)::int from public.asset_inventories), 2, 'le directeur les lit');
+select is((select count(*)::int from public.asset_inventories), 6, 'le directeur les lit');
 select throws_ok($$select pg_temp.decide_inv('OPEN', 'x')$$, '42501', null, 'mais ne décide pas');
 select throws_ok($$update public.asset_inventory_lines set result = 'FOUND'$$, '42501', null, 'aucune écriture directe');
 reset role;

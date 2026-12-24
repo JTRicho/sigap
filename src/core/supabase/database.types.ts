@@ -967,14 +967,14 @@ isOneToOne: false
                   ]
                 },"asset_inventories": {
                   Row: {
-                    "cancel_reason": string | null,"count_date": string,"counters": (string)[],"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"facility_id": string,"id": string,"inventory_number": string,"opened_by": string,"organization_id": string,"return_reason": string | null,"service_id": string | null,"status": string,"submitted_at": string | null,"submitted_by": string | null,"updated_at": string,"updated_by": string | null
+                    "cancel_reason": string | null,"count_date": string,"counters": (string)[],"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"facility_id": string,"id": string,"inventory_number": string,"opened_by": string,"organization_id": string,"return_reason": string | null,"service_id": string | null,"status": string,"submitted_at": string | null,"submitted_by": string | null,"unassigned": boolean,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_reason"?: string | null,"count_date": string,"counters": (string)[],"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"facility_id": string,"id"?: string,"inventory_number": string,"opened_by": string,"organization_id": string,"return_reason"?: string | null,"service_id"?: string | null,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"count_date": string,"counters": (string)[],"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"facility_id": string,"id"?: string,"inventory_number": string,"opened_by": string,"organization_id": string,"return_reason"?: string | null,"service_id"?: string | null,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"unassigned"?: boolean,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "cancel_reason"?: string | null,"count_date"?: string,"counters"?: (string)[],"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"facility_id"?: string,"id"?: string,"inventory_number"?: string,"opened_by"?: string,"organization_id"?: string,"return_reason"?: string | null,"service_id"?: string | null,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"count_date"?: string,"counters"?: (string)[],"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"facility_id"?: string,"id"?: string,"inventory_number"?: string,"opened_by"?: string,"organization_id"?: string,"return_reason"?: string | null,"service_id"?: string | null,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"unassigned"?: boolean,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1043,14 +1043,14 @@ isOneToOne: false
                   ]
                 },"asset_inventory_lines": {
                   Row: {
-                    "asset_id": string,"counted_at": string | null,"counted_by": string | null,"expected_condition": string,"expected_location": string | null,"expected_service_id": string | null,"facility_id": string,"found_condition": string | null,"found_location": string | null,"found_service_id": string | null,"inventory_id": string,"note": string | null,"organization_id": string,"result": string | null
+                    "added": boolean,"asset_id": string,"counted_at": string | null,"counted_by": string | null,"expected_condition": string,"expected_location": string | null,"expected_service_id": string | null,"facility_id": string,"found_condition": string | null,"found_location": string | null,"found_service_id": string | null,"id": string,"inventory_id": string,"note": string | null,"organization_id": string,"result": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "asset_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition": string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id": string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"inventory_id": string,"note"?: string | null,"organization_id": string,"result"?: string | null
+                    "added"?: boolean,"asset_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition": string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id": string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"id"?: string,"inventory_id": string,"note"?: string | null,"organization_id": string,"result"?: string | null
                   }
                   Update: {
-                    "asset_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition"?: string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id"?: string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"inventory_id"?: string,"note"?: string | null,"organization_id"?: string,"result"?: string | null
+                    "added"?: boolean,"asset_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition"?: string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id"?: string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"id"?: string,"inventory_id"?: string,"note"?: string | null,"organization_id"?: string,"result"?: string | null
                   }
                   Relationships: [
                     {
@@ -6506,6 +6506,9 @@ isOneToOne: false
               "accumulated": number,"cost": number,"net_value": number
             }[]
                            },
+"asset_last_counts":
+{ Args: { "p_facility_id": string }; Returns: Json
+                           },
 "asset_period_report":
 { Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: Json
                            },
@@ -8208,6 +8211,7 @@ isOneToOne: false
 "status": string,
 "submitted_at": string | null,
 "submitted_by": string | null,
+"unassigned": boolean,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -12753,7 +12757,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "start_asset_inventory":
-{ Args: { "p_count_date": string,"p_facility_id": string,"p_service_id"?: string }; Returns: {
+{ Args: { "p_count_date": string,"p_facility_id": string,"p_service_id"?: string,"p_unassigned"?: boolean }; Returns: {
               "cancel_reason": string | null,
 "count_date": string,
 "counters": (string)[],
@@ -12771,6 +12775,7 @@ isOneToOne: false
 "status": string,
 "submitted_at": string | null,
 "submitted_by": string | null,
+"unassigned": boolean,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -12987,6 +12992,7 @@ isOneToOne: false
 "status": string,
 "submitted_at": string | null,
 "submitted_by": string | null,
+"unassigned": boolean,
 "updated_at": string,
 "updated_by": string | null
             }

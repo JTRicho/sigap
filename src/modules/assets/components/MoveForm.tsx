@@ -12,16 +12,21 @@ const FORM = 'max-w-3xl space-y-2 rounded-sm border border-slate-300 p-3'
 
 /** Déplacement, nouveau responsable, panne ou remise en marche d'un bien. */
 export function MoveForm({ asset: a, onDone }: { asset: Asset; onDone: () => void }) {
+  // La fiche telle qu'elle était à l'ouverture : seul ce que la personne change part, sans défaire ce qu'un collègue change entre-temps.
+  const [first] = useState(a)
   const [place, setPlace] = useState({ serviceId: a.service_id ?? '', location: a.location ?? '', custodian: a.custodian ?? '', condition: a.condition })
   const services = useServices(a.facility_id)
   // Un service fermé depuis reste proposé, sinon le bien le perdrait sans qu'on l'ait voulu.
   const list = services.data ?? []
   const known = a.service_id && !list.some((s) => s.id === a.service_id) ? [{ id: a.service_id, name: a.service_name ?? 'Service actuel' }, ...list] : list
   const text = (v: string) => v.trim() || null
+  const changes: PlaceChanges = {
+    ...(place.serviceId !== (first.service_id ?? '') && { service_id: place.serviceId || null }), ...(text(place.location) !== first.location && { location: text(place.location) }),
+    ...(text(place.custodian) !== first.custodian && { custodian: text(place.custodian) }), ...(place.condition !== first.condition && { condition: place.condition }),
+  }
   return (
     <PlaceForm title="Déplacement ou changement d’état" intro="La fiche garde l’historique : où était le bien, qui en répondait, dans quel état." assets={[a]} onDone={onDone} submitLabel="Enregistrer"
-      changes={{ service_id: place.serviceId || null, location: text(place.location), custodian: text(place.custodian), condition: place.condition }}
-      problem={place.serviceId === (a.service_id ?? '') && text(place.location) === a.location && text(place.custodian) === a.custodian && place.condition === a.condition ? 'Changez au moins une information.' : null}>
+      changes={changes} problem={Object.keys(changes).length === 0 ? 'Changez au moins une information.' : null}>
       <SelectField label="Service" className="w-52" placeholder="Non précisé" value={place.serviceId} options={known.map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setPlace({ ...place, serviceId: e.target.value })} />
       <TextField label="Emplacement" className="w-44" maxLength={150} value={place.location} onChange={(e) => setPlace({ ...place, location: e.target.value })} />
       <TextField label="Responsable" className="w-44" maxLength={150} value={place.custodian} onChange={(e) => setPlace({ ...place, custodian: e.target.value })} />

@@ -10,7 +10,7 @@ import {
   canDecideAsset, catchUp, checkDraft, draftOf, draftValues, isSmallEquipment, lifeMonths, newDraft, openingGap, previousMonthEnd, remainingMonths, share, suggestedOpening, theoretical, type AssetDraft, type DraftContext,
 } from './components/assetChecks'
 import { lifeText, outcomeText, placeText, planTitle, rateText } from './components/assetDisplay'
-import { barcodeBars, code128 } from './components/barcode'
+import { barcodeBars, code128, fromAzerty } from './components/barcode'
 import { accumulatedEnd, byAccount, costEnd, ledgerGaps } from './components/periodReport'
 import * as accountingService from '@/modules/accounting/services/accountingService'
 import * as assetService from './services/assetService'
@@ -83,13 +83,13 @@ const disposal = (over: Partial<Disposal> = {}): Disposal => ({
 } as Disposal)
 const line = (over: Partial<InventoryLine> = {}): InventoryLine => ({
   asset_id: 'b1', asset_number: 'IMM-1', name: 'Échographe', tag: 'CSL-1', serial_number: null, category_name: 'Matériel médical', asset_status: 'ACTIVE', cost: 12600000, net_value: 10808000, has_disposal: false,
-  expected_service_id: 'v1', expected_service_name: 'Accueil', expected_location: 'Salle 1', expected_condition: 'WORKING', result: null, found_service_id: null, found_service_name: null, found_location: null,
+  expected_service_id: 'v1', expected_service_name: 'Accueil', expected_location: 'Salle 1', expected_condition: 'WORKING', added: false, moved_since: false, result: null, found_service_id: null, found_service_name: null, found_location: null,
   found_condition: null, note: null, counted_by_name: null, counted_at: null, ...over,
 })
 const LIT = line({ asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit', tag: null })
 const FOUND = { result: 'FOUND', found_service_id: 'v1', found_service_name: 'Accueil', found_location: 'Salle 1', found_condition: 'WORKING', counted_by_name: 'Léa' } as const
 const inventory = (over: Partial<Inventory> = {}): Inventory => ({
-  id: 'i1', inventory_number: 'IPH-1', count_date: '2026-12-24', status: 'OPEN', updated_at: STAMP.updated_at, service_name: null, opened_by_name: 'Léa', submitted_by_name: null, submitted_at: null, decided_by_name: null,
+  id: 'i1', inventory_number: 'IPH-1', count_date: '2026-12-24', status: 'OPEN', updated_at: STAMP.updated_at, service_id: null, service_name: null, opened_by_name: 'Léa', submitted_by_name: null, submitted_at: null, decided_by_name: null,
   decided_at: null, return_reason: null, cancel_reason: null, has_counted: false, counters: ['Léa'], lines: [line(), LIT], extras: [], ...over,
 })
 const INVENTORY_ROW: InventoryRow = { inventory_id: 'i1', inventory_number: 'IPH-1', count_date: '2026-12-24', service_name: null, status: 'OPEN', opened_by_name: 'Léa', decided_by_name: null, decided_at: null, total: 2, counted: 1, missing: 1, changed: 0, extras: 0 }
@@ -133,6 +133,7 @@ beforeEach(() => {
   service.getSaleReceivable.mockResolvedValue(0)
   service.listCancelledPurchases.mockResolvedValue([])
   service.listInventories.mockResolvedValue([])
+  service.getLastCounts.mockResolvedValue({})
   service.getInventory.mockResolvedValue(inventory())
   vi.mocked(accountingService).listYears.mockResolvedValue([])
 })
@@ -549,7 +550,8 @@ describe('déplacements et registre', () => {
     expect(await screen.findByText('Changez au moins une information.')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Emplacement'), 'Salle 2')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    expect(service.moveAssets.mock.calls[0][0]).toMatchObject({ assets: [{ id: 'b1', updated_at: STAMP.updated_at }], changes: { location: 'Salle 2', service_id: null, condition: 'WORKING' }, date: '2026-12-24' })
+    expect(service.moveAssets.mock.calls[0][0]).toMatchObject({ assets: [{ id: 'b1', updated_at: STAMP.updated_at }], changes: { location: 'Salle 2' }, date: '2026-12-24' })
+    expect(service.moveAssets.mock.calls[0][0].changes).toEqual({ location: 'Salle 2' })
   })
   it('plusieurs biens : seuls les champs remplis changent, et un bien filtré ne suit pas', async () => {
     service.listRegister.mockResolvedValue([row(), row({ asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit' }), row({ asset_id: 'b3', asset_number: 'IMM-3', name: 'Lit' })])
@@ -595,10 +597,23 @@ describe('déplacements et registre', () => {
     await userEvent.type(first, '24')
     expect(document.querySelectorAll('.sigap-label-sheet')).toHaveLength(2)
   })
+  it('le registre montre les biens pas comptés et les biens pas trouvés', async () => {
+    service.listRegister.mockResolvedValue([row(), row({ asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit' }), row({ asset_id: 'b3', asset_number: 'IMM-3', name: 'Table' })])
+    service.getLastCounts.mockResolvedValue({ b1: { count_date: '2026-12-20', result: 'FOUND' }, b2: { count_date: '2026-12-20', result: 'MISSING' }, b3: { count_date: '2025-12-01', result: 'FOUND' } })
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/registre')
+    await userEvent.selectOptions(await screen.findByLabelText('Inventaire'), 'missing')
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Table' })).not.toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Lit' })).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Inventaire'), 'late')
+    expect(screen.getByRole('link', { name: 'Table' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Lit' })).not.toBeInTheDocument()
+  })
   it('code-barres : départ, clé et largeurs du Code 128', () => {
     // Exemple connu : « PJJ123C » a pour clé 55 avec le jeu A ; avec le jeu B, le départ vaut un de plus.
     expect(code128('PJJ123C')).toEqual([104, 48, 42, 42, 17, 18, 19, 35, 55])
     expect(barcodeBars('IMM-2026-000001')!.width).toBe((15 + 2) * 11 + 13)
+    expect(fromAzerty('I??)éàéè')).toBe('IMM-2027')
     expect(code128('É')).toBeNull()
     expect(code128('')).toBeNull()
     // Chaque signe fait 11 modules et ne ressemble à aucun autre.
@@ -618,7 +633,7 @@ describe('inventaire physique', () => {
     const router = renderAt('/immobilisations/inventaires')
     await userEvent.click(await screen.findByRole('button', { name: 'Commencer un inventaire' }))
     await waitFor(() => expect(router.state.location.pathname).toBe(ID))
-    expect(service.startInventory.mock.calls[0][0]).toEqual({ facilityId: 'f1', date: '2026-12-24', serviceId: '' })
+    expect(service.startInventory.mock.calls[0][0]).toEqual({ facilityId: 'f1', date: '2026-12-24', serviceId: '', unassigned: false })
     await router.navigate('/immobilisations/inventaires')
     expect(await screen.findByRole('link', { name: 'IPH-1' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Commencer un inventaire' })).not.toBeInTheDocument()
@@ -638,8 +653,23 @@ describe('inventaire physique', () => {
     // L'ancienne salle ne suit pas dans un autre service.
     expect(service.countAssets.mock.calls[1][0].lines[0]).toMatchObject({ asset_id: 'b2', service_id: 'v2', location: null })
     await userEvent.type(code, 'IMM-99{Enter}')
-    expect(await screen.findByText(/Aucun bien de cet inventaire ne porte « IMM-99 »/)).toBeInTheDocument()
+    expect(await screen.findByText(/Aucun bien du registre ne porte « IMM-99 »/)).toBeInTheDocument()
     expect(service.countAssets).toHaveBeenCalledTimes(2)
+  })
+  it('un bien d’un autre service s’ajoute ; un second passage n’efface pas ce qui est noté', async () => {
+    service.getInventory.mockResolvedValue(inventory({ service_id: 'v1', service_name: 'Accueil', lines: [line({ ...FOUND, found_condition: 'BROKEN', note: 'écran noir' })] }))
+    service.listRegister.mockResolvedValue([row(), row({ asset_id: 'b7', asset_number: 'IMM-7', name: 'Lit', tag: null, service_name: 'Bloc' })])
+    service.countAssets.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt(ID)
+    const code = await screen.findByLabelText('Scannez l’étiquette, ou tapez le numéro')
+    // Lecteur réglé sur un clavier américain, ordinateur au clavier français.
+    await userEvent.type(code, 'I??)è{Enter}')
+    expect(await screen.findByText(/IMM-7 Lit : vu. Il n’était pas sur cette liste \(sa fiche dit : Bloc\)/)).toBeInTheDocument()
+    expect(service.countAssets.mock.calls[0][0].lines).toEqual([{ asset_id: 'b7', result: 'FOUND', service_id: 'v1', location: null }])
+    await userEvent.type(code, 'IMM-1{Enter}')
+    expect(await screen.findByText(/déjà noté vu \(Accueil, Salle 1, en panne\)/)).toBeInTheDocument()
+    expect(service.countAssets).toHaveBeenCalledTimes(1)
   })
   it('compter à la main, et noter un bien sans fiche', async () => {
     service.countAssets.mockResolvedValue()
@@ -675,21 +705,23 @@ describe('inventaire physique', () => {
     expect(screen.queryByRole('button', { name: 'Valider l’inventaire' })).not.toBeInTheDocument()
   })
   it('après validation, le bien pas trouvé mène à sa demande de sortie', async () => {
-    service.getInventory.mockResolvedValue(inventory({ status: 'CLOSED', decided_by_name: 'Paul', decided_at: STAMP.updated_at, lines: [line(FOUND), { ...LIT, result: 'MISSING' }] }))
+    service.getInventory.mockResolvedValue(inventory({ status: 'CLOSED', count_date: '2026-12-20', decided_by_name: 'Paul', decided_at: STAMP.updated_at, lines: [line(FOUND), { ...LIT, result: 'MISSING' }] }))
     service.getAsset.mockResolvedValue(asset({ status: 'ACTIVE' }))
     loginAs(COMPTABLE)
     renderAt(ID)
     await userEvent.click(await screen.findByRole('link', { name: 'Demander sa sortie' }))
     expect(await screen.findByLabelText('Comment sort-il ?')).toHaveValue('LOSS')
-    expect(screen.getByLabelText('Pourquoi ?')).toHaveValue('Pas trouvé à l’inventaire')
+    expect(screen.getByLabelText('Pourquoi ?')).toHaveValue('Pas trouvé à l’inventaire IPH-1')
+    expect(screen.getByLabelText('Sorti le')).toHaveValue('2026-12-20')
   })
 })
 
 describe('tableaux de l’année', () => {
   const report: PeriodReport = {
     assets: [periodAsset(), periodAsset({ asset_id: 'b2', asset_number: 'IMM-2', cost_start: 1000, cost_in: 0, cost_out: 1000, accumulated_start: 400, accumulated_in: 100, accumulated_out: 500 })],
-    disposals: [{ disposal_id: 'd1', disposal_number: 'SIM-1', asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit', disposal_type: 'SALE', disposal_date: '2026-06-30', cost: 1000, accumulated: 500, price: 200 }],
+    disposals: [{ disposal_id: 'd1', disposal_number: 'SIM-1', asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit', disposal_type: 'SALE', disposal_date: '2026-06-30', cost: 1000, accumulated: 500, price: 200, is_reversal: false }],
     ledger: [{ account_number: '2411', account_name: 'Matériel médical', balance: 12600000 }, { account_number: '2841', account_name: 'Amortissements', balance: -1792000 }],
+    excluded: [{ account_number: '239', account_name: 'Bâtiments en cours', balance: 10000000 }],
   }
   it('réunit par compte et compare avec la comptabilité', () => {
     const [group] = byAccount(report.assets)
@@ -710,5 +742,6 @@ describe('tableaux de l’année', () => {
     await userEvent.click(screen.getByLabelText('Montrer chaque bien'))
     expect(screen.getAllByText('IMM-1')).toHaveLength(2)
     expect(screen.getByRole('table', { name: 'Biens sortis dans l’année' })).toHaveTextContent('-300')
+    expect(screen.getByText(/pas dans ce tableau : 239 Bâtiments en cours/)).toBeInTheDocument()
   })
 })

@@ -14,7 +14,7 @@ import { DisposalRequest } from '../components/Disposals'
 import { AssetsPage, CancelledPurchases, Section } from '../components/Parts'
 import { PlanRequest } from '../components/PlanRequest'
 import { useAssetsToValidate, useCategories, useDecideAssets, useDecideRequests, useDisposalsToValidate, usePlansToValidate } from '../hooks/useAssets'
-import { DECISION_LIMIT } from '../services/assetService'
+import { BATCH_LIMIT, DECISION_LIMIT } from '../services/assetService'
 import type { Asset, AssetPlan, Category, Disposal } from '../types'
 
 function Fiche({ asset: a, category, checked, onCheck }: { asset: Asset; category: Category | undefined; checked: boolean; onCheck: ((on: boolean) => void) | null }) {
@@ -122,7 +122,7 @@ function Requests({ plans, disposals }: { plans: AssetPlan[]; disposals: Disposa
       {mine.length > 1 && !(refusing && picked.length > 0) && (
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex min-h-9 items-center gap-2 text-sm">
-            <input type="checkbox" checked={picked.length === mine.length} onChange={(e) => setChosen(new Set(e.target.checked ? mine.map((r) => r.id) : []))} /> Choisir toutes les demandes
+            <input type="checkbox" checked={picked.length === Math.min(mine.length, BATCH_LIMIT)} onChange={(e) => setChosen(new Set(e.target.checked ? mine.slice(0, BATCH_LIMIT).map((r) => r.id) : []))} /> {mine.length > BATCH_LIMIT ? `Choisir les ${BATCH_LIMIT} premières demandes` : 'Choisir toutes les demandes'}
           </label>
           <Button variant="module" disabled={picked.length === 0 || decide.isPending} onClick={() => decide.mutate({ ...input, accept: true, reason: '' })}>{decide.isPending ? 'Validation…' : `Valider les demandes choisies (${picked.length})`}</Button>
           <Button variant="outline" disabled={picked.length === 0 || decide.isPending} onClick={() => setRefusing(true)}>Refuser les demandes choisies</Button>

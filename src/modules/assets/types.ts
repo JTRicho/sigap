@@ -225,6 +225,10 @@ export interface InventoryLine {
   expected_service_name: string | null
   expected_location: string | null
   expected_condition: Condition
+  /** Hors de la liste de départ : vu ici alors qu'on ne l'y attendait pas. */
+  added: boolean
+  /** Déplacé ou changé sur sa fiche depuis qu'il a été vu : la validation n'y touche pas. */
+  moved_since: boolean
   /** Vide : pas encore compté. */
   result: 'FOUND' | 'MISSING' | null
   found_service_id: string | null
@@ -242,6 +246,7 @@ export interface Inventory {
   count_date: string
   status: InventoryStatus
   updated_at: string
+  service_id: string | null
   service_name: string | null
   opened_by_name: string | null
   submitted_by_name: string | null
@@ -296,13 +301,22 @@ export interface PeriodDisposal {
   cost: number
   accumulated: number
   price: number
+  /** Sortie d'une année précédente, annulée pendant celle-ci : montants négatifs. */
+  is_reversal: boolean
 }
 
 export interface PeriodReport {
   assets: PeriodAsset[]
   disposals: PeriodDisposal[]
-  ledger: { account_number: string; account_name: string; balance: number }[]
+  ledger: LedgerBalance[]
+  /** Comptes du bilan qui ne sont pas dans ce tableau (en cours, avances, titres et prêts). */
+  excluded: LedgerBalance[]
 }
+
+export interface LedgerBalance { account_number: string; account_name: string; balance: number }
+
+/** Dernier inventaire validé de chaque bien. */
+export type LastCounts = Record<string, { count_date: string; result: 'FOUND' | 'MISSING' }>
 
 /** Déplacement : seuls les champs présents changent. */
 export interface PlaceChanges {

@@ -55,7 +55,7 @@ function Labels({ rows, ids }: { rows: RegisterRow[]; ids: string[] | null }) {
         <Button variant="module" disabled={shown.length === 0} onClick={() => window.print()}>Imprimer {shown.length} {shown.length > 1 ? 'étiquettes' : 'étiquette'}</Button>
         <Link className="pb-2 text-sm text-(--mod) underline" to="/immobilisations/registre">Choisir d’autres biens dans le registre</Link>
       </div>
-      <p className="max-w-4xl text-sm text-slate-700">Planches autocollantes A4 de 24 étiquettes (70 × 37 mm). Dans la fenêtre d’impression, choisissez l’échelle 100 % et aucune marge. Le code-barres contient le numéro du bien : pendant l’inventaire, un lecteur de codes-barres le tape pour vous.</p>
+      <p className="max-w-4xl text-sm text-slate-700">Planches autocollantes A4 de 24 étiquettes (70 × 37 mm). Dans la fenêtre d’impression, choisissez l’échelle 100 % et aucune marge. Le code-barres contient le numéro du bien : pendant l’inventaire, un lecteur de codes-barres le tape pour vous. Essayez votre lecteur sur une première étiquette avant de tout coller ; s’il tape de drôles de signes, réglez-le sur le clavier français, comme l’explique sa notice.</p>
       <div className="sigap-print sigap-labels w-[210mm]">
         {sheets.map((sheet, n) => (
           <div key={n} className="sigap-label-sheet mb-4 grid grid-cols-[repeat(3,70mm)] content-start outline outline-slate-300 print:mb-0 print:outline-none">

@@ -77,7 +77,7 @@ $$, 'chaque poste entre dans le total général');
 set local role authenticated;
 select pg_temp.login(9);
 select lives_ok($$select public.start_accounting(pg_temp.d(1, 1))$$, 'départ au 1er janvier de l''année dernière');
-select is((select count(*)::int from public.accounting_entry_templates), 17, 'dix-sept modèles, dont la répartition du résultat');
+select is((select count(*)::int from public.accounting_entry_templates), 18, 'dix-huit modèles, dont la répartition du résultat');
 
 -- ------------------------------------------------------------------ écritures de l'année
 select pg_temp.post('AN', pg_temp.d(1, 1), 'AN-1', '5211 D 1000000; 2411 D 600000; 2841 C 100000; 4011 C 200000; 103 C 1300000', pg_temp.sup('Papeterie'));

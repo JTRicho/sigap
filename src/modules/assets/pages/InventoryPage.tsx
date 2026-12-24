@@ -11,9 +11,10 @@ import { fold } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { CONDITION_LABELS, isChanged, options, placeText } from '../components/assetDisplay'
+import { fromAzerty } from '../components/barcode'
 import { InventorySheet } from '../components/InventorySheet'
 import { AssetsPage, Fact, Section } from '../components/Parts'
-import { useAddExtra, useCountAssets, useDecideInventory, useInventory, useRemoveExtra, useServices, useSubmitInventory } from '../hooks/useAssets'
+import { useAddExtra, useCountAssets, useDecideInventory, useInventory, useRegister, useRemoveExtra, useServices, useSubmitInventory } from '../hooks/useAssets'
 import type { Condition, CountInput, Inventory, InventoryLine } from '../types'
 import { InventoryStatusBadge } from './InventoriesPage'
 
@@ -47,7 +48,10 @@ function ElsewhereForm({ line: l, services, pending, onSave, onDone }: { line: I
 
 /** Compter sans quitter le lecteur : dire où l'on est, puis scanner ou taper chaque numéro. */
 function Scan({ inventory: i, services, count }: { inventory: Inventory; services: Services; count: (line: CountInput) => Promise<void> }) {
-  const [serviceId, setServiceId] = useState('')
+  const { user } = useAuth()
+  // Un bien d'un autre service peut se trouver ici : le registre entier sert à le reconnaître.
+  const register = useRegister(user?.facilityId ?? '')
+  const [serviceId, setServiceId] = useState(i.service_id ?? '')
   const [location, setLocation] = useState('')
   const [code, setCode] = useState('')
   const [last, setLast] = useState<{ ok: boolean; text: string } | null>(null)
@@ -57,8 +61,27 @@ function Scan({ inventory: i, services, count }: { inventory: Inventory; service
       const asked = code.trim()
       if (!asked) return
       setCode('')
-      const l = i.lines.find((x) => [x.asset_number, x.tag].some((v) => v !== null && v.toUpperCase() === asked.toUpperCase()))
-      if (!l) return setLast({ ok: false, text: `Aucun bien de cet inventaire ne porte « ${asked} ». S’il n’a pas de fiche, notez-le plus bas.` })
+      const same = (x: { asset_number: string; tag: string | null }) => [asked, fromAzerty(asked)].some((text) => [x.asset_number, x.tag].some((v) => v !== null && v.toUpperCase() === text.toUpperCase()))
+      const l = i.lines.find(same)
+      if (!l) {
+        const known = register.data?.find(same)
+        if (!known) {
+          return setLast({ ok: false, text: register.data ? `Aucun bien du registre ne porte « ${asked} ». S’il n’a pas de fiche, notez-le plus bas.` : 'Le registre se charge encore : recommencez dans un instant.' })
+        }
+        const place = placeText(known.service_name, known.location)
+        const name = `${known.asset_number} ${known.name}`
+        // Sans autre précision, il est noté à la place que dit sa fiche.
+        count({ asset_id: known.asset_id, result: 'FOUND', ...(serviceId && { service_id: serviceId, location: location.trim() || null }) }).then(
+          () => setLast({ ok: true, text: `${name} : vu. Il n’était pas sur cette liste (sa fiche dit : ${place}), il y est ajouté.` }),
+          (problem: Error) => setLast({ ok: false, text: `${name} : ${problem.message}` }),
+        )
+        return
+      }
+      // Un second passage n'efface pas ce qui a été noté, une panne par exemple.
+      if (l.result !== null) {
+        const noted = l.result === 'MISSING' ? 'pas trouvé' : `vu (${placeText(l.found_service_name, l.found_location, l.found_condition)})`
+        return setLast({ ok: l.result === 'FOUND', text: `${l.asset_number} ${l.name} : déjà noté ${noted}. Pour changer, cliquez sur « Recompter » dans la liste « Tous ».` })
+      }
       const moved = serviceId !== '' && serviceId !== l.expected_service_id
       // Dans un autre service, l'ancien emplacement ne vaut plus.
       const place = { service_id: serviceId || l.expected_service_id, location: location.trim() || (moved ? null : l.expected_location) }
@@ -80,16 +103,19 @@ function Scan({ inventory: i, services, count }: { inventory: Inventory; service
   )
 }
 
-function Outcome({ line: l, closed }: { line: InventoryLine; closed: boolean }) {
+function Outcome({ line: l, inventory: i }: { line: InventoryLine; inventory: Inventory }) {
+  const closed = i.status === 'CLOSED'
   const canRecord = useCan('asset.record')
   if (l.result === null) return <span className="text-slate-600">{l.asset_status === 'ACTIVE' ? 'À compter' : 'Sorti du registre depuis : rien à compter'}</span>
   return (
     <>
-      {l.result === 'MISSING' ? <Badge tone="red">Pas trouvé</Badge> : isChanged(l) ? <Badge tone="amber">Vu, à corriger</Badge> : <Badge tone="green">Vu</Badge>}
+      {l.result === 'MISSING' ? <Badge tone="red">Pas trouvé</Badge> : !isChanged(l) ? <Badge tone="green">Vu</Badge>
+        : l.moved_since || l.asset_status !== 'ACTIVE' ? <Badge tone="slate">Vu, fiche changée depuis</Badge> : closed ? <Badge tone="green">Vu, fiche corrigée</Badge> : <Badge tone="amber">Vu, à corriger</Badge>}
       {isChanged(l) && <span className="ml-1">{placeText(l.found_service_name, l.found_location, l.found_condition)}{l.found_condition === 'WORKING' && l.expected_condition !== 'WORKING' && ', en marche'}</span>}
+      {l.added && <div className="text-xs text-slate-700">Ajouté pendant le comptage : il n’était pas attendu ici.</div>}
       <div className="text-xs text-slate-600">{l.note && `« ${l.note} » `}{l.counted_by_name}</div>
       {closed && l.result === 'MISSING' && l.asset_status === 'ACTIVE' && !l.has_disposal && canRecord && (
-        <Link className="text-(--mod) underline" to={`/immobilisations/biens/${l.asset_id}?sortie=LOSS&motif=${encodeURIComponent('Pas trouvé à l’inventaire')}`}>Demander sa sortie</Link>
+        <Link className="text-(--mod) underline" to={`/immobilisations/biens/${l.asset_id}?sortie=LOSS&date=${i.count_date}&motif=${encodeURIComponent(`Pas trouvé à l’inventaire ${i.inventory_number}`)}`}>Demander sa sortie</Link>
       )}
       {closed && l.has_disposal && <span className="text-xs">Sortie demandée ou faite</span>}
     </>
@@ -109,7 +135,7 @@ function Lines({ inventory: i }: { inventory: Inventory }) {
   const gaps = i.lines.filter((l) => l.result === 'MISSING' || isChanged(l))
   const rows = (view === 'todo' ? todo : view === 'gaps' ? gaps : i.lines)
     .filter((l) => words.every((w) => fold([l.asset_number, l.name, l.tag, l.serial_number, l.category_name, l.expected_service_name, l.expected_location].join(' ')).includes(w)))
-  const save = (line: CountInput) => count.mutate({ inventoryId: i.id, lines: [line] }, { onSuccess: () => setOpen(null) })
+  const save = (line: CountInput) => count.mutate({ inventoryId: i.id, lines: [line] }, { onSuccess: () => setOpen((id) => (id === line.asset_id ? null : id)) })
   return (
     <div className="space-y-3">
       {canCount && <Scan inventory={i} services={services} count={(line) => count.mutateAsync({ inventoryId: i.id, lines: [line] })} />}
@@ -133,7 +159,7 @@ function Lines({ inventory: i }: { inventory: Inventory }) {
               <tr key={l.asset_id} className="border-b border-slate-100 align-top">
                 <td className="py-1.5 pr-3"><Link className="font-medium text-(--mod) underline" to={`/immobilisations/biens/${l.asset_id}`}>{l.name}</Link><div className="text-xs text-slate-600">{[l.asset_number, l.tag, l.serial_number && `série ${l.serial_number}`].filter(Boolean).join(', ')}</div></td>
                 <td className="py-1.5 pr-3">{placeText(l.expected_service_name, l.expected_location, l.expected_condition)}</td>
-                <td className="py-1.5 pr-3"><Outcome line={l} closed={i.status === 'CLOSED'} /></td>
+                <td className="py-1.5 pr-3"><Outcome line={l} inventory={i} /></td>
                 {canCount && (
                   <td className="py-1.5">
                     {open === l.asset_id
@@ -188,7 +214,7 @@ function Extras({ inventory: i }: { inventory: Inventory }) {
         </form>
       )}
       {error && <ErrorText>{error.message}</ErrorText>}
-      <p className="max-w-4xl text-sm text-slate-700">Un bien sans fiche est peut-être du petit matériel, un achat oublié ou un don. Retrouvez sa facture : une fois l’achat en comptabilité, il apparaîtra dans « À inscrire ».</p>
+      <p className="max-w-4xl text-sm text-slate-700">Un bien sans fiche est peut-être du petit matériel, un achat oublié ou un don. Retrouvez sa facture : une fois l’achat en comptabilité, il apparaîtra dans « À inscrire ». Reçu en don, il n’a pas de facture : passez une écriture à sa valeur estimée (son compte 24 au débit ; pour l’autre compte, voyez votre expert-comptable), il apparaîtra de la même façon.</p>
     </Section>
   )
 }
