@@ -180,6 +180,11 @@ select throws_ok($$select public.close_fiscal_year((pg_temp.year(1)).id, 0)$$, '
 select lives_ok($$select public.close_accounting_period((pg_temp.month(m)).id) from generate_series(4, 12) m$$, 'tous les mois clos');
 select pg_temp.post('OD', pg_temp.d(12, 20), 'TARDIVE', '6051 D 500; 5211 C 500');
 select is((select c.items || ' ' || c.detail from public.fiscal_year_checks((pg_temp.year()).id) c where c.code = 'LATE_DOCUMENTS'), '1 TARDIVE', 'une pièce arrivée trop tard se signale avant la clôture');
+select pg_temp.login(11);
+select lives_ok($$select public.request_entry_reversal((select id from public.accounting_entries where document_reference = 'TARDIVE'), pg_temp.d(1, 1, 1), 'à ressaisir en décembre')$$, 'annulation demandée');
+select pg_temp.login(9);
+select lives_ok($$select public.decide_manual_entry((select id from public.accounting_entries where document_reference = 'TARDIVE' and reversal_of_entry_id is not null), 'POSTED')$$, 'et validée');
+select is_empty($$select 1 from public.fiscal_year_checks((pg_temp.year()).id) c where c.code = 'LATE_DOCUMENTS'$$, 'une pièce tardive annulée ne se signale plus');
 select throws_ok($$select public.close_fiscal_year((pg_temp.year()).id, 1)$$, '40001', null, 'un autre résultat que celui affiché est refusé');
 select throws_ok($$select public.close_fiscal_year((pg_temp.year()).id, null)$$, '40001', null, 'ou aucun');
 -- Un compte désactivé après usage se solde quand même.
@@ -205,9 +210,9 @@ select is((select l.balance from public.general_ledger(pg_temp.acc('70611'), pg_
 select is_empty($$select 1 from public.trial_balance(pg_temp.d(1, 1, 1), pg_temp.d(1, 1, 1)) b where b.account_id is null or b.account_number ~ '^[678]' and b.account_number <> '6051'$$, 'charges et produits repartent de zéro');
 select is((select b.opening_credit from public.trial_balance(pg_temp.d(1, 1, 1), pg_temp.d(1, 1, 1)) b where b.account_number = '131'), 190000::bigint, 'le bénéfice ouvre l''année au compte 131');
 select is(pg_temp.sheet('PRIOR', pg_temp.d(1, 1, 1)), '190000/0/190000/0', 'au bilan, il attend sa répartition');
-select is(pg_temp.sheet('CJ', pg_temp.d(1, 1, 1)), '-500/0/-500/190000', 'à côté du résultat de l''année précédente');
+select is(pg_temp.sheet('CJ', pg_temp.d(1, 1, 1)), '0/0/0/190000', 'à côté du résultat de l''année précédente');
 select ok(pg_temp.balanced(pg_temp.d(1, 1, 1)), 'actif = passif après la clôture');
-select is(pg_temp.income('XI', pg_temp.d(1, 1, 1), pg_temp.d(12, 31, 1)), '-500/190000', 'le compte de résultat rappelle l''année précédente');
+select is(pg_temp.income('XI', pg_temp.d(1, 1, 1), pg_temp.d(12, 31, 1)), '0/190000', 'le compte de résultat rappelle l''année précédente');
 select pg_temp.post('OD', pg_temp.d(1, 1, 1), 'AG-1', '131 D 190000; 11 C 190000');
 select is(pg_temp.sheet('PRIOR', pg_temp.d(1, 1, 1)), '0/0/0/0', 'une fois réparti, il n''attend plus');
 select is(pg_temp.sheet('CG', pg_temp.d(1, 1, 1)), '190000/0/190000/0', 'il est en réserves');
@@ -240,6 +245,10 @@ select is(pg_temp.income('XI', pg_temp.d(1, 1), pg_temp.d(12, 31)), '500/-', 'l'
 select is(pg_temp.income('XI', pg_temp.d(7, 1, 1), pg_temp.d(7, 31, 1)), '0/100', 'comme un an plus tard');
 select ok(pg_temp.balanced(pg_temp.d(7, 31)), 'actif = passif');
 select is(pg_temp.sheet('BZ', pg_temp.d(12, 31)), '1100/0/1100/-', 'sans bilan de l''année précédente');
+
+select lives_ok($$select public.close_accounting_period((pg_temp.month(m)).id) from generate_series(7, 12) m$$, 'six mois clos');
+select is((public.close_fiscal_year((pg_temp.year()).id, 500)).status, 'CLOSED', 'l''année du départ se clôt avec le résultat de toute l''année');
+select ok(pg_temp.balanced(pg_temp.d(1, 1, 1)), 'et le bilan suivant est équilibré');
 
 select * from finish();
 rollback;

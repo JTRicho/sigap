@@ -411,7 +411,7 @@ describe('états', () => {
     loginAs(AUDITEUR)
     renderAt('/comptabilite/etats/resultat')
     expect(await screen.findByText(/^Perte/)).toHaveTextContent('300 FCFA')
-    expect(service.getIncomeStatement).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-12-24' })
+    expect(service.getIncomeStatement).toHaveBeenCalledWith({ from: '2026-01-01', to: '2026-12-24' })
     expect(screen.queryByText('Même période, un an plus tôt')).not.toBeInTheDocument()
   })
 
@@ -479,7 +479,8 @@ describe('trimestres et années', () => {
   })
 
   it('la clôture de l’année envoie le résultat affiché, après confirmation', async () => {
-    service.listPeriods.mockResolvedValue(PAST)
+    // Départ en juillet : le résultat se lit quand même depuis le 1er janvier.
+    service.listPeriods.mockResolvedValue(PAST.slice(6))
     service.listYears.mockResolvedValue([YEAR_2025])
     service.checkYear.mockResolvedValue([{ code: 'NO_INCOME_TAX', is_blocking: false, items: 1, detail: null }])
     service.getIncomeStatement.mockResolvedValue([income('XI', -4000)])
@@ -493,6 +494,7 @@ describe('trimestres et années', () => {
     await userEvent.click(screen.getByLabelText(/L’expert-comptable a relu/))
     await userEvent.click(button)
     expect(service.closeYear.mock.calls[0][0]).toEqual({ yearId: 'y25', expectedResult: -4000 })
+    expect(service.getIncomeStatement).toHaveBeenCalledWith({ from: '2025-01-01', to: '2025-12-31' })
   })
 
   it('un mois ouvert bloque la clôture de l’année', async () => {

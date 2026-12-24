@@ -776,14 +776,19 @@ begin
     -- Pièces de l'année arrivées après la clôture de leur mois : elles comptent l'année suivante, sauf si l'on rouvre décembre.
     select 8, 'LATE_DOCUMENTS', false, count(*), min(z.reference) from (
       select e.document_reference::text as reference from public.accounting_entries e
-      where e.organization_id = v_org and e.status in ('POSTED', 'TO_VALIDATE') and e.reversal_of_entry_id is null
+      where e.organization_id = v_org and e.status in ('POSTED', 'TO_VALIDATE') and e.reversal_of_entry_id is null and e.reversed_by_entry_id is null
         and e.document_date between v_year.start_date and v_year.end_date and e.entry_date > v_year.end_date
       union all
-      select s.reference from app.accounting_sources(v_org) s where s.operation_date between v_year.start_date and v_year.end_date
-      union all
-      select r.settlement_number::text from public.insurer_settlements r where r.organization_id = v_org and r.status = 'TO_CONFIRM' and r.received_on between v_year.start_date and v_year.end_date
-      union all
-      select t.transfer_number::text from public.funds_transfers t where t.organization_id = v_org and t.status = 'TO_CONFIRM' and t.operation_date between v_year.start_date and v_year.end_date) z
+      -- Encore en attente : seulement si leur mois est clos, sinon elles y entreront.
+      select w.reference from (
+        select s.reference, s.operation_date from app.accounting_sources(v_org) s
+        union all
+        select r.settlement_number::text, r.received_on from public.insurer_settlements r where r.organization_id = v_org and r.status = 'TO_CONFIRM'
+        union all
+        select t.transfer_number::text, t.operation_date from public.funds_transfers t where t.organization_id = v_org and t.status = 'TO_CONFIRM'
+        union all
+        select f.invoice_number::text, f.invoice_date from public.supplier_invoices f where f.organization_id = v_org and f.status = 'TO_APPROVE'
+      ) w join public.accounting_periods p on p.fiscal_year_id = v_year.id and p.status = 'CLOSED' and w.operation_date between p.start_date and p.end_date) z
   ) x where x.items > 0 and v_year.status = 'OPEN' order by x.n;
 end;
 $$;

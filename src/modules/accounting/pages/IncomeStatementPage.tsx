@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { todayIso } from '@/core/format/dates'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa, formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, lastDay, monthLabel, periodProblem, periodText, shownRows, yearBounds } from '../components/accountingDisplay'
+import { amountText, lastDay, monthLabel, periodProblem, periodText, shownRows } from '../components/accountingDisplay'
 import { saveCsv } from '../components/csv'
 import { Loaded } from '../components/Parts'
 import { PeriodFields } from '../components/PeriodFields'
@@ -52,7 +52,8 @@ function Statement({ rows, from, to, all }: { rows: IncomeRow[]; from: string; t
 function Income({ periods }: { periods: PeriodRow[] }) {
   const today = lastDay(periods, todayIso())
   const years = useYears()
-  const [dates, setDates] = useState({ from: yearBounds(periods, today)?.from ?? today, to: today })
+  // Le 1er janvier, même si la comptabilité a démarré plus tard : les soldes de départ portent alors le début de l'année.
+  const [dates, setDates] = useState({ from: `${today.slice(0, 4)}-01-01`, to: today })
   const [all, setAll] = useState(false)
   const problem = periodProblem(dates.from, dates.to)
   const income = useIncomeStatement(dates, problem === null)

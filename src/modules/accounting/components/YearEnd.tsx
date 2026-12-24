@@ -7,11 +7,13 @@ import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { useCloseYear, useIncomeStatement, useLockQuarter, useYearChecks, useYears } from '../hooks/useAccounting'
 import type { PeriodCheck, PeriodRow, YearRow } from '../types'
-import { checkText, endedQuarters, yearBounds, type Quarter } from './accountingDisplay'
+import { checkText, endedQuarters, type Quarter } from './accountingDisplay'
 import { Loaded } from './Parts'
 
 /** Oublis qui se corrigent par une écriture au 31 décembre. */
 const IN_DECEMBER = ['NO_DEPRECIATION', 'NO_STOCK_CHANGE', 'NO_INCOME_TAX', 'LATE_DOCUMENTS']
+
+const ORDER = 'Dans l’ordre : amortissements, stocks, autres corrections, puis l’impôt en dernier.'
 
 /** Ce qui bloque, puis ce qui mérite un regard. */
 export function CheckLists({ rows, clean }: { rows: PeriodCheck[]; clean: string }) {
@@ -21,7 +23,7 @@ export function CheckLists({ rows, clean }: { rows: PeriodCheck[]; clean: string
     <>
       {blocking.length > 0 && <div><p className="font-semibold text-red-800">À régler d’abord :</p><ul className="list-disc pl-5">{blocking.map((c) => <li key={c.code}>{checkText(c)}</li>)}</ul></div>}
       {warnings.length > 0 && <div><p className="font-semibold text-amber-900">À regarder avant de clôturer :</p><ul className="list-disc pl-5">{warnings.map((c) => <li key={c.code}>{checkText(c)}</li>)}</ul></div>}
-      {warnings.some((c) => IN_DECEMBER.includes(c.code)) && <p>Pour passer une de ces écritures dans l’année, elle doit entrer en décembre. S’il est clos, rouvrez-le d’abord dans la liste des mois, après avoir rouvert les mois clos plus récents. Dans l’ordre : amortissements, stocks, autres corrections, puis l’impôt en dernier.</p>}
+      {warnings.some((c) => IN_DECEMBER.includes(c.code)) && <p>Pour passer une de ces écritures dans l’année, elle doit entrer en décembre. S’il est clos, rouvrez-le d’abord dans la liste des mois, après avoir rouvert les mois clos plus récents. Une pièce déjà passée l’année suivante s’annule d’abord là-bas, puis se ressaisit en décembre, pour ne pas compter deux fois. {ORDER}</p>}
       {rows.length === 0 && <p className="text-emerald-900">{clean}</p>}
     </>
   )
@@ -41,10 +43,9 @@ function LockPanel({ yearId, quarter, onDone }: { yearId: string; quarter: Quart
   )
 }
 
-function CloseYearPanel({ year, periods, onDone }: { year: YearRow; periods: PeriodRow[]; onDone: () => void }) {
-  const bounds = yearBounds(periods, year.end_date) ?? { from: year.start_date, to: year.end_date }
+function CloseYearPanel({ year, onDone }: { year: YearRow; onDone: () => void }) {
   const checks = useYearChecks(year.id)
-  const income = useIncomeStatement(bounds, true)
+  const income = useIncomeStatement({ from: year.start_date, to: year.end_date }, true)
   const close = useCloseYear()
   const [sure, setSure] = useState(false)
   const result = income.data?.find((r) => r.code === 'XI')?.amount
@@ -115,7 +116,7 @@ export function YearEnd({ periods }: { periods: PeriodRow[] }) {
                       </ul>
                       {quarters.filter((q) => q.state === 'READY' && open === `${y.id}/${q.number}`).map((q) => <LockPanel key={q.number} yearId={y.id} quarter={q} onDone={() => setOpen(null)} />)}
                       {ended && canClose && open !== y.id && <Button onClick={() => setOpen(y.id)}>{`Clôturer l’année ${y.code}…`}</Button>}
-                      {ended && open === y.id && <CloseYearPanel year={y} periods={periods} onDone={() => setOpen(null)} />}
+                      {ended && open === y.id && <CloseYearPanel year={y} onDone={() => setOpen(null)} />}
                     </>
                   )}
                 </section>
@@ -136,6 +137,7 @@ export function DecemberChecks({ yearId }: { yearId: string }) {
     <div>
       <p className="font-semibold text-amber-900">Décembre reçoit les écritures d’inventaire. À vérifier avec l’expert-comptable :</p>
       <ul className="list-disc pl-5">{missing.map((c) => <li key={c.code}>{checkText(c)}</li>)}</ul>
+      <p>{ORDER}</p>
     </div>
   )
 }
