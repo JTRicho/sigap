@@ -67,8 +67,8 @@ create table public.appointment_reminders (
   status               varchar(10)  not null default 'SENDING'
                          check (status in ('SENDING', 'SENT', 'WAITING', 'DELIVERED', 'READ', 'FAILED')),
   provider_message_id  varchar(200),
-  -- Essai précédent, refusé : ses nouvelles tardives ne comptent plus.
-  failed_message_id    varchar(200),
+  -- Essais précédents, refusés : leurs nouvelles tardives ne comptent plus.
+  failed_message_ids   text[] not null default '{}',
   error                varchar(300),
   -- Premier essai : c'est lui qui fait partir le délai avant le SMS.
   first_claimed_at     timestamptz  not null default now(),
@@ -146,6 +146,24 @@ as $$
          and not app.practitioner_is_absent(p_appointment.practitioner_id, p_appointment.facility_id, p_appointment.starts_at, p_appointment.ends_at)
 $$;
 
+-- Le même message (établissement, heure, téléphone) est déjà parti pour un autre rendez-vous :
+-- deux enfants d'une famille, ou rendez-vous redonné à la même heure.
+create function app.same_reminder_sent(a public.appointments, p_channel text default null)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.appointments o
+    join public.appointment_reminders r on r.appointment_id = o.id
+    join public.patients p on p.id = o.patient_id
+    where o.facility_id = a.facility_id and o.starts_at = a.starts_at and o.id <> a.id
+      and (r.status in ('DELIVERED', 'READ') or (r.status in ('SENDING', 'SENT') and r.channel = coalesce(p_channel, r.channel)))
+      and app.benin_msisdn(p.phone) = (select app.benin_msisdn(q.phone) from public.patients q where q.id = a.patient_id))
+$$;
+
 -- Réponse du patient pour son numéro actuel : true, false, ou null s'il faut (re)demander.
 create function app.reminder_consent(p_patient_id uuid)
 returns boolean
@@ -212,6 +230,7 @@ end;
 $$;
 
 revoke all on function app.benin_msisdn(text), app.reminders_connected(), app.launch_reminders(), app.reminders_work(uuid),
+  app.same_reminder_sent(public.appointments, text),
   app.reminder_is_useful(public.appointments), app.reminder_consent(uuid) from public;
 grant execute on function app.benin_msisdn(text) to authenticated, service_role;
 
@@ -383,9 +402,10 @@ begin
          case when r.id is not null then null
               when not coalesce(s.is_enabled, false) then 'OFF'
               when not app.reminder_is_useful(a) or a.starts_at < app.org_day_start(v_org, app.org_today(v_org) + 1) then 'NONE'
-              when app.reminder_consent(a.patient_id) is null then 'ASK'
               when not app.reminder_consent(a.patient_id) then 'REFUSED'
               when app.benin_msisdn(p.phone) is null then 'BAD_PHONE'
+              when app.reminder_consent(a.patient_id) is null then 'ASK'
+              when app.same_reminder_sent(a) then 'SHARED'
               when a.starts_at < app.org_day_start(v_org, app.org_today(v_org) + 2) and v_time >= time '20:00' then 'LATE'
               when not v_work or exists (select 1 from public.appointment_reminders m where m.appointment_id = a.id and m.status = 'WAITING')
                 then 'BROKEN'
@@ -448,11 +468,7 @@ begin
       and app.reminder_consent(p.id)
       and app.reminder_is_useful(a)
       -- Deux enfants à la même heure, rendez-vous redonné : le même message n'arrive qu'une fois sur un téléphone.
-      and not exists (
-        select 1 from public.appointment_reminders r join public.appointments o2 on o2.id = r.appointment_id
-        join public.patients p2 on p2.id = o2.patient_id
-        where o2.id <> a.id and o2.facility_id = a.facility_id and o2.starts_at = a.starts_at and r.channel = p_channel
-          and r.status in ('SENDING', 'SENT', 'DELIVERED', 'READ') and app.benin_msisdn(p2.phone) = app.benin_msisdn(p.phone))
+      and not app.same_reminder_sent(a, p_channel)
       and case p_channel
         when 'WHATSAPP' then m.id is null and (w.id is null or (w.status = 'WAITING' and w.next_try_at <= p_now))
         else (m.id is null or (m.status = 'WAITING' and m.next_try_at <= p_now))
@@ -468,7 +484,7 @@ begin
     select d.organization_id, d.facility_id, d.id, p_channel, p_now, p_now, p_now from due d
     on conflict on constraint appointment_reminders_once do update
       set status = 'SENDING', claimed_at = p_now, status_at = p_now, next_try_at = null, error = null,
-          failed_message_id = coalesce(r.provider_message_id, r.failed_message_id), provider_message_id = null
+          failed_message_ids = array_remove(r.failed_message_ids || r.provider_message_id::text, null), provider_message_id = null
       where r.status = 'WAITING'
     returning r.id, r.appointment_id
   )
@@ -504,7 +520,7 @@ begin
          and not coalesce(p_status = 'SENT' and v_row.status = 'WAITING' and v_row.provider_message_id is null and p_provider_message_id <> '', false))
      -- Échec d'un essai précédent, reçu après un nouvel essai.
      or (p_status in ('SENT', 'WAITING', 'FAILED')
-         and (v_row.provider_message_id <> p_provider_message_id or v_row.failed_message_id = p_provider_message_id)) then
+         and (v_row.provider_message_id <> p_provider_message_id or p_provider_message_id = any (v_row.failed_message_ids))) then
     return;
   end if;
   update public.appointment_reminders
@@ -513,6 +529,12 @@ begin
       next_try_at = case when p_status = 'WAITING' then now() + interval '15 minutes' end,
       error = case when p_status in ('WAITING', 'FAILED') then coalesce(nullif(left(btrim(p_error), 300), ''), 'Message refusé') end
   where id = v_row.id;
+  -- Un ennui isolé peut venir de ce seul message ; répété à un nouvel essai, c'est le compte.
+  if p_status = 'WAITING' and v_row.claimed_at > v_row.first_claimed_at then
+    insert into public.reminder_channel_health as h (channel, problem)
+    values (v_row.channel, coalesce(nullif(left(btrim(p_error), 300), ''), 'Message refusé'))
+    on conflict (channel) do update set problem = excluded.problem;
+  end if;
 end;
 $$;
 comment on function public.record_reminder_status is 'Note le résultat d''un envoi ou une nouvelle du fournisseur.';

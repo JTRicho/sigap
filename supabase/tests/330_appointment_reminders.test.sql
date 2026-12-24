@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(104);
+select plan(107);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -187,14 +187,18 @@ update public.appointment_reminders set next_try_at = pg_temp.eve('12:00');
 select public.claim_appointment_reminders('WHATSAPP', 2, pg_temp.eve('12:01'));
 select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'WAITING', 'x', 'w1');
 select is((pg_temp.reminder('HOUNSOU')).status::text, 'SENDING', 'l''échec répété de l''essai précédent est ignoré');
+select is((select problem from public.reminder_channel_health where channel = 'WHATSAPP' and problem = 'y'), null, 'un ennui isolé n''annonce pas de panne');
 select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'WAITING', 'y');
+select is((select problem::text from public.reminder_channel_health where channel = 'WHATSAPP'), 'y', 'le même message bloqué deux fois : panne du compte');
 select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'SENT', null, 'w2');
 select is((pg_temp.reminder('HOUNSOU')).status::text, 'SENT', 'finalement parti : il ne repartira pas');
+delete from public.reminder_channel_health;
 -- Même téléphone, même heure : un seul message.
 delete from public.appointment_reminders;
 select pg_temp.rdv('HOUNSOU', '08:20');
 select is((select count(*)::int from public.claim_appointment_reminders('WHATSAPP', 1, pg_temp.eve('12:00'))), 1, 'premier rendez-vous de 8 h 20');
 select is((select array_agg(at_time) from public.claim_appointment_reminders('WHATSAPP', 20, pg_temp.eve('12:01'))), array['10:00'], 'le second, à la même heure, ne double pas le message');
+select is((select count(*)::int from public.appointments a where a.patient_id = pg_temp.pid('HOUNSOU') and a.status = 'SCHEDULED' and app.same_reminder_sent(a)), 1, 'le second est marqué comme déjà prévenu');
 update public.appointments set status = 'CANCELLED', cancelled_at = now(), cancelled_by = '00000000-0000-4000-8000-000000001002', cancel_origin = 'CLINIC', cancel_reason = 'x'
 where id = (select id from public.appointments where patient_id = pg_temp.pid('HOUNSOU') and status = 'SCHEDULED' order by appointment_number desc limit 1);
 delete from public.appointment_reminders;

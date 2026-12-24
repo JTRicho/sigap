@@ -47,7 +47,7 @@ export type ReminderSettings = Omit<SettingsRow, NullableSettingsColumns> & { [K
 export interface ReminderState {
   appointment_id: string
   /** Pourquoi aucun message n'est parti ; null quand il y en a un. */
-  plan: 'OFF' | 'NONE' | 'ASK' | 'REFUSED' | 'BAD_PHONE' | 'LATE' | 'BROKEN' | 'PLANNED' | null
+  plan: 'OFF' | 'NONE' | 'ASK' | 'REFUSED' | 'BAD_PHONE' | 'SHARED' | 'LATE' | 'BROKEN' | 'PLANNED' | null
   channel: 'WHATSAPP' | 'SMS' | null
   status: 'SENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null
   status_at: string | null

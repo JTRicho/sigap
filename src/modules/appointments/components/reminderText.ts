@@ -29,6 +29,7 @@ export function reminderText(
   switch (r.plan) {
     case 'ASK': return 'Pas de rappel automatique : accord à demander au patient'
     case 'REFUSED': return 'Pas de rappel automatique : le patient n’en veut pas'
+    case 'SHARED': return 'Rappel déjà envoyé à ce téléphone, pour un autre rendez-vous à la même heure'
     case 'BAD_PHONE': return 'Pas de rappel automatique : il faut un numéro du Bénin dans la fiche'
     case 'LATE': return 'Pas de rappel automatique, il est trop tard : appelez le patient'
     case 'BROKEN': return 'Rappels automatiques en panne : appelez le patient'

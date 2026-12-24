@@ -41,10 +41,9 @@ export async function handleWebhook(request: Request, env: Env, rpc: () => Rpc):
       }
       const e = s.errors?.[0]
       const error = `${e?.code ?? '?'} : ${e?.title ?? 'message non remis'}`
+      // Meta accepte parfois l'envoi, puis annonce que le compte est bloqué (facture, limite…) : à réessayer.
       const refused = isRecipientError(e?.code)
       await call('record_reminder_status', { p_reminder_id: id, p_status: refused ? 'FAILED' : 'WAITING', p_provider_message_id, p_error: error })
-      // Meta accepte parfois l'envoi, puis annonce que le compte est bloqué (facture, limite…).
-      if (!refused) await call('record_reminder_run', { p_channel: 'WHATSAPP', p_problem: error })
     }
     for (const m of value?.messages ?? []) {
       if (m.from && isStop(m.text?.body ?? m.button?.text ?? '')) await call('stop_reminders_for_phone', { p_phone: m.from })
@@ -53,11 +52,16 @@ export async function handleWebhook(request: Request, env: Env, rpc: () => Rpc):
   return new Response('OK')
 }
 
-/** « STOP je ne veux plus rien », « Arrête », « Je veux arrêter » : le message commence par ce mot, ou finit par lui s'il est court. */
+/**
+ * Le patient ne veut plus de messages : « STOP … », « Arrêtez … », « Merci d'arrêter les messages », « Je veux arrêter ».
+ * « arrêt » seul est aussi un nom (arrêt de bus, arrêt de travail) : il ne compte que dans un message d'un ou deux mots.
+ */
 export function isStop(text: string): boolean {
-  const words = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+/g) ?? []
-  const stop = (word: string | undefined) => /^(stop|arrete[rsz]?|arret)$/.test(word ?? '')
-  return stop(words[0]) || (words.length <= 5 && stop(words.at(-1))) || /^veuillez arreter/.test(words.join(' '))
+  const words: string[] = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+/g) ?? []
+  const stop = (word: string | undefined) => /^(stop|stoppe[rz]?|arrete[rsz]?)$/.test(word ?? '')
+  const first = words.find((w) => !/^(svp|stp|s|il|vous|te|plait|merci|de|d|veuillez|bonjour)$/.test(w))
+  if (words.length <= 2 && words.includes('arret')) return true
+  return stop(first) || (words.length <= 5 && stop(words.at(-1)) && !words.some((w) => /^(pas|ne|jamais)$/.test(w)))
 }
 
 async function isSigned(body: string, header: string | null, secret: string): Promise<boolean> {

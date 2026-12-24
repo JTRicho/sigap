@@ -145,14 +145,13 @@ describe('nouvelles reçues de WhatsApp', () => {
       ['record_reminder_status', { p_reminder_id: ID, p_status: 'DELIVERED', p_provider_message_id: 'wamid.1' }],
       ['record_reminder_status', { p_reminder_id: ID, p_status: 'FAILED', p_provider_message_id: 'wamid.1', p_error: '131026 : Undeliverable' }],
       ['record_reminder_status', { p_reminder_id: ID, p_status: 'WAITING', p_provider_message_id: 'wamid.2', p_error: '131042 : Payment' }],
-      ['record_reminder_run', { p_channel: 'WHATSAPP', p_problem: '131042 : Payment' }],
       ['stop_reminders_for_phone', { p_phone: '2290197001122' }],
     ])
   })
 
   it('reconnaît STOP, pas une phrase qui le contient', () => {
-    expect(['STOP', ' stop ! ', 'Arrêt', 'arrêtez', 'Stop merci', 'STOP STOP', 'Je veux arrêter', 'STOP je ne veux plus de messages', 'Arrête ça', 'Veuillez arrêter ces messages svp'].every(isStop)).toBe(true)
-    expect(['Ne pas stopper', 'Je descends à l’arrêt de bus', '', 'ok'].some(isStop)).toBe(false)
+    expect(['STOP', ' stop ! ', 'Arrêt', 'arrêtez', 'Stop merci', 'STOP STOP', 'Je veux arrêter', 'STOP je ne veux plus de messages', 'Arrête ça', 'Veuillez arrêter ces messages svp', 'Merci d’arrêter les messages', 'Svp arrêtez les messages', 'Stoppez les messages'].every(isStop)).toBe(true)
+    expect(['Ne pas stopper', 'Je descends à l’arrêt de bus', 'Arrêt de travail à renouveler, je viendrai demain', 'Je suis à l’arrêt', 'Il ne faut pas arrêter', 'Ne pas arrêter', '', 'ok'].some(isStop)).toBe(false)
   })
 })
 
