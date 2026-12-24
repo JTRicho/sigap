@@ -1,20 +1,24 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
-import { formatDate, formatFullDayTime } from '@/core/format/dates'
+import { formatDate, formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { Hint, Loaded } from '@/modules/accounting/components/Parts'
+import { useHasAutomaticEntries } from '@/modules/accounting/hooks/useAccounting'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
-import { canDecideAsset, isSmallEquipment } from '../components/assetChecks'
-import { planText } from '../components/assetDisplay'
+import { canDecideAsset, catchUp, isSmallEquipment, openingGap } from '../components/assetChecks'
+import { FUNDING_LABELS, lifeText, planText, SMALL_EQUIPMENT_NOTE } from '../components/assetDisplay'
 import { AssetsPage, Section } from '../components/Parts'
 import { PlanRequest } from '../components/PlanRequest'
-import { useAssetsToValidate, useDecideAssets, usePlansToValidate } from '../hooks/useAssets'
+import { useAssetsToValidate, useCategories, useDecideAssets, usePlansToValidate } from '../hooks/useAssets'
 import { DECISION_LIMIT } from '../services/assetService'
-import type { Asset } from '../types'
+import type { Asset, Category } from '../types'
 
-function Fiche({ asset: a, checked, onCheck }: { asset: Asset; checked: boolean; onCheck: ((on: boolean) => void) | null }) {
+function Fiche({ asset: a, category, checked, onCheck }: { asset: Asset; category: Category | undefined; checked: boolean; onCheck: ((on: boolean) => void) | null }) {
+  const late = catchUp(a, todayIso())
+  const expected = openingGap(a)
+  const usual = category?.default_life_months ?? null
   return (
     <li className="flex gap-3 border-b border-slate-200 py-3 text-sm">
       {onCheck && <input type="checkbox" className="mt-1 size-4" aria-label={`Choisir ${a.asset_number} ${a.name}`} checked={checked} onChange={(e) => onCheck(e.target.checked)} />}
@@ -29,10 +33,18 @@ function Fiche({ asset: a, checked, onCheck }: { asset: Asset; checked: boolean;
           {a.opening_accumulated > 0 && ` Déjà amorti : ${formatFcfa(a.opening_accumulated)} au ${formatDate(a.opening_date)}.`}
           {a.residual_value > 0 && ` Valeur en fin de vie : ${formatFcfa(a.residual_value)}.`}
         </p>
-        {a.opening_date !== null && a.opening_accumulated === 0 && a.in_service_date !== null && a.in_service_date <= a.opening_date && (
-          <p className="text-amber-900">Bien d’avant SIGAP, inscrit sans amortissement déjà passé : vérifiez vos anciens comptes.</p>
+        <p>Compte {a.account_number} {a.account_name}. Financement : {FUNDING_LABELS[a.funding].toLowerCase()}. {[a.service_name, a.location].filter(Boolean).join(', ') || 'Service non précisé'}.</p>
+        {late && (late.amount > 0 || late.monthly !== null) && (
+          <p>
+            {late.amount > 0 && <>À la validation, SIGAP passera <strong className="font-semibold">{formatFcfa(late.amount)}</strong> d’amortissements pour les mois finis, jusqu’au {formatDate(late.to)}. </>}
+            {late.monthly !== null && late.monthly > 0 && `${late.amount > 0 ? 'Ensuite' : 'Amortissement'} : environ ${formatFcfa(late.monthly)} par mois.`}
+          </p>
         )}
-        {isSmallEquipment(a.account_number, a.cost) && <p className="text-amber-900">Moins de 250 000 FCFA : ce petit matériel va peut-être plutôt en charge (compte 6056).</p>}
+        {expected !== null && (
+          <p className="text-amber-900">Déjà amorti sur la fiche : {formatFcfa(a.opening_accumulated)}. D’après la mise en service et la durée, ce serait {formatFcfa(expected)} : vérifiez les anciens comptes.</p>
+        )}
+        {a.method !== 'NONE' && usual !== null && usual !== a.life_months && <p className="text-amber-900">Durée habituelle de cette famille : {lifeText(usual)}.</p>}
+        {isSmallEquipment(a.account_number, a.cost) && <p className="text-amber-900">{SMALL_EQUIPMENT_NOTE}</p>}
         <p className="text-xs text-slate-600">
           Achat {a.sources.map((s) => s.document_reference).join(', ')}{a.supplier_name && `, ${a.supplier_name}`}. Remplie par {a.recorded_by_name ?? 'un collègue'} le {formatFullDayTime(a.recorded_at)}.
           {!onCheck && ' Elle attend un autre responsable.'}
@@ -48,6 +60,7 @@ function Fiches({ rows }: { rows: Asset[] }) {
   // On garde la version lue : une fiche corrigée entre-temps se décoche.
   const [chosen, setChosen] = useState<Record<string, string>>({})
   const decide = useDecideAssets()
+  const categories = useCategories()
   const mine = rows.filter((a) => canValidate && canDecideAsset(a, user?.userId))
   const picked = mine.filter((a) => chosen[a.id] === a.updated_at)
   if (rows.length === 0) return <p className="text-slate-600">Aucune fiche n’attend de validation.</p>
@@ -68,7 +81,7 @@ function Fiches({ rows }: { rows: Asset[] }) {
       {decide.isError && <ErrorText>{decide.error.message}</ErrorText>}
       <ul aria-label="Fiches à valider">
         {rows.map((a) => (
-          <Fiche key={a.id} asset={a} checked={chosen[a.id] === a.updated_at}
+          <Fiche key={a.id} asset={a} category={categories.data?.find((c) => c.id === a.category_id)} checked={chosen[a.id] === a.updated_at}
             onCheck={mine.includes(a) ? (on) => setChosen((all) => ({ ...all, [a.id]: on ? a.updated_at : '' })) : null} />
         ))}
       </ul>
@@ -83,10 +96,11 @@ export function ToValidatePage() {
   const facilityId = user?.facilityId ?? ''
   const assets = useAssetsToValidate(facilityId)
   const plans = usePlansToValidate(facilityId)
+  const started = useHasAutomaticEntries()
   return (
     <AssetsPage title="à valider">
       <div className="space-y-6">
-        <Hint><p>Une fiche validée entre au registre et s’amortit toute seule, dans le quart d’heure puis chaque mois. Vérifiez surtout la valeur, la date de mise en service et la durée : elles décident de l’amortissement. Celui qui a rempli une fiche ne la valide pas.</p></Hint>
+        <Hint><p>Une fiche validée entre au registre et s’amortit toute seule, {started.data === false ? 'dès que le comptable aura lancé le premier passage (Comptabilité, « À comptabiliser »)' : 'dans le quart d’heure'}, puis chaque mois. Les mois finis depuis la mise en service passent aussitôt, chacun à sa date ; ceux des mois clôturés s’ajoutent au premier mois encore ouvert (si une année est déjà close, voyez d’abord votre expert-comptable). Vérifiez surtout la valeur, la date de mise en service et la durée : elles décident de l’amortissement. Celui qui a rempli une fiche ne la valide pas.</p></Hint>
         <Section id="fiches" title="Fiches"><Loaded query={assets}>{(rows) => <Fiches rows={rows} />}</Loaded></Section>
         <Section id="demandes" title="Mises en service et révisions">
           <Loaded query={plans}>

@@ -12,24 +12,25 @@ import { fold } from '@/modules/purchasing/components/purchasingChecks'
 import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
 import { CONDITION_LABELS, lifeText, METHOD_LABELS, options, STATUS_LABELS } from '../components/assetDisplay'
 import { AssetsPage, AssetStatusBadge } from '../components/Parts'
-import { useRegister } from '../hooks/useAssets'
+import { useRegister, useRevisions } from '../hooks/useAssets'
 import { LIST_LIMIT } from '../services/assetService'
-import type { RegisterRow } from '../types'
+import type { RegisterRow, Revision } from '../types'
 
 const names = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => v !== null))].sort((a, b) => a.localeCompare(b, 'fr')).map((v) => ({ value: v, label: v }))
 const total = (rows: RegisterRow[], key: 'cost' | 'accumulated' | 'net_value') => rows.reduce((sum, a) => sum + a[key], 0)
 
-function exportRegister(rows: RegisterRow[]) {
+function exportRegister(rows: RegisterRow[], revised: Map<string, Revision>) {
   saveCsv(`immobilisations-${todayIso()}`, [
     ['Numéro', (a) => a.asset_number], ['Bien', (a) => a.name], ['Code', (a) => a.tag], ['Famille', (a) => a.category_name], ['Compte', (a) => a.account_number],
     ['Service', (a) => a.service_name], ['Emplacement', (a) => a.location], ['État du bien', (a) => CONDITION_LABELS[a.condition]], ['Fournisseur', (a) => a.supplier_name],
     ['Partie de', (a) => a.parent_asset_number], ['Achat', (a) => formatDate(a.acquisition_date)], ['Mise en service', (a) => formatDate(a.in_service_date)],
-    ['Mode', (a) => METHOD_LABELS[a.method]], ['Durée (mois)', (a) => a.life_months], ['Valeur d’achat', (a) => a.cost], ['Amortissements', (a) => a.accumulated],
-    ['Valeur nette', (a) => a.net_value], ['Amorti jusqu’au', (a) => formatDate(a.booked_to)], ['Fiche', (a) => STATUS_LABELS[a.status]],
+    ['Mode', (a) => METHOD_LABELS[a.method]], ['Durée de départ (mois)', (a) => a.life_months],
+    ['Révisé le', (a) => formatDate(revised.get(a.asset_id)?.from_date ?? null)], ['Nouvelle durée (mois)', (a) => revised.get(a.asset_id)?.life_months], ['Valeur d’achat', (a) => a.cost], ['Amortissements', (a) => a.accumulated],
+    ['Valeur nette', (a) => (a.status === 'DISPOSED' ? null : a.net_value)], ['Amorti jusqu’au', (a) => formatDate(a.booked_to)], ['Fiche', (a) => STATUS_LABELS[a.status]],
   ], rows)
 }
 
-function Register({ rows }: { rows: RegisterRow[] }) {
+function Register({ rows, revised }: { rows: RegisterRow[]; revised: Map<string, Revision> }) {
   const [params, setParams] = useSearchParams()
   const status = params.get('etat') ?? 'ACTIVE'
   const [category, setCategory] = useState('')
@@ -51,7 +52,7 @@ function Register({ rows }: { rows: RegisterRow[] }) {
         <SelectField label="Famille" className="w-40" value={category} placeholder="Toutes" options={names(rows.map((a) => a.category_name))} onChange={(e) => setCategory(e.target.value)} />
         <SelectField label="Service" className="w-36" value={service} placeholder="Tous" options={names(rows.map((a) => a.service_name))} onChange={(e) => setService(e.target.value)} />
         <SelectField label="État du bien" className="w-36" value={condition} placeholder="Tous" options={options(CONDITION_LABELS)} onChange={(e) => setCondition(e.target.value)} />
-        <Button variant="outline" disabled={shown.length === 0} onClick={() => exportRegister(shown)}>Télécharger pour Excel (CSV)</Button>
+        <Button variant="outline" disabled={shown.length === 0} onClick={() => exportRegister(shown, revised)}>Télécharger pour Excel (CSV)</Button>
       </div>
       {shown.length === 0 ? (
         <p className="text-slate-600">{rows.length === 0 ? 'Le registre est vide. Les biens y entrent depuis « À inscrire », une fois leur achat en comptabilité.' : 'Aucun bien pour ce choix.'}</p>
@@ -80,7 +81,7 @@ function Register({ rows }: { rows: RegisterRow[] }) {
                 <td className="py-1.5 pr-3">{a.category_name}</td>
                 <td className="py-1.5 pr-3">{a.service_name ?? '—'}{a.location && <div className="text-xs text-slate-600">{a.location}</div>}</td>
                 <td className="py-1.5 pr-3 whitespace-nowrap">{a.in_service_date ? formatDate(a.in_service_date) : 'pas encore'}</td>
-                <td className="py-1.5 pr-3 whitespace-nowrap">{a.method === 'NONE' ? 'sans' : lifeText(a.life_months)}</td>
+                <td className="py-1.5 pr-3 whitespace-nowrap">{a.method === 'NONE' ? 'sans' : lifeText(a.life_months)}{revised.has(a.asset_id) && <div className="text-xs text-slate-600">révisé : {lifeText(revised.get(a.asset_id)!.life_months)}<br />dès le {formatDate(revised.get(a.asset_id)!.from_date)}</div>}</td>
                 <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(a.cost)}</td>
                 <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(a.accumulated)}</td>
                 <td className="py-1.5 pr-3 text-right font-medium whitespace-nowrap">{a.status === 'DISPOSED' ? '—' : formatNumber(a.net_value)}</td>
@@ -113,5 +114,8 @@ function Register({ rows }: { rows: RegisterRow[] }) {
 export function RegisterPage() {
   const { user } = useAuth()
   const rows = useRegister(user?.facilityId ?? '')
-  return <AssetsPage title="registre"><Loaded query={rows}>{(data) => <Register rows={data} />}</Loaded></AssetsPage>
+  const revisions = useRevisions(user?.facilityId ?? '')
+  // La dernière révision d'un bien l'emporte.
+  const revised = new Map(revisions.data?.map((r) => [r.asset_id, r]))
+  return <AssetsPage title="registre"><Loaded query={rows}>{(data) => <Register rows={data} revised={revised} />}</Loaded></AssetsPage>
 }

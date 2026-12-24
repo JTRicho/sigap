@@ -72,16 +72,19 @@ function dayRank(iso: string): number {
   return y * 360 + m * 30 + (d === last ? 30 : d)
 }
 
-/** Amorti du premier jour à `to` compris, sans amortissement d'avant. Sert à proposer un montant : la base refait le calcul. */
-export function theoretical(v: { base: number; method: Method; lifeMonths: number; from: string; to: string }): number {
+/**
+ * Amorti du premier jour à `to` compris. Sert à proposer ou à annoncer un montant : la base refait le calcul.
+ * `days` : jours qui restent à amortir, quand une partie l'est déjà.
+ */
+export function theoretical(v: { base: number; method: Method; lifeMonths: number; from: string; to: string; days?: number }): number {
   if (v.method === 'NONE') return 0
   let from = v.method === 'DECLINING' ? `${v.from.slice(0, 7)}-01` : v.from
   if (v.to < from) return 0
-  const duration = v.lifeMonths * 30
+  const duration = v.days ?? v.lifeMonths * 30
   let days = Math.min(dayRank(v.to) - dayRank(from) + 1, duration)
   if (days >= duration) return v.base
   if (v.method === 'LINEAR') return Math.round((v.base * days) / duration)
-  const rate = decliningFactor(v.lifeMonths) / duration
+  const rate = decliningFactor(v.lifeMonths) / (v.lifeMonths * 30)
   let rest = v.base
   let left = duration
   while (days > 0) {
@@ -104,6 +107,38 @@ export function suggestedOpening(d: AssetDraft): number | null {
   return theoretical({ base: cost - residual, method: d.method, lifeMonths: months, from: d.inServiceDate, to: d.openingDate })
 }
 
+type Depreciable = Pick<Asset, 'method' | 'life_months' | 'in_service_date' | 'cost' | 'residual_value' | 'opening_date' | 'opening_accumulated'>
+
+/** Ce que la validation d'une fiche fait passer aussitôt : les mois finis depuis la mise en service, puis le montant par mois (linéaire). */
+export function catchUp(a: Depreciable, today: string): { to: string; amount: number; monthly: number | null } | null {
+  if (a.method === 'NONE' || a.life_months === null || a.in_service_date === null) return null
+  const to = previousMonthEnd(today)
+  let from = a.method === 'DECLINING' ? `${a.in_service_date.slice(0, 7)}-01` : a.in_service_date
+  let days = a.life_months * 30
+  if (a.opening_date !== null && a.opening_date >= from) {
+    days -= dayRank(a.opening_date) - dayRank(from) + 1
+    from = addDays(a.opening_date, 1)
+  }
+  if (days <= 0) return null
+  const base = a.cost - a.residual_value - a.opening_accumulated
+  return { to, amount: theoretical({ base, method: a.method, lifeMonths: a.life_months, from, to, days }), monthly: a.method === 'LINEAR' ? Math.round((base * 30) / days) : null }
+}
+
+/** Amortissement qu'un bien repris aurait déjà d'après sa durée, quand la fiche en dit un autre. */
+export function openingGap(a: Depreciable): number | null {
+  if (a.opening_date === null || a.in_service_date === null || a.life_months === null || a.method === 'NONE') return null
+  const expected = theoretical({ base: a.cost - a.residual_value, method: a.method, lifeMonths: a.life_months, from: a.in_service_date, to: a.opening_date })
+  // Un arrondi ou un prorata compté autrement n'est pas une erreur.
+  return Math.abs(expected - a.opening_accumulated) > a.cost / 100 ? expected : null
+}
+
+/** Mois qu'un plan a encore devant lui, une fois passé ce qui l'est (`to`). */
+export function remainingMonths(p: { from_date: string | null; duration_days: number | null }, to: string | null): number | null {
+  if (p.from_date === null || p.duration_days === null) return null
+  const used = to === null || to < p.from_date ? 0 : dayRank(to) - dayRank(p.from_date) + 1
+  return Math.max(Math.round((p.duration_days - used) / 30), 0)
+}
+
 /** Dernier jour du mois précédent. */
 export function previousMonthEnd(iso: string): string {
   const [y, m] = iso.split('-').map(Number)
@@ -123,7 +158,9 @@ export function newDraft(line: PurchaseLine, categories: Category[]): AssetDraft
   const item = line.items?.length === 1 ? line.items[0] : null
   const count = item && line.registered_amount === 0 && Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= MAX_COPIES ? item.quantity : 1
   return {
-    name: (item?.description ?? '').slice(0, 150), brand: '', model: '', categoryId: '', parentId: '', supplierId: line.supplier_id ?? '', cost: String(line.remaining_amount),
+    name: (item?.description ?? '').slice(0, 150), brand: '', model: '', categoryId: '', parentId: '', supplierId: line.supplier_id ?? '',
+    // Un solde de départ réunit souvent plusieurs biens : on ne propose pas sa valeur entière.
+    cost: line.is_opening ? '' : String(line.remaining_amount),
     acquisitionDate: line.is_opening ? '' : line.document_date, inServiceDate: '', method: '', years: '', months: '', residual: '', hasOpening: line.is_opening,
     openingAccumulated: '', openingDate: line.is_opening ? addDays(line.document_date, -1) : '', funding: 'OWN', serviceId: '', location: '', custodian: '', condition: 'WORKING', warrantyEnd: '', notes: '',
     others: {}, units: Array.from({ length: count }, () => EMPTY_UNIT), ...(usable.length === 1 ? categoryFields(usable[0]) : {}),
@@ -131,10 +168,13 @@ export function newDraft(line: PurchaseLine, categories: Category[]): AssetDraft
 }
 
 export function draftOf(a: Asset): AssetDraft {
+  const main = a.sources.find((s) => s.entry_line_id === a.source_line_id)
+  // Des soldes de départ : l'amortissement déjà passé se demande toujours.
+  const openingDate = a.opening_date ?? (main?.is_opening ? addDays(main.document_date, -1) : null)
   return {
     name: a.name, brand: a.brand ?? '', model: a.model ?? '', categoryId: a.category_id, parentId: a.parent_asset_id ?? '', supplierId: a.supplier_id ?? '', cost: String(a.cost),
     acquisitionDate: a.acquisition_date, inServiceDate: a.in_service_date ?? '', method: a.method, ...lifeFields(a.life_months), residual: a.residual_value ? String(a.residual_value) : '',
-    hasOpening: a.opening_date !== null, openingAccumulated: a.opening_accumulated ? String(a.opening_accumulated) : '', openingDate: a.opening_date ?? '', funding: a.funding,
+    hasOpening: openingDate !== null, openingAccumulated: a.opening_accumulated ? String(a.opening_accumulated) : '', openingDate: openingDate ?? '', funding: a.funding,
     serviceId: a.service_id ?? '', location: a.location ?? '', custodian: a.custodian ?? '', condition: a.condition, warrantyEnd: a.warranty_end ?? '', notes: a.notes ?? '',
     others: Object.fromEntries(a.sources.filter((s) => s.entry_line_id !== a.source_line_id).map((s) => [s.entry_line_id, String(s.amount)])),
     units: [{ tag: a.tag ?? '', serial: a.serial_number ?? '' }],
@@ -171,6 +211,9 @@ export function checkDraft(d: AssetDraft, ctx: DraftContext): string | null {
   }
   const main = cost - othersTotal(d)
   if (main < count) return 'La valeur comprend tous les achats du bien : elle doit dépasser la somme des autres achats.'
+  const costs = share(cost, count)
+  const parts = Object.values(d.others).map((text) => share(parseWhole(text) ?? 0, count))
+  if (costs.some((c, i) => c <= parts.reduce((sum, p) => sum + p[i], 0))) return 'La part de l’achat principal est trop petite pour être partagée entre ces biens.'
   if (main > ctx.available) {
     return `La valeur dépasse ce qui reste à inscrire sur cet achat (${formatFcfa(ctx.available)}). Si le transport ou la douane sont sur une autre écriture, cochez-la plus bas.`
   }

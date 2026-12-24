@@ -24,7 +24,9 @@ function codeOf(name: string, taken: string[]): string {
   return code
 }
 
-function CategoryForm({ category: c, accounts, codes, onDone }: { category: Category | null; accounts: AccountRow[]; codes: string[]; onDone: () => void }) {
+function CategoryForm({ category, accounts, codes, onDone }: { category: Category | null; accounts: AccountRow[]; codes: string[]; onDone: () => void }) {
+  // La version lue à l'ouverture : la base refuse si un collègue l'a changée entre-temps.
+  const [c] = useState(category)
   const assetList = useId()
   const depreciationList = useId()
   const usable = postingAccounts(accounts)

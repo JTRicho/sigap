@@ -2,7 +2,7 @@ import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import type { Json } from '@/core/supabase/database.types'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AccountCheck, Asset, AssetMovement, AssetPlan, AssetSource, AssetValues, Category, CategoryInput, PurchaseLine, RegisterRow, ScheduleRow,
+  AccountCheck, Asset, AssetMovement, AssetPlan, AssetSource, AssetValues, Category, CategoryInput, PurchaseLine, RegisterRow, Revision, ScheduleRow,
 } from '../types'
 
 /** Nombre de lignes lues au plus dans une liste (limite de la base). */
@@ -13,6 +13,11 @@ export const DECISION_LIMIT = 200
 const UUID = /^[0-9a-f-]{36}$/i
 const NOT_FOUND = 'Cette fiche est introuvable, ou vous n’y avez pas accès.'
 
+function toError(error: Parameters<typeof toServiceError>[0]): ServiceError {
+  // 23505 : doublon (« Le code … est déjà sur un autre bien »), rédigé par la base.
+  return error.code === '23505' ? new ServiceError(error.message, error.code) : toServiceError(error)
+}
+
 function opt(value: string): string | undefined {
   const t = value.trim()
   return t === '' ? undefined : t
@@ -22,14 +27,14 @@ function opt(value: string): string | undefined {
 
 export async function listPurchases(input: { facilityId: string; includeIgnored: boolean }): Promise<PurchaseLine[]> {
   const { data, error } = await getSupabase().rpc('assets_to_register', { p_facility_id: input.facilityId, p_include_ignored: input.includeIgnored })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return data as unknown as PurchaseLine[]
 }
 
 /** Sans motif, l'achat revient dans la liste. */
 export async function ignorePurchase(input: { lineId: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('ignore_asset_line', { p_entry_line_id: input.lineId, p_reason: input.reason })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
 }
 
 // ------------------------------------------------------------------ familles
@@ -41,7 +46,7 @@ interface AccountName { account_number: string; account_name: string }
 
 export async function listCategories(): Promise<Category[]> {
   const { data, error } = await getSupabase().from('asset_categories').select(CATEGORY_SELECT).order('name')
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return (data as unknown as (Category & { account: AccountName; depreciation: AccountName | null })[]).map(({ account, depreciation, ...c }) => ({
     ...c, asset_account_number: account.account_number, asset_account_name: account.account_name,
     depreciation_account_number: depreciation?.account_number ?? null, depreciation_account_name: depreciation?.account_name ?? null,
@@ -55,18 +60,18 @@ export async function saveCategory(input: CategoryInput): Promise<void> {
     p_depreciation_account_id: input.depreciationAccountId as string, p_default_method: input.method, p_default_life_months: input.lifeMonths as number,
     p_is_active: input.isActive, p_expected_updated_at: input.updatedAt ?? undefined,
   })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
 }
 
 export async function listServices(facilityId: string): Promise<{ id: string; name: string }[]> {
   const { data, error } = await getSupabase().from('services').select('id, name').eq('facility_id', facilityId).eq('is_active', true).order('name')
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return data
 }
 
 export async function listSuppliers(): Promise<{ id: string; name: string }[]> {
   const { data, error } = await getSupabase().from('pharmacy_suppliers').select('id, name').order('name')
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return data
 }
 
@@ -74,7 +79,7 @@ export async function listSuppliers(): Promise<{ id: string; name: string }[]> {
 
 export async function listRegister(facilityId: string): Promise<RegisterRow[]> {
   const { data, error } = await getSupabase().rpc('list_assets', { p_facility_id: facilityId })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return data as unknown as RegisterRow[]
 }
 
@@ -82,7 +87,7 @@ export async function listRegister(facilityId: string): Promise<RegisterRow[]> {
 export async function getRegisterRow(input: { facilityId: string; assetId: string }): Promise<RegisterRow> {
   if (!UUID.test(input.assetId)) throw new ServiceError(NOT_FOUND, 'P0002')
   const { data, error } = await getSupabase().rpc('list_assets', { p_facility_id: input.facilityId, p_asset_id: input.assetId })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   if (data.length === 0) throw new ServiceError(NOT_FOUND, 'P0002')
   return data[0] as unknown as RegisterRow
 }
@@ -140,46 +145,47 @@ function toAsset(raw: unknown): Asset {
 export async function getAsset(id: string): Promise<Asset> {
   if (!UUID.test(id)) throw new ServiceError(NOT_FOUND, 'P0002')
   const { data, error } = await getSupabase().from('assets').select(ASSET_SELECT).eq('id', id).maybeSingle()
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   if (!data) throw new ServiceError(NOT_FOUND, 'P0002')
   return toAsset(data)
 }
 
-export async function listAssetsToValidate(facilityId: string): Promise<Asset[]> {
-  const { data, error } = await getSupabase().from('assets').select(ASSET_SELECT).eq('facility_id', facilityId).eq('status', 'TO_VALIDATE')
+/** Fiches qui attendent le directeur financier (TO_VALIDATE) ou une correction du comptable (REFUSED). */
+export async function listAssetsByStatus(input: { facilityId: string; status: 'TO_VALIDATE' | 'REFUSED' }): Promise<Asset[]> {
+  const { data, error } = await getSupabase().from('assets').select(ASSET_SELECT).eq('facility_id', input.facilityId).eq('status', input.status)
     .order('asset_number').limit(DECISION_LIMIT)
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return (data as unknown[]).map(toAsset)
 }
 
 export async function registerAssets(input: { lineId: string; assets: AssetValues[]; submissionId: string }): Promise<string[]> {
   const { data, error } = await getSupabase().rpc('register_assets', { p_entry_line_id: input.lineId, p_assets: input.assets as Json, p_submission_id: input.submissionId })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return data.map((a) => a.id)
 }
 
 export async function updateAsset(input: { id: string; values: AssetValues; updatedAt: string }): Promise<void> {
   const { error } = await getSupabase().rpc('update_asset', { p_id: input.id, p_values: input.values as Json, p_expected_updated_at: input.updatedAt })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
 }
 
 export async function decideAssets(input: { assets: { id: string; updated_at: string }[]; decision: 'ACTIVE' | 'REFUSED'; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('decide_assets', {
     p_assets: input.assets.map((a) => ({ id: a.id, updated_at: a.updated_at })), p_decision: input.decision, p_reason: opt(input.reason),
   })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
 }
 
 export async function cancelAsset(input: { id: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('cancel_asset', { p_id: input.id, p_reason: input.reason })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
 }
 
 // ------------------------------------------------------------------ amortissement
 
 export async function getSchedule(input: { id: string; year?: number }): Promise<ScheduleRow[]> {
   const { data, error } = await getSupabase().rpc('asset_schedule', { p_id: input.id, p_year: input.year })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return data
 }
 
@@ -199,32 +205,40 @@ function toPlan(raw: unknown): AssetPlan {
 /** Demandes de mise en service ou de révision qui attendent le directeur financier. */
 export async function listPlansToValidate(facilityId: string): Promise<AssetPlan[]> {
   const { data, error } = await getSupabase().from('asset_plans').select(PLAN_SELECT).eq('facility_id', facilityId).eq('status', 'TO_VALIDATE').order('created_at')
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return (data as unknown[]).map(toPlan)
+}
+
+/** Durée et mode en vigueur des biens révisés : la fiche garde ceux du départ. */
+export async function listRevisions(facilityId: string): Promise<Revision[]> {
+  const { data, error } = await getSupabase().from('asset_plans').select('asset_id, method, life_months, from_date').eq('facility_id', facilityId).eq('status', 'ACTIVE')
+    .gt('plan_number', 1).neq('reason', 'Mise en service').order('plan_number')
+  if (error) throw toError(error)
+  return data as Revision[]
 }
 
 export async function listPlans(assetId: string): Promise<AssetPlan[]> {
   const { data, error } = await getSupabase().from('asset_plans').select(PLAN_SELECT).eq('asset_id', assetId).order('plan_number')
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return (data as unknown[]).map(toPlan)
 }
 
 export async function requestInService(input: { id: string; date: string }): Promise<void> {
   const { error } = await getSupabase().rpc('request_asset_in_service', { p_id: input.id, p_date: input.date })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
 }
 
 export async function requestRevision(input: { id: string; method: string; remainingMonths: number; residualValue: number; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('request_asset_revision', {
     p_id: input.id, p_method: input.method, p_remaining_months: input.remainingMonths, p_residual_value: input.residualValue, p_reason: input.reason,
   })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
 }
 
 /** CANCELLED : celui qui a fait la demande la retire. */
 export async function decidePlan(input: { id: string; decision: 'ACTIVE' | 'REFUSED' | 'CANCELLED'; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('decide_asset_plan', { p_plan_id: input.id, p_decision: input.decision, p_reason: opt(input.reason) })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
 }
 
 // ------------------------------------------------------------------ historique et contrôle
@@ -232,11 +246,11 @@ export async function decidePlan(input: { id: string; decision: 'ACTIVE' | 'REFU
 export async function listMovements(assetId: string): Promise<AssetMovement[]> {
   const { data, error } = await getSupabase().from('asset_movements').select('id, moved_on, location, custodian, condition, note, created_by, service:services(name)')
     .eq('asset_id', assetId).order('created_at', { ascending: false })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   const rows = data as unknown as (AssetMovement & { created_by: string | null; service: Named | null })[]
   const ids = [...new Set(rows.flatMap((m) => m.created_by ?? []))]
   const people = await getSupabase().from('profiles').select('id, display_name').in('id', ids)
-  if (people.error) throw toServiceError(people.error)
+  if (people.error) throw toError(people.error)
   return rows.map(({ created_by, service, ...m }) => ({
     ...m, service_name: service?.name ?? null, created_by_name: people.data.find((p) => p.id === created_by)?.display_name ?? null,
   }))
@@ -244,6 +258,6 @@ export async function listMovements(assetId: string): Promise<AssetMovement[]> {
 
 export async function checkAccounts(facilityId: string): Promise<AccountCheck[]> {
   const { data, error } = await getSupabase().rpc('asset_account_check', { p_facility_id: facilityId })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return data
 }

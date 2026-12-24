@@ -122,6 +122,8 @@ export interface AssetPlan extends Omit<Tables['asset_plans']['Row'], 'method'> 
   decided_by_name: string | null
 }
 
+export type Revision = Pick<AssetPlan, 'asset_id' | 'method' | 'life_months' | 'from_date'>
+
 export interface AssetMovement {
   id: string
   moved_on: string

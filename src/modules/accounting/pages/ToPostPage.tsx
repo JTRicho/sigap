@@ -1,13 +1,14 @@
 import { useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
-import { formatDate, formatFullDayTime } from '@/core/format/dates'
+import { formatDate, formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
+import { previousMonthEnd } from '@/modules/assets/components/assetChecks'
 import { useRegister } from '@/modules/assets/hooks/useAssets'
 import { sourceLabel, sourceLink, toPostKey } from '../components/accountingDisplay'
 import { accountText, findAccount, invoiceAccounts } from '../components/entryChecks'
@@ -152,6 +153,7 @@ function PostReady({ facilityId, ready, errors, onlyDepreciation }: { facilityId
   const automatic = useHasAutomaticEntries()
   const post = usePostPending()
   const first = automatic.data === false
+  if (!canRecord && ready === 0 && onlyDepreciation) return <p className="text-sm">Des amortissements attendent : le comptable lance le premier passage.</p>
   if (!canRecord) return ready > 0 ? <p className="text-sm">{ready > 1 ? `${ready} documents sont prêts` : 'Un document est prêt'} : {first ? 'le comptable lance le premier passage.' : 'ils passent seuls, dans le quart d’heure.'}</p> : null
   return (
     <div className="space-y-2">
@@ -216,7 +218,7 @@ export function ToPostPage() {
   // Un amortissement n'existe qu'une fois calculé, au passage : avant le tout premier, rien ne le montre dans la liste.
   const automatic = useHasAutomaticEntries()
   const register = useRegister(useCan('asset.view') && automatic.data === false ? facilityId : '')
-  const onlyDepreciation = register.data?.some((a) => a.status === 'ACTIVE' && a.method !== 'NONE' && a.in_service_date !== null) ?? false
+  const onlyDepreciation = register.data?.some((a) => a.status === 'ACTIVE' && a.method !== 'NONE' && a.in_service_date !== null && a.in_service_date <= previousMonthEnd(todayIso()) && a.net_value > 0) ?? false
   const both = {
     data: settings.data !== undefined && accounts.data && list.data ? { settings: settings.data, accounts: accounts.data, list: list.data } : undefined,
     isError: [settings, accounts, list].some((q) => q.isError && q.data === undefined), error: settings.error ?? accounts.error ?? list.error,

@@ -182,7 +182,7 @@ describe('à comptabiliser', () => {
 
   it('propose le premier passage quand seuls des amortissements sont à passer', async () => {
     service.hasAutomaticEntries.mockResolvedValue(false)
-    vi.mocked(assetService).listRegister.mockResolvedValue([{ status: 'ACTIVE', method: 'LINEAR', in_service_date: '2026-03-15' }] as never)
+    vi.mocked(assetService).listRegister.mockResolvedValue([{ status: 'ACTIVE', method: 'LINEAR', in_service_date: '2026-03-15', net_value: 100 }] as never)
     loginAs({ ...COMPTABLE, permissions: [...COMPTABLE.permissions, 'asset.view'] })
     renderAt('/comptabilite/a-comptabiliser')
     expect(await screen.findByRole('button', { name: 'Lancer le premier passage' })).toBeInTheDocument()

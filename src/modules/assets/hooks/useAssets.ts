@@ -29,7 +29,13 @@ export function useAsset(id: string) {
   return useQuery({ queryKey: [root, 'asset', id], queryFn: () => service.getAsset(id), refetchOnMount: 'always' })
 }
 export function useAssetsToValidate(facilityId: string, enabled = true) {
-  return useQuery({ queryKey: [root, 'to-validate', facilityId], queryFn: () => service.listAssetsToValidate(facilityId), enabled: enabled && facilityId !== '', refetchOnMount: 'always' })
+  return useQuery({ queryKey: [root, 'to-validate', facilityId], queryFn: () => service.listAssetsByStatus({ facilityId, status: 'TO_VALIDATE' }), enabled: enabled && facilityId !== '', refetchOnMount: 'always' })
+}
+export function useRefusedAssets(facilityId: string, enabled = true) {
+  return useQuery({ queryKey: [root, 'refused', facilityId], queryFn: () => service.listAssetsByStatus({ facilityId, status: 'REFUSED' }), enabled: enabled && facilityId !== '', refetchOnMount: 'always' })
+}
+export function useRevisions(facilityId: string) {
+  return useQuery({ queryKey: [root, 'revisions', facilityId], queryFn: () => service.listRevisions(facilityId), enabled: facilityId !== '', refetchOnMount: 'always' })
 }
 export function usePlansToValidate(facilityId: string, enabled = true) {
   return useQuery({ queryKey: [root, 'plans-to-validate', facilityId], queryFn: () => service.listPlansToValidate(facilityId), enabled: enabled && facilityId !== '', refetchOnMount: 'always' })

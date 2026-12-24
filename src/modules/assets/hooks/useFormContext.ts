@@ -4,11 +4,11 @@ import type { PurchaseLine } from '../types'
 import { useCategories, usePurchases, useRegister, useServices, useSuppliers } from './useAssets'
 
 /** Ce que la fiche propose dans ses listes, lu en une fois. */
-export function useFormLists() {
+export function useFormLists(includeIgnored = false) {
   const { user } = useAuth()
   const facilityId = user?.facilityId ?? ''
   const queries = {
-    purchases: usePurchases(facilityId), categories: useCategories(), services: useServices(facilityId), suppliers: useSuppliers(), register: useRegister(facilityId),
+    purchases: usePurchases(facilityId, includeIgnored), categories: useCategories(), services: useServices(facilityId), suppliers: useSuppliers(), register: useRegister(facilityId),
   }
   const failed = Object.values(queries).find((q) => q.isError)
   const { purchases, categories, services, suppliers, register } = queries

@@ -3,7 +3,7 @@ import { NavLink } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { Badge } from '@/modules/purchasing/components/Parts'
-import { useAssetsToValidate, usePlansToValidate, usePurchases } from '../hooks/useAssets'
+import { useAssetsToValidate, usePlansToValidate, usePurchases, useRefusedAssets } from '../hooks/useAssets'
 import type { AssetStatus } from '../types'
 import { canDecideAsset } from './assetChecks'
 import { STATUS_LABELS } from './assetDisplay'
@@ -23,9 +23,12 @@ function AssetsNav() {
   const canValidate = useCan('asset.validate')
   // Chacun ne voit compter que ce qui attend sa propre action.
   const purchases = usePurchases(facilityId, false, canRecord)
+  const refused = useRefusedAssets(facilityId, canRecord)
   const assets = useAssetsToValidate(facilityId, canValidate)
   const plans = usePlansToValidate(facilityId, canValidate)
-  const toRegister = purchases.data?.length ?? 0
+  // L'achat d'une fiche refusée revient aussi dans la liste : on ne le compte qu'une fois.
+  const again = new Set(refused.data?.map((a) => a.source_line_id))
+  const toRegister = (purchases.data?.filter((l) => !again.has(l.entry_line_id)).length ?? 0) + (refused.data?.length ?? 0)
   const toValidate = (assets.data?.filter((a) => canDecideAsset(a, user?.userId)).length ?? 0) + (plans.data?.filter((p) => p.recorded_by !== user?.userId).length ?? 0)
   const notes: Record<string, number> = { '/immobilisations/a-inscrire': toRegister, '/immobilisations/a-valider': toValidate }
   return (

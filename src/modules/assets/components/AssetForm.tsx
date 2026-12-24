@@ -13,7 +13,7 @@ import type { Category, Method, RegisterRow } from '../types'
 import {
   categoryFields, checkDraft, EMPTY_UNIT, isSmallEquipment, lifeMonths, MAX_COPIES, previousMonthEnd, suggestedOpening, type AssetDraft,
 } from './assetChecks'
-import { CONDITION_LABELS, decliningFactor, FUNDING_LABELS, lifeText, METHOD_LABELS, options, rateText } from './assetDisplay'
+import { CONDITION_LABELS, decliningFactor, FUNDING_LABELS, lifeText, METHOD_LABELS, options, rateText, SMALL_EQUIPMENT_NOTE } from './assetDisplay'
 
 export interface OtherPurchase { id: string; reference: string; description: string; date: string; available: number }
 
@@ -47,6 +47,8 @@ const GRID = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4'
 function Units({ draft: d, set }: { draft: AssetDraft; set: (over: Partial<AssetDraft>) => void }) {
   const count = d.units.length
   const [text, setText] = useState(String(count))
+  // En passant de 3 à 12, on lit « 1 » un instant : les codes déjà saisis ne se perdent pas.
+  const kept = useRef(d.units)
   const wrong = !(Number(text) >= 1 && Number(text) <= MAX_COPIES)
   return (
     <div className="space-y-2">
@@ -54,12 +56,14 @@ function Units({ draft: d, set }: { draft: AssetDraft; set: (over: Partial<Asset
         const t = e.target.value.replace(/\D/g, '')
         setText(t)
         const n = Number(t)
-        if (n >= 1 && n <= MAX_COPIES) set({ units: Array.from({ length: n }, (_, i) => d.units[i] ?? EMPTY_UNIT) })
+        if (!(n >= 1 && n <= MAX_COPIES)) return
+        kept.current = [...d.units, ...kept.current.slice(count)]
+        set({ units: Array.from({ length: n }, (_, i) => kept.current[i] ?? EMPTY_UNIT) })
       }}
         // Un nombre refusé ne reste pas affiché : on ne crée jamais un autre nombre de fiches que celui qu'on lit.
         onBlur={() => setText(String(count))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }} />
       {wrong && <p className="text-sm text-red-800">De 1 à {MAX_COPIES} biens à la fois.</p>}
-      {count > 1 && <p className="text-sm">SIGAP crée {count} fiches. Les montants plus bas sont ceux des {count} biens réunis : ils sont partagés à parts égales.</p>}
+      {count > 1 && <p className="text-sm">SIGAP crée {count} fiches. Les montants plus bas sont ceux des {count} biens réunis : ils sont partagés à parts égales. Pas encore en service ? Chaque bien aura ensuite sa propre demande de mise en service.</p>}
       <div className="max-h-72 overflow-auto">
         <table aria-label="Codes et numéros de série" className="w-full max-w-2xl text-left text-sm">
           <thead><tr className="text-slate-600">{count > 1 && <th className="w-16 py-1 pr-3 font-medium">Bien</th>}<th className="py-1 pr-3 font-medium">Code collé sur le bien</th><th className="py-1 font-medium">Numéro de série</th></tr></thead>
@@ -96,7 +100,7 @@ function Others({ draft: d, set, others }: { draft: AssetDraft; set: (over: Part
   return (
     <div className="space-y-1">
       <p className="text-sm font-semibold text-(--mod)">D’autres achats font partie de ce bien ?</p>
-      <p className="text-xs text-slate-600">Transport, douane, installation ou acompte passés sur le même compte. Cochez-les : leur montant s’ajoute à la valeur.</p>
+      <p className="text-xs text-slate-600">Transport, douane ou installation passés sur le même compte. Cochez-les : leur montant s’ajoute à la valeur. Un acompte (compte 25) apparaît ici une fois reclassé sur le compte du bien.</p>
       <ul aria-label="Autres achats du même compte" className="max-h-56 overflow-auto text-sm">
         {others.map((o) => (
           <li key={o.id} className="flex flex-wrap items-center gap-3 py-1">
@@ -168,10 +172,11 @@ export function AssetForm({ initial, context: ctx, descriptionOnly = false, sing
           </div>
         ) : <Units draft={d} set={set} />}
         <div className={GRID}>
-          <SelectField label="Payé par" options={options(FUNDING_LABELS)} {...field('funding')} />
+          <SelectField label="Financement" options={options(FUNDING_LABELS)} {...field('funding')} />
           <TextField label="Fin de garantie" type="date" {...field('warrantyEnd')} />
           <TextField label="Remarques" className="sm:col-span-2" maxLength={500} {...field('notes')} />
         </div>
+        {(d.funding === 'GRANT' || d.funding === 'DONATION') && <p className="text-sm text-slate-700">SIGAP note ce financement, mais ne passe pas l’écriture qui reprend la subvention ou le don au fil des ans : voyez-la avec votre expert-comptable.</p>}
       </Group>
 
       {!descriptionOnly && (
@@ -190,9 +195,11 @@ export function AssetForm({ initial, context: ctx, descriptionOnly = false, sing
               <SelectField label="Fournisseur" className="sm:col-span-2" placeholder="Non précisé" options={ctx.suppliers.map((s) => ({ value: s.id, label: s.name }))} {...field('supplierId')} />
               <SelectField label="Partie d’un autre bien ?" className="sm:col-span-2" placeholder="Non" options={ctx.parents.map((p) => ({ value: p.asset_id, label: `${p.asset_number} ${p.name}` }))} {...field('parentId')} />
             </div>
+            {ctx.isOpening && !single && <p className="text-sm">Ce solde réunit peut-être plusieurs biens. Faites une fiche par bien, d’après votre ancien tableau d’amortissement : ce qui reste demeure dans la liste.</p>}
+            {count === 1 && !!cost && <p className="text-sm">Valeur : {formatFcfa(cost)}.</p>}
             {count > 1 && cost != null && <p className="text-sm">Soit environ {formatFcfa(Math.floor(cost / count))} par bien.</p>}
             {cost != null && isSmallEquipment(ctx.accountNumber, cost / count) && (
-              <p className="text-sm text-amber-900">Moins de 250 000 FCFA par bien : ce petit matériel va peut-être plutôt en charge (compte 6056). Vous pouvez quand même l’inscrire.</p>
+              <p className="text-sm text-amber-900">{SMALL_EQUIPMENT_NOTE} Vous pouvez quand même l’inscrire.</p>
             )}
             {ctx.others.length > 0 && <Others draft={d} set={set} others={ctx.others} />}
           </Group>
@@ -218,6 +225,7 @@ export function AssetForm({ initial, context: ctx, descriptionOnly = false, sing
                 {d.method === 'DECLINING' && ` (taux linéaire multiplié par ${String(decliningFactor(months)).replace('.', ',')}, sur ce qui reste)`}.
               </p>
             )}
+            {d.method === 'DECLINING' && <p className="text-sm text-slate-700">En dégressif, l’amortissement commence le premier jour du mois de mise en service. Ce mode est réservé à certains biens : vérifiez avec votre expert-comptable.</p>}
             {category && amortised && category.default_life_months !== null && months !== null && months !== category.default_life_months && (
               <p className="text-sm text-slate-700">La durée habituelle de cette famille est de {lifeText(category.default_life_months)}.</p>
             )}

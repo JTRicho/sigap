@@ -33,7 +33,7 @@ function InServiceForm({ asset: a, onDone }: { asset: Asset; onDone: () => void 
       setError(null)
       request.mutate({ id: a.id, date }, { onSuccess: onDone })
     }}>
-      <p className="text-sm">{a.method === 'NONE' ? 'Ce bien ne s’amortit pas : la date est notée tout de suite.' : 'L’amortissement commence ce jour-là. Le directeur financier valide la date.'}</p>
+      <p className="text-sm">{a.method === 'NONE' ? 'Ce bien ne s’amortit pas : la date est notée tout de suite.' : a.method === 'DECLINING' ? 'En dégressif, l’amortissement commence le premier jour de ce mois. Le directeur financier valide la date.' : 'L’amortissement commence ce jour-là. Le directeur financier valide la date.'}</p>
       <TextField label="Mis en service le" type="date" className="w-52" min={a.acquisition_date} max={todayIso()} value={date} disabled={request.isPending} onChange={(e) => setDate(e.target.value)} />
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
@@ -44,10 +44,11 @@ function InServiceForm({ asset: a, onDone }: { asset: Asset; onDone: () => void 
   )
 }
 
-function RevisionForm({ asset: a, row, onDone }: { asset: Asset; row: RegisterRow; onDone: () => void }) {
-  const [method, setMethod] = useState('LINEAR')
+function RevisionForm({ asset: a, row, current, onDone }: { asset: Asset; row: RegisterRow; current: AssetPlan; onDone: () => void }) {
+  // On part de l'amortissement en vigueur : ce qu'on ne touche pas ne change pas.
+  const [method, setMethod] = useState<string>(current.method)
   const [life, setLife] = useState({ years: '', months: '' })
-  const [residual, setResidual] = useState('')
+  const [residual, setResidual] = useState(current.residual_value > 0 ? String(current.residual_value) : '')
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const request = useRequestRevision()
@@ -68,14 +69,14 @@ function RevisionForm({ asset: a, row, onDone }: { asset: Asset; row: RegisterRo
       inFlight.current = true
       request.mutateAsync({ id: a.id, method, remainingMonths: months, residualValue: rest, reason }).then(onDone, () => undefined).finally(() => { inFlight.current = false })
     }}>
-      <p className="text-sm">Le bien durera plus ou moins longtemps que prévu ? Indiquez le temps qui reste, à partir d’aujourd’hui. Les mois déjà passés ne changent pas. Valeur nette : {formatFcfa(row.net_value)}.</p>
+      <p className="text-sm">Le bien durera plus ou moins longtemps que prévu ? Indiquez le temps qui reste, à partir du premier mois pas encore amorti quand le directeur financier validera. Les mois déjà passés ne changent pas. Valeur nette{row.booked_to && ` au ${formatDate(row.booked_to)}`} : {formatFcfa(row.net_value)}.</p>
       <SelectField label="Mode" className="w-52" placeholder="Choisir" value={method} options={(['LINEAR', 'DECLINING'] as const).map((value) => ({ value, label: METHOD_LABELS[value] }))} onChange={(e) => setMethod(e.target.value)} />
       <div className="flex gap-2">
         <TextField label="Il reste (ans)" className="w-36" inputMode="numeric" value={life.years} onChange={(e) => setLife({ ...life, years: numberInput(e.target.value) })} />
         <TextField label="et mois" className="w-28" inputMode="numeric" value={life.months} onChange={(e) => setLife({ ...life, months: numberInput(e.target.value) })} />
         <TextField label="Valeur en fin de vie (FCFA)" className="w-56" inputMode="numeric" placeholder="0" value={residual} onChange={(e) => setResidual(numberInput(e.target.value))} />
       </div>
-      <TextField label="Pourquoi ?" maxLength={300} placeholder="ex. appareil rénové, il servira 3 ans de plus" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <TextField label="Pourquoi ?" maxLength={300} placeholder="ex. il servira 3 ans de plus que prévu" value={reason} onChange={(e) => setReason(e.target.value)} />
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" disabled={request.isPending}>{request.isPending ? 'Envoi…' : 'Demander la révision'}</Button>
@@ -84,6 +85,9 @@ function RevisionForm({ asset: a, row, onDone }: { asset: Asset; row: RegisterRo
     </form>
   )
 }
+
+/** Amortissement en vigueur : le dernier plan validé. */
+const currentPlan = (plans: AssetPlan[]) => plans.filter((p) => p.status === 'ACTIVE').at(-1)
 
 function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans: AssetPlan[] }) {
   const { user } = useAuth()
@@ -97,6 +101,7 @@ function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; pla
   const editor = user !== null && a.editors.includes(user.userId)
   const pending = row.has_pending_plan || row.has_pending_disposal
   const active = a.status === 'ACTIVE'
+  const current = currentPlan(plans)
   const before = a.status === 'TO_VALIDATE' || a.status === 'REFUSED'
   const canCancel = !pending && (before ? canRecord : active && canValidate && !editor)
   if (form === 'refuse') {
@@ -113,7 +118,7 @@ function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; pla
     )
   }
   if (form === 'service') return <InServiceForm asset={a} onDone={close} />
-  if (form === 'revision') return <RevisionForm asset={a} row={row} onDone={close} />
+  if (form === 'revision' && current) return <RevisionForm asset={a} row={row} current={current} onDone={close} />
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
@@ -125,7 +130,7 @@ function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; pla
         )}
         {canRecord && (before || active) && !row.has_pending_disposal && <LinkButton to={`/immobilisations/biens/${a.id}/modifier`}>{active ? 'Modifier la description' : 'Corriger la fiche'}</LinkButton>}
         {canRecord && active && !pending && a.in_service_date === null && <Button variant="outline" onClick={() => setForm('service')}>{a.method === 'NONE' ? 'Mettre en service' : 'Demander la mise en service'}</Button>}
-        {canRecord && active && !pending && plans.some((p) => p.status === 'ACTIVE') && <Button variant="outline" onClick={() => setForm('revision')}>Changer la durée ou le mode</Button>}
+        {canRecord && active && !pending && current && <Button variant="outline" onClick={() => setForm('revision')}>Changer la durée ou le mode</Button>}
         {canCancel && <Button variant="outline" onClick={() => setForm('cancel')}>Annuler la fiche</Button>}
       </div>
       {a.status === 'TO_VALIDATE' && !decides && <p className="text-sm text-slate-700">{canValidate && editor ? 'Vous avez rempli ou corrigé cette fiche : un autre responsable doit la valider.' : 'Elle attend le directeur financier.'}</p>}
@@ -134,14 +139,14 @@ function Actions({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; pla
   )
 }
 
-const PLAN_STATUS: Record<string, string> = { TO_VALIDATE: 'à valider', ACTIVE: 'validé', REFUSED: 'refusé', CANCELLED: 'retiré' }
+const PLAN_STATUS: Record<string, string> = { TO_VALIDATE: 'à valider', ACTIVE: 'validée', REFUSED: 'refusée', CANCELLED: 'retirée' }
 
 function Plans({ plans }: { plans: AssetPlan[] }) {
   return (
     <ul className="space-y-1 text-sm">
       {plans.map((p) => (
         <li key={p.id}>
-          <span className="font-medium">{planTitle(p)}</span> ({PLAN_STATUS[p.status]}) : {planText(p.method, p.life_months)}{p.from_date && `, à partir du ${formatDate(p.from_date)}`}
+          <span className="font-medium">{planTitle(p)}</span>{p.reason !== null && ` (${PLAN_STATUS[p.status]})`} : {planText(p.method, p.life_months)}{p.from_date && `, à partir du ${formatDate(p.from_date)}`}
           {p.status === 'ACTIVE' && p.depreciable_amount !== null && `, ${formatFcfa(p.depreciable_amount)} à amortir`}.
           <span className="text-xs text-slate-600">
             {' '}{p.plan_number > 1 && p.reason !== 'Mise en service' && `« ${p.reason} » `}{p.recorded_by_name}{p.decided_by_name && `, puis ${p.decided_by_name}`}{p.decision_note && ` : « ${p.decision_note} »`}
@@ -190,6 +195,8 @@ function Family({ asset: a }: { asset: Asset }) {
 
 function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans: AssetPlan[] }) {
   const pending = plans.find((p) => p.status === 'TO_VALIDATE')
+  const current = currentPlan(plans)
+  const revised = current !== undefined && planTitle(current) === 'Révision'
   return (
     <div className="space-y-5">
       <div className="space-y-2">
@@ -203,17 +210,18 @@ function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans:
         {a.status === 'CANCELLED' && <Hint><p>Annulée par {a.cancelled_by_name}{a.cancelled_at && ` le ${formatFullDayTime(a.cancelled_at)}`} : « {a.cancel_reason} »</p></Hint>}
         {row.has_pending_disposal && <Hint><p>La sortie de ce bien attend le directeur financier.</p></Hint>}
         {pending && <PlanRequest key={pending.id} plan={pending} />}
-        <Actions key={`${a.status}-${a.updated_at}-${pending?.id}`} asset={a} row={row} plans={plans} />
+        {/* Pas la version dans la clé : après un refus de la base, le message et le motif saisi restent. */}
+        <Actions key={`${a.status}-${pending?.id}`} asset={a} row={row} plans={plans} />
       </div>
       <dl className="grid max-w-4xl grid-cols-2 gap-3 text-sm md:grid-cols-4">
         <Fact label="Valeur d’achat">{formatFcfa(a.cost)}</Fact>
         <Fact label={row.booked_to ? `Amorti au ${formatDate(row.booked_to)}` : 'Amorti'}>{formatFcfa(row.accumulated)}</Fact>
         <Fact label="Valeur nette">{a.status === 'DISPOSED' ? 'Bien sorti' : formatFcfa(row.net_value)}</Fact>
-        <Fact label="Amortissement de départ">{planText(a.method, a.life_months)}</Fact>
+        <Fact label={revised ? `Amortissement depuis le ${formatDate(current.from_date)}` : 'Amortissement'}>{revised ? planText(current.method, current.life_months) : planText(a.method, a.life_months)}</Fact>
         <Fact label="Date d’achat">{formatDate(a.acquisition_date)}</Fact>
         <Fact label="Mise en service">{a.in_service_date ? formatDate(a.in_service_date) : 'Pas encore'}</Fact>
-        <Fact label="Valeur en fin de vie">{formatFcfa(a.residual_value)}</Fact>
-        <Fact label="Payé par">{FUNDING_LABELS[a.funding]}</Fact>
+        <Fact label="Valeur en fin de vie">{formatFcfa(current?.residual_value ?? a.residual_value)}</Fact>
+        <Fact label="Financement">{FUNDING_LABELS[a.funding]}</Fact>
         <Fact label="Famille">{a.category_name}</Fact>
         <Fact label="Compte">{a.account_number} {a.account_name}</Fact>
         <Fact label="Fournisseur">{a.supplier_name}</Fact>
@@ -228,6 +236,7 @@ function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans:
         <Fact label="Fiche remplie par">{a.recorded_by_name} le {formatFullDayTime(a.recorded_at)}</Fact>
         {a.decided_at && a.status !== 'REFUSED' && <Fact label="Validée par">{a.decided_by_name} le {formatFullDayTime(a.decided_at)}</Fact>}
       </dl>
+      {a.status === 'ACTIVE' && a.parent_asset_id === null && <p className="max-w-4xl text-sm text-slate-700">Un frais ou une rénovation de ce bien arrive après sa validation ? Faites une fiche pour cet achat, et choisissez ce bien dans « Partie d’un autre bien ? ».</p>}
       {a.notes && <p className="max-w-4xl text-sm">Remarques : {a.notes}</p>}
       <Family asset={a} />
       <Section id="amortissement" title="Tableau d’amortissement"><Schedule asset={a} /></Section>
@@ -239,7 +248,7 @@ function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans:
           ))}
         </ul>
       </Section>
-      <Section id="mouvements" title="Où il a été"><Movements assetId={a.id} /></Section>
+      <Section id="mouvements" title="Emplacements successifs"><Movements assetId={a.id} /></Section>
     </div>
   )
 }
@@ -247,11 +256,10 @@ function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans:
 /** Fiche d'un bien : valeur, amortissement, emplacement, et ce que chacun peut en faire. */
 export function AssetPage() {
   const { assetId = '' } = useParams()
-  const { user } = useAuth()
   const asset = useAsset(assetId)
-  const row = useRegisterRow(user?.facilityId ?? '', assetId)
+  const row = useRegisterRow(asset.data?.facility_id ?? '', assetId)
   const plans = usePlans(assetId)
   const failed = [asset, row, plans].find((q) => q.isError)
   const query = { data: asset.data && row.data && plans.data ? { asset: asset.data, row: row.data, plans: plans.data } : undefined, isError: failed !== undefined, error: failed?.error ?? null }
-  return <AssetsPage title="fiche d’un bien"><Loaded query={query}>{(data) => <Card {...data} />}</Loaded></AssetsPage>
+  return <AssetsPage title="fiche d’un bien"><Loaded query={query}>{(data) => <Card key={data.asset.id} {...data} />}</Loaded></AssetsPage>
 }

@@ -4,17 +4,30 @@ import { Hint, Loaded } from '@/modules/accounting/components/Parts'
 import { Badge } from '@/modules/purchasing/components/Parts'
 import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
 import { AssetsPage } from '../components/Parts'
-import { useAccountCheck } from '../hooks/useAssets'
+import { useAccountCheck, useAssetsToValidate, usePurchases } from '../hooks/useAssets'
 
 /** Le registre et la comptabilité disent-ils la même chose, compte par compte ? */
 export function AccountCheckPage() {
   const { user } = useAuth()
-  const rows = useAccountCheck(user?.facilityId ?? '')
+  const facilityId = user?.facilityId ?? ''
+  const rows = useAccountCheck(facilityId)
+  const purchases = usePurchases(facilityId, true)
+  const waiting = useAssetsToValidate(facilityId)
+  /** Ce que SIGAP sait déjà d'un écart. */
+  const causes = (accountId: string) => {
+    const left = purchases.data?.filter((l) => l.account_id === accountId) ?? []
+    const sum = (ignored: boolean) => left.filter((l) => (l.ignored_reason !== null) === ignored).reduce((total, l) => total + l.remaining_amount, 0)
+    return [
+      { label: 'à inscrire', amount: sum(false), to: '/immobilisations/a-inscrire' },
+      { label: 'en fiches à valider', amount: waiting.data?.filter((a) => a.asset_account_id === accountId).reduce((total, a) => total + a.cost, 0) ?? 0, to: '/immobilisations/a-valider' },
+      { label: 'laissés hors du registre, à reclasser', amount: sum(true), to: '/immobilisations/a-inscrire?hors=1' },
+    ].filter((x) => x.amount > 0)
+  }
   return (
     <AssetsPage title="contrôle avec la comptabilité">
       <div className="space-y-3">
         <Hint>
-          <p>Pour chaque compte, le solde en comptabilité doit être égal à la valeur des biens du registre.</p>
+          <p>Pour chaque compte, le solde en comptabilité doit être égal au registre : la valeur d’achat des biens, et pour les comptes 28, leurs amortissements.</p>
           <p>Un écart vient d’un achat pas encore inscrit, d’une fiche pas encore validée, d’un achat laissé hors du registre sans être reclassé, ou d’une écriture passée à la main.</p>
         </Hint>
         <Loaded query={rows}>
@@ -36,7 +49,10 @@ export function AccountCheckPage() {
                     <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(c.ledger_balance)}</td>
                     <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(c.register_balance)}</td>
                     <td className="py-1.5 pr-3 text-right whitespace-nowrap">{c.difference === 0 ? '' : formatNumber(c.difference)}</td>
-                    <td className="py-1.5">{c.difference === 0 ? <Badge tone="green">D’accord</Badge> : <Badge tone="amber">À chercher</Badge>}</td>
+                    <td className="py-1.5">
+                      {c.difference === 0 ? <Badge tone="green">Égal</Badge> : <Badge tone="amber">Écart à expliquer</Badge>}
+                      {c.difference !== 0 && causes(c.account_id).map((x) => <div key={x.to} className="text-xs">{formatNumber(x.amount)} <Link className="text-(--mod) underline" to={x.to}>{x.label}</Link></div>)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

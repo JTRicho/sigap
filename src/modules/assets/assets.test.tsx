@@ -7,15 +7,20 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import {
-  canDecideAsset, checkDraft, draftOf, draftValues, isSmallEquipment, lifeMonths, newDraft, previousMonthEnd, share, suggestedOpening, theoretical, type AssetDraft, type DraftContext,
+  canDecideAsset, catchUp, checkDraft, draftOf, draftValues, isSmallEquipment, lifeMonths, newDraft, openingGap, previousMonthEnd, remainingMonths, share, suggestedOpening, theoretical, type AssetDraft, type DraftContext,
 } from './components/assetChecks'
 import { lifeText, planTitle, rateText } from './components/assetDisplay'
+import * as accountingService from '@/modules/accounting/services/accountingService'
 import * as assetService from './services/assetService'
 import type { Asset, AssetPlan, Category, PurchaseLine, RegisterRow, ScheduleRow } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
+})
+vi.mock('@/modules/accounting/services/accountingService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/accounting/services/accountingService')>()
+  return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
 })
 vi.mock('./services/assetService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/assetService')>()
@@ -88,11 +93,13 @@ beforeEach(() => {
   service.listPurchases.mockResolvedValue([purchase(), TRANSPORT])
   service.listCategories.mockResolvedValue([category(), category({ id: 'c-mob', code: 'FURNITURE', name: 'Mobilier', asset_account_id: 'a2444' })])
   service.listServices.mockResolvedValue([{ id: 'v1', name: 'Accueil' }])
+  vi.mocked(accountingService).hasAutomaticEntries.mockResolvedValue(true)
   service.listSuppliers.mockResolvedValue([{ id: 's1', name: 'Médical Démo' }])
   service.listRegister.mockResolvedValue([row()])
   service.getRegisterRow.mockResolvedValue(row())
   service.getAsset.mockResolvedValue(asset())
-  service.listAssetsToValidate.mockResolvedValue([])
+  service.listAssetsByStatus.mockResolvedValue([])
+  service.listRevisions.mockResolvedValue([])
   service.listPlansToValidate.mockResolvedValue([])
   service.listPlans.mockResolvedValue([])
   service.listMovements.mockResolvedValue([])
@@ -166,6 +173,22 @@ describe('contrôles', () => {
     expect(planTitle(REVISION)).toBe('Révision')
     expect(planTitle(plan({ plan_number: 1, reason: 'Mise en service', asset_in_service_date: null }))).toBe('Mise en service')
   })
+  it('annonce ce que la validation fait passer, et une reprise qui ne va pas avec la durée', () => {
+    expect(catchUp(asset(), '2026-12-24')).toEqual({ to: '2026-11-30', amount: 1792000, monthly: 210000 })
+    expect(catchUp(asset({ in_service_date: '2026-12-10' }), '2026-12-24')).toMatchObject({ amount: 0, monthly: 210000 })
+    expect(catchUp(asset({ in_service_date: null }), '2026-12-24')).toBeNull()
+    const opening = asset({ cost: 30000000, in_service_date: '2024-01-01', opening_date: '2025-12-31', opening_accumulated: 12000000 })
+    expect(catchUp(opening, '2026-12-24')).toEqual({ to: '2026-11-30', amount: 5500000, monthly: 500000 })
+    expect(openingGap(opening)).toBeNull()
+    expect(openingGap({ ...opening, opening_accumulated: 1200000 })).toBe(12000000)
+    expect(remainingMonths({ from_date: '2026-03-15', duration_days: 1800 }, '2026-11-30')).toBe(51)
+  })
+  it('un bien des soldes de départ redemande toujours son amortissement déjà passé', () => {
+    const a = asset({ method: 'NONE', opening_date: null })
+    a.sources = [{ ...a.sources[0], is_opening: true, document_date: '2026-01-01' }]
+    expect(draftOf(a)).toMatchObject({ hasOpening: true, openingDate: '2025-12-31' })
+    expect(newDraft(purchase({ is_opening: true }), []).cost).toBe('')
+  })
   it('une fiche relue redonne la même saisie', () => {
     expect(draftValues(draftOf(asset()))[0]).toMatchObject({ cost: 12600000, life_months: 60, tag: 'CSL-1', other_sources: [{ entry_line_id: 'l2', amount: 600000 }] })
   })
@@ -218,6 +241,25 @@ describe('achats à inscrire', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?etat=TO_VALIDATE'))
     expect(service.registerAssets.mock.calls[0][0].assets.map((a) => a.cost)).toEqual([4000000, 4000000, 4000000])
   })
+  it('garde les codes déjà saisis quand le nombre change', async () => {
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/a-inscrire/l1')
+    const count = await screen.findByLabelText('Combien de biens identiques ?')
+    await userEvent.clear(count)
+    await userEvent.type(count, '3')
+    await userEvent.type(screen.getByLabelText('Code du bien 3'), 'LIT-3')
+    await userEvent.clear(count)
+    await userEvent.type(count, '12')
+    expect(screen.getByLabelText('Code du bien 3')).toHaveValue('LIT-3')
+  })
+  it('montre une fiche refusée et son motif, et n’invite pas à la refaire', async () => {
+    service.listAssetsByStatus.mockImplementation(async ({ status }) => (status === 'REFUSED' ? [asset({ status: 'REFUSED', decision_note: 'Durée de 5 ans' })] : []))
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/a-inscrire')
+    expect(await screen.findByText(/« Durée de 5 ans »/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Corriger la fiche' })).toHaveAttribute('href', '/immobilisations/biens/b1/modifier')
+    expect(screen.getAllByText(/corrigez-la plutôt/)).toHaveLength(2)
+  })
   it('laisse un petit matériel hors du registre, avec un motif', async () => {
     service.listPurchases.mockResolvedValue([purchase({ amount: 90000, remaining_amount: 90000 })])
     service.ignorePurchase.mockResolvedValue()
@@ -240,7 +282,7 @@ describe('achats à inscrire', () => {
 
 describe('validation', () => {
   it('le directeur financier valide les fiches choisies, jamais les siennes', async () => {
-    service.listAssetsToValidate.mockResolvedValue([asset(), asset({ id: 'b2', asset_number: 'IMM-2', name: 'Lit', editors: ['u-cpt', 'u-fin'] })])
+    service.listAssetsByStatus.mockImplementation(async ({ status }) => (status === 'REFUSED' ? [] : [asset(), asset({ id: 'b2', asset_number: 'IMM-2', name: 'Lit', editors: ['u-cpt', 'u-fin'] })]))
     service.decideAssets.mockResolvedValue()
     loginAs(FINANCES)
     renderAt('/immobilisations/a-valider')
@@ -258,6 +300,16 @@ describe('validation', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Valider : Révision de Échographe' }))
     expect(service.decidePlan.mock.calls[0][0]).toEqual({ id: 'p2', decision: 'ACTIVE', reason: '' })
     expect(screen.queryByRole('button', { name: /^Retirer/ })).not.toBeInTheDocument()
+  })
+  it('une fiche corrigée entre-temps : le refus de la base se lit', async () => {
+    service.decideAssets.mockImplementation(async () => {
+      service.getAsset.mockResolvedValue(asset({ updated_at: '2026-12-20T09:00:00Z' }))
+      throw new ServiceError('Cette fiche a changé depuis que vous l’avez lue.', '40001')
+    })
+    loginAs(FINANCES)
+    renderAt('/immobilisations/biens/b1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Valider la fiche' }))
+    expect(await screen.findByText('Cette fiche a changé depuis que vous l’avez lue.')).toBeInTheDocument()
   })
   it('un refus demande un motif', async () => {
     service.decideAssets.mockResolvedValue()
@@ -286,6 +338,33 @@ describe('fiche et registre', () => {
     await userEvent.type(screen.getByLabelText('Pourquoi ?'), 'Sonde neuve')
     await userEvent.click(screen.getByRole('button', { name: 'Demander la révision' }))
     expect(service.requestRevision.mock.calls[0][0]).toEqual({ id: 'b1', method: 'LINEAR', remainingMonths: 72, residualValue: 0, reason: 'Sonde neuve' })
+  })
+  it('une révision part de l’amortissement en vigueur', async () => {
+    service.getAsset.mockResolvedValue(asset({ status: 'ACTIVE' }))
+    service.listPlans.mockResolvedValue([plan({ method: 'DECLINING', residual_value: 2000000 })])
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/biens/b1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Changer la durée ou le mode' }))
+    expect(screen.getByLabelText('Mode')).toHaveValue('DECLINING')
+    expect(screen.getByLabelText('Valeur en fin de vie (FCFA)')).toHaveValue('2000000')
+  })
+  it('une famille changée par un collègue n’est pas écrasée au second essai', async () => {
+    vi.mocked(accountingService).listAccounts.mockResolvedValue([
+      { id: 'a2411', account_number: '2411', account_name: 'Matériel médical', is_active: true, allows_posting: true },
+      { id: 'a2841', account_number: '2841', account_name: 'Amortissements', is_active: true, allows_posting: true },
+    ] as never)
+    service.saveCategory.mockImplementation(async () => {
+      service.listCategories.mockResolvedValue([category({ default_life_months: 84, updated_at: '2026-12-20T09:00:00Z' })])
+      throw new ServiceError('Cette famille a changé.', '40001')
+    })
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/familles')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier Matériel médical' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByText('Cette famille a changé.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCategory).toHaveBeenCalledTimes(2))
+    expect(service.saveCategory.mock.calls[1][0].updatedAt).toBe(STAMP.updated_at)
   })
   it('un bien validé sans mise en service : le comptable la demande', async () => {
     service.getAsset.mockResolvedValue(asset({ status: 'ACTIVE', in_service_date: null }))
@@ -340,6 +419,6 @@ describe('fiche et registre', () => {
     service.checkAccounts.mockResolvedValue([{ account_id: 'a1', account_number: '2442', account_name: 'Matériel informatique', ledger_balance: 90000, register_balance: 0, difference: 90000 }])
     loginAs(FINANCES)
     renderAt('/immobilisations/controle')
-    expect(await screen.findByText('À chercher')).toBeInTheDocument()
+    expect(await screen.findByText('Écart à expliquer')).toBeInTheDocument()
   })
 })

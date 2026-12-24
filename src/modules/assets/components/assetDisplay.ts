@@ -39,6 +39,8 @@ export function planText(method: Method, months: number | null): string {
   return method === 'NONE' ? METHOD_LABELS.NONE : `${METHOD_LABELS[method]}, ${lifeText(months)}, ${rateText(method, months)} par an`
 }
 
+export const SMALL_EQUIPMENT_NOTE = 'Moins de 250 000 FCFA l’unité : ce petit matériel va peut-être plutôt en charge (compte 6056), sauf s’il s’agit d’un frais d’un autre bien (transport, douane, installation).'
+
 /** Une demande sur un bien pas encore en service est sa mise en service ; le premier plan vient de la fiche. */
 export function planTitle(p: Pick<AssetPlan, 'plan_number' | 'reason' | 'status' | 'asset_in_service_date'>): string {
   if (p.reason === null) return 'Plan de départ'
