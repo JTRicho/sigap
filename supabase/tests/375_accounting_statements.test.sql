@@ -80,13 +80,13 @@ select lives_ok($$select public.start_accounting(pg_temp.d(1, 1))$$, 'départ au
 select is((select count(*)::int from public.accounting_entry_templates), 16, 'seize modèles, dont la répartition du résultat');
 
 -- ------------------------------------------------------------------ écritures de l'année
-select pg_temp.post('AN', pg_temp.d(1, 1), 'AN-1', '5211 D 1000000; 2411 D 600000; 284 C 100000; 4011 C 200000; 103 C 1300000', pg_temp.sup('Papeterie'));
+select pg_temp.post('AN', pg_temp.d(1, 1), 'AN-1', '5211 D 1000000; 2411 D 600000; 2841 C 100000; 4011 C 200000; 103 C 1300000', pg_temp.sup('Papeterie'));
 select pg_temp.post('BQ', pg_temp.d(2, 10), 'PIECE-1', '41111 D 300000; 70611 C 300000', pg_temp.pid('DOSSOU'));
 select pg_temp.post('BQ', pg_temp.d(3, 5), 'PIECE-2', '5711 D 100000; 41111 C 100000', pg_temp.pid('DOSSOU'));
 select pg_temp.post('BQ', pg_temp.d(6, 20), 'PIECE-3', '41111 D 50000; 70616 C 50000', pg_temp.pid('DOSSOU'));
 select pg_temp.post('BQ', pg_temp.d(7, 1), 'PIECE-4', '5711 D 30000; 41111 C 30000', pg_temp.other());
 select pg_temp.post('BQ', pg_temp.d(9, 1), 'PIECE-5', '661 D 80000; 60411 D 20000; 5211 C 100000');
-select pg_temp.post('OD', pg_temp.d(12, 31), 'PIECE-6', '681 D 60000; 284 C 60000');
+select pg_temp.post('OD', pg_temp.d(12, 31), 'PIECE-6', '681 D 60000; 2841 C 60000');
 
 -- ------------------------------------------------------------------ compte de résultat
 select is(pg_temp.income('XB', pg_temp.d(1, 1), pg_temp.d(12, 31)), '350000/-', 'chiffre d''affaires ; pas d''année précédente');
@@ -189,6 +189,7 @@ select throws_ok($$select public.close_fiscal_year((pg_temp.year()).id, 1)$$, '4
 select throws_ok($$select public.close_fiscal_year((pg_temp.year()).id, null)$$, '40001', null, 'ou aucun');
 -- Un compte désactivé après usage se solde quand même.
 select pg_temp.login(11);
+select public.set_accounting_mapping('DEPRECIATION', pg_temp.acc('661'));
 select lives_ok($$select public.save_accounting_account(a.id, a.account_number, a.account_name, a.allows_posting, a.auxiliary_type, false, a.updated_at)
                   from public.accounting_accounts a where a.account_number = '681'$$, 'compte désactivé');
 select pg_temp.login(9);

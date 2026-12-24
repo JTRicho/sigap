@@ -46,6 +46,8 @@ const SOURCES: Record<string, [string, string]> = {
   SUPPLIER_PAYMENT: ['Paiement d’un fournisseur', 'Annulation d’un paiement de fournisseur'],
   INSURER_SETTLEMENT: ['Règlement d’un assureur', 'Annulation d’un règlement d’assureur'],
   YEAR_RESULT: ['Clôture de l’année', 'Annulation de la clôture de l’année'],
+  DEPRECIATION: ['Amortissements', 'Annulation d’amortissements'],
+  ASSET_DISPOSAL: ['Sortie d’une immobilisation', 'Annulation d’une sortie d’immobilisation'],
   FUNDS_TRANSFER: ['Mouvement entre banque et caisse', 'Annulation d’un mouvement entre banque et caisse'],
 }
 
@@ -85,6 +87,12 @@ const USAGES: Record<string, string> = {
   AIB: 'AIB payé aux fournisseurs',
   BANK_FEES: 'Frais de banque et de mobile money',
   INSURER_LOSS: 'Sommes refusées par les assureurs et abandonnées',
+  ASSET_SUPPLIERS: 'Ce que la clinique doit aux fournisseurs d’équipements',
+  VAT_ASSETS: 'TVA récupérable sur les équipements',
+  DEPRECIATION: 'Dotations aux amortissements',
+  DISPOSAL_VALUE: 'Valeur des biens sortis (vendus, au rebut, perdus)',
+  DISPOSAL_PROCEEDS: 'Prix de vente des biens',
+  DISPOSAL_RECEIVABLE: 'Ce que doivent les acheteurs de biens',
 }
 
 export function usageLabel(u: Pick<Usage, 'code' | 'method_name'>): string {
@@ -115,6 +123,9 @@ export function checkText(c: PeriodCheck): string {
     case 'NEGATIVE_CHEQUES': return `Le compte ${c.detail ?? ''} (chèques à encaisser) est au crédit : les remises en banque dépassent les chèques enregistrés. Cherchez un chèque non saisi, une caisse pas encore validée, une remise saisie deux fois, ou un chèque rejeté dont la remise n’a pas été corrigée.`
     case 'FIRST_POSTING': return 'Le premier passage en comptabilité n’est pas fait : le comptable le lance dans « À comptabiliser », après avoir vérifié la date de départ et les comptes.'
     case 'READY': return many ? `${n} documents ne sont pas encore passés${example} : la clôture les passera d’abord. Si l’un d’eux est en erreur, elle s’arrêtera et vous le dira.` : `Un document n’est pas encore passé${c.detail ? ` (${c.detail})` : ''} : la clôture le passera d’abord. S’il est en erreur, elle s’arrêtera et vous le dira.`
+    case 'ASSETS_TO_REGISTER': return many ? `${n} achats d’équipements n’ont pas encore leur fiche au registre des immobilisations${example} : ils ne s’amortissent pas.` : `L’achat d’équipement ${c.detail ?? ''} n’a pas encore sa fiche au registre des immobilisations : il ne s’amortit pas.`
+    case 'ASSETS_TO_VALIDATE': return many ? `${n} fiches d’immobilisations attendent le directeur financier${example} : sans sa validation, ces biens ne s’amortissent pas.` : `La fiche ${c.detail ?? 'd’une immobilisation'} attend le directeur financier : sans sa validation, ce bien ne s’amortit pas.`
+    case 'ASSET_CHANGES_TO_VALIDATE': return many ? `${n} révisions ou sorties d’immobilisations attendent le directeur financier${example}.` : `La révision ou la sortie du bien ${c.detail ?? ''} attend le directeur financier.`
     case 'OPEN_TRANSFERS': return 'Le compte 585 (virements de fonds) n’est pas à zéro : un versement de la caisse à la banque n’a que sa sortie ou que son arrivée.'
     case 'PREVIOUS_YEAR': return `L’exercice ${c.detail ?? 'précédent'} n’est pas encore clos : commencez par lui.`
     case 'MONTHS_OPEN': return many ? `${n} mois de cet exercice sont encore ouverts. Clôturez-les un par un, dans l’ordre.` : 'Un mois de cet exercice est encore ouvert : clôturez-le.'

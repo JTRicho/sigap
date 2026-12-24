@@ -306,6 +306,23 @@ Permissions `accounting.` : `view` (comptable, directeur financier, directeur, a
 
 Permissions `treasury.` : `view` (comptable, directeur financier, directeur, auditeur), `record` (comptable), `sign` (directeur financier), `sign_direction` (directeur). `cash.pay_out` (caissier) : remettre des espèces à un fournisseur.
 
+## Immobilisations
+
+| Terme (interface) | Table | Notes |
+| --- | --- | --- |
+| Famille | `asset_categories` | terrain, matériel médical, véhicule… : compte du bien (21 à 24), compte d'amortissement (28), mode et durée proposés |
+| Fiche, bien | `assets` | numéro IMM ; `TO_VALIDATE` → `ACTIVE` (au registre), ou `REFUSED` (à corriger), `CANCELLED` (fausse), `DISPOSED` (sorti) ; `tag` : code de la clinique ; `parent_asset_id` : partie d'un équipement ; `opening_accumulated` : amorti avant SIGAP ; `residual_value` : valeur en fin de vie |
+| Mode d'amortissement | `assets.method` | `LINEAR` linéaire, `DECLINING` dégressif, `NONE` ne s'amortit pas |
+| Financement | `assets.funding` | `OWN` fonds propres, `LOAN` emprunt, `LEASE` crédit-bail, `GRANT` subvention, `DONATION` don |
+| État de fonctionnement | `assets.condition` | `WORKING` en marche, `BROKEN` en panne, `REPAIR` en réparation, `IDLE` inutilisé |
+| Plan d'amortissement, révision | `asset_plans` | le premier vient de la fiche ; une révision ne vaut que pour la suite |
+| Déplacement | `asset_movements` | service, emplacement, responsable, état : tout l'historique |
+| Dotation | `asset_depreciations`, `asset_depreciation_lines` | calculée par SIGAP à chaque fin de mois ; un montant négatif reprend un amortissement |
+| Sortie | `asset_disposals` | numéro SIM ; `SALE` vente, `SCRAP` rebut, `LOSS` perte ou vol, `DONATION` don ; `TO_VALIDATE` → `CONFIRMED`, ou `REFUSED`, `CANCELLED` |
+| Achat laissé de côté | `asset_ignored_lines` | ligne d'écriture hors du registre, avec un motif |
+
+Permissions `asset.` : `view` (comptable, directeur financier, directeur, auditeur), `record` (comptable), `validate` (directeur financier).
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |

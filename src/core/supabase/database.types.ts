@@ -793,6 +793,340 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"asset_categories": {
+                  Row: {
+                    "asset_account_id": string,"code": string,"created_at": string,"created_by": string | null,"default_life_months": number | null,"default_method": string,"depreciation_account_id": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asset_account_id": string,"code": string,"created_at"?: string,"created_by"?: string | null,"default_life_months"?: number | null,"default_method": string,"depreciation_account_id"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "asset_account_id"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"default_life_months"?: number | null,"default_method"?: string,"depreciation_account_id"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_categories_account"
+      columns: ["asset_account_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "accounting_accounts"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "asset_categories_depreciation_account"
+      columns: ["depreciation_account_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "accounting_accounts"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "asset_categories_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_depreciation_lines": {
+                  Row: {
+                    "amount": number,"asset_id": string,"depreciation_id": string,"facility_id": string,"id": string,"organization_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"asset_id": string,"depreciation_id": string,"facility_id": string,"id"?: string,"organization_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"asset_id"?: string,"depreciation_id"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_depreciation_lines_asset"
+      columns: ["asset_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "asset_depreciation_lines_depreciation"
+      columns: ["depreciation_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "asset_depreciations"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "asset_depreciation_lines_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_depreciations": {
+                  Row: {
+                    "created_at": string,"depreciated_to": string,"facility_id": string,"id": string,"organization_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"depreciated_to": string,"facility_id": string,"id"?: string,"organization_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"depreciated_to"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_depreciations_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "asset_depreciations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_disposals": {
+                  Row: {
+                    "accumulated": number | null,"asset_id": string,"buyer": string | null,"confirmed_at": string | null,"confirmed_by": string | null,"cost": number | null,"created_at": string,"created_by": string | null,"disposal_date": string,"disposal_number": string,"disposal_type": string,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"id": string,"organization_id": string,"price": number,"reason": string,"recorded_by": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accumulated"?: number | null,"asset_id": string,"buyer"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"cost"?: number | null,"created_at"?: string,"created_by"?: string | null,"disposal_date": string,"disposal_number": string,"disposal_type": string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"price"?: number,"reason": string,"recorded_by": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "accumulated"?: number | null,"asset_id"?: string,"buyer"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"cost"?: number | null,"created_at"?: string,"created_by"?: string | null,"disposal_date"?: string,"disposal_number"?: string,"disposal_type"?: string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"price"?: number,"reason"?: string,"recorded_by"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_disposals_asset"
+      columns: ["asset_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "asset_disposals_confirmed_by_fkey"
+      columns: ["confirmed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_disposals_ended_by_fkey"
+      columns: ["ended_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_disposals_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "asset_disposals_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_disposals_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_ignored_lines": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"entry_line_id": string,"facility_id": string,"organization_id": string,"reason": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"entry_line_id": string,"facility_id": string,"organization_id": string,"reason": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"entry_line_id"?: string,"facility_id"?: string,"organization_id"?: string,"reason"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_ignored_lines_entry_line_id_fkey"
+      columns: ["entry_line_id"]
+isOneToOne: true
+      referencedRelation: "accounting_entry_lines"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_ignored_lines_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "asset_ignored_lines_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_movements": {
+                  Row: {
+                    "asset_id": string,"condition": string,"created_at": string,"created_by": string | null,"custodian": string | null,"facility_id": string,"id": string,"location": string | null,"moved_on": string,"note": string | null,"organization_id": string,"service_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asset_id": string,"condition": string,"created_at"?: string,"created_by"?: string | null,"custodian"?: string | null,"facility_id": string,"id"?: string,"location"?: string | null,"moved_on": string,"note"?: string | null,"organization_id": string,"service_id"?: string | null
+                  }
+                  Update: {
+                    "asset_id"?: string,"condition"?: string,"created_at"?: string,"created_by"?: string | null,"custodian"?: string | null,"facility_id"?: string,"id"?: string,"location"?: string | null,"moved_on"?: string,"note"?: string | null,"organization_id"?: string,"service_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_movements_asset"
+      columns: ["asset_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "asset_movements_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "asset_movements_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_movements_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"asset_plans": {
+                  Row: {
+                    "asset_id": string,"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"depreciable_amount": number | null,"duration_days": number | null,"facility_id": string,"from_date": string | null,"id": string,"life_months": number,"method": string,"opening_accumulated": number | null,"organization_id": string,"plan_number": number,"reason": string | null,"recorded_by": string,"residual_value": number,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asset_id": string,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"depreciable_amount"?: number | null,"duration_days"?: number | null,"facility_id": string,"from_date"?: string | null,"id"?: string,"life_months": number,"method": string,"opening_accumulated"?: number | null,"organization_id": string,"plan_number": number,"reason"?: string | null,"recorded_by": string,"residual_value": number,"status": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "asset_id"?: string,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"depreciable_amount"?: number | null,"duration_days"?: number | null,"facility_id"?: string,"from_date"?: string | null,"id"?: string,"life_months"?: number,"method"?: string,"opening_accumulated"?: number | null,"organization_id"?: string,"plan_number"?: number,"reason"?: string | null,"recorded_by"?: string,"residual_value"?: number,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "asset_plans_asset"
+      columns: ["asset_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "asset_plans_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_plans_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "asset_plans_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "asset_plans_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"assets": {
+                  Row: {
+                    "acquisition_date": string,"asset_account_id": string,"asset_number": string,"brand": string | null,"category_id": string,"condition": string,"cost": number,"created_at": string,"created_by": string | null,"custodian": string | null,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"depreciation_account_id": string | null,"facility_id": string,"funding": string,"id": string,"in_service_date": string | null,"life_months": number | null,"location": string | null,"method": string,"model": string | null,"name": string,"notes": string | null,"opening_accumulated": number,"opening_date": string | null,"organization_id": string,"parent_asset_id": string | null,"recorded_at": string,"recorded_by": string,"residual_value": number,"serial_number": string | null,"service_id": string | null,"source_line_id": string,"status": string,"submission_hash": string | null,"submission_id": string | null,"submission_position": number | null,"supplier_id": string | null,"tag": string | null,"updated_at": string,"updated_by": string | null,"warranty_end": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "acquisition_date": string,"asset_account_id": string,"asset_number": string,"brand"?: string | null,"category_id": string,"condition"?: string,"cost": number,"created_at"?: string,"created_by"?: string | null,"custodian"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"depreciation_account_id"?: string | null,"facility_id": string,"funding"?: string,"id"?: string,"in_service_date"?: string | null,"life_months"?: number | null,"location"?: string | null,"method": string,"model"?: string | null,"name": string,"notes"?: string | null,"opening_accumulated"?: number,"opening_date"?: string | null,"organization_id": string,"parent_asset_id"?: string | null,"recorded_at"?: string,"recorded_by": string,"residual_value"?: number,"serial_number"?: string | null,"service_id"?: string | null,"source_line_id": string,"status"?: string,"submission_hash"?: string | null,"submission_id"?: string | null,"submission_position"?: number | null,"supplier_id"?: string | null,"tag"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"warranty_end"?: string | null
+                  }
+                  Update: {
+                    "acquisition_date"?: string,"asset_account_id"?: string,"asset_number"?: string,"brand"?: string | null,"category_id"?: string,"condition"?: string,"cost"?: number,"created_at"?: string,"created_by"?: string | null,"custodian"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"depreciation_account_id"?: string | null,"facility_id"?: string,"funding"?: string,"id"?: string,"in_service_date"?: string | null,"life_months"?: number | null,"location"?: string | null,"method"?: string,"model"?: string | null,"name"?: string,"notes"?: string | null,"opening_accumulated"?: number,"opening_date"?: string | null,"organization_id"?: string,"parent_asset_id"?: string | null,"recorded_at"?: string,"recorded_by"?: string,"residual_value"?: number,"serial_number"?: string | null,"service_id"?: string | null,"source_line_id"?: string,"status"?: string,"submission_hash"?: string | null,"submission_id"?: string | null,"submission_position"?: number | null,"supplier_id"?: string | null,"tag"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"warranty_end"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "assets_account"
+      columns: ["asset_account_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "accounting_accounts"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "assets_category"
+      columns: ["category_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "asset_categories"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "assets_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assets_depreciation_account"
+      columns: ["depreciation_account_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "accounting_accounts"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "assets_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "assets_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assets_parent"
+      columns: ["parent_asset_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "assets"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "assets_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assets_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assets_source_line_id_fkey"
+      columns: ["source_line_id"]
+isOneToOne: false
+      referencedRelation: "accounting_entry_lines"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assets_supplier_id_fkey"
+      columns: ["supplier_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_suppliers"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"audit_logs": {
                   Row: {
                     "action": string,"changed_fields": (string)[] | null,"facility_id": string | null,"id": number,"ip_address": string | null,"module": string | null,"new_values": Json | null,"occurred_at": string,"old_values": Json | null,"organization_id": string | null,"record_id": string | null,"table_name": string | null,"user_agent": string | null,"user_id": string | null
@@ -5057,6 +5391,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"supplier_invoice_asset_dues": {
+                  Row: {
+                    "account_id": string,"amount": number,"id": string,"organization_id": string,"supplier_invoice_id": string,"supplier_payment_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"amount": number,"id"?: string,"organization_id": string,"supplier_invoice_id": string,"supplier_payment_id"?: string | null
+                  }
+                  Update: {
+                    "account_id"?: string,"amount"?: number,"id"?: string,"organization_id"?: string,"supplier_invoice_id"?: string,"supplier_payment_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_invoice_asset_dues_account_id_fkey"
+      columns: ["account_id"]
+isOneToOne: false
+      referencedRelation: "accounting_accounts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoice_asset_dues_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoice_asset_dues_supplier_invoice_id_fkey"
+      columns: ["supplier_invoice_id"]
+isOneToOne: false
+      referencedRelation: "supplier_invoices"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoice_asset_dues_supplier_payment_id_fkey"
+      columns: ["supplier_payment_id"]
+isOneToOne: false
+      referencedRelation: "supplier_payments"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"supplier_invoice_items": {
                   Row: {
                     "created_at": string,"description": string,"facility_id": string,"id": string,"line_number": number,"line_subtotal": number,"line_tax": number,"organization_id": string,"price_includes_tax": boolean,"purchase_order_item_id": string | null,"quantity": number,"supplier_invoice_id": string,"tax_rate": number,"unit_label": string | null,"unit_price": number
@@ -5932,6 +6304,21 @@ isOneToOne: false
               "absent": boolean,"ends_at": string,"starts_at": string,"taken": boolean
             }[]
                            },
+"asset_account_check":
+{ Args: { "p_facility_id": string }; Returns: {
+              "account_id": string,"account_name": string,"account_number": string,"difference": number,"ledger_balance": number,"register_balance": number
+            }[]
+                           },
+"asset_schedule":
+{ Args: { "p_id": string,"p_year"?: number }; Returns: {
+              "accumulated": number,"booked": number,"closing_net": number,"depreciation": number,"end_date": string,"opening_net": number,"start_date": string
+            }[]
+                           },
+"assets_to_register":
+{ Args: { "p_facility_id": string,"p_include_ignored"?: boolean }; Returns: {
+              "account_id": string,"account_name": string,"account_number": string,"amount": number,"description": string,"document_date": string,"document_reference": string,"entry_id": string,"entry_line_id": string,"entry_number": string,"ignored_reason": string,"is_opening": boolean,"items": Json,"registered_amount": number,"remaining_amount": number,"supplier_id": string,"supplier_name": string
+            }[]
+                           },
 "attach_imaging_file":
 { Args: { "p_file_name": string,"p_item_id": string,"p_path": string }; Returns: {
               "added_at": string,
@@ -6187,6 +6574,58 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "appointments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"cancel_asset":
+{ Args: { "p_id": string,"p_reason": string }; Returns: {
+              "acquisition_date": string,
+"asset_account_id": string,
+"asset_number": string,
+"brand": string | null,
+"category_id": string,
+"condition": string,
+"cost": number,
+"created_at": string,
+"created_by": string | null,
+"custodian": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"depreciation_account_id": string | null,
+"facility_id": string,
+"funding": string,
+"id": string,
+"in_service_date": string | null,
+"life_months": number | null,
+"location": string | null,
+"method": string,
+"model": string | null,
+"name": string,
+"notes": string | null,
+"opening_accumulated": number,
+"opening_date": string | null,
+"organization_id": string,
+"parent_asset_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"residual_value": number,
+"serial_number": string | null,
+"service_id": string | null,
+"source_line_id": string,
+"status": string,
+"submission_hash": string | null,
+"submission_id": string | null,
+"submission_position": number | null,
+"supplier_id": string | null,
+"tag": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"warranty_end": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "assets"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -7508,6 +7947,121 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"decide_asset_disposal":
+{ Args: { "p_decision": string,"p_disposal_id": string,"p_reason"?: string }; Returns: {
+              "accumulated": number | null,
+"asset_id": string,
+"buyer": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"cost": number | null,
+"created_at": string,
+"created_by": string | null,
+"disposal_date": string,
+"disposal_number": string,
+"disposal_type": string,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"price": number,
+"reason": string,
+"recorded_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_disposals"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"decide_asset_revision":
+{ Args: { "p_decision": string,"p_plan_id": string,"p_reason"?: string }; Returns: {
+              "asset_id": string,
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"depreciable_amount": number | null,
+"duration_days": number | null,
+"facility_id": string,
+"from_date": string | null,
+"id": string,
+"life_months": number,
+"method": string,
+"opening_accumulated": number | null,
+"organization_id": string,
+"plan_number": number,
+"reason": string | null,
+"recorded_by": string,
+"residual_value": number,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_plans"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"decide_assets":
+{ Args: { "p_assets": Json,"p_decision": string,"p_reason"?: string }; Returns: {
+              "acquisition_date": string,
+"asset_account_id": string,
+"asset_number": string,
+"brand": string | null,
+"category_id": string,
+"condition": string,
+"cost": number,
+"created_at": string,
+"created_by": string | null,
+"custodian": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"depreciation_account_id": string | null,
+"facility_id": string,
+"funding": string,
+"id": string,
+"in_service_date": string | null,
+"life_months": number | null,
+"location": string | null,
+"method": string,
+"model": string | null,
+"name": string,
+"notes": string | null,
+"opening_accumulated": number,
+"opening_date": string | null,
+"organization_id": string,
+"parent_asset_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"residual_value": number,
+"serial_number": string | null,
+"service_id": string | null,
+"source_line_id": string,
+"status": string,
+"submission_hash": string | null,
+"submission_id": string | null,
+"submission_position": number | null,
+"supplier_id": string | null,
+"tag": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"warranty_end": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "assets"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "decide_cash_shortage":
 { Args: { "p_cash_session_id": string,"p_charged_to_cashier": boolean,"p_reason": string }; Returns: {
               "cash_session_id": string,
@@ -8101,6 +8655,9 @@ isOneToOne: false
 "identify_emergency_patient":
 { Args: { "p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_expected_updated_at": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_phone"?: string,"p_visit_id": string }; Returns: Json
                            },
+"ignore_asset_line":
+{ Args: { "p_entry_line_id": string,"p_reason": string }; Returns: undefined
+                           },
 "imaging_order_billing":
 { Args: { "p_order_id": string }; Returns: Json
                            },
@@ -8178,6 +8735,11 @@ isOneToOne: false
 "list_appointments":
 { Args: { "p_appointment_id"?: string,"p_facility_id": string,"p_from"?: string,"p_patient_id"?: string,"p_practitioner_id"?: string,"p_to"?: string }; Returns: {
               "appointment_number": string,"appointment_type": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"can_manage": boolean,"cancel_origin": string,"cancel_reason": string,"cancelled_at": string,"confirmed_at": string,"created_at": string,"created_by_name": string,"encounter_id": string,"ends_at": string,"first_name": string,"gender": string,"id": string,"last_call_at": string,"last_name": string,"notes": string,"patient_id": string,"patient_number": string,"patient_status": string,"phone": string,"practitioner_absent": boolean,"practitioner_id": string,"practitioner_name": string,"previous_starts_at": string,"reason": string,"replaced_by_id": string,"replaced_starts_at": string,"rescheduled_from_id": string,"seen_by_name": string,"service_id": string,"service_name": string,"starts_at": string,"status": string,"unanswered_calls": number,"updated_at": string
+            }[]
+                           },
+"list_assets":
+{ Args: { "p_asset_id"?: string,"p_facility_id": string,"p_status"?: string }; Returns: {
+              "account_number": string,"accumulated": number,"acquisition_date": string,"asset_id": string,"asset_number": string,"booked_to": string,"category_name": string,"condition": string,"cost": number,"decided_by_name": string,"has_pending_disposal": boolean,"has_pending_revision": boolean,"in_service_date": string,"life_months": number,"location": string,"method": string,"name": string,"net_value": number,"parent_asset_number": string,"recorded_by_name": string,"service_name": string,"status": string,"supplier_name": string,"tag": string,"updated_at": string
             }[]
                            },
 "list_funds_transfers":
@@ -8453,6 +9015,58 @@ isOneToOne: false
               "display_name": string,"user_id": string
             }[]
                            },
+"move_asset":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_moved_on": string,"p_note": string,"p_values": Json }; Returns: {
+              "acquisition_date": string,
+"asset_account_id": string,
+"asset_number": string,
+"brand": string | null,
+"category_id": string,
+"condition": string,
+"cost": number,
+"created_at": string,
+"created_by": string | null,
+"custodian": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"depreciation_account_id": string | null,
+"facility_id": string,
+"funding": string,
+"id": string,
+"in_service_date": string | null,
+"life_months": number | null,
+"location": string | null,
+"method": string,
+"model": string | null,
+"name": string,
+"notes": string | null,
+"opening_accumulated": number,
+"opening_date": string | null,
+"organization_id": string,
+"parent_asset_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"residual_value": number,
+"serial_number": string | null,
+"service_id": string | null,
+"source_line_id": string,
+"status": string,
+"submission_hash": string | null,
+"submission_id": string | null,
+"submission_position": number | null,
+"supplier_id": string | null,
+"tag": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"warranty_end": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "assets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "my_permissions":
 { Args: { "p_facility_id"?: string }; Returns: string[]
                            },
@@ -8922,6 +9536,58 @@ isOneToOne: false
               "line_number": number,"quantity": number,"quantity_left": number,"quantity_ordered": number,"request_item_id": string
             }[]
                            },
+"put_asset_in_service":
+{ Args: { "p_date": string,"p_id": string }; Returns: {
+              "acquisition_date": string,
+"asset_account_id": string,
+"asset_number": string,
+"brand": string | null,
+"category_id": string,
+"condition": string,
+"cost": number,
+"created_at": string,
+"created_by": string | null,
+"custodian": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"depreciation_account_id": string | null,
+"facility_id": string,
+"funding": string,
+"id": string,
+"in_service_date": string | null,
+"life_months": number | null,
+"location": string | null,
+"method": string,
+"model": string | null,
+"name": string,
+"notes": string | null,
+"opening_accumulated": number,
+"opening_date": string | null,
+"organization_id": string,
+"parent_asset_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"residual_value": number,
+"serial_number": string | null,
+"service_id": string | null,
+"source_line_id": string,
+"status": string,
+"submission_hash": string | null,
+"submission_id": string | null,
+"submission_position": number | null,
+"supplier_id": string | null,
+"tag": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"warranty_end": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "assets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "queue_board":
 { Args: { "p_facility_id": string }; Returns: {
               "appointment_at": string,"appointment_practitioner_id": string,"appointment_practitioner_name": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
@@ -9802,6 +10468,58 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"register_assets":
+{ Args: { "p_assets": Json,"p_entry_line_id": string,"p_submission_id"?: string }; Returns: {
+              "acquisition_date": string,
+"asset_account_id": string,
+"asset_number": string,
+"brand": string | null,
+"category_id": string,
+"condition": string,
+"cost": number,
+"created_at": string,
+"created_by": string | null,
+"custodian": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"depreciation_account_id": string | null,
+"facility_id": string,
+"funding": string,
+"id": string,
+"in_service_date": string | null,
+"life_months": number | null,
+"location": string | null,
+"method": string,
+"model": string | null,
+"name": string,
+"notes": string | null,
+"opening_accumulated": number,
+"opening_date": string | null,
+"organization_id": string,
+"parent_asset_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"residual_value": number,
+"serial_number": string | null,
+"service_id": string | null,
+"source_line_id": string,
+"status": string,
+"submission_hash": string | null,
+"submission_id": string | null,
+"submission_position": number | null,
+"supplier_id": string | null,
+"tag": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"warranty_end": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "assets"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "register_emergency_arrival":
 { Args: { "p_accompanied_by"?: string,"p_allergies"?: string,"p_arrival_mode": string,"p_arrived_at"?: string,"p_facility_id": string,"p_patient_id": string,"p_reason": string,"p_request_id"?: string }; Returns: Json
                            },
@@ -9991,6 +10709,69 @@ isOneToOne: false
 "request_admission_waiver":
 { Args: { "p_admission_id": string,"p_cares_until"?: string,"p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_last_night"?: string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
+"request_asset_disposal":
+{ Args: { "p_buyer"?: string,"p_disposal_date": string,"p_disposal_type": string,"p_id": string,"p_price"?: number,"p_reason": string }; Returns: {
+              "accumulated": number | null,
+"asset_id": string,
+"buyer": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"cost": number | null,
+"created_at": string,
+"created_by": string | null,
+"disposal_date": string,
+"disposal_number": string,
+"disposal_type": string,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"price": number,
+"reason": string,
+"recorded_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_disposals"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"request_asset_revision":
+{ Args: { "p_id": string,"p_method": string,"p_reason": string,"p_remaining_months": number,"p_residual_value": number }; Returns: {
+              "asset_id": string,
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"depreciable_amount": number | null,
+"duration_days": number | null,
+"facility_id": string,
+"from_date": string | null,
+"id": string,
+"life_months": number,
+"method": string,
+"opening_accumulated": number | null,
+"organization_id": string,
+"plan_number": number,
+"reason": string | null,
+"recorded_by": string,
+"residual_value": number,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_plans"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "request_delivery_waiver":
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
@@ -10606,6 +11387,28 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "anesthesia_records"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_asset_category":
+{ Args: { "p_asset_account_id": string,"p_code": string,"p_default_life_months": number,"p_default_method": string,"p_depreciation_account_id": string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string }; Returns: {
+              "asset_account_id": string,
+"code": string,
+"created_at": string,
+"created_by": string | null,
+"default_life_months": number | null,
+"default_method": string,
+"depreciation_account_id": string | null,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "asset_categories"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -12267,6 +13070,58 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "appointments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"update_asset":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_values": Json }; Returns: {
+              "acquisition_date": string,
+"asset_account_id": string,
+"asset_number": string,
+"brand": string | null,
+"category_id": string,
+"condition": string,
+"cost": number,
+"created_at": string,
+"created_by": string | null,
+"custodian": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"depreciation_account_id": string | null,
+"facility_id": string,
+"funding": string,
+"id": string,
+"in_service_date": string | null,
+"life_months": number | null,
+"location": string | null,
+"method": string,
+"model": string | null,
+"name": string,
+"notes": string | null,
+"opening_accumulated": number,
+"opening_date": string | null,
+"organization_id": string,
+"parent_asset_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"residual_value": number,
+"serial_number": string | null,
+"service_id": string | null,
+"source_line_id": string,
+"status": string,
+"submission_hash": string | null,
+"submission_id": string | null,
+"submission_position": number | null,
+"supplier_id": string | null,
+"tag": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"warranty_end": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "assets"
         isOneToOne: true
         isSetofReturn: false
       } },
