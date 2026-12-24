@@ -302,7 +302,7 @@ Le mot de passe `reminders_secret` passe par la file de `pg_net` : ne jamais exp
 
 ## Achats et fournisseurs
 
-Demande (DA) → validation → devis → commande (BC) → réception. Personne ne valide sa demande, ne commande ce qu'il a validé, ni ne reçoit ce qu'il a commandé.
+Demande (DA) → validation → devis → commande (BC) → réception → facture du fournisseur (FF) et « bon à payer ». Personne ne valide sa demande, ne commande ce qu'il a validé, ni ne reçoit ce qu'il a commandé.
 
 | Fonction | Rôle |
 | --- | --- |
@@ -323,5 +323,12 @@ Demande (DA) → validation → devis → commande (BC) → réception. Personne
 | `receive_pharmacy_order(...)` | livraison à la pharmacie : entrée en stock et lien avec la commande (`pharmacy.receive`) |
 | `close_purchase_request(id, motif)` | le reste ne sera pas commandé |
 | `purchase_request_progress`, `purchase_order_progress`, `purchase_deliveries(site)`, `pharmacy_purchase_needs(site)` | lecture : reste à commander, reste à recevoir, livraisons attendues (sans prix), produits sous le minimum |
+| `record_supplier_invoice(...)` | facture d'un fournisseur, avec ou sans commande ; le total imprimé fait foi à 10 FCFA près (`purchasing.record_invoice`, comptable) |
+| `decide_supplier_invoice(id, décision, motif, version)` | « bon à payer » ou refus (`purchasing.approve_invoice`, jamais celui qui a saisi) ; la direction aussi à partir du seuil, sans commande ou au-delà d'elle ; un écart oblige à écrire une raison |
+| `cancel_supplier_invoice(id, motif)` | le comptable tant qu'elle attend, le directeur financier après le bon à payer |
+| `supplier_invoice_follow_up(ids)` | lecture : accords attendus, droit de décider, écarts avec la commande, les réceptions et les autres factures |
+| `purchase_order_invoicing(id)`, `purchase_orders_to_invoice(site)`, `supplier_balances(site)` | lecture : reçu et déjà facturé, commandes livrées sans facture, sommes dues par fournisseur |
 
-Mise en service : créer les numérotations `PURCHASE_REQUEST` (DA), `PURCHASE_ORDER` (BC) et `PURCHASE_RECEIPT` (BR) de chaque établissement dans `numbering_sequences` (la base de démonstration les a déjà).
+Le paiement n'est pas encore enregistré : une facture reste « à payer » tant que la comptabilité n'existe pas.
+
+Mise en service : créer les numérotations `PURCHASE_REQUEST` (DA), `PURCHASE_ORDER` (BC), `PURCHASE_RECEIPT` (BR) et `SUPPLIER_INVOICE` (FF) de chaque établissement dans `numbering_sequences` (la base de démonstration les a déjà).
