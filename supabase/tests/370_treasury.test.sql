@@ -193,7 +193,7 @@ select throws_ok($$select public.pay_out_cash((pg_temp.pf('E3')).id, ' ')$$, '22
 select throws_ok($$select public.pay_out_cash((pg_temp.pf('V1')).id, 'x')$$, 'P0002', null, 'un virement ne le regarde pas');
 select is((public.pay_out_cash((pg_temp.pf('E3')).id, 'Mme Koffi')).status, 'PAID', 'le caissier remet les espèces');
 select is((pg_temp.pf('E3')).beneficiary::text, 'Mme Koffi', 'on garde le nom de celle qui a reçu');
-select throws_ok($$select public.pay_out_cash((pg_temp.pf('E3')).id, 'x')$$, '22023', null, 'une seule fois');
+select is((public.pay_out_cash((pg_temp.pf('E3')).id, 'x')).beneficiary::text, 'Mme Koffi', 'renvoyé, le bon déjà payé revient tel quel, sans seconde sortie');
 select is((select count(*)::int from public.cash_session_payouts((pg_temp.session()).id)), 1, 'la sortie est dans sa session');
 select pg_temp.login(2);
 select throws_ok($$select public.cash_session_payouts((pg_temp.session()).id)$$, 'P0002', null, 'pas pour l''accueil');
@@ -324,7 +324,7 @@ select lives_ok($$select public.cancel_invoice((pg_temp.inv('AGOSSOU')).id, 'Err
 select pg_temp.login(11);
 select pg_temp.move('B9', '552', '5211', 100);
 reset role;
-update public.accounting_accounts set is_active = false where account_number = '552';
+update public.accounting_accounts set is_active = false where account_number in ('552', '631');
 insert into public.user_roles (user_id, role_id, facility_id)
 select '00000000-0000-4000-8000-000000001011', r.id, u.facility_id
 from public.roles r join public.user_roles u on u.role_id = r.id and u.user_id = '00000000-0000-4000-8000-000000001009' where r.code = 'DIRECTEUR_FINANCIER' limit 1;
@@ -332,6 +332,7 @@ set local role authenticated;
 select pg_temp.login(9);
 select throws_like($$select public.decide_funds_transfer((pg_temp.vf('B9')).id, 'CONFIRMED')$$, '%est désactivé%', 'un compte fermé entre-temps ne passe pas');
 select pg_temp.login(11);
+select throws_like($$select public.complete_supplier_payment((pg_temp.pf('C1')).id, current_date, 'chq-c1', 10)$$, '%frais bancaires est désactivé%', 'des frais demandent leur compte');
 select public.complete_supplier_payment((pg_temp.pf('C1')).id, current_date, 'chq-c1');
 select throws_ok($$select public.cancel_supplier_payment((pg_temp.pf('C1')).id, 'x')$$, '42501', 'Celui qui a préparé le paiement ne l''annule pas une fois parti.', 'même avec les deux rôles');
 select is((select count(*)::int from public.accounting_entry_templates where name like 'Versement de la caisse%' and is_active), 0, 'les modèles de versement ne font plus double emploi');

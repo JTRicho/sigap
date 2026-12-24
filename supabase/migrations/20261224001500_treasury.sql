@@ -457,6 +457,21 @@ begin
 end;
 $$;
 
+-- Des frais demandent un compte de frais bancaires en service.
+create or replace function app.check_fees_account(p_fees bigint)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  if p_fees > 0 then
+    perform app.check_treasury_account(app.mapped_account(app.current_organization_id(), 'BANK_FEES'), '^6',
+      'Le compte des frais bancaires est désactivé. Réactivez-le dans le plan comptable, ou choisissez-en un autre dans « Comptes utilisés par SIGAP ».');
+  end if;
+end;
+$$;
+
 -- Le même envoi répété (double clic, réseau coupé) rend le document déjà créé, sauf si son contenu a changé.
 create or replace function app.check_resubmission(p_hash text, p_known text)
 returns void
@@ -702,7 +717,7 @@ begin
   if p_method = 'CASH' and v_total + (select coalesce(sum(p.amount), 0) from public.supplier_payments p
        where p.supplier_id = p_supplier_id and p.method = 'CASH' and p.status in ('TO_PAY', 'PAID')
          and (p.status = 'TO_PAY' or p.paid_on = app.org_today(v_org))) >= 100000 then
-    raise exception 'Avec ses autres bons du jour ou en attente, ce fournisseur recevrait 100 000 FCFA ou plus en espèces, ce que la loi interdit. Payez par chèque, virement ou mobile money.'
+    raise exception 'Avec ses autres bons du jour ou en attente, ce fournisseur recevrait 100 000 FCFA ou plus en espèces, ce que la loi interdit. Payez autrement, ou attendez que les bons en attente soient payés ou annulés.'
       using errcode = '22023';
   end if;
 
@@ -828,10 +843,11 @@ begin
   if v_row.method = 'CHEQUE' and app.plain_reference(v_reference) <> app.plain_reference(v_row.reference) then
     raise exception 'Le chèque signé porte le numéro %. S''il a changé, annulez ce paiement et préparez-en un autre.', v_row.reference using errcode = '22023';
   end if;
-  if coalesce(p_fees, 0) not between 0 and v_row.amount then
-    raise exception 'Indiquez des frais en FCFA entiers, plus petits que le paiement.' using errcode = '22023';
+  if coalesce(p_fees, 0) not between 0 and 1000000 then
+    raise exception 'Indiquez des frais en FCFA entiers, 1 000 000 au plus.' using errcode = '22023';
   end if;
   perform app.check_treasury_account(v_row.treasury_account_id, '^5', 'Le compte qui paie est désactivé. Réactivez-le dans le plan comptable, ou annulez ce paiement.');
+  perform app.check_fees_account(p_fees);
   update public.supplier_payments set status = 'PAID', fees = coalesce(p_fees, 0), paid_on = p_paid_on, paid_at = now(), paid_by = auth.uid(), reference = v_reference
   where id = p_id returning * into v_row;
   perform app.emit_event('treasury.payment_paid', 'supplier_payment', p_id, v_row.facility_id, '{}'::jsonb);
@@ -861,8 +877,12 @@ begin
   if v_session.id is null or v_session.status <> 'OPEN' or v_session.facility_id <> v_row.facility_id then
     raise exception 'Ouvrez votre session de caisse avant de remettre des espèces.' using errcode = '22023';
   end if;
+  -- Réponse perdue en route : le même caissier renvoie, sa sortie est déjà enregistrée.
+  if v_row.status = 'PAID' and v_row.paid_by = auth.uid() and v_row.cash_session_id = v_session.id then
+    return v_row;
+  end if;
   if v_row.method <> 'CASH' or v_row.status <> 'TO_PAY' then
-    raise exception 'Ce bon n''est plus à payer : il est déjà payé ou annulé.' using errcode = '22023';
+    raise exception 'Ce bon n''est plus à payer : il est déjà payé ou annulé. Ne remettez pas l''argent.' using errcode = '22023';
   end if;
   if v_row.recorded_by = auth.uid() then
     raise exception 'Celui qui a préparé le bon ne remet pas les espèces.' using errcode = '42501';
@@ -1093,7 +1113,7 @@ begin
   where t.facility_id = p_facility_id and t.from_account_id = p_from_account_id and t.to_account_id = p_to_account_id and t.status in ('TO_CONFIRM', 'CONFIRMED')
     and app.plain_reference(t.reference) = app.plain_reference(v_reference) limit 1;
   if v_row.id is not null then
-    raise exception 'Le mouvement % entre ces deux comptes porte déjà le numéro %. Vérifiez qu''il n''est pas saisi deux fois.', v_row.transfer_number, v_row.reference
+    raise exception 'Le mouvement % entre ces deux comptes porte déjà le numéro %. Si c''est bien un autre mouvement, ajoutez « suite » au numéro.', v_row.transfer_number, v_row.reference
       using errcode = '22023';
   end if;
   insert into public.funds_transfers (organization_id, facility_id, from_account_id, to_account_id, operation_date, amount, fees, reference, notes, recorded_by,
@@ -1168,6 +1188,7 @@ begin
   select s.* into v_row from public.insurer_settlements s where s.id = p_id;
   if p_decision = 'CONFIRMED' then
     perform app.check_treasury_account(v_row.treasury_account_id, '^5', 'Le compte de ce règlement est désactivé. Réactivez-le dans le plan comptable, ou refusez.');
+    perform app.check_fees_account(v_row.fees);
   end if;
   return v_row;
 end;
@@ -1188,6 +1209,7 @@ begin
   if p_decision = 'CONFIRMED' then
     perform app.check_treasury_account(x, '^5', 'Un compte de ce mouvement est désactivé. Réactivez-le dans le plan comptable, ou refusez.')
     from unnest(array[v_row.from_account_id, v_row.to_account_id]) x;
+    perform app.check_fees_account(v_row.fees);
   end if;
   return v_row;
 end;
@@ -1213,7 +1235,7 @@ as $$
              where x.organization_id = p_org),
   docs as (
     -- Les espèces attendent la validation de leur session, comme les encaissements.
-    select p.facility_id, 'SUPPLIER_PAYMENT' as source_type, p.id as source_id, p.paid_on as on_date, p.payment_number::text as reference, p.amount,
+    select p.facility_id, 'SUPPLIER_PAYMENT' as source_type, p.id as source_id, p.paid_on as on_date, p.payment_number::text as reference, p.amount + p.fees as amount,
            p.status = 'PAID' and (p.cash_session_id is null or c.status = 'VALIDATED') as is_ready,
            case when p.status = 'CANCELLED' then p.ended_at end as cancelled_at
     from public.supplier_payments p left join public.cash_sessions c on c.id = p.cash_session_id
@@ -1714,7 +1736,7 @@ declare
   f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-             and p.proname in ('guard_treasury', 'guard_drawer', 'plain_reference', 'retire_transfer_templates', 'accounting_mapping_rule', 'install_treasury_mappings', 'install_treasury_on_start', 'require_treasury', 'check_treasury_date',
+             and p.proname in ('guard_treasury', 'guard_drawer', 'plain_reference', 'check_fees_account', 'retire_transfer_templates', 'accounting_mapping_rule', 'install_treasury_mappings', 'install_treasury_on_start', 'require_treasury', 'check_treasury_date',
                                'check_treasury_account', 'check_resubmission', 'cash_account', 'supplier_invoice_paid', 'insurer_invoice_settled',
                                'guard_paid_supplier_invoice', 'guard_settled_invoice', 'cash_session_expected_cash', 'lock_supplier_payment', 'supplier_payment_capacity', 'decide_treasury_document',
                                'accounting_sources', 'accounting_document_sources', 'post_source', 'post_document', 'accounting_document_checks', 'person_name') loop

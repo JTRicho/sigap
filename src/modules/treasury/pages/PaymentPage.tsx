@@ -58,7 +58,7 @@ function CompleteForm({ payment: p }: { payment: SupplierPayment }) {
       if (!date) return setError('Indiquez la date du paiement.')
       if (!reference.trim()) return setError(`Indiquez : ${REFERENCE_LABELS[p.method as 'CHEQUE'].toLowerCase()}.`)
       const fees = feesText.trim() === '' ? 0 : parseWhole(feesText)
-      if (fees === null || fees > p.amount) return setError('Indiquez des frais en FCFA, plus petits que le paiement.')
+      if (fees === null || fees > 1_000_000) return setError('Indiquez des frais en FCFA, sans virgule, 1 000 000 au plus.')
       setError(null)
       inFlight.current = true
       complete.mutateAsync({ id: p.id, paidOn: date, reference, fees }).catch(() => undefined).finally(() => { inFlight.current = false })
@@ -132,7 +132,7 @@ function Details({ payment: p }: { payment: SupplierPayment }) {
       {cancelling && canCancel ? (
         <ReasonForm title="Annuler ce paiement" label="Motif" placeholder={paid ? 'ex. chèque rejeté par la banque' : 'ex. mauvais compte'} submitLabel="Annuler ce paiement" missing="Indiquez le motif."
           warning={paid && p.method === 'CASH' ? 'Le caissier doit avoir remis l’argent dans son tiroir. Les factures redeviennent à payer.'
-            : paid ? 'À faire seulement si l’argent n’est pas arrivé au fournisseur. Les factures redeviennent à payer.' : 'Le paiement ne partira pas. Les factures redeviennent à payer.'}
+            : paid ? `À faire seulement si l’argent n’est pas arrivé au fournisseur. Les factures redeviennent à payer.${p.fees > 0 ? ' Les frais sont annulés aussi : si la banque les a gardés, le comptable les saisit avec le modèle « Frais bancaires ».' : ''}` : 'Le paiement ne partira pas. Les factures redeviennent à payer.'}
           action={{ mutateAsync: (reason) => cancel.mutateAsync({ id: p.id, reason }), isPending: cancel.isPending, error: cancel.error }} onDone={() => setCancelling(false)} />
       ) : (
         <div className="flex flex-wrap items-center gap-3">

@@ -44,7 +44,7 @@ function Settlement({ settlement: s }: { settlement: InsurerSettlement }) {
         </details>
       )}
       <DocumentHistory d={s} />
-      <DocumentActions d={s} number={s.settlement_number} decide={decide} cancelWarning="Si c’est un chèque déjà remis à la banque, annulez aussi sa remise dans « Banque et caisse »." />
+      <DocumentActions d={s} number={s.settlement_number} decide={decide} cancelWarning="Si c’est un chèque déjà remis à la banque, annulez aussi sa remise dans « Banque et caisse ». Si elle contenait d’autres chèques, saisissez-la de nouveau sans celui-ci, avec le même numéro." />
     </li>
   )
 }

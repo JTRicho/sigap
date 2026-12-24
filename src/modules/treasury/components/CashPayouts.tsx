@@ -15,12 +15,14 @@ function PayForm({ payment: p, sessionId, onDone }: { payment: CashPayment; sess
   const [name, setName] = useState(p.beneficiary)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  // Un premier envoi sans réponse a pu être enregistré : l'argent est peut-être déjà parti.
+  const [retried, setRetried] = useState(false)
   const inFlight = useRef(false)
   const message = error ?? pay.error?.message
   if (saved) {
     return (
       <div role="status" className="max-w-xl space-y-2 rounded-sm border border-emerald-700 bg-emerald-50 p-3">
-        <p>Sortie enregistrée. Remettez maintenant <strong>{formatFcfa(p.amount)}</strong> à {name.trim()}, imprimez le bon et faites-le signer.</p>
+        <p>Sortie enregistrée. {retried ? 'Si ce n’est pas déjà fait, remettez' : 'Remettez maintenant'} <strong>{formatFcfa(p.amount)}</strong> à {name.trim()}, imprimez le bon et faites-le signer.</p>
         <div className="flex flex-wrap items-center gap-3">
           <Link className="text-(--mod) underline" to={`/caisse/sorties/${sessionId}/${p.id}`}>Imprimer le bon {p.payment_number}</Link>
           <Button variant="outline" onClick={onDone}>Terminé</Button>
@@ -35,7 +37,7 @@ function PayForm({ payment: p, sessionId, onDone }: { payment: CashPayment; sess
       if (!name.trim()) return setError('Indiquez qui reçoit les espèces.')
       setError(null)
       inFlight.current = true
-      pay.mutateAsync({ id: p.id, receivedBy: name }).then(() => setSaved(true), () => undefined).finally(() => { inFlight.current = false })
+      pay.mutateAsync({ id: p.id, receivedBy: name }).then(() => setSaved(true), () => setRetried(true)).finally(() => { inFlight.current = false })
     }}>
       <p className="text-sm">{p.payment_number}, {p.supplier_name} : <strong>{formatFcfa(p.amount)}</strong>. Vérifiez l’identité de la personne et enregistrez la sortie. Remettez l’argent seulement après.</p>
       <TextField label="Personne qui reçoit les espèces" value={name} maxLength={150} disabled={pay.isPending} onChange={(e) => setName(e.target.value)} />
