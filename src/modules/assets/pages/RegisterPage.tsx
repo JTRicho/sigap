@@ -24,8 +24,8 @@ function exportRegister(rows: RegisterRow[], revised: Map<string, Revision>) {
     ['Numéro', (a) => a.asset_number], ['Bien', (a) => a.name], ['Code', (a) => a.tag], ['Famille', (a) => a.category_name], ['Compte', (a) => a.account_number],
     ['Service', (a) => a.service_name], ['Emplacement', (a) => a.location], ['État du bien', (a) => CONDITION_LABELS[a.condition]], ['Fournisseur', (a) => a.supplier_name],
     ['Partie de', (a) => a.parent_asset_number], ['Achat', (a) => formatDate(a.acquisition_date)], ['Mise en service', (a) => formatDate(a.in_service_date)],
-    ['Mode', (a) => METHOD_LABELS[a.method]], ['Durée de départ (mois)', (a) => a.life_months],
-    ['Révisé le', (a) => formatDate(revised.get(a.asset_id)?.from_date ?? null)], ['Nouvelle durée (mois)', (a) => revised.get(a.asset_id)?.life_months], ['Valeur d’achat', (a) => a.cost], ['Amortissements', (a) => a.accumulated],
+    ['Mode de départ', (a) => METHOD_LABELS[a.method]], ['Durée de départ (mois)', (a) => a.life_months],
+    ['Révisé le', (a) => formatDate(revised.get(a.asset_id)?.from_date ?? null)], ['Nouveau mode', (a) => (revised.has(a.asset_id) ? METHOD_LABELS[revised.get(a.asset_id)!.method] : null)], ['Nouvelle durée (mois)', (a) => revised.get(a.asset_id)?.life_months], ['Valeur d’achat', (a) => a.cost], ['Amortissements', (a) => a.accumulated],
     ['Valeur nette', (a) => (a.status === 'DISPOSED' ? null : a.net_value)], ['Amorti jusqu’au', (a) => formatDate(a.booked_to)], ['Fiche', (a) => STATUS_LABELS[a.status]],
   ], rows)
 }

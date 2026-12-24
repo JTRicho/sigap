@@ -13,7 +13,7 @@ export function useFormLists(includeIgnored = false) {
   const failed = Object.values(queries).find((q) => q.isError)
   const { purchases, categories, services, suppliers, register } = queries
   // Relus à chaque ouverture : on ne remplit pas une fiche sur une copie en mémoire.
-  const data = purchases.data && categories.data && services.data && suppliers.data && register.data && (purchases.isFetchedAfterMount || purchases.isError)
+  const data = purchases.data && categories.data && services.data && suppliers.data && register.data && (purchases.isFetchedAfterMount || purchases.isError) && (register.isFetchedAfterMount || register.isError)
     ? {
         purchases: purchases.data, categories: categories.data, services: services.data, suppliers: suppliers.data,
         parents: register.data.filter((a) => (a.status === 'ACTIVE' || a.status === 'TO_VALIDATE') && a.parent_asset_number === null),

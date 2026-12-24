@@ -121,7 +121,9 @@ export function catchUp(a: Depreciable, today: string): { to: string; amount: nu
   }
   if (days <= 0) return null
   const base = a.cost - a.residual_value - a.opening_accumulated
-  return { to, amount: theoretical({ base, method: a.method, lifeMonths: a.life_months, from, to, days }), monthly: a.method === 'LINEAR' ? Math.round((base * 30) / days) : null }
+  const amount = theoretical({ base, method: a.method, lifeMonths: a.life_months, from, to, days })
+  const rest = base - amount
+  return { to, amount, monthly: a.method === 'LINEAR' && rest > 0 ? Math.min(Math.round((base * 30) / days), rest) : null }
 }
 
 /** Amortissement qu'un bien repris aurait déjà d'après sa durée, quand la fiche en dit un autre. */

@@ -37,13 +37,15 @@ function EditForm({ asset, lists }: { asset: Asset; lists: Omit<FormContext, 'ac
   const parents = context.parents.filter((p) => p.asset_id !== a.id)
   const draft = draftOf(a)
   // L'équipement principal a quitté le registre : la liste dirait « Non » alors que la fiche l'enverrait encore.
-  const initial = parents.some((p) => p.asset_id === draft.parentId) ? draft : { ...draft, parentId: '' }
+  const orphan = draft.parentId !== '' && !parents.some((p) => p.asset_id === draft.parentId)
+  const initial = orphan ? { ...draft, parentId: '' } : draft
   return (
     <div className="space-y-4">
       {active
         ? <p className="max-w-4xl text-sm">Cette fiche est validée : sa valeur et son amortissement ne changent plus ici. Pour une nouvelle durée, demandez une révision depuis la fiche.</p>
         : a.decision_note && <p className="max-w-4xl text-sm">Motif du refus : « {a.decision_note} ». Une fois corrigée, la fiche repart au directeur financier.</p>}
       {!active && a.sources.length > 1 && <p className="text-sm">La valeur de {formatFcfa(a.cost)} vient de {a.sources.length} achats.</p>}
+      {!active && orphan && <p className="max-w-4xl text-sm text-amber-900">L’équipement principal de ce bien n’est plus au registre : « Partie d’un autre bien ? » est remis à « Non ». Choisissez-en un autre au besoin.</p>}
       <AssetForm initial={initial} single descriptionOnly={active} submitLabel={active ? 'Enregistrer' : 'Envoyer au directeur financier'} action={update} backTo={page}
         context={{
           ...context, parents, accountId: a.asset_account_id, accountNumber: a.account_number, accountName: a.account_name,

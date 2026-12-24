@@ -118,6 +118,8 @@ export interface AssetPlan extends Omit<Tables['asset_plans']['Row'], 'method'> 
   asset_name: string
   /** Vide : la demande est une mise en service. */
   asset_in_service_date: string | null
+  asset_opening_date: string | null
+  asset_opening_accumulated: number
   recorded_by_name: string | null
   decided_by_name: string | null
 }

@@ -3,6 +3,7 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
+import { addDays } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { useDecidePlan, usePlans, useRegisterRow } from '../hooks/useAssets'
@@ -23,7 +24,7 @@ function Compared({ plan: p, row }: { plan: AssetPlan; row: RegisterRow }) {
       {now && (
         <p>
           <span className="font-medium">Avant</span> : {METHOD_LABELS[now.method].toLowerCase()}{left ? `, encore ${lifeText(left)}` : left === 0 ? ', durée finie' : ''}
-          {now.method === 'LINEAR' && now.depreciable_amount !== null && now.duration_days !== null && `, ${yearly(now.depreciable_amount, now.duration_days / 30)}`}, valeur en fin de vie {formatFcfa(now.residual_value)}.
+          {left !== 0 && now.method === 'LINEAR' && now.depreciable_amount !== null && now.duration_days !== null && `, ${yearly(now.depreciable_amount, now.duration_days / 30)}`}, valeur en fin de vie {formatFcfa(now.residual_value)}.
         </p>
       )}
       <p>
@@ -44,8 +45,10 @@ export function PlanRequest({ plan: p }: { plan: AssetPlan }) {
   const row = useRegisterRow(p.facility_id, p.asset_id)
   const mine = p.recorded_by === user?.userId
   const inService = p.asset_in_service_date === null
+  // Un bien d'avant SIGAP ne s'amortit qu'après la date de reprise.
+  const resumes = p.asset_opening_date !== null && p.from_date !== null && p.asset_opening_date >= p.from_date ? addDays(p.asset_opening_date, 1) : null
   const late = inService && row.data
-    ? catchUp({ method: p.method, life_months: p.life_months, in_service_date: p.from_date, cost: row.data.cost, residual_value: p.residual_value, opening_date: null, opening_accumulated: 0 }, todayIso())
+    ? catchUp({ method: p.method, life_months: p.life_months, in_service_date: p.from_date, cost: row.data.cost, residual_value: p.residual_value, opening_date: p.asset_opening_date, opening_accumulated: p.asset_opening_accumulated }, todayIso())
     : null
   const title = `${planTitle(p)} de ${p.asset_name}`
   if (form) {
@@ -61,7 +64,7 @@ export function PlanRequest({ plan: p }: { plan: AssetPlan }) {
       {inService
         ? (
           <>
-            <p><strong>Mise en service demandée</strong> au {formatDate(p.from_date)} : l’amortissement commencera {p.method === 'DECLINING' ? 'le premier jour de ce mois' : 'ce jour-là'} ({planText(p.method, p.life_months)}).</p>
+            <p><strong>Mise en service demandée</strong> au {formatDate(p.from_date)} : l’amortissement commencera {resumes ? `le ${formatDate(resumes)}, après ce qui est déjà repris` : p.method === 'DECLINING' ? 'le premier jour de ce mois' : 'ce jour-là'} ({planText(p.method, p.life_months)}).</p>
             {late && late.amount > 0 && <p>À la validation, SIGAP passera environ {formatFcfa(late.amount)} d’amortissements pour les mois finis, jusqu’au {formatDate(late.to)}.</p>}
           </>
         )

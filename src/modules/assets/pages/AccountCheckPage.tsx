@@ -14,14 +14,15 @@ export function AccountCheckPage() {
   const purchases = usePurchases(facilityId, true)
   const waiting = useAssetsToValidate(facilityId)
   /** Ce que SIGAP sait déjà d'un écart. */
-  const causes = (accountId: string) => {
+  const causes = (accountId: string, difference: number) => {
     const left = purchases.data?.filter((l) => l.account_id === accountId) ?? []
     const sum = (ignored: boolean) => left.filter((l) => (l.ignored_reason !== null) === ignored).reduce((total, l) => total + l.remaining_amount, 0)
-    return [
+    const known = [
       { label: 'à inscrire', amount: sum(false), to: '/immobilisations/a-inscrire' },
       { label: 'en fiches à valider', amount: waiting.data?.filter((a) => a.asset_account_id === accountId).reduce((total, a) => total + a.cost, 0) ?? 0, to: '/immobilisations/a-valider' },
-      { label: 'laissés hors du registre, à reclasser', amount: sum(true), to: '/immobilisations/a-inscrire?hors=1' },
+      { label: 'laissés hors du registre, à reclasser si ce n’est pas fait', amount: sum(true), to: '/immobilisations/a-inscrire?hors=1' },
     ].filter((x) => x.amount > 0)
+    return { known, rest: difference - known.reduce((total, x) => total + x.amount, 0) }
   }
   return (
     <AssetsPage title="contrôle avec la comptabilité">
@@ -43,18 +44,22 @@ export function AccountCheckPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.map((c) => (
-                  <tr key={c.account_id} className="border-b border-slate-100">
-                    <td className="py-1.5 pr-3"><Link className="text-(--mod) underline" to={`/comptabilite/grand-livre?compte=${c.account_number}`}>{c.account_number} {c.account_name}</Link></td>
-                    <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(c.ledger_balance)}</td>
-                    <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(c.register_balance)}</td>
-                    <td className="py-1.5 pr-3 text-right whitespace-nowrap">{c.difference === 0 ? '' : formatNumber(c.difference)}</td>
-                    <td className="py-1.5">
-                      {c.difference === 0 ? <Badge tone="green">Égal</Badge> : <Badge tone="amber">Écart à expliquer</Badge>}
-                      {c.difference !== 0 && causes(c.account_id).map((x) => <div key={x.to} className="text-xs">{formatNumber(x.amount)} <Link className="text-(--mod) underline" to={x.to}>{x.label}</Link></div>)}
-                    </td>
-                  </tr>
-                ))}
+                {data.map((c) => {
+                  const { known, rest } = causes(c.account_id, c.difference)
+                  return (
+                    <tr key={c.account_id} className="border-b border-slate-100">
+                      <td className="py-1.5 pr-3"><Link className="text-(--mod) underline" to={`/comptabilite/grand-livre?compte=${c.account_number}`}>{c.account_number} {c.account_name}</Link></td>
+                      <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(c.ledger_balance)}</td>
+                      <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(c.register_balance)}</td>
+                      <td className="py-1.5 pr-3 text-right whitespace-nowrap">{c.difference === 0 ? '' : formatNumber(c.difference)}</td>
+                      <td className="py-1.5">
+                        {c.difference === 0 ? <Badge tone="green">Égal</Badge> : <Badge tone="amber">Écart à expliquer</Badge>}
+                        {c.difference !== 0 && known.map((x) => <div key={x.to} className="text-xs">{formatNumber(x.amount)} <Link className="text-(--mod) underline" to={x.to}>{x.label}</Link></div>)}
+                        {c.difference !== 0 && known.length > 0 && rest !== 0 && <div className="text-xs">{formatNumber(rest)} à chercher dans les écritures</div>}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}

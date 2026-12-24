@@ -239,7 +239,7 @@ function Card({ asset: a, row, plans }: { asset: Asset; row: RegisterRow; plans:
       {a.status === 'ACTIVE' && a.parent_asset_id === null && <p className="max-w-4xl text-sm text-slate-700">Un frais ou une rénovation de ce bien arrive après sa validation ? Faites une fiche pour cet achat, et choisissez ce bien dans « Partie d’un autre bien ? ».</p>}
       {a.notes && <p className="max-w-4xl text-sm">Remarques : {a.notes}</p>}
       <Family asset={a} />
-      <Section id="amortissement" title="Tableau d’amortissement"><Schedule asset={a} /></Section>
+      <Section id="amortissement" title="Tableau d’amortissement"><Schedule asset={a} booked={row.accumulated} /></Section>
       {plans.length > 1 && <Section id="plans" title="Changements de l’amortissement"><Plans plans={plans} /></Section>}
       <Section id="achats" title={a.sources.length > 1 ? 'Achats' : 'Achat'}>
         <ul className="space-y-1 text-sm">

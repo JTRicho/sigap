@@ -70,7 +70,7 @@ const row = (over: Partial<RegisterRow> = {}): RegisterRow => ({
 const plan = (over: Partial<AssetPlan> = {}): AssetPlan => ({
   ...STAMP, id: 'p1', facility_id: 'f1', asset_id: 'b1', plan_number: 1, method: 'LINEAR', life_months: 60, residual_value: 0, from_date: '2026-03-15', opening_accumulated: 0, depreciable_amount: 12600000,
   duration_days: 1800, reason: null, status: 'ACTIVE', recorded_by: 'u-cpt', decided_by: 'u-fin', decided_at: '2026-12-02T09:00:00Z', decision_note: null, asset_number: 'IMM-1', asset_name: 'Échographe',
-  asset_in_service_date: '2026-03-15', recorded_by_name: 'Léa', decided_by_name: 'Paul', ...over,
+  asset_in_service_date: '2026-03-15', asset_opening_date: null, asset_opening_accumulated: 0, recorded_by_name: 'Léa', decided_by_name: 'Paul', ...over,
 })
 const REVISION = plan({ id: 'p2', plan_number: 2, life_months: 72, from_date: null, depreciable_amount: null, reason: 'Sonde neuve', status: 'TO_VALIDATE', decided_by: null, decided_at: null, decided_by_name: null })
 const YEAR: ScheduleRow = { start_date: '2026-01-01', end_date: '2026-12-31', opening_net: 12600000, depreciation: 2002000, accumulated: 2002000, closing_net: 10598000, booked: 1792000 }
@@ -176,6 +176,7 @@ describe('contrôles', () => {
   it('annonce ce que la validation fait passer, et une reprise qui ne va pas avec la durée', () => {
     expect(catchUp(asset(), '2026-12-24')).toEqual({ to: '2026-11-30', amount: 1792000, monthly: 210000 })
     expect(catchUp(asset({ in_service_date: '2026-12-10' }), '2026-12-24')).toMatchObject({ amount: 0, monthly: 210000 })
+    expect(catchUp(asset({ cost: 900000, life_months: 36, in_service_date: '2022-01-01' }), '2026-12-24')).toMatchObject({ amount: 900000, monthly: null })
     expect(catchUp(asset({ in_service_date: null }), '2026-12-24')).toBeNull()
     const opening = asset({ cost: 30000000, in_service_date: '2024-01-01', opening_date: '2025-12-31', opening_accumulated: 12000000 })
     expect(catchUp(opening, '2026-12-24')).toEqual({ to: '2026-11-30', amount: 5500000, monthly: 500000 })

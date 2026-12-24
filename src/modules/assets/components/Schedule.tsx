@@ -9,7 +9,7 @@ import { useSchedule } from '../hooks/useAssets'
 import type { Asset, ScheduleRow } from '../types'
 
 /** Mois d'une année, dans les mêmes colonnes que les années. */
-function Months({ id, year, booked }: { id: string; year: number; booked: number }) {
+function Months({ asset: { id, status }, year, booked }: { asset: Asset; year: number; booked: number }) {
   const months = useSchedule(id, year)
   if (!months.data) return <tr><td colSpan={6} className="bg-slate-50 px-4 py-2"><Loaded query={months}>{() => null}</Loaded></td></tr>
   return months.data.map((m) => (
@@ -19,15 +19,13 @@ function Months({ id, year, booked }: { id: string; year: number; booked: number
       <td className="py-1 pr-3 text-right">{formatNumber(m.depreciation)}</td>
       <td className="py-1 pr-3 text-right">{formatNumber(m.accumulated)}</td>
       <td className="py-1 pr-3 text-right">{formatNumber(m.closing_net)}</td>
-      <td className="py-1 text-right">{m.booked !== 0 ? formatNumber(m.booked) : m.depreciation === 0 ? '' : m.end_date < todayIso() && m.accumulated <= booked ? 'rattrapé ensuite' : 'à venir'}</td>
+      <td className="py-1 text-right">{m.booked !== 0 ? formatNumber(m.booked) : m.depreciation === 0 || status === 'CANCELLED' ? '' : m.end_date < todayIso() && m.accumulated <= booked ? 'rattrapé ensuite' : 'à venir'}</td>
     </tr>
   ))
 }
 
-function Years({ asset: a, rows }: { asset: Asset; rows: ScheduleRow[] }) {
+function Years({ asset: a, booked, rows }: { asset: Asset; booked: number; rows: ScheduleRow[] }) {
   const [open, setOpen] = useState<number | null>(null)
-  // Cumul passé : un mois clôturé sans dotation, mais couvert par ce cumul, a été rattrapé plus tard.
-  const booked = a.opening_accumulated + rows.reduce((sum, r) => sum + r.booked, 0)
   return (
     <div className="max-w-4xl space-y-2">
       {(a.status === 'TO_VALIDATE' || a.status === 'REFUSED') && <p className="text-sm text-slate-700">Tableau prévu : il commencera à s’appliquer une fois la fiche validée.</p>}
@@ -55,7 +53,7 @@ function Years({ asset: a, rows }: { asset: Asset; rows: ScheduleRow[] }) {
                 <td className="py-1 pr-3 text-right">{formatNumber(r.closing_net)}</td>
                 <td className="py-1 text-right">{r.booked === 0 ? '' : formatNumber(r.booked)}</td>
               </tr>
-              {open === year && <Months id={a.id} year={year} booked={booked} />}
+              {open === year && <Months asset={a} year={year} booked={booked} />}
             </tbody>
           )
         })}
@@ -69,10 +67,13 @@ function Years({ asset: a, rows }: { asset: Asset; rows: ScheduleRow[] }) {
   )
 }
 
-/** Tableau d'amortissement : par année, et par mois en ouvrant une année. */
-export function Schedule({ asset }: { asset: Asset }) {
+/**
+ * Tableau d'amortissement : par année, et par mois en ouvrant une année.
+ * `booked` : cumul déjà passé. Un mois clôturé sans dotation, mais couvert par ce cumul, a été rattrapé plus tard.
+ */
+export function Schedule({ asset, booked }: { asset: Asset; booked: number }) {
   const rows = useSchedule(asset.id)
   if (asset.method === 'NONE') return <p className="text-sm">Ce bien ne s’amortit pas : il garde sa valeur d’achat.</p>
   if (asset.in_service_date === null) return <p className="text-sm">Ce bien n’est pas encore en service : son amortissement commencera ce jour-là.</p>
-  return <Loaded query={rows}>{(data) => data.length === 0 ? <p className="text-sm">Aucun amortissement pour cette fiche.</p> : <Years asset={asset} rows={data} />}</Loaded>
+  return <Loaded query={rows}>{(data) => data.length === 0 ? <p className="text-sm">Aucun amortissement pour cette fiche.</p> : <Years asset={asset} booked={booked} rows={data} />}</Loaded>
 }

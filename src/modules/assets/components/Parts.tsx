@@ -27,7 +27,7 @@ function AssetsNav() {
   const assets = useAssetsToValidate(facilityId, canValidate)
   const plans = usePlansToValidate(facilityId, canValidate)
   // L'achat d'une fiche refusée revient aussi dans la liste : on ne le compte qu'une fois.
-  const again = new Set(refused.data?.map((a) => a.source_line_id))
+  const again = new Set(refused.data?.flatMap((a) => a.sources.map((s) => s.entry_line_id)))
   const toRegister = (purchases.data?.filter((l) => !again.has(l.entry_line_id)).length ?? 0) + (refused.data?.length ?? 0)
   const toValidate = (assets.data?.filter((a) => canDecideAsset(a, user?.userId)).length ?? 0) + (plans.data?.filter((p) => p.recorded_by !== user?.userId).length ?? 0)
   const notes: Record<string, number> = { '/immobilisations/a-inscrire': toRegister, '/immobilisations/a-valider': toValidate }

@@ -15,7 +15,8 @@ type Lists = Omit<FormContext, 'accountId' | 'accountNumber' | 'accountName' | '
 function NewAsset({ line: read, lists, register }: { line: PurchaseLine; lists: Lists; register: ReturnType<typeof useRegisterAssets> }) {
   // Tel que lu à l'ouverture : si la réponse se perd en route, renvoyer la même fiche reste possible. La base recontrôle ce qui reste.
   const [line] = useState(read)
-  const [{ purchases, ...context }] = useState(lists)
+  const [purchases] = useState(lists.purchases)
+  const { purchases: _, ...context } = lists
   const navigate = useNavigate()
   // Même numéro d'envoi tant que la fiche n'est pas enregistrée : un second clic ne crée pas de doublon.
   const submission = useRef<{ content: string; id: string } | null>(null)

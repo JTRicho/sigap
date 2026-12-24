@@ -189,15 +189,15 @@ export async function getSchedule(input: { id: string; year?: number }): Promise
   return data
 }
 
-const PLAN_SELECT = '*, asset:assets!asset_plans_asset(asset_number, name, in_service_date), recorder:profiles!asset_plans_recorded_by_fkey(display_name), '
+const PLAN_SELECT = '*, asset:assets!asset_plans_asset(asset_number, name, in_service_date, opening_date, opening_accumulated), recorder:profiles!asset_plans_recorded_by_fkey(display_name), '
   + 'decider:profiles!asset_plans_decided_by_fkey(display_name)'
 
 function toPlan(raw: unknown): AssetPlan {
   const { asset, recorder, decider, ...p } = raw as AssetPlan & {
-    asset: { asset_number: string; name: string; in_service_date: string | null }; recorder: Person | null; decider: Person | null
+    asset: { asset_number: string; name: string; in_service_date: string | null; opening_date: string | null; opening_accumulated: number }; recorder: Person | null; decider: Person | null
   }
   return {
-    ...p, asset_number: asset.asset_number, asset_name: asset.name, asset_in_service_date: asset.in_service_date,
+    ...p, asset_number: asset.asset_number, asset_name: asset.name, asset_in_service_date: asset.in_service_date, asset_opening_date: asset.opening_date, asset_opening_accumulated: asset.opening_accumulated,
     recorded_by_name: recorder?.display_name ?? null, decided_by_name: decider?.display_name ?? null,
   }
 }

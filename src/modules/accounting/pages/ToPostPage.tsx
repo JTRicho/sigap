@@ -218,7 +218,9 @@ export function ToPostPage() {
   // Un amortissement n'existe qu'une fois calculé, au passage : avant le tout premier, rien ne le montre dans la liste.
   const automatic = useHasAutomaticEntries()
   const register = useRegister(useCan('asset.view') && automatic.data === false ? facilityId : '')
-  const onlyDepreciation = register.data?.some((a) => a.status === 'ACTIVE' && a.method !== 'NONE' && a.in_service_date !== null && a.in_service_date <= previousMonthEnd(todayIso()) && a.net_value > 0) ?? false
+  const monthEnd = previousMonthEnd(todayIso())
+  // Seuls les mois finis depuis le départ de la comptabilité s'amortissent.
+  const onlyDepreciation = (settings.data?.start_date ?? '9999-12-31') <= monthEnd && register.data?.some((a) => a.status === 'ACTIVE' && a.method !== 'NONE' && a.in_service_date !== null && a.in_service_date <= monthEnd && a.net_value > 0) === true
   const both = {
     data: settings.data !== undefined && accounts.data && list.data ? { settings: settings.data, accounts: accounts.data, list: list.data } : undefined,
     isError: [settings, accounts, list].some((q) => q.isError && q.data === undefined), error: settings.error ?? accounts.error ?? list.error,
