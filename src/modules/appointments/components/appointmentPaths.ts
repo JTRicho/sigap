@@ -1,3 +1,4 @@
+import { todayIso } from '@/core/format/dates'
 import type { AppointmentType } from '../types'
 
 export function appointmentPath(id: string, backTo?: string): string {
@@ -22,6 +23,12 @@ export function bookingPath({ patientId, practitionerId, type, day, backTo }: Bo
   if (backTo) params.set('retour', backTo)
   const query = params.toString()
   return query ? `/rendez-vous/nouveau?${query}` : '/rendez-vous/nouveau'
+}
+
+/** Semaine d'un praticien autour d'une date (ou d'aujourd'hui si elle est passée). */
+export function agendaPath(practitionerId: string, timestamp: string): string {
+  const day = todayIso(new Date(timestamp))
+  return `/rendez-vous?vue=semaine&praticien=${practitionerId}&jour=${day < todayIso() ? todayIso() : day}`
 }
 
 export function slipPath(id: string): string {

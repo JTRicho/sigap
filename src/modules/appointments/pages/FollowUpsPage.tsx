@@ -4,7 +4,7 @@ import { todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { AppointmentNav } from '../components/AppointmentNav'
 import { formatLongDay, formatShortDay } from '../components/appointmentDisplay'
-import { bookingPath } from '../components/appointmentPaths'
+import { bookingPath, hoursPath } from '../components/appointmentPaths'
 import { useFollowUps } from '../hooks/useAppointments'
 
 /** Patients à revoir d'après leur dernière consultation, et qui n'ont pas encore de rendez-vous. */
@@ -16,7 +16,7 @@ export function FollowUpsPage() {
     <ModulePage color="appointment" title="Contrôles à programmer" icon="calendar">
       <div className="space-y-4">
         <AppointmentNav />
-        <p className="text-sm text-slate-700">Le praticien a demandé à revoir ces patients. Ils disparaissent de la liste dès qu’un rendez-vous leur est donné, ou 30 jours après la date prévue.</p>
+        <p className="text-sm text-slate-700">Le praticien a demandé à revoir ces patients. Un patient quitte la liste quand il a un rendez-vous chez ce praticien, ou un contrôle vers cette date chez un collègue ; sinon 30 jours après la date prévue.</p>
         {isError && <p role="alert" className="text-sm text-red-800">{data ? 'Liste non actualisée : ' : ''}{error.message}</p>}
         {isPending ? (
           <p className="text-slate-600">Chargement…</p>
@@ -40,7 +40,11 @@ export function FollowUpsPage() {
                   <td className="py-2 pr-3">{f.phone ?? 'pas de téléphone'}</td>
                   <td className="py-2 pr-3">
                     {f.practitioner_name}
-                    {!f.practitioner_bookable && <span className="block text-xs text-amber-900">Ne reçoit pas sur rendez-vous : choisissez un collègue.</span>}
+                    {!f.practitioner_bookable && (
+                      <span className="block text-xs text-amber-900">
+                        {f.practitioner_id === user?.userId ? <Link to={hoursPath(f.practitioner_id)} className="underline">Réglez d’abord vos horaires.</Link> : 'Ne reçoit pas sur rendez-vous : choisissez un collègue.'}
+                      </span>
+                    )}
                   </td>
                   <td className="py-2 text-right">
                     <Link aria-label={`Donner un rendez-vous à ${f.last_name} ${f.first_name}`}

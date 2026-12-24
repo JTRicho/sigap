@@ -10,12 +10,17 @@ export const appointmentKeys = {
   list: (facilityId: string, filter: AppointmentFilter) => ['appointments', 'list', facilityId, filter] as const,
 }
 
-export function usePractitioners(facilityId: string, enabled = true) {
+/** fresh : toujours relire en ouvrant l'écran (réglage des horaires). */
+export function usePractitioners(facilityId: string, fresh = false) {
   return useQuery({
     queryKey: appointmentKeys.practitioners(facilityId),
     queryFn: () => service.listPractitioners(facilityId),
-    enabled: enabled && facilityId !== '',
+    enabled: facilityId !== '',
+    refetchOnMount: fresh ? 'always' : true,
   })
+}
+export function useFacilityContact(facilityId: string) {
+  return useQuery({ queryKey: [...appointmentKeys.all, 'contact', facilityId], queryFn: () => service.getFacilityContact(facilityId), enabled: facilityId !== '' })
 }
 
 /** Créneaux d'une semaine, relus toutes les minutes (un collègue réserve en même temps). */
@@ -89,6 +94,9 @@ export function useCancelAppointment() {
 }
 export function useMarkNoShow() {
   return useAppointmentMutation(service.markNoShow)
+}
+export function useUnansweredCall() {
+  return useAppointmentMutation(service.recordUnansweredCall)
 }
 export function useCheckIn() {
   return useAppointmentMutation(service.checkIn)

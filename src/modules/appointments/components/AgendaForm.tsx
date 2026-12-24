@@ -2,28 +2,66 @@ import { useState } from 'react'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { useAgendaServices, useSaveAgenda } from '../hooks/useAppointments'
+import type { AgendaInput } from '../services/appointmentService'
 import type { OpeningHours, Practitioner } from '../types'
 import { isConflict } from './appointmentDisplay'
-import { hoursError, WEEKDAYS } from './openingHours'
+import { hoursError, summarizeHours, WEEKDAYS } from './openingHours'
 
 const DURATIONS = [10, 15, 20, 30, 40, 45, 60, 90, 120]
+/** Même réglage, quel que soit l'ordre des plages. */
+function sameAgenda(p: Practitioner, input: AgendaInput): boolean {
+  const key = (hours: OpeningHours[]) => hours.map((h) => `${h.weekday} ${h.start} ${h.end}`).sort().join(';')
+  return p.is_active === input.active && p.service_id === input.serviceId && p.slot_minutes === input.slotMinutes && key(p.hours) === key(input.hours)
+}
+
+interface Props {
+  /** Version lue à l'ouverture. */
+  practitioner: Practitioner
+  /** Dernière version relue. */
+  current: Practitioner
+  facilityId: string
+  refresh: () => Promise<Practitioner | undefined>
+  onEdit: () => void
+  onSaved: (message: string, saved: Practitioner) => void
+}
+
 type Range = OpeningHours & { key: number }
 
 /** Horaires de la semaine, service et durée habituelle d'un rendez-vous. */
-export function AgendaForm({ practitioner: p, facilityId, onSaved }: { practitioner: Practitioner; facilityId: string; onSaved: (message: string) => void }) {
+export function AgendaForm({ practitioner: opened, current, facilityId, refresh, onEdit, onSaved }: Props) {
   const services = useAgendaServices(facilityId)
   const save = useSaveAgenda()
-  const [serviceId, setServiceId] = useState(p.service_id ?? '')
-  const [slot, setSlot] = useState(p.slot_minutes ?? 20)
-  const [ranges, setRanges] = useState<Range[]>(() => p.hours.map((h, key) => ({ ...h, key })))
+  const conflict = isConflict(save.error)
+  // Après un conflit, l'utilisateur voit les horaires actuels et décide en connaissance de cause.
+  const p = conflict ? current : opened
+  const [serviceId, setServiceId] = useState(opened.service_id ?? '')
+  const [slot, setSlot] = useState(opened.slot_minutes ?? 20)
+  const [ranges, setRanges] = useState<Range[]>(() => opened.hours.map((h, key) => ({ ...h, key })))
   const [error, setError] = useState<string | null>(null)
   const [closing, setClosing] = useState(false)
-  const conflict = isConflict(save.error)
   const hours = ranges.map(({ weekday, start, end }) => ({ weekday, start, end }))
 
-  function edit(next: Range[]) {
+  function touch() {
     setError(null)
+    onEdit()
+  }
+  function edit(next: Range[]) {
+    touch()
     setRanges(next)
+  }
+  function send(input: AgendaInput, message: string) {
+    onEdit()
+    save.mutate(input, {
+      onSuccess: (row) => onSaved(message, {
+        ...p, agenda_id: row.id, updated_at: row.updated_at, is_active: input.active, hours: input.hours, slot_minutes: input.slotMinutes,
+        service_id: input.serviceId, service_name: services.data?.find((s) => s.id === input.serviceId)?.name ?? p.service_name,
+      }),
+      // Réponse perdue : l'enregistrement a pu passer. S'il est en base, c'est réussi.
+      onError: async () => {
+        const fresh = await refresh()
+        if (fresh && sameAgenda(fresh, input)) onSaved(message, fresh)
+      },
+    })
   }
   const nextKey = () => Math.max(-1, ...ranges.map((r) => r.key)) + 1
   const change = (key: number, values: Partial<OpeningHours>) => edit(ranges.map((r) => (r.key === key ? { ...r, ...values } : r)))
@@ -38,14 +76,14 @@ export function AgendaForm({ practitioner: p, facilityId, onSaved }: { practitio
     if (!serviceId) return setError('Choisissez le service où le praticien reçoit.')
     const problem = hoursError(hours, slot)
     if (problem) return setError(problem)
-    save.mutate({ practitionerId: p.practitioner_id, facilityId, serviceId, slotMinutes: slot, hours, updatedAt: p.updated_at, active: true },
-      { onSuccess: () => onSaved('Horaires enregistrés. Les rendez-vous déjà donnés ne changent pas.') })
+    send({ practitionerId: p.practitioner_id, facilityId, serviceId, slotMinutes: slot, hours, updatedAt: p.updated_at, active: true },
+      'Horaires enregistrés. Les rendez-vous déjà donnés ne changent pas.')
   }
 
   // On ferme avec les horaires enregistrés, pas avec une saisie en cours.
   function close() {
-    save.mutate({ practitionerId: p.practitioner_id, facilityId, serviceId: p.service_id ?? '', slotMinutes: p.slot_minutes ?? 20, hours: p.hours, updatedAt: p.updated_at, active: false },
-      { onSuccess: () => onSaved('Agenda fermé : aucun nouveau rendez-vous ne peut y être donné.') })
+    send({ practitionerId: p.practitioner_id, facilityId, serviceId: p.service_id ?? '', slotMinutes: p.slot_minutes ?? 20, hours: p.hours, updatedAt: p.updated_at, active: false },
+      'Agenda fermé : aucun nouveau rendez-vous ne peut y être donné.')
   }
 
   const time = 'min-h-9 rounded-sm border border-slate-300 bg-white px-2 py-1 font-mono text-sm'
@@ -53,13 +91,13 @@ export function AgendaForm({ practitioner: p, facilityId, onSaved }: { practitio
     <form noValidate aria-label="Horaires de consultation" className="space-y-4 rounded-sm border border-slate-200 p-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
       <h2 className="font-semibold text-(--mod)">Horaires de consultation</h2>
       {!p.receives ? (
-        <p className="text-sm text-slate-800">Ce praticien ne reçoit plus dans l’établissement. Fermez son agenda, puis déplacez les rendez-vous restants.</p>
+        <p className="text-sm text-slate-800">Ce praticien ne reçoit plus dans l’établissement. {p.is_active ? 'Fermez son agenda, puis déplacez les rendez-vous restants.' : 'Son agenda est fermé : déplacez les rendez-vous restants.'}</p>
       ) : (
         <fieldset disabled={save.isPending} className="space-y-4">
           <div className="grid max-w-xl gap-3 sm:grid-cols-2">
-            <SelectField label="Service où il reçoit" placeholder="— choisir —" value={serviceId} onChange={(e) => { setError(null); setServiceId(e.target.value) }}
+            <SelectField label="Service où il reçoit" placeholder="— choisir —" value={serviceId} onChange={(e) => { touch(); setServiceId(e.target.value) }}
               options={(services.data ?? []).map((s) => ({ value: s.id, label: s.name }))} />
-            <SelectField label="Durée d’un rendez-vous" value={String(slot)} onChange={(e) => { setError(null); setSlot(Number(e.target.value) || slot) }}
+            <SelectField label="Durée d’un rendez-vous" value={String(slot)} onChange={(e) => { touch(); setSlot(Number(e.target.value) || slot) }}
               options={[...new Set([...DURATIONS, slot])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: `${d} min` }))} />
           </div>
           {services.isError && <p role="alert" className="text-sm text-red-800">Services non chargés : {services.error.message}</p>}
@@ -91,15 +129,20 @@ export function AgendaForm({ practitioner: p, facilityId, onSaved }: { practitio
         </fieldset>
       )}
       {(error ?? save.error) && (
-        <p role="alert" className="text-sm text-red-800">
-          {error ?? (conflict ? 'Ces horaires ont été modifiés entre-temps par quelqu’un d’autre.' : save.error?.message)}
-          {conflict && <button type="button" className="ml-2 underline" onClick={() => onSaved('Voici les horaires actuels : refaites votre changement.')}>Voir les horaires actuels</button>}
-        </p>
+        <div role="alert" className="space-y-1 text-sm text-red-800">
+          <p>{error ?? (conflict ? 'Ces horaires ont été modifiés entre-temps. Votre saisie n’est pas enregistrée.' : save.error?.message)}</p>
+          {conflict && (
+            <p className="text-slate-900">
+              Horaires actuels : {current.is_active ? summarizeHours(current.hours).join(' ; ') : 'agenda fermé'}.{' '}
+              <button type="button" className="underline" onClick={() => onSaved('Voici les horaires actuels.', current)}>Repartir de ceux-là</button>
+            </p>
+          )}
+        </div>
       )}
       <div className="flex flex-wrap gap-2">
         {p.receives && !closing && (
-          <Button type="submit" variant="module" disabled={save.isPending || conflict}>
-            {save.isPending ? 'Enregistrement…' : p.agenda_id && !p.is_active ? 'Enregistrer et rouvrir l’agenda' : 'Enregistrer les horaires'}
+          <Button type="submit" variant="module" disabled={save.isPending}>
+            {save.isPending ? 'Enregistrement…' : conflict ? 'Les remplacer par ma saisie' : p.agenda_id && !p.is_active ? 'Enregistrer et rouvrir l’agenda' : 'Enregistrer les horaires'}
           </Button>
         )}
         {p.agenda_id && p.is_active && (closing ? (

@@ -122,6 +122,21 @@ export async function markNoShow(input: Target): Promise<void> {
   if (error) throw toServiceError(error)
 }
 
+/** L'accueil a appelé, sans réponse. */
+export async function recordUnansweredCall(input: Target): Promise<void> {
+  const { error } = await getSupabase().rpc('record_unanswered_call', {
+    p_appointment_id: input.id, p_expected_updated_at: input.updatedAt,
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** Téléphone et adresse de l'établissement, pour le bulletin. */
+export async function getFacilityContact(facilityId: string): Promise<{ phone: string | null; address: string | null } | null> {
+  const { data, error } = await getSupabase().from('facilities').select('phone, address').eq('id', facilityId).maybeSingle()
+  if (error) throw toServiceError(error)
+  return data
+}
+
 /** Le patient est arrivé : sa venue s'ouvre et il entre dans la première file. */
 export async function checkIn(input: Target): Promise<void> {
   const { error } = await getSupabase().rpc('check_in_appointment', {
@@ -157,13 +172,14 @@ export interface AgendaInput {
   active: boolean
 }
 
-export async function saveAgenda(input: AgendaInput): Promise<void> {
-  const { error } = await getSupabase().rpc('save_practitioner_agenda', {
+export async function saveAgenda(input: AgendaInput): Promise<{ id: string; updated_at: string }> {
+  const { data, error } = await getSupabase().rpc('save_practitioner_agenda', {
     p_practitioner_id: input.practitionerId, p_facility_id: input.facilityId, p_service_id: input.serviceId,
     p_slot_minutes: input.slotMinutes, p_hours: input.hours as never, p_expected_updated_at: input.updatedAt ?? undefined,
     p_is_active: input.active,
   })
   if (error) throw toServiceError(error)
+  return data
 }
 
 /** Absences en cours ou à venir. */

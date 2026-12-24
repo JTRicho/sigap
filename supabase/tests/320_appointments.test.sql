@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(161);
+select plan(171);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -312,6 +312,24 @@ select throws_ok($$select public.check_in_appointment((pg_temp.rdv('TOSSOU')).re
 create temp table first_missed as select (pg_temp.rdv('TOSSOU')).rescheduled_from_id as id;
 select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at, pg_temp.uid(5), pg_temp.at('10:40'), null, array['SAME_DAY'])$$, 'son nouveau rendez-vous est déplacé à son tour');
 select throws_ok($$select public.check_in_appointment((select id from first_missed), (select updated_at from public.appointments where id = (select id from first_missed)))$$, '22023', 'Un nouveau rendez-vous a déjà été donné à la place de celui-ci.', 'l''ancien ne sert toujours plus');
+-- Appels de la veille ----------------------------------------------------------------
+select lives_ok($$select public.record_unanswered_call((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at)$$, 'un appel sans réponse se note');
+select throws_ok($$select public.record_unanswered_call((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at - interval '1 second')$$, '40001', null, 'pas sur une version périmée');
+select is((select l.unanswered_calls::int from public.list_appointments(pg_temp.fac(), p_appointment_id => (pg_temp.rdv('TOSSOU')).id) l where l.last_call_at is not null), 1, 'l''agenda montre l''appel');
+select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at, pg_temp.uid(5), pg_temp.at('11:00'), null, array['SAME_DAY'])$$, 'on déplace ce rendez-vous');
+select is((pg_temp.rdv('TOSSOU')).unanswered_calls::int, 0, 'le nouveau n''a pas encore donné lieu à un appel');
+select throws_ok($$select public.record_unanswered_call((pg_temp.rdv('TOSSOU')).rescheduled_from_id, (select updated_at from public.appointments where id = (pg_temp.rdv('TOSSOU')).rescheduled_from_id))$$, '22023', 'Seul un rendez-vous à venir donne lieu à un appel.', 'ni l''ancien');
+select throws_ok($$select public.add_practitioner_absence(pg_temp.uid(5), pg_temp.fac(), '0026-12-30', now() + interval '3 days')$$, '22023', 'Le début de l''absence est trop ancien : vérifiez la date.', 'année mal tapée refusée');
+reset role;
+update public.services set is_active = false where id = pg_temp.sid('CONS');
+set local role authenticated;
+select throws_ok($$select public.save_practitioner_agenda(pg_temp.uid(5), pg_temp.fac(), pg_temp.sid('CONS'), 20, '[{"weekday":1,"start":"08:00","end":"12:00"}]', pg_temp.agenda_at(5))$$, '22023', 'Choisissez le service où le praticien reçoit.', 'service fermé : pas de nouveaux horaires');
+select lives_ok($$select public.save_practitioner_agenda(pg_temp.uid(5), pg_temp.fac(), pg_temp.sid('CONS'), 20, '[]', pg_temp.agenda_at(5), false)$$, 'mais l''agenda peut être fermé');
+reset role;
+update public.services set is_active = true where id = pg_temp.sid('CONS');
+update public.practitioner_agendas set is_active = true where practitioner_id = pg_temp.uid(5);
+set local role authenticated;
+select throws_ok($$select public.save_practitioner_agenda(pg_temp.uid(5), pg_temp.fac(), pg_temp.sid('MATER'), 20, '[]', pg_temp.agenda_at(5))$$, '22023', 'Indiquez au moins une plage de consultation.', 'un agenda ouvert garde des horaires');
 -- Rendez-vous d'hier resté « à venir » -----------------------------------
 reset role;
 insert into public.appointments (organization_id, facility_id, patient_id, practitioner_id, service_id, starts_at, ends_at, reason, created_at)

@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { isoToLocalInput, localInputToIso } from '@/modules/laboratory/components/labTime'
 import { useAbsences, useAddAbsence, useCancelAbsence } from '../hooks/useAppointments'
 import type { Absence } from '../types'
+import { agendaPath } from './appointmentPaths'
 import { addDays, formatAppointmentAt, formatLongDay, isIsoDay } from './appointmentDisplay'
 
 /** « du lundi 4 au vendredi 8 janvier », ou avec les heures si l'absence ne couvre pas des jours entiers. */
@@ -29,12 +31,19 @@ export function AbsencesPanel({ practitionerId, facilityId }: { practitionerId: 
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
 
+  // Une absence déjà commencée se note après coup.
+  const oldest = addDays(todayIso(), -60)
+  const max = addDays(todayIso(), 1090)
+
   function submit() {
     const last = to || from
     if (!isIsoDay(from) || !isIsoDay(last)) return setError('Indiquez le premier jour de l’absence.')
     if (last < from) return setError('Le dernier jour doit suivre le premier.')
     if (partial && (!startTime || !endTime)) return setError('Indiquez l’heure de début et de fin.')
     if (partial && last === from && endTime <= startTime) return setError('L’heure de fin doit suivre l’heure de début.')
+    if (from < oldest) return setError('Le premier jour est trop ancien : vérifiez la date.')
+    if (last < todayIso()) return setError('Cette absence est déjà finie : vérifiez les dates.')
+    if (last > max) return setError('Le dernier jour est trop loin : vérifiez l’année.')
     setError(null)
     add.mutate({
       practitionerId, facilityId, reason,
@@ -43,7 +52,6 @@ export function AbsencesPanel({ practitionerId, facilityId }: { practitionerId: 
     }, { onSuccess: () => { setFrom(''); setTo(''); setPartial(false); setReason('') } })
   }
 
-  const max = addDays(todayIso(), 1090)
   return (
     <section aria-labelledby="absences-title" className="space-y-3 rounded-sm border border-slate-200 p-4">
       <h2 id="absences-title" className="font-semibold text-(--mod)">Absences</h2>
@@ -54,7 +62,9 @@ export function AbsencesPanel({ practitionerId, facilityId }: { practitionerId: 
         <ul className="divide-y divide-slate-100 text-sm">
           {(absences.data ?? []).map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="min-w-0 flex-1"><span className="block first-letter:uppercase">{absenceLabel(a)}</span>{a.reason && <span className="text-xs text-slate-600">{a.reason}</span>}</span>
+              <span className="min-w-0 flex-1"><span className="block first-letter:uppercase">{absenceLabel(a)}</span>{a.reason && <span className="block text-xs text-slate-600">{a.reason}</span>}
+                <Link to={agendaPath(practitionerId, a.starts_at)} className="text-xs text-(--mod) underline">Voir l’agenda de cette semaine-là</Link>
+              </span>
               {removing === a.id ? (
                 <>
                   <Button variant="dark" disabled={cancel.isPending} onClick={() => cancel.mutate(a.id, { onSuccess: () => setRemoving(null) })}>Confirmer le retrait</Button>
@@ -69,7 +79,7 @@ export function AbsencesPanel({ practitionerId, facilityId }: { practitionerId: 
       <form noValidate aria-label="Noter une absence" className="space-y-3 border-t border-slate-200 pt-3" onSubmit={(e) => { e.preventDefault(); submit() }}>
         <fieldset disabled={add.isPending} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <TextField label="Absent du" type="date" min={todayIso()} max={max} value={from} onChange={(e) => { setError(null); setFrom(e.target.value) }} />
+            <TextField label="Absent du" type="date" min={oldest} max={max} value={from} onChange={(e) => { setError(null); setFrom(e.target.value) }} />
             <TextField label="au (inclus)" type="date" min={from || todayIso()} max={max} value={to} onChange={(e) => { setError(null); setTo(e.target.value) }} />
           </div>
           <label className="flex items-center gap-2 text-sm">

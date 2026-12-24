@@ -3,17 +3,20 @@ import { useAuth } from '@/core/auth/useAuth'
 import { DEMO_FACILITY_NAME } from '@/core/config/app'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { useNow } from '@/modules/queue/hooks/useQueues'
 import { dayOf, formatLongDay, formatTime, isUpcoming } from '../components/appointmentDisplay'
 import { appointmentPath } from '../components/appointmentPaths'
-import { useAppointments } from '../hooks/useAppointments'
+import { useAppointments, useFacilityContact } from '../hooks/useAppointments'
 
 /** Bulletin remis au patient. Ni motif ni service : d'autres peuvent le lire. */
 export function SlipPage() {
   const { appointmentId = '' } = useParams()
   const { user } = useAuth()
   const { data, isPending, isError, error } = useAppointments(user?.facilityId ?? '', { appointmentId }, appointmentId !== '')
+  const contact = useFacilityContact(user?.facilityId ?? '').data
+  const now = useNow()
   const a = data?.[0]
-  const printable = a !== undefined && isUpcoming(a) && a.patient_status !== 'DECEASED' && !a.practitioner_absent
+  const printable = a !== undefined && isUpcoming(a) && Date.parse(a.starts_at) > now && a.patient_status !== 'DECEASED' && !a.practitioner_absent
   return (
     <ModulePage color="appointment" title="Bulletin de rendez-vous" icon="calendar"
       actions={printable ? <Button variant="ghost" onClick={() => window.print()}>Imprimer</Button> : undefined}
@@ -31,6 +34,8 @@ export function SlipPage() {
           <header className="border-b border-slate-300 pb-3 text-center">
             <p className="text-lg font-semibold">{DEMO_FACILITY_NAME}</p>
             {user?.facilityName && <p className="text-sm text-slate-600">{user.facilityName}</p>}
+            {contact?.address && <p className="text-sm">{contact.address}</p>}
+            {contact?.phone && <p className="text-sm">Tél. {contact.phone}</p>}
           </header>
           <p className="text-center text-sm">Rendez-vous de <strong>{a.last_name} {a.first_name}</strong></p>
           <div className="border-2 border-slate-800 p-4 text-center">
@@ -41,7 +46,7 @@ export function SlipPage() {
           <ul className="list-disc space-y-1 pl-5 text-sm">
             <li>Arrivez 15 minutes avant l’heure et présentez-vous à l’accueil.</li>
             <li>Apportez ce bulletin, votre carnet de santé et vos derniers résultats.</li>
-            <li>Si vous ne pouvez pas venir, prévenez l’accueil : une autre date vous sera donnée.</li>
+            <li>Si vous ne pouvez pas venir, prévenez l’accueil{contact?.phone ? ` au ${contact.phone}` : ''} : une autre date vous sera donnée.</li>
           </ul>
           <p className="text-center text-xs text-slate-600">{a.appointment_number} · {a.patient_number}</p>
         </article>

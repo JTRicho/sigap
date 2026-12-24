@@ -6,7 +6,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { AbsencesPanel } from '../components/AbsencesPanel'
 import { AgendaForm } from '../components/AgendaForm'
 import { AppointmentNav } from '../components/AppointmentNav'
-import { addDays, formatAppointmentAt } from '../components/appointmentDisplay'
+import { addDays, formatAppointmentAt, formatLongDay } from '../components/appointmentDisplay'
 import { appointmentPath, hoursPath } from '../components/appointmentPaths'
 import { summarizeHours } from '../components/openingHours'
 import { useAppointments, usePractitioners } from '../hooks/useAppointments'
@@ -14,8 +14,8 @@ import type { Practitioner } from '../types'
 
 function agendaState(p: Practitioner): string | null {
   if (!p.agenda_id) return 'Horaires à régler'
-  if (!p.receives) return 'Parti : agenda à fermer'
   if (!p.is_active) return 'Agenda fermé'
+  if (!p.receives) return 'Parti : agenda à fermer'
   return null
 }
 
@@ -58,23 +58,38 @@ export function HoursPage() {
   const { practitionerId = '' } = useParams()
   const { user } = useAuth()
   const facilityId = user?.facilityId ?? ''
-  const query = usePractitioners(facilityId)
+  const query = usePractitioners(facilityId, true)
   const today = todayIso()
-  const agenda = useAppointments(facilityId, { from: today, to: addDays(today, 60), practitionerId }, practitionerId !== '')
-  // Le formulaire garde la version lue à l'ouverture ; il est refait après un enregistrement.
+  const horizon = addDays(today, 60)
+  const agenda = useAppointments(facilityId, { from: today, to: horizon, practitionerId }, practitionerId !== '')
+  // Le formulaire part d'une lecture fraîche et la garde ; il est refait après un enregistrement.
   const [opened, setOpened] = useState<{ value: Practitioner; version: number } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const current = query.data?.find((p) => p.practitioner_id === practitionerId)
-  if (current && opened?.value.practitioner_id !== practitionerId) setOpened({ value: current, version: 0 })
+  if (current && query.isFetchedAfterMount && !query.isError && opened?.value.practitioner_id !== practitionerId) setOpened({ value: current, version: 0 })
   const p = opened?.value.practitioner_id === practitionerId ? opened.value : undefined
   const toMove = (agenda.data ?? []).filter((a) => a.practitioner_absent && a.status !== 'ARRIVED')
 
-  async function reopen(text: string) {
-    const fresh = (await query.refetch()).data?.find((x) => x.practitioner_id === practitionerId)
-    // Praticien parti dont l'agenda vient d'être fermé : il n'est plus dans la liste.
-    setOpened((old) => (old ? { value: fresh ?? { ...old.value, is_active: false }, version: old.version + 1 } : old))
+  async function refresh() {
+    const result = await query.refetch()
+    return result.isError ? undefined : result.data?.find((x) => x.practitioner_id === practitionerId)
+  }
+  function reopen(text: string, saved: Practitioner) {
+    setOpened((old) => ({ value: saved, version: (old?.version ?? 0) + 1 }))
     setMessage(text)
   }
+
+  const moveList = toMove.length > 0 && (
+    <div className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      <p className="font-semibold">Rendez-vous à déplacer ({toMove.length}) : praticien absent ou agenda fermé.</p>
+      <ul className="mt-1 max-h-48 overflow-auto">
+        {toMove.map((a) => (
+          <li key={a.id}><Link to={appointmentPath(a.id, hoursPath(practitionerId))} className="underline">{formatAppointmentAt(a.starts_at)}</Link> · {a.last_name} {a.first_name} · {a.phone ?? 'pas de téléphone'}</li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs">Vérifié jusqu’au {formatLongDay(horizon)}. Au-delà, regardez l’agenda du praticien.</p>
+    </div>
+  )
 
   return (
     <ModulePage color="appointment" title={p ? `Agenda : ${p.display_name}` : 'Horaires et absences'} icon="calendar">
@@ -82,28 +97,23 @@ export function HoursPage() {
         <AppointmentNav />
         <Link to="/rendez-vous/horaires" className="text-sm text-(--mod) underline">Tous les praticiens</Link>
         {message && <p role="status" className="rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">{message}</p>}
-        {query.isPending ? (
+        {!p && (query.isPending || query.isFetching) ? (
           <p className="text-slate-600">Chargement…</p>
         ) : query.isError && !p ? (
           <p role="alert" className="text-red-800">{query.error.message}</p>
-        ) : !p || !p.can_manage ? (
-          <p className="text-slate-700">Vous ne pouvez pas régler cet agenda.</p>
+) : !p || !p.can_manage ? (
+          <>
+            <p className="text-slate-700">Cet agenda est fermé, ou vous n’avez pas le droit de le régler.</p>
+            {moveList}
+          </>
         ) : (
           <>
             {agendaState(p) && <p className="text-sm font-semibold text-amber-900">{agendaState(p)}</p>}
-            {toMove.length > 0 && (
-              <div className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-                <p className="font-semibold">Rendez-vous à déplacer dans les deux mois ({toMove.length}) : praticien absent ou agenda fermé.</p>
-                <ul className="mt-1 max-h-48 overflow-auto">
-                  {toMove.map((a) => (
-                    <li key={a.id}><Link to={appointmentPath(a.id, hoursPath(practitionerId))} className="underline">{formatAppointmentAt(a.starts_at)}</Link> · {a.last_name} {a.first_name} · {a.phone ?? 'pas de téléphone'}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            {moveList}
             {agenda.isError && <p role="alert" className="text-sm text-red-800">Rendez-vous à déplacer non chargés : {agenda.error.message}</p>}
             <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
-              <AgendaForm key={`${practitionerId}-${opened?.version}`} practitioner={p} facilityId={facilityId} onSaved={reopen} />
+              <AgendaForm key={`${practitionerId}-${opened?.version}`} practitioner={p} current={current ?? p} facilityId={facilityId}
+                refresh={refresh} onEdit={() => setMessage(null)} onSaved={reopen} />
               {p.agenda_id && <AbsencesPanel key={practitionerId} practitionerId={practitionerId} facilityId={facilityId} />}
             </div>
           </>

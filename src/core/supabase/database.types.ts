@@ -219,14 +219,14 @@ isOneToOne: false
                   ]
                 },"appointments": {
                   Row: {
-                    "appointment_number": string,"appointment_type": string,"arrived_at": string | null,"cancel_origin": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"ends_at": string,"facility_id": string,"id": string,"no_show_at": string | null,"no_show_by": string | null,"notes": string | null,"organization_id": string,"patient_id": string,"practitioner_id": string,"reason": string,"request_id": string | null,"rescheduled_from_id": string | null,"service_id": string,"starts_at": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "appointment_number": string,"appointment_type": string,"arrived_at": string | null,"cancel_origin": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"ends_at": string,"facility_id": string,"id": string,"last_call_at": string | null,"no_show_at": string | null,"no_show_by": string | null,"notes": string | null,"organization_id": string,"patient_id": string,"practitioner_id": string,"reason": string,"request_id": string | null,"rescheduled_from_id": string | null,"service_id": string,"starts_at": string,"status": string,"unanswered_calls": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "appointment_number": string,"appointment_type"?: string,"arrived_at"?: string | null,"cancel_origin"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"ends_at": string,"facility_id": string,"id"?: string,"no_show_at"?: string | null,"no_show_by"?: string | null,"notes"?: string | null,"organization_id": string,"patient_id": string,"practitioner_id": string,"reason": string,"request_id"?: string | null,"rescheduled_from_id"?: string | null,"service_id": string,"starts_at": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "appointment_number": string,"appointment_type"?: string,"arrived_at"?: string | null,"cancel_origin"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"ends_at": string,"facility_id": string,"id"?: string,"last_call_at"?: string | null,"no_show_at"?: string | null,"no_show_by"?: string | null,"notes"?: string | null,"organization_id": string,"patient_id": string,"practitioner_id": string,"reason": string,"request_id"?: string | null,"rescheduled_from_id"?: string | null,"service_id": string,"starts_at": string,"status"?: string,"unanswered_calls"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "appointment_number"?: string,"appointment_type"?: string,"arrived_at"?: string | null,"cancel_origin"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"ends_at"?: string,"facility_id"?: string,"id"?: string,"no_show_at"?: string | null,"no_show_by"?: string | null,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"practitioner_id"?: string,"reason"?: string,"request_id"?: string | null,"rescheduled_from_id"?: string | null,"service_id"?: string,"starts_at"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "appointment_number"?: string,"appointment_type"?: string,"arrived_at"?: string | null,"cancel_origin"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"ends_at"?: string,"facility_id"?: string,"id"?: string,"last_call_at"?: string | null,"no_show_at"?: string | null,"no_show_by"?: string | null,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"practitioner_id"?: string,"reason"?: string,"request_id"?: string | null,"rescheduled_from_id"?: string | null,"service_id"?: string,"starts_at"?: string,"status"?: string,"unanswered_calls"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -4464,6 +4464,7 @@ isOneToOne: false
 "ends_at": string,
 "facility_id": string,
 "id": string,
+"last_call_at": string | null,
 "no_show_at": string | null,
 "no_show_by": string | null,
 "notes": string | null,
@@ -4476,6 +4477,7 @@ isOneToOne: false
 "service_id": string,
 "starts_at": string,
 "status": string,
+"unanswered_calls": number,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -4614,6 +4616,7 @@ isOneToOne: false
 "ends_at": string,
 "facility_id": string,
 "id": string,
+"last_call_at": string | null,
 "no_show_at": string | null,
 "no_show_by": string | null,
 "notes": string | null,
@@ -4626,6 +4629,7 @@ isOneToOne: false
 "service_id": string,
 "starts_at": string,
 "status": string,
+"unanswered_calls": number,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -5092,6 +5096,7 @@ isOneToOne: false
 "ends_at": string,
 "facility_id": string,
 "id": string,
+"last_call_at": string | null,
 "no_show_at": string | null,
 "no_show_by": string | null,
 "notes": string | null,
@@ -5104,6 +5109,7 @@ isOneToOne: false
 "service_id": string,
 "starts_at": string,
 "status": string,
+"unanswered_calls": number,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -5315,6 +5321,7 @@ isOneToOne: false
 "ends_at": string,
 "facility_id": string,
 "id": string,
+"last_call_at": string | null,
 "no_show_at": string | null,
 "no_show_by": string | null,
 "notes": string | null,
@@ -5327,6 +5334,7 @@ isOneToOne: false
 "service_id": string,
 "starts_at": string,
 "status": string,
+"unanswered_calls": number,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -5898,7 +5906,7 @@ isOneToOne: false
                            },
 "list_appointments":
 { Args: { "p_appointment_id"?: string,"p_facility_id": string,"p_from"?: string,"p_patient_id"?: string,"p_practitioner_id"?: string,"p_to"?: string }; Returns: {
-              "appointment_number": string,"appointment_type": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"can_manage": boolean,"cancel_origin": string,"cancel_reason": string,"cancelled_at": string,"confirmed_at": string,"created_at": string,"created_by_name": string,"encounter_id": string,"ends_at": string,"first_name": string,"gender": string,"id": string,"last_name": string,"notes": string,"patient_id": string,"patient_number": string,"patient_status": string,"phone": string,"practitioner_absent": boolean,"practitioner_id": string,"practitioner_name": string,"previous_starts_at": string,"reason": string,"replaced_by_id": string,"replaced_starts_at": string,"rescheduled_from_id": string,"seen_by_name": string,"service_id": string,"service_name": string,"starts_at": string,"status": string,"updated_at": string
+              "appointment_number": string,"appointment_type": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"can_manage": boolean,"cancel_origin": string,"cancel_reason": string,"cancelled_at": string,"confirmed_at": string,"created_at": string,"created_by_name": string,"encounter_id": string,"ends_at": string,"first_name": string,"gender": string,"id": string,"last_call_at": string,"last_name": string,"notes": string,"patient_id": string,"patient_number": string,"patient_status": string,"phone": string,"practitioner_absent": boolean,"practitioner_id": string,"practitioner_name": string,"previous_starts_at": string,"reason": string,"replaced_by_id": string,"replaced_starts_at": string,"rescheduled_from_id": string,"seen_by_name": string,"service_id": string,"service_name": string,"starts_at": string,"status": string,"unanswered_calls": number,"updated_at": string
             }[]
                            },
 "mark_appointment_no_show":
@@ -5918,6 +5926,7 @@ isOneToOne: false
 "ends_at": string,
 "facility_id": string,
 "id": string,
+"last_call_at": string | null,
 "no_show_at": string | null,
 "no_show_by": string | null,
 "notes": string | null,
@@ -5930,6 +5939,7 @@ isOneToOne: false
 "service_id": string,
 "starts_at": string,
 "status": string,
+"unanswered_calls": number,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -6915,6 +6925,46 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"record_unanswered_call":
+{ Args: { "p_appointment_id": string,"p_expected_updated_at": string }; Returns: {
+              "appointment_number": string,
+"appointment_type": string,
+"arrived_at": string | null,
+"cancel_origin": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"last_call_at": string | null,
+"no_show_at": string | null,
+"no_show_by": string | null,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"practitioner_id": string,
+"reason": string,
+"request_id": string | null,
+"rescheduled_from_id": string | null,
+"service_id": string,
+"starts_at": string,
+"status": string,
+"unanswered_calls": number,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "appointments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "record_verbal_emergency_care":
 { Args: { "p_care_type": string,"p_doctor_id": string,"p_dose"?: string,"p_label": string,"p_note"?: string,"p_override_reason"?: string,"p_performed_at"?: string,"p_product_id"?: string,"p_product_source"?: string,"p_products"?: Json,"p_request_id"?: string,"p_result"?: string,"p_route"?: string,"p_visit_id": string }; Returns: {
               "care_type": string,
@@ -7425,6 +7475,7 @@ isOneToOne: false
 "ends_at": string,
 "facility_id": string,
 "id": string,
+"last_call_at": string | null,
 "no_show_at": string | null,
 "no_show_by": string | null,
 "notes": string | null,
@@ -7437,6 +7488,7 @@ isOneToOne: false
 "service_id": string,
 "starts_at": string,
 "status": string,
+"unanswered_calls": number,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -8958,6 +9010,7 @@ isOneToOne: false
 "ends_at": string,
 "facility_id": string,
 "id": string,
+"last_call_at": string | null,
 "no_show_at": string | null,
 "no_show_by": string | null,
 "notes": string | null,
@@ -8970,6 +9023,7 @@ isOneToOne: false
 "service_id": string,
 "starts_at": string,
 "status": string,
+"unanswered_calls": number,
 "updated_at": string,
 "updated_by": string | null
             }

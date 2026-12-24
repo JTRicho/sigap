@@ -25,7 +25,7 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
 vi.mock('./services/appointmentService', () => ({
   listPractitioners: vi.fn(), listSlots: vi.fn(), listAppointments: vi.fn(), bookAppointment: vi.fn(), rescheduleAppointment: vi.fn(),
   updateAppointment: vi.fn(), confirmAppointment: vi.fn(), cancelAppointment: vi.fn(), markNoShow: vi.fn(), checkIn: vi.fn(),
-  listFollowUps: vi.fn(), listServices: vi.fn(), saveAgenda: vi.fn(), listAbsences: vi.fn(), addAbsence: vi.fn(), cancelAbsence: vi.fn(),
+  recordUnansweredCall: vi.fn(), getFacilityContact: vi.fn(), listFollowUps: vi.fn(), listServices: vi.fn(), saveAgenda: vi.fn(), listAbsences: vi.fn(), addAbsence: vi.fn(), cancelAbsence: vi.fn(),
 }))
 
 const auth = vi.mocked(authService)
@@ -65,7 +65,7 @@ function appointment(over: Partial<Appointment> = {}): Appointment {
     gender: 'F', birth_date: '1995-01-01', birth_date_is_estimated: false, phone: '+229 01', patient_status: 'ACTIVE', confirmed_at: null,
     arrived_at: null, encounter_id: null, cancel_origin: null, cancel_reason: null, cancelled_at: null, rescheduled_from_id: null,
     previous_starts_at: null, replaced_by_id: null, replaced_starts_at: null, practitioner_absent: false, seen_by_name: null, can_manage: true,
-    created_at: at(TODAY, '00:00'), created_by_name: 'Accueil', ...over,
+    created_at: at(TODAY, '00:00'), created_by_name: 'Accueil', last_call_at: null, unanswered_calls: 0, ...over,
   }
 }
 
@@ -97,7 +97,9 @@ beforeEach(() => {
   ])
   service.checkIn.mockResolvedValue(undefined)
   service.updateAppointment.mockResolvedValue(undefined)
-  service.saveAgenda.mockResolvedValue(undefined)
+  service.saveAgenda.mockResolvedValue({ id: 'g1', updated_at: 'v2' })
+  service.recordUnansweredCall.mockResolvedValue(undefined)
+  service.getFacilityContact.mockResolvedValue({ phone: '+229 01 21 00 00 00', address: null })
   service.addAbsence.mockResolvedValue(undefined)
   service.cancelAbsence.mockResolvedValue(undefined)
   service.listAbsences.mockResolvedValue([])
@@ -399,11 +401,31 @@ describe('appels de la veille', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'DOSSOU Aïcha viendra' }))
     expect(service.confirmAppointment.mock.calls[0][0]).toEqual({ id: 'a1', updatedAt: 'v1', confirmed: true })
     await userEvent.click(screen.getByRole('button', { name: 'DOSSOU Aïcha : pas de réponse' }))
-    expect(service.updateAppointment.mock.calls[0][0].notes).toMatch(/^En fauteuil Appelé le \d\d\/\d\d à \d\d:\d\d : pas de réponse\.$/)
+    expect(service.recordUnansweredCall.mock.calls[0][0]).toEqual({ id: 'a1', updatedAt: 'v1' })
+    // Un second clic trop rapide ne compte pas un second appel.
+    expect(await screen.findByRole('button', { name: 'DOSSOU Aïcha : pas de réponse' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'KOSSI Aïcha viendra' })).not.toBeInTheDocument()
     expect(screen.getByText(/n’appelez pas, annulez/)).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Sans téléphone' })).getByText(/TOSSOU/)).toBeInTheDocument()
     expect(screen.queryByText(/AUTRE JOUR/)).not.toBeInTheDocument()
+  })
+
+  it('une ligne traitée, ou annulée par un collègue, garde sa place et son message', async () => {
+    loginAs(ACCUEIL)
+    const row = (over: Partial<Appointment>) => appointment({ starts_at: at(TOMORROW, '08:00'), ...over })
+    service.listAppointments.mockResolvedValue([row({}), row({ id: 'a2', last_name: 'TOSSOU' })])
+    renderAt('/rendez-vous/appels')
+    await screen.findByRole('button', { name: 'DOSSOU Aïcha viendra' })
+    service.confirmAppointment.mockRejectedValueOnce(new ServiceError('Modifié.', '40001'))
+    service.listAppointments.mockResolvedValue([row({ status: 'CANCELLED', updated_at: 'v2' }), row({ id: 'a2', last_name: 'TOSSOU', status: 'CONFIRMED' })])
+    await userEvent.click(screen.getByRole('button', { name: 'DOSSOU Aïcha viendra' }))
+    const list = within(await screen.findByRole('region', { name: 'À appeler' }))
+    expect(await list.findByText(/venait d’être modifié/)).toBeInTheDocument()
+    expect(list.getByText('Annulé')).toBeInTheDocument()
+    expect(list.getByText('Confirmé')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Reclasser la liste' }))
+    expect(within(await screen.findByRole('region', { name: 'Confirmés' })).getByText(/TOSSOU/)).toBeInTheDocument()
+    expect(screen.queryByText(/DOSSOU/)).not.toBeInTheDocument()
   })
 })
 
@@ -471,11 +493,42 @@ describe('horaires et absences', () => {
     expect(await screen.findByText(/Agenda fermé : aucun nouveau/)).toBeInTheDocument()
   })
 
+  it('horaires changés par un collègue : la saisie reste, avec les horaires actuels à côté', async () => {
+    loginAs(ACCUEIL)
+    service.listPractitioners.mockResolvedValue([practitioner({ hours: HOURS })])
+    renderAt('/rendez-vous/horaires/u-med')
+    fireEvent.change(await screen.findByLabelText('Lundi, plage 1, fin'), { target: { value: '11:00' } })
+    service.saveAgenda.mockRejectedValueOnce(new ServiceError('Modifiés.', '40001'))
+    service.listPractitioners.mockResolvedValue([practitioner({ hours: [{ weekday: 2, start: '09:00', end: '10:00' }], updated_at: 'v9' })])
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les horaires' }))
+    expect(await screen.findByText(/Mardi 09:00–10:00/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Lundi, plage 1, fin')).toHaveValue('11:00')
+    await userEvent.click(screen.getByRole('button', { name: 'Les remplacer par ma saisie' }))
+    expect(service.saveAgenda.mock.calls[1][0]).toMatchObject({ updatedAt: 'v9', hours: [{ weekday: 1, start: '08:00', end: '11:00' }] })
+  })
+
+  it('réponse perdue mais horaires bien enregistrés : on le dit', async () => {
+    loginAs(ACCUEIL)
+    service.listPractitioners.mockResolvedValue([practitioner({ hours: HOURS })])
+    renderAt('/rendez-vous/horaires/u-med')
+    fireEvent.change(await screen.findByLabelText('Lundi, plage 1, fin'), { target: { value: '11:00' } })
+    service.saveAgenda.mockRejectedValueOnce(new ServiceError('Vérifiez le réseau.'))
+    service.listPractitioners.mockResolvedValue([practitioner({ hours: [{ weekday: 1, start: '08:00', end: '11:00' }], updated_at: 'v9' })])
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les horaires' }))
+    expect(await screen.findByText(/Horaires enregistrés/)).toBeInTheDocument()
+    expect(screen.queryByText('Vérifiez le réseau.')).not.toBeInTheDocument()
+  })
+
   it('absence de plusieurs jours entiers, puis retrait confirmé', async () => {
     loginAs(MEDECIN)
     service.listAbsences.mockResolvedValue([{ id: 'b1', starts_at: at('2027-01-04', '00:00'), ends_at: at('2027-01-09', '00:00'), reason: 'Congé' }])
     renderAt('/rendez-vous/horaires/u-med')
     expect(await screen.findByText('du lundi 4 janvier 2027 au vendredi 8 janvier 2027 inclus')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Absent du'), { target: { value: '0026-12-30' } })
+    fireEvent.change(screen.getByLabelText('au (inclus)'), { target: { value: NEXT_WEEK } })
+    await userEvent.click(screen.getByRole('button', { name: 'Noter l’absence' }))
+    expect(screen.getByText(/trop ancien/)).toBeInTheDocument()
+    expect(service.addAbsence).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Absent du'), { target: { value: NEXT_WEEK } })
     fireEvent.change(screen.getByLabelText('au (inclus)'), { target: { value: addDays(NEXT_WEEK, 1) } })
     await userEvent.click(screen.getByRole('button', { name: 'Noter l’absence' }))
