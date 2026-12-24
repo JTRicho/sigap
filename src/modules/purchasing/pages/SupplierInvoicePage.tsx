@@ -5,11 +5,11 @@ import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { invoiceAwaitingText, issueText } from '../components/invoiceChecks'
 import { InvoiceDecisionPanel } from '../components/InvoiceDecisionPanel'
-import { InvoiceStatusBadge } from '../components/InvoiceParts'
+import { InvoicesTable, InvoiceStatusBadge } from '../components/InvoiceParts'
 import { ErrorText, PurchasingPage } from '../components/Parts'
 import { formatFcfa, formatNumber } from '../components/purchasingDisplay'
 import { ReasonForm } from '../components/ReasonForm'
-import { useCancelInvoice, useInvoice } from '../hooks/useInvoices'
+import { useCancelInvoice, useInvoice, useSupplierInvoices } from '../hooks/useInvoices'
 import type { InvoiceDetail, InvoiceIssue, SupplierInvoice } from '../types'
 
 /** Une facture de fournisseur : écarts, montants, décision. */
@@ -86,6 +86,19 @@ function Decisions({ invoice: i }: { invoice: SupplierInvoice }) {
   )
 }
 
+/** Pour celui qui décide : une facture déjà vue sous un autre numéro se repère ici. */
+function SameSupplier({ invoice: i }: { invoice: SupplierInvoice }) {
+  const others = useSupplierInvoices({ facilityId: i.facility_id, supplierId: i.supplier_id, exceptId: i.id })
+  if (others.isError) return <ErrorText>Autres factures de ce fournisseur : {others.error.message}</ErrorText>
+  if (!others.data || others.data.length === 0) return null
+  return (
+    <section aria-labelledby="autres" className="space-y-1">
+      <h2 id="autres" className="text-sm font-semibold text-(--mod)">Ses dernières factures</h2>
+      <InvoicesTable invoices={others.data} />
+    </section>
+  )
+}
+
 function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
   const { user } = useAuth()
   const canRecord = useCan('purchasing.record_invoice')
@@ -135,6 +148,7 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
         </dl>
         <Lines detail={detail.data} />
         <Decisions invoice={i} />
+        {i.can_decide && <SameSupplier invoice={i} />}
         {i.can_decide && <InvoiceDecisionPanel invoice={i} />}
         {i.status === 'TO_APPROVE' && i.recorded_by === user?.userId && <p className="text-sm text-slate-700">Vous avez saisi cette facture : une autre personne donnera le bon à payer.</p>}
         {!cancelling && (

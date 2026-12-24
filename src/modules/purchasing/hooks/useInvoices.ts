@@ -6,6 +6,7 @@ import { useInvalidatePurchasing } from './usePurchasing'
 export const invoiceKeys = {
   list: (facilityId: string, view: InvoiceView, since: string) => ['purchasing', 'invoices', facilityId, view, since] as const,
   ofOrder: (orderId: string) => ['purchasing', 'order-invoices', orderId] as const,
+  ofSupplier: (facilityId: string, supplierId: string, exceptId: string) => ['purchasing', 'supplier-invoices', facilityId, supplierId, exceptId] as const,
   one: (id: string) => ['purchasing', 'invoice', id] as const,
   invoicing: (orderId: string) => ['purchasing', 'order-invoicing', orderId] as const,
   toInvoice: (facilityId: string) => ['purchasing', 'orders-to-invoice', facilityId] as const,
@@ -23,6 +24,10 @@ export function useInvoices(facilityId: string, view: InvoiceView, since: string
 
 export function useOrderInvoices(orderId: string) {
   return useQuery({ queryKey: invoiceKeys.ofOrder(orderId), queryFn: () => service.listOrderInvoices(orderId) })
+}
+
+export function useSupplierInvoices(input: { facilityId: string; supplierId: string; exceptId: string }) {
+  return useQuery({ queryKey: invoiceKeys.ofSupplier(input.facilityId, input.supplierId, input.exceptId), queryFn: () => service.listSupplierInvoices(input) })
 }
 
 /** `fresh` : relit toujours à l'ouverture (pour ressaisir, on ne part pas d'une copie en mémoire). */

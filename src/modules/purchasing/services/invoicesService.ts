@@ -60,6 +60,15 @@ export async function listInvoices(input: { facilityId: string; view: InvoiceVie
   return toInvoices(data as unknown as InvoiceJoin[])
 }
 
+/** Dernières factures de ce fournisseur, sauf celle qu'on regarde. */
+export async function listSupplierInvoices(input: { facilityId: string; supplierId: string; exceptId: string }): Promise<SupplierInvoice[]> {
+  const { data, error } = await getSupabase().from('supplier_invoices').select(INVOICE_SELECT)
+    .eq('facility_id', input.facilityId).eq('supplier_id', input.supplierId).neq('id', input.exceptId)
+    .order('invoice_date', { ascending: false }).order('recorded_at', { ascending: false }).limit(5)
+  if (error) throw toServiceError(error)
+  return toInvoices(data as unknown as InvoiceJoin[])
+}
+
 /** Factures d'une commande, annulées comprises. */
 export async function listOrderInvoices(orderId: string): Promise<SupplierInvoice[]> {
   const { data, error } = await getSupabase().from('supplier_invoices').select(INVOICE_SELECT).eq('purchase_order_id', orderId).order('recorded_at')
