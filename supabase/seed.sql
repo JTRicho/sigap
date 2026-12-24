@@ -894,3 +894,35 @@ from (values
 insert into public.emergency_rates (organization_id, service_catalog_id)
 select '00000000-0000-4000-8000-000000000001', c.id from public.service_catalog c
 where c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'CONS-URG';
+
+-- -----------------------------------------------------------------------------
+-- Rendez-vous : numéro RDV et horaires de démonstration.
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'APPOINTMENT', 'RDV');
+insert into public.practitioner_agendas (organization_id, facility_id, practitioner_id, service_id, slot_minutes)
+select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', pr.id, s.id, v.slot
+from (values
+  ('medecin',     'CONS',  20),
+  ('medecinchef', 'CONS',  30),
+  ('chirurgien',  'CONS',  30),
+  ('gynecologue', 'MATER', 30),
+  ('sagefemme',   'MATER', 30)
+) as v (username, service_code, slot)
+join public.profiles pr on pr.username = v.username
+join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
+insert into public.practitioner_hours (organization_id, facility_id, agenda_id, weekday, start_time, end_time)
+select g.organization_id, g.facility_id, g.id, d.weekday, v.start_time::time, v.end_time::time
+from (values
+  ('medecin',     1, 5, '08:00', '12:00'),
+  ('medecin',     1, 5, '15:00', '18:00'),
+  ('medecinchef', 2, 2, '09:00', '12:00'),
+  ('medecinchef', 4, 4, '09:00', '12:00'),
+  ('chirurgien',  1, 1, '15:00', '18:00'),
+  ('chirurgien',  3, 3, '15:00', '18:00'),
+  ('gynecologue', 1, 5, '09:00', '13:00'),
+  ('sagefemme',   1, 6, '08:00', '13:00')
+) as v (username, first_day, last_day, start_time, end_time)
+join public.profiles pr on pr.username = v.username
+join public.practitioner_agendas g on g.practitioner_id = pr.id
+cross join lateral generate_series(v.first_day, v.last_day) as d (weekday);

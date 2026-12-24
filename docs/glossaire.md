@@ -244,11 +244,22 @@ le départ ; dossier provisoire pour un patient inconnu.
 Permissions `imaging.` : `view`, `request`, `request_external` (ordonnance extérieure), `perform` (rendez-vous, réalisation), `report` (compte rendu), `manage_catalog`.
 Un examen se réalise une fois payé ou dispensé, sauf demande urgente. Les images ne sont pas enregistrées dans SIGAP.
 
+## Rendez-vous
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Agenda d'un praticien | `practitioner_agendas` | un par praticien et établissement : service, `slot_minutes` (durée habituelle), `is_active` |
+| Plage de consultation | `practitioner_hours` | `weekday` 1 (lundi) à 7, heures locales ; la semaine est remplacée en bloc |
+| Absence | `practitioner_absences` | `ACTIVE`, `CANCELLED` ; motif lu par l'accueil et l'intéressé seulement |
+| Rendez-vous | `appointments` | numéro RDV ; enregistrés : `SCHEDULED` (à confirmer) → `CONFIRMED` → `ARRIVED` ; `NO_SHOW` (absent) ; `CANCELLED` (`cancel_origin` `PATIENT` / `CLINIC`) ; `RESCHEDULED` (déplacé : le nouveau porte `rescheduled_from_id`). Déduits de la venue par `app.appointment_state` : `IN_PROGRESS` (en consultation), `COMPLETED` (terminé). Types : `CONSULTATION`, `FOLLOW_UP` (contrôle), `ANTENATAL` (CPN) |
+
+Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `manage_own` (le praticien, son agenda ; c'est aussi ce droit qui rend un compte « réservable »).
+Écart au dictionnaire : `doctor_id` devient `practitioner_id` (une sage-femme reçoit aussi), `appointment_date` + heures deviennent `starts_at` / `ends_at`.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |
 | --- | --- | --- |
-| Rendez-vous | `appointments` | `appointment.` |
 | Rôles, permissions | `roles`, `permissions`, `role_permissions`, `user_roles` | `admin.` |
 | Journal d'audit | `audit_logs` | `audit.` |
 | Numérotation | `numbering_sequences` | `admin.` |
