@@ -10,6 +10,7 @@ import { todayIso } from '@/core/format/dates'
 import {
   awaitsDelivery, checkOrderLines, checkReceivedLines, isLate, orderTotals, parseRate, taxOf, usableSupplier, whyReasonNeeded, type OrderLineDraft,
 } from './components/orderChecks'
+import * as invoicesService from './services/invoicesService'
 import * as ordersService from './services/ordersService'
 import * as purchasingService from './services/purchasingService'
 import type { Delivery, OrderDetail, OrderItem, PurchaseOrder, PurchaseRequest, Quote, RecentReceipt, RequestItem, SupplierRow } from './types'
@@ -30,6 +31,10 @@ vi.mock('./services/ordersService', async (importOriginal) => {
     getOrder: vi.fn(), getBudget: vi.fn(), createOrder: vi.fn(), decideOrder: vi.fn(), endOrder: vi.fn(), reopenOrder: vi.fn(),
     listDeliveries: vi.fn(), listRecentReceipts: vi.fn(), receiveOrder: vi.fn(), cancelReceipt: vi.fn(),
   }
+})
+vi.mock('./services/invoicesService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/invoicesService')>()
+  return { ...original, listInvoices: vi.fn(), listOrderInvoices: vi.fn() }
 })
 
 const auth = vi.mocked(authService)
@@ -138,6 +143,8 @@ beforeEach(() => {
     supplier('s1', 'Papeterie Démo'), supplier('s2', 'Bureau Démo'), supplier('s3', 'Fermé Démo', { status: 'SUSPENDED' }),
   ])
   requests.listRelatedRequests.mockResolvedValue([])
+  vi.mocked(invoicesService.listInvoices).mockResolvedValue([])
+  vi.mocked(invoicesService.listOrderInvoices).mockResolvedValue([])
   service.listQuotes.mockResolvedValue([])
   service.listRequestOrders.mockResolvedValue([])
   service.listOrders.mockResolvedValue([order()])

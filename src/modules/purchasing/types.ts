@@ -304,3 +304,84 @@ export interface ReceiveOrderInput {
   lines: { orderItemId: string; received: number; rejected: number; rejectReason: string }[]
   submissionId: string
 }
+
+export type InvoiceRow = Tables['supplier_invoices']['Row']
+export type InvoiceItemRow = Tables['supplier_invoice_items']['Row']
+
+/** Écart calculé par la base entre une facture et sa commande, les livraisons ou une autre facture. */
+export interface InvoiceIssue {
+  code: 'OVER_ORDERED' | 'OVER_RECEIVED' | 'PRICE' | 'NOT_ORDERED' | 'DELIVERY_FEE' | 'DUPLICATE'
+  line: number | null
+  description: string | null
+  expected: number | null
+  actual: number | null
+  detail: string | null
+}
+
+export interface SupplierInvoice extends InvoiceRow {
+  recorded_by_name: string | null
+  finance_by_name: string | null
+  direction_by_name: string | null
+  ended_by_name: string | null
+  order_number: string | null
+  /** Accords encore attendus (vide si la facture n'attend plus de décision). */
+  missing: Capacity[]
+  /** La personne connectée peut décider maintenant (calculé par la base). */
+  can_decide: boolean
+  issues: InvoiceIssue[]
+  /** Sans commande : réception de la pharmacie qui porte ce numéro de facture. */
+  pharmacy_receipt: string | null
+}
+
+export interface InvoiceDetail {
+  invoice: SupplierInvoice
+  items: InvoiceItemRow[]
+}
+
+/** Quelles factures afficher : à valider par moi, en attente, à payer, toutes sur une période. */
+export type InvoiceView = 'TO_DECIDE' | 'WAITING' | 'DUE' | 'ALL'
+
+/** Reçu et déjà facturé d'un article de commande, en unités d'achat. */
+export interface ItemInvoicing {
+  order_item_id: string
+  quantity_received: number
+  quantity_invoiced: number
+}
+
+/** Commande livrée dont la facture n'est pas encore saisie. */
+export interface OrderToInvoice {
+  order_id: string
+  order_number: string
+  supplier_id: string
+  supplier_name: string
+  order_date: string
+  amount_to_invoice: number
+}
+
+export interface SupplierBalance {
+  supplier_id: string
+  supplier_name: string
+  approved_count: number
+  approved_amount: number
+  overdue_amount: number
+  next_due_date: string | null
+  waiting_count: number
+  waiting_amount: number
+}
+
+export interface RecordInvoiceInput {
+  facilityId: string
+  supplierId: string
+  reference: string
+  invoiceDate: string
+  dueDate: string
+  orderId: string | null
+  subject: string
+  notes: string
+  lines: { orderItemId: string | null; description: string; quantity: number; unitPrice: number; taxRate: number }[]
+  deliveryFee: number
+  aib: number
+  /** Total imprimé sur la facture. */
+  total: number
+  submissionId: string
+}
