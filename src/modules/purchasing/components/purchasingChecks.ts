@@ -1,4 +1,4 @@
-import type { Capacity, GeneralSupplierInput, HealthProduct, PurchaseKind, PurchaseRequest } from '../types'
+import type { Capacity, GeneralSupplierInput, HealthProduct, PurchaseKind, PurchaseOrder, PurchaseRequest } from '../types'
 
 export const OPEN_STATUSES: readonly string[] = ['SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED']
 export const EDITABLE_STATUSES: readonly string[] = ['SUBMITTED', 'CHANGES_REQUESTED']
@@ -109,6 +109,11 @@ export function stillNeededAfter(r: Pick<PurchaseRequest, 'missing' | 'estimated
 export function awaitingText(r: Pick<PurchaseRequest, 'missing' | 'estimated_total' | 'approval_threshold'>): string {
   if (r.missing.length === 1) return CAPACITY_TEXT[r.missing[0]]
   return needsBoth(r) ? 'l’accord du directeur financier et celui du directeur' : 'l’accord du directeur financier ou du directeur'
+}
+
+/** Même phrase pour une commande qui dépasse le montant validé. */
+export function orderAwaitingText(o: Pick<PurchaseOrder, 'missing' | 'approval_amount' | 'approval_threshold'>): string {
+  return awaitingText({ missing: o.missing, estimated_total: o.approval_amount ?? 0, approval_threshold: o.approval_threshold })
 }
 
 export function checkSupplier(v: GeneralSupplierInput): string | null {

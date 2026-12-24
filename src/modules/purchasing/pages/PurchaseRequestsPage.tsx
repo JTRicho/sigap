@@ -4,7 +4,7 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
-import { Badge, ErrorText, PurchasingPage, RequestStatusBadge } from '../components/Parts'
+import { Badge, ErrorText, PurchasingPage, RequestStatusBadge, ViewSwitch } from '../components/Parts'
 import { addDays, awaitingText, canDecide } from '../components/purchasingChecks'
 import { KIND_LABELS, formatFcfa } from '../components/purchasingDisplay'
 import { useRequests } from '../hooks/usePurchasing'
@@ -41,10 +41,10 @@ export function PurchaseRequestsPage() {
   const list = useRequests(user?.facilityId ?? '', view, addDays(todayIso(), -Number(days || 30)))
   const me = { userId: user?.userId ?? '', finance, direction }
   const rows = view === 'TO_DECIDE' ? list.data?.filter((r) => canDecide(r, me)) : list.data
-  const views: { v: RequestView; l: string }[] = [
-    ...(decider ? [{ v: 'TO_DECIDE' as const, l: 'À valider par moi' }] : []),
-    { v: 'OPEN', l: 'En cours' },
-    { v: 'ENDED', l: 'Terminées' },
+  const views: { value: RequestView; label: string }[] = [
+    ...(decider ? [{ value: 'TO_DECIDE' as const, label: 'À valider par moi' }] : []),
+    { value: 'OPEN', label: 'En cours' },
+    { value: 'ENDED', label: 'Terminées' },
   ]
 
   return (
@@ -59,14 +59,7 @@ export function PurchaseRequestsPage() {
               {pharmacist ? 'Autre achat' : 'Nouvelle demande d’achat'}
             </Button>
           )}
-          <div role="group" aria-label="Demandes à afficher" className="flex overflow-hidden rounded-sm border border-slate-300">
-            {views.map((t) => (
-              <button key={t.v} type="button" aria-pressed={view === t.v} onClick={() => setView(t.v)}
-                className={`px-3 py-2 text-sm ${view === t.v ? 'bg-(--mod) font-semibold text-white' : 'bg-white text-slate-800 hover:bg-slate-50'}`}>
-                {t.l}
-              </button>
-            ))}
-          </div>
+          <ViewSwitch label="Demandes à afficher" value={view} options={views} onChange={setView} />
           {view === 'ENDED' && <SelectField label="Période" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />}
         </div>
         {!canView && (

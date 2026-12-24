@@ -312,6 +312,10 @@ Demande (DA) → validation → devis → commande (BC) → réception. Personne
 | `submit_` / `update_` / `cancel_purchase_request` | le demandeur (`purchasing.request`) ; produits de santé : le pharmacien seulement |
 | `decide_purchase_request(id, décision, motif, version)` | `APPROVED`, `REFUSED`, `CHANGES_REQUESTED` ; finances ou direction, les deux à partir du seuil |
 | `purchase_missing_approvals(ids)` | lecture : accords encore attendus (finances, direction) par demande, pour les écrans |
+| `purchase_order_follow_up(ids)` | lecture : par commande, accords attendus, droit de décider, livraison (rien, en partie, tout), réception à ressaisir |
+| `purchase_open_orders(établissement, nature)` | lecture : commandes encore à valider, à livrer ou à ressaisir |
+| `purchase_request_budget(id)` | lecture : montant déjà commandé et montant autorisé sans nouvelle validation (`purchasing.view`) |
+| `purchase_recent_receipts(établissement, depuis)` | lecture : livraisons hors pharmacie déjà notées, sans les prix |
 | `record_` / `withdraw_purchase_quote` | devis, dès que la demande est soumise ; un nouveau remplace l'ancien (`purchasing.order`) |
 | `create_purchase_order(...)` | prix hors taxes et taux par ligne, total affiché obligatoire ; `TO_APPROVE` si le montant validé est dépassé de plus que la tolérance |
 | `decide_purchase_order(...)`, `end_` / `reopen_purchase_order(id, motif)` | valider le dépassement ; annuler (rien reçu) ou solder (reçue en partie) ; rouvrir une commande soldée trop tôt |

@@ -8,6 +8,7 @@ import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as pharmacyService from '@/modules/pharmacy/services/pharmacyService'
 import { awaitingText, canDecide, checkLines, checkSupplier, lineTotal, parseWhole, stillNeededAfter, type LineDraft } from './components/purchasingChecks'
+import * as ordersService from './services/ordersService'
 import * as purchasingService from './services/purchasingService'
 import type { Approval, ApprovalMark, GeneralSupplierInput, PurchaseRequest, RequestDetail, RequestItem, SupplierRow } from './types'
 
@@ -23,6 +24,10 @@ vi.mock('./services/purchasingService', async (importOriginal) => {
     cancelRequest: vi.fn(), closeRequest: vi.fn(), decideRequest: vi.fn(), listServices: vi.fn(), listHealthProducts: vi.fn(),
     listPurchaseNeeds: vi.fn(), getSettings: vi.fn(), saveSettings: vi.fn(), listSuppliers: vi.fn(), saveSupplier: vi.fn(), setPaymentDays: vi.fn(),
   }
+})
+vi.mock('./services/ordersService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/ordersService')>()
+  return { ...original, listQuotes: vi.fn(), listOrders: vi.fn(), listRequestOrders: vi.fn() }
 })
 vi.mock('@/modules/pharmacy/services/pharmacyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/pharmacy/services/pharmacyService')>()
@@ -122,6 +127,9 @@ beforeEach(() => {
   ])
   service.listPurchaseNeeds.mockResolvedValue([])
   service.getSettings.mockResolvedValue({ highValueThreshold: 500000, orderTolerancePercent: 10, quotesRequired: 3 })
+  vi.mocked(ordersService.listOrders).mockResolvedValue([])
+  vi.mocked(ordersService.listQuotes).mockResolvedValue([])
+  vi.mocked(ordersService.listRequestOrders).mockResolvedValue([])
   service.listSuppliers.mockResolvedValue([supplier({}), supplier({ id: 's-gro', name: 'Grossiste Démo', supplies_health_products: true, payment_days: null })])
   pharmacy.listSuppliers.mockResolvedValue([])
 })
@@ -183,12 +191,12 @@ describe('règles de validation', () => {
 })
 
 describe('demandes d’achat', () => {
-  it('le demandeur voit ses demandes, sans les onglets des achats', async () => {
+  it('le demandeur voit ses demandes et leurs livraisons, sans les autres onglets', async () => {
     loginAs(ACCUEIL)
     const router = renderAt('/achats')
     expect(await screen.findByRole('link', { name: 'DA-2026-000001' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/achats/demandes')
-    expect(screen.queryByRole('navigation', { name: 'Achats' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Achats' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Demandes d’achat', 'Livraisons'])
     expect(screen.queryByRole('button', { name: 'Produits de santé' })).not.toBeInTheDocument()
     expect(service.listRequests.mock.calls[0][0]).toMatchObject({ view: 'OPEN' })
   })

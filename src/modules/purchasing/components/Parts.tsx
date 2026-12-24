@@ -36,6 +36,25 @@ export function PurchasingPage({ title, children }: { title: string; children: R
   )
 }
 
+/** Choix de la liste affichée. */
+export function ViewSwitch<V extends string>({ label, value, options, onChange }: {
+  label: string
+  value: V
+  options: { value: V; label: string }[]
+  onChange: (value: V) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex overflow-hidden rounded-sm border border-slate-300">
+      {options.map((o) => (
+        <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
+          className={`px-3 py-2 text-sm ${value === o.value ? 'bg-(--mod) font-semibold text-white' : 'bg-white text-slate-800 hover:bg-slate-50'}`}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function ErrorText({ children }: { children: ReactNode }) {
   return <p role="alert" className="text-sm text-red-800">{children}</p>
 }

@@ -4,12 +4,15 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { DecisionPanel } from '../components/DecisionPanel'
+import { OrdersTable } from '../components/OrderParts'
 import { Badge, ErrorText, PurchasingPage, RequestStatusBadge } from '../components/Parts'
 import { EDITABLE_STATUSES, OPEN_STATUSES, awaitingText, canDecide, needsBoth } from '../components/purchasingChecks'
 import { CAPACITY_LABELS, DECISION_LABELS, KIND_LABELS, REQUEST_STATUS_LABELS, formatFcfa, formatNumber } from '../components/purchasingDisplay'
+import { QuotesSection } from '../components/QuotesSection'
 import { ReasonForm } from '../components/ReasonForm'
+import { useRequestOrders } from '../hooks/useOrders'
 import { useCancelRequest, useCloseRequest, useRequest } from '../hooks/usePurchasing'
-import type { RequestDetail } from '../types'
+import type { PurchaseKind, RequestDetail } from '../types'
 
 function Items({ detail }: { detail: RequestDetail }) {
   const ordered = detail.items.some((i) => i.quantity_ordered > 0)
@@ -69,6 +72,18 @@ function Decisions({ detail }: { detail: RequestDetail }) {
   )
 }
 
+/** Commandes passées pour cette demande. */
+function Orders({ requestId }: { requestId: string }) {
+  const orders = useRequestOrders(requestId)
+  if (orders.isPending || (orders.isSuccess && orders.data.length === 0)) return null
+  return (
+    <section aria-labelledby="commandes" className="space-y-1">
+      <h2 id="commandes" className="font-semibold text-(--mod)">Commandes</h2>
+      {orders.isError ? <ErrorText>{orders.error.message}</ErrorText> : <OrdersTable orders={orders.data} withRequest={false} />}
+    </section>
+  )
+}
+
 /** Détail d'une demande d'achat : articles, décisions, et ce que chacun peut faire. */
 export function PurchaseRequestPage() {
   const { requestId = '' } = useParams()
@@ -83,6 +98,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
   const finance = useCan('purchasing.approve')
   const direction = useCan('purchasing.approve_high')
   const canOrder = useCan('purchasing.order')
+  const canView = useCan('purchasing.view')
   const detail = useRequest(requestId)
   const cancel = useCancelRequest()
   const close = useCloseRequest()
@@ -104,6 +120,8 @@ function RequestScreen({ requestId }: { requestId: string }) {
   const canCancel = OPEN_STATUSES.includes(r.status) && (mine || team) && items.every((i) => i.quantity_ordered === 0)
   const canClose = canOrder && r.status === 'APPROVED'
   const allOrdered = items.length > 0 && items.every((i) => i.quantity_left === 0)
+  // Même la validation d'un dépassement compte.
+  const approvedByMe = r.approvals.some((a) => a.decision === 'APPROVED' && a.decided_by === user?.userId)
   const me = { userId: user?.userId ?? '', finance, direction }
   const decides = canDecide(r, me)
   const lastReturn = r.status === 'CHANGES_REQUESTED' ? detail.data?.approvals.filter((a) => a.decision === 'CHANGES_REQUESTED').at(-1) : undefined
@@ -118,7 +136,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
           {r.status === 'SUBMITTED' && (
             <span>Attend {awaitingText(r)}{mine && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
           )}
-          {r.status === 'APPROVED' && <span>L’achat peut être passé par le responsable des achats.</span>}
+          {r.status === 'APPROVED' && <span>{allOrdered ? 'Tout est commandé.' : 'Le responsable des achats peut passer la commande.'}</span>}
         </div>
         {r.requested_by_direction ? (
           <p className="text-xs text-slate-600">La demande du directeur vaut son accord : seul le directeur financier la valide.</p>
@@ -146,9 +164,6 @@ function RequestScreen({ requestId }: { requestId: string }) {
             <strong>{lastReturn?.decided_by_name ?? 'La personne qui valide'} vous a renvoyé cette demande</strong>{lastReturn?.reason && ` : « ${lastReturn.reason} »`}. Modifiez-la pour la renvoyer, ou retirez-la.
           </p>
         )}
-        {canClose && !allOrdered && (
-          <p className="text-sm text-slate-700">La commande se passera depuis cet écran, bientôt disponible. Ne clôturez la demande que si l’achat est abandonné ou terminé.</p>
-        )}
         {canClose && allOrdered && (
           <p role="status" className="rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
             Tout a été commandé. Pensez à clore cette demande quand il n’y a plus rien à attendre.
@@ -157,10 +172,21 @@ function RequestScreen({ requestId }: { requestId: string }) {
 
         <Items detail={detail.data as RequestDetail} />
         <Decisions detail={detail.data as RequestDetail} />
+        {canView && (
+          <QuotesSection requestId={r.id} kind={r.kind as PurchaseKind} open={['SUBMITTED', 'APPROVED'].includes(r.status)}
+            ordered={items.some((i) => i.quantity_ordered > 0)} />
+        )}
+        <Orders requestId={r.id} />
         {decides && <DecisionPanel request={r} me={me} />}
 
+        {canClose && approvedByMe && !allOrdered && <p className="text-sm text-slate-700">Vous avez validé cette demande : une autre personne passera la commande.</p>}
         {action === null && (canEdit || canCancel || canClose) && (
           <div className="flex flex-wrap items-center gap-2">
+            {canClose && !allOrdered && !approvedByMe && (
+              <Link to={`/achats/demandes/${r.id}/commander`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">
+                Passer une commande
+              </Link>
+            )}
             {canEdit && (
               <Link to={`/achats/demandes/${r.id}/modifier`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">
                 Modifier la demande
