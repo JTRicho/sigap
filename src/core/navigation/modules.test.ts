@@ -35,6 +35,11 @@ describe('visibleModules', () => {
     ])
   })
 
+  it('montre les achats à qui demande un achat ou suit les achats', () => {
+    expect(keys(['purchasing.request'])).toEqual(['purchasing'])
+    expect(keys(['purchasing.view', 'purchasing.order'])).toEqual(['purchasing'])
+  })
+
   it("garde l'ordre du menu quel que soit l'ordre des permissions", () => {
     expect(keys(['maternity.view', 'patient.view', 'surgery.view'])).toEqual(['patients', 'surgery', 'maternity'])
   })

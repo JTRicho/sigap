@@ -14,6 +14,7 @@ export type ModuleColor =
   | 'lab'
   | 'imaging'
   | 'pharmacy'
+  | 'purchasing'
   | 'hospitalization'
   | 'emergency'
   | 'report'
@@ -193,6 +194,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'pill',
     anyOf: ['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'pharmacy.reports', 'admin.manage_users'],
     description: 'Pharmacie à usage intérieur : demandes des services, stock, réceptions, fournisseurs.',
+  },
+  {
+    key: 'purchasing',
+    label: 'Achats',
+    shortLabel: 'achats',
+    path: '/achats',
+    color: 'purchasing',
+    icon: 'cart',
+    anyOf: ['purchasing.view', 'purchasing.request'],
+    description: 'Demandes d’achat, validations et fournisseurs.',
   },
   {
     key: 'report',

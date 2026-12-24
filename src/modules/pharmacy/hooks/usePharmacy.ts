@@ -9,6 +9,7 @@ export const pharmacyKeys = {
   products: ['pharmacy', 'products'] as const,
   settings: ['pharmacy', 'settings'] as const,
   suppliers: ['pharmacy', 'suppliers'] as const,
+  purchasingSuppliers: ['pharmacy', 'purchasing-suppliers'] as const,
   responsibles: (facilityId: string) => ['pharmacy', 'responsibles', facilityId] as const,
   pharmacists: (facilityId: string) => ['pharmacy', 'pharmacists', facilityId] as const,
   receipts: (facilityId: string, since: string) => ['pharmacy', 'receipts', facilityId, since] as const,
@@ -106,6 +107,15 @@ export function useSaveProduct() {
 export function useSetExpiryAlertDays() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.setExpiryAlertDays, onSettled: invalidate })
+}
+
+export function usePurchasingSuppliers(enabled: boolean) {
+  return useQuery({ queryKey: pharmacyKeys.purchasingSuppliers, queryFn: service.listPurchasingSuppliers, enabled })
+}
+
+export function useAddHealthSupplier() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.addHealthSupplier, onSettled: invalidate })
 }
 
 export function useSaveSupplier() {
