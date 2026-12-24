@@ -264,8 +264,8 @@ Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `mana
 | Fournisseur | `pharmacy_suppliers` | un seul référentiel ; `supplies_health_products` : vrai = agréé par le pharmacien, faux = tenu par les achats |
 | Demande d'achat | `purchase_requests`, `purchase_request_items` | numéro DA ; `kind` `HEALTH` (produits de santé, par le pharmacien) ou `GENERAL` ; `SUBMITTED` → `APPROVED` ; `CHANGES_REQUESTED` (renvoyée), `REFUSED`, `CANCELLED` (retirée par le demandeur), `CLOSED` (close par les achats) |
 | Validation | `purchase_approvals` | `capacity` `FINANCE` ou `DIRECTION` ; les deux à partir du seuil |
-| Devis | `purchase_quotes` | `ACTIVE`, `WITHDRAWN` ; montant total taxes comprises |
-| Bon de commande | `purchase_orders`, `purchase_order_items` | numéro BC ; `TO_APPROVE` (dépasse le montant validé), `ISSUED` (passée), `REFUSED`, `CANCELLED` (rien reçu), `CLOSED` (soldée). « Reçue en partie / en totalité » se calcule |
+| Devis | `purchase_quotes` | `ACTIVE`, `REPLACED`, `WITHDRAWN` ; montant total taxes comprises |
+| Bon de commande | `purchase_orders`, `purchase_order_items` | numéro BC ; `TO_APPROVE` (dépasse le montant validé), `ISSUED` (passée), `REFUSED`, `CANCELLED` (rien reçu), `CLOSED` (soldée, peut se rouvrir). « Reçue en partie / en totalité » se calcule |
 | Réception hors pharmacie | `purchase_receipts`, `purchase_receipt_items` | numéro BR ; se corrige par annulation |
 | Réception de produits de santé | `purchase_order_pharmacy_receipts` | relie la réception de la pharmacie (REC) à sa commande |
 
