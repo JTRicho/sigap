@@ -474,7 +474,7 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 | `staff_directory(site)` | annuaire, pour tous (`hr.self`) : rien de personnel |
 | `save_shift_type(...)` | horaires du planning (`hr.manage`, toute l'organisation) |
 | `plan_shifts(agent, horaire, jours)`, `remove_shift(id, motif)`, `copy_schedule_week(site, de, vers)` | le responsable direct ou les RH remplissent le planning ; un horaire commencé se retire avec un motif, jamais le sien |
-| `clock_in()`, `clock_out(relève)` | l'agent pointe lui-même, à l'heure du serveur |
+| `clock_in(départ_oublié)`, `clock_out(relève)` | l'agent pointe lui-même, à l'heure du serveur ; en arrivant, il peut déclarer qu'il a oublié son dernier départ |
 | `save_attendance(...)`, `cancel_attendance(id, motif)` | heures notées ou corrigées par le responsable direct ou les RH, jamais les siennes |
 | `schedule(site, du, au)`, `own_attendance(du, au)`, `team_attendance(site, du, au)`, `my_team(site)` | planning lu par tous ; ses pointages ; ceux de son équipe (de tous avec `hr.view`) |
 | `list_employees(site, agent)`, `contract_proposals(site)`, `hr_alerts(site)` | dossiers avec le contrat du jour, propositions en attente, ce qui demande une action |
@@ -488,7 +488,8 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 - Un départ annulé remet les contrats comme avant ; un retour garde l'ancien contrat fermé et fait repartir l'ancienneté.
 - Il n'y a pas de rôle « responsable » : `employees.manager_id` le désigne (`app.is_manager_of`).
 - Retard, départ avant l'heure, pointage manquant ou départ oublié se calculent à la lecture (`app.attendance_rows`), avec dix minutes de tolérance.
-- Un départ de la clinique retire du planning les jours d'après ; l'annuler ne les remet pas.
+- Un départ de la clinique retire du planning les jours d'après ; l'annuler ou le repousser les remet, sauf si la place est prise.
+- Une présence qui couvre plusieurs horaires se partage à la lecture au début de chacun (`continued`). Le départ se pointe jusqu'à trente heures après l'arrivée (`app.is_forgotten`) ; il est signalé « à vérifier » bien avant (`app.is_overdue`).
 - Le directeur financier lit les contrats et les salaires, pas l'identité ni les coordonnées.
 - Le SMIG (52 000 FCFA par mois pour 40 heures) donne un avertissement, sans bloquer.
 

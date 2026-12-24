@@ -68,9 +68,12 @@ export function Section({ id, title, action, children }: { id: string; title: st
 
 export const FORM = 'max-w-4xl space-y-3 rounded-sm border border-slate-300 p-3'
 
-/** Formulaire ouvert depuis une ligne d'une longue liste : la page remonte jusqu'à lui. */
-export function Reveal({ children }: { children: ReactNode }) {
+/** Formulaire ouvert depuis une ligne d'une longue liste : la page remonte jusqu'à lui, le clavier aussi, à chaque nouvel `on`. */
+export function Reveal({ on, children }: { on: unknown; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'center' }) }, [])
-  return <div ref={ref}>{children}</div>
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true })
+    ref.current?.scrollIntoView?.({ block: 'center' })
+  }, [on])
+  return <div ref={ref} tabIndex={-1} className="outline-none">{children}</div>
 }

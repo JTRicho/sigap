@@ -1319,14 +1319,14 @@ isOneToOne: false
                   ]
                 },"attendances": {
                   Row: {
-                    "clocked_in_at": string,"clocked_out_at": string | null,"corrected_at": string | null,"corrected_by": string | null,"correction_reason": string | null,"created_at": string,"created_by": string | null,"employee_id": string,"facility_id": string,"handed_to_id": string | null,"id": string,"organization_id": string,"shift_id": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                    "clocked_in_at": string,"clocked_out_at": string | null,"corrected_at": string | null,"corrected_by": string | null,"correction_reason": string | null,"created_at": string,"created_by": string | null,"employee_id": string,"facility_id": string,"forgotten_at": string | null,"handed_to_id": string | null,"id": string,"organization_id": string,"shift_id": string | null,"status": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "clocked_in_at": string,"clocked_out_at"?: string | null,"corrected_at"?: string | null,"corrected_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id": string,"facility_id": string,"handed_to_id"?: string | null,"id"?: string,"organization_id": string,"shift_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "clocked_in_at": string,"clocked_out_at"?: string | null,"corrected_at"?: string | null,"corrected_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id": string,"facility_id": string,"forgotten_at"?: string | null,"handed_to_id"?: string | null,"id"?: string,"organization_id": string,"shift_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "clocked_in_at"?: string,"clocked_out_at"?: string | null,"corrected_at"?: string | null,"corrected_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"facility_id"?: string,"handed_to_id"?: string | null,"id"?: string,"organization_id"?: string,"shift_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "clocked_in_at"?: string,"clocked_out_at"?: string | null,"corrected_at"?: string | null,"corrected_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"facility_id"?: string,"forgotten_at"?: string | null,"handed_to_id"?: string | null,"id"?: string,"organization_id"?: string,"shift_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -5937,14 +5937,14 @@ isOneToOne: false
                   ]
                 },"shifts": {
                   Row: {
-                    "break_minutes": number,"cancel_reason": string | null,"created_at": string,"created_by": string | null,"employee_id": string,"ends_at": string,"facility_id": string,"id": string,"organization_id": string,"shift_type_id": string,"starts_at": string,"status": string,"updated_at": string,"updated_by": string | null,"work_date": string
+                    "break_minutes": number,"cancel_reason": string | null,"created_at": string,"created_by": string | null,"departure_cancelled": boolean,"employee_id": string,"ends_at": string,"facility_id": string,"id": string,"organization_id": string,"shift_type_id": string,"starts_at": string,"status": string,"updated_at": string,"updated_by": string | null,"work_date": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "break_minutes"?: number,"cancel_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id": string,"ends_at": string,"facility_id": string,"id"?: string,"organization_id": string,"shift_type_id": string,"starts_at": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"work_date": string
+                    "break_minutes"?: number,"cancel_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"departure_cancelled"?: boolean,"employee_id": string,"ends_at": string,"facility_id": string,"id"?: string,"organization_id": string,"shift_type_id": string,"starts_at": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"work_date": string
                   }
                   Update: {
-                    "break_minutes"?: number,"cancel_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"ends_at"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"shift_type_id"?: string,"starts_at"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"work_date"?: string
+                    "break_minutes"?: number,"cancel_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"departure_cancelled"?: boolean,"employee_id"?: string,"ends_at"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"shift_type_id"?: string,"starts_at"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"work_date"?: string
                   }
                   Relationships: [
                     {
@@ -8032,7 +8032,7 @@ isOneToOne: false
             }[]
                            },
 "clock_in":
-{ Args: Record<PropertyKey, never>; Returns: {
+{ Args: { "p_forgot_departure"?: boolean }; Returns: {
               "clocked_in_at": string,
 "clocked_out_at": string | null,
 "corrected_at": string | null,
@@ -8042,6 +8042,7 @@ isOneToOne: false
 "created_by": string | null,
 "employee_id": string,
 "facility_id": string,
+"forgotten_at": string | null,
 "handed_to_id": string | null,
 "id": string,
 "organization_id": string,
@@ -8067,6 +8068,7 @@ isOneToOne: false
 "created_by": string | null,
 "employee_id": string,
 "facility_id": string,
+"forgotten_at": string | null,
 "handed_to_id": string | null,
 "id": string,
 "organization_id": string,
@@ -10195,7 +10197,7 @@ isOneToOne: false
       } },
 "own_attendance":
 { Args: { "p_from": string,"p_to": string }; Returns: {
-              "attendance_id": string,"clocked_in_at": string,"clocked_out_at": string,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
+              "attendance_id": string,"clocked_in_at": string,"clocked_out_at": string,"continued": boolean,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_id": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
             }[]
                            },
 "patient_insurance_status":
@@ -12621,7 +12623,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "save_attendance":
-{ Args: { "p_employee_id": string,"p_expected_updated_at"?: string,"p_id": string,"p_in": string,"p_out": string,"p_reason": string }; Returns: {
+{ Args: { "p_employee_id": string,"p_expected_updated_at"?: string,"p_handed_to_id"?: string,"p_id": string,"p_in": string,"p_out": string,"p_reason": string }; Returns: {
               "clocked_in_at": string,
 "clocked_out_at": string | null,
 "corrected_at": string | null,
@@ -12631,6 +12633,7 @@ isOneToOne: false
 "created_by": string | null,
 "employee_id": string,
 "facility_id": string,
+"forgotten_at": string | null,
 "handed_to_id": string | null,
 "id": string,
 "organization_id": string,
@@ -13079,7 +13082,7 @@ isOneToOne: false
       } },
 "schedule":
 { Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
-              "can_plan": boolean,"employee_id": string,"employee_name": string,"position_name": string,"service_id": string,"service_name": string,"shifts": Json
+              "can_plan": boolean,"employee_id": string,"employee_name": string,"is_self": boolean,"position_name": string,"service_id": string,"service_name": string,"shifts": Json
             }[]
                            },
 "schedule_imaging_order":
@@ -14201,7 +14204,7 @@ isOneToOne: false
       } },
 "team_attendance":
 { Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
-              "attendance_id": string,"can_correct": boolean,"clocked_in_at": string,"clocked_out_at": string,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
+              "attendance_id": string,"can_correct": boolean,"clocked_in_at": string,"clocked_out_at": string,"continued": boolean,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_id": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
             }[]
                            },
 "transfer_patient":

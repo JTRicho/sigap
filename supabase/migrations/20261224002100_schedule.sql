@@ -42,6 +42,8 @@ create table public.shifts (
   break_minutes   smallint     not null default 0,
   status          varchar(10)  not null default 'PLANNED' check (status in ('PLANNED', 'CANCELLED')),
   cancel_reason   varchar(300),
+  -- Retiré parce que l'agent partait : revient si le départ est annulé ou repoussé.
+  departure_cancelled boolean  not null default false,
   created_at      timestamptz  not null default now(),
   created_by      uuid         default auth.uid(),
   updated_at      timestamptz  not null default now(),
@@ -66,6 +68,8 @@ create table public.attendances (
   shift_id        uuid,
   clocked_in_at   timestamptz  not null,
   clocked_out_at  timestamptz,
+  -- L'agent a déclaré, en revenant, qu'il avait oublié de pointer son départ.
+  forgotten_at    timestamptz,
   -- Passation : le collègue qui prend la suite.
   handed_to_id    uuid,
   status          varchar(10)  not null default 'ACTIVE' check (status in ('ACTIVE', 'CANCELLED')),
@@ -89,6 +93,8 @@ create table public.attendances (
 );
 comment on table public.attendances is 'Pointages : arrivée et départ de chaque agent.';
 create index attendances_employee_idx on public.attendances (employee_id, clocked_in_at desc);
+-- Une seule présence en cours par personne.
+create unique index attendances_one_open on public.attendances (employee_id) where (status = 'ACTIVE' and clocked_out_at is null and forgotten_at is null);
 create index attendances_facility_idx on public.attendances (facility_id, clocked_in_at);
 create index attendances_shift_idx on public.attendances (shift_id);
 create index attendances_handover_idx on public.attendances (handed_to_id);
@@ -131,10 +137,14 @@ $$;
 
 create policy shift_types_select on public.shift_types for select to authenticated using (organization_id = (select app.current_organization_id()));
 create policy shifts_select on public.shifts for select to authenticated
-  using (organization_id = (select app.current_organization_id()) and app.has_permission('hr.self', facility_id));
+  -- Les motifs de retrait sont privés : le planning commun se lit par schedule(), qui ne les montre pas.
+  using (organization_id = (select app.current_organization_id())
+         and (employee_id = (select app.current_employee_id()) or app.has_permission('hr.view', facility_id)
+              or (app.is_manager_of(employee_id) and app.has_permission('hr.self', facility_id))));
 create policy attendances_select on public.attendances for select to authenticated
   using (organization_id = (select app.current_organization_id())
-         and (employee_id = (select app.current_employee_id()) or app.has_permission('hr.view', facility_id) or app.is_manager_of(employee_id)));
+         and (employee_id = (select app.current_employee_id()) or app.has_permission('hr.view', facility_id)
+              or (app.is_manager_of(employee_id) and app.has_permission('hr.self', facility_id))));
 
 -- Verrouille le dossier d'un agent dont on tient le planning ou les pointages.
 create or replace function app.lock_team_member(p_id uuid, p_own_allowed boolean)
@@ -265,6 +275,9 @@ begin
     if v_date < v_row.hire_date or v_date > v_row.departure_date then
       raise exception '% ne fait pas partie du personnel le %.', v_row.first_name || ' ' || v_row.last_name, to_char(v_date, 'DD/MM/YYYY') using errcode = '22023';
     end if;
+    if v_date < v_today and app.is_own_record(p_employee_id) then
+      raise exception 'Un jour passé ne s''ajoute pas à son propre planning : demandez à votre responsable ou aux ressources humaines.' using errcode = '42501';
+    end if;
     v_when := app.shift_window(v_type, v_date);
     -- Code du travail : pas de travail de nuit (21 h à 5 h) avant 18 ans.
     if v_date < (v_row.birth_date + interval '18 years')::date
@@ -361,33 +374,64 @@ end;
 $$;
 comment on function public.copy_schedule_week is 'Recopie une semaine du planning de son équipe (de tout l''établissement pour les RH) ; ce qui ne tient pas est laissé de côté et compté.';
 
--- Départ : les jours prévus après ne tiennent plus.
+-- Départ : les jours prévus après ne tiennent plus. Départ annulé ou repoussé : ils reviennent, sauf si la place est prise.
 create or replace function app.clear_schedule_after_departure()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_id uuid;
 begin
-  update public.shifts set status = 'CANCELLED', cancel_reason = 'Départ de l''agent' where employee_id = new.id and status = 'PLANNED' and work_date > new.departure_date;
+  update public.shifts set status = 'CANCELLED', cancel_reason = 'Départ de l''agent', departure_cancelled = true
+  where employee_id = new.id and status = 'PLANNED' and work_date > new.departure_date;
+  -- Un retour après un vrai départ change la date d'embauche : l'ancien planning ne revient pas.
+  if old.departure_date is not null and new.hire_date = old.hire_date then
+    for v_id in
+      select s.id from public.shifts s where s.employee_id = new.id and s.departure_cancelled and s.work_date > old.departure_date
+        and s.work_date <= coalesce(new.departure_date, 'infinity'::date) order by s.updated_at desc
+    loop
+      update public.shifts s set status = 'PLANNED', cancel_reason = null, departure_cancelled = false
+      where s.id = v_id and not exists (select 1 from public.shifts x where x.employee_id = new.id and x.status = 'PLANNED' and tstzrange(x.starts_at, x.ends_at) && tstzrange(s.starts_at, s.ends_at));
+    end loop;
+  end if;
+  perform app.match_attendances(new.id, least(old.departure_date, new.departure_date)::timestamptz - interval '1 day', now());
   return null;
 end;
 $$;
 create trigger clear_schedule after update of departure_date on public.employees
-  for each row when (new.departure_date is not null and new.departure_date is distinct from old.departure_date) execute function app.clear_schedule_after_departure();
+  for each row when (new.departure_date is distinct from old.departure_date) execute function app.clear_schedule_after_departure();
 
 -- -----------------------------------------------------------------------------
 -- Pointage
 -- -----------------------------------------------------------------------------
--- Départ oublié : six heures après la fin prévue, ou dix-huit heures après une arrivée hors planning.
+-- Fin de service d'un horaire, avec ceux qui le suivent à une heure près (matin puis soir).
+create or replace function app.service_end(p_shift_id uuid)
+returns timestamptz language sql stable set search_path = '' as $$
+  with recursive chain as (
+    select s.employee_id, s.ends_at from public.shifts s where s.id = p_shift_id
+    union all
+    select n.employee_id, n.ends_at from chain c join public.shifts n on n.employee_id = c.employee_id and n.status = 'PLANNED'
+      and n.starts_at >= c.ends_at and n.starts_at <= c.ends_at + interval '1 hour'
+  ) select max(ends_at) from chain
+$$;
+
+-- À vérifier : six heures après la fin de service, ou dix-huit heures après une arrivée hors planning. Le départ se pointe encore.
+create or replace function app.is_overdue(p_row public.attendances)
+returns boolean language sql stable set search_path = '' as $$
+  select p_row.clocked_out_at is null and now() > coalesce(app.service_end(p_row.shift_id) + interval '6 hours', p_row.clocked_in_at + interval '18 hours')
+$$;
+
+-- Départ oublié : déclaré par l'agent, ou trente heures après l'arrivée (une garde de 24 heures et sa relève en retard tiennent dedans).
 create or replace function app.is_forgotten(p_row public.attendances)
 returns boolean language sql stable set search_path = '' as $$
-  select p_row.clocked_out_at is null
-     and now() > coalesce((select s.ends_at + interval '6 hours' from public.shifts s where s.id = p_row.shift_id), p_row.clocked_in_at + interval '18 hours')
+  select p_row.clocked_out_at is null and (p_row.forgotten_at is not null
+    or now() > greatest(p_row.clocked_in_at + interval '30 hours', app.service_end(p_row.shift_id) + interval '6 hours'))
 $$;
 
 -- Dossier de la personne connectée, verrouillé : deux clics ne font pas deux pointages.
-create or replace function app.lock_own_employee()
+create or replace function app.lock_own_employee(p_arriving boolean)
 returns public.employees
 language plpgsql
 set search_path = ''
@@ -400,29 +444,47 @@ begin
     raise exception 'Votre compte n''est relié à aucun dossier du personnel : demandez-le aux ressources humaines.' using errcode = '42501';
   end if;
   perform app.require_hr(v_row.facility_id, 'hr.self');
-  if v_row.hire_date > app.org_today(v_row.organization_id) or app.is_gone(v_row.departure_date, v_row.organization_id) then
+  -- La dernière nuit finit le lendemain du dernier jour : le départ se pointe toujours.
+  if p_arriving and (v_row.hire_date > app.org_today(v_row.organization_id) or app.is_gone(v_row.departure_date, v_row.organization_id)) then
     raise exception 'Vous ne faites pas partie du personnel aujourd''hui : voyez les ressources humaines.' using errcode = '22023';
   end if;
   return v_row;
 end;
 $$;
 
-create or replace function public.clock_in()
+-- Relève : un collègue du même établissement, présent dans le personnel.
+create or replace function app.check_handover(p_person public.employees, p_to uuid)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  if p_to is not null and (p_to = p_person.id or not exists (
+    select 1 from public.employees e where e.id = p_to and e.facility_id = p_person.facility_id and not app.is_gone(e.departure_date, e.organization_id))) then
+    raise exception 'Choisissez dans la liste le collègue qui prend la suite.' using errcode = '22023';
+  end if;
+end;
+$$;
+
+create or replace function public.clock_in(p_forgot_departure boolean default false)
 returns public.attendances
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_me  public.employees := app.lock_own_employee();
+  v_me  public.employees := app.lock_own_employee(true);
   v_row public.attendances;
 begin
   select a.* into v_row from public.attendances a
-  where a.employee_id = v_me.id and a.status = 'ACTIVE' and a.clocked_out_at is null and not app.is_forgotten(a) limit 1;
-  if v_row.id is not null then
-    raise exception 'Votre arrivée est déjà notée à %.', to_char(v_row.clocked_in_at at time zone (select o.timezone from public.organizations o where o.id = v_me.organization_id), 'HH24"h"MI')
+  where a.employee_id = v_me.id and a.status = 'ACTIVE' and a.clocked_out_at is null and not app.is_forgotten(a);
+  if v_row.id is not null and not coalesce(p_forgot_departure, false) then
+    raise exception 'Votre arrivée est déjà notée le %.', to_char(v_row.clocked_in_at at time zone (select o.timezone from public.organizations o where o.id = v_me.organization_id), 'DD/MM à HH24"h"MI')
       using errcode = '22023';
   end if;
+  -- Le responsable ou les RH noteront l'heure du départ oublié.
+  update public.attendances set forgotten_at = now() where employee_id = v_me.id and status = 'ACTIVE' and clocked_out_at is null and forgotten_at is null;
   insert into public.attendances (organization_id, facility_id, employee_id, clocked_in_at)
   values (v_me.organization_id, v_me.facility_id, v_me.id, clock_timestamp()) returning * into v_row;
   perform app.match_attendances(v_me.id, v_row.clocked_in_at, v_row.clocked_in_at);
@@ -430,7 +492,7 @@ begin
   return v_row;
 end;
 $$;
-comment on function public.clock_in is 'Note l''arrivée de la personne connectée, à l''heure du serveur, et la rattache à son planning.';
+comment on function public.clock_in is 'Note l''arrivée de la personne connectée, à l''heure du serveur, et la rattache à son planning ; peut déclarer un départ oublié.';
 
 create or replace function public.clock_out(p_handed_to_id uuid default null)
 returns public.attendances
@@ -439,18 +501,15 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_me  public.employees := app.lock_own_employee();
+  v_me  public.employees := app.lock_own_employee(false);
   v_row public.attendances;
 begin
   select a.* into v_row from public.attendances a
-  where a.employee_id = v_me.id and a.status = 'ACTIVE' and a.clocked_out_at is null and not app.is_forgotten(a) limit 1 for update;
+  where a.employee_id = v_me.id and a.status = 'ACTIVE' and a.clocked_out_at is null and not app.is_forgotten(a) for update;
   if v_row.id is null then
     raise exception 'Aucune arrivée en cours. Si vous avez oublié de pointer, prévenez votre responsable.' using errcode = '22023';
   end if;
-  if p_handed_to_id is not null and (p_handed_to_id = v_me.id or not exists (
-    select 1 from public.employees e where e.id = p_handed_to_id and e.facility_id = v_me.facility_id and not app.is_gone(e.departure_date, e.organization_id))) then
-    raise exception 'Choisissez dans la liste le collègue qui prend la suite.' using errcode = '22023';
-  end if;
+  perform app.check_handover(v_me, p_handed_to_id);
   update public.attendances set clocked_out_at = clock_timestamp(), handed_to_id = p_handed_to_id where id = v_row.id returning * into v_row;
   return v_row;
 end;
@@ -458,7 +517,7 @@ $$;
 comment on function public.clock_out is 'Note le départ de la personne connectée, avec le collègue qui prend la suite s''il y en a un.';
 
 -- Agent sans compte, oubli, panne : le responsable ou les RH notent les heures.
-create or replace function public.save_attendance(p_employee_id uuid, p_id uuid, p_in timestamptz, p_out timestamptz, p_reason text, p_expected_updated_at timestamptz default null)
+create or replace function public.save_attendance(p_employee_id uuid, p_id uuid, p_in timestamptz, p_out timestamptz, p_reason text, p_expected_updated_at timestamptz default null, p_handed_to_id uuid default null)
 returns public.attendances
 language plpgsql
 security definer
@@ -488,19 +547,29 @@ begin
       raise exception 'Ce pointage est introuvable.' using errcode = 'P0002';
     end if;
     perform app.check_not_changed(v_row.updated_at, p_expected_updated_at);
+    if p_out is null and app.is_forgotten(v_row) then
+      raise exception 'Indiquez l''heure du départ oublié.' using errcode = '22023';
+    end if;
+  end if;
+  -- Un collègue parti depuis reste noté.
+  if p_handed_to_id is distinct from v_row.handed_to_id then
+    perform app.check_handover(v_person, p_handed_to_id);
   end if;
   -- Un départ oublié ailleurs ne bloque pas : seules les heures connues se comparent, et une présence en cours.
   if exists (select 1 from public.attendances a where a.employee_id = p_employee_id and a.status = 'ACTIVE' and a.id is distinct from p_id
              and (case when a.clocked_out_at is not null then tstzrange(a.clocked_in_at, a.clocked_out_at) && tstzrange(p_in, p_out)
                        when p_out is null then not app.is_forgotten(a)
                        else a.clocked_in_at < p_out and (a.clocked_in_at >= p_in or not app.is_forgotten(a)) end)) then
-    raise exception 'Un autre pointage couvre déjà ces heures.' using errcode = '22023';
+    raise exception 'Un autre pointage couvre déjà ces heures, ou attend encore son heure de départ : corrigez-le d''abord.' using errcode = '22023';
+  end if;
+  if p_out is null then
+    update public.attendances set forgotten_at = now() where employee_id = p_employee_id and status = 'ACTIVE' and clocked_out_at is null and forgotten_at is null and id is distinct from p_id;
   end if;
   if p_id is null then
-    insert into public.attendances (organization_id, facility_id, employee_id, clocked_in_at, clocked_out_at, corrected_by, corrected_at, correction_reason)
-    values (v_person.organization_id, v_person.facility_id, p_employee_id, p_in, p_out, auth.uid(), now(), v_reason) returning * into v_row;
+    insert into public.attendances (organization_id, facility_id, employee_id, clocked_in_at, clocked_out_at, handed_to_id, corrected_by, corrected_at, correction_reason)
+    values (v_person.organization_id, v_person.facility_id, p_employee_id, p_in, p_out, p_handed_to_id, auth.uid(), now(), v_reason) returning * into v_row;
   else
-    update public.attendances set clocked_in_at = p_in, clocked_out_at = p_out, corrected_by = auth.uid(), corrected_at = now(), correction_reason = v_reason
+    update public.attendances set clocked_in_at = p_in, clocked_out_at = p_out, handed_to_id = p_handed_to_id, corrected_by = auth.uid(), corrected_at = now(), correction_reason = v_reason
     where id = p_id returning * into v_row;
   end if;
   perform app.match_attendances(p_employee_id, p_in, p_in);
@@ -541,7 +610,7 @@ comment on function public.cancel_attendance is 'Annule un pointage fait par err
 -- Lectures
 -- -----------------------------------------------------------------------------
 create or replace function public.schedule(p_facility_id uuid, p_from date, p_to date)
-returns table (employee_id uuid, employee_name text, position_name text, service_id uuid, service_name text, can_plan boolean, shifts jsonb)
+returns table (employee_id uuid, employee_name text, position_name text, service_id uuid, service_name text, can_plan boolean, is_self boolean, shifts jsonb)
 language plpgsql
 stable
 security definer
@@ -558,6 +627,7 @@ begin
   return query
   select e.id, e.last_name || ' ' || e.first_name, p.name::text, e.service_id, s.name::text,
          v_manage or app.is_manager_of(e.id) or (e.profile_id = auth.uid() and exists (select 1 from public.employees t where t.manager_id = e.id)),
+         coalesce(e.profile_id = auth.uid(), false),
          (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'date', x.work_date, 'code', y.code, 'name', y.name, 'starts_at', x.starts_at, 'ends_at', x.ends_at,
                                                        'minutes', (extract(epoch from x.ends_at - x.starts_at) / 60)::int - x.break_minutes) order by x.starts_at), '[]'::jsonb)
           from public.shifts x join public.shift_types y on y.id = x.shift_type_id
@@ -570,11 +640,12 @@ $$;
 comment on function public.schedule is 'Planning d''un établissement, pour tout le personnel (hr.self) : qui travaille, et quand. Rien sur les pointages.';
 
 -- Une ligne par horaire prévu et par pointage, avec les écarts. Dix minutes de tolérance.
+-- Une présence qui couvre plusieurs horaires se partage au début de chacun : `continued` marque la suite ; les heures pointées restent entières.
 create or replace function app.attendance_rows(p_employees uuid[], p_from date, p_to date)
 returns table (
   employee_id uuid, employee_name text, service_name text, work_date date, shift_id uuid, shift_name text, starts_at timestamptz, ends_at timestamptz,
-  attendance_id uuid, clocked_in_at timestamptz, clocked_out_at timestamptz, handed_to_name text, corrected_by_name text, correction_reason text, updated_at timestamptz,
-  state text, late_minutes int, early_minutes int, worked_minutes int, planned_minutes int)
+  attendance_id uuid, clocked_in_at timestamptz, clocked_out_at timestamptz, handed_to_id uuid, handed_to_name text, corrected_by_name text, correction_reason text, updated_at timestamptz,
+  state text, late_minutes int, early_minutes int, worked_minutes int, planned_minutes int, continued boolean)
 language sql
 stable
 set search_path = ''
@@ -584,23 +655,38 @@ as $$
   ), planned as (
     select s.*, t.name as type_name from public.shifts s join public.shift_types t on t.id = s.shift_type_id
     where s.employee_id = any (p_employees) and s.status = 'PLANNED' and s.work_date between p_from and p_to
-  ), clocked as (
-    select a.*, app.is_forgotten(a) as forgotten, (a.clocked_in_at at time zone p.tz)::date as day,
-           row_number() over w as rank, count(*) over (partition by a.employee_id, coalesce(a.shift_id, a.id)) as total
+  ), presences as (
+    select a.*, app.is_overdue(a) as overdue, app.is_forgotten(a) as forgotten, (a.clocked_in_at at time zone p.tz)::date as day
     from public.attendances a join people p on p.id = a.employee_id
     where a.status = 'ACTIVE' and a.clocked_in_at > p_from - 3 and a.clocked_in_at < p_to + 4
-    window w as (partition by a.employee_id, coalesce(a.shift_id, a.id) order by a.clocked_in_at)
+  ), parts as (
+    select a.id, a.shift_id, a.clocked_in_at as part_in, false as continued from presences a
+    union all
+    select a.id, s.id, s.starts_at, true
+    from presences a join public.shifts s on s.employee_id = a.employee_id and s.status = 'PLANNED' and s.id is distinct from a.shift_id and s.starts_at > a.clocked_in_at
+      -- Encore là dix minutes après le début ; une présence en cours ne couvre que son propre service.
+      and s.starts_at + interval '10 minutes' < coalesce(a.clocked_out_at, now())
+      and (a.clocked_out_at is not null or (not a.forgotten and s.starts_at < app.service_end(a.shift_id)))
+  ), cut as (
+    select x.*, lead(x.part_in) over (partition by x.id order by x.part_in) as next_in from parts x
+  ), clocked as (
+    select a.id, a.employee_id, a.day, a.clocked_in_at, a.clocked_out_at, a.handed_to_id, a.corrected_by, a.correction_reason, a.updated_at,
+           x.shift_id, x.continued, x.part_in, coalesce(x.next_in, a.clocked_out_at) as part_out,
+           a.overdue and x.next_in is null as overdue, a.forgotten and x.next_in is null as forgotten,
+           row_number() over (partition by a.employee_id, coalesce(x.shift_id, a.id) order by x.part_in) as rank, count(*) over (partition by a.employee_id, coalesce(x.shift_id, a.id)) as total
+    from cut x join presences a on a.id = x.id
   )
   select p.id, p.last_name || ' ' || p.first_name, v.name::text, coalesce(s.work_date, c.day), s.id, s.type_name::text, s.starts_at, s.ends_at,
-         c.id, c.clocked_in_at, c.clocked_out_at, h.first_name || ' ' || h.last_name, r.display_name::text, c.correction_reason::text, c.updated_at,
+         c.id, c.clocked_in_at, c.clocked_out_at, c.handed_to_id, h.first_name || ' ' || h.last_name, r.display_name::text, c.correction_reason::text, c.updated_at,
          case when c.id is null then case when now() < s.starts_at + interval '10 minutes' then 'UPCOMING' when now() < s.ends_at then 'EXPECTED' else 'MISSING' end
-              when c.forgotten then 'FORGOTTEN' when c.clocked_out_at is null then 'PRESENT' else 'DONE' end,
-         case when c.rank = 1 and c.clocked_in_at > s.starts_at + interval '10 minutes' then floor(extract(epoch from c.clocked_in_at - s.starts_at) / 60)::int else 0 end,
-         case when c.rank = c.total and c.clocked_out_at < s.ends_at - interval '10 minutes' then floor(extract(epoch from s.ends_at - c.clocked_out_at) / 60)::int else 0 end,
+              when c.forgotten then 'FORGOTTEN' when c.overdue then 'OVERDUE' when c.part_out is null then 'PRESENT' else 'DONE' end,
+         case when c.rank = 1 and c.part_in > s.starts_at + interval '10 minutes' then floor(extract(epoch from c.part_in - s.starts_at) / 60)::int else 0 end,
+         case when c.rank = c.total and c.part_out < s.ends_at - interval '10 minutes' then floor(extract(epoch from s.ends_at - c.part_out) / 60)::int else 0 end,
          -- La pause se retire d'une présence continue de six heures ou plus.
-         floor(extract(epoch from c.clocked_out_at - c.clocked_in_at) / 60)::int
-           - case when c.total = 1 and c.clocked_out_at >= c.clocked_in_at + interval '6 hours' then coalesce(s.break_minutes, 0) else 0 end,
-         case when coalesce(c.rank, 1) = 1 then floor(extract(epoch from s.ends_at - s.starts_at) / 60)::int - s.break_minutes end
+         floor(extract(epoch from c.part_out - c.part_in) / 60)::int
+           - case when c.total = 1 and c.part_out >= c.part_in + interval '6 hours' then coalesce(s.break_minutes, 0) else 0 end,
+         case when coalesce(c.rank, 1) = 1 then floor(extract(epoch from s.ends_at - s.starts_at) / 60)::int - s.break_minutes end,
+         coalesce(c.continued, false)
   from planned s full join clocked c on c.shift_id = s.id
   join people p on p.id = coalesce(s.employee_id, c.employee_id)
   left join public.services v on v.id = p.service_id left join public.employees h on h.id = c.handed_to_id left join public.profiles r on r.id = c.corrected_by
@@ -610,8 +696,8 @@ $$;
 create or replace function public.own_attendance(p_from date, p_to date)
 returns table (
   employee_id uuid, employee_name text, service_name text, work_date date, shift_id uuid, shift_name text, starts_at timestamptz, ends_at timestamptz,
-  attendance_id uuid, clocked_in_at timestamptz, clocked_out_at timestamptz, handed_to_name text, corrected_by_name text, correction_reason text, updated_at timestamptz,
-  state text, late_minutes int, early_minutes int, worked_minutes int, planned_minutes int)
+  attendance_id uuid, clocked_in_at timestamptz, clocked_out_at timestamptz, handed_to_id uuid, handed_to_name text, corrected_by_name text, correction_reason text, updated_at timestamptz,
+  state text, late_minutes int, early_minutes int, worked_minutes int, planned_minutes int, continued boolean)
 language plpgsql
 stable
 security definer
@@ -632,8 +718,8 @@ comment on function public.own_attendance is 'Planning et pointages de la person
 create or replace function public.team_attendance(p_facility_id uuid, p_from date, p_to date)
 returns table (
   employee_id uuid, employee_name text, service_name text, work_date date, shift_id uuid, shift_name text, starts_at timestamptz, ends_at timestamptz,
-  attendance_id uuid, clocked_in_at timestamptz, clocked_out_at timestamptz, handed_to_name text, corrected_by_name text, correction_reason text, updated_at timestamptz,
-  state text, late_minutes int, early_minutes int, worked_minutes int, planned_minutes int, can_correct boolean)
+  attendance_id uuid, clocked_in_at timestamptz, clocked_out_at timestamptz, handed_to_id uuid, handed_to_name text, corrected_by_name text, correction_reason text, updated_at timestamptz,
+  state text, late_minutes int, early_minutes int, worked_minutes int, planned_minutes int, continued boolean, can_correct boolean)
 language plpgsql
 stable
 security definer
@@ -701,7 +787,7 @@ declare
 begin
   for f in
     select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-      and p.proname in ('lock_team_member', 'shift_window', 'match_attendances', 'clear_schedule_after_departure', 'is_forgotten', 'lock_own_employee', 'attendance_rows', 'install_schedule')
+      and p.proname in ('lock_team_member', 'shift_window', 'match_attendances', 'clear_schedule_after_departure', 'service_end', 'is_overdue', 'is_forgotten', 'check_handover', 'lock_own_employee', 'attendance_rows', 'install_schedule')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;

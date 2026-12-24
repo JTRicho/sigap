@@ -19,20 +19,29 @@ function ClockCard({ rows, employeeId, facilityId }: { rows: AttendanceRow[]; em
   const clockOut = useClockOut()
   const present = currentPresence(rows)
   const next = nextShift(rows)
+  // Arrivée d'un autre jour, ou service fini depuis longtemps : c'est peut-être un oubli.
+  const since = present?.clocked_in_at ?? null
+  const otherDay = since !== null && todayIso(new Date(since)) !== todayIso()
+  const maybeForgotten = present?.state === 'OVERDUE' || otherDay
   const busy = clockIn.isPending || clockOut.isPending
   return (
     <div className="max-w-2xl space-y-3 rounded-sm border border-slate-300 p-4">
       {present ? (
         <>
-          <p>Vous êtes au travail depuis <strong className="text-lg">{formatTime(present.clocked_in_at as string)}</strong>{present.shift_name && `, ${present.shift_name.toLowerCase()} prévu ${hoursText(present.starts_at as string, present.ends_at as string)}`}.</p>
+          <p>Vous êtes au travail depuis <strong className="text-lg">{otherDay ? formatAppointmentAt(since as string) : formatTime(since as string)}</strong>{present.shift_name && `, ${present.shift_name.toLowerCase()} prévu ${hoursText(present.starts_at as string, present.ends_at as string)}`}.</p>
           <SelectField label="Je passe la suite à (si quelqu’un prend la relève)" className="max-w-md" placeholder="Aucune relève" value={handedTo} onChange={(e) => setHandedTo(e.target.value)}
             options={(directory.data ?? []).filter((d) => d.employee_id !== employeeId).map((d) => ({ value: d.employee_id, label: `${d.last_name} ${d.first_name} (${d.position_name})` }))} />
-          <Button variant="module" disabled={busy} onClick={() => clockOut.mutate(handedTo || null, { onSuccess: () => setHandedTo('') })}>{clockOut.isPending ? 'Envoi…' : 'Je pars'}</Button>
+          {directory.isError && <ErrorText>{directory.error.message}</ErrorText>}
+          {maybeForgotten && <p className="text-sm text-amber-900">Vous partez seulement maintenant ? Cliquez sur « Je pars ». Vous étiez déjà parti(e) sans pointer ? Cliquez sur « J’ai oublié mon départ, j’arrive » : votre responsable notera l’heure de l’oubli.</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="module" disabled={busy} onClick={() => { clockIn.reset(); clockOut.mutate(handedTo || null, { onSuccess: () => setHandedTo('') }) }}>{clockOut.isPending ? 'Envoi…' : 'Je pars'}</Button>
+            {maybeForgotten && <Button variant="outline" disabled={busy} onClick={() => { clockOut.reset(); clockIn.mutate(true) }}>J’ai oublié mon départ, j’arrive</Button>}
+          </div>
         </>
       ) : (
         <>
           <p>{next ? <>{next.state === 'EXPECTED' ? 'Vous êtes attendu(e) depuis' : 'Prochain horaire :'} <strong>{formatAppointmentAt(next.starts_at as string)}</strong> ({next.shift_name?.toLowerCase()}).</> : 'Aucun horaire prévu dans les jours qui viennent.'}</p>
-          <Button variant="module" disabled={busy} onClick={() => clockIn.mutate(undefined)}>{clockIn.isPending ? 'Envoi…' : 'J’arrive'}</Button>
+          <Button variant="module" disabled={busy} onClick={() => { clockOut.reset(); clockIn.mutate(false) }}>{clockIn.isPending ? 'Envoi…' : 'J’arrive'}</Button>
         </>
       )}
       {(clockIn.error ?? clockOut.error) && <ErrorText>{(clockIn.error ?? clockOut.error)?.message}</ErrorText>}

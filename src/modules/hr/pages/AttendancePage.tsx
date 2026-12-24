@@ -10,29 +10,35 @@ import { addDays, formatShortDay, formatTime, mondayOf } from '@/modules/appoint
 import { Badge, ErrorText, ViewSwitch } from '@/modules/purchasing/components/Parts'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { FORM, HrPage, Reveal } from '../components/Parts'
-import { checkAttendance, durationText, gapsText, hoursText, STATE_LABELS, STATE_TONES, toLocalInput, toTimestamp } from '../components/scheduleDisplay'
+import { checkAttendance, durationText, gapsText, hoursText, keepOrParse, STATE_LABELS, STATE_TONES, toLocalInput } from '../components/scheduleDisplay'
 import { useSubmit } from '../components/useSubmit'
 import { WeekPicker } from '../components/WeekPicker'
+import { useDirectory } from '../hooks/useHr'
 import { useCancelAttendance, useSaveAttendance, useTeam, useTeamAttendance } from '../hooks/useSchedule'
 import type { AttendanceRow, TeamMember } from '../types'
 
 /** Heures notées par le responsable : oubli, panne, ou agent sans compte. */
-function AttendanceForm({ team, row, onDone }: { team: TeamMember[]; row: AttendanceRow | null; onDone: () => void }) {
+function AttendanceForm({ facilityId, team, row, onDone }: { facilityId: string; team: TeamMember[]; row: AttendanceRow | null; onDone: () => void }) {
   const [first] = useState(row)
   const [d, setD] = useState({
-    employeeId: first?.employee_id ?? '', reason: '',
+    employeeId: first?.employee_id ?? '', reason: '', handedTo: first?.handed_to_id ?? '',
     clockedIn: first?.clocked_in_at ? toLocalInput(first.clocked_in_at) : first?.starts_at ? toLocalInput(first.starts_at) : '',
     clockedOut: first?.clocked_out_at ? toLocalInput(first.clocked_out_at) : first?.state === 'MISSING' && first.ends_at ? toLocalInput(first.ends_at) : '',
   })
+  const directory = useDirectory(facilityId)
+  const colleagues = (directory.data ?? []).filter((c) => c.employee_id !== d.employeeId).map((c) => ({ value: c.employee_id, label: `${c.last_name} ${c.first_name} (${c.position_name})` }))
+  // Un collègue parti depuis n'est plus dans l'annuaire : il reste noté.
+  if (first?.handed_to_id && !colleagues.some((c) => c.value === first.handed_to_id)) colleagues.push({ value: first.handed_to_id, label: first.handed_to_name ?? '' })
   const save = useSaveAttendance()
   const { error, submit } = useSubmit()
   const message = error ?? save.error?.message
   return (
     <form noValidate aria-label="Noter des heures" className={FORM} onSubmit={(e) => {
       e.preventDefault()
-      void submit(checkAttendance(d), async () => {
+      void submit(checkAttendance(d, first?.state === 'FORGOTTEN'), async () => {
         await save.mutateAsync({
-          employeeId: d.employeeId, id: first?.attendance_id ?? null, clockedIn: toTimestamp(d.clockedIn), clockedOut: d.clockedOut ? toTimestamp(d.clockedOut) : null, reason: d.reason, updatedAt: first?.updated_at ?? null,
+          employeeId: d.employeeId, id: first?.attendance_id ?? null, clockedIn: keepOrParse(d.clockedIn, first?.clocked_in_at), clockedOut: d.clockedOut ? keepOrParse(d.clockedOut, first?.clocked_out_at) : null,
+          handedToId: d.handedTo || null, reason: d.reason, updatedAt: first?.updated_at ?? null,
         })
         onDone()
       })
@@ -41,8 +47,10 @@ function AttendanceForm({ team, row, onDone }: { team: TeamMember[]; row: Attend
         : <SelectField label="Personne" className="max-w-md" placeholder="Choisir" value={d.employeeId} options={team.map((t) => ({ value: t.employee_id, label: `${t.employee_name}${t.has_account ? '' : ' (sans compte SIGAP)'}` }))} onChange={(e) => setD({ ...d, employeeId: e.target.value })} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label="Arrivée" type="datetime-local" value={d.clockedIn} onChange={(e) => setD({ ...d, clockedIn: e.target.value })} />
-        <TextField label="Départ (vide si la personne est encore là)" type="datetime-local" value={d.clockedOut} onChange={(e) => setD({ ...d, clockedOut: e.target.value })} />
+        <TextField label={first?.state === 'FORGOTTEN' ? 'Départ' : 'Départ (vide si la personne est encore là)'} type="datetime-local" value={d.clockedOut} onChange={(e) => setD({ ...d, clockedOut: e.target.value })} />
       </div>
+      <SelectField label="Suite prise par (si quelqu’un a pris la relève)" className="max-w-md" placeholder="Aucune relève" value={d.handedTo} options={colleagues} onChange={(e) => setD({ ...d, handedTo: e.target.value })} />
+      {directory.isError && <ErrorText>{directory.error.message}</ErrorText>}
       <TextField label="Pourquoi" maxLength={300} placeholder="ex. oubli de pointer, pas de compte SIGAP" value={d.reason} onChange={(e) => setD({ ...d, reason: e.target.value })} />
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
@@ -64,7 +72,7 @@ function CancelForm({ row, onDone }: { row: AttendanceRow; onDone: () => void })
 
 type View = 'GAPS' | 'ALL'
 const VIEWS: { value: View; label: string }[] = [{ value: 'GAPS', label: 'À vérifier' }, { value: 'ALL', label: 'Tout' }]
-const hasGap = (r: AttendanceRow) => ['EXPECTED', 'MISSING', 'FORGOTTEN'].includes(r.state) || gapsText(r) !== ''
+const hasGap = (r: AttendanceRow) => ['EXPECTED', 'MISSING', 'OVERDUE', 'FORGOTTEN'].includes(r.state) || gapsText({ ...r, continued: false }) !== ''
 
 function exportRows(rows: AttendanceRow[], monday: string) {
   saveCsv(`presences-${monday}`, [
@@ -96,8 +104,8 @@ export function AttendancePage() {
           {(team.data?.length ?? 0) > 0 && <Button variant="outline" onClick={() => setOpen({ kind: 'EDIT', row: null })}>Noter des heures</Button>}
           {(query.data?.length ?? 0) > 0 && <Button variant="outline" onClick={() => exportRows(query.data ?? [], monday)}>Exporter pour Excel</Button>}
         </div>
-        {open?.kind === 'EDIT' && <Reveal key={`${open.row?.shift_id}-${open.row?.attendance_id}`}><AttendanceForm team={team.data ?? []} row={open.row} onDone={() => setOpen(null)} /></Reveal>}
-        {open?.kind === 'CANCEL' && <Reveal key={open.row.attendance_id}><CancelForm row={open.row} onDone={() => setOpen(null)} /></Reveal>}
+        {open?.kind === 'EDIT' && <Reveal on={open}><AttendanceForm key={`${open.row?.shift_id}-${open.row?.attendance_id}`} facilityId={facilityId} team={team.data ?? []} row={open.row} onDone={() => setOpen(null)} /></Reveal>}
+        {open?.kind === 'CANCEL' && <Reveal on={open}><CancelForm key={open.row.attendance_id} row={open.row} onDone={() => setOpen(null)} /></Reveal>}
         <Loaded query={query}>
           {(all) => {
             const rows = view === 'ALL' ? all : all.filter(hasGap)
@@ -114,9 +122,10 @@ export function AttendancePage() {
                       <td className="py-1.5 pr-3">{r.clocked_in_at ? formatTime(r.clocked_in_at) : '—'}</td><td className="py-1.5 pr-3">{r.clocked_out_at ? formatTime(r.clocked_out_at) : '—'}</td>
                       <td className="py-1.5 pr-3 whitespace-nowrap">{r.worked_minutes === null ? '—' : durationText(r.worked_minutes)}</td>
                       <td className="py-1.5 pr-3"><Badge tone={STATE_TONES[r.state]}>{STATE_LABELS[r.state]}</Badge> {gapsText(r)}
+                        {r.handed_to_name && <span className="block text-xs text-slate-600">Suite prise par {r.handed_to_name}</span>}
                         {r.correction_reason && <span className="block text-xs text-slate-600">Noté par {r.corrected_by_name ?? 'un responsable'} : {r.correction_reason}</span>}</td>
                       <td className="py-1.5 text-right whitespace-nowrap">
-                        {r.can_correct && r.state !== 'UPCOMING' && <button type="button" className="text-(--mod) underline" aria-label={`Noter les heures de ${r.employee_name} le ${formatDate(r.work_date)}`} onClick={() => setOpen({ kind: 'EDIT', row: r })}>{r.attendance_id ? 'Corriger' : 'Noter'}</button>}
+                        {r.can_correct && r.state !== 'UPCOMING' && <button type="button" className="text-(--mod) underline" aria-label={`${r.attendance_id ? 'Corriger' : 'Noter'} les heures de ${r.employee_name} le ${formatDate(r.work_date)}`} onClick={() => setOpen({ kind: 'EDIT', row: r })}>{r.attendance_id ? 'Corriger' : 'Noter'}</button>}
                         {r.can_correct && r.attendance_id && <button type="button" className="ml-3 text-(--mod) underline" aria-label={`Annuler le pointage de ${r.employee_name} le ${formatDate(r.work_date)}`} onClick={() => setOpen({ kind: 'CANCEL', row: r })}>Annuler</button>}
                       </td>
                     </tr>

@@ -220,10 +220,12 @@ export interface ScheduleRow {
   service_name: string | null
   /** La personne connectée peut la placer. */
   can_plan: boolean
+  /** La ligne de la personne connectée. */
+  is_self: boolean
   shifts: PlannedShift[]
 }
 
-export type AttendanceState = 'UPCOMING' | 'EXPECTED' | 'MISSING' | 'PRESENT' | 'FORGOTTEN' | 'DONE'
+export type AttendanceState = 'UPCOMING' | 'EXPECTED' | 'MISSING' | 'PRESENT' | 'OVERDUE' | 'FORGOTTEN' | 'DONE'
 
 /** Un horaire prévu, un pointage, ou les deux ensemble. */
 export interface AttendanceRow {
@@ -238,6 +240,7 @@ export interface AttendanceRow {
   attendance_id: string | null
   clocked_in_at: string | null
   clocked_out_at: string | null
+  handed_to_id: string | null
   handed_to_name: string | null
   corrected_by_name: string | null
   correction_reason: string | null
@@ -247,6 +250,8 @@ export interface AttendanceRow {
   early_minutes: number
   worked_minutes: number | null
   planned_minutes: number | null
+  /** Suite d'une présence commencée sur l'horaire d'avant. */
+  continued: boolean
   can_correct?: boolean
 }
 

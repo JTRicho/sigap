@@ -69,8 +69,8 @@ export async function listTeam(facilityId: string): Promise<TeamMember[]> {
   return data as TeamMember[]
 }
 
-export async function clockIn(): Promise<void> {
-  const { error } = await getSupabase().rpc('clock_in')
+export async function clockIn(forgotDeparture: boolean): Promise<void> {
+  const { error } = await getSupabase().rpc('clock_in', { p_forgot_departure: forgotDeparture })
   check(error)
 }
 
@@ -79,9 +79,9 @@ export async function clockOut(handedToId: string | null): Promise<void> {
   check(error)
 }
 
-export async function saveAttendance(input: { employeeId: string; id: string | null; clockedIn: string; clockedOut: string | null; reason: string; updatedAt: string | null }): Promise<void> {
+export async function saveAttendance(input: { employeeId: string; id: string | null; clockedIn: string; clockedOut: string | null; handedToId: string | null; reason: string; updatedAt: string | null }): Promise<void> {
   const { error } = await getSupabase().rpc('save_attendance', {
-    p_employee_id: input.employeeId, p_id: input.id as string, p_in: input.clockedIn, p_out: input.clockedOut as string, p_reason: input.reason, p_expected_updated_at: input.updatedAt ?? undefined,
+    p_employee_id: input.employeeId, p_id: input.id as string, p_in: input.clockedIn, p_out: input.clockedOut as string, p_reason: input.reason, p_expected_updated_at: input.updatedAt ?? undefined, p_handed_to_id: input.handedToId ?? undefined,
   })
   check(error)
 }

@@ -8,7 +8,7 @@ import { addDays, formatShortDay, mondayOf } from '@/modules/appointments/compon
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { FORM, HrPage, Reveal } from '../components/Parts'
-import { durationText, hoursText, weekDays, weeklyMinutes } from '../components/scheduleDisplay'
+import { durationText, hoursText, legend, weekDays, weeklyMinutes } from '../components/scheduleDisplay'
 import { useSubmit } from '../components/useSubmit'
 import { WeekPicker } from '../components/WeekPicker'
 import { useCopyWeek, usePlanShifts, useRemoveShift, useSchedule, useShiftTypes } from '../hooks/useSchedule'
@@ -22,6 +22,13 @@ function PlanForm({ rows, monday, start, onDone }: { rows: ScheduleRow[]; monday
   const [employeeId, setEmployeeId] = useState(start.employeeId)
   const [typeId, setTypeId] = useState('')
   const [days, setDays] = useState<string[]>([start.day])
+  // Un autre « + » pendant la saisie : même personne, le jour s'ajoute ; l'horaire choisi reste.
+  const [seen, setSeen] = useState(start)
+  if (start !== seen) {
+    setSeen(start)
+    setDays(start.employeeId === employeeId ? [...new Set([...days, start.day])] : [start.day])
+    setEmployeeId(start.employeeId)
+  }
   const plan = usePlanShifts()
   const { error, submit } = useSubmit()
   const message = error ?? plan.error?.message
@@ -79,6 +86,7 @@ function RemoveForm({ row, shift, onDone }: { row: ScheduleRow; shift: PlannedSh
 
 function Week({ rows, monday, onPlan, onRemove }: { rows: ScheduleRow[]; monday: string; onPlan: (employeeId: string, day: string) => void; onRemove: (row: ScheduleRow, shift: PlannedShift) => void }) {
   const today = todayIso()
+  const [now] = useState(() => Date.now())
   return (
     <div className="overflow-x-auto">
       <table aria-label="Planning" className="w-full text-left text-sm">
@@ -102,11 +110,12 @@ function Week({ rows, monday, onPlan, onRemove }: { rows: ScheduleRow[]; monday:
                       {shifts.map((s) => {
                         const title = `${s.name}, ${hoursText(s.starts_at, s.ends_at)}`
                         const style = 'inline-block min-w-8 rounded-sm bg-[color-mix(in_oklab,var(--mod)_14%,white)] px-1.5 py-0.5 font-semibold text-(--mod)'
-                        return r.can_plan
+                        // Personne ne retire son propre horaire une fois commencé : la base le refuse.
+                        return r.can_plan && !(r.is_self && Date.parse(s.starts_at) <= now)
                           ? <button key={s.id} type="button" title={title} aria-label={`Retirer ${r.employee_name} le ${formatDate(day)} : ${title}`} className={`${style} hover:underline`} onClick={() => onRemove(r, s)}>{s.code}</button>
                           : <abbr key={s.id} title={title} className={`${style} no-underline`}>{s.code}</abbr>
                       })}
-                      {r.can_plan && shifts.length === 0 && <button type="button" aria-label={`Placer ${r.employee_name} le ${formatDate(day)}`} className="min-w-8 rounded-sm border border-dashed border-slate-300 px-1.5 text-slate-600 hover:border-(--mod) hover:text-(--mod)" onClick={() => onPlan(r.employee_id, day)}>+</button>}
+                      {r.can_plan && !(r.is_self && day < today) && <button type="button" aria-label={`Placer ${r.employee_name} le ${formatDate(day)}`} className="ml-0.5 min-w-6 rounded-sm border border-dashed border-slate-300 px-1 text-slate-600 hover:border-(--mod) hover:text-(--mod)" onClick={() => onPlan(r.employee_id, day)}>+</button>}
                     </td>
                   )
                 })}
@@ -130,11 +139,12 @@ export function PlanningPage() {
   const [service, setService] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
   const query = useSchedule(facilityId, { from: monday, to: addDays(monday, 6) })
-  const types = useShiftTypes()
+  const [confirmCopy, setConfirmCopy] = useState(false)
   const copy = useCopyWeek()
   function showWeek(day: string) {
     setMonday(day)
     setOpen(null)
+    setConfirmCopy(false)
     copy.reset()
   }
   return (
@@ -144,26 +154,36 @@ export function PlanningPage() {
         <Loaded query={query}>
           {(all) => {
             const services = [...new Map(all.filter((r) => r.service_id).map((r) => [r.service_id as string, r.service_name ?? ''])).entries()].map(([value, label]) => ({ value, label }))
-            const canPlan = all.some((r) => r.can_plan)
+            const planned = all.filter((r) => r.can_plan).length
+            const canPlan = planned > 0
             const rows = all.filter((r) => service === '' || (service === 'TEAM' ? r.can_plan : r.service_id === service))
             return (
               <>
                 {canPlan && <Hint><p>Cliquez sur « + » pour placer quelqu’un, ou sur un horaire pour le retirer. Une case vide est un jour de repos. Un total en orange dépasse 40 heures : le reste compte en heures supplémentaires.</p></Hint>}
                 <div className="flex flex-wrap items-end gap-3">
                   <SelectField label="Afficher" className="w-64" placeholder="Tout le personnel" value={service} options={[...(canPlan ? [{ value: 'TEAM', label: 'Les personnes que je place' }] : []), ...services]} onChange={(e) => setService(e.target.value)} />
-                  {canPlan && monday >= mondayOf(todayIso()) && <Button variant="outline" disabled={copy.isPending} onClick={() => copy.mutate({ facilityId, from: addDays(monday, -7), to: monday })}>{copy.isPending ? 'Envoi…' : 'Recopier la semaine d’avant'}</Button>}
+                  {canPlan && !confirmCopy && monday >= mondayOf(todayIso()) && <Button variant="outline" onClick={() => { copy.reset(); setConfirmCopy(true) }}>Recopier la semaine d’avant</Button>}
                 </div>
+                {confirmCopy && (
+                  <div role="group" aria-label="Recopier la semaine d’avant" className={FORM}>
+                    <p className="text-sm">Recopier la semaine d’avant pour {planned === 1 ? 'la personne' : `les ${planned} personnes`} que vous placez, quel que soit le choix dans « Afficher » ? Les horaires déjà posés restent. Pour défaire, il faut retirer les horaires un par un.</p>
+                    <div className="flex gap-2">
+                      <Button variant="module" disabled={copy.isPending} onClick={() => copy.mutate({ facilityId, from: addDays(monday, -7), to: monday }, { onSettled: () => setConfirmCopy(false) })}>{copy.isPending ? 'Envoi…' : 'Recopier'}</Button>
+                      <Button variant="outline" disabled={copy.isPending} onClick={() => setConfirmCopy(false)}>Revenir</Button>
+                    </div>
+                  </div>
+                )}
                 {copy.isError && <ErrorText>{copy.error.message}</ErrorText>}
                 {copy.data && <p role="status" className="text-sm">{copy.data.copied} horaire{copy.data.copied > 1 ? 's' : ''} recopié{copy.data.copied > 1 ? 's' : ''}{copy.data.skipped > 0 && `, ${copy.data.skipped} laissé${copy.data.skipped > 1 ? 's' : ''} de côté (jour passé, place déjà prise ou personne partie)`}.</p>}
-                {open?.kind === 'PLAN' && <Reveal key={`${open.employeeId}-${open.day}`}><PlanForm rows={all} monday={monday} start={open} onDone={() => setOpen(null)} /></Reveal>}
-                {open?.kind === 'REMOVE' && <Reveal key={open.shift.id}><RemoveForm row={open.row} shift={open.shift} onDone={() => setOpen(null)} /></Reveal>}
+                {open?.kind === 'PLAN' && <Reveal on={open}><PlanForm rows={all} monday={monday} start={open} onDone={() => setOpen(null)} /></Reveal>}
+                {open?.kind === 'REMOVE' && <Reveal on={open}><RemoveForm key={open.shift.id} row={open.row} shift={open.shift} onDone={() => setOpen(null)} /></Reveal>}
                 {rows.length === 0 ? <p className="text-slate-600">Personne à afficher.</p>
                   : <Week rows={rows} monday={monday} onPlan={(employeeId, day) => setOpen({ kind: 'PLAN', employeeId, day })} onRemove={(row, shift) => setOpen({ kind: 'REMOVE', row, shift })} />}
+                <p className="text-sm text-slate-700">{legend(rows.flatMap((r) => r.shifts)).join(' ; ')}</p>
               </>
             )
           }}
         </Loaded>
-        {types.data && <p className="text-sm text-slate-700">{types.data.filter((t) => t.is_active).map((t) => `${t.code} : ${t.name.toLowerCase()}, ${t.start_time.slice(0, 5)} à ${t.end_time.slice(0, 5)}`).join(' ; ')}.</p>}
       </div>
     </HrPage>
   )

@@ -48,13 +48,18 @@ select throws_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('
 select is((select count(*)::int from public.shifts where work_date = pg_temp.monday() + 2), 0, 'et rien n''est posé à moitié');
 select lives_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('S'), array[pg_temp.monday()])$$, 'matin puis soir le même jour');
 select throws_ok($$select public.plan_shifts(pg_temp.emp('Accueil'), pg_temp.st('M'), array[current_date])$$, '42501', null, 'pas l''équipe d''un autre');
-select lives_ok($$select public.plan_shifts(pg_temp.emp('Finances'), pg_temp.st('J'), array[pg_temp.monday()])$$, 'un responsable se place lui-même');
+select lives_ok($$select public.plan_shifts(pg_temp.emp('Finances'), pg_temp.st('J'), array[current_date + 60])$$, 'un responsable se place lui-même');
+select throws_ok($$select public.plan_shifts(pg_temp.emp('Finances'), pg_temp.st('J'), array[pg_temp.monday()])$$, '42501', null, 'mais pas un jour passé');
+select pg_temp.login(12);
+select lives_ok($$select public.plan_shifts(pg_temp.emp('Finances'), pg_temp.st('J'), array[pg_temp.monday()])$$, 'sa responsable le fait');
+select pg_temp.login(9);
 select throws_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('M'), array[current_date + 200])$$, '22023', null, 'pas trop loin');
 select throws_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('M'), array[]::date[])$$, '22023', null, 'au moins un jour');
 select pg_temp.login(4);
 select throws_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('M'), array[current_date])$$, '42501', null, 'un agent ne se place pas');
 select ok((select jsonb_array_length(shifts) from public.schedule(pg_temp.fac(), pg_temp.monday(), pg_temp.monday() + 6) where employee_name like 'Finances%') = 1, 'mais lit le planning de tous');
 select is((select count(*)::int from public.schedule(pg_temp.fac(), pg_temp.monday(), pg_temp.monday() + 6) where can_plan), 0, 'sans rien pouvoir y changer');
+select is((select count(*)::int from public.shifts where employee_id <> app.current_employee_id()), 0, 'et ne lit pas la table, où sont les motifs');
 select pg_temp.login(21);
 select lives_ok($$select public.plan_shifts(pg_temp.emp('Tossou'), pg_temp.st('N'), array[pg_temp.monday()])$$, 'les RH placent un agent sans compte');
 select is((pg_temp.sh('Tossou', pg_temp.monday())).ends_at, (pg_temp.monday() + 1 + time '07:00') at time zone 'Africa/Porto-Novo', 'la nuit finit le lendemain');
@@ -83,7 +88,7 @@ select lives_ok($$select public.save_attendance(pg_temp.emp('Caisse'), null, (pg
   (pg_temp.monday() + 1 + time '13:30') at time zone 'Africa/Porto-Novo', 'Oubli de pointer')$$, 'le responsable note les heures');
 select is(pg_temp.sheet('Caisse', pg_temp.monday() + 1), 'DONE 25 30 365', '25 minutes de retard, partie 30 minutes avant');
 select throws_ok($$select public.save_attendance(pg_temp.emp('Caisse'), null, (pg_temp.monday() + 1 + time '12:00') at time zone 'Africa/Porto-Novo',
-  (pg_temp.monday() + 1 + time '15:00') at time zone 'Africa/Porto-Novo', 'Encore')$$, '22023', 'Un autre pointage couvre déjà ces heures.', 'pas deux fois les mêmes heures');
+  (pg_temp.monday() + 1 + time '15:00') at time zone 'Africa/Porto-Novo', 'Encore')$$, '22023', null, 'pas deux fois les mêmes heures');
 select throws_ok($$select public.save_attendance(pg_temp.emp('Finances'), null, (pg_temp.monday() + time '08:00') at time zone 'Africa/Porto-Novo', null, 'Oubli')$$, '42501', null, 'jamais pour soi-même');
 select throws_ok($$select public.save_attendance(pg_temp.emp('Caisse'), (pg_temp.at('Caisse')).id, now() - interval '1 hour', null, 'x', now() - interval '1 day')$$, '40001', null, 'version périmée');
 select lives_ok($$select public.save_attendance(pg_temp.emp('Caisse'), (pg_temp.at('Caisse')).id, (pg_temp.monday() + 1 + time '07:05') at time zone 'Africa/Porto-Novo',
@@ -95,6 +100,13 @@ select lives_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('M
 select ok((pg_temp.at('Caisse')).shift_id is not null, 'le pointage s''y rattache');
 select lives_ok($$select public.cancel_attendance((pg_temp.at('Caisse')).id, 'Ce n''était pas elle')$$, 'pointage annulé');
 select is(pg_temp.sheet('Caisse', pg_temp.monday() + 1), 'MISSING 0 0 -', 'de nouveau non pointée');
+
+-- Matin et soir d'affilée : une seule présence, partagée entre les deux
+select lives_ok($$select public.save_attendance(pg_temp.emp('Caisse'), null, (pg_temp.monday() + time '07:00') at time zone 'Africa/Porto-Novo',
+  (pg_temp.monday() + time '20:00') at time zone 'Africa/Porto-Novo', 'Oubli', null, pg_temp.emp('Accueil'))$$, 'treize heures de suite, et la relève');
+select is(pg_temp.sheet('Caisse', pg_temp.monday()), 'DONE 0 0 420, DONE 0 60 360', 'les deux horaires sont tenus, chacun ses heures');
+select is((select string_agg(continued::text, ',') from public.team_attendance(pg_temp.fac(), pg_temp.monday(), pg_temp.monday()) where employee_id = pg_temp.emp('Caisse')), 'false,true', 'le second est la suite du premier');
+select is((pg_temp.at('Caisse')).handed_to_id, pg_temp.emp('Accueil'), 'la passation est notée par le responsable');
 
 -- Pause : retirée d'une journée continue
 select pg_temp.login(12);
@@ -115,15 +127,30 @@ select is((select count(*)::int from public.attendances where employee_id <> app
 select throws_ok($$select * from public.team_attendance(pg_temp.fac(), current_date, current_date)$$, '42501', null, 'ni les présences de l''équipe');
 select throws_ok($$update public.attendances set clocked_in_at = now()$$, '42501', null, 'aucune écriture directe');
 
--- Départ oublié : une nouvelle arrivée reste possible, le départ oublié se corrige
+-- Départ tardif, puis oublié : une nouvelle arrivée reste possible, le départ oublié se corrige
 reset role;
-insert into public.attendances (organization_id, facility_id, employee_id, clocked_in_at)
-select organization_id, facility_id, id, now() - interval '20 hours' from public.employees where last_name = 'Accueil';
+create function pg_temp.open(p_last text, p_ago interval) returns void language sql security definer as $$
+  insert into public.attendances (organization_id, facility_id, employee_id, clocked_in_at) select organization_id, facility_id, id, now() - p_ago from public.employees where last_name = p_last
+$$;
+grant execute on function pg_temp.open(text, interval) to authenticated;
+select pg_temp.open('Achats', interval '20 hours');
+select pg_temp.open('Comptable', interval '20 hours');
+select pg_temp.open('Accueil', interval '31 hours');
 set local role authenticated;
+select pg_temp.login(20);
+select is((select state from public.own_attendance(current_date - 2, current_date) where attendance_id is not null), 'OVERDUE', 'vingt heures hors planning : à vérifier');
+select lives_ok($$select public.clock_out()$$, 'mais le départ se pointe encore');
+select pg_temp.login(11);
+select throws_ok($$select public.clock_in()$$, '22023', null, 'une arrivée attend encore son départ');
+select lives_ok($$select public.clock_in(true)$$, 'sauf à dire que le départ a été oublié');
+select is((select string_agg(state, ',' order by clocked_in_at) from public.own_attendance(current_date - 2, current_date) where attendance_id is not null), 'FORGOTTEN,PRESENT', 'l''oubli reste à corriger');
+select lives_ok($$select public.clock_out()$$, 'le départ ferme la nouvelle présence');
 select pg_temp.login(2);
-select throws_ok($$select public.clock_out()$$, '22023', null, 'vingt heures plus tard, le départ ne se pointe plus');
+select throws_ok($$select public.clock_out()$$, '22023', null, 'trente et une heures plus tard, le départ ne se pointe plus');
 select lives_ok($$select public.clock_in()$$, 'mais la nouvelle arrivée, oui');
 select pg_temp.login(21);
+select throws_ok($$select public.save_attendance(a.employee_id, a.attendance_id, a.clocked_in_at, null, 'Oubli', a.updated_at)
+  from public.team_attendance(pg_temp.fac(), current_date - 2, current_date) a where a.employee_id = pg_temp.emp('Accueil') and a.state = 'FORGOTTEN'$$, '22023', 'Indiquez l''heure du départ oublié.', 'corriger un oubli, c''est donner le départ');
 select is((select count(*)::int from public.team_attendance(pg_temp.fac(), current_date - 2, current_date) where employee_id = pg_temp.emp('Accueil') and state = 'FORGOTTEN'), 1, 'les RH voient l''oubli');
 select lives_ok($$select public.save_attendance(a.employee_id, a.attendance_id, a.clocked_in_at, a.clocked_in_at + interval '8 hours', 'Oubli', a.updated_at)
   from public.team_attendance(pg_temp.fac(), current_date - 2, current_date) a where a.employee_id = pg_temp.emp('Accueil') and a.state = 'FORGOTTEN'$$, 'et le corrigent');
@@ -143,6 +170,25 @@ select lives_ok($$select public.plan_shifts(pg_temp.emp('Tossou'), pg_temp.st('N
 select lives_ok($$select public.record_departure(e.id, current_date + 5, 'RESIGNATION', null, e.updated_at) from public.employees e where e.last_name = 'Tossou'$$, 'il part entre les deux');
 select is((pg_temp.sh('Tossou', current_date + 3)).status || ' ' || (pg_temp.sh('Tossou', current_date + 8)).status, 'PLANNED CANCELLED', 'la seconde est retirée');
 select throws_ok($$select public.plan_shifts(pg_temp.emp('Tossou'), pg_temp.st('N'), array[current_date + 6])$$, '22023', null, 'plus rien après son départ');
+reset role;
+update public.employees set departure_date = null, departure_reason = null where last_name = 'Tossou';
+select is((pg_temp.sh('Tossou', current_date + 8)).status, 'PLANNED', 'départ annulé : la nuit revient');
+-- Départ antidaté : les heures déjà pointées restent visibles
+select pg_temp.open('Tossou', interval '10 hours');
+update public.attendances set clocked_out_at = now() - interval '2 hours' where employee_id = pg_temp.emp('Tossou') and clocked_out_at is null;
+insert into public.shifts (organization_id, facility_id, employee_id, shift_type_id, work_date, starts_at, ends_at)
+select organization_id, facility_id, id, pg_temp.st('G'), current_date, now() - interval '10 hours', now() - interval '1 hour' from public.employees where last_name = 'Tossou';
+select app.match_attendances(pg_temp.emp('Tossou'), now() - interval '11 hours', now());
+select ok((pg_temp.at('Tossou')).shift_id is not null, 'pointage rattaché');
+update public.employees set departure_date = current_date - 1, departure_reason = 'RESIGNATION' where last_name = 'Tossou';
+select ok((pg_temp.at('Tossou')).shift_id is null, 'détaché de l''horaire annulé, donc toujours lu');
+-- Dernière nuit : le départ se pointe le lendemain du dernier jour
+select pg_temp.open('Finances', interval '9 hours');
+update public.employees set departure_date = current_date - 1, departure_reason = 'RESIGNATION' where last_name = 'Finances';
+set local role authenticated;
+select pg_temp.login(9);
+select throws_ok($$select public.clock_in(true)$$, '22023', null, 'parti : plus d''arrivée');
+select lives_ok($$select public.clock_out()$$, 'mais il ferme sa dernière nuit');
 
 reset role;
 select throws_ok($$delete from public.attendances$$, '22023', null, 'un pointage ne s''efface pas');
