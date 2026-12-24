@@ -10,8 +10,8 @@ import { actionError, addDays, dayOf, formatShortDay, formatTime, isIsoDay, isUp
 import { appointmentPath, reschedulePath } from '../components/appointmentPaths'
 import { reminderText } from '../components/reminderText'
 import { StatusBadge } from '../components/StatusBadge'
-import { useAppointments, useConfirmAppointment, useReminders, useReminderSettings, useUnansweredCall } from '../hooks/useAppointments'
-import type { Appointment } from '../types'
+import { useAppointments, useConfirmAppointment, useReminders, useUnansweredCall } from '../hooks/useAppointments'
+import type { Appointment, ReminderState } from '../types'
 
 const DAYS_AHEAD = 7
 
@@ -46,7 +46,6 @@ export function CallsPage() {
   const days = Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(tomorrow, i))
   const param = params.get('jour')
   const day = isIsoDay(param) && days.includes(param) ? param : tomorrow
-  const settings = useReminderSettings(facilityId)
   const reminders = useReminders(facilityId, day, day)
   const all = (query.data ?? []).filter((a) => a.can_manage)
   // Une ligne garde sa place tant qu'on ne reclasse pas : sinon la suivante monterait sous la souris
@@ -83,6 +82,7 @@ export function CallsPage() {
           {moved && <Button variant="outline" onClick={() => setPlaces({ day, version: places.version + 1, groups: {} })}>Reclasser la liste</Button>}
         </div>
         {query.isError && <p role="alert" className="text-sm text-red-800">{query.data ? 'Liste non actualisée : ' : ''}{query.error.message}</p>}
+        {reminders.isError && <p role="alert" className="text-sm text-red-800">État des rappels automatiques non actualisé : {reminders.error.message}</p>}
         {query.isPending ? (
           <p className="text-slate-600">Chargement…</p>
         ) : query.data && rows.length === 0 ? (
@@ -93,8 +93,7 @@ export function CallsPage() {
             <section key={`${day}-${places.version}-${key}`} aria-label={title}>
               <h2 className="border-b border-slate-200 pb-1 font-semibold text-(--mod)">{title} ({list.length})</h2>
               <ul className="divide-y divide-slate-100">{list.map((a) => (
-                <CallRow key={a.id} appointment={a} backTo={here} now={now}
-                  reminder={reminderText(reminders.data?.find((r) => r.appointment_id === a.id), settings.data?.is_enabled === true)} />
+                <CallRow key={a.id} appointment={a} backTo={here} now={now} state={reminders.data?.find((r) => r.appointment_id === a.id)} />
               ))}</ul>
             </section>
           )
@@ -104,12 +103,13 @@ export function CallsPage() {
   )
 }
 
-function CallRow({ appointment: a, backTo, now, reminder }: { appointment: Appointment; backTo: string; now: number; reminder: string | null }) {
+function CallRow({ appointment: a, backTo, now, state }: { appointment: Appointment; backTo: string; now: number; state: ReminderState | undefined }) {
   const confirm = useConfirmAppointment()
   const call = useUnansweredCall()
   const busy = confirm.isPending || call.isPending
   const target = { id: a.id, updatedAt: a.updated_at }
   const deceased = a.patient_status === 'DECEASED'
+  const reminder = reminderText(state, a.status)
   const open = isUpcoming(a)
   const waiting = open && a.status === 'SCHEDULED' && !deceased
   const name = `${a.last_name} ${a.first_name}`
@@ -131,7 +131,11 @@ function CallRow({ appointment: a, backTo, now, reminder }: { appointment: Appoi
             : <span className="text-slate-600">Pas de téléphone dans la fiche</span>}
         {open && !deceased && a.practitioner_absent && <strong className="block text-xs text-amber-900">Praticien absent ou agenda fermé : proposez une autre date.</strong>}
         {a.last_call_at && <span className="block text-xs text-slate-700">{a.unanswered_calls} {a.unanswered_calls > 1 ? 'appels' : 'appel'} sans réponse, dernier : {formatFullDayTime(a.last_call_at)}</span>}
-        {open && !deceased && reminder && <span className="block text-xs text-slate-700">{reminder}</span>}
+        {!deceased && reminder && (
+          <span className="block text-xs text-slate-700">
+            {reminder}{state?.plan === 'ASK' && <> (<Link to={appointmentPath(a.id, backTo)} className="text-(--mod) underline">le noter</Link>)</>}
+          </span>
+        )}
         {a.notes && <span className="block text-xs text-slate-600">{a.notes}</span>}
       </div>
       {a.status !== 'SCHEDULED' && <StatusBadge status={a.status} />}

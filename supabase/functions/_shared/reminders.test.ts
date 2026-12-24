@@ -12,40 +12,62 @@ const envOf = (values: Record<string, string>) => (name: string) => values[name]
 const ACCOUNT = envOf({ WHATSAPP_TOKEN: 'jeton', WHATSAPP_PHONE_NUMBER_ID: '555' })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
-function fakeRpc(claimed: Reminder[] = []) {
+/** Rend un rappel à la fois, comme la base. */
+function fakeRpc(claimed: Reminder[] = [], fail?: (name: string) => boolean) {
+  const queue = [...claimed]
   const calls: [string, Record<string, unknown>][] = []
   const rpc = (async (name: string, args: Record<string, unknown>) => {
     calls.push([name, args])
-    return name === 'claim_appointment_reminders' ? claimed : null
+    if (fail?.(name)) throw new Error('base injoignable')
+    return name === 'claim_appointment_reminders' ? queue.splice(0, 1) : null
   }) as Rpc
   return { rpc, calls }
 }
 
 describe('envoi des rappels', () => {
-  it('note chaque résultat ; sans réponse, le message n’est ni renvoyé ni rendu', async () => {
-    const { rpc, calls } = fakeRpc([reminder('r1'), reminder('r2'), reminder('r3')])
-    const results: SendResult[] = [{ kind: 'sent', messageId: 'wamid.1' }, { kind: 'refused', error: '131026 : x' }, { kind: 'unknown' }]
+  const named = (calls: [string, Record<string, unknown>][], name: string) => calls.filter(([n]) => n === name).map(([, args]) => args)
+  const three = [reminder('r1'), reminder('r2'), reminder('r3')]
+
+  it('prend les rappels un par un et note chaque résultat ; sans réponse, le message n’est pas renvoyé', async () => {
+    const { rpc, calls } = fakeRpc(three)
+    const results: SendResult[] = [{ kind: 'unknown' }, { kind: 'refused', error: '131026 : x' }, { kind: 'sent', messageId: 'wamid.1' }]
     expect(await sendReminders(rpc, 'WHATSAPP', async () => results.shift()!)).toEqual({ sent: 1, refused: 1, problem: null })
-    expect(calls.slice(1)).toEqual([
-      ['record_reminder_status', { p_reminder_id: 'r1', p_status: 'SENT', p_provider_message_id: 'wamid.1' }],
-      ['record_reminder_status', { p_reminder_id: 'r2', p_status: 'FAILED', p_error: '131026 : x' }],
-      ['record_reminder_run', { p_channel: 'WHATSAPP', p_problem: null }],
+    expect(calls.map(([name]) => name).slice(0, 3)).toEqual(['claim_appointment_reminders', 'claim_appointment_reminders', 'record_reminder_status'])
+    expect(named(calls, 'record_reminder_status')).toEqual([
+      { p_reminder_id: 'r2', p_status: 'FAILED', p_error: '131026 : x' },
+      { p_reminder_id: 'r3', p_status: 'SENT', p_provider_message_id: 'wamid.1' },
     ])
+    expect(calls.at(-1)).toEqual(['record_reminder_run', { p_channel: 'WHATSAPP', p_problem: null, p_sent: 1 }])
   })
 
-  it('compte bloqué : on s’arrête, on rend le reste et on note la panne', async () => {
-    const { rpc, calls } = fakeRpc([reminder('r1'), reminder('r2'), reminder('r3')])
-    const send = vi.fn<() => Promise<SendResult>>().mockResolvedValueOnce({ kind: 'sent', messageId: null }).mockResolvedValue({ kind: 'blocked', error: '190 : clé expirée' })
+  it('compte bloqué : on s’arrête au deuxième refus, les messages attendent, la panne est notée', async () => {
+    const { rpc, calls } = fakeRpc(three)
+    const send = vi.fn<() => Promise<SendResult>>().mockResolvedValue({ kind: 'blocked', error: '190 : clé expirée' })
     await sendReminders(rpc, 'WHATSAPP', send)
     expect(send).toHaveBeenCalledTimes(2)
-    expect(calls).toContainEqual(['release_appointment_reminders', { p_reminder_ids: ['r2', 'r3'] }])
-    expect(calls.at(-1)).toEqual(['record_reminder_run', { p_channel: 'WHATSAPP', p_problem: '190 : clé expirée' }])
+    expect(named(calls, 'record_reminder_status').map((c) => c.p_status)).toEqual(['WAITING', 'WAITING'])
+    expect(calls.at(-1)).toEqual(['record_reminder_run', { p_channel: 'WHATSAPP', p_problem: '190 : clé expirée', p_sent: 0 }])
   })
 
-  it('rien à envoyer : la panne notée avant reste affichée', async () => {
-    const { rpc, calls } = fakeRpc([])
-    await sendReminders(rpc, 'WHATSAPP', async () => ({ kind: 'unknown' }))
-    expect(calls).toHaveLength(1)
+  it('un seul message fautif n’arrête pas les autres', async () => {
+    const { rpc } = fakeRpc(three)
+    const send = vi.fn<() => Promise<SendResult>>().mockResolvedValueOnce({ kind: 'blocked', error: '100 : x' }).mockResolvedValue({ kind: 'sent', messageId: null })
+    expect(await sendReminders(rpc, 'WHATSAPP', send)).toEqual({ sent: 2, refused: 0, problem: null })
+  })
+
+  it('base injoignable en plein envoi : un seul message touché, panne notée', async () => {
+    const { rpc, calls } = fakeRpc(three, (name) => name === 'record_reminder_status')
+    const send = vi.fn<() => Promise<SendResult>>().mockResolvedValue({ kind: 'sent', messageId: null })
+    expect((await sendReminders(rpc, 'WHATSAPP', send)).problem).toContain('envoi interrompu')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(named(calls, 'record_reminder_status')).toHaveLength(2)
+  })
+
+  it('s’arrête au bout du temps permis', async () => {
+    let time = 0
+    const send = vi.fn<() => Promise<SendResult>>().mockImplementation(async () => { time += 50_000; return { kind: 'sent', messageId: null } })
+    await sendReminders(fakeRpc(three).rpc, 'WHATSAPP', send, () => time)
+    expect(send).toHaveBeenCalledTimes(2)
   })
 
   it('WhatsApp : seulement la clinique, le jour, l’heure et le téléphone', async () => {
@@ -67,9 +89,11 @@ describe('envoi des rappels', () => {
     const answer = (response: Response) => whatsAppSender(ACCOUNT, async () => response)!(reminder())
     expect((await answer(json({ error: { code: 190, message: 'expired' } }, 401))).kind).toBe('blocked')
     expect((await answer(json({ error: { code: 131042, message: 'payment' } }, 400))).kind).toBe('blocked')
-    expect((await answer(json({}, 503))).kind).toBe('blocked')
+    expect((await answer(json({ error: { code: 0, message: 'auth' } }, 401))).kind).toBe('blocked')
+    expect((await answer(json({}, 500))).kind).toBe('blocked')
     expect(await answer(json({ error: { code: 131026, message: 'undeliverable' } }, 400))).toEqual({ kind: 'refused', error: '131026 : undeliverable' })
     expect(await whatsAppSender(ACCOUNT, async () => { throw new Error('réseau') })!(reminder())).toEqual({ kind: 'unknown' })
+    expect((await whatsAppSender(ACCOUNT, async () => { throw new TypeError('error trying to connect: dns error') })!(reminder())).kind).toBe('blocked')
     expect(whatsAppSender(envOf({}))).toBeNull()
   })
 })
@@ -106,21 +130,24 @@ describe('nouvelles reçues de WhatsApp', () => {
       statuses: [
         { status: 'delivered', id: 'wamid.1', biz_opaque_callback_data: ID },
         { status: 'failed', id: 'wamid.1', biz_opaque_callback_data: ID, errors: [{ code: 131026, title: 'Undeliverable' }] },
+        { status: 'failed', id: 'wamid.2', biz_opaque_callback_data: ID, errors: [{ code: 131042, title: 'Payment' }] },
         { status: 'sent', id: 'wamid.9', biz_opaque_callback_data: 'autre logiciel' },
       ],
       messages: [{ from: '2290197001122', text: { body: 'Stop.' } }, { from: '2290197001133', text: { body: 'Merci, je viendrai' } }],
     })
     expect((await handleWebhook(await post(body), env, () => rpc)).status).toBe(200)
     expect(calls).toEqual([
-      ['record_reminder_status', { p_reminder_id: ID, p_status: 'DELIVERED', p_provider_message_id: 'wamid.1', p_error: null }],
+      ['record_reminder_status', { p_reminder_id: ID, p_status: 'DELIVERED', p_provider_message_id: 'wamid.1' }],
       ['record_reminder_status', { p_reminder_id: ID, p_status: 'FAILED', p_provider_message_id: 'wamid.1', p_error: '131026 : Undeliverable' }],
+      ['record_reminder_status', { p_reminder_id: ID, p_status: 'WAITING', p_provider_message_id: 'wamid.2', p_error: '131042 : Payment' }],
+      ['record_reminder_run', { p_channel: 'WHATSAPP', p_problem: '131042 : Payment' }],
       ['stop_reminders_for_phone', { p_phone: '2290197001122' }],
     ])
   })
 
   it('reconnaît STOP, pas une phrase qui le contient', () => {
-    expect(['STOP', ' stop ! ', 'Arrêt', 'arrêtez'].every(isStop)).toBe(true)
-    expect(['Ne pas stopper', 'arrêt de bus ?', '', 'ok'].some(isStop)).toBe(false)
+    expect(['STOP', ' stop ! ', 'Arrêt', 'arrêtez', 'Stop merci', 'STOP STOP', 'Je veux arrêter'].every(isStop)).toBe(true)
+    expect(['Ne pas stopper', 'Je descends à l’arrêt de bus', '', 'ok'].some(isStop)).toBe(false)
   })
 })
 

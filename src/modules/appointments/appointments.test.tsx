@@ -14,7 +14,7 @@ import { hoursError, summarizeHours } from './components/openingHours'
 import { reminderText } from './components/reminderText'
 import * as appointmentService from './services/appointmentService'
 import * as reminderService from './services/reminderService'
-import type { Appointment, Practitioner, ReminderSettings, ReminderState } from './types'
+import type { Appointment, Consent, Practitioner, ReminderSettings, ReminderState } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -76,10 +76,12 @@ function appointment(over: Partial<Appointment> = {}): Appointment {
 }
 
 const SETTINGS: ReminderSettings = {
-  is_enabled: false, send_from: '09:00:00', updated_at: null, connected: false, facility_phone: null, last_run_at: null, whatsapp_problem: null, sms_problem: null,
+  is_enabled: false, send_from: '09:00:00', updated_at: null, connected: false, working: false, sms_available: false,
+  facility_phone: null, last_sent_at: null, problem: null,
 }
+const NOT_ASKED: Consent = { accepts: null, stopped_at: null, phone_ok: true }
 function reminder(over: Partial<ReminderState> = {}): ReminderState {
-  return { appointment_id: 'a1', accepts: true, phone_ok: true, channel: null, status: null, status_at: null, error: null, ...over }
+  return { appointment_id: 'a1', plan: null, channel: null, status: null, status_at: null, ...over }
 }
 
 function loginAs(user: UserContext) {
@@ -100,7 +102,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   reminders.getReminderSettings.mockResolvedValue(SETTINGS)
   reminders.listReminders.mockResolvedValue([])
-  reminders.getReminderConsent.mockResolvedValue(null)
+  reminders.getReminderConsent.mockResolvedValue(NOT_ASKED)
   reminders.setReminderConsent.mockResolvedValue(undefined)
   reminders.saveReminderSettings.mockResolvedValue(undefined)
   patients.getPatient.mockResolvedValue({ patient: PATIENT, contact: null })
@@ -579,15 +581,16 @@ describe('rappels automatiques', () => {
   const ADMIN: UserContext = { ...BASE_USER, userId: 'u-admin', displayName: 'Admin', permissions: ['admin.manage_settings'] }
 
   it('dit où en est le rappel', () => {
-    expect(reminderText(undefined, true)).toBeNull()
-    expect(reminderText(reminder(), false)).toBeNull()
-    expect(reminderText(reminder(), true)).toBe('Rappel automatique prévu la veille')
-    expect(reminderText(reminder({ accepts: null }), true)).toContain('accord à demander')
-    expect(reminderText(reminder({ accepts: false }), true)).toContain('a refusé')
-    expect(reminderText(reminder({ phone_ok: false }), true)).toContain('numéro absent')
-    expect(reminderText(reminder({ channel: 'SMS', status: 'FAILED' }), true)).toBe('Rappel SMS pas arrivé : appelez le patient')
-    // Un message déjà parti reste affiché, même éteint ou refusé depuis.
-    expect(reminderText(reminder({ accepts: false, channel: 'WHATSAPP', status: 'READ' }), false)).toBe('Rappel WhatsApp lu par le patient')
+    expect(reminderText(undefined, 'SCHEDULED')).toBeNull()
+    expect(reminderText(reminder({ plan: 'OFF' }), 'SCHEDULED')).toBeNull()
+    expect(reminderText(reminder({ plan: 'PLANNED' }), 'CONFIRMED')).toBe('Rappel automatique prévu la veille')
+    expect(reminderText(reminder({ plan: 'PLANNED' }), 'CANCELLED')).toBeNull()
+    expect(reminderText(reminder({ plan: 'LATE' }), 'SCHEDULED')).toContain('trop tard : appelez le patient')
+    expect(reminderText(reminder({ plan: 'BROKEN' }), 'SCHEDULED')).toContain('en panne : appelez le patient')
+    // La consigne d'appeler ne vaut que pour un rendez-vous à venir.
+    expect(reminderText(reminder({ channel: 'SMS', status: 'FAILED' }), 'SCHEDULED')).toBe('Rappel SMS pas arrivé : appelez le patient')
+    expect(reminderText(reminder({ channel: 'SMS', status: 'FAILED' }), 'COMPLETED')).toBe('Rappel SMS pas arrivé')
+    expect(reminderText(reminder({ channel: 'WHATSAPP', status: 'READ' }), 'CANCELLED')).toContain('vérifiez que le patient sait')
   })
 
   it('l’accueil note l’accord sur le rendez-vous ; sans droit, on le lit seulement', async () => {
@@ -596,13 +599,27 @@ describe('rappels automatiques', () => {
     service.listAppointments.mockResolvedValue([appointment({ starts_at: at(tomorrow, '08:00'), ends_at: at(tomorrow, '08:20') })])
     renderAt('/rendez-vous/a1')
     expect(await screen.findByText('à demander au patient')).toBeInTheDocument()
-    reminders.getReminderConsent.mockResolvedValue(true)
+    reminders.getReminderConsent.mockResolvedValue({ ...NOT_ASKED, accepts: true })
     await userEvent.click(screen.getByRole('button', { name: 'Accepte' }))
-    expect(reminders.setReminderConsent.mock.calls[0][0]).toEqual({ patientId: 'p1', accepts: true })
+    expect(reminders.setReminderConsent.mock.calls[0][0]).toEqual({ patientId: 'p1', accepts: true, confirmed: false })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Accepte' })).toHaveAttribute('aria-pressed', 'true'))
     // Rappuyer sur le choix déjà noté n'envoie rien.
     await userEvent.click(screen.getByRole('button', { name: 'Accepte' }))
     expect(reminders.setReminderConsent).toHaveBeenCalledTimes(1)
+  })
+
+  it('numéro qui a répondu STOP : l’accord demande une confirmation', async () => {
+    loginAs(ACCUEIL)
+    const tomorrow = addDays(TODAY, 1)
+    service.listAppointments.mockResolvedValue([appointment({ starts_at: at(tomorrow, '08:00'), ends_at: at(tomorrow, '08:20') })])
+    reminders.getReminderConsent.mockResolvedValue({ accepts: false, stopped_at: at(TODAY, '09:00'), phone_ok: true })
+    reminders.setReminderConsent.mockRejectedValueOnce(new ServiceError('Ce numéro a répondu STOP.', '22023', 'CONFIRM:STOPPED'))
+    renderAt('/rendez-vous/a1')
+    expect(await screen.findByText(/Ce numéro a répondu STOP le/)).toBeInTheDocument()
+    expect(await screen.findByText(/ne promettez pas de message/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Accepte' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Le patient les redemande' }))
+    expect(reminders.setReminderConsent.mock.calls[1][0]).toEqual({ patientId: 'p1', accepts: true, confirmed: true })
   })
 
   it('l’anesthésiste lit l’accord sans pouvoir le changer', async () => {
@@ -618,11 +635,17 @@ describe('rappels automatiques', () => {
     loginAs(ACCUEIL)
     const tomorrow = addDays(TODAY, 1)
     service.listAppointments.mockResolvedValue([appointment({ starts_at: at(tomorrow, '08:00'), ends_at: at(tomorrow, '08:20') })])
-    reminders.getReminderSettings.mockResolvedValue({ ...SETTINGS, is_enabled: true, connected: true })
     reminders.listReminders.mockResolvedValue([reminder({ channel: 'WHATSAPP', status: 'DELIVERED' })])
     renderAt('/rendez-vous/appels')
     expect(await screen.findByText('Rappel WhatsApp arrivé sur le téléphone')).toBeInTheDocument()
     expect(reminders.listReminders).toHaveBeenCalledWith('f1', tomorrow, tomorrow)
+  })
+
+  it('état des rappels illisible : on le dit au lieu de se taire', async () => {
+    loginAs(ACCUEIL)
+    reminders.listReminders.mockRejectedValue(new ServiceError('Réseau coupé'))
+    renderAt('/rendez-vous/appels')
+    expect(await screen.findByText(/État des rappels automatiques non actualisé/, {}, { timeout: 5000 })).toBeInTheDocument()
   })
 
   it('l’administrateur arrive sur les réglages ; sans compte relié, impossible d’allumer', async () => {
@@ -637,9 +660,18 @@ describe('rappels automatiques', () => {
     expect(service.listAppointments).not.toHaveBeenCalled()
   })
 
-  it('compte relié : allumer ; réglage changé par un collègue : version relue, message gardé', async () => {
+  it('l’administrateur ne lit pas les rendez-vous des patients', async () => {
     loginAs(ADMIN)
-    const linked = { ...SETTINGS, connected: true, facility_phone: '01 21 00 00 00', updated_at: 'v1', whatsapp_problem: '190 : clé expirée' }
+    renderAt('/rendez-vous/a1')
+    await waitFor(() => expect(auth.loadUserContext).toHaveBeenCalled())
+    expect(await screen.findByText(/ne donne pas accès aux rendez-vous/)).toBeInTheDocument()
+    expect(service.listAppointments).not.toHaveBeenCalled()
+    expect(reminders.listReminders).not.toHaveBeenCalled()
+  })
+
+  it('compte relié : panne visible ; réglage changé par un collègue : version relue, message gardé', async () => {
+    loginAs(ADMIN)
+    const linked = { ...SETTINGS, connected: true, is_enabled: true, facility_phone: '01 21 00 00 00', updated_at: 'v1', problem: 'WHATSAPP : 190 : clé expirée' }
     reminders.getReminderSettings.mockResolvedValueOnce(linked).mockResolvedValue({ ...linked, updated_at: 'v2', send_from: '10:00:00' })
     reminders.saveReminderSettings.mockRejectedValueOnce(new ServiceError('Ces réglages ont été modifiés entre-temps. Rechargez-les.', '40001'))
     renderAt('/rendez-vous/rappels')
@@ -647,10 +679,10 @@ describe('rappels automatiques', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Envoyer les rappels automatiques' }))
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(screen.getByLabelText('Envoyer la veille à partir de')).toHaveValue('10:00'))
-    expect(screen.getByText(/Un collègue venait de changer ces réglages/)).toBeInTheDocument()
+    expect(screen.getByText(/Ces réglages ont changé entre-temps/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('checkbox', { name: 'Envoyer les rappels automatiques' }))
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    expect(await screen.findByText(/Les rappels sont allumés/)).toBeInTheDocument()
-    expect(reminders.saveReminderSettings.mock.calls[1][0]).toMatchObject({ isEnabled: true, sendFrom: '10:00', updatedAt: 'v2' })
+    expect(await screen.findByText(/Réglages enregistrés. Les rappels sont éteints/)).toBeInTheDocument()
+    expect(reminders.saveReminderSettings.mock.calls[1][0]).toMatchObject({ isEnabled: false, sendFrom: '10:00', phone: null, updatedAt: 'v2' })
   })
 })

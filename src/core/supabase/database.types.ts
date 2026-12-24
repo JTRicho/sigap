@@ -219,14 +219,14 @@ isOneToOne: false
                   ]
                 },"appointment_reminders": {
                   Row: {
-                    "appointment_id": string,"channel": string,"claimed_at": string,"error": string | null,"facility_id": string,"id": string,"organization_id": string,"provider_message_id": string | null,"status": string,"status_at": string
+                    "appointment_id": string,"channel": string,"claimed_at": string,"error": string | null,"facility_id": string,"first_claimed_at": string,"id": string,"next_try_at": string | null,"organization_id": string,"provider_message_id": string | null,"status": string,"status_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "appointment_id": string,"channel": string,"claimed_at"?: string,"error"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"provider_message_id"?: string | null,"status"?: string,"status_at"?: string
+                    "appointment_id": string,"channel": string,"claimed_at"?: string,"error"?: string | null,"facility_id": string,"first_claimed_at"?: string,"id"?: string,"next_try_at"?: string | null,"organization_id": string,"provider_message_id"?: string | null,"status"?: string,"status_at"?: string
                   }
                   Update: {
-                    "appointment_id"?: string,"channel"?: string,"claimed_at"?: string,"error"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"provider_message_id"?: string | null,"status"?: string,"status_at"?: string
+                    "appointment_id"?: string,"channel"?: string,"claimed_at"?: string,"error"?: string | null,"facility_id"?: string,"first_claimed_at"?: string,"id"?: string,"next_try_at"?: string | null,"organization_id"?: string,"provider_message_id"?: string | null,"status"?: string,"status_at"?: string
                   }
                   Relationships: [
                     {
@@ -2561,14 +2561,14 @@ isOneToOne: false
                   ]
                 },"patient_reminder_consents": {
                   Row: {
-                    "accepts": boolean,"created_at": string,"created_by": string | null,"id": string,"organization_id": string,"patient_id": string,"source": string,"updated_at": string,"updated_by": string | null
+                    "accepts": boolean,"created_at": string,"created_by": string | null,"id": string,"organization_id": string,"patient_id": string,"phone": string | null,"source": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepts": boolean,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id": string,"patient_id": string,"source"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "accepts": boolean,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id": string,"patient_id": string,"phone"?: string | null,"source"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "accepts"?: boolean,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id"?: string,"patient_id"?: string,"source"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "accepts"?: boolean,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id"?: string,"patient_id"?: string,"phone"?: string | null,"source"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3766,6 +3766,20 @@ isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
+                  ]
+                },"reminder_stopped_phones": {
+                  Row: {
+                    "phone": string,"stopped_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "phone": string,"stopped_at"?: string
+                  }
+                  Update: {
+                    "phone"?: string,"stopped_at"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"role_permissions": {
                   Row: {
@@ -5947,9 +5961,14 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"get_reminder_consent":
+{ Args: { "p_patient_id": string }; Returns: {
+              "accepts": boolean,"phone_ok": boolean,"stopped_at": string
+            }[]
+                           },
 "get_reminder_settings":
 { Args: { "p_facility_id": string }; Returns: {
-              "connected": boolean,"facility_phone": string,"is_enabled": boolean,"last_run_at": string,"send_from": string,"sms_problem": string,"updated_at": string,"whatsapp_problem": string
+              "connected": boolean,"facility_phone": string,"is_enabled": boolean,"last_sent_at": string,"problem": string,"send_from": string,"sms_available": boolean,"updated_at": string,"working": boolean
             }[]
                            },
 "hand_over_emergency_visit":
@@ -6014,7 +6033,7 @@ isOneToOne: false
                            },
 "list_appointment_reminders":
 { Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
-              "accepts": boolean,"appointment_id": string,"channel": string,"error": string,"phone_ok": boolean,"status": string,"status_at": string
+              "appointment_id": string,"channel": string,"plan": string,"status": string,"status_at": string
             }[]
                            },
 "list_appointments":
@@ -6995,7 +7014,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "record_reminder_run":
-{ Args: { "p_channel": string,"p_problem"?: string }; Returns: undefined
+{ Args: { "p_channel": string,"p_problem"?: string,"p_sent"?: number }; Returns: undefined
                            },
 "record_reminder_status":
 { Args: { "p_error"?: string,"p_provider_message_id"?: string,"p_reminder_id": string,"p_status": string }; Returns: undefined
@@ -7260,9 +7279,6 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
-"release_appointment_reminders":
-{ Args: { "p_reminder_ids": (string)[] }; Returns: undefined
-                           },
 "request_admission":
 { Args: { "p_admission_type": string,"p_attending_doctor_id": string,"p_delivery_id"?: string,"p_encounter_id"?: string,"p_expected_discharge_date"?: string,"p_facility_id": string,"p_notes"?: string,"p_patient_id": string,"p_reason": string,"p_service_id": string,"p_surgery_id"?: string }; Returns: {
               "admission_number": string,
@@ -8585,7 +8601,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "set_reminder_consent":
-{ Args: { "p_accepts": boolean,"p_patient_id": string }; Returns: undefined
+{ Args: { "p_accepts": boolean,"p_confirmed"?: boolean,"p_patient_id": string }; Returns: undefined
                            },
 "set_room_night_rate":
 { Args: { "p_room_type": string,"p_service_catalog_id": string }; Returns: {

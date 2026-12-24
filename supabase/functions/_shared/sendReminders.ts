@@ -15,40 +15,69 @@ export interface Reminder {
 
 export type SendResult =
   | { kind: 'sent'; messageId: string | null }
-  /** Ce message est refusé (numéro sans WhatsApp…) : on passe au moyen suivant. */
+  /** Ce patient ne peut pas le recevoir (numéro sans WhatsApp…) : on passe au moyen suivant. */
   | { kind: 'refused'; error: string }
-  /** Le compte est bloqué (clé, facture, limite) : rien ne part, on réessaiera plus tard. */
+  /** Sûrement pas parti (clé, facture, limite, service en panne) : on réessaiera plus tard. */
   | { kind: 'blocked'; error: string }
   /** Pas de réponse : le message est peut-être parti. On ne le renvoie pas. */
   | { kind: 'unknown' }
 
 export type Sender = (reminder: Reminder) => Promise<SendResult>
 
-const BATCH = 20
+/** Un passage dure au plus 90 secondes ; le suivant vient cinq minutes plus tard. */
+const TIME_BUDGET = 90_000
+/** Un seul ennui peut venir d'un message ; deux de suite viennent du compte ou du réseau. */
+const MAX_TROUBLES = 2
 
-/** Prend les rappels dus et les envoie un par un. S'arrête si le compte est bloqué. */
-export async function sendReminders(rpc: Rpc, channel: Channel, send: Sender): Promise<{ sent: number; refused: number; problem: string | null }> {
-  const reminders = await rpc<Reminder[]>('claim_appointment_reminders', { p_channel: channel, p_limit: BATCH })
+/**
+ * Envoie les rappels dus, un par un : chacun n'est pris qu'au moment de partir, une coupure n'en perd donc qu'un,
+ * et une annulation ou un STOP reçu entre-temps est respecté.
+ */
+export async function sendReminders(
+  rpc: Rpc, channel: Channel, send: Sender, now: () => number = Date.now,
+): Promise<{ sent: number; refused: number; problem: string | null }> {
+  const end = now() + TIME_BUDGET
   let sent = 0
   let refused = 0
+  let troubles = 0
   let problem: string | null = null
-  for (const [index, reminder] of reminders.entries()) {
-    const result = await send(reminder)
-    if (result.kind === 'blocked') {
-      problem = result.error
-      await rpc('release_appointment_reminders', { p_reminder_ids: reminders.slice(index).map((r) => r.reminder_id) })
-      break
+  try {
+    while (now() < end && troubles < MAX_TROUBLES) {
+      const [reminder] = await rpc<Reminder[]>('claim_appointment_reminders', { p_channel: channel })
+      if (!reminder) break
+      const result = await send(reminder)
+      const p_reminder_id = reminder.reminder_id
+      if (result.kind === 'sent') {
+        sent++
+        troubles = 0
+        problem = null
+        await record(rpc, { p_reminder_id, p_status: 'SENT', p_provider_message_id: result.messageId })
+      } else if (result.kind === 'refused') {
+        refused++
+        troubles = 0
+        await record(rpc, { p_reminder_id, p_status: 'FAILED', p_error: result.error })
+      } else {
+        troubles++
+        problem = result.kind === 'blocked' ? result.error : 'pas de réponse du service'
+        if (result.kind === 'blocked') await record(rpc, { p_reminder_id, p_status: 'WAITING', p_error: result.error })
+      }
     }
-    if (result.kind === 'unknown') continue
-    if (result.kind === 'sent') sent++
-    else refused++
-    await rpc('record_reminder_status', result.kind === 'sent'
-      ? { p_reminder_id: reminder.reminder_id, p_status: 'SENT', p_provider_message_id: result.messageId }
-      : { p_reminder_id: reminder.reminder_id, p_status: 'FAILED', p_error: result.error })
+  } catch (error) {
+    problem = `envoi interrompu : ${error instanceof Error ? error.message : String(error)}`
   }
-  // Sans rien à envoyer, on ne sait pas si la panne est réglée : on garde la précédente.
-  if (reminders.length > 0) await rpc('record_reminder_run', { p_channel: channel, p_problem: problem })
+  // Un seul ennui au milieu d'envois réussis n'est pas une panne du compte.
+  if (sent > 0 && troubles < MAX_TROUBLES && !problem?.startsWith('envoi interrompu')) problem = null
+  await rpc('record_reminder_run', { p_channel: channel, p_problem: problem, p_sent: sent })
   return { sent, refused, problem }
+}
+
+/** Le message est déjà parti : on essaie deux fois de le noter. */
+async function record(rpc: Rpc, args: Record<string, unknown>): Promise<void> {
+  try {
+    await rpc('record_reminder_status', args)
+  } catch {
+    await rpc('record_reminder_status', args)
+  }
 }
 
 /** « 2026-12-25 » → « vendredi 25 décembre » */
@@ -91,24 +120,29 @@ export function whatsAppSender(env: Env, fetcher: typeof fetch = fetch): Sender 
         }),
       })
       body = await response.json()
-    } catch {
-      return { kind: 'unknown' }
+    } catch (error) {
+      // Connexion jamais établie : rien n'est parti. Toute autre coupure laisse un doute.
+      return isConnectError(error) ? { kind: 'blocked', error: 'service injoignable' } : { kind: 'unknown' }
     }
     if (response.ok) return { kind: 'sent', messageId: body.messages?.[0]?.id ?? null }
-    const error = `${body.error?.code ?? response.status} : ${body.error?.message ?? 'message refusé'}`
-    return { kind: ACCOUNT_ERRORS.includes(body.error?.code ?? response.status) ? 'blocked' : 'refused', error }
+    const code = body.error?.code ?? response.status
+    return { kind: isRecipientError(code) ? 'refused' : 'blocked', error: `${code} : ${body.error?.message ?? 'message refusé'}` }
   }
 }
+
+function isConnectError(error: unknown): boolean {
+  return error instanceof Error && error.name !== 'TimeoutError' && /dns error|tcp connect|error trying to connect|connection refused/i.test(`${error.message} ${String(error.cause ?? '')}`)
+}
+
 /**
- * Erreurs du compte, pas du patient : clé (190, 10, 200, 401, 131005), limite d'envoi (4, 429, 80007, 130429, 131048),
- * facture (131042), compte suspendu ou pas inscrit (368, 131031, 133010), modèle de message absent ou mal rempli
- * (100, 131008, 132000 à 132016), service en panne (131016, 131057, 503).
- * Toute autre erreur (numéro sans WhatsApp, 131026…) ne vaut que pour ce message.
+ * Erreurs propres au patient : numéro sans WhatsApp (131026), numéro de l'expéditeur (131021), hors liste d'essai (131030),
+ * bloqué (130403), écarté par Meta (130472, 131049), messages refusés par le patient (131050).
+ * Toute autre erreur est traitée comme une panne : on attend et on prévient, au lieu de perdre les rappels.
  */
-const ACCOUNT_ERRORS = [
-  4, 10, 100, 190, 200, 368, 401, 403, 429, 503, 80007, 130429, 131005, 131008, 131016, 131031, 131042, 131048, 131057,
-  132000, 132001, 132005, 132007, 132012, 132015, 132016, 133010,
-]
+const RECIPIENT_ERRORS = [130403, 130472, 131021, 131026, 131030, 131049, 131050]
+export function isRecipientError(code: number | undefined): boolean {
+  return code !== undefined && RECIPIENT_ERRORS.includes(code)
+}
 
 /** Le fournisseur de SMS n'est pas encore choisi : quand il le sera, son envoi s'écrit ici. */
 export function smsSender(_env: Env): Sender | null {

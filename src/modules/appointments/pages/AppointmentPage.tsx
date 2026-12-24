@@ -13,7 +13,7 @@ import { CheckInButton } from '../components/CheckInButton'
 import { ReminderConsent } from '../components/ReminderConsent'
 import { reminderText } from '../components/reminderText'
 import { StatusBadge } from '../components/StatusBadge'
-import { useAppointments, useConfirmAppointment, useMarkNoShow, useReminders, useReminderSettings } from '../hooks/useAppointments'
+import { useAppointments, useConfirmAppointment, useMarkNoShow, useReminders } from '../hooks/useAppointments'
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -45,11 +45,10 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
   const [message, setMessage] = useState<string | null>(null)
   const a = query.data?.[0]
   const day = a ? dayOf(a.starts_at) : ''
-  const settings = useReminderSettings(facilityId)
   const reminders = useReminders(facilityId, day, day)
   const state = reminders.data?.find((r) => r.appointment_id === appointmentId)
-  // L'accord, demandé ou refusé, se lit déjà à côté.
-  const reminder = state?.status || state?.accepts ? reminderText(state, settings.data?.is_enabled === true) : null
+  // L'accord et le numéro se lisent déjà à côté.
+  const reminder = a && !['ASK', 'REFUSED', 'BAD_PHONE'].includes(state?.plan ?? '') ? reminderText(state, a.status) : null
   const backTo = safeReturn(params.get('retour'), a ? `/rendez-vous?jour=${dayOf(a.starts_at)}` : '/rendez-vous')
   const given = (location.state as { given?: boolean } | null)?.given === true && message === null && a !== undefined && isUpcoming(a)
   const busy = confirm.isPending || noShow.isPending
@@ -110,10 +109,11 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
               <Field label="Remplacé par"><Link to={appointmentPath(a.replaced_by_id)} className="underline">le rendez-vous du {formatAppointmentAt(a.replaced_starts_at)}</Link></Field>
             )}
           </dl>
-          {a.patient_status !== 'DECEASED' && (isUpcoming(a) || state?.status) && (
-            <div className="space-y-1">
+          {a.patient_status !== 'DECEASED' && (
+            <div className="space-y-1 empty:hidden">
               {isUpcoming(a) && !past && <ReminderConsent patientId={a.patient_id} />}
               {reminder && <p className="text-sm text-slate-700">{reminder}</p>}
+              {reminders.isError && <p role="alert" className="text-sm text-red-800">État du rappel non actualisé : {reminders.error.message}</p>}
             </div>
           )}
 

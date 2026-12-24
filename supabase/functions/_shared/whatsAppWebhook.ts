@@ -1,4 +1,5 @@
 import { type Env, type Rpc, sameText } from './database.ts'
+import { isRecipientError } from './sendReminders.ts'
 
 interface Status { status?: string; biz_opaque_callback_data?: string; id?: string; errors?: { code?: number; title?: string }[] }
 interface Message { from?: string; type?: string; text?: { body?: string }; button?: { text?: string } }
@@ -33,11 +34,17 @@ export async function handleWebhook(request: Request, env: Env, rpc: () => Rpc):
       const status = STATUSES[s.status ?? '']
       const id = s.biz_opaque_callback_data ?? ''
       if (!status || !UUID.test(id)) continue
+      const p_provider_message_id = s.id ?? null
+      if (status !== 'FAILED') {
+        await call('record_reminder_status', { p_reminder_id: id, p_status: status, p_provider_message_id })
+        continue
+      }
       const e = s.errors?.[0]
-      await call('record_reminder_status', {
-        p_reminder_id: id, p_status: status, p_provider_message_id: s.id ?? null,
-        p_error: status === 'FAILED' ? `${e?.code ?? ''} : ${e?.title ?? 'message non remis'}` : null,
-      })
+      const error = `${e?.code ?? '?'} : ${e?.title ?? 'message non remis'}`
+      const refused = isRecipientError(e?.code)
+      await call('record_reminder_status', { p_reminder_id: id, p_status: refused ? 'FAILED' : 'WAITING', p_provider_message_id, p_error: error })
+      // Meta accepte parfois l'envoi, puis annonce que le compte est bloqué (facture, limite…).
+      if (!refused) await call('record_reminder_run', { p_channel: 'WHATSAPP', p_problem: error })
     }
     for (const m of value?.messages ?? []) {
       if (m.from && isStop(m.text?.body ?? m.button?.text ?? '')) await call('stop_reminders_for_phone', { p_phone: m.from })
@@ -46,9 +53,11 @@ export async function handleWebhook(request: Request, env: Env, rpc: () => Rpc):
   return new Response('OK')
 }
 
-/** « STOP », « Stop. », « arrêt » : le message entier, pas un mot dans une phrase. */
+/** « STOP », « Stop merci », « Je veux arrêter » : un message court qui commence ou finit par ce mot. */
 export function isStop(text: string): boolean {
-  return /^(stop|arret|arreter|arretez)$/.test(text.normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase())
+  const words = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+/g) ?? []
+  const stop = (word: string | undefined) => /^(stop|arret|arreter|arretez)$/.test(word ?? '')
+  return words.length <= 4 && (stop(words[0]) || stop(words.at(-1)))
 }
 
 async function isSigned(body: string, header: string | null, secret: string): Promise<boolean> {

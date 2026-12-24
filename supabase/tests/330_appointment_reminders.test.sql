@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(71);
+select plan(99);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -68,7 +68,7 @@ select pg_temp.login(4);
 select throws_ok($$select * from public.get_reminder_settings(pg_temp.fac())$$, '42501', null, 'le caissier ne lit pas les réglages');
 select pg_temp.login(1);
 select throws_ok($$select public.save_reminder_settings(pg_temp.fac(), true, '09:00', '01 21 00 00 00')$$, '22023', 'L''envoi des messages n''est pas encore relié : les rappels ne peuvent pas être allumés.', 'impossible d''allumer sans compte relié');
-select throws_ok($$select public.save_reminder_settings(pg_temp.fac(), false, '05:00', null)$$, '22023', 'Choisissez une heure d''envoi entre 7 h et 18 h.', 'pas de message la nuit');
+select throws_ok($$select public.save_reminder_settings(pg_temp.fac(), false, '05:00', null)$$, '22023', 'Choisissez une heure d''envoi entre 7 h et 17 h.', 'pas de message la nuit');
 reset role;
 select vault.create_secret('http://127.0.0.1:9', 'reminders_project_url');
 select is(app.reminders_connected(), false, 'une adresse sans mot de passe ne suffit pas');
@@ -80,6 +80,10 @@ select lives_ok($$select public.save_reminder_settings(pg_temp.fac(), true, '09:
 select throws_ok($$select public.save_reminder_settings(pg_temp.fac(), false, '09:00', '01 21 00 00 00', now() - interval '1 day')$$, '40001', null, 'réglage changé entre-temps');
 select is((select (is_enabled, connected, facility_phone)::text from public.get_reminder_settings(pg_temp.fac())), '(t,t,"01 21 00 00 00")', 'réglage relu avec le téléphone');
 select throws_ok($$select * from public.reminder_settings$$, '42501', null, 'la table des réglages ne se lit pas directement');
+select lives_ok($$select public.save_reminder_settings(pg_temp.fac(), true, '10:00', null, pg_temp.settings_at())$$, 'heure changée, téléphone pas touché');
+select is((select facility_phone from public.get_reminder_settings(pg_temp.fac())), '01 21 00 00 00', 'le téléphone reste');
+select throws_ok($$select public.save_reminder_settings(pg_temp.fac(), true, '18:00', null, pg_temp.settings_at())$$, '22023', null, 'trop tard pour laisser le temps au SMS');
+select lives_ok($$select public.save_reminder_settings(pg_temp.fac(), true, '09:00', null, pg_temp.settings_at())$$, 'retour à 9 h');
 
 -- Accord du patient ----------------------------------------------------------------
 select pg_temp.login(4);
@@ -88,7 +92,8 @@ select pg_temp.login(2);
 select throws_ok($$select public.set_reminder_consent(gen_random_uuid(), true)$$, 'P0002', null, 'patient inconnu');
 select throws_ok($$select public.set_reminder_consent(pg_temp.pid('DOSSOU'), null)$$, '22023', null, 'accord ou refus obligatoire');
 select lives_ok($$select public.set_reminder_consent(pg_temp.pid('DOSSOU'), true)$$, 'l''accueil note l''accord');
-select is((select accepts from public.patient_reminder_consents where patient_id = pg_temp.pid('DOSSOU')), true, 'l''accord se relit sur la fiche');
+select is((select accepts from public.get_reminder_consent(pg_temp.pid('DOSSOU'))), true, 'l''accord se relit sur la fiche');
+select throws_ok($$select * from public.patient_reminder_consents$$, '42501', null, 'la table des accords ne se lit pas directement');
 select throws_ok($$insert into public.patient_reminder_consents (organization_id, patient_id, accepts) values ('00000000-0000-4000-8000-000000000001', pg_temp.pid('DOSSOU'), true)$$, '42501', null, 'pas d''écriture directe');
 select throws_ok($$select * from public.claim_appointment_reminders('WHATSAPP')$$, '42501', null, 'un utilisateur ne lance pas l''envoi');
 select throws_ok($$select public.record_reminder_status(gen_random_uuid(), 'READ')$$, '42501', null, 'un utilisateur ne change pas l''état d''un message');
@@ -98,6 +103,8 @@ reset role;
 -- Ce qui part ----------------------------------------------------------------------
 select is((select count(*)::int from (select last_name from public.patients where last_name in ('DOSSOU', 'HOUNSOU', 'ADJOVI')) x), 3, 'patients de démonstration');
 update public.patients set phone = '+229 01 97 00 11 99' where last_name = 'DOSSOU';
+select is(app.reminder_consent(pg_temp.pid('DOSSOU')), null, 'numéro changé : l''accord est à redemander');
+update public.patient_reminder_consents set phone = '2290197001199' where patient_id = pg_temp.pid('DOSSOU');
 update public.patients set phone = '97 00 11 33' where last_name = 'HOUNSOU';
 update public.patients set phone = '01 97 00 11 99' where last_name = 'ADJOVI';
 insert into public.patient_reminder_consents (organization_id, patient_id, accepts)
@@ -106,6 +113,7 @@ select pg_temp.rdv('DOSSOU', '10:00');
 select pg_temp.rdv('HOUNSOU', '08:20');
 select pg_temp.rdv('ADJOVI', '11:00');   -- accord jamais demandé
 select pg_temp.rdv('DOSSOU', '09:00', 1);  -- après-demain
+update public.facilities set name = E'Clinique\n  Sainte Léonie — Cotonou' where id = pg_temp.fac();
 set local role service_role;
 select throws_ok($$select * from public.claim_appointment_reminders('PIGEON')$$, '22023', null, 'moyen inconnu');
 select is((select count(*)::int from public.claim_appointment_reminders('WHATSAPP', 20, pg_temp.eve('08:59'))), 0, 'rien avant l''heure réglée');
@@ -128,40 +136,94 @@ select is((select array_agg(at_time order by at_time) from batch), array['08:20'
 select is((select count(*)::int from public.claim_appointment_reminders('WHATSAPP', 20, pg_temp.eve('09:10'))), 0, 'un message ne part qu''une fois');
 reset role;
 
--- Résultats et secours -------------------------------------------------------------
+-- Résultats, pannes et secours -----------------------------------------------------
 set local role service_role;
 select lives_ok($$select public.record_reminder_status((pg_temp.reminder('DOSSOU')).id, 'SENT', null, 'wamid.1')$$, 'message parti');
 select lives_ok($$select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'FAILED', '131026 : sans WhatsApp')$$, 'message refusé');
 select is((select array_agg(at_time) from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('09:15'))), array['08:20'], 'refus de WhatsApp : SMS tout de suite');
-select is((select count(*)::int from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('11:00'))), 0, 'moins de deux heures sans nouvelle : on attend');
-select lives_ok($$select public.release_appointment_reminders(array[(pg_temp.reminder('HOUNSOU', 'SMS')).id, (pg_temp.reminder('DOSSOU')).id])$$, 'compte bloqué : on rend les messages');
-select is((pg_temp.reminder('HOUNSOU', 'SMS')).id, null, 'le SMS pas parti pourra repartir');
-select is((pg_temp.reminder('DOSSOU')).status::text, 'SENT', 'un message parti ne se rend pas');
-select is((select count(*)::int from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('11:05'))), 2, 'deux heures sans nouvelle : SMS aussi');
+select is((select count(*)::int from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('10:55'))), 0, 'moins de deux heures sans nouvelle : on attend');
+-- Le compte SMS est en panne : le message attend, puis repart une seule fois.
+select lives_ok($$select public.record_reminder_status((pg_temp.reminder('HOUNSOU', 'SMS')).id, 'WAITING', 'facture')$$, 'compte en panne : le message attend');
+select ok((pg_temp.reminder('HOUNSOU', 'SMS')).next_try_at > now() + interval '14 minutes', 'nouvel essai dans un quart d''heure');
+reset role;
+update public.appointment_reminders set next_try_at = pg_temp.eve('09:30') where status = 'WAITING';
+set local role service_role;
+select is((select count(*)::int from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('09:25'))), 0, 'pas avant l''heure prévue');
+select is((select array_agg(at_time) from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('09:30'))), array['08:20'], 'nouvel essai');
+select is((pg_temp.reminder('HOUNSOU', 'SMS')).status::text, 'SENDING', 'le même message est repris');
+select is((select count(*)::int from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('09:35'))), 0, 'une seule fois');
+select is((select count(*)::int from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('11:05'))), 1, 'deux heures sans nouvelle de WhatsApp : SMS');
+select lives_ok($$select public.record_reminder_status((pg_temp.reminder('DOSSOU')).id, 'WAITING', '131042', 'wamid.0')$$, 'échec d''un ancien essai');
+select is((pg_temp.reminder('DOSSOU')).status::text, 'SENT', 'il ne touche pas au nouvel envoi');
+select lives_ok($$select public.record_reminder_status((pg_temp.reminder('DOSSOU')).id, 'WAITING', '131042 : facture', 'wamid.1')$$, 'WhatsApp annonce après coup que le compte est bloqué');
+select is((pg_temp.reminder('DOSSOU')).status::text, 'WAITING', 'le message attend');
+reset role;
+update public.appointment_reminders set next_try_at = pg_temp.eve('09:30') where status = 'WAITING';
+select is((select count(*)::int from public.claim_appointment_reminders('WHATSAPP', 20, pg_temp.eve('11:10'))), 0, 'déjà passé par SMS : WhatsApp ne repart pas');
+set local role service_role;
 select lives_ok($$select public.record_reminder_status((pg_temp.reminder('DOSSOU')).id, 'READ')$$, 'lu');
 select lives_ok($$select public.record_reminder_status((pg_temp.reminder('DOSSOU')).id, 'DELIVERED')$$, 'une nouvelle en retard est acceptée');
 select is((pg_temp.reminder('DOSSOU')).status::text, 'READ', 'mais l''état ne recule pas');
-select is((pg_temp.reminder('DOSSOU')).provider_message_id::text, 'wamid.1', 'le numéro du message reste');
 select lives_ok($$select public.record_reminder_status((pg_temp.reminder('DOSSOU')).id, 'FAILED', 'x')$$, 'un échec après lecture est ignoré');
 select is((pg_temp.reminder('DOSSOU')).error::text, null, 'sans erreur affichée');
 select throws_ok($$select public.record_reminder_status(gen_random_uuid(), 'PERDU')$$, '22023', null, 'état inconnu');
 select lives_ok($$select public.record_reminder_status(gen_random_uuid(), 'READ')$$, 'message inconnu : ignoré');
-select lives_ok($$select public.record_reminder_run('WHATSAPP', '190 : clé expirée')$$, 'panne notée');
+reset role;
+
+-- Fin de journée, message en attente derrière les autres, agenda fermé ------------------
+delete from public.appointment_reminders;
+select is((select array_agg(at_time) from public.claim_appointment_reminders('WHATSAPP', 1, pg_temp.eve('17:05'))), array['08:20'], 'le premier du jour');
+select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'WAITING', 'x');
+update public.appointment_reminders set next_try_at = pg_temp.eve('17:10');
+select is((select array_agg(at_time) from public.claim_appointment_reminders('WHATSAPP', 1, pg_temp.eve('17:15'))), array['10:00'], 'un message en attente ne bloque pas les autres');
+select is((select array_agg(at_time) from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('17:40'))), array['08:20'], 'à partir de 17 h, une demi-heure suffit pour passer au SMS');
+delete from public.appointment_reminders;
+update public.practitioner_agendas set is_active = false where practitioner_id = '00000000-0000-4000-8000-000000001005';
+select is((select count(*)::int from public.claim_appointment_reminders('WHATSAPP', 20, pg_temp.eve('12:00'))), 0, 'agenda fermé : le rendez-vous est à déplacer, aucun rappel');
+update public.practitioner_agendas set is_active = true where practitioner_id = '00000000-0000-4000-8000-000000001005';
+update public.patients set status = 'DECEASED' where last_name = 'HOUNSOU';
+select is((select array_agg(at_time) from public.claim_appointment_reminders('WHATSAPP', 20, pg_temp.eve('12:00'))), array['10:00'], 'jamais de message à un patient décédé');
+update public.patients set status = 'ACTIVE' where last_name = 'HOUNSOU';
+select public.record_reminder_status((pg_temp.reminder('DOSSOU')).id, 'READ');
+
+-- État de l'envoi --------------------------------------------------------------------
+select is(app.reminders_work(pg_temp.fac()), true, 'vient d''être allumé');
+select public.record_reminder_run('WHATSAPP', '190 : clé expirée');
+select is(app.reminders_work(pg_temp.fac()), false, 'panne du compte');
+select public.record_reminder_run('WHATSAPP');
+select is(app.reminders_work(pg_temp.fac()), false, 'un passage sans envoi ne lève pas la panne');
+select public.record_reminder_run('WHATSAPP', null, 3);
+select is(app.reminders_work(pg_temp.fac()), true, 'des messages partent : panne levée');
+update public.reminder_channel_health set last_run_at = now() - interval '1 hour';
+alter table public.reminder_settings disable trigger set_updated_at;
+update public.reminder_settings set updated_at = now() - interval '1 day';
+alter table public.reminder_settings enable trigger set_updated_at;
+select is(app.reminders_work(pg_temp.fac()), false, 'plus aucun passage depuis vingt minutes : panne');
+select public.record_reminder_run('WHATSAPP', '190 : clé expirée');
 
 -- STOP -----------------------------------------------------------------------------
 select is(public.stop_reminders_for_phone('2290197001199'), 2, 'STOP vaut pour les deux patients de ce numéro');
 select is(public.stop_reminders_for_phone('2290197001199'), 0, 'un second STOP ne change rien');
 select is(public.stop_reminders_for_phone('33612345678'), 0, 'numéro étranger ignoré');
 reset role;
+update public.patients set phone = '97 00 11 99' where last_name = 'HOUNSOU';
+select is(app.reminder_consent(pg_temp.pid('HOUNSOU')), false, 'STOP suit le numéro, même sur une autre fiche');
+update public.patients set phone = '97 00 11 33' where last_name = 'HOUNSOU';
 
 -- Lecture par l'accueil ------------------------------------------------------------
 set local role authenticated;
+select pg_temp.login(1);
+select is((select problem from public.get_reminder_settings(pg_temp.fac())), 'WHATSAPP : 190 : clé expirée', 'l''administrateur lit le détail de la panne');
+select throws_ok($$select * from public.get_reminder_consent(pg_temp.pid('ADJOVI'))$$, '42501', null, 'mais pas les patients');
 select pg_temp.login(2);
-select is((select whatsapp_problem from public.get_reminder_settings(pg_temp.fac())), '190 : clé expirée', 'la panne se voit dans les réglages');
-select is((select source::text from public.patient_reminder_consents where patient_id = pg_temp.pid('ADJOVI')), 'PATIENT_MESSAGE', 'refus venu du patient');
-select results_eq($$select p.last_name::text, l.accepts, l.phone_ok, l.channel, l.status from public.list_appointment_reminders(pg_temp.fac(), pg_temp.day(), pg_temp.day()) l
-    join public.appointments a on a.id = l.appointment_id join public.patients p on p.id = a.patient_id where a.status = 'SCHEDULED' order by a.starts_at$$,
-  $$values ('HOUNSOU', true, true, 'SMS', 'SENDING'), ('DOSSOU', false, true, 'WHATSAPP', 'READ'), ('ADJOVI', false, true, null, null)$$, 'état de chaque rappel');
+select is((select (working, problem is null)::text from public.get_reminder_settings(pg_temp.fac())), '(f,t)', 'l''accueil sait que l''envoi est en panne, sans le détail');
+select results_eq($$select p.last_name::text, l.plan, l.channel, l.status from public.list_appointment_reminders(pg_temp.fac(), pg_temp.day(), pg_temp.day()) l
+    join public.appointments a on a.id = l.appointment_id join public.patients p on p.id = a.patient_id order by a.starts_at$$,
+  $$values ('HOUNSOU', 'BROKEN', null, null), ('DOSSOU', null, 'WHATSAPP', 'READ'), ('ADJOVI', 'REFUSED', null, null), ('HOUNSOU', 'NONE', null, null)$$, 'état ou raison pour chaque rendez-vous');
+select throws_ok($$select public.set_reminder_consent(pg_temp.pid('ADJOVI'), true)$$, '22023', 'Ce numéro a répondu STOP. Notez l''accord seulement si le patient redemande lui-même les messages.', 'après STOP, l''accord se confirme');
+select lives_ok($$select public.set_reminder_consent(pg_temp.pid('ADJOVI'), true, true)$$, 'le patient redemande les messages');
+select is((select (accepts, stopped_at is null, phone_ok)::text from public.get_reminder_consent(pg_temp.pid('ADJOVI'))), '(t,t,t)', 'accord noté, STOP levé');
+select is((select accepts from public.get_reminder_consent(pg_temp.pid('DOSSOU'))), false, 'l''autre patient du numéro garde son refus');
 select throws_ok($$select * from public.list_appointment_reminders(pg_temp.fac(), pg_temp.day(), pg_temp.day() + 60)$$, '22023', null, 'période trop longue');
 select throws_ok($$select * from public.appointment_reminders$$, '42501', null, 'la table des messages ne se lit pas directement');
 select pg_temp.login(4);

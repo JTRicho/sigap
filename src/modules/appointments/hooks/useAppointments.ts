@@ -70,6 +70,7 @@ export function useReminderSettings(facilityId: string, fresh = false) {
     queryFn: () => reminders.getReminderSettings(facilityId),
     enabled: facilityId !== '',
     refetchOnMount: fresh ? 'always' : true,
+    refetchInterval: 60_000,
   })
 }
 export function useReminders(facilityId: string, from: string, to: string) {
@@ -80,8 +81,15 @@ export function useReminders(facilityId: string, from: string, to: string) {
     refetchInterval: 60_000,
   })
 }
+/** Relu toutes les minutes : le patient peut répondre STOP à tout moment. */
 export function useReminderConsent(patientId: string) {
-  return useQuery({ queryKey: [...appointmentKeys.all, 'reminder-consent', patientId], queryFn: () => reminders.getReminderConsent(patientId), enabled: patientId !== '' })
+  return useQuery({
+    queryKey: [...appointmentKeys.all, 'reminder-consent', patientId],
+    queryFn: () => reminders.getReminderConsent(patientId),
+    enabled: patientId !== '',
+    refetchOnMount: 'always',
+    refetchInterval: 60_000,
+  })
 }
 
 /** Après un refus aussi, on relit : l'écran montre l'état réel. L'arrivée change aussi la file d'attente. */
