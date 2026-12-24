@@ -65,7 +65,7 @@ select is((select array_agg(p.code::text order by p.code) from public.role_permi
            join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
            where r.code = 'PHARMACIEN'),
           array['patient.view', 'pharmacy.dispense', 'pharmacy.inventory', 'pharmacy.manage_catalog',
-                'pharmacy.manage_stock', 'pharmacy.patient_reports', 'pharmacy.receive', 'pharmacy.reports', 'pharmacy.view'],
+                'pharmacy.manage_stock', 'pharmacy.patient_reports', 'pharmacy.receive', 'pharmacy.reports', 'pharmacy.view', 'purchasing.request'],
           'droits du pharmacien (rien sur la caisse ; patient.view pour les demandes individualisées)');
 select ok(not ('PHARMACY' = any (app.service_categories())), 'pas de catégorie Pharmacie au catalogue des prix');
 select hasnt_column('public', 'pharmacy_products', 'service_catalog_id', 'un produit n''a pas de prix de vente');
@@ -188,7 +188,7 @@ select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'WHOLESALER', 'PENDING')$$,
                  '42501', 'Vous n''avez pas le droit de gérer le référentiel de la pharmacie.',
                  'le directeur financier ne gère pas les fournisseurs');
-select is((select count(*)::int from public.pharmacy_suppliers), 2, 'mais il les voit');
+select is((select count(*)::int from public.pharmacy_suppliers where supplies_health_products), 2, 'mais il les voit');
 select pg_temp.login('00000000-0000-4000-8000-000000001015');
 select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'WHOLESALER', 'APPROVED')$$,
                  '22023', 'Un fournisseur agréé a un justificatif d''habilitation (numéro d''agrément ou d''autorisation).',

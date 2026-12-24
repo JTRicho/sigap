@@ -34,7 +34,7 @@ Docker (Docker Desktop sous Windows ou macOS). La CLI Supabase est installée pa
 
 ## Comptes de démonstration (local uniquement)
 
-Après `npm run db:reset`, 16 comptes existent pour la Clinique Sainte Léonie, un par rôle actif (le médecin-chef est un médecin qui a un rôle en plus).
+Après `npm run db:reset`, 20 comptes existent pour la Clinique Sainte Léonie, un par rôle actif (le médecin-chef est un médecin qui a un rôle en plus).
 Mot de passe commun : `Sigap2026!`
 
 | Identifiant | Rôle |
@@ -52,6 +52,12 @@ Mot de passe commun : `Sigap2026!`
 | `comptable@sainte-leonie.example` | COMPTABLE |
 | `directeur@sainte-leonie.example` | DIRECTEUR |
 | `infirmier@sainte-leonie.example` | INFIRMIER |
+| `urgentiste@sainte-leonie.example` | URGENTISTE |
+| `laborantin@sainte-leonie.example` | LABORANTIN |
+| `pharmacien@sainte-leonie.example` | PHARMACIEN |
+| `radiologue@sainte-leonie.example` | RADIOLOGUE |
+| `manipulateur@sainte-leonie.example` | MANIPULATEUR_RADIO |
+| `acheteur@sainte-leonie.example` | ACHETEUR |
 | `medecinchef@sainte-leonie.example` | MEDECIN_GENERALISTE + MEDECIN_CHEF |
 
 ## Contrôle d'accès
@@ -293,3 +299,22 @@ Mise en service, une fois l'autorisation de l'APDP obtenue :
 5. L'administrateur allume les rappels dans Rendez-vous, onglet « Rappels automatiques ».
 
 Le mot de passe `reminders_secret` passe par la file de `pg_net` : ne jamais exposer le schéma `net` dans l'API ; en cas de doute, le changer aux deux endroits.
+
+## Achats et fournisseurs
+
+Demande (DA) → validation → devis → commande (BC) → réception. Personne ne valide sa demande, ne commande ce qu'il a validé, ni ne reçoit ce qu'il a commandé.
+
+| Fonction | Rôle |
+| --- | --- |
+| `set_purchasing_settings(seuil, tolérance, devis)` | règles des achats (`purchasing.manage_settings`) |
+| `save_general_supplier(...)`, `set_supplier_payment_days(...)` | fournisseurs hors pharmacie, délais de paiement (`purchasing.manage_suppliers`) |
+| `add_health_supplier(id)` | le pharmacien prend un de ces fournisseurs dans sa liste, à agréer |
+| `submit_` / `update_` / `cancel_purchase_request` | le demandeur (`purchasing.request`) ; produits de santé : le pharmacien seulement |
+| `decide_purchase_request(id, décision, motif, version)` | `APPROVED`, `REFUSED`, `CHANGES_REQUESTED` ; finances ou direction, les deux à partir du seuil |
+| `record_` / `withdraw_purchase_quote` | devis (`purchasing.order`) |
+| `create_purchase_order(...)` | prix hors taxes et taux par ligne, total affiché obligatoire ; `TO_APPROVE` si le montant validé est dépassé de plus que la tolérance |
+| `decide_purchase_order(...)`, `end_purchase_order(id, motif)` | valider le dépassement ; annuler (rien reçu) ou solder (reçue en partie) |
+| `receive_purchase_order(...)`, `cancel_purchase_receipt(...)` | livraisons hors pharmacie (demandeur ou `purchasing.receive`) |
+| `receive_pharmacy_order(...)` | livraison à la pharmacie : entrée en stock et lien avec la commande (`pharmacy.receive`) |
+| `close_purchase_request(id, motif)` | le reste ne sera pas commandé |
+| `purchase_request_progress`, `purchase_order_progress`, `purchase_deliveries(site)`, `pharmacy_purchase_needs(site)` | lecture : reste à commander, reste à recevoir, livraisons attendues (sans prix), produits sous le minimum |

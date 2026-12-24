@@ -40,7 +40,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif (19 comptes ; le médecin-chef est un médecin avec un rôle en plus).
+-- Comptes de démonstration : un par rôle actif (20 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -64,7 +64,8 @@ with demo (n, username, display_name, role_code) as (
     (16, 'infirmier',   'Estelle Infirmière',    'INFIRMIER'),
     (17, 'urgentiste',  'Dr Bio Urgentiste',     'URGENTISTE'),
     (18, 'radiologue',  'Dr Zinsou Radiologue',  'RADIOLOGUE'),
-    (19, 'manipulateur', 'Luc Manipulateur',     'MANIPULATEUR_RADIO')
+    (19, 'manipulateur', 'Luc Manipulateur',     'MANIPULATEUR_RADIO'),
+    (20, 'acheteur',    'Nadège Achats',         'ACHETEUR')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -926,3 +927,19 @@ from (values
 join public.profiles pr on pr.username = v.username
 join public.practitioner_agendas g on g.practitioner_id = pr.id
 cross join lateral generate_series(v.first_day, v.last_day) as d (weekday);
+
+-- -----------------------------------------------------------------------------
+-- Achats : numéros DA, BC et BR, et deux fournisseurs FICTIFS hors produits de santé.
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PURCHASE_REQUEST', 'DA'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PURCHASE_ORDER',   'BC'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PURCHASE_RECEIPT', 'BR');
+
+insert into public.pharmacy_suppliers (organization_id, name, supplier_type, address, phone, status, approved_by, approved_at,
+                                       supplies_health_products, payment_days)
+values
+  ('00000000-0000-4000-8000-000000000001', 'Papeterie Démo (fictive)', 'OTHER', 'Cotonou (adresse fictive)', '+229 00 00 00 01',
+   'APPROVED', '00000000-0000-4000-8000-000000001020', now(), false, 30),
+  ('00000000-0000-4000-8000-000000000001', 'Équipement Démo (fictif)', 'OTHER', 'Cotonou (adresse fictive)', '+229 00 00 00 02',
+   'APPROVED', '00000000-0000-4000-8000-000000001020', now(), false, null);

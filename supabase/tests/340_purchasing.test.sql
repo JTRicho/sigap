@@ -1,0 +1,392 @@
+-- Achats : droits, fournisseurs, demandes, double validation, devis, commandes (dépassement),
+-- réceptions générales et de la pharmacie, séparation des tâches, verrous, lecture.
+begin;
+create extension if not exists pgtap with schema extensions;
+set search_path = public, extensions;
+
+select plan(182);
+
+-- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
+create function pg_temp.login(p_n int) returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', '00000000-0000-4000-8000-0000000' || lpad((1000 + p_n)::text, 5, '0'),
+                                      'role', 'authenticated')::text, true)
+$$;
+create function pg_temp.uid(p_n int) returns uuid language sql immutable as $$
+  select ('00000000-0000-4000-8000-0000000' || lpad((1000 + p_n)::text, 5, '0'))::uuid
+$$;
+create function pg_temp.fac() returns uuid language sql as $$ select '00000000-0000-4000-8000-000000000101'::uuid $$;
+create function pg_temp.sup(p_like text) returns uuid language sql security definer as $$
+  select id from public.pharmacy_suppliers where name like p_like || '%'
+$$;
+create function pg_temp.prod(p_code text) returns uuid language sql security definer as $$
+  select id from public.pharmacy_products where code = p_code
+$$;
+-- Lignes lues sans RLS, par la raison de la demande.
+create function pg_temp.da(p_reason text) returns public.purchase_requests language sql security definer as $$
+  select r.* from public.purchase_requests r where r.reason = p_reason
+$$;
+create function pg_temp.dai(p_reason text, p_n int default 1) returns uuid language sql security definer as $$
+  select i.id from public.purchase_request_items i join public.purchase_requests r on r.id = i.purchase_request_id
+  where r.reason = p_reason and i.line_number = p_n
+$$;
+create function pg_temp.bc(p_notes text) returns public.purchase_orders language sql security definer as $$
+  select o.* from public.purchase_orders o where o.notes = p_notes
+$$;
+create function pg_temp.bci(p_notes text, p_n int default 1) returns uuid language sql security definer as $$
+  select i.id from public.purchase_order_items i join public.purchase_orders o on o.id = i.purchase_order_id
+  where o.notes = p_notes and i.line_number = p_n
+$$;
+create function pg_temp.ask(p_n int, p_reason text, p_qty int, p_price int) returns void language plpgsql as $$
+begin
+  perform pg_temp.login(p_n);
+  perform public.submit_purchase_request(pg_temp.fac(), 'GENERAL', p_reason,
+    jsonb_build_array(jsonb_build_object('description', 'Article ' || p_reason, 'quantity', p_qty, 'estimated_unit_price', p_price)));
+end;
+$$;
+create function pg_temp.decide(p_n int, p_reason text, p_decision text default 'APPROVED', p_why text default null)
+returns text language plpgsql as $$
+begin
+  perform pg_temp.login(p_n);
+  return (public.decide_purchase_request((pg_temp.da(p_reason)).id, p_decision, p_why, (pg_temp.da(p_reason)).updated_at)).status;
+end;
+$$;
+create function pg_temp.buy(p_reason text, p_notes text, p_qty int, p_price int, p_sup text default 'Papeterie',
+                            p_why text default null, p_rate numeric default 0, p_total bigint default null)
+returns text language sql as $$
+  select (public.create_purchase_order((pg_temp.da(p_reason)).id, pg_temp.sup(p_sup),
+    jsonb_build_array(jsonb_build_object('request_item_id', pg_temp.dai(p_reason), 'quantity', p_qty, 'unit_price', p_price,
+                                         'tax_rate', p_rate)),
+    coalesce(p_total, p_qty::bigint * p_price + round(p_qty::numeric * p_price * p_rate / 100)::bigint), null, p_why, p_notes)).status
+$$;
+create function pg_temp.get(p_notes text, p_qty int, p_rejected int default 0, p_why text default null)
+returns public.purchase_receipts language sql as $$
+  select public.receive_purchase_order((pg_temp.bc(p_notes)).id,
+    jsonb_build_array(jsonb_build_object('order_item_id', pg_temp.bci(p_notes), 'quantity_received', p_qty,
+                                         'quantity_rejected', p_rejected, 'reject_reason', p_why)))
+$$;
+create function pg_temp.pharma(p_notes text, p_code text, p_packs int, p_cost jsonb default 'null', p_key uuid default null)
+returns public.pharmacy_receipts language sql as $$
+  select public.receive_pharmacy_order((pg_temp.bc(p_notes)).id,
+    jsonb_build_array(jsonb_build_object('product_id', pg_temp.prod(p_code), 'batch_number', 'ACH-' || p_code,
+      'expiry_date', (current_date + 700)::text, 'packs', p_packs, 'pack_cost', p_cost)), 'FA-1', null, null, null, p_key)
+$$;
+
+do $$
+declare
+  f regprocedure;
+begin
+  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = pg_my_temp_schema() loop
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------- droits
+select is((select array_agg(p.code::text order by p.code) from role_permissions rp join roles r on r.id = rp.role_id
+           join permissions p on p.id = rp.permission_id where r.code = 'ACHETEUR'),
+          array['purchasing.manage_suppliers', 'purchasing.order', 'purchasing.view'], 'droits du responsable des achats');
+select is((select array_agg(r.code::text order by r.code) from role_permissions rp join roles r on r.id = rp.role_id
+           join permissions p on p.id = rp.permission_id where p.code = 'purchasing.approve'),
+          array['DIRECTEUR_FINANCIER'], 'validation finances : directeur financier');
+select is((select array_agg(r.code::text order by r.code) from role_permissions rp join roles r on r.id = rp.role_id
+           join permissions p on p.id = rp.permission_id where p.code = 'purchasing.approve_high'),
+          array['DIRECTEUR'], 'validation direction : directeur');
+select ok(not exists (select 1 from role_permissions rp join roles r on r.id = rp.role_id
+           join permissions p on p.id = rp.permission_id where p.module = 'purchasing' and r.code in ('CAISSIER', 'AIDE_SOIGNANT')),
+          'caissier et aide-soignant n''ont aucun droit d''achat');
+
+set local role authenticated;
+
+-- ---------------------------------------------------------------- paramètres
+select pg_temp.login(20);
+select throws_ok($$select set_purchasing_settings(1, 1, 1)$$, '42501', null, 'l''acheteur ne règle pas les seuils');
+select pg_temp.login(9);
+select throws_ok($$select set_purchasing_settings(500000, 101, 3)$$, '22023', null, 'tolérance limitée à 100 %');
+select throws_ok($$select set_purchasing_settings(500000, 10, 0)$$, '22023', null, 'au moins un devis');
+select is((set_purchasing_settings(400000, 5, 2)).quotes_required, 2, 'le DF règle les achats');
+select is((set_purchasing_settings(500000, 10, 3)).high_value_threshold, 500000::numeric, 'et les modifie');
+select is((select count(*)::int from purchasing_settings), 1, 'une seule ligne de réglages');
+
+-- ---------------------------------------------------------------- fournisseurs
+select pg_temp.login(5);
+select throws_ok($$select save_general_supplier(null, 'X', 'OTHER')$$, '42501', null, 'un médecin ne crée pas de fournisseur');
+select is((select count(*)::int from pharmacy_suppliers), 0, 'et ne les lit pas');
+select pg_temp.login(20);
+select is((select count(*)::int from pharmacy_suppliers), 4, 'l''acheteur lit tous les fournisseurs');
+select throws_ok($$select save_general_supplier(null, ' ', 'OTHER')$$, '22023', null, 'nom obligatoire');
+select throws_ok($$select save_general_supplier(null, 'X', 'OTHER', true)$$, '22023', null, 'suspension : motif obligatoire');
+select throws_ok($$select save_general_supplier(null, 'X', 'OTHER', p_email => 'non')$$, '22023', null, 'courriel contrôlé');
+select throws_ok($$select save_general_supplier(null, 'X', 'OTHER', p_payment_days => 400)$$, '22023', null, 'délai de paiement contrôlé');
+select ok((select status = 'APPROVED' and approved_by = pg_temp.uid(20) and not supplies_health_products and payment_days = 15
+           from save_general_supplier(null, 'Garage Essai', 'OTHER', p_payment_days => 15)), 'fournisseur général créé, utilisable');
+select throws_ok($$select save_general_supplier(null, 'Garage Essai', 'OTHER')$$, '23505', null, 'pas deux fois le même nom');
+select throws_ok($$select save_general_supplier(pg_temp.sup('Garage'), 'Garage', 'OTHER', p_expected_updated_at => now() - interval '1 day')$$,
+                 '40001', null, 'fiche modifiée entre-temps');
+select throws_ok($$select save_general_supplier(pg_temp.sup('Grossiste'), 'G', 'OTHER')$$, '42501', null,
+                 'la fiche d''un fournisseur de la pharmacie reste au pharmacien');
+select is((save_general_supplier(pg_temp.sup('Garage'), 'Garage Essai', 'OTHER', true, 'Litige',
+           p_expected_updated_at => (select updated_at from pharmacy_suppliers where name = 'Garage Essai'))).status::text,
+          'SUSPENDED', 'suspension par les achats');
+select is((set_supplier_payment_days(pg_temp.sup('Grossiste'), 60, (select updated_at from pharmacy_suppliers where name like 'Grossiste%'))).payment_days,
+          60, 'délai de paiement d''un fournisseur de la pharmacie noté par les achats');
+select throws_ok($$select add_health_supplier(pg_temp.sup('Papeterie'))$$, '42501', null, 'l''acheteur n''ajoute pas un fournisseur de santé');
+select pg_temp.login(15);
+select throws_ok($$select add_health_supplier(pg_temp.sup('Garage'))$$, '22023', null, 'fournisseur suspendu par les achats');
+select throws_ok(format($$select record_pharmacy_receipt(%L, %L, jsonb_build_array(jsonb_build_object('product_id', %L::uuid,
+  'batch_number', 'Z', 'expiry_date', (current_date + 400)::text, 'quantity', 1, 'unit_cost', 10)), 'F1')$$,
+  pg_temp.fac(), pg_temp.sup('Papeterie'), pg_temp.prod('OMEP-20')), '22023', null, 'la pharmacie ne reçoit pas d''un fournisseur général');
+select ok((select supplies_health_products and status = 'PENDING' and approved_by is null
+           from add_health_supplier(pg_temp.sup('Équipement'))), 'le pharmacien prend un fournisseur, à agréer');
+
+-- ---------------------------------------------------------------- demandes
+select pg_temp.login(4);
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[]')$$, '42501', null, 'le caissier ne demande pas d''achat');
+select pg_temp.login(16);
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'HEALTH', 'Non', '[]')$$, '42501', null,
+                 'produits de santé : le pharmacien seulement');
+select throws_ok($$select submit_purchase_request(gen_random_uuid(), 'GENERAL', 'Non', '[]')$$, '42501', null, 'autre établissement refusé');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', '  ', '[]')$$, '22023', null, 'raison obligatoire');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[]')$$, '22023', null, 'au moins un article');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '{}')$$, '22023', null, 'liste illisible');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[1]')$$, '22023', null, 'ligne illisible');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[{"description":"A","quantity":1}]')$$, '22023', null, 'prix estimé obligatoire');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[{"description":"A","quantity":1.5,"estimated_unit_price":5}]')$$, '22023', null, 'quantité entière');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[{"quantity":1,"estimated_unit_price":5}]')$$, '22023', null, 'désignation obligatoire');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[{"description":"A","quantity":1,"estimated_unit_price":5}]', p_needed_by => current_date - 2)$$,
+                 '22023', null, 'date souhaitée passée');
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[{"description":"A","quantity":1,"estimated_unit_price":5}]', p_service_id => gen_random_uuid())$$,
+                 '22023', null, 'service inconnu');
+select throws_ok(format($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Non', '[{"description":"A","product_id":"%s","quantity":1,"estimated_unit_price":5}]')$$, pg_temp.prod('OMEP-20')),
+                 '22023', null, 'pas de médicament dans un achat général');
+select ok((select request_number like 'DA%' and status = 'SUBMITTED' and estimated_total = 26000 and requested_by = pg_temp.uid(16)
+           from submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Fournitures',
+             '[{"description":"Ramettes","unit_label":"carton","quantity":2,"estimated_unit_price":10000},{"description":"Stylos","quantity":60,"estimated_unit_price":100}]',
+             p_submission_id => '00000000-0000-4000-8000-00000000aaaa')), 'demande enregistrée, total calculé');
+select is((submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Fournitures', '[]', p_submission_id => '00000000-0000-4000-8000-00000000aaaa')).id,
+          (pg_temp.da('Fournitures')).id, 'double envoi : même demande');
+select pg_temp.login(2);
+select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'F', '[]', p_submission_id => '00000000-0000-4000-8000-00000000aaaa')$$,
+                 '22023', null, 'clé d''envoi d''un autre refusée');
+select is((select count(*)::int from purchase_requests), 0, 'on ne voit pas la demande d''un autre');
+select throws_ok($$select cancel_purchase_request((pg_temp.da('Fournitures')).id, 'x')$$, 'P0002', null, 'ni ne la retire');
+select pg_temp.login(16);
+select is((select count(*)::int from purchase_request_items), 2, 'le demandeur voit ses lignes');
+select is((update_purchase_request((pg_temp.da('Fournitures')).id, 'Fournitures', '[{"description":"Ramettes","unit_label":"carton","quantity":10,"estimated_unit_price":10000}]',
+           null, null, 'URGENT', (pg_temp.da('Fournitures')).updated_at)).round, 2, 'modification : nouvelle version');
+select is((pg_temp.da('Fournitures')).estimated_total, 100000::numeric, 'total recalculé');
+select throws_ok($$select update_purchase_request((pg_temp.da('Fournitures')).id, 'F', '[]', null, null, 'NORMAL', now() - interval '1 day')$$,
+                 '40001', null, 'demande modifiée entre-temps');
+
+-- ---------------------------------------------------------------- validation
+select throws_ok($$select pg_temp.decide(16, 'Fournitures')$$, '42501', null, 'le demandeur ne valide pas');
+select throws_ok($$select pg_temp.decide(20, 'Fournitures')$$, '42501', null, 'l''acheteur ne valide pas');
+select throws_ok($$select pg_temp.decide(9, 'Fournitures', 'REFUSED')$$, '22023', null, 'refus : motif obligatoire');
+select throws_ok($$select pg_temp.decide(9, 'Fournitures', 'PEUT-ETRE')$$, '22023', null, 'décision inconnue');
+select is(pg_temp.decide(9, 'Fournitures', 'CHANGES_REQUESTED', 'Trop de cartons'), 'CHANGES_REQUESTED', 'renvoi au demandeur');
+select throws_ok($$select pg_temp.decide(9, 'Fournitures')$$, '22023', null, 'renvoyée : rien à valider');
+select pg_temp.login(16);
+select is((update_purchase_request((pg_temp.da('Fournitures')).id, 'Fournitures', '[{"description":"Ramettes","unit_label":"carton","quantity":10,"estimated_unit_price":10000}]',
+           null, null, 'NORMAL', (pg_temp.da('Fournitures')).updated_at)).status::text, 'SUBMITTED', 'soumise de nouveau');
+select is(pg_temp.decide(9, 'Fournitures'), 'APPROVED', 'sous le seuil : le DF suffit');
+select pg_temp.login(16);
+select throws_ok($$select update_purchase_request((pg_temp.da('Fournitures')).id, 'F', '[]', null, null, 'NORMAL', (pg_temp.da('Fournitures')).updated_at)$$,
+                 '22023', null, 'validée : figée');
+select is((select count(*)::int from purchase_approvals), 2, 'le demandeur lit les décisions');
+
+select pg_temp.ask(5, 'Climatiseur', 2, 250000);
+select is(pg_temp.decide(9, 'Climatiseur'), 'SUBMITTED', 'au seuil exact : une seconde validation est attendue');
+select throws_ok($$select pg_temp.decide(9, 'Climatiseur')$$, '22023', null, 'pas deux fois par la même personne');
+select is(pg_temp.decide(12, 'Climatiseur'), 'APPROVED', 'le directeur complète');
+select pg_temp.ask(5, 'Version', 2, 250000);
+select is(pg_temp.decide(9, 'Version'), 'SUBMITTED', 'première validation');
+select pg_temp.login(5);
+select lives_ok($$select update_purchase_request((pg_temp.da('Version')).id, 'Version', '[{"description":"A","quantity":3,"estimated_unit_price":250000}]',
+           null, null, 'NORMAL', (pg_temp.da('Version')).updated_at)$$, 'modifiée entre les deux validations');
+select is(pg_temp.decide(12, 'Version'), 'SUBMITTED', 'la validation donnée sur l''ancienne version ne compte plus');
+select is(pg_temp.decide(9, 'Version'), 'APPROVED', 'les deux sur la nouvelle');
+select pg_temp.ask(12, 'Directeur petit', 1, 50000);
+select throws_ok($$select pg_temp.decide(12, 'Directeur petit')$$, '42501', null, 'le directeur ne valide pas la sienne');
+select is(pg_temp.decide(9, 'Directeur petit'), 'APPROVED', 'demande du directeur : le DF');
+select pg_temp.ask(12, 'Directeur grand', 1, 900000);
+select is(pg_temp.decide(9, 'Directeur grand'), 'APPROVED', 'même au-dessus du seuil');
+select pg_temp.ask(16, 'Petit directeur', 1, 1000);
+select is(pg_temp.decide(12, 'Petit directeur'), 'APPROVED', 'sous le seuil : le directeur suffit aussi');
+select pg_temp.ask(16, 'Refus', 1, 1000);
+select is(pg_temp.decide(9, 'Refus', 'REFUSED', 'Inutile'), 'REFUSED', 'refus');
+select pg_temp.login(16);
+select throws_ok($$select cancel_purchase_request((pg_temp.da('Refus')).id, 'x')$$, '22023', null, 'refusée : terminée');
+select throws_ok($$select cancel_purchase_request((pg_temp.da('Petit directeur')).id, ' ')$$, '22023', null, 'retrait : motif');
+select is((cancel_purchase_request((pg_temp.da('Petit directeur')).id, 'Trouvé ailleurs')).status::text, 'CANCELLED', 'retrait avant commande');
+
+-- ---------------------------------------------------------------- devis et commandes
+select pg_temp.login(16);
+select throws_ok($$select record_purchase_quote((pg_temp.da('Fournitures')).id, pg_temp.sup('Papeterie'), 1000)$$, '42501', null, 'le demandeur ne note pas de devis');
+select throws_ok($$select pg_temp.buy('Fournitures', 'non', 1, 1000)$$, '42501', null, 'ni ne commande');
+select pg_temp.login(20);
+select pg_temp.ask(16, 'Attente', 1, 1000);
+select pg_temp.login(20);
+select throws_ok($$select pg_temp.buy('Attente', 'non', 1, 1000)$$, '22023', null, 'pas de commande sans validation');
+select throws_ok($$select record_purchase_quote((pg_temp.da('Attente')).id, pg_temp.sup('Papeterie'), 1000)$$, '22023', null, 'ni de devis');
+select throws_ok($$select pg_temp.buy('Fournitures', 'non', 1, 1000, 'Garage')$$, '22023', null, 'fournisseur suspendu');
+select throws_ok($$select pg_temp.buy('Fournitures', 'non', 11, 1000)$$, '22023', null, 'pas plus que demandé');
+select throws_ok($$select pg_temp.buy('Fournitures', 'non', 1, 1000, p_total => 999)$$, '40001', null, 'total vu à l''écran différent');
+select throws_ok($$select pg_temp.buy('Fournitures', 'non', 1, 1000, p_rate => 101)$$, '22023', null, 'taxe limitée à 100 %');
+select throws_ok($$select create_purchase_order((pg_temp.da('Fournitures')).id, pg_temp.sup('Papeterie'),
+  jsonb_build_array(jsonb_build_object('request_item_id', pg_temp.dai('Climatiseur'), 'quantity', 1, 'unit_price', 1)), 1)$$, '22023', null, 'article d''une autre demande');
+select is(pg_temp.buy('Fournitures', 'BC1', 6, 9000, p_rate => 18), 'ISSUED', 'commande dans le montant validé');
+select ok((select order_number like 'BC%' and subtotal = 54000 and tax_amount = 9720 and total_amount = 63720 and payment_days = 30
+           and requested_by = pg_temp.uid(16) from purchase_orders where notes = 'BC1'), 'montants et délai de paiement copiés');
+select throws_ok($$select pg_temp.buy('Fournitures', 'non', 5, 1000)$$, '22023', null, 'le reste seulement');
+select is((select quantity_left from purchase_request_progress((pg_temp.da('Fournitures')).id)), 4::bigint, 'avancement de la demande');
+select is(pg_temp.buy('Fournitures', 'BC2', 4, 11570), 'ISSUED', 'jusqu''à 110 % du montant validé (110 000)');
+select is((end_purchase_order((pg_temp.bc('BC2')).id, 'Erreur')).status::text, 'CANCELLED', 'annulation : rien reçu');
+select is(pg_temp.buy('Fournitures', 'BC3', 4, 11571), 'TO_APPROVE', 'au-delà de 110 % : à revalider');
+select is((pg_temp.bc('BC3')).approval_amount, 110004::numeric, 'montant à revalider : toutes les commandes');
+select throws_ok($$select decide_purchase_order((pg_temp.bc('BC3')).id, 'APPROVED', null, (pg_temp.bc('BC3')).updated_at)$$, '42501', null, 'pas par l''acheteur');
+select throws_ok($$select close_purchase_request((pg_temp.da('Fournitures')).id, 'x')$$, '22023', null, 'clôture impossible : commande à valider');
+select pg_temp.login(16);
+select throws_ok($$select pg_temp.get('BC3', 1)$$, '22023', null, 'pas de réception avant validation');
+select pg_temp.login(9);
+select is((decide_purchase_order((pg_temp.bc('BC3')).id, 'APPROVED', null, (pg_temp.bc('BC3')).updated_at)).status::text, 'ISSUED', 'dépassement validé par le DF');
+select throws_ok($$select decide_purchase_order((pg_temp.bc('BC3')).id, 'APPROVED', null, (pg_temp.bc('BC3')).updated_at)$$, '22023', null, 'une seule fois');
+
+-- À partir du seuil : trois devis ou une raison.
+select pg_temp.login(20);
+select throws_ok($$select pg_temp.buy('Climatiseur', 'non', 1, 200000)$$, '22023', null, 'devis exigés sur le total de la demande, même en découpant');
+select is((record_purchase_quote((pg_temp.da('Climatiseur')).id, pg_temp.sup('Papeterie'), 480000)).supplier_name::text, 'Papeterie Démo (fictive)', 'devis noté');
+select throws_ok($$select record_purchase_quote((pg_temp.da('Climatiseur')).id, pg_temp.sup('Papeterie'), 470000)$$, '22023', null, 'un devis en cours par fournisseur');
+select throws_ok($$select record_purchase_quote((pg_temp.da('Climatiseur')).id, pg_temp.sup('Grossiste'), 1, current_date + 3)$$, '22023', null, 'devis daté du futur');
+select lives_ok($$select record_purchase_quote((pg_temp.da('Climatiseur')).id, pg_temp.sup('Grossiste'), 460000)$$, 'deuxième devis');
+select lives_ok($$select record_purchase_quote((pg_temp.da('Climatiseur')).id, pg_temp.sup('Centrale'), 450000)$$, 'troisième devis');
+select throws_ok($$select pg_temp.buy('Climatiseur', 'non', 2, 240000)$$, '22023', null, 'pas le moins cher : raison exigée');
+select is((withdraw_purchase_quote((select id from purchase_quotes where total_amount = 450000), 'Périmé')).status::text, 'WITHDRAWN', 'devis retiré');
+select is(pg_temp.buy('Climatiseur', 'CLIM', 2, 240000, p_why => 'Pose comprise'), 'ISSUED', 'avec une raison écrite');
+select isnt((pg_temp.bc('CLIM')).quote_id, null, 'commande reliée au devis');
+select throws_ok($$select withdraw_purchase_quote((select id from purchase_quotes where total_amount = 460000), 'x')$$, '22023', null, 'devis au dossier après commande');
+select pg_temp.login(5);
+select is((select count(*)::int from purchase_quotes), 0, 'le demandeur ne lit pas les devis');
+select is((select count(*)::int from purchase_orders), 1, 'mais suit sa commande');
+select throws_ok($$select cancel_purchase_request((pg_temp.da('Climatiseur')).id, 'x')$$, '22023', null, 'déjà commandée : plus de retrait');
+
+-- Un valideur qui a aussi le droit de commander ne commande pas ce qu'il a validé.
+reset role;
+insert into user_roles (user_id, role_id)
+select pg_temp.uid(9), id from roles where code = 'ACHETEUR';
+set local role authenticated;
+select pg_temp.login(9);
+select throws_ok($$select pg_temp.buy('Directeur petit', 'non', 1, 50000)$$, '42501', null, 'validée par lui : il ne la commande pas');
+reset role;
+delete from user_roles where user_id = pg_temp.uid(9) and role_id = (select id from roles where code = 'ACHETEUR');
+set local role authenticated;
+
+-- Dépassement au-dessus du seuil : les deux ; refus.
+select pg_temp.login(20);
+select is(pg_temp.buy('Version', 'GROS', 3, 300000, p_why => 'Seul fournisseur'), 'TO_APPROVE', 'dépassement au-dessus du seuil');
+select pg_temp.login(9);
+select is((decide_purchase_order((pg_temp.bc('GROS')).id, 'APPROVED', null, (pg_temp.bc('GROS')).updated_at)).status::text, 'TO_APPROVE', 'le DF seul ne suffit pas');
+select pg_temp.login(12);
+select throws_ok($$select decide_purchase_order((pg_temp.bc('GROS')).id, 'REFUSED', null, (pg_temp.bc('GROS')).updated_at)$$, '22023', null, 'refus : motif');
+select is((decide_purchase_order((pg_temp.bc('GROS')).id, 'REFUSED', 'Trop cher', (pg_temp.bc('GROS')).updated_at)).status::text, 'REFUSED', 'refus du directeur');
+select pg_temp.login(20);
+select is((select quantity_left from purchase_request_progress((pg_temp.da('Version')).id)), 3::bigint, 'commande refusée : tout reste à commander');
+
+-- ---------------------------------------------------------------- réceptions générales
+select throws_ok($$select pg_temp.get('BC1', 1)$$, '42501', null, 'celui qui commande ne reçoit pas');
+select pg_temp.login(5);
+select throws_ok($$select pg_temp.get('BC1', 1)$$, 'P0002', null, 'ni un tiers');
+select pg_temp.login(2);
+select is((select count(*)::int from purchase_orders), 0, 'l''accueil ne lit pas les commandes et leurs prix');
+select ok((select can_receive and quantity_left = 6 from purchase_deliveries(pg_temp.fac()) where order_id = (pg_temp.bc('BC1')).id), 'mais voit les livraisons attendues');
+select throws_ok($$select pg_temp.get('BC1', 7)$$, '22023', null, 'pas plus que commandé');
+select throws_ok($$select pg_temp.get('BC1', 0)$$, '22023', null, 'quantité vide');
+select throws_ok($$select pg_temp.get('BC1', 1, 1)$$, '22023', null, 'refus d''articles : motif');
+select ok((pg_temp.get('BC1', 2, 1, 'Cassé')).receipt_number like 'BR%', 'réception partielle par l''accueil');
+select is((select quantity_left from purchase_deliveries(pg_temp.fac()) where order_id = (pg_temp.bc('BC1')).id), 4::bigint, 'le refusé reste à livrer');
+select is((select count(*)::int from purchase_receipt_items), 1, 'l''accueil relit sa réception');
+select throws_ok($$select receive_purchase_order((pg_temp.bc('BC1')).id, '[]', current_date - 5)$$, '22023', null, 'date avant la commande');
+select pg_temp.login(16);
+select lives_ok($$select pg_temp.get('BC1', 4)$$, 'le demandeur reçoit le reste');
+select is((select units_left from purchase_order_progress((pg_temp.bc('BC1')).id)), 0::bigint, 'tout est reçu');
+select is((select count(*)::int from purchase_deliveries(pg_temp.fac()) where order_id = (pg_temp.bc('BC1')).id), 0, 'plus rien d''attendu');
+select pg_temp.login(20);
+select throws_ok($$select end_purchase_order((pg_temp.bc('BC1')).id, 'x')$$, '22023', null, 'tout reçu : rien à solder');
+select throws_ok($$select cancel_purchase_receipt((select id from purchase_receipts order by receipt_number desc limit 1), 'x')$$, '42501', null, 'l''acheteur n''annule pas une réception');
+select pg_temp.login(16);
+select ok((cancel_purchase_receipt((select id from purchase_receipts order by receipt_number desc limit 1), 'Erreur de saisie')).cancelled_at is not null, 'réception annulée');
+select throws_ok($$select cancel_purchase_receipt((select id from purchase_receipts where cancelled_at is not null), 'x')$$, '22023', null, 'une seule fois');
+select is((select units_received from purchase_order_progress((pg_temp.bc('BC1')).id)), 2::bigint, 'la réception annulée ne compte plus');
+select pg_temp.login(20);
+select is((end_purchase_order((pg_temp.bc('BC1')).id, 'Rupture')).status::text, 'CLOSED', 'reçue en partie : soldée');
+select is((select quantity_left from purchase_request_progress((pg_temp.da('Fournitures')).id)), 4::bigint, 'le reste redevient à commander');
+select pg_temp.login(2);
+select throws_ok($$select cancel_purchase_receipt((select id from purchase_receipts where received_by = pg_temp.uid(2)), 'x')$$, '22023', null, 'soldée : réception définitive');
+select throws_ok($$select pg_temp.get('BC1', 1)$$, '22023', null, 'soldée : plus de réception');
+select pg_temp.login(20);
+select is((close_purchase_request((pg_temp.da('Fournitures')).id, 'Assez')).status::text, 'CLOSED', 'demande close par les achats');
+select throws_ok($$select pg_temp.buy('Fournitures', 'non', 1, 1000)$$, '22023', null, 'close : plus de commande');
+select pg_temp.login(16);
+select lives_ok($$select pg_temp.get('BC3', 4)$$, 'mais ses commandes en cours se reçoivent encore');
+
+-- ---------------------------------------------------------------- produits de santé
+select pg_temp.login(5);
+select throws_ok($$select * from pharmacy_purchase_needs(pg_temp.fac())$$, '42501', null, 'besoins : la pharmacie seulement');
+select pg_temp.login(15);
+create temp table need as select * from pharmacy_purchase_needs(pg_temp.fac());
+select ok((select count(*) > 0 and bool_and(quantity_available < minimum_stock) from need), 'produits sous le minimum');
+select throws_ok(format($$select submit_purchase_request(pg_temp.fac(), 'HEALTH', 'x', '[{"product_id":"%1$s","quantity":1,"estimated_unit_price":5},{"product_id":"%1$s","quantity":1,"estimated_unit_price":5}]')$$, pg_temp.prod('IBU-400')),
+                 '22023', null, 'même produit deux fois');
+select ok((select estimated_total = 30000 from submit_purchase_request(pg_temp.fac(), 'HEALTH', 'Réassort', jsonb_build_array(
+  jsonb_build_object('product_id', pg_temp.prod('IBU-400'), 'quantity', 10, 'estimated_unit_price', 2500),
+  jsonb_build_object('product_id', pg_temp.prod('OMEP-20'), 'quantity', 100, 'estimated_unit_price', 50)))), 'demande de réassort');
+select is((select units_per_unit from purchase_request_items where id = pg_temp.dai('Réassort')), 100, 'en boîtes de 100');
+select is((select quantity_expected - (select quantity_expected from need n where n.code = 'IBU-400') from pharmacy_purchase_needs(pg_temp.fac()) where code = 'IBU-400'),
+          case when exists (select 1 from need where code = 'IBU-400') then 1000::bigint end, 'déjà demandé : compté comme attendu');
+select is(pg_temp.decide(9, 'Réassort'), 'APPROVED', 'réassort validé');
+select pg_temp.login(20);
+select throws_ok($$select pg_temp.buy('Réassort', 'non', 10, 2400, 'Papeterie')$$, '22023', null, 'fournisseur non agréé');
+select throws_ok($$select pg_temp.buy('Réassort', 'non', 10, 2400, 'Centrale')$$, '22023', null, 'fournisseur en attente d''agrément');
+select is(pg_temp.buy('Réassort', 'MED', 10, 2400, 'Grossiste'), 'ISSUED', 'commande au fournisseur agréé');
+select throws_ok($$select pg_temp.pharma('MED', 'IBU-400', 1)$$, '42501', null, 'l''acheteur ne reçoit pas à la pharmacie');
+select pg_temp.login(15);
+select ok((select count(*) = 1 from purchase_orders where notes = 'MED'), 'la pharmacie suit la commande');
+select throws_ok($$select pg_temp.get('MED', 1)$$, '22023', null, 'produits de santé : pas de bon BR');
+select throws_ok($$select pg_temp.pharma('MED', 'OMEP-20', 1)$$, '22023', null, 'produit absent de la commande');
+select throws_ok($$select pg_temp.pharma('MED', 'IBU-400', 11)$$, '22023', null, 'plus que commandé');
+create temp table rec as select * from pg_temp.pharma('MED', 'IBU-400', 4, 'null', '00000000-0000-4000-8000-00000000bbbb');
+select ok((select order_reference = (pg_temp.bc('MED')).order_number and supplier_id = pg_temp.sup('Grossiste') from rec), 'réception reliée à la commande');
+select is((pg_temp.pharma('MED', 'IBU-400', 4, 'null', '00000000-0000-4000-8000-00000000bbbb')).id, (select id from rec), 'double envoi : même réception');
+select is((select quantity::int from pharmacy_stock_movements where receipt_id = (select id from rec)), 400, '4 boîtes = 400 en stock');
+select is((select unit_cost from pharmacy_batches where receipt_id = (select id from rec)), 24::numeric, 'coût repris de la commande');
+select is((select units_left from purchase_order_progress((pg_temp.bc('MED')).id)), 600::bigint, 'reste 600');
+select lives_ok($$select cancel_pharmacy_receipt((select id from rec), 'Erreur')$$, 'annulation par la pharmacie');
+select is((select units_left from purchase_order_progress((pg_temp.bc('MED')).id)), 1000::bigint, 'la commande attend de nouveau tout');
+select pg_temp.login(20);
+select is((end_purchase_order((pg_temp.bc('MED')).id, 'Rupture')).status::text, 'CANCELLED', 'rien reçu : annulée');
+
+-- ---------------------------------------------------------------- lecture, audit, verrous
+select pg_temp.login(11);
+select ok((select count(*) > 5 from purchase_requests), 'le comptable lit les demandes');
+select throws_ok($$select pg_temp.decide(11, 'Attente')$$, '42501', null, 'mais ne valide pas');
+select pg_temp.login(4);
+select is((select count(*)::int from purchase_requests) + (select count(*)::int from purchase_orders) + (select count(*)::int from purchase_approvals), 0, 'le caissier ne lit rien');
+select throws_ok($$select * from purchase_deliveries(pg_temp.fac())$$, '42501', null, 'ni les livraisons');
+select throws_ok($$select * from purchase_order_progress((pg_temp.bc('BC1')).id)$$, 'P0002', null, 'ni l''avancement');
+select pg_temp.login(1);
+select is((select count(*)::int from audit_logs where module = 'purchasing'), 0, 'journal des achats caché à l''administrateur sans purchasing.view');
+select throws_ok($$update purchase_requests set reason = 'x'$$, '42501', null, 'pas d''écriture directe');
+reset role;
+select ok((select count(*) > 20 from audit_logs where module = 'purchasing'), 'les écritures sont tracées');
+select throws_ok($$delete from purchase_orders$$, '22023', null, 'rien ne s''efface');
+select throws_ok($$update purchase_order_items set unit_price = 1$$, '22023', null, 'ligne de commande figée');
+select throws_ok($$update purchase_orders set total_amount = 1, subtotal = 1, tax_amount = 0 where notes = 'BC3'$$, '22023', null, 'commande figée');
+select throws_ok($$update purchase_approvals set decision = 'APPROVED'$$, '22023', null, 'validation figée');
+select throws_ok($$update purchase_requests set estimated_total = 1 where reason = 'Climatiseur'$$, '22023', null, 'demande validée figée');
+select throws_ok($$delete from purchase_request_items where purchase_request_id = (pg_temp.da('Climatiseur')).id$$, '22023', null, 'ses lignes aussi');
+select throws_ok($$update purchase_receipts set notes = 'x'$$, '22023', null, 'réception figée');
+select throws_ok($$truncate purchase_receipt_items$$, '22023', null, 'pas d''effacement en masse');
+select ok(not exists (select 1 from domain_events where event_type like 'purchasing.%'
+                      and payload::text ~ '(Fournitures|Papeterie|Trop)'), 'événements sans texte libre');
+
+select * from finish();
+rollback;

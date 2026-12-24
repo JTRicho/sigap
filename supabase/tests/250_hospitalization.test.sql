@@ -78,7 +78,7 @@ select is(
    where r.code = 'INFIRMIER'),
   array['consultation.view', 'emergency.care', 'emergency.register', 'emergency.triage', 'emergency.view', 'emergency.view_record',
         'hospitalization.admit', 'hospitalization.care', 'hospitalization.clean_beds', 'hospitalization.manage_beds', 'hospitalization.view',
-        'hospitalization.view_record', 'patient.create', 'patient.view', 'pharmacy.administer', 'pharmacy.request', 'queue.call',
+        'hospitalization.view_record', 'patient.create', 'patient.view', 'pharmacy.administer', 'pharmacy.request', 'purchasing.request', 'queue.call',
         'queue.view', 'vitals.create', 'vitals.update', 'vitals.view'],
   'droits de l''infirmier');
 

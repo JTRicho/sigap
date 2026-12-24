@@ -124,8 +124,13 @@ export async function setExpiryAlertDays(days: number): Promise<void> {
   if (error) throw toServiceError(error)
 }
 
+/** Fournisseurs de produits de santé ; les autres fournisseurs sont tenus par les achats. */
 export async function listSuppliers(): Promise<SupplierRow[]> {
-  const { data, error } = await getSupabase().from('pharmacy_suppliers').select('*').order('name')
+  const { data, error } = await getSupabase()
+    .from('pharmacy_suppliers')
+    .select('*')
+    .eq('supplies_health_products', true)
+    .order('name')
   if (error) throw toServiceError(error)
   return data
 }
