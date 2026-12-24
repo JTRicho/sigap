@@ -20,7 +20,7 @@ export function DocumentHistory({ d }: { d: ConfirmedDocument }) {
 }
 
 /** Boutons d'un règlement d'assureur ou d'un mouvement de fonds : confirmer, refuser, retirer, annuler. */
-export function DocumentActions({ d, number, decide }: { d: ConfirmedDocument; number: string; decide: UseMutationResult<void, Error, Decision> }) {
+export function DocumentActions({ d, number, decide, cancelWarning = '' }: { d: ConfirmedDocument; number: string; cancelWarning?: string; decide: UseMutationResult<void, Error, Decision> }) {
   const { user } = useAuth()
   const records = useCan('treasury.record')
   const confirms = useCan('treasury.sign')
@@ -36,7 +36,7 @@ export function DocumentActions({ d, number, decide }: { d: ConfirmedDocument; n
   if (ending) {
     return (
       <ReasonForm title={`${verb} ${number}`} label="Motif" placeholder={waiting ? 'ex. montant différent du relevé' : 'ex. chèque rejeté par la banque'} submitLabel={verb} missing="Indiquez le motif."
-        warning={waiting ? 'Ce document restera visible, sans effet. Il pourra être saisi de nouveau, corrigé.' : 'S’il est déjà passé en comptabilité, une écriture d’annulation suivra toute seule.'}
+        warning={waiting ? 'Ce document restera visible, sans effet. Il pourra être saisi de nouveau, corrigé.' : `S’il est déjà passé en comptabilité, une écriture d’annulation suivra toute seule. ${cancelWarning}`}
         action={{ mutateAsync: (reason) => decide.mutateAsync({ id: d.id, decision, reason }), isPending: decide.isPending, error: decide.error }} onDone={() => setEnding(false)} />
     )
   }

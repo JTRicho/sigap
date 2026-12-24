@@ -36,12 +36,15 @@ export interface SupplierPayment {
   method: PaymentMethod
   account_name: string | null
   amount: number
+  /** Pris en plus par la banque ou l'opérateur. */
+  fees: number
   reference: string | null
   beneficiary: string | null
   notes: string | null
   /** Il faut la signature du directeur financier et celle du directeur. */
   direction_required: boolean
   status: PaymentStatus
+  recorded_by: string
   recorded_by_name: string | null
   recorded_at: string
   finance_by_name: string | null
@@ -92,6 +95,7 @@ export interface InsurerSettlement extends ConfirmedDocument {
   insurer_name: string
   account_name: string
   received_on: string
+  fees: number
   loss_amount: number
   other_amount: number
   other_note: string | null
@@ -125,6 +129,7 @@ export interface SettlementInput {
   receivedOn: string
   reference: string
   amount: number
+  fees: number
   otherAmount: number
   otherNote: string
   notes: string

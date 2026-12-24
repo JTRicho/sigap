@@ -9,26 +9,39 @@ import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { useCashPayments, usePayOutCash, type useSessionPayouts } from '../hooks/useTreasury'
 import type { CashPayment } from '../types'
 
-function PayForm({ payment: p, onDone }: { payment: CashPayment; onDone: () => void }) {
+/** Un bon choisi reste affiché jusqu'à la fin, même s'il quitte la liste : la réponse de la base doit être lue. */
+function PayForm({ payment: p, sessionId, onDone }: { payment: CashPayment; sessionId: string; onDone: () => void }) {
   const pay = usePayOutCash()
   const [name, setName] = useState(p.beneficiary)
   const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
   const inFlight = useRef(false)
   const message = error ?? pay.error?.message
+  if (saved) {
+    return (
+      <div role="status" className="max-w-xl space-y-2 rounded-sm border border-emerald-700 bg-emerald-50 p-3">
+        <p>Sortie enregistrée. Remettez maintenant <strong>{formatFcfa(p.amount)}</strong> à {name.trim()}, imprimez le bon et faites-le signer.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link className="text-(--mod) underline" to={`/caisse/sorties/${sessionId}/${p.id}`}>Imprimer le bon {p.payment_number}</Link>
+          <Button variant="outline" onClick={onDone}>Terminé</Button>
+        </div>
+      </div>
+    )
+  }
   return (
     <form noValidate aria-label={`Payer le bon ${p.payment_number}`} className="max-w-xl space-y-2 rounded-sm border border-slate-300 p-3" onSubmit={(e) => {
       e.preventDefault()
       if (inFlight.current) return
-      if (!name.trim()) return setError('Indiquez qui a reçu les espèces.')
+      if (!name.trim()) return setError('Indiquez qui reçoit les espèces.')
       setError(null)
       inFlight.current = true
-      pay.mutateAsync({ id: p.id, receivedBy: name }).then(onDone, () => undefined).finally(() => { inFlight.current = false })
+      pay.mutateAsync({ id: p.id, receivedBy: name }).then(() => setSaved(true), () => undefined).finally(() => { inFlight.current = false })
     }}>
-      <p className="text-sm">Vérifiez l’identité de la personne, puis remettez-lui <strong>{formatFcfa(p.amount)}</strong>. Ensuite, ouvrez le bon dans « Espèces remises aux fournisseurs », imprimez-le et faites-le signer.</p>
+      <p className="text-sm">{p.payment_number}, {p.supplier_name} : <strong>{formatFcfa(p.amount)}</strong>. Vérifiez l’identité de la personne et enregistrez la sortie. Remettez l’argent seulement après.</p>
       <TextField label="Personne qui reçoit les espèces" value={name} maxLength={150} disabled={pay.isPending} onChange={(e) => setName(e.target.value)} />
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
-        <Button type="submit" variant="module" disabled={pay.isPending}>{pay.isPending ? 'Envoi…' : 'J’ai remis les espèces'}</Button>
+        <Button type="submit" variant="module" disabled={pay.isPending}>{pay.isPending ? 'Envoi…' : 'Enregistrer la sortie'}</Button>
         {!pay.isPending && <Button variant="outline" onClick={onDone}>Revenir</Button>}
       </div>
     </form>
@@ -36,27 +49,26 @@ function PayForm({ payment: p, onDone }: { payment: CashPayment; onDone: () => v
 }
 
 /** Caissier : bons préparés par le comptable, à payer en espèces. Rien ne s'affiche s'il n'y en a pas. */
-export function CashPaymentsToMake({ facilityId }: { facilityId: string }) {
+export function CashPaymentsToMake({ facilityId, sessionId }: { facilityId: string; sessionId: string }) {
   const allowed = useCan('cash.pay_out')
   const list = useCashPayments(facilityId, allowed)
-  const [paying, setPaying] = useState<string | null>(null)
-  if (list.isError) return <ErrorText>Bons à payer : {list.error.message}</ErrorText>
-  if (!list.data || list.data.length === 0) return null
+  const [paying, setPaying] = useState<CashPayment | null>(null)
+  if (list.isError && !paying) return <ErrorText>Bons à payer : {list.error.message}</ErrorText>
+  const waiting = (list.data ?? []).filter((p) => p.id !== paying?.id)
+  if (!paying && waiting.length === 0) return null
   return (
     <section aria-labelledby="bons-a-payer">
       <h2 id="bons-a-payer" className="font-semibold text-(--mod)">Fournisseurs à payer en espèces</h2>
       <p className="mb-2 text-sm text-slate-600">Le comptable a préparé ces bons. L’argent sort de votre tiroir.</p>
+      {paying && <PayForm key={paying.id} payment={paying} sessionId={sessionId} onDone={() => setPaying(null)} />}
       <ul className="divide-y divide-slate-100 text-sm">
-        {list.data.map((p) => (
-          <li key={p.id} className="space-y-2 py-2">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="font-mono">{p.payment_number}</span>
-              <span>{p.supplier_name}, facture {p.invoices}</span>
-              <span>à remettre à {p.beneficiary}</span>
-              <span className="ml-auto font-mono">{formatFcfa(p.amount)}</span>
-              {paying !== p.id && <Button variant="module" aria-label={`Payer ${p.payment_number}`} onClick={() => setPaying(p.id)}>Payer</Button>}
-            </div>
-            {paying === p.id && <PayForm payment={p} onDone={() => setPaying(null)} />}
+        {waiting.map((p) => (
+          <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+            <span className="font-mono">{p.payment_number}</span>
+            <span>{p.supplier_name}, facture {p.invoices}</span>
+            <span>à remettre à {p.beneficiary}</span>
+            <span className="ml-auto font-mono">{formatFcfa(p.amount)}</span>
+            {!paying && <Button variant="module" aria-label={`Payer ${p.payment_number}`} onClick={() => setPaying(p)}>Payer</Button>}
           </li>
         ))}
       </ul>

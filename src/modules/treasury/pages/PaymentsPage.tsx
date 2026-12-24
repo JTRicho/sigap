@@ -9,7 +9,7 @@ import { fold } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { PaymentsTable, TreasuryPage } from '../components/Parts'
 import { useInvoicesToPay, usePayments } from '../hooks/useTreasury'
-import { LIST_LIMIT } from '../services/treasuryService'
+import { INVOICE_LIMIT, LIST_LIMIT } from '../services/treasuryService'
 import type { PaymentView } from '../types'
 
 type View = PaymentView | 'INVOICES'
@@ -56,7 +56,7 @@ function Invoices({ facilityId, search }: { facilityId: string; search: string }
                 </tr>
               ))}
             </tbody>
-            <tfoot><tr className="font-semibold"><td colSpan={3} className="py-2 pr-3">Total</td><td className="py-2 pr-3 text-right whitespace-nowrap">{formatFcfa(rows.reduce((s, i) => s + i.remaining_amount, 0))}</td>{records && <td />}</tr></tfoot>
+            <tfoot><tr className="font-semibold"><td colSpan={3} className="py-2 pr-3">Total{data.length >= INVOICE_LIMIT && ` des ${INVOICE_LIMIT} factures les plus pressées, les seules lues ici`}</td><td className="py-2 pr-3 text-right whitespace-nowrap">{formatFcfa(rows.reduce((s, i) => s + i.remaining_amount, 0))}</td>{records && <td />}</tr></tfoot>
           </table>
         )
       }}
@@ -95,7 +95,7 @@ export function PaymentsPage() {
     <TreasuryPage title="paiements aux fournisseurs">
       <div className="space-y-4">
         <Hint>
-          <p>Une facture se paie seulement avec son bon à payer. Le comptable prépare le paiement. En espèces, le caissier remet l’argent (moins de 100 000 FCFA). Par chèque, virement ou mobile money, le directeur financier ou le directeur signe, et les deux pour une grosse facture.</p>
+          <p>Une facture se paie seulement avec son bon à payer. Le comptable prépare le paiement. En espèces, le caissier remet l’argent (factures de moins de 100 000 FCFA). Par chèque, virement ou mobile money, le directeur financier ou le directeur signe, et les deux pour une grosse facture.</p>
         </Hint>
         <div className="flex flex-wrap items-end gap-3">
           <ViewSwitch label="Paiements à afficher" value={view} onChange={setView} options={[

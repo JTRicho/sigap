@@ -2175,14 +2175,14 @@ isOneToOne: false
                   ]
                 },"insurer_settlements": {
                   Row: {
-                    "amount": number,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"id": string,"insurer_id": string,"insurer_name": string,"notes": string | null,"organization_id": string,"other_amount": number,"other_note": string | null,"received_on": string,"recorded_at": string,"recorded_by": string,"reference": string,"settlement_number": string,"status": string,"submission_hash": string | null,"submission_id": string | null,"treasury_account_id": string,"updated_at": string,"updated_by": string | null
+                    "amount": number,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"fees": number,"id": string,"insurer_id": string,"insurer_name": string,"notes": string | null,"organization_id": string,"other_amount": number,"other_note": string | null,"received_on": string,"recorded_at": string,"recorded_by": string,"reference": string,"settlement_number": string,"status": string,"submission_hash": string | null,"submission_id": string | null,"treasury_account_id": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id": string,"id"?: string,"insurer_id": string,"insurer_name": string,"notes"?: string | null,"organization_id": string,"other_amount"?: number,"other_note"?: string | null,"received_on": string,"recorded_at"?: string,"recorded_by": string,"reference": string,"settlement_number": string,"status"?: string,"submission_hash"?: string | null,"submission_id"?: string | null,"treasury_account_id": string,"updated_at"?: string,"updated_by"?: string | null
+                    "amount": number,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id": string,"fees"?: number,"id"?: string,"insurer_id": string,"insurer_name": string,"notes"?: string | null,"organization_id": string,"other_amount"?: number,"other_note"?: string | null,"received_on": string,"recorded_at"?: string,"recorded_by": string,"reference": string,"settlement_number": string,"status"?: string,"submission_hash"?: string | null,"submission_id"?: string | null,"treasury_account_id": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "amount"?: number,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id"?: string,"id"?: string,"insurer_id"?: string,"insurer_name"?: string,"notes"?: string | null,"organization_id"?: string,"other_amount"?: number,"other_note"?: string | null,"received_on"?: string,"recorded_at"?: string,"recorded_by"?: string,"reference"?: string,"settlement_number"?: string,"status"?: string,"submission_hash"?: string | null,"submission_id"?: string | null,"treasury_account_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "amount"?: number,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id"?: string,"fees"?: number,"id"?: string,"insurer_id"?: string,"insurer_name"?: string,"notes"?: string | null,"organization_id"?: string,"other_amount"?: number,"other_note"?: string | null,"received_on"?: string,"recorded_at"?: string,"recorded_by"?: string,"reference"?: string,"settlement_number"?: string,"status"?: string,"submission_hash"?: string | null,"submission_id"?: string | null,"treasury_account_id"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -5115,14 +5115,14 @@ isOneToOne: false
                   ]
                 },"supplier_payments": {
                   Row: {
-                    "amount": number,"beneficiary": string | null,"cash_session_id": string | null,"created_at": string,"created_by": string | null,"direction_at": string | null,"direction_by": string | null,"direction_required": boolean,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"finance_at": string | null,"finance_by": string | null,"id": string,"method": string,"notes": string | null,"organization_id": string,"paid_at": string | null,"paid_by": string | null,"paid_on": string | null,"payment_number": string,"recorded_at": string,"recorded_by": string,"reference": string | null,"status": string,"submission_hash": string | null,"submission_id": string | null,"supplier_id": string,"supplier_name": string,"treasury_account_id": string | null,"updated_at": string,"updated_by": string | null
+                    "amount": number,"beneficiary": string | null,"cash_session_id": string | null,"created_at": string,"created_by": string | null,"direction_at": string | null,"direction_by": string | null,"direction_required": boolean,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"fees": number,"finance_at": string | null,"finance_by": string | null,"id": string,"method": string,"notes": string | null,"organization_id": string,"paid_at": string | null,"paid_by": string | null,"paid_on": string | null,"payment_number": string,"recorded_at": string,"recorded_by": string,"reference": string | null,"status": string,"submission_hash": string | null,"submission_id": string | null,"supplier_id": string,"supplier_name": string,"treasury_account_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"beneficiary"?: string | null,"cash_session_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"direction_at"?: string | null,"direction_by"?: string | null,"direction_required": boolean,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id": string,"finance_at"?: string | null,"finance_by"?: string | null,"id"?: string,"method": string,"notes"?: string | null,"organization_id": string,"paid_at"?: string | null,"paid_by"?: string | null,"paid_on"?: string | null,"payment_number": string,"recorded_at"?: string,"recorded_by": string,"reference"?: string | null,"status": string,"submission_hash"?: string | null,"submission_id"?: string | null,"supplier_id": string,"supplier_name": string,"treasury_account_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "amount": number,"beneficiary"?: string | null,"cash_session_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"direction_at"?: string | null,"direction_by"?: string | null,"direction_required": boolean,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id": string,"fees"?: number,"finance_at"?: string | null,"finance_by"?: string | null,"id"?: string,"method": string,"notes"?: string | null,"organization_id": string,"paid_at"?: string | null,"paid_by"?: string | null,"paid_on"?: string | null,"payment_number": string,"recorded_at"?: string,"recorded_by": string,"reference"?: string | null,"status": string,"submission_hash"?: string | null,"submission_id"?: string | null,"supplier_id": string,"supplier_name": string,"treasury_account_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "amount"?: number,"beneficiary"?: string | null,"cash_session_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"direction_at"?: string | null,"direction_by"?: string | null,"direction_required"?: boolean,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id"?: string,"finance_at"?: string | null,"finance_by"?: string | null,"id"?: string,"method"?: string,"notes"?: string | null,"organization_id"?: string,"paid_at"?: string | null,"paid_by"?: string | null,"paid_on"?: string | null,"payment_number"?: string,"recorded_at"?: string,"recorded_by"?: string,"reference"?: string | null,"status"?: string,"submission_hash"?: string | null,"submission_id"?: string | null,"supplier_id"?: string,"supplier_name"?: string,"treasury_account_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "amount"?: number,"beneficiary"?: string | null,"cash_session_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"direction_at"?: string | null,"direction_by"?: string | null,"direction_required"?: boolean,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id"?: string,"fees"?: number,"finance_at"?: string | null,"finance_by"?: string | null,"id"?: string,"method"?: string,"notes"?: string | null,"organization_id"?: string,"paid_at"?: string | null,"paid_by"?: string | null,"paid_on"?: string | null,"payment_number"?: string,"recorded_at"?: string,"recorded_by"?: string,"reference"?: string | null,"status"?: string,"submission_hash"?: string | null,"submission_id"?: string | null,"supplier_id"?: string,"supplier_name"?: string,"treasury_account_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -6644,6 +6644,7 @@ isOneToOne: false
 "ended_at": string | null,
 "ended_by": string | null,
 "facility_id": string,
+"fees": number,
 "finance_at": string | null,
 "finance_by": string | null,
 "id": string,
@@ -6728,7 +6729,7 @@ isOneToOne: false
                            },
 "cash_session_payouts":
 { Args: { "p_session_id": string }; Returns: {
-              "amount": number,"beneficiary": string,"end_reason": string,"id": string,"invoices": string,"paid_at": string,"payment_number": string,"status": string,"supplier_name": string
+              "amount": number,"beneficiary": string,"end_reason": string,"id": string,"invoices": string,"paid_at": string,"paid_by_name": string,"payment_number": string,"status": string,"supplier_name": string
             }[]
                            },
 "catalog_item_history":
@@ -6995,7 +6996,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "complete_supplier_payment":
-{ Args: { "p_id": string,"p_paid_on": string,"p_reference": string }; Returns: {
+{ Args: { "p_fees"?: number,"p_id": string,"p_paid_on": string,"p_reference": string }; Returns: {
               "amount": number,
 "beneficiary": string | null,
 "cash_session_id": string | null,
@@ -7008,6 +7009,7 @@ isOneToOne: false
 "ended_at": string | null,
 "ended_by": string | null,
 "facility_id": string,
+"fees": number,
 "finance_at": string | null,
 "finance_by": string | null,
 "id": string,
@@ -7458,6 +7460,7 @@ isOneToOne: false
 "ended_at": string | null,
 "ended_by": string | null,
 "facility_id": string,
+"fees": number,
 "id": string,
 "insurer_id": string,
 "insurer_name": string,
@@ -8049,12 +8052,12 @@ isOneToOne: false
                            },
 "list_insurer_settlements":
 { Args: { "p_facility_id": string }; Returns: {
-              "account_name": string,"amount": number,"confirmed_at": string,"confirmed_by_name": string,"end_reason": string,"ended_at": string,"ended_by_name": string,"id": string,"insurer_name": string,"lines": Json,"loss_amount": number,"notes": string,"other_amount": number,"other_note": string,"received_on": string,"recorded_at": string,"recorded_by": string,"recorded_by_name": string,"reference": string,"settlement_number": string,"status": string
+              "account_name": string,"amount": number,"confirmed_at": string,"confirmed_by_name": string,"end_reason": string,"ended_at": string,"ended_by_name": string,"fees": number,"id": string,"insurer_name": string,"lines": Json,"loss_amount": number,"notes": string,"other_amount": number,"other_note": string,"received_on": string,"recorded_at": string,"recorded_by": string,"recorded_by_name": string,"reference": string,"settlement_number": string,"status": string
             }[]
                            },
 "list_supplier_payments":
 { Args: { "p_facility_id": string,"p_invoice_id"?: string,"p_payment_id"?: string,"p_view"?: string }; Returns: {
-              "account_name": string,"amount": number,"beneficiary": string,"can_sign": boolean,"direction_at": string,"direction_by_name": string,"direction_required": boolean,"end_reason": string,"ended_at": string,"ended_by_name": string,"finance_at": string,"finance_by_name": string,"id": string,"lines": Json,"method": string,"notes": string,"paid_by_name": string,"paid_on": string,"payment_number": string,"recorded_at": string,"recorded_by_name": string,"reference": string,"session_open": boolean,"status": string,"supplier_id": string,"supplier_name": string
+              "account_name": string,"amount": number,"beneficiary": string,"can_sign": boolean,"direction_at": string,"direction_by_name": string,"direction_required": boolean,"end_reason": string,"ended_at": string,"ended_by_name": string,"fees": number,"finance_at": string,"finance_by_name": string,"id": string,"lines": Json,"method": string,"notes": string,"paid_by_name": string,"paid_on": string,"payment_number": string,"recorded_at": string,"recorded_by": string,"recorded_by_name": string,"reference": string,"session_open": boolean,"status": string,"supplier_id": string,"supplier_name": string
             }[]
                            },
 "mark_appointment_no_show":
@@ -8486,6 +8489,7 @@ isOneToOne: false
 "ended_at": string | null,
 "ended_by": string | null,
 "facility_id": string,
+"fees": number,
 "finance_at": string | null,
 "finance_by": string | null,
 "id": string,
@@ -9050,7 +9054,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "record_insurer_settlement":
-{ Args: { "p_amount": number,"p_facility_id": string,"p_insurer_id": string,"p_lines": Json,"p_notes"?: string,"p_other_amount"?: number,"p_other_note"?: string,"p_received_on": string,"p_reference": string,"p_submission_id"?: string,"p_treasury_account_id": string }; Returns: {
+{ Args: { "p_amount": number,"p_facility_id": string,"p_fees"?: number,"p_insurer_id": string,"p_lines": Json,"p_notes"?: string,"p_other_amount"?: number,"p_other_note"?: string,"p_received_on": string,"p_reference": string,"p_submission_id"?: string,"p_treasury_account_id": string }; Returns: {
               "amount": number,
 "confirmed_at": string | null,
 "confirmed_by": string | null,
@@ -9060,6 +9064,7 @@ isOneToOne: false
 "ended_at": string | null,
 "ended_by": string | null,
 "facility_id": string,
+"fees": number,
 "id": string,
 "insurer_id": string,
 "insurer_name": string,
@@ -9440,6 +9445,7 @@ isOneToOne: false
 "ended_at": string | null,
 "ended_by": string | null,
 "facility_id": string,
+"fees": number,
 "finance_at": string | null,
 "finance_by": string | null,
 "id": string,
@@ -11478,6 +11484,7 @@ isOneToOne: false
 "ended_at": string | null,
 "ended_by": string | null,
 "facility_id": string,
+"fees": number,
 "finance_at": string | null,
 "finance_by": string | null,
 "id": string,
@@ -11837,7 +11844,7 @@ isOneToOne: false
                            },
 "supplier_invoices_to_pay":
 { Args: { "p_facility_id": string }; Returns: {
-              "cash_amount": number,"due_date": string,"in_progress_amount": number,"invoice_date": string,"invoice_id": string,"invoice_number": string,"paid_amount": number,"remaining_amount": number,"supplier_id": string,"supplier_name": string,"supplier_reference": string,"total_amount": number
+              "due_date": string,"in_progress_amount": number,"invoice_date": string,"invoice_id": string,"invoice_number": string,"paid_amount": number,"remaining_amount": number,"supplier_id": string,"supplier_name": string,"supplier_reference": string,"total_amount": number
             }[]
                            },
 "surgeries_to_bill":

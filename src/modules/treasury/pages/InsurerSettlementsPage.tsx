@@ -19,6 +19,7 @@ function Settlement({ settlement: s }: { settlement: InsurerSettlement }) {
         <span>{s.reference}, reçu le {formatDate(s.received_on)} sur {s.account_name}</span>
         <span className="ml-auto text-base font-semibold whitespace-nowrap">{formatFcfa(s.amount)}</span>
       </div>
+      {s.fees > 0 && <p className="text-sm">En plus, {formatFcfa(s.fees)} de frais retenus en route : l’assureur a payé {formatFcfa(s.amount + s.fees)}.</p>}
       {s.loss_amount > 0 && <p className="text-sm text-amber-900">En plus, la clinique abandonne {formatFcfa(s.loss_amount)} que l’assureur refuse de payer.</p>}
       {s.other_amount > 0 && <p className="text-sm">Dont {formatFcfa(s.other_amount)} sans facture dans SIGAP : {s.other_note}</p>}
       {s.notes && <p className="text-sm text-slate-700">« {s.notes} »</p>}
@@ -43,7 +44,7 @@ function Settlement({ settlement: s }: { settlement: InsurerSettlement }) {
         </details>
       )}
       <DocumentHistory d={s} />
-      <DocumentActions d={s} number={s.settlement_number} decide={decide} />
+      <DocumentActions d={s} number={s.settlement_number} decide={decide} cancelWarning="Si c’est un chèque déjà remis à la banque, annulez aussi sa remise dans « Banque et caisse »." />
     </li>
   )
 }

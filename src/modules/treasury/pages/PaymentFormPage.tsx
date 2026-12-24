@@ -13,6 +13,7 @@ import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { TreasuryPage } from '../components/Parts'
 import { accountOptions, accountsFor, amountsTotal, checkPayment, METHOD_LABELS, REFERENCE_LABELS, type Amounts } from '../components/treasuryChecks'
 import { useInvoicesToPay, useRecordPayment, useTreasuryAccounts } from '../hooks/useTreasury'
+import { INVOICE_LIMIT } from '../services/treasuryService'
 import type { InvoiceToPay, PaymentMethod, TreasuryAccount } from '../types'
 
 function PaymentForm({ facilityId, invoices, accounts, startWith }: { facilityId: string; invoices: InvoiceToPay[]; accounts: TreasuryAccount[]; startWith: string | null }) {
@@ -54,6 +55,7 @@ function PaymentForm({ facilityId, invoices, accounts, startWith }: { facilityId
     <form noValidate className="max-w-4xl space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
       <SelectField label="Fournisseur" className="max-w-md" value={supplierId} placeholder="— choisir —" options={suppliers.map(([value, label]) => ({ value, label }))}
         onChange={(e) => { setSupplierId(e.target.value); setAmounts({}) }} />
+      {invoices.length >= INVOICE_LIMIT && <p className="text-sm text-amber-900">Seules les {INVOICE_LIMIT} factures les plus pressées sont lues.</p>}
       {mine.length > 0 && (
         <table aria-label="Factures à payer" className="w-full text-left text-sm">
           <thead>
@@ -99,7 +101,7 @@ function PaymentForm({ facilityId, invoices, accounts, startWith }: { facilityId
         )}
         <TextField label="Remarques (facultatif)" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
       </div>
-      {method === 'CASH' && <p className="text-sm text-slate-700">Le caissier verra ce bon et remettra l’argent. En espèces, la loi limite à moins de 100 000 FCFA par facture, et par fournisseur le même jour.</p>}
+      {method === 'CASH' && <p className="text-sm text-slate-700">Le caissier verra ce bon et remettra l’argent. La loi interdit les espèces pour une facture de 100 000 FCFA ou plus, même en partie, et pour 100 000 FCFA ou plus au même fournisseur le même jour.</p>}
       {method !== '' && method !== 'CASH' && usable.length === 0 && <ErrorText>Aucun compte de ce type n’est ouvert dans le plan comptable.</ErrorText>}
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex items-center gap-3">
@@ -118,13 +120,14 @@ export function PaymentFormPage() {
   const invoices = useInvoicesToPay(facilityId)
   const accounts = useTreasuryAccounts(facilityId)
   // La liste en mémoire peut dater : le formulaire attend sa relecture à l'ouverture, puis garde la saisie.
-  const [ready, setReady] = useState(false)
-  if (!ready && invoices.data && !invoices.isFetching) setReady(true)
+  // Elle ne bouge plus ensuite : après une coupure du réseau, le même envoi doit pouvoir repartir.
+  const [frozen, setFrozen] = useState<InvoiceToPay[]>()
+  if (!frozen && invoices.data && !invoices.isFetching) setFrozen(invoices.data)
   return (
     <TreasuryPage title="préparer un paiement">
       <Loaded query={accounts}>
         {(a) => (
-          <Loaded query={ready ? invoices : { data: undefined, isError: invoices.isError, error: invoices.error }}>
+          <Loaded query={frozen ? { data: frozen, isError: false, error: null } : { data: undefined, isError: invoices.isError, error: invoices.error }}>
             {(i) => i.length === 0
               ? <p className="text-slate-600">Aucune facture à payer. Une facture arrive ici après son bon à payer.</p>
               : <PaymentForm facilityId={facilityId} invoices={i} accounts={a} startWith={params.get('facture')} />}

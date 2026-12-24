@@ -69,7 +69,7 @@ function OpenSessionForm({ registers, notice }: { registers: CashRegister[]; not
 
 function SessionView({ session, registerName, onClosed }: { session: CashSession; registerName: string; onClosed: (text: string) => void }) {
   const payments = useSessionPayments(session.id)
-  const payouts = useSessionPayouts(session.id)
+  const payouts = useSessionPayouts(session.id, 30_000)
   const close = useCloseSession()
   const [closing, setClosing] = useState(false)
   const [countedText, setCountedText] = useState('')
@@ -141,7 +141,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
       <SurgeriesToBill facilityId={session.facility_id} />
       <DeliveriesToBill facilityId={session.facility_id} />
 
-      <CashPaymentsToMake facilityId={session.facility_id} />
+      <CashPaymentsToMake facilityId={session.facility_id} sessionId={session.id} />
 
       <section aria-labelledby="encaissements">
         <h2 id="encaissements" className="mb-2 font-semibold text-(--mod)">Encaissements de la session</h2>

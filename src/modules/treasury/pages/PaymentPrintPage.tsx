@@ -4,6 +4,7 @@ import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { Loaded } from '@/modules/accounting/components/Parts'
+import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { PaymentSheet } from '../components/PaymentSheet'
 import { METHOD_LABELS, REFERENCE_LABELS } from '../components/treasuryChecks'
 import { usePayment } from '../hooks/useTreasury'
@@ -16,7 +17,7 @@ export function PaymentPrintPage() {
   const p = payment.data
   const ready = p !== undefined && (p.status === 'TO_PAY' || p.status === 'PAID')
   return (
-    <ModulePage color="treasury" icon="bank" title="Bon de paiement"
+    <ModulePage color="treasury" icon="bank" title="Bon à imprimer"
       actions={ready ? <Button variant="ghost" onClick={() => window.print()}>Imprimer</Button> : undefined}
       footer={<Link to={`/tresorerie/paiements/${paymentId}`} className="text-sm font-medium text-(--mod) underline">Retour au paiement</Link>}>
       <Loaded query={payment}>
@@ -28,6 +29,7 @@ export function PaymentPrintPage() {
               ...(d.account_name ? [['Compte qui paie', d.account_name] as [string, string]] : []),
               ...(d.reference && d.method !== 'CASH' ? [[REFERENCE_LABELS[d.method], d.reference] as [string, string]] : []),
               ...(d.beneficiary ? [['Personne qui reçoit', d.beneficiary] as [string, string]] : []),
+              ...(d.fees > 0 ? [['Frais en plus', formatFcfa(d.fees)] as [string, string]] : []),
               ['Payé le', d.paid_on ? formatDate(d.paid_on) : 'pas encore'],
               ['Préparé par', `${d.recorded_by_name ?? '—'}, le ${formatDayTime(d.recorded_at)}`],
               ...(d.finance_at ? [['Directeur financier', `${d.finance_by_name ?? '—'}, le ${formatDayTime(d.finance_at)}`] as [string, string]] : []),
@@ -35,7 +37,7 @@ export function PaymentPrintPage() {
               ...(d.notes ? [['Remarques', d.notes] as [string, string]] : []),
             ],
             invoices: d.lines.map((l) => ({ reference: `${l.supplier_reference} (${l.invoice_number})`, date: l.invoice_date, amount: l.amount })),
-            signatures: d.method === 'CASH' ? ['Le comptable', 'Le caissier', 'Reçu par le fournisseur'] : ['Le comptable', 'Signature autorisée', 'Reçu par le fournisseur'],
+            signatures: d.method === 'CASH' ? ['Le comptable', 'Le caissier', 'Reçu par le fournisseur'] : d.direction_required ? ['Le directeur financier', 'Le directeur', 'Reçu par le fournisseur'] : ['Le comptable', 'Signature autorisée', 'Reçu par le fournisseur'],
           }} />
         )}
       </Loaded>

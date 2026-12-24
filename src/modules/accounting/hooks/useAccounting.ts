@@ -62,10 +62,10 @@ export function usePartyBalances(input: { type: string; date: string }) {
   return useQuery({ queryKey: [root, 'party-balances', input], queryFn: () => service.getPartyBalances(input), enabled: input.date !== '' })
 }
 
-/** Toute action comptable peut changer les listes, les soldes et les contrôles : on relit tout. */
+/** Toute action comptable peut changer les listes, les soldes (aussi ceux de la trésorerie) et les contrôles : on relit tout. */
 function useAction<I, O>(mutationFn: (input: I) => Promise<O>) {
   const client = useQueryClient()
-  return useMutation({ mutationFn, onSettled: () => client.invalidateQueries({ queryKey: [root] }) })
+  return useMutation({ mutationFn, onSettled: () => Promise.all([root, 'treasury'].map((key) => client.invalidateQueries({ queryKey: [key] }))) })
 }
 
 export const useStartAccounting = () => useAction(service.startAccounting)

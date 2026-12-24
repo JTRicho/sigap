@@ -6,6 +6,7 @@ import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { Loaded } from '@/modules/accounting/components/Parts'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
+import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { PaymentBadge, TreasuryPage } from '../components/Parts'
@@ -45,6 +46,7 @@ function CompleteForm({ payment: p }: { payment: SupplierPayment }) {
   const complete = useCompletePayment()
   const [date, setDate] = useState(todayIso())
   const [reference, setReference] = useState(p.reference ?? '')
+  const [feesText, setFeesText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const inFlight = useRef(false)
   const message = error ?? complete.error?.message
@@ -55,14 +57,17 @@ function CompleteForm({ payment: p }: { payment: SupplierPayment }) {
       if (inFlight.current) return
       if (!date) return setError('Indiquez la date du paiement.')
       if (!reference.trim()) return setError(`Indiquez : ${REFERENCE_LABELS[p.method as 'CHEQUE'].toLowerCase()}.`)
+      const fees = feesText.trim() === '' ? 0 : parseWhole(feesText)
+      if (fees === null || fees > p.amount) return setError('Indiquez des frais en FCFA, plus petits que le paiement.')
       setError(null)
       inFlight.current = true
-      complete.mutateAsync({ id: p.id, paidOn: date, reference }).catch(() => undefined).finally(() => { inFlight.current = false })
+      complete.mutateAsync({ id: p.id, paidOn: date, reference, fees }).catch(() => undefined).finally(() => { inFlight.current = false })
     }}>
-      <p className="text-sm">{p.method === 'CHEQUE' ? 'Le chèque est remis au fournisseur ? Notez-le ici.' : 'Le paiement est parti ? Notez-le ici.'} L’écriture passera ensuite toute seule en comptabilité.</p>
+      <p className="text-sm">{p.method === 'CHEQUE' ? 'Le chèque est remis au fournisseur ? Notez-le ici.' : 'Le paiement est parti ? Notez-le ici.'} L’écriture passera ensuite toute seule en comptabilité.{p.method === 'CHEQUE' && ' Si le numéro du chèque a changé, annulez ce paiement et préparez-en un autre.'}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label="Date du paiement" type="date" max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
-        <TextField label={REFERENCE_LABELS[p.method]} value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} />
+        <TextField label={REFERENCE_LABELS[p.method]} value={reference} maxLength={60} readOnly={p.method === 'CHEQUE'} onChange={(e) => setReference(e.target.value)} />
+        <TextField label="Frais pris en plus (FCFA, sinon vide)" inputMode="numeric" autoComplete="off" value={feesText} onChange={(e) => setFeesText(numberInput(e.target.value))} />
       </div>
       {message && <ErrorText>{message}</ErrorText>}
       <Button type="submit" variant="module" disabled={complete.isPending}>{complete.isPending ? 'Envoi…' : 'Le paiement est fait'}</Button>
@@ -71,6 +76,7 @@ function CompleteForm({ payment: p }: { payment: SupplierPayment }) {
 }
 
 function Details({ payment: p }: { payment: SupplierPayment }) {
+  const { user } = useAuth()
   const records = useCan('treasury.record')
   const finance = useCan('treasury.sign')
   const seesInvoices = useCan('purchasing.view')
@@ -79,7 +85,7 @@ function Details({ payment: p }: { payment: SupplierPayment }) {
   const paid = p.status === 'PAID'
   const open = p.status === 'TO_SIGN' || p.status === 'TO_PAY'
   // Qui peut encore signer refuse, plutôt que d'annuler.
-  const canCancel = open ? !p.can_sign && (records || finance) : paid && finance && (p.method !== 'CASH' || p.session_open)
+  const canCancel = open ? !p.can_sign && (records || finance) : paid && finance && p.recorded_by !== user?.userId && (p.method !== 'CASH' || p.session_open)
   const steps: [string, string | null, string | null][] = [
     ['Préparé', p.recorded_by_name, p.recorded_at], ['Signé par le directeur financier', p.finance_by_name, p.finance_at], ['Signé par le directeur', p.direction_by_name, p.direction_at],
   ]
@@ -100,6 +106,7 @@ function Details({ payment: p }: { payment: SupplierPayment }) {
         <div><dt className="text-xs text-slate-600">Moyen</dt><dd>{METHOD_LABELS[p.method]}</dd></div>
         {p.account_name && <div><dt className="text-xs text-slate-600">Compte qui paie</dt><dd>{p.account_name}</dd></div>}
         {p.reference && p.method !== 'CASH' && <div><dt className="text-xs text-slate-600">{REFERENCE_LABELS[p.method]}</dt><dd>{p.reference}</dd></div>}
+        {p.fees > 0 && <div><dt className="text-xs text-slate-600">Frais en plus</dt><dd>{formatFcfa(p.fees)}</dd></div>}
         {p.beneficiary && <div><dt className="text-xs text-slate-600">{p.paid_on ? 'Espèces reçues par' : 'Viendra à la caisse'}</dt><dd>{p.beneficiary}</dd></div>}
         {p.paid_on && <div><dt className="text-xs text-slate-600">Payé le</dt><dd>{formatDate(p.paid_on)}{p.paid_by_name && ` (noté par ${p.paid_by_name})`}</dd></div>}
         {p.notes && <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Remarques</dt><dd>{p.notes}</dd></div>}

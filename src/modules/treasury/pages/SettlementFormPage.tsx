@@ -13,12 +13,14 @@ import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { TreasuryPage } from '../components/Parts'
 import { accountOptions, checkSettlement, receivingAccounts, settledTotal, settlementLines, type SettledDraft } from '../components/treasuryChecks'
 import { useInsurerInvoices, useInsurers, useRecordSettlement, useTreasuryAccounts } from '../hooks/useTreasury'
+import { INVOICE_LIMIT } from '../services/treasuryService'
 import type { InsurerInvoice, TreasuryAccount } from '../types'
 
 function SettlementForm({ facilityId, insurerId, invoices, accounts }: { facilityId: string; insurerId: string; invoices: InsurerInvoice[]; accounts: TreasuryAccount[] }) {
   const navigate = useNavigate()
   const record = useRecordSettlement()
   const [amount, setAmount] = useState('')
+  const [fees, setFees] = useState('')
   const [accountId, setAccountId] = useState('')
   const [receivedOn, setReceivedOn] = useState(todayIso())
   const [reference, setReference] = useState('')
@@ -30,8 +32,10 @@ function SettlementForm({ facilityId, insurerId, invoices, accounts }: { facilit
   const [submissionId] = useState(() => crypto.randomUUID())
   const inFlight = useRef(false)
 
-  const draft = { amount, otherAmount, otherNote, accountId, reference, lines }
+  const draft = { amount, fees, otherAmount, otherNote, accountId, reference, lines }
   const received = parseWhole(amount)
+  // Ce que l'assureur a payé : la somme arrivée, plus ce qui a été retenu en route.
+  const paid = received === null ? null : received + (parseWhole(fees) ?? 0)
   const total = settledTotal(draft)
   const message = error ?? record.error?.message
   const full = (i: InsurerInvoice): SettledDraft => ({ amount: String(i.remaining_amount), loss: '', reason: '' })
@@ -43,7 +47,7 @@ function SettlementForm({ facilityId, insurerId, invoices, accounts }: { facilit
     setError(problem)
     if (problem) return
     inFlight.current = true
-    record.mutateAsync({ facilityId, insurerId, accountId, receivedOn, reference, amount: received as number, otherAmount: parseWhole(otherAmount) ?? 0, otherNote, notes, lines: settlementLines(draft), submissionId })
+    record.mutateAsync({ facilityId, insurerId, accountId, receivedOn, reference, amount: received as number, fees: parseWhole(fees) ?? 0, otherAmount: parseWhole(otherAmount) ?? 0, otherNote, notes, lines: settlementLines(draft), submissionId })
       .then(() => navigate('/tresorerie/assureurs'), () => undefined).finally(() => { inFlight.current = false })
   }
 
@@ -54,8 +58,10 @@ function SettlementForm({ facilityId, insurerId, invoices, accounts }: { facilit
         <SelectField label="Arrivée sur" value={accountId} placeholder="— choisir —" options={accountOptions(receivingAccounts(accounts))} onChange={(e) => setAccountId(e.target.value)} />
         <TextField label="Reçue le" type="date" max={todayIso()} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} />
         <TextField label="N° du virement ou du chèque" value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} />
+        <TextField label="Frais retenus (FCFA, sinon vide)" inputMode="numeric" autoComplete="off" value={fees} onChange={(e) => setFees(numberInput(e.target.value))} />
       </div>
-      {invoices.length === 0 ? <p className="text-slate-600">Cet assureur ne doit aucune facture enregistrée dans SIGAP.</p> : (
+      {invoices.length >= INVOICE_LIMIT && <p className="text-sm text-amber-900">Seules ses {INVOICE_LIMIT} factures les plus anciennes sont lues.</p>}
+      {invoices.length === 0 ? <p className="text-slate-600">Aucune facture à régler pour l’instant. Les factures d’une caisse encore ouverte, ou d’un règlement à confirmer, n’apparaissent pas ici.</p> : (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-slate-700">Cochez les factures que l’assureur a payées. Si l’assureur refuse une somme et que la clinique y renonce, notez-la dans « Abandonné » avec le motif. Sinon, elle reste due.</p>
@@ -95,8 +101,8 @@ function SettlementForm({ facilityId, insurerId, invoices, accounts }: { facilit
         <TextField label="Ce qu’elle paie" value={otherNote} maxLength={300} placeholder="ex. factures d’avant SIGAP" onChange={(e) => setOtherNote(e.target.value)} />
         <TextField label="Remarques (facultatif)" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
       </div>
-      <p aria-live="polite" className={`text-sm font-semibold ${received !== null && received === total ? 'text-emerald-800' : 'text-amber-900'}`}>
-        Réparti : {formatFcfa(total)}{received !== null && (received === total ? ', toute la somme reçue.' : received > total ? `. Il reste ${formatFcfa(received - total)} à répartir.` : `. C’est ${formatFcfa(total - received)} de trop.`)}
+      <p aria-live="polite" className={`text-sm font-semibold ${paid !== null && paid === total ? 'text-emerald-800' : 'text-amber-900'}`}>
+        Réparti : {formatFcfa(total)}{paid !== null && (paid === total ? ', toute la somme payée.' : paid > total ? `. Il reste ${formatFcfa(paid - total)} à répartir${paid !== received ? ', frais compris' : ''}.` : `. C’est ${formatFcfa(total - paid)} de trop.`)}
       </p>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex items-center gap-3">
@@ -109,9 +115,10 @@ function SettlementForm({ facilityId, insurerId, invoices, accounts }: { facilit
 
 function InsurerInvoices(props: { facilityId: string; insurerId: string; accounts: TreasuryAccount[] }) {
   const invoices = useInsurerInvoices(props.facilityId, props.insurerId)
-  const [ready, setReady] = useState(false)
-  if (!ready && invoices.data && !invoices.isFetching) setReady(true)
-  return <Loaded query={ready ? invoices : { data: undefined, isError: invoices.isError, error: invoices.error }}>{(list) => <SettlementForm {...props} invoices={list} />}</Loaded>
+  // Relue à l'ouverture, puis figée : après une coupure du réseau, le même envoi doit pouvoir repartir.
+  const [frozen, setFrozen] = useState<InsurerInvoice[]>()
+  if (!frozen && invoices.data && !invoices.isFetching) setFrozen(invoices.data)
+  return <Loaded query={frozen ? { data: frozen, isError: false, error: null } : { data: undefined, isError: invoices.isError, error: invoices.error }}>{(list) => <SettlementForm {...props} invoices={list} />}</Loaded>
 }
 
 /** Saisir ce qu'un assureur a payé, facture par facture. */

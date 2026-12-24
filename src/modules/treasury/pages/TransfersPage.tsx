@@ -56,6 +56,9 @@ function TransferForm({ facilityId, accounts, onDone }: { facilityId: string; ac
         <TextField label="N° du bordereau ou de l’opération" value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} />
         <TextField label="Remarques (facultatif)" className="sm:col-span-3" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
       </div>
+      {accounts.some((a) => a.account_number.startsWith('57') && (a.account_id === fromId || a.account_id === toId)) && (
+        <p className="text-sm text-amber-900">Versez seulement l’argent d’une caisse déjà clôturée, et ne remettez pas d’argent dans un tiroir ouvert : sa clôture montrerait un écart.</p>
+      )}
       {amount !== null && fees !== null && fees > 0 && fees < amount && <p className="text-sm">Il arrivera {formatFcfa(amount - fees)}.</p>}
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">

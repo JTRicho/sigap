@@ -36,14 +36,14 @@ const ACCOUNTS = [account('513', 'Chèques à encaisser'), account('5211', 'Banq
 
 const toPay = (over: Partial<InvoiceToPay> = {}): InvoiceToPay => ({
   invoice_id: 'i1', invoice_number: 'FF-1', supplier_reference: 'F-88', supplier_id: 's1', supplier_name: 'Papeterie Démo', invoice_date: '2026-12-01', due_date: '2026-12-20',
-  total_amount: 60000, paid_amount: 0, in_progress_amount: 0, remaining_amount: 60000, cash_amount: 0, ...over,
+  total_amount: 60000, paid_amount: 0, in_progress_amount: 0, remaining_amount: 60000, ...over,
 })
-const INVOICES = [toPay(), toPay({ invoice_id: 'i2', supplier_reference: 'F-89', due_date: '2027-01-20', total_amount: 90000, remaining_amount: 50000, cash_amount: 40000 }),
+const INVOICES = [toPay(), toPay({ invoice_id: 'i2', supplier_reference: 'F-89', due_date: '2027-01-20', total_amount: 90000, remaining_amount: 50000 }),
   toPay({ invoice_id: 'i3', supplier_reference: 'E-1', supplier_id: 's2', supplier_name: 'Énergie Démo' })]
 
 const payment = (over: Partial<SupplierPayment> = {}): SupplierPayment => ({
-  id: 'p1', payment_number: 'PF-1', supplier_id: 's1', supplier_name: 'Papeterie Démo', method: 'TRANSFER', account_name: 'Banque principale', amount: 60000, reference: null,
-  beneficiary: null, notes: null, direction_required: false, status: 'TO_SIGN', recorded_by_name: 'Léa', recorded_at: '2026-12-23T09:00:00Z', finance_by_name: null, finance_at: null,
+  id: 'p1', payment_number: 'PF-1', supplier_id: 's1', supplier_name: 'Papeterie Démo', method: 'TRANSFER', account_name: 'Banque principale', amount: 60000, fees: 0, reference: null,
+  beneficiary: null, notes: null, direction_required: false, status: 'TO_SIGN', recorded_by: 'u-cpt', recorded_by_name: 'Léa', recorded_at: '2026-12-23T09:00:00Z', finance_by_name: null, finance_at: null,
   direction_by_name: null, direction_at: null, paid_on: null, paid_by_name: null, ended_by_name: null, ended_at: null, end_reason: null, can_sign: false, session_open: false,
   lines: [{ invoice_id: 'i1', invoice_number: 'FF-1', supplier_reference: 'F-88', invoice_date: '2026-12-01', total_amount: 60000, amount: 60000 }], ...over,
 })
@@ -54,7 +54,7 @@ const owed = (over: Partial<InsurerInvoice> = {}): InsurerInvoice => ({
 })
 const DOCUMENT = { status: 'TO_CONFIRM', notes: null, recorded_by: 'u-cpt', recorded_by_name: 'Léa', recorded_at: '2026-12-23T09:00:00Z', confirmed_by_name: null, confirmed_at: null, ended_by_name: null, ended_at: null, end_reason: null } as const
 const SETTLEMENT: InsurerSettlement = {
-  ...DOCUMENT, id: 'r1', settlement_number: 'RA-1', insurer_name: 'Assurance Santé Démo', account_name: 'Banque principale', received_on: '2026-12-22', reference: 'VIR-5', amount: 5000, loss_amount: 1000,
+  ...DOCUMENT, id: 'r1', settlement_number: 'RA-1', insurer_name: 'Assurance Santé Démo', account_name: 'Banque principale', received_on: '2026-12-22', reference: 'VIR-5', amount: 5000, fees: 0, loss_amount: 1000,
   other_amount: 0, other_note: null, lines: [{ invoice_number: 'FAC-1', invoice_date: '2026-12-02', patient_name: 'HOUNSOU Aline', insurer_amount: 6000, amount: 5000, loss_amount: 1000, loss_reason: 'Acte non couvert' }],
 }
 const TRANSFER: FundsTransfer = { ...DOCUMENT, id: 't1', transfer_number: 'VF-1', from_name: 'Caisse', to_name: 'Banque principale', operation_date: '2026-12-23', amount: 40000, fees: 500, reference: 'BRD-7' }
@@ -100,12 +100,15 @@ describe('contrôles', () => {
     expect(checkPayment(cash, INVOICES)).toBeNull()
     expect(checkPayment({ ...cash, beneficiary: ' ' }, INVOICES)).toMatch(/qui viendra/)
     expect(checkPayment({ ...cash, amounts: { i1: '60000', i2: '40000' } }, INVOICES)).toMatch(/100 000 FCFA ou plus/)
-    expect(checkPayment({ ...cash, amounts: { i2: '50000' } }, [toPay({ invoice_id: 'i2', remaining_amount: 80000, cash_amount: 50000 })])).toMatch(/elle atteindrait/)
+    expect(checkPayment({ ...cash, amounts: { i2: '50000' } }, [toPay({ invoice_id: 'i2', total_amount: 100000, remaining_amount: 80000 })])).toMatch(/même en partie/)
   })
   it('un règlement d’assureur : tout ce qui est reçu est réparti, un abandon a son motif', () => {
-    const d: SettlementDraft = { amount: '5000', otherAmount: '', otherNote: '', accountId: 'a5211', reference: 'V1', lines: { v1: { amount: '5000', loss: '1000', reason: 'Non couvert' } } }
+    const d: SettlementDraft = { amount: '5000', fees: '', otherAmount: '', otherNote: '', accountId: 'a5211', reference: 'V1', lines: { v1: { amount: '5000', loss: '1000', reason: 'Non couvert' } } }
     expect(checkSettlement(d, [owed()])).toBeNull()
-    expect(checkSettlement({ ...d, amount: '4000' }, [owed()])).toMatch(/mais réparti/)
+    expect(checkSettlement({ ...d, amount: '4000' }, [owed()])).toMatch(/mais vous avez réparti/)
+    expect(checkSettlement({ ...d, amount: '4900', fees: '100' }, [owed()])).toBeNull()
+    expect(checkSettlement({ ...d, fees: '5000' }, [owed()])).toMatch(/frais/)
+    expect(checkSettlement({ ...d, otherNote: 'Solde 2025' }, [owed()])).toMatch(/effacez ce qu’elle paie/)
     expect(checkSettlement({ ...d, lines: { v1: { amount: '5000', loss: '1001', reason: 'x' } } }, [owed()])).toMatch(/ne doit que/)
     expect(checkSettlement({ ...d, lines: { v1: { amount: '5000', loss: '1000', reason: '' } } }, [owed()])).toMatch(/pourquoi/)
     expect(checkSettlement({ ...d, lines: { v1: { amount: '5000', loss: '', reason: 'x' } } }, [owed()])).toMatch(/effacez le motif/)
@@ -154,6 +157,20 @@ describe('paiements', () => {
     expect(screen.getByLabelText('Personne qui viendra à la caisse')).toHaveValue('M. Koffi')
   })
 
+  it('réponse perdue : la facture reste à l’écran et le même envoi peut repartir', async () => {
+    service.recordPayment.mockRejectedValueOnce(new Error('Vérifiez le réseau puis réessayez.')).mockResolvedValueOnce('p1')
+    loginAs(COMPTABLE)
+    const router = renderAt('/tresorerie/paiements/nouveau?facture=i1')
+    await userEvent.selectOptions(await screen.findByLabelText('Moyen de paiement'), 'TRANSFER')
+    // La base a enregistré : la facture n'est plus à payer.
+    service.listInvoicesToPay.mockResolvedValue([])
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la signature' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('réessayez')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la signature' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tresorerie/paiements/p1'))
+    expect(service.recordPayment.mock.calls[1][0]).toEqual(service.recordPayment.mock.calls[0][0])
+  })
+
   it('le directeur financier arrive sur ce qu’il doit signer, signe ou refuse avec un motif', async () => {
     service.listPayments.mockResolvedValue([payment({ can_sign: true })])
     service.getPayment.mockResolvedValue(payment({ can_sign: true }))
@@ -176,8 +193,9 @@ describe('paiements', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Le paiement est fait' }))
     expect(screen.getByRole('alert')).toHaveTextContent('numéro du virement')
     await userEvent.type(screen.getByLabelText('Numéro du virement'), 'VIR-9')
+    await userEvent.type(screen.getByLabelText(/Frais pris en plus/), '150')
     await userEvent.click(screen.getByRole('button', { name: 'Le paiement est fait' }))
-    expect(service.completePayment).toHaveBeenCalledWith({ id: 'p1', paidOn: '2026-12-24', reference: 'VIR-9' }, expect.anything())
+    expect(service.completePayment).toHaveBeenCalledWith({ id: 'p1', paidOn: '2026-12-24', reference: 'VIR-9', fees: 150 }, expect.anything())
   })
 
   it('payé : le comptable n’annule plus ; espèces d’une caisse clôturée : personne', async () => {
@@ -195,7 +213,14 @@ describe('paiements', () => {
     expect(screen.queryByRole('button', { name: /Annuler/ })).not.toBeInTheDocument()
   })
 
-  it('imprime un paiement signé, pas un paiement à signer', async () => {
+  it('imprime un paiement signé, avec ses deux signatures', async () => {
+    service.getPayment.mockResolvedValue(payment({ status: 'TO_PAY', direction_required: true }))
+    loginAs(AUDITEUR)
+    renderAt('/tresorerie/paiements/p1/imprimer')
+    expect(await screen.findByRole('button', { name: 'Imprimer' })).toBeInTheDocument()
+    expect(screen.getByText('Le directeur')).toBeInTheDocument()
+  })
+  it('n’imprime pas un paiement à signer', async () => {
     loginAs(AUDITEUR)
     renderAt('/tresorerie/paiements/p1/imprimer')
     expect(await screen.findByText(/rien à imprimer/)).toBeInTheDocument()
@@ -216,7 +241,7 @@ describe('règlements des assureurs', () => {
     await userEvent.clear(screen.getByLabelText('Payé sur FAC-1'))
     await userEvent.type(screen.getByLabelText('Payé sur FAC-1'), '5000')
     await userEvent.type(screen.getByLabelText('Abandonné sur FAC-1'), '1000')
-    expect(screen.getByText(/toute la somme reçue/)).toBeInTheDocument()
+    expect(screen.getByText(/toute la somme payée/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer au directeur financier' }))
     expect(screen.getByRole('alert')).toHaveTextContent('pourquoi')
     await userEvent.type(screen.getByLabelText('Motif de l’abandon sur FAC-1'), 'Non couvert')
@@ -228,7 +253,26 @@ describe('règlements des assureurs', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/tresorerie/assureurs'))
   })
 
-  it('le directeur financier confirme ; le comptable retire ; l’auditeur lit', async () => {
+  it('réponse perdue : les factures restent réparties et le même envoi repart', async () => {
+    service.recordSettlement.mockRejectedValueOnce(new Error('Vérifiez le réseau puis réessayez.'))
+    loginAs(COMPTABLE)
+    const router = renderAt('/tresorerie/assureurs/nouveau')
+    await userEvent.selectOptions(await screen.findByLabelText('Assureur'), 'n1')
+    await userEvent.type(await screen.findByLabelText('Somme reçue (FCFA)'), '9900')
+    await userEvent.type(screen.getByLabelText(/Frais retenus/), '100')
+    await userEvent.selectOptions(screen.getByLabelText('Arrivée sur'), 'a5211')
+    await userEvent.type(screen.getByLabelText('N° du virement ou du chèque'), 'VIR-5')
+    await userEvent.click(screen.getByRole('button', { name: 'Tout cocher' }))
+    service.listInsurerInvoices.mockResolvedValue([])
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer au directeur financier' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('réessayez')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer au directeur financier' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/tresorerie/assureurs'))
+    expect(service.recordSettlement.mock.calls[1][0]).toEqual(service.recordSettlement.mock.calls[0][0])
+    expect(service.recordSettlement.mock.calls[0][0]).toMatchObject({ amount: 9900, fees: 100 })
+  })
+
+  it('le directeur financier confirme ou refuse', async () => {
     service.listSettlements.mockResolvedValue([SETTLEMENT])
     loginAs(FINANCES)
     renderAt('/tresorerie/assureurs')

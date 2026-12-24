@@ -66,6 +66,8 @@ create table public.supplier_payments (
   finance_at          timestamptz,
   direction_by        uuid         references public.profiles (id),
   direction_at        timestamptz,
+  -- Frais pris en plus par la banque ou l'opérateur, notés au départ du paiement.
+  fees                bigint       not null default 0 check (fees >= 0),
   paid_on             date,
   paid_at             timestamptz,
   paid_by             uuid         references public.profiles (id),
@@ -92,6 +94,7 @@ create table public.supplier_payments (
     foreign key (cash_session_id, facility_id) references public.cash_sessions (id, facility_id),
   constraint supplier_payments_cash
     check ((method = 'CASH') = (treasury_account_id is null) and (method <> 'CASH' or (amount < 100000 and status <> 'TO_SIGN'))),
+  constraint supplier_payments_fees check (fees = 0 or (method <> 'CASH' and paid_at is not null)),
   constraint supplier_payments_cash_session check ((cash_session_id is not null) = (method = 'CASH' and paid_at is not null)),
   constraint supplier_payments_finance check (num_nonnulls(finance_by, finance_at) in (0, 2)),
   constraint supplier_payments_direction check (num_nonnulls(direction_by, direction_at) in (0, 2)),
@@ -140,8 +143,10 @@ create table public.insurer_settlements (
   treasury_account_id uuid         not null,
   received_on         date         not null,
   reference           varchar(60)  not null check (btrim(reference) <> ''),
-  -- Somme reçue : les lignes, et ce qui paie des factures d'avant SIGAP.
+  -- Somme arrivée sur le compte. Avec les frais, elle paie les lignes et ce qui date d'avant SIGAP.
   amount              bigint       not null check (amount >= 0),
+  -- Retenus en route par la banque ou l'opérateur : l'assureur a payé amount + fees.
+  fees                bigint       not null default 0 check (fees >= 0),
   other_amount        bigint       not null default 0 check (other_amount >= 0),
   other_note          varchar(300),
   notes               varchar(300),
@@ -169,7 +174,7 @@ create table public.insurer_settlements (
     foreign key (insurer_id, organization_id) references public.insurers (id, organization_id),
   constraint insurer_settlements_account
     foreign key (treasury_account_id, organization_id) references public.accounting_accounts (id, organization_id),
-  constraint insurer_settlements_other check (other_amount <= amount and (other_amount = 0) = (other_note is null)),
+  constraint insurer_settlements_other check (other_amount <= amount + fees and (fees = 0 or amount > 0) and (other_amount = 0) = (other_note is null)),
   constraint insurer_settlements_confirmed
     check (num_nonnulls(confirmed_by, confirmed_at) in (0, 2) and (status <> 'CONFIRMED' or confirmed_by is not null) and confirmed_by <> recorded_by),
   constraint insurer_settlements_ended
@@ -263,7 +268,8 @@ set search_path = ''
 as $$
 declare
   v_free text[] := array['status', 'reference', 'beneficiary', 'finance_by', 'finance_at', 'direction_by', 'direction_at', 'paid_on', 'paid_at', 'paid_by',
-                         'cash_session_id', 'confirmed_by', 'confirmed_at', 'ended_at', 'ended_by', 'end_reason', 'updated_at', 'updated_by'];
+                         'cash_session_id', 'confirmed_by', 'confirmed_at', 'ended_at', 'ended_by', 'end_reason', 'updated_at', 'updated_by']
+                         || case when tg_table_name = 'supplier_payments' then array['fees'] else '{}' end;
   v_end  text[] := array['status', 'ended_at', 'ended_by', 'end_reason', 'updated_at', 'updated_by'];
 begin
   if tg_op <> 'UPDATE' then
@@ -341,6 +347,15 @@ as $$
   join public.accounting_accounts a on a.organization_id = p_org and a.account_number = v.number and a.allows_posting and a.is_active
   on conflict (organization_id, code) do nothing
 $$;
+-- Le mouvement de fonds passe seul l'écriture d'un versement : les deux modèles d'avant la compteraient deux fois.
+create or replace function app.retire_transfer_templates(p_org uuid)
+returns void
+language sql
+set search_path = ''
+as $$
+  update public.accounting_entry_templates set is_active = false
+  where organization_id = p_org and is_active and starts_with(name, 'Versement de la caisse à la banque : ')
+$$;
 create or replace function app.install_treasury_on_start()
 returns trigger
 language plpgsql
@@ -349,12 +364,13 @@ set search_path = ''
 as $$
 begin
   perform app.install_treasury_mappings(new.organization_id);
+  perform app.retire_transfer_templates(new.organization_id);
   return null;
 end;
 $$;
 create trigger install_treasury after insert on public.accounting_settings
   for each row execute function app.install_treasury_on_start();
-select app.install_treasury_mappings(s.organization_id) from public.accounting_settings s;
+select app.install_treasury_mappings(s.organization_id), app.retire_transfer_templates(s.organization_id) from public.accounting_settings s;
 
 create or replace function public.accounting_usages()
 returns table (code text, method_name text, account_id uuid, account_class smallint, auxiliary_type text, is_optional boolean, default_code text)
@@ -455,6 +471,14 @@ begin
 end;
 $$;
 
+-- Numéro de chèque ou de bordereau, sans espaces ni majuscules : pour reconnaître une double saisie.
+create or replace function app.plain_reference(p_reference text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$ select lower(regexp_replace(p_reference, '\s', '', 'g')) $$;
+
 -- Compte où entrent les espèces des patients : celui d'où sortent aussi celles des fournisseurs.
 create or replace function app.cash_account(p_org uuid)
 returns uuid
@@ -468,13 +492,12 @@ $$;
 
 -- Payé, et engagé dans un paiement en cours (préparé ou signé).
 create or replace function app.supplier_invoice_paid(p_invoice_id uuid)
-returns table (paid bigint, in_progress bigint, cash bigint)
+returns table (paid bigint, in_progress bigint)
 language sql
 stable
 set search_path = ''
 as $$
-  select coalesce(sum(l.amount) filter (where p.status = 'PAID'), 0)::bigint, coalesce(sum(l.amount) filter (where p.status <> 'PAID'), 0)::bigint,
-         coalesce(sum(l.amount) filter (where p.method = 'CASH'), 0)::bigint
+  select coalesce(sum(l.amount) filter (where p.status = 'PAID'), 0)::bigint, coalesce(sum(l.amount) filter (where p.status <> 'PAID'), 0)::bigint
   from public.supplier_payment_lines l join public.supplier_payments p on p.id = l.supplier_payment_id
   where l.supplier_invoice_id = p_invoice_id and p.status in ('TO_SIGN', 'TO_PAY', 'PAID')
 $$;
@@ -548,6 +571,24 @@ as $$
   ), 0) - coalesce((select sum(x.amount) from public.supplier_payments x where x.cash_session_id = s.id and x.status = 'PAID'), 0))::integer
   from public.cash_sessions s where s.id = p_session_id
 $$;
+
+-- Annuler une facture rend l'argent au patient : le tiroir doit encore le contenir après les sorties.
+create or replace function app.guard_drawer()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if app.cash_session_expected_cash(new.cash_session_id) < 0 then
+    raise exception 'Le tiroir n''a plus assez d''espèces pour rembourser ce patient : une partie a payé un fournisseur. Attendez d''autres encaissements.'
+      using errcode = '22023';
+  end if;
+  return null;
+end;
+$$;
+create trigger guard_drawer after update on public.payments
+  for each row when (old.status = 'COMPLETED' and new.status = 'CANCELLED') execute function app.guard_drawer();
 comment on column public.cash_sessions.expected_cash is
   'Espèces attendues à la clôture : fond de caisse + paiements en espèces non annulés - espèces remises aux fournisseurs.';
 
@@ -610,11 +651,20 @@ begin
     if p_method = 'CHEQUE' and v_reference is null then
       raise exception 'Indiquez le numéro du chèque.' using errcode = '22023';
     end if;
+    if p_method = 'CHEQUE' then
+      perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cheque:' || p_treasury_account_id::text, 0));
+      select p.* into v_row from public.supplier_payments p
+      where p.organization_id = v_org and p.treasury_account_id = p_treasury_account_id and p.method = 'CHEQUE' and p.status in ('TO_SIGN', 'TO_PAY', 'PAID')
+        and app.plain_reference(p.reference) = app.plain_reference(v_reference) limit 1;
+      if v_row.id is not null then
+        raise exception 'Le chèque % sert déjà au paiement %. Vérifiez son numéro.', v_reference, v_row.payment_number using errcode = '22023';
+      end if;
+    end if;
   end if;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) not between 1 and 100 then
     raise exception 'Choisissez au moins une facture (100 au plus).' using errcode = '22023';
   end if;
-  if (select count(*) <> count(distinct l.value ->> 'invoice_id') from jsonb_array_elements(p_lines) l) then
+  if (select count(*) <> count(distinct lower(l.value ->> 'invoice_id')) from jsonb_array_elements(p_lines) l) then
     raise exception 'La même facture est choisie deux fois, ou une ligne est illisible.' using errcode = '22023';
   end if;
   select s.high_value_threshold into v_threshold from app.get_purchasing_settings(v_org) s;
@@ -639,8 +689,9 @@ begin
       raise exception 'Facture % : il reste % FCFA à payer, paiements en cours déduits.', v_invoice.invoice_number,
         app.fcfa(v_invoice.total_amount - v_paid.paid - v_paid.in_progress) using errcode = '22023';
     end if;
-    if p_method = 'CASH' and v_rec.amount + v_paid.cash >= 100000 then
-      raise exception 'Facture % : elle atteindrait 100 000 FCFA payés en espèces, ce que la loi interdit. Payez par chèque, virement ou mobile money.',
+    -- La loi vise la dépense entière : payer une partie par chèque ne permet pas de payer le reste en espèces.
+    if p_method = 'CASH' and v_invoice.total_amount >= 100000 then
+      raise exception 'Facture % : son total atteint 100 000 FCFA, la loi interdit de la payer en espèces, même en partie. Payez par chèque, virement ou mobile money.',
         v_invoice.invoice_number using errcode = '22023';
     end if;
     v_total := v_total + v_rec.amount;
@@ -651,7 +702,7 @@ begin
   if p_method = 'CASH' and v_total + (select coalesce(sum(p.amount), 0) from public.supplier_payments p
        where p.supplier_id = p_supplier_id and p.method = 'CASH' and p.status in ('TO_PAY', 'PAID')
          and (p.status = 'TO_PAY' or p.paid_on = app.org_today(v_org))) >= 100000 then
-    raise exception 'Ce fournisseur recevrait 100 000 FCFA ou plus en espèces le même jour, ce que la loi interdit. Payez par chèque, virement ou mobile money.'
+    raise exception 'Avec ses autres bons du jour ou en attente, ce fournisseur recevrait 100 000 FCFA ou plus en espèces, ce que la loi interdit. Payez par chèque, virement ou mobile money.'
       using errcode = '22023';
   end if;
 
@@ -749,7 +800,7 @@ comment on function public.sign_supplier_payment is
   'Signe ou refuse un paiement par la banque (treasury.sign ou treasury.sign_direction ; les deux à partir du seuil des achats).';
 
 -- Le chèque est remis, le virement est parti : le comptable note la date et le numéro.
-create or replace function public.complete_supplier_payment(p_id uuid, p_paid_on date, p_reference text)
+create or replace function public.complete_supplier_payment(p_id uuid, p_paid_on date, p_reference text, p_fees bigint default 0)
 returns public.supplier_payments
 language plpgsql
 security definer
@@ -759,6 +810,7 @@ declare
   v_row       public.supplier_payments := app.lock_supplier_payment(p_id);
   v_start     date := app.require_treasury(v_row.facility_id, 'treasury.record');
   v_reference text := app.optional_text(p_reference, 60, 'Numéro');
+  v_signed    date := (greatest(v_row.finance_at, v_row.direction_at) at time zone (select o.timezone from public.organizations o where o.id = v_row.organization_id))::date;
 begin
   if v_row.method = 'CASH' then
     raise exception 'Le caissier remet les espèces depuis sa caisse.' using errcode = '22023';
@@ -767,10 +819,20 @@ begin
     raise exception 'Ce paiement n''est pas prêt : il attend une signature, ou il est déjà payé ou annulé.' using errcode = '22023';
   end if;
   perform app.check_treasury_date(p_paid_on, v_start, 'Date du paiement');
+  if p_paid_on < v_signed then
+    raise exception 'Ce paiement a été signé le % : il ne peut pas être parti avant.', to_char(v_signed, 'DD/MM/YYYY') using errcode = '22023';
+  end if;
   if v_reference is null then
     raise exception 'Indiquez le numéro du chèque, du virement ou de la transaction.' using errcode = '22023';
   end if;
-  update public.supplier_payments set status = 'PAID', paid_on = p_paid_on, paid_at = now(), paid_by = auth.uid(), reference = v_reference
+  if v_row.method = 'CHEQUE' and app.plain_reference(v_reference) <> app.plain_reference(v_row.reference) then
+    raise exception 'Le chèque signé porte le numéro %. S''il a changé, annulez ce paiement et préparez-en un autre.', v_row.reference using errcode = '22023';
+  end if;
+  if coalesce(p_fees, 0) not between 0 and v_row.amount then
+    raise exception 'Indiquez des frais en FCFA entiers, plus petits que le paiement.' using errcode = '22023';
+  end if;
+  perform app.check_treasury_account(v_row.treasury_account_id, '^5', 'Le compte qui paie est désactivé. Réactivez-le dans le plan comptable, ou annulez ce paiement.');
+  update public.supplier_payments set status = 'PAID', fees = coalesce(p_fees, 0), paid_on = p_paid_on, paid_at = now(), paid_by = auth.uid(), reference = v_reference
   where id = p_id returning * into v_row;
   perform app.emit_event('treasury.payment_paid', 'supplier_payment', p_id, v_row.facility_id, '{}'::jsonb);
   return v_row;
@@ -846,6 +908,8 @@ begin
   end if;
   if v_row.status = 'PAID' and not app.has_permission('treasury.sign', v_row.facility_id) then
     raise exception 'Ce paiement est parti : seul le directeur financier l''annule.' using errcode = '42501';
+  elsif v_row.status = 'PAID' and v_row.recorded_by = auth.uid() then
+    raise exception 'Celui qui a préparé le paiement ne l''annule pas une fois parti.' using errcode = '42501';
   elsif not (app.has_permission('treasury.record', v_row.facility_id) or app.has_permission('treasury.sign', v_row.facility_id)) then
     raise exception 'Vous n''avez pas le droit d''annuler ce paiement.' using errcode = '42501';
   end if;
@@ -876,7 +940,7 @@ comment on function public.cancel_supplier_payment is
 -- p_lines = [{invoice_id, amount, loss_amount, loss_reason}].
 create or replace function public.record_insurer_settlement(
   p_facility_id uuid, p_insurer_id uuid, p_treasury_account_id uuid, p_received_on date, p_reference text, p_amount bigint, p_lines jsonb,
-  p_other_amount bigint default 0, p_other_note text default null, p_notes text default null, p_submission_id uuid default null
+  p_other_amount bigint default 0, p_other_note text default null, p_notes text default null, p_submission_id uuid default null, p_fees bigint default 0
 )
 returns public.insurer_settlements
 language plpgsql
@@ -889,7 +953,7 @@ declare
   v_reference text := app.optional_text(p_reference, 60, 'Numéro du règlement');
   v_note      text := app.optional_text(p_other_note, 300, 'Explication');
   v_notes     text := app.optional_text(p_notes, 300, 'Remarques');
-  v_hash      text := md5(concat_ws('|', p_facility_id, p_insurer_id, p_treasury_account_id, p_received_on, coalesce(p_reference, ''), p_amount, p_lines, p_other_amount, coalesce(p_other_note, ''), coalesce(p_notes, '')));
+  v_hash      text := md5(concat_ws('|', p_facility_id, p_insurer_id, p_treasury_account_id, p_received_on, coalesce(p_reference, ''), p_amount, p_lines, p_other_amount, coalesce(p_other_note, ''), coalesce(p_notes, ''), coalesce(p_fees, 0)));
   v_insurer   public.insurers;
   v_rec       record;
   v_invoice   record;
@@ -897,7 +961,8 @@ declare
   v_total     bigint := coalesce(p_other_amount, 0);
   v_row       public.insurer_settlements;
 begin
-  -- Un seul règlement à la fois par assureur.
+  -- Le passage en comptabilité verrouille aussi des factures : l'un après l'autre. Puis un seul règlement à la fois par assureur.
+  perform app.lock_accounting(v_org);
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('insurer_settlement:' || p_insurer_id::text, 0));
   if p_submission_id is not null then
     select s.* into v_row from public.insurer_settlements s where s.organization_id = v_org and s.submission_id = p_submission_id;
@@ -918,6 +983,15 @@ begin
   if p_amount is null or p_amount not between 0 and 1000000000000 or coalesce(p_other_amount, 0) not between 0 and 1000000000000 then
     raise exception 'Indiquez les montants en FCFA entiers.' using errcode = '22023';
   end if;
+  if coalesce(p_fees, 0) < 0 or coalesce(p_fees, 0) > 0 and coalesce(p_fees, 0) >= p_amount then
+    raise exception 'Indiquez des frais en FCFA entiers, plus petits que la somme reçue.' using errcode = '22023';
+  end if;
+  select s.* into v_row from public.insurer_settlements s
+  where s.facility_id = p_facility_id and s.insurer_id = p_insurer_id and s.status in ('TO_CONFIRM', 'CONFIRMED') and app.plain_reference(s.reference) = app.plain_reference(v_reference) limit 1;
+  if v_row.id is not null then
+    raise exception 'Le règlement % de cet assureur porte déjà le numéro %. Si c''est la suite du même, ajoutez « suite » au numéro.', v_row.settlement_number, v_row.reference
+      using errcode = '22023';
+  end if;
   if coalesce(p_other_amount, 0) > 0 and v_note is null then
     raise exception 'Dites ce que paie la somme sans facture dans SIGAP.' using errcode = '22023';
   end if;
@@ -925,7 +999,7 @@ begin
      or (jsonb_array_length(p_lines) = 0 and coalesce(p_other_amount, 0) = 0) then
     raise exception 'Choisissez au moins une facture (500 au plus).' using errcode = '22023';
   end if;
-  if (select count(*) <> count(distinct l.value ->> 'invoice_id') from jsonb_array_elements(p_lines) l) then
+  if (select count(*) <> count(distinct lower(l.value ->> 'invoice_id')) from jsonb_array_elements(p_lines) l) then
     raise exception 'La même facture est choisie deux fois, ou une ligne est illisible.' using errcode = '22023';
   end if;
   for v_rec in
@@ -955,12 +1029,12 @@ begin
     end if;
     v_total := v_total + v_rec.amount;
   end loop;
-  if v_total <> p_amount then
-    raise exception 'Vous avez reçu % FCFA, mais réparti % FCFA.', app.fcfa(p_amount), app.fcfa(v_total) using errcode = '22023';
+  if v_total <> p_amount + coalesce(p_fees, 0) then
+    raise exception 'L''assureur a payé % FCFA, frais compris, mais vous avez réparti % FCFA.', app.fcfa(p_amount + coalesce(p_fees, 0)), app.fcfa(v_total) using errcode = '22023';
   end if;
-  insert into public.insurer_settlements (organization_id, facility_id, insurer_id, insurer_name, treasury_account_id, received_on, reference, amount, other_amount,
+  insert into public.insurer_settlements (organization_id, facility_id, insurer_id, insurer_name, treasury_account_id, received_on, reference, amount, fees, other_amount,
                                           other_note, notes, recorded_by, submission_id, submission_hash)
-  values (v_org, p_facility_id, p_insurer_id, v_insurer.name, p_treasury_account_id, p_received_on, v_reference, p_amount, coalesce(p_other_amount, 0),
+  values (v_org, p_facility_id, p_insurer_id, v_insurer.name, p_treasury_account_id, p_received_on, v_reference, p_amount, coalesce(p_fees, 0), coalesce(p_other_amount, 0),
           case when p_other_amount > 0 then v_note end, v_notes, auth.uid(), p_submission_id, v_hash)
   returning * into v_row;
   insert into public.insurer_settlement_lines (organization_id, facility_id, insurer_settlement_id, invoice_id, amount, loss_amount, loss_reason)
@@ -1013,6 +1087,14 @@ begin
   end if;
   if v_reference is null then
     raise exception 'Indiquez le numéro du bordereau ou de l''opération.' using errcode = '22023';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('funds_transfer:' || p_from_account_id::text || p_to_account_id::text, 0));
+  select t.* into v_row from public.funds_transfers t
+  where t.facility_id = p_facility_id and t.from_account_id = p_from_account_id and t.to_account_id = p_to_account_id and t.status in ('TO_CONFIRM', 'CONFIRMED')
+    and app.plain_reference(t.reference) = app.plain_reference(v_reference) limit 1;
+  if v_row.id is not null then
+    raise exception 'Le mouvement % entre ces deux comptes porte déjà le numéro %. Vérifiez qu''il n''est pas saisi deux fois.', v_row.transfer_number, v_row.reference
+      using errcode = '22023';
   end if;
   insert into public.funds_transfers (organization_id, facility_id, from_account_id, to_account_id, operation_date, amount, fees, reference, notes, recorded_by,
                                       submission_id, submission_hash)
@@ -1084,6 +1166,9 @@ declare
 begin
   perform app.decide_treasury_document('public.insurer_settlements', p_id, p_decision, p_reason);
   select s.* into v_row from public.insurer_settlements s where s.id = p_id;
+  if p_decision = 'CONFIRMED' then
+    perform app.check_treasury_account(v_row.treasury_account_id, '^5', 'Le compte de ce règlement est désactivé. Réactivez-le dans le plan comptable, ou refusez.');
+  end if;
   return v_row;
 end;
 $$;
@@ -1100,6 +1185,10 @@ declare
 begin
   perform app.decide_treasury_document('public.funds_transfers', p_id, p_decision, p_reason);
   select t.* into v_row from public.funds_transfers t where t.id = p_id;
+  if p_decision = 'CONFIRMED' then
+    perform app.check_treasury_account(x, '^5', 'Un compte de ce mouvement est désactivé. Réactivez-le dans le plan comptable, ou refusez.')
+    from unnest(array[v_row.from_account_id, v_row.to_account_id]) x;
+  end if;
   return v_row;
 end;
 $$;
@@ -1130,7 +1219,7 @@ as $$
     from public.supplier_payments p left join public.cash_sessions c on c.id = p.cash_session_id
     where p.organization_id = p_org and p.paid_at is not null
     union all
-    select r.facility_id, 'INSURER_SETTLEMENT', r.id, r.received_on, r.settlement_number::text, r.amount + coalesce(l.loss, 0), r.status = 'CONFIRMED',
+    select r.facility_id, 'INSURER_SETTLEMENT', r.id, r.received_on, r.settlement_number::text, r.amount + r.fees + coalesce(l.loss, 0), r.status = 'CONFIRMED',
            case when r.status = 'CANCELLED' then r.ended_at end
     from public.insurer_settlements r
     left join lateral (select sum(x.loss_amount)::bigint as loss from public.insurer_settlement_lines x where x.insurer_settlement_id = r.id) l on true
@@ -1192,7 +1281,8 @@ begin
               || ', ' || v_payment.supplier_name;
     v_lines := jsonb_build_array(
       jsonb_build_object('account_id', app.mapped_account(p_org, 'SUPPLIERS'), 'auxiliary_id', v_payment.supplier_id, 'debit', v_payment.amount),
-      jsonb_build_object('account_id', v_accounts[1], 'credit', v_payment.amount));
+      case when v_payment.fees > 0 then jsonb_build_object('account_id', app.mapped_account(p_org, 'BANK_FEES'), 'debit', v_payment.fees) else '{}'::jsonb end,
+      jsonb_build_object('account_id', v_accounts[1], 'credit', v_payment.amount + v_payment.fees));
   when 'INSURER_SETTLEMENT' then
     select r.* into v_settlement from public.insurer_settlements r where r.id = p_id for share;
     if v_settlement.status <> 'CONFIRMED' then
@@ -1205,9 +1295,10 @@ begin
     v_text := 'Règlement ' || v_settlement.reference || ', ' || v_settlement.insurer_name;
     v_lines := jsonb_build_array(
       jsonb_build_object('account_id', v_accounts[1], 'debit', v_settlement.amount),
+      case when v_settlement.fees > 0 then jsonb_build_object('account_id', app.mapped_account(p_org, 'BANK_FEES'), 'debit', v_settlement.fees) else '{}'::jsonb end,
       case when v_loss > 0 then jsonb_build_object('account_id', app.mapped_account(p_org, 'INSURER_LOSS'), 'debit', v_loss,
                                                    'description', 'Refusé par l''assureur, abandonné') else '{}'::jsonb end,
-      jsonb_build_object('account_id', app.mapped_account(p_org, 'INSURERS'), 'auxiliary_id', v_settlement.insurer_id, 'credit', v_settlement.amount + v_loss));
+      jsonb_build_object('account_id', app.mapped_account(p_org, 'INSURERS'), 'auxiliary_id', v_settlement.insurer_id, 'credit', v_settlement.amount + v_settlement.fees + v_loss));
   when 'FUNDS_TRANSFER' then
     select t.* into v_transfer from public.funds_transfers t where t.id = p_id for share;
     if v_transfer.status <> 'CONFIRMED' then
@@ -1300,6 +1391,13 @@ begin
     union all
     select 2, 'PAYMENTS_TO_COMPLETE', count(*), min(p.payment_number) from public.supplier_payments p
     where p.organization_id = v_org and p.status = 'TO_PAY' and p.method <> 'CASH' and p.recorded_at < v_end + 1
+    union all
+    -- Chèque rejeté : si son règlement est annulé mais pas sa remise en banque, il reste moins que rien à encaisser.
+    select 3, 'NEGATIVE_CHEQUES', count(*), min(z.account_number) from (
+      select a.account_number::text as account_number from public.accounting_entries e
+      join public.accounting_entry_lines l on l.accounting_entry_id = e.id join public.accounting_accounts a on a.id = l.account_id
+      where e.organization_id = v_org and e.status = 'POSTED' and e.entry_date <= v_end and starts_with(a.account_number, '51')
+      group by a.account_number, e.facility_id having sum(l.debit - l.credit) < 0) z
   ) x where x.items > 0 order by x.n;
 end;
 $$;
@@ -1338,7 +1436,7 @@ comment on function public.treasury_accounts is 'Banque, caisse et mobile money 
 
 create or replace function public.supplier_invoices_to_pay(p_facility_id uuid)
 returns table (invoice_id uuid, invoice_number text, supplier_reference text, supplier_id uuid, supplier_name text, invoice_date date, due_date date,
-               total_amount bigint, paid_amount bigint, in_progress_amount bigint, remaining_amount bigint, cash_amount bigint)
+               total_amount bigint, paid_amount bigint, in_progress_amount bigint, remaining_amount bigint)
 language plpgsql
 stable
 security definer
@@ -1350,7 +1448,7 @@ begin
   end if;
   return query
   select i.id, i.invoice_number::text, i.supplier_reference::text, i.supplier_id, i.supplier_name::text, i.invoice_date, i.due_date, i.total_amount::bigint,
-         x.paid, x.in_progress, i.total_amount::bigint - x.paid - x.in_progress, x.cash
+         x.paid, x.in_progress, i.total_amount::bigint - x.paid - x.in_progress
   from public.supplier_invoices i cross join lateral app.supplier_invoice_paid(i.id) x
   where i.facility_id = p_facility_id and i.organization_id = app.current_organization_id() and i.status = 'APPROVED'
     and i.total_amount > x.paid + x.in_progress
@@ -1380,8 +1478,8 @@ comment on function public.supplier_invoice_payments is 'Montant payé et en cou
 
 -- p_view : TO_SIGN, TO_PAY, DONE (payés) ou ENDED (refusés, annulés) ; ou un seul paiement avec p_payment_id.
 create or replace function public.list_supplier_payments(p_facility_id uuid, p_view text default null, p_payment_id uuid default null, p_invoice_id uuid default null)
-returns table (id uuid, payment_number text, supplier_id uuid, supplier_name text, method text, account_name text, amount bigint, reference text, beneficiary text,
-               notes text, direction_required boolean, status text, recorded_by_name text, recorded_at timestamptz, finance_by_name text, finance_at timestamptz,
+returns table (id uuid, payment_number text, supplier_id uuid, supplier_name text, method text, account_name text, amount bigint, fees bigint, reference text,
+               beneficiary text, notes text, direction_required boolean, status text, recorded_by uuid, recorded_by_name text, recorded_at timestamptz, finance_by_name text, finance_at timestamptz,
                direction_by_name text, direction_at timestamptz, paid_on date, paid_by_name text, ended_by_name text, ended_at timestamptz, end_reason text,
                can_sign boolean, session_open boolean, lines jsonb)
 language plpgsql
@@ -1394,8 +1492,8 @@ begin
     raise exception 'Vous n''avez pas le droit de lire la trésorerie.' using errcode = '42501';
   end if;
   return query
-  select p.id, p.payment_number::text, p.supplier_id, p.supplier_name::text, p.method::text, a.account_name::text, p.amount, p.reference::text, p.beneficiary::text,
-         p.notes::text, p.direction_required, p.status::text, app.person_name(p.recorded_by), p.recorded_at, app.person_name(p.finance_by), p.finance_at,
+  select p.id, p.payment_number::text, p.supplier_id, p.supplier_name::text, p.method::text, a.account_name::text, p.amount, p.fees, p.reference::text, p.beneficiary::text,
+         p.notes::text, p.direction_required, p.status::text, p.recorded_by, app.person_name(p.recorded_by), p.recorded_at, app.person_name(p.finance_by), p.finance_at,
          app.person_name(p.direction_by), p.direction_at, p.paid_on, app.person_name(p.paid_by), app.person_name(p.ended_by), p.ended_at, p.end_reason::text,
          app.supplier_payment_capacity(p) is not null, exists (select 1 from public.cash_sessions c where c.id = p.cash_session_id and c.status = 'OPEN'),
          (select jsonb_agg(jsonb_build_object('invoice_id', i.id, 'invoice_number', i.invoice_number, 'supplier_reference', i.supplier_reference,
@@ -1435,7 +1533,7 @@ $$;
 comment on function public.insurer_open_invoices is 'Factures que l''assureur n''a pas encore réglées en entier, les plus anciennes d''abord (treasury.view).';
 
 create or replace function public.list_insurer_settlements(p_facility_id uuid)
-returns table (id uuid, settlement_number text, insurer_name text, account_name text, received_on date, reference text, amount bigint, loss_amount bigint,
+returns table (id uuid, settlement_number text, insurer_name text, account_name text, received_on date, reference text, amount bigint, fees bigint, loss_amount bigint,
                other_amount bigint, other_note text, notes text, status text, recorded_by uuid, recorded_by_name text, recorded_at timestamptz,
                confirmed_by_name text, confirmed_at timestamptz, ended_by_name text, ended_at timestamptz, end_reason text, lines jsonb)
 language plpgsql
@@ -1448,7 +1546,7 @@ begin
     raise exception 'Vous n''avez pas le droit de lire la trésorerie.' using errcode = '42501';
   end if;
   return query
-  select r.id, r.settlement_number::text, r.insurer_name::text, a.account_name::text, r.received_on, r.reference::text, r.amount,
+  select r.id, r.settlement_number::text, r.insurer_name::text, a.account_name::text, r.received_on, r.reference::text, r.amount, r.fees,
          coalesce((select sum(l.loss_amount) from public.insurer_settlement_lines l where l.insurer_settlement_id = r.id), 0)::bigint,
          r.other_amount, r.other_note::text, r.notes::text, r.status::text, r.recorded_by, app.person_name(r.recorded_by), r.recorded_at,
          app.person_name(r.confirmed_by), r.confirmed_at, app.person_name(r.ended_by), r.ended_at, r.end_reason::text,
@@ -1511,7 +1609,7 @@ comment on function public.cash_payments_to_make is 'Bons de sortie de caisse qu
 
 -- Espèces sorties d'une session : pour le caissier et pour ceux qui contrôlent sa clôture.
 create or replace function public.cash_session_payouts(p_session_id uuid)
-returns table (id uuid, payment_number text, supplier_name text, beneficiary text, amount bigint, invoices text, paid_at timestamptz, status text, end_reason text)
+returns table (id uuid, payment_number text, supplier_name text, beneficiary text, amount bigint, invoices text, paid_at timestamptz, paid_by_name text, status text, end_reason text)
 language plpgsql
 stable
 security definer
@@ -1527,7 +1625,7 @@ begin
   return query
   select p.id, p.payment_number::text, p.supplier_name::text, p.beneficiary::text, p.amount,
          (select string_agg(i.supplier_reference, ', ' order by i.invoice_date) from public.supplier_payment_lines l join public.supplier_invoices i on i.id = l.supplier_invoice_id
-          where l.supplier_payment_id = p.id), p.paid_at, p.status::text, p.end_reason::text
+          where l.supplier_payment_id = p.id), p.paid_at, app.person_name(p.paid_by), p.status::text, p.end_reason::text
   from public.supplier_payments p where p.cash_session_id = p_session_id order by p.paid_at;
 end;
 $$;
@@ -1616,7 +1714,7 @@ declare
   f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-             and p.proname in ('guard_treasury', 'accounting_mapping_rule', 'install_treasury_mappings', 'install_treasury_on_start', 'require_treasury', 'check_treasury_date',
+             and p.proname in ('guard_treasury', 'guard_drawer', 'plain_reference', 'retire_transfer_templates', 'accounting_mapping_rule', 'install_treasury_mappings', 'install_treasury_on_start', 'require_treasury', 'check_treasury_date',
                                'check_treasury_account', 'check_resubmission', 'cash_account', 'supplier_invoice_paid', 'insurer_invoice_settled',
                                'guard_paid_supplier_invoice', 'guard_settled_invoice', 'cash_session_expected_cash', 'lock_supplier_payment', 'supplier_payment_capacity', 'decide_treasury_document',
                                'accounting_sources', 'accounting_document_sources', 'post_source', 'post_document', 'accounting_document_checks', 'person_name') loop

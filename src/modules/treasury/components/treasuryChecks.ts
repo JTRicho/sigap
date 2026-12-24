@@ -53,11 +53,12 @@ export interface PaymentDraft {
 export function checkPayment(d: PaymentDraft, invoices: InvoiceToPay[]): string | null {
   const chosen = invoices.filter((i) => d.amounts[i.invoice_id] !== undefined)
   if (chosen.length === 0) return 'Cochez au moins une facture.'
+  if (chosen.length > 100) return 'Un paiement règle 100 factures au plus : faites-en plusieurs.'
   for (const i of chosen) {
     const amount = parseWhole(d.amounts[i.invoice_id])
     if (!amount) return `Facture ${i.supplier_reference} : indiquez un montant en FCFA, sans virgule.`
     if (amount > i.remaining_amount) return `Facture ${i.supplier_reference} : il ne reste que ${formatFcfa(i.remaining_amount)} à payer.`
-    if (d.method === 'CASH' && amount + i.cash_amount >= CASH_LIMIT) return `Facture ${i.supplier_reference} : elle atteindrait 100 000 FCFA en espèces, ce que la loi interdit.`
+    if (d.method === 'CASH' && i.total_amount >= CASH_LIMIT) return `Facture ${i.supplier_reference} : son total atteint 100 000 FCFA, la loi interdit de la payer en espèces, même en partie.`
   }
   if (!d.method) return 'Choisissez le moyen de paiement.'
   if (d.method === 'CASH') {
@@ -73,6 +74,8 @@ export interface SettledDraft { amount: string; loss: string; reason: string }
 
 export interface SettlementDraft {
   amount: string
+  /** Retenus en route par la banque ou l'opérateur. */
+  fees: string
   otherAmount: string
   otherNote: string
   accountId: string
@@ -98,7 +101,10 @@ export function checkSettlement(d: SettlementDraft, invoices: InsurerInvoice[]):
   if (!d.reference.trim()) return 'Indiquez le numéro du virement ou du chèque de l’assureur.'
   const amount = parseWhole(d.amount)
   if (amount === null) return 'Indiquez la somme reçue en FCFA, sans virgule.'
+  const fees = whole(d.fees)
+  if (fees === null || (fees > 0 && fees >= amount)) return 'Indiquez des frais en FCFA, plus petits que la somme reçue.'
   const chosen = invoices.filter((i) => d.lines[i.invoice_id])
+  if (chosen.length > 500) return 'Un règlement couvre 500 factures au plus : saisissez-en plusieurs.'
   for (const i of chosen) {
     const l = d.lines[i.invoice_id]
     const [paid, loss] = [whole(l.amount), whole(l.loss)]
@@ -110,9 +116,10 @@ export function checkSettlement(d: SettlementDraft, invoices: InsurerInvoice[]):
   const other = whole(d.otherAmount)
   if (other === null) return 'Somme sans facture : indiquez un montant en FCFA, sans virgule.'
   if (other > 0 && !d.otherNote.trim()) return 'Dites ce que paie la somme sans facture dans SIGAP.'
+  if (other === 0 && d.otherNote.trim()) return 'Indiquez la somme sans facture, ou effacez ce qu’elle paie.'
   if (chosen.length === 0 && other === 0) return 'Cochez au moins une facture.'
   const total = settledTotal(d)
-  return total === amount ? null : `Vous avez reçu ${formatFcfa(amount)}, mais réparti ${formatFcfa(total)}.`
+  return total === amount + fees ? null : `L’assureur a payé ${formatFcfa(amount + fees)}${fees > 0 ? ', frais compris' : ''}, mais vous avez réparti ${formatFcfa(total)}.`
 }
 
 /** Qui doit encore signer, en toutes lettres. */

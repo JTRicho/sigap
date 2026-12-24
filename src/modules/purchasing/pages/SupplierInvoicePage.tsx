@@ -177,6 +177,7 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
         {i.status === 'APPROVED' && <Payments invoice={i} />}
         {i.can_decide && <SameSupplier invoice={i} />}
         {i.can_decide && <InvoiceDecisionPanel invoice={i} />}
+        {i.status === 'APPROVED' && finance && hasPayment && <p className="text-sm text-slate-700">Pour retirer le bon à payer, annulez d’abord le paiement.</p>}
         {i.status === 'TO_APPROVE' && i.recorded_by === user?.userId && <p className="text-sm text-slate-700">Vous avez saisi cette facture : une autre personne donnera le bon à payer.</p>}
         {!cancelling && (
           <div className="flex flex-wrap items-center gap-2">

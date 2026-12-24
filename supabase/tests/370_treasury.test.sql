@@ -134,14 +134,20 @@ select is(pg_temp.chk('PAYMENTS_TO_COMPLETE'), '1 avertit', 'la clôture du mois
 select throws_ok($$select public.complete_supplier_payment((pg_temp.pf('V1')).id, current_date + 1, 'VIR-1')$$, '22023', null, 'pas de date future');
 select throws_ok($$select public.complete_supplier_payment((pg_temp.pf('V1')).id, (select start_date - 1 from public.accounting_settings), 'VIR-1')$$, '22023', null, 'ni d''avant le départ');
 select throws_ok($$select public.complete_supplier_payment((pg_temp.pf('V1')).id, current_date, ' ')$$, '22023', null, 'il faut le numéro');
-select is((public.complete_supplier_payment((pg_temp.pf('V1')).id, current_date, 'VIR-1')).status, 'PAID', 'le virement est parti');
+select throws_like($$select public.complete_supplier_payment((pg_temp.pf('V1')).id, current_date - 1, 'VIR-1')$$, '%il ne peut pas être parti avant%', 'ni d''avant sa signature');
+select throws_ok($$select public.complete_supplier_payment((pg_temp.pf('V1')).id, current_date, 'VIR-1', -1)$$, '22023', null, 'ni des frais négatifs');
+select is((public.complete_supplier_payment((pg_temp.pf('V1')).id, current_date, 'VIR-1', 200)).status, 'PAID', 'le virement est parti, avec ses frais');
 select throws_ok($$select public.cancel_supplier_payment((pg_temp.pf('V1')).id, 'Essai')$$, '42501', null, 'parti, le comptable ne l''annule plus');
 
 -- Une seule signature, celle du directeur, suffit aussi.
 select pg_temp.pay('C1', 'ELEC', 10000, 'CHEQUE');
+select throws_like($$select public.record_supplier_payment(pg_temp.fac(), pg_temp.sup(), 'CHEQUE', pg_temp.acc('5211'), 'chq - c1', null,
+  jsonb_build_array(jsonb_build_object('invoice_id', (pg_temp.ff('ELEC')).id, 'amount', 1000)))$$, '%sert déjà au paiement%', 'un chèque ne sert qu''une fois');
 select pg_temp.login(12);
 select is((public.sign_supplier_payment((pg_temp.pf('C1')).id, 'SIGNED')).status, 'TO_PAY', 'le directeur peut signer seul');
 select is((pg_temp.pf('C1')).finance_by, null, 'sans le directeur financier');
+select pg_temp.login(11);
+select throws_like($$select public.complete_supplier_payment((pg_temp.pf('C1')).id, current_date, 'CHQ-99')$$, '%Le chèque signé porte le numéro CHQ-C1%', 'c''est le chèque signé qui part');
 
 -- À partir du seuil, les deux ; une grosse facture découpée aussi.
 select pg_temp.login(11);
@@ -162,10 +168,11 @@ select pg_temp.login(11);
 select is((select remaining_amount from public.supplier_invoices_to_pay(pg_temp.fac()) where supplier_reference = 'GROS'), 600000::bigint, 'le montant redevient à payer');
 
 -- ------------------------------------------------------------------ espèces
-select throws_ok($$select pg_temp.pay('x', 'GROS', 100000, 'CASH')$$, '22023', null, 'pas 100 000 en espèces');
+select pg_temp.free('PETIT', 70000);
+select throws_like($$select pg_temp.pay('x', 'GROS', 1000, 'CASH')$$, '%même en partie%', 'une facture de 100 000 ou plus ne se paie jamais en espèces, même un peu');
 select is((pg_temp.pay('E1', 'ELEC', 30000, 'CASH')).status, 'TO_PAY', 'un bon de caisse va droit au caissier');
-select throws_ok($$select pg_temp.pay('x', 'GROS', 70000, 'CASH')$$, '22023', null, 'ni 100 000 en plusieurs bons le même jour');
-select lives_ok($$select pg_temp.pay('E2', 'GROS', 69999, 'CASH')$$, 'juste en dessous, oui');
+select throws_ok($$select pg_temp.pay('x', 'PETIT', 70000, 'CASH')$$, '22023', null, 'ni 100 000 en plusieurs bons le même jour');
+select lives_ok($$select pg_temp.pay('E2', 'PETIT', 69999, 'CASH')$$, 'juste en dessous, oui');
 select public.cancel_supplier_payment((pg_temp.pf('E2')).id, 'Essai');
 select throws_ok($$select public.complete_supplier_payment((pg_temp.pf('E1')).id, current_date, 'X')$$, '22023', null, 'le comptable ne remet pas les espèces');
 select throws_ok($$select public.pay_out_cash((pg_temp.pf('E1')).id, 'M. Koffi')$$, '42501', null, 'même en appelant la caisse');
@@ -216,6 +223,7 @@ select throws_ok($$select pg_temp.settle('R0', 0, '[]')$$, '22023', null, 'un r�
 select throws_ok($$select pg_temp.settle(' ', 1000, jsonb_build_array(pg_temp.line('HOUNSOU', 1000)))$$, '22023', null, 'sans numéro');
 select throws_ok($$select pg_temp.settle('R0', 1000, jsonb_build_array(pg_temp.line('HOUNSOU', 1000)), 0, null, 'ASD', current_date + 1)$$, '22023', null, 'dans le futur');
 select is((pg_temp.settle('R1', 4500, jsonb_build_array(pg_temp.line('HOUNSOU', 4000, 1000, 'Acte non couvert')), 500, 'Reste de 2025')).status, 'TO_CONFIRM', 'règlement partiel, avec un abandon et une vieille dette');
+select throws_like($$select pg_temp.settle(' r1', 1000, jsonb_build_array(pg_temp.line('HOUNSOU', 1000)))$$, '%porte déjà le numéro%', 'le même virement ne se saisit pas deux fois');
 select throws_ok($$select pg_temp.settle('R2', 1001, jsonb_build_array(pg_temp.line('HOUNSOU', 1001)))$$, '22023', null, 'ce qui attend est déjà compté');
 select is(pg_temp.chk('TREASURY_TO_CONFIRM'), '1 avertit', 'la clôture du mois le rappelle');
 select throws_ok($$select public.decide_insurer_settlement((pg_temp.ra('R1')).id, 'CONFIRMED')$$, '42501', null, 'le comptable ne confirme pas');
@@ -236,6 +244,7 @@ select throws_ok($$select pg_temp.move('B0', '5711', '6051', 1000)$$, '22023', n
 select throws_ok($$select pg_temp.move('B0', '5711', '5211', 1000, 1000)$$, '22023', null, 'frais plus petits que le montant');
 select throws_ok($$select pg_temp.move(' ', '5711', '5211', 1000)$$, '22023', null, 'avec un bordereau');
 select pg_temp.move('B1', '5711', '5211', 5000);
+select throws_like($$select pg_temp.move('b 1', '5711', '5211', 5000)$$, '%porte déjà le numéro%', 'ni le même bordereau');
 select pg_temp.move('B2', '552', '5211', 1000, 50);
 select pg_temp.move('B3', '5711', '5211', 10);
 select is((public.decide_funds_transfer((pg_temp.vf('B3')).id, 'CANCELLED', 'Doublon')).status, 'CANCELLED', 'le comptable retire sa saisie en attente');
@@ -255,18 +264,18 @@ select results_eq($$select source_type, party like 'Papeterie%', reason from pub
 select is((public.post_pending_entries(pg_temp.fac()) ->> 'errors')::int, 0, 'tout passe');
 set constraints all immediate;
 set constraints all deferred;
-select is(pg_temp.entry('SUPPLIER_PAYMENT', (pg_temp.pf('V1')).id), 'BQ : 4011 D 20000, 5211 C 20000', 'virement');
+select is(pg_temp.entry('SUPPLIER_PAYMENT', (pg_temp.pf('V1')).id), 'BQ : 4011 D 20000, 631 D 200, 5211 C 20200', 'virement, ses frais en plus');
 select is(pg_temp.entry('SUPPLIER_PAYMENT', (pg_temp.pf('E4')).id), 'CA : 4011 D 5000, 5711 C 5000', 'espèces');
 select is(pg_temp.entry('SUPPLIER_PAYMENT', (pg_temp.pf('E3')).id), null, 'sortie annulée caisse ouverte : aucune écriture');
 select is(pg_temp.entry('INSURER_SETTLEMENT', (pg_temp.ra('R1')).id), 'BQ : 5211 D 4500, 65111 D 1000, 41112 C 5500', 'règlement d''assureur, avec la perte');
 select is(pg_temp.entry('FUNDS_TRANSFER', (pg_temp.vf('B1')).id), 'BQ : 5211 D 5000, 5711 C 5000', 'versement à la banque');
 select is(pg_temp.entry('FUNDS_TRANSFER', (pg_temp.vf('B2')).id), 'BQ : 5211 D 950, 631 D 50, 552 C 1000', 'mobile money vers la banque, avec ses frais');
 select is((public.post_pending_entries(pg_temp.fac()) ->> 'posted')::int, 0, 'une seule fois');
-select is((select balance from public.treasury_accounts(pg_temp.fac()) where account_number = '5211'), (-20000 + 4500 + 5000 + 950)::bigint, 'solde de la banque');
+select is((select balance from public.treasury_accounts(pg_temp.fac()) where account_number = '5211'), (-20200 + 4500 + 5000 + 950)::bigint, 'solde de la banque');
 select results_eq($$select paid_amount, in_progress_amount from public.supplier_invoice_payments(array[(pg_temp.ff('ELEC')).id])$$, $$values (25000::bigint, 10000::bigint)$$, 'facture payée en partie');
-select is((select approved_amount from public.supplier_balances(pg_temp.fac()) where supplier_name like 'Papeterie%'), 635000::numeric, 'reste dû au fournisseur, payé déduit');
+select is((select approved_amount from public.supplier_balances(pg_temp.fac()) where supplier_name like 'Papeterie%'), 705000::numeric, 'reste dû au fournisseur, payé déduit');
 
-select results_eq($$select supplier_reference::text from public.unpaid_supplier_invoices(pg_temp.fac()) order by 1$$, $$values ('AUTRE'::text), ('ELEC'), ('GROS')$$, 'les achats listent ce qui reste à payer');
+select results_eq($$select supplier_reference::text from public.unpaid_supplier_invoices(pg_temp.fac()) order by 1$$, $$values ('AUTRE'::text), ('ELEC'), ('GROS'), ('PETIT')$$, 'les achats listent ce qui reste à payer');
 select throws_ok($$select public.unpaid_supplier_invoices(null)$$, '42501', null, 'pour un établissement');
 
 -- Annulations après passage.
@@ -276,15 +285,61 @@ select public.decide_insurer_settlement((pg_temp.ra('R1')).id, 'CANCELLED', 'Ch�
 select public.decide_funds_transfer((pg_temp.vf('B1')).id, 'CANCELLED', 'Erreur');
 select pg_temp.login(11);
 select is(public.post_pending_entries(pg_temp.fac()), '{"posted": 3, "errors": 0}'::jsonb, 'les annulations passent');
-select is(pg_temp.entry('SUPPLIER_PAYMENT', (pg_temp.pf('V1')).id, 'CANCEL'), 'BQ : 4011 D -20000, 5211 C -20000', 'en négatif');
+select is(pg_temp.entry('SUPPLIER_PAYMENT', (pg_temp.pf('V1')).id, 'CANCEL'), 'BQ : 4011 D -20000, 631 D -200, 5211 C -20200', 'en négatif');
 select is((public.post_pending_entries(pg_temp.fac()) ->> 'posted')::int, 0, 'une seule fois aussi');
 select is((select remaining_amount from public.insurer_open_invoices(pg_temp.fac(), pg_temp.insurer('ASD'))), 6000::bigint, 'l''assureur redoit tout');
 select is((select remaining_amount from public.supplier_invoices_to_pay(pg_temp.fac()) where supplier_reference = 'ELEC'), 45000::bigint, 'la facture redevient à payer');
 
+-- Frais retenus en route : l'assureur a tout payé, la banque a reçu un peu moins.
+select throws_ok($$select public.record_insurer_settlement(pg_temp.fac(), pg_temp.insurer('ASD'), pg_temp.acc('513'), current_date, 'R3', 5900, jsonb_build_array(pg_temp.line('HOUNSOU', 5900)), p_fees => 100)$$,
+  '22023', null, 'les frais se répartissent aussi');
+select public.record_insurer_settlement(pg_temp.fac(), pg_temp.insurer('ASD'), pg_temp.acc('513'), current_date, 'R3', 5900, jsonb_build_array(pg_temp.line('HOUNSOU', 6000)), p_fees => 100);
+select pg_temp.move('REM', '513', '5211', 5900);
+select pg_temp.login(9);
+select public.decide_insurer_settlement((pg_temp.ra('R3')).id, 'CONFIRMED');
+select public.decide_funds_transfer((pg_temp.vf('REM')).id, 'CONFIRMED');
+select pg_temp.login(11);
+select public.post_pending_entries(pg_temp.fac());
+select is(pg_temp.entry('INSURER_SETTLEMENT', (pg_temp.ra('R3')).id), 'BQ : 513 D 5900, 631 D 100, 41112 C 6000', 'ses frais vont en charges, sa dette est soldée');
+select is(pg_temp.chk('NEGATIVE_CHEQUES'), null, 'chèques à encaisser : rien d''anormal');
+-- Chèque rejeté, sans annuler sa remise en banque : la clôture le voit.
+select pg_temp.login(9);
+select public.decide_insurer_settlement((pg_temp.ra('R3')).id, 'CANCELLED', 'Chèque rejeté');
+select pg_temp.login(11);
+select public.post_pending_entries(pg_temp.fac());
+select is(pg_temp.chk('NEGATIVE_CHEQUES'), '1 avertit', 'un chèque rejeté dont la remise reste est signalé');
+
+-- Tiroir vidé par un fournisseur : on ne rembourse pas un patient avec de l'argent absent.
+select pg_temp.pay('E5', 'PETIT', 6000, 'CASH');
+select pg_temp.login(4);
+select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 0);
+select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN,INJ'), pg_temp.mode('CASH'), null, 6000);
+select public.pay_out_cash((pg_temp.pf('E5')).id, 'Mme Koffi');
+select pg_temp.login(9);
+select throws_like($$select public.cancel_invoice((pg_temp.inv('AGOSSOU')).id, 'Erreur')$$, '%Le tiroir n''a plus assez%', 'pas de remboursement avec un tiroir vide');
+select public.cancel_supplier_payment((pg_temp.pf('E5')).id, 'Rendu');
+select lives_ok($$select public.cancel_invoice((pg_temp.inv('AGOSSOU')).id, 'Erreur')$$, 'l''argent revenu, le remboursement passe');
+
+-- Compte fermé entre-temps ; une personne qui cumule les rôles.
+select pg_temp.login(11);
+select pg_temp.move('B9', '552', '5211', 100);
+reset role;
+update public.accounting_accounts set is_active = false where account_number = '552';
+insert into public.user_roles (user_id, role_id, facility_id)
+select '00000000-0000-4000-8000-000000001011', r.id, u.facility_id
+from public.roles r join public.user_roles u on u.role_id = r.id and u.user_id = '00000000-0000-4000-8000-000000001009' where r.code = 'DIRECTEUR_FINANCIER' limit 1;
+set local role authenticated;
+select pg_temp.login(9);
+select throws_like($$select public.decide_funds_transfer((pg_temp.vf('B9')).id, 'CONFIRMED')$$, '%est désactivé%', 'un compte fermé entre-temps ne passe pas');
+select pg_temp.login(11);
+select public.complete_supplier_payment((pg_temp.pf('C1')).id, current_date, 'chq-c1');
+select throws_ok($$select public.cancel_supplier_payment((pg_temp.pf('C1')).id, 'x')$$, '42501', 'Celui qui a préparé le paiement ne l''annule pas une fois parti.', 'même avec les deux rôles');
+select is((select count(*)::int from public.accounting_entry_templates where name like 'Versement de la caisse%' and is_active), 0, 'les modèles de versement ne font plus double emploi');
+
 -- ------------------------------------------------------------------ lecture et verrous
 select pg_temp.login(12);
-select is((select count(*)::int from public.list_insurer_settlements(pg_temp.fac())), 1, 'le directeur lit les règlements');
-select is((select count(*)::int from public.list_funds_transfers(pg_temp.fac())), 3, 'et les mouvements');
+select is((select count(*)::int from public.list_insurer_settlements(pg_temp.fac())), 2, 'le directeur lit les règlements');
+select is((select count(*)::int from public.list_funds_transfers(pg_temp.fac())), 5, 'et les mouvements');
 select is((select jsonb_array_length(lines) from public.list_supplier_payments(pg_temp.fac(), null, (pg_temp.pf('V1')).id)), 1, 'un paiement et ses factures');
 select pg_temp.login(2);
 select is_empty($$select 1 from public.insurer_settlements$$, 'l''accueil ne lit rien');
@@ -292,7 +347,7 @@ select throws_ok($$select public.list_supplier_payments(pg_temp.fac())$$, '42501
 select throws_ok($$select public.treasury_accounts(pg_temp.fac())$$, '42501', null, 'ni les soldes');
 select throws_ok($$update public.supplier_payments set amount = 1$$, '42501', null, 'aucune modification directe');
 reset role;
-select throws_ok($$update public.supplier_payments set amount = 1 where id = (select id from public.supplier_payments where status = 'TO_PAY' limit 1)$$, '22023', null, 'même en base, le montant ne change pas');
+select throws_ok($$update public.supplier_payments set amount = 1 where id = (select id from public.supplier_payments where status = 'PAID' limit 1)$$, '22023', null, 'même en base, le montant ne change pas');
 select throws_ok($$delete from public.funds_transfers$$, '22023', null, 'rien ne s''efface');
 select throws_ok($$update public.insurer_settlement_lines set amount = 1$$, '22023', null, 'ni ne change une ligne');
 select ok(not has_function_privilege('authenticated', 'app.accounting_document_checks(uuid)', 'execute'), 'l''ancien contrôle n''est plus ouvert');

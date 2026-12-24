@@ -7,6 +7,8 @@ import type {
 
 /** Nombre de documents lus au plus dans une liste (limite de la base). */
 export const LIST_LIMIT = 200
+/** Nombre de factures à payer ou à régler lues au plus. */
+export const INVOICE_LIMIT = 1000
 
 const UUID = /^[0-9a-f-]{36}$/i
 const NOT_FOUND = 'Ce paiement est introuvable, ou vous n’y avez pas accès.'
@@ -75,8 +77,8 @@ export async function signPayment(input: { id: string; decision: 'SIGNED' | 'REF
   if (error) throw toServiceError(error)
 }
 
-export async function completePayment(input: { id: string; paidOn: string; reference: string }): Promise<void> {
-  const { error } = await getSupabase().rpc('complete_supplier_payment', { p_id: input.id, p_paid_on: input.paidOn, p_reference: input.reference })
+export async function completePayment(input: { id: string; paidOn: string; reference: string; fees: number }): Promise<void> {
+  const { error } = await getSupabase().rpc('complete_supplier_payment', { p_id: input.id, p_paid_on: input.paidOn, p_reference: input.reference, p_fees: input.fees })
   if (error) throw toServiceError(error)
 }
 
@@ -116,7 +118,7 @@ export async function recordSettlement(input: SettlementInput): Promise<void> {
   const { error } = await getSupabase().rpc('record_insurer_settlement', {
     p_facility_id: input.facilityId, p_insurer_id: input.insurerId, p_treasury_account_id: input.accountId, p_received_on: input.receivedOn,
     p_reference: input.reference, p_amount: input.amount, p_lines: input.lines, p_other_amount: input.otherAmount, p_other_note: opt(input.otherNote),
-    p_notes: opt(input.notes), p_submission_id: input.submissionId,
+    p_notes: opt(input.notes), p_submission_id: input.submissionId, p_fees: input.fees,
   })
   if (error) throw toServiceError(error)
 }
