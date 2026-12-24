@@ -24,8 +24,9 @@ describe('visibleModules', () => {
     expect(keys(finances)).toEqual(['patients', 'finance', 'report'])
   })
 
-  it("montre à l'administrateur l'administration, les rapports, les urgences (réglages du tri), l'hospitalisation (chambres) et la pharmacie (pharmacien responsable)", () => {
+  it("montre à l'administrateur l'administration, les rapports, les rendez-vous (rappels), les urgences (réglages du tri), l'hospitalisation (chambres) et la pharmacie (pharmacien responsable)", () => {
     expect(keys(['admin.manage_settings', 'admin.manage_users', 'audit.view', 'report.view'])).toEqual([
+      'appointment',
       'emergency',
       'hospitalization',
       'pharmacy',

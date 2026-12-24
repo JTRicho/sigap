@@ -8,8 +8,9 @@ import { useNow } from '@/modules/queue/hooks/useQueues'
 import { AppointmentNav } from '../components/AppointmentNav'
 import { actionError, addDays, dayOf, formatShortDay, formatTime, isIsoDay, isUpcoming } from '../components/appointmentDisplay'
 import { appointmentPath, reschedulePath } from '../components/appointmentPaths'
+import { reminderText } from '../components/reminderText'
 import { StatusBadge } from '../components/StatusBadge'
-import { useAppointments, useConfirmAppointment, useUnansweredCall } from '../hooks/useAppointments'
+import { useAppointments, useConfirmAppointment, useReminders, useReminderSettings, useUnansweredCall } from '../hooks/useAppointments'
 import type { Appointment } from '../types'
 
 const DAYS_AHEAD = 7
@@ -45,6 +46,8 @@ export function CallsPage() {
   const days = Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(tomorrow, i))
   const param = params.get('jour')
   const day = isIsoDay(param) && days.includes(param) ? param : tomorrow
+  const settings = useReminderSettings(facilityId)
+  const reminders = useReminders(facilityId, day, day)
   const all = (query.data ?? []).filter((a) => a.can_manage)
   // Une ligne garde sa place tant qu'on ne reclasse pas : sinon la suivante monterait sous la souris
   // (double clic = mauvais patient confirmé), et un refus disparaîtrait avec elle.
@@ -89,7 +92,10 @@ export function CallsPage() {
           return list.length > 0 && (
             <section key={`${day}-${places.version}-${key}`} aria-label={title}>
               <h2 className="border-b border-slate-200 pb-1 font-semibold text-(--mod)">{title} ({list.length})</h2>
-              <ul className="divide-y divide-slate-100">{list.map((a) => <CallRow key={a.id} appointment={a} backTo={here} now={now} />)}</ul>
+              <ul className="divide-y divide-slate-100">{list.map((a) => (
+                <CallRow key={a.id} appointment={a} backTo={here} now={now}
+                  reminder={reminderText(reminders.data?.find((r) => r.appointment_id === a.id), settings.data?.is_enabled === true)} />
+              ))}</ul>
             </section>
           )
         })}
@@ -98,7 +104,7 @@ export function CallsPage() {
   )
 }
 
-function CallRow({ appointment: a, backTo, now }: { appointment: Appointment; backTo: string; now: number }) {
+function CallRow({ appointment: a, backTo, now, reminder }: { appointment: Appointment; backTo: string; now: number; reminder: string | null }) {
   const confirm = useConfirmAppointment()
   const call = useUnansweredCall()
   const busy = confirm.isPending || call.isPending
@@ -125,6 +131,7 @@ function CallRow({ appointment: a, backTo, now }: { appointment: Appointment; ba
             : <span className="text-slate-600">Pas de téléphone dans la fiche</span>}
         {open && !deceased && a.practitioner_absent && <strong className="block text-xs text-amber-900">Praticien absent ou agenda fermé : proposez une autre date.</strong>}
         {a.last_call_at && <span className="block text-xs text-slate-700">{a.unanswered_calls} {a.unanswered_calls > 1 ? 'appels' : 'appel'} sans réponse, dernier : {formatFullDayTime(a.last_call_at)}</span>}
+        {open && !deceased && reminder && <span className="block text-xs text-slate-700">{reminder}</span>}
         {a.notes && <span className="block text-xs text-slate-600">{a.notes}</span>}
       </div>
       {a.status !== 'SCHEDULED' && <StatusBadge status={a.status} />}

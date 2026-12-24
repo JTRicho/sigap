@@ -7,6 +7,7 @@ import type { Appointment } from '../types'
 import { appointmentWarning, dayOf, formatAppointmentAt, isUpcoming, TYPE_LABELS } from './appointmentDisplay'
 import { appointmentPath, bookingPath } from './appointmentPaths'
 import { CheckInButton } from './CheckInButton'
+import { ReminderConsent } from './ReminderConsent'
 import { StatusBadge } from './StatusBadge'
 
 const PAST_SHOWN = 3
@@ -65,6 +66,7 @@ export function PatientAppointmentsCard({ patientId, deceased }: { patientId: st
           )}
         </ul>
       )}
+      {!deceased && <div className="mt-3 border-t border-slate-100 pt-3"><ReminderConsent patientId={patientId} /></div>}
     </section>
   )
 }

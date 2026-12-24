@@ -39,3 +39,18 @@ export interface AppointmentFilter {
   patientId?: string
   appointmentId?: string
 }
+
+type SettingsRow = Functions['get_reminder_settings']['Returns'][number]
+type NullableSettingsColumns = 'updated_at' | 'facility_phone' | 'last_run_at' | 'whatsapp_problem' | 'sms_problem'
+export type ReminderSettings = Omit<SettingsRow, NullableSettingsColumns> & { [K in NullableSettingsColumns]: SettingsRow[K] | null }
+
+export interface ReminderState {
+  appointment_id: string
+  /** Null : accord pas encore demandé. */
+  accepts: boolean | null
+  phone_ok: boolean
+  channel: 'WHATSAPP' | 'SMS' | null
+  status: 'SENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null
+  status_at: string | null
+  error: string | null
+}

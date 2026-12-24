@@ -59,7 +59,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/rendez-vous',
     color: 'appointment',
     icon: 'calendar',
-    anyOf: ['appointment.view'],
+    anyOf: ['appointment.view', 'admin.manage_settings'],
     description: 'Agenda des praticiens : donner, confirmer, déplacer un rendez-vous et noter les arrivées.',
   },
   {
