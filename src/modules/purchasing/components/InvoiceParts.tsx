@@ -6,10 +6,9 @@ import { Badge } from './Parts'
 import { formatFcfa } from './purchasingDisplay'
 
 export function InvoiceStatusBadge({ invoice }: { invoice: Pick<SupplierInvoice, 'status' | 'due_date'> }) {
-  if (invoice.status === 'TO_APPROVE') return <Badge tone="amber">À valider</Badge>
   if (invoice.status === 'REFUSED') return <Badge tone="red">Refusée</Badge>
   if (invoice.status === 'CANCELLED') return <Badge tone="slate">Annulée</Badge>
-  return <><Badge tone="green">Bon à payer</Badge>{isOverdue(invoice, todayIso()) && <> <Badge tone="red">Échéance passée</Badge></>}</>
+  return <>{invoice.status === 'TO_APPROVE' ? <Badge tone="amber">À valider</Badge> : <Badge tone="green">Bon à payer</Badge>}{isOverdue(invoice, todayIso()) && <> <Badge tone="red">Échéance passée</Badge></>}</>
 }
 
 export function InvoicesTable({ invoices, withOrder = true }: { invoices: SupplierInvoice[]; withOrder?: boolean }) {
@@ -20,7 +19,7 @@ export function InvoicesTable({ invoices, withOrder = true }: { invoices: Suppli
           <th className="py-2 pr-3 font-medium">N°</th>
           <th className="py-2 pr-3 font-medium">Fournisseur et sa facture</th>
           {withOrder && <th className="py-2 pr-3 font-medium">Pour quoi</th>}
-          <th className="py-2 pr-3 font-medium">À payer avant le</th>
+          <th className="py-2 pr-3 font-medium">À payer au plus tard le</th>
           <th className="py-2 pr-3 text-right font-medium">Total</th>
           <th className="py-2 font-medium">État</th>
         </tr>

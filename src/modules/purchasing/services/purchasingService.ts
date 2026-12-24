@@ -11,8 +11,8 @@ import type {
 /** Nombre de demandes lues au plus dans une liste. */
 export const REQUESTS_LIMIT = 200
 
-function toError(error: Parameters<typeof toServiceError>[0]): ServiceError {
-  // 23505 : « Un fournisseur porte déjà ce nom », rédigé par la base.
+export function toError(error: Parameters<typeof toServiceError>[0]): ServiceError {
+  // 23505 : doublon (« Un fournisseur porte déjà ce nom »…), rédigé par la base.
   return error.code === '23505' ? new ServiceError(error.message, error.code) : toServiceError(error)
 }
 

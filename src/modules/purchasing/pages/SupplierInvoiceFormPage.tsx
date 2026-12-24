@@ -7,7 +7,7 @@ import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
-import { checkInvoice, invoiceSum, isInvoiced, ROUNDING_LIMIT, type InvoiceLineDraft } from '../components/invoiceChecks'
+import { checkInvoice, invoiceSum, isInvoiced, parsePrice, priceInput, ROUNDING_LIMIT, type InvoiceLineDraft } from '../components/invoiceChecks'
 import { inPurchaseUnits, parseRate } from '../components/orderChecks'
 import { ErrorText, PurchasingPage } from '../components/Parts'
 import { addDays, numberInput, parseWhole } from '../components/purchasingChecks'
@@ -18,6 +18,12 @@ import { useSuppliers } from '../hooks/usePurchasing'
 import type { InvoiceDetail, ItemInvoicing, OrderDetail } from '../types'
 
 const text = (n: number) => String(n).replace('.', ',')
+const decimals = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
+
+/** Prix du bon de commande, tel que cette facture l'imprimerait. */
+function orderPrice(item: { unit_price: number; tax_rate: number }, includesTax: boolean): string {
+  return priceInput(includesTax ? (item.unit_price * (100 + item.tax_rate)) / 100 : item.unit_price)
+}
 
 let counter = 0
 function freeLine(over: Partial<InvoiceLineDraft> = {}): InvoiceLineDraft {
@@ -34,11 +40,11 @@ function startLines(order: OrderDetail | null, invoicing: ItemInvoicing[], copy:
     return {
       key: i.id, orderItemId: i.id, description: i.description, unitLabel: i.unit_label,
       quantity: copy ? (old ? String(old.quantity) : '') : left > 0 ? String(left) : '',
-      price: String(old?.unit_price ?? i.unit_price), rate: text(old?.tax_rate ?? i.tax_rate),
+      price: old ? priceInput(old.unit_price) : orderPrice(i, copy?.items[0]?.price_includes_tax ?? false), rate: text(old?.tax_rate ?? i.tax_rate),
     }
   })
   const free = (copy?.items ?? []).filter((l) => !l.purchase_order_item_id)
-    .map((l) => freeLine({ description: l.description, quantity: String(l.quantity), price: String(l.unit_price), rate: text(l.tax_rate) }))
+    .map((l) => freeLine({ description: l.description, quantity: String(l.quantity), price: priceInput(l.unit_price), rate: text(l.tax_rate) }))
   return fromOrder.length + free.length > 0 ? [...fromOrder, ...free] : [freeLine()]
 }
 
@@ -50,22 +56,7 @@ export function SupplierInvoiceFormPage() {
   return <Loader key={`${copyId}|${orderId}`} copyId={copyId} askedOrderId={orderId} />
 }
 
-function Loader({ copyId, askedOrderId }: { copyId: string; askedOrderId: string }) {
-  const copy = useInvoice(copyId, true)
-  const copied = copyId && copy.isFetchedAfterMount && copy.isSuccess ? copy.data : null
-  const orderId = copyId ? copied?.invoice.purchase_order_id ?? '' : askedOrderId
-  const order = useOrder(orderId, true)
-  const invoicing = useOrderInvoicing(orderId)
-  // Ouvre la saisie quand tout est lu, et ne la referme plus.
-  const [opened, setOpened] = useState<{ order: OrderDetail | null; invoicing: ItemInvoicing[]; copy: InvoiceDetail | null } | null>(null)
-  const orderRead = orderId === '' || (order.isFetchedAfterMount && order.isSuccess && !order.isFetching && invoicing.isFetchedAfterMount && invoicing.isSuccess && !invoicing.isFetching)
-  if (!opened && (copyId === '' || (copied !== null && !copy.isFetching)) && orderRead) {
-    setOpened({ order: orderId ? order.data ?? null : null, invoicing: orderId ? invoicing.data ?? [] : [], copy: copied })
-  }
-  const problem = opened?.order && !['ISSUED', 'CLOSED'].includes(opened.order.order.status)
-    ? `La commande ${opened.order.order.order_number} n’est jamais partie, ou elle est annulée : elle ne se facture pas.` : null
-  if (opened && !problem) return <InvoiceForm {...opened} />
-  const error = problem ?? copy.error?.message ?? order.error?.message ?? invoicing.error?.message
+function LoadingPage({ error }: { error?: string }) {
   return (
     <PurchasingPage title="Achats : saisir une facture">
       {error ? <ErrorText>{error}</ErrorText> : <p className="text-slate-600">Chargement…</p>}
@@ -74,10 +65,36 @@ function Loader({ copyId, askedOrderId }: { copyId: string; askedOrderId: string
   )
 }
 
-function LineFields({ line, index, hint, disabled, onChange, onRemove }: {
+/** Lit d'abord la facture à refaire : c'est elle qui dit quelle commande relire. */
+function Loader({ copyId, askedOrderId }: { copyId: string; askedOrderId: string }) {
+  const copy = useInvoice(copyId, true)
+  // Une fois lue, la saisie ne dépend plus des relectures.
+  const [copied, setCopied] = useState<InvoiceDetail | null>(null)
+  if (!copied && copyId && copy.isFetchedAfterMount && copy.isSuccess && !copy.isFetching) setCopied(copy.data)
+  if (copyId && !copied) return <LoadingPage error={copy.error?.message} />
+  if (copied && !['REFUSED', 'CANCELLED'].includes(copied.invoice.status)) return <LoadingPage error="Cette facture n’est ni refusée ni annulée : elle ne se ressaisit pas." />
+  const orderId = copied ? copied.invoice.purchase_order_id ?? '' : askedOrderId
+  return orderId ? <OrderLoader orderId={orderId} copy={copied} /> : <InvoiceForm order={null} invoicing={[]} copy={copied} />
+}
+
+function OrderLoader({ orderId, copy }: { orderId: string; copy: InvoiceDetail | null }) {
+  const order = useOrder(orderId, true)
+  const invoicing = useOrderInvoicing(orderId)
+  const [opened, setOpened] = useState<{ order: OrderDetail; invoicing: ItemInvoicing[] } | null>(null)
+  if (!opened && order.isFetchedAfterMount && order.isSuccess && !order.isFetching && invoicing.isFetchedAfterMount && invoicing.isSuccess && !invoicing.isFetching) {
+    setOpened({ order: order.data, invoicing: invoicing.data })
+  }
+  if (!opened) return <LoadingPage error={order.error?.message ?? invoicing.error?.message} />
+  const { order: o } = opened.order
+  if (!['ISSUED', 'CLOSED'].includes(o.status)) return <LoadingPage error={`La commande ${o.order_number} n’est jamais partie, ou elle est annulée : elle ne se facture pas.`} />
+  return <InvoiceForm order={opened.order} invoicing={opened.invoicing} copy={copy} />
+}
+
+function LineFields({ line, index, hint, includesTax, disabled, onChange, onRemove }: {
   line: InvoiceLineDraft
   index: number
   hint: string | null
+  includesTax: boolean
   disabled: boolean
   onChange: (patch: Partial<InvoiceLineDraft>) => void
   onRemove?: () => void
@@ -91,7 +108,7 @@ function LineFields({ line, index, hint, disabled, onChange, onRemove }: {
           placeholder="ex. consommation de novembre" onChange={(e) => onChange({ description: e.target.value })} />}
         <TextField label={ordered ? `Quantité facturée (${line.unitLabel})` : 'Quantité'} inputMode="numeric" value={line.quantity} disabled={disabled}
           onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
-        <TextField label={ordered ? `Prix hors taxes pour 1 ${line.unitLabel}` : 'Montant hors taxes pour 1'} className="sm:col-span-2" inputMode="numeric" value={line.price}
+        <TextField label={`${ordered ? 'Prix' : 'Montant'} ${includesTax ? 'taxes comprises' : 'hors taxes'} pour 1${ordered ? ` ${line.unitLabel}` : ''}`} className="sm:col-span-2" inputMode="decimal" value={line.price}
           disabled={disabled} placeholder="FCFA" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
         <TextField label="TVA (%)" inputMode="decimal" value={line.rate} maxLength={6} disabled={disabled} placeholder="18, ou 0"
           onChange={(e) => onChange({ rate: numberInput(e.target.value) })} />
@@ -102,6 +119,11 @@ function LineFields({ line, index, hint, disabled, onChange, onRemove }: {
       </div>
     </fieldset>
   )
+}
+
+/** Date limite pour une nouvelle date de facture, avec le délai de l'ancienne. */
+function dueAfter(old: { invoice_date: string; due_date: string }, date: string): string {
+  return addDays(date, Math.round((Date.parse(old.due_date) - Date.parse(old.invoice_date)) / 86_400_000))
 }
 
 function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | null; invoicing: ItemInvoicing[]; copy: InvoiceDetail | null }) {
@@ -121,18 +143,21 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
   const [invoiceDate, setInvoiceDate] = useState(old?.invoice_date ?? '')
   // Vide tant que la personne n'y a pas touché : on propose la date selon le délai convenu.
   const [typedDue, setTypedDue] = useState<string | null>(old?.due_date ?? null)
+  // Prix imprimés sur la facture : hors taxes, ou taxes comprises.
+  const [includesTax, setIncludesTax] = useState(copy?.items[0]?.price_includes_tax ?? false)
   const [subject, setSubject] = useState(old?.subject ?? '')
   const [notes, setNotes] = useState(old?.notes ?? '')
   const [lines, setLines] = useState(() => startLines(detail, invoicing, copy))
   const [fee, setFee] = useState(old && old.delivery_fee > 0 ? String(old.delivery_fee) : '')
   const [aib, setAib] = useState(old && old.aib_amount > 0 ? String(old.aib_amount) : '')
+  const [deduction, setDeduction] = useState(old && old.deduction > 0 ? String(old.deduction) : '')
   const [total, setTotal] = useState('')
   const [error, setError] = useState<string | null>(null)
   const busy = record.isPending
   const supplier = suppliers.data?.find((s) => s.id === supplierId)
-  const paymentDays = order?.payment_days ?? supplier?.payment_days ?? 0
-  const dueDate = typedDue ?? (invoiceDate ? addDays(invoiceDate, paymentDays) : '')
-  const { subtotal, tax, sum } = invoiceSum(lines, fee, aib)
+  const paymentDays = order?.payment_days ?? supplier?.payment_days ?? null
+  const dueDate = typedDue ?? (invoiceDate && paymentDays !== null ? addDays(invoiceDate, paymentDays) : '')
+  const { subtotal, tax, sum } = invoiceSum(lines, includesTax, { fee, aib, deduction })
   const printed = parseWhole(total)
   const gap = printed == null ? null : printed - sum
   const sameSupplier = order ? [] : (waiting.data ?? []).filter((o) => o.supplier_id === supplierId)
@@ -150,19 +175,35 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
     setLines((all) => all.map((x) => (x.key === key ? { ...x, ...patch } : x)))
   }
 
+  /** Une facture à refaire garde son délai quand sa date est corrigée. */
+  function changeDate(date: string) {
+    if (old && date && typedDue === (invoiceDate ? dueAfter(old, invoiceDate) : old.due_date)) setTypedDue(dueAfter(old, date))
+    setInvoiceDate(date)
+  }
+
+  function changeTaxMode(next: boolean) {
+    setIncludesTax(next)
+    // Les prix repris du bon suivent ; un prix tapé reste tel quel.
+    setLines((all) => all.map((l) => {
+      const item = detail?.items.find((i) => i.id === l.orderItemId)
+      return item && l.price === orderPrice(item, includesTax) ? { ...l, price: orderPrice(item, next) } : l
+    }))
+  }
+
   function send() {
     if (inFlight.current) return
-    const problem = checkInvoice({ supplierId, reference, invoiceDate, dueDate, withOrder: !!order, subject, lines, fee, aib, total, today })
+    const problem = checkInvoice({ supplierId, reference, invoiceDate, dueDate, withOrder: !!order, subject, lines, includesTax, extras: { fee, aib, deduction }, total, today })
     if (problem) return setError(problem)
     setError(null)
     inFlight.current = true
     record.mutateAsync({
       facilityId, supplierId, reference: reference.trim(), invoiceDate, dueDate, orderId: order?.id ?? null, subject, notes, submissionId,
       lines: lines.filter(isInvoiced).map((l) => ({
-        orderItemId: l.orderItemId || null, description: l.description, quantity: parseWhole(l.quantity) ?? 0, unitPrice: parseWhole(l.price) ?? 0,
+        orderItemId: l.orderItemId || null, description: l.description, quantity: parseWhole(l.quantity) ?? 0, unitPrice: parsePrice(l.price) ?? 0,
         taxRate: parseRate(l.rate) ?? 0,
       })),
-      deliveryFee: parseWhole(fee) ?? 0, aib: parseWhole(aib) ?? 0, total: printed ?? 0,
+      deliveryFee: parseWhole(fee) ?? 0, aib: parseWhole(aib) ?? 0, deduction: parseWhole(deduction) ?? 0, pricesIncludeTax: includesTax,
+      replacesId: old?.id ?? null, total: printed ?? 0,
     }).then((saved) => navigate(`/achats/factures/${saved.id}`, { replace: true }), () => { inFlight.current = false })
   }
 
@@ -171,7 +212,7 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
     if (!item) return null
     const done = invoicing.find((x) => x.order_item_id === l.orderItemId)?.quantity_invoiced ?? 0
     return `Commandé ${formatNumber(item.quantity)}, reçu ${inPurchaseUnits(item.units_received, item.units_per_unit)}, déjà facturé ${formatNumber(done)}. `
-      + `Prix du bon : ${formatFcfa(item.unit_price)} hors taxes.`
+      + `Prix du bon : ${decimals.format(includesTax ? (item.unit_price * (100 + item.tax_rate)) / 100 : item.unit_price)} FCFA ${includesTax ? 'taxes comprises' : 'hors taxes'}.`
   }
 
   const message = error ?? record.error?.message
@@ -189,35 +230,46 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
             {!order && <SelectField label="Fournisseur" className="sm:col-span-2" value={supplierId} disabled={busy} placeholder="— choisir —"
               options={(suppliers.data ?? []).map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setSupplierId(e.target.value)} />}
             <TextField label="Numéro écrit sur la facture" className="sm:col-span-2" value={reference} maxLength={50} disabled={busy} onChange={(e) => setReference(e.target.value)} />
-            <TextField label="Date de la facture" type="date" max={today} value={invoiceDate} disabled={busy} onChange={(e) => setInvoiceDate(e.target.value)} />
-            <TextField label="À payer avant le" type="date" min={invoiceDate || undefined} value={dueDate} disabled={busy} onChange={(e) => setTypedDue(e.target.value)} />
+            <TextField label="Date de la facture" type="date" max={today} value={invoiceDate} disabled={busy} onChange={(e) => changeDate(e.target.value)} />
+            <TextField label="À payer au plus tard le" type="date" min={invoiceDate || undefined} value={dueDate} disabled={busy} onChange={(e) => setTypedDue(e.target.value)} />
           </div>
+          {invoiceDate && !dueDate && <p className="text-xs text-slate-600">Aucun délai de paiement n’est noté pour ce fournisseur : recopiez la date limite de la facture, ou celle convenue.</p>}
+          {!order && <p className="text-xs text-slate-600">Fournisseur absent de la liste ? Demandez au responsable des achats de l’ajouter.</p>}
           {sameSupplier.length > 0 && (
             <div role="status" className="space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-              <p>Ce fournisseur a livré une commande dont la facture n’est pas saisie. Si c’est elle, passez par la commande :</p>
+              <p>Ce fournisseur a une commande pas encore facturée. Si cette facture est la sienne, même pour un acompte, passez par la commande :</p>
               <ul className="list-disc pl-5">
-                {sameSupplier.map((o) => <li key={o.order_id}><Link className="font-medium underline" to={`/achats/factures/nouvelle?commande=${o.order_id}`}>Facture de la commande {o.order_number}</Link></li>)}
+                {sameSupplier.map((o) => <li key={o.order_id}><Link className="font-medium underline" to={`/achats/factures/nouvelle?commande=${o.order_id}`}>Facture de la commande {o.order_number}</Link>{!o.delivered && ' (pas encore livrée)'}</li>)}
               </ul>
             </div>
           )}
           {!order && <TextField label="Pour quoi" className="max-w-2xl" value={subject} maxLength={200} disabled={busy} placeholder="ex. électricité de novembre" onChange={(e) => setSubject(e.target.value)} />}
+          <fieldset className="flex flex-wrap gap-x-5 gap-y-1 text-sm" disabled={busy}>
+            <legend className="mb-1 font-semibold text-(--mod)">Les prix écrits sur la facture sont</legend>
+            {[{ value: false, label: 'hors taxes' }, { value: true, label: 'taxes comprises' }].map((c) => (
+              <label key={c.label} className="flex items-center gap-1.5">
+                <input type="radio" name="taxe" checked={includesTax === c.value} onChange={() => changeTaxMode(c.value)} />{c.label}
+              </label>
+            ))}
+          </fieldset>
           <div className="space-y-3">
             {lines.map((l, n) => (
-              <LineFields key={l.key} line={l} index={n} hint={hintOf(l)} disabled={busy} onChange={(patch) => change(l.key, patch)}
+              <LineFields key={l.key} line={l} index={n} hint={hintOf(l)} includesTax={includesTax} disabled={busy} onChange={(patch) => change(l.key, patch)}
                 onRemove={!l.orderItemId && lines.length > 1 ? () => { edited(); setLines((all) => all.filter((x) => x.key !== l.key)) } : undefined} />
             ))}
             {!busy && lines.length < 100 && <Button variant="outline" icon="plus" onClick={() => { edited(); setLines((all) => [...all, freeLine()]) }}>{order ? 'Ajouter une ligne absente de la commande' : 'Ajouter une ligne'}</Button>}
           </div>
-          <div className="grid items-end gap-3 sm:grid-cols-3">
+          <div className="grid items-end gap-3 sm:grid-cols-2">
             <TextField label="Frais de livraison, taxes comprises" inputMode="numeric" value={fee} disabled={busy} placeholder="FCFA, vide si aucun" onChange={(e) => setFee(numberInput(e.target.value))} />
             <TextField label="AIB ajouté sur la facture" inputMode="numeric" value={aib} disabled={busy} placeholder="FCFA, vide si aucun" onChange={(e) => setAib(numberInput(e.target.value))} />
+            <TextField label="Remise ou acompte à déduire, taxes comprises" inputMode="numeric" value={deduction} disabled={busy} placeholder="FCFA, vide si aucun" onChange={(e) => setDeduction(numberInput(e.target.value))} />
             <TextField label="Total à payer écrit sur la facture" inputMode="numeric" value={total} disabled={busy} placeholder="FCFA" onChange={(e) => setTotal(numberInput(e.target.value))} />
           </div>
-          <p className="text-xs text-slate-600">L’AIB est l’acompte sur impôt que certains fournisseurs ajoutent en bas de la facture. Recopiez-le s’il y figure.</p>
+          <p className="text-xs text-slate-600">L’AIB est l’acompte sur impôt que certains fournisseurs ajoutent en bas de la facture. Recopiez-le s’il y figure. À déduire : une remise en bas de facture, ou un acompte déjà facturé à part.</p>
           <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1 rounded-sm bg-slate-50 p-3 text-sm">
             <dt>Vos lignes, hors taxes</dt><dd className="text-right">{formatFcfa(subtotal)}</dd>
             <dt>TVA</dt><dd className="text-right">{formatFcfa(tax)}</dd>
-            <dt className="font-semibold">Total calculé, livraison et AIB compris</dt><dd className="text-right font-semibold">{formatFcfa(sum)}</dd>
+            <dt className="font-semibold">Total calculé, avec livraison, AIB et déduction</dt><dd className="text-right font-semibold">{formatFcfa(sum)}</dd>
             {gap !== null && (
               <><dt>Différence avec la facture</dt><dd className={`text-right ${Math.abs(gap) > ROUNDING_LIMIT ? 'font-semibold text-red-800' : ''}`}>{formatFcfa(gap)}</dd></>
             )}

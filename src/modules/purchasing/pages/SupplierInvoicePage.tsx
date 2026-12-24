@@ -12,6 +12,8 @@ import { ReasonForm } from '../components/ReasonForm'
 import { useCancelInvoice, useInvoice, useSupplierInvoices } from '../hooks/useInvoices'
 import type { InvoiceDetail, InvoiceIssue, SupplierInvoice } from '../types'
 
+const decimals = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
+
 /** Une facture de fournisseur : écarts, montants, décision. */
 export function SupplierInvoicePage() {
   const { invoiceId = '' } = useParams()
@@ -36,14 +38,14 @@ function Issues({ invoice: i }: { invoice: SupplierInvoice }) {
 
 function Lines({ detail }: { detail: InvoiceDetail }) {
   const { invoice: i, items } = detail
-  const extras: [string, number][] = [['Frais de livraison', i.delivery_fee], ['AIB (acompte sur impôt)', i.aib_amount], ['Arrondi du fournisseur', i.rounding]]
+  const extras: [string, number][] = [['Frais de livraison', i.delivery_fee], ['AIB (acompte sur impôt)', i.aib_amount], ['Remise ou acompte déjà facturé, à déduire', -i.deduction], ['Arrondi du fournisseur', i.rounding]]
   return (
     <table className="w-full text-left text-sm">
       <thead>
         <tr className="border-b border-slate-200 text-slate-600">
           <th className="py-2 pr-3 font-medium">Facturé</th>
           <th className="py-2 pr-3 text-right font-medium">Quantité</th>
-          <th className="py-2 pr-3 text-right font-medium">Prix hors taxes</th>
+          <th className="py-2 pr-3 text-right font-medium">Prix {items[0]?.price_includes_tax ? 'taxes comprises' : 'hors taxes'}</th>
           <th className="py-2 text-right font-medium">Total, taxes comprises</th>
         </tr>
       </thead>
@@ -52,8 +54,8 @@ function Lines({ detail }: { detail: InvoiceDetail }) {
           <tr key={l.id} className="border-b border-slate-100">
             <td className="py-1.5 pr-3">{l.description}</td>
             <td className="py-1.5 pr-3 text-right">{formatNumber(l.quantity)}{l.unit_label && ` × ${l.unit_label}`}</td>
-            <td className="py-1.5 pr-3 text-right">{formatFcfa(l.unit_price)}{l.tax_rate > 0 && ` + ${String(l.tax_rate).replace('.', ',')} %`}</td>
-            <td className="py-1.5 text-right whitespace-nowrap">{formatFcfa((l.line_subtotal ?? 0) + (l.line_tax ?? 0))}</td>
+            <td className="py-1.5 pr-3 text-right">{decimals.format(l.unit_price)} FCFA{l.tax_rate > 0 && ` ${l.price_includes_tax ? 'dont TVA' : '+'} ${String(l.tax_rate).replace('.', ',')} %`}</td>
+            <td className="py-1.5 text-right whitespace-nowrap">{formatFcfa(l.line_subtotal + l.line_tax)}</td>
           </tr>
         ))}
       </tbody>
@@ -125,23 +127,25 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <InvoiceStatusBadge invoice={i} />
           {i.status === 'TO_APPROVE' && <span>Attend {invoiceAwaitingText(i.missing)}. Ne la payez pas encore.</span>}
-          {i.status === 'APPROVED' && <span>À payer avant le {formatDate(i.due_date)}.</span>}
+          {i.status === 'APPROVED' && <span>À payer au plus tard le {formatDate(i.due_date)}.</span>}
         </div>
         {ended && (
           <p role="status" className="rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
             {i.status === 'REFUSED' ? 'Refusée' : 'Annulée'} par {i.ended_by_name ?? '—'} le {formatDayTime(i.ended_at as string)} : {i.end_reason}
           </p>
         )}
+        {i.replaces && <p className="rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">Corrige la facture {i.replaces}</p>}
+        {ended && i.replaced && <p className="text-sm">Une facture corrigée a déjà été saisie à la place de celle-ci.</p>}
         <Issues invoice={i} />
         <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
           <div><dt className="text-xs text-slate-600">Fournisseur</dt><dd>{i.supplier_name}</dd></div>
           <div><dt className="text-xs text-slate-600">Sa facture</dt><dd>{i.supplier_reference} du {formatDate(i.invoice_date)}</dd></div>
-          <div><dt className="text-xs text-slate-600">À payer avant le</dt><dd>{formatDate(i.due_date)}</dd></div>
+          <div><dt className="text-xs text-slate-600">À payer au plus tard le</dt><dd>{formatDate(i.due_date)}</dd></div>
           <div><dt className="text-xs text-slate-600">Saisie par</dt><dd>{i.recorded_by_name ?? '—'}, {formatDayTime(i.recorded_at)}</dd></div>
           <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Pour quoi</dt><dd>
             {i.purchase_order_id && <>Commande <Link className="text-(--mod) underline" to={`/achats/commandes/${i.purchase_order_id}`}>{i.order_number}</Link>{i.subject && ', '}</>}{i.subject}
             {!i.purchase_order_id && <span className="block text-xs text-slate-600">
-              {i.pharmacy_receipt ? `La pharmacie a noté la réception ${i.pharmacy_receipt} avec ce numéro de facture.` : 'Sans bon de commande : rien à quoi la comparer. Vérifiez qu’elle est bien due.'}
+              {i.pharmacy_receipt ? `La pharmacie a noté la réception ${i.pharmacy_receipt}, avec ce numéro de facture. Cela ne prouve pas le montant : comparez avec la facture papier.` : 'Sans bon de commande : rien à quoi la comparer. Vérifiez qu’elle est bien due.'}
             </span>}
           </dd></div>
           {i.notes && <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Remarques</dt><dd>{i.notes}</dd></div>}
@@ -154,7 +158,7 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
         {!cancelling && (
           <div className="flex flex-wrap items-center gap-2">
             {canCancel && <Button variant="outline" onClick={() => { cancel.reset(); setCancelling(true) }}>{i.status === 'APPROVED' ? 'Retirer le bon à payer…' : 'Annuler cette saisie…'}</Button>}
-            {ended && canRecord && <Link to={`/achats/factures/nouvelle?copie=${i.id}`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">Saisir de nouveau, corrigée</Link>}
+            {ended && !i.replaced && canRecord && <Link to={`/achats/factures/nouvelle?copie=${i.id}`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">Saisir de nouveau, corrigée</Link>}
           </div>
         )}
         {cancelling && canCancel && (

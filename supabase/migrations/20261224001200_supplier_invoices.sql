@@ -5,7 +5,8 @@
 --     CALCULENT, ils ne sont jamais saisis. Un écart n'interdit pas l'accord, il oblige à l'expliquer.
 --   * Le directeur financier donne le « bon à payer », jamais sur une facture qu'il a saisie. Le
 --     directeur s'engage aussi à partir du seuil des achats quand la facture n'a pas de commande
---     ou dépasse la sienne : sans commande, personne d'autre n'aurait validé la dépense.
+--     ou dépasse la sienne : sans commande, personne d'autre n'aurait validé la dépense. Un accord de la
+--     direction une fois attendu le reste jusqu'au bout.
 --   * Une facture ne se modifie pas : elle s'annule et se ressaisit. Le paiement viendra avec la
 --     comptabilité ; l'AIB (acompte sur impôt) est recopié tel qu'il figure sur la facture.
 -- =============================================================================
@@ -43,6 +44,8 @@ create table public.supplier_invoices (
   delivery_fee        numeric(18,2) not null default 0 check (delivery_fee >= 0),
   -- Acompte sur impôt ajouté par le fournisseur au bas de sa facture.
   aib_amount          numeric(18,2) not null default 0 check (aib_amount >= 0),
+  -- Remise en bas de facture, ou acompte déjà facturé : taxes comprises, à retirer du total.
+  deduction           numeric(18,2) not null default 0 check (deduction >= 0),
   -- Quelques francs entre le total imprimé et la somme des lignes (arrondi de la TVA).
   rounding            numeric(18,2) not null default 0 check (rounding between -10 and 10),
   total_amount        numeric(18,2) not null check (total_amount > 0),
@@ -50,6 +53,11 @@ create table public.supplier_invoices (
   approval_threshold  numeric(18,2) not null,
   -- TO_APPROVE attend le bon à payer ; APPROVED bon à payer donné ; REFUSED refusée, à revoir avec le
   -- fournisseur ; CANCELLED mal saisie.
+  -- Facture refusée ou annulée que celle-ci corrige.
+  replaces_id         uuid,
+  -- L'accord de la direction était attendu à la première décision : il le reste, même si une autre
+  -- facture est annulée entre-temps.
+  direction_required  boolean       not null default false,
   status              varchar(20)   not null default 'TO_APPROVE' check (status in ('TO_APPROVE', 'APPROVED', 'REFUSED', 'CANCELLED')),
   recorded_by         uuid          not null references public.profiles (id),
   recorded_at         timestamptz   not null default clock_timestamp(),
@@ -66,6 +74,8 @@ create table public.supplier_invoices (
   ended_by            uuid          references public.profiles (id),
   end_reason          varchar(300),
   submission_id       uuid,
+  -- Empreinte de la saisie : le même envoi répété doit porter le même contenu.
+  submission_hash     varchar(32),
   created_at          timestamptz   not null default now(),
   created_by          uuid          default auth.uid(),
   updated_at          timestamptz   not null default now(),
@@ -76,7 +86,7 @@ create table public.supplier_invoices (
   constraint supplier_invoices_reference check (reference_key <> ''),
   constraint supplier_invoices_object check (purchase_order_id is not null or btrim(coalesce(subject, '')) <> ''),
   constraint supplier_invoices_due check (due_date >= invoice_date),
-  constraint supplier_invoices_total check (total_amount = subtotal + tax_amount + delivery_fee + aib_amount + rounding),
+  constraint supplier_invoices_total check (total_amount = subtotal + tax_amount + delivery_fee + aib_amount - deduction + rounding),
   constraint supplier_invoices_finance check (num_nonnulls(finance_by, finance_at) in (0, 2)),
   constraint supplier_invoices_direction check (num_nonnulls(direction_by, direction_at) in (0, 2)),
   -- Jamais par celui qui a saisi, ni deux fois par la même personne.
@@ -92,6 +102,8 @@ create table public.supplier_invoices (
     foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
   constraint supplier_invoices_supplier_same_org
     foreign key (supplier_id, organization_id) references public.pharmacy_suppliers (id, organization_id),
+  constraint supplier_invoices_replaces
+    foreign key (replaces_id, facility_id) references public.supplier_invoices (id, facility_id),
   constraint supplier_invoices_order
     foreign key (purchase_order_id, facility_id, supplier_id) references public.purchase_orders (id, facility_id, supplier_id)
 );
@@ -104,6 +116,7 @@ create unique index supplier_invoices_one_active on public.supplier_invoices
 create index supplier_invoices_facility_idx on public.supplier_invoices (facility_id, status, due_date);
 create index supplier_invoices_date_idx on public.supplier_invoices (facility_id, invoice_date desc);
 create index supplier_invoices_order_idx on public.supplier_invoices (purchase_order_id);
+create index supplier_invoices_replaces_idx on public.supplier_invoices (replaces_id);
 create index supplier_invoices_supplier_idx on public.supplier_invoices (supplier_id, invoice_date desc);
 
 create table public.supplier_invoice_items (
@@ -117,10 +130,15 @@ create table public.supplier_invoice_items (
   description            varchar(200)  not null,
   unit_label             varchar(30),
   quantity               integer       not null check (quantity between 1 and 1000000),
-  unit_price             numeric(18,2) not null check (unit_price between 1 and 100000000000),
+  -- Tel qu'il est imprimé : hors taxes, ou taxes comprises. Au centime : un prix taxes comprises
+  -- ramené hors taxes tombe rarement juste.
+  unit_price             numeric(18,2) not null check (unit_price > 0 and unit_price <= 100000000000),
+  price_includes_tax     boolean       not null default false,
   tax_rate               numeric(5,2)  not null default 0 check (tax_rate between 0 and 100),
-  line_subtotal          numeric(18,2) generated always as (quantity * unit_price) stored,
-  line_tax               numeric(18,2) generated always as (round(quantity * unit_price * tax_rate / 100)) stored,
+  line_subtotal          numeric(18,2) not null generated always as (
+    round(quantity * unit_price) - case when price_includes_tax then round(round(quantity * unit_price) * tax_rate / (100 + tax_rate)) else 0 end) stored,
+  line_tax               numeric(18,2) not null generated always as (
+    round(round(quantity * unit_price) * tax_rate / case when price_includes_tax then 100 + tax_rate else 100 end)) stored,
   created_at             timestamptz   not null default now(),
   constraint supplier_invoice_items_line_unique unique (supplier_invoice_id, line_number),
   constraint supplier_invoice_items_order_item_unique unique (supplier_invoice_id, purchase_order_item_id),
@@ -129,7 +147,7 @@ create table public.supplier_invoice_items (
   constraint supplier_invoice_items_facility_same_org
     foreign key (facility_id, organization_id) references public.facilities (id, organization_id)
 );
-comment on table public.supplier_invoice_items is 'Lignes d''une facture de fournisseur, prix hors taxes et TVA ligne par ligne.';
+comment on table public.supplier_invoice_items is 'Lignes d''une facture de fournisseur, prix tel qu''imprimé (hors taxes ou taxes comprises) et TVA ligne par ligne.';
 create index supplier_invoice_items_order_item_idx on public.supplier_invoice_items (purchase_order_item_id);
 
 create trigger assign_number before insert on public.supplier_invoices
@@ -143,7 +161,7 @@ set search_path = ''
 as $$
 declare
   v_free text[] := array['status', 'finance_by', 'finance_at', 'finance_note', 'direction_by', 'direction_at', 'direction_note',
-                         'approved_at', 'decision_issues', 'ended_at', 'ended_by', 'end_reason', 'updated_at', 'updated_by',
+                         'approved_at', 'decision_issues', 'direction_required', 'ended_at', 'ended_by', 'end_reason', 'updated_at', 'updated_by',
                          -- Calculée après ce déclencheur : elle suit supplier_reference, qui ne change pas.
                          'reference_key'];
 begin
@@ -212,10 +230,62 @@ as $$
 $$;
 revoke all on function app.supplier_invoices_before(public.supplier_invoices) from public;
 
+-- Commandes parties chez le fournisseur et pas encore entièrement facturées. delivered : des articles
+-- reçus attendent leur facture ; sinon rien n'est encore livré (facture arrivée avant, ou acompte).
+create or replace function app.orders_to_invoice(p_facility_id uuid, p_supplier_id uuid)
+returns table (order_id uuid, delivered boolean, amount numeric)
+language sql
+stable
+set search_path = ''
+as $$
+  with invoiced as materialized (
+    select l.purchase_order_item_id as item_id, sum(l.quantity) as quantity
+    from public.supplier_invoice_items l join public.supplier_invoices f on f.id = l.supplier_invoice_id
+    where f.facility_id = p_facility_id and (p_supplier_id is null or f.supplier_id = p_supplier_id)
+      and f.status in ('TO_APPROVE', 'APPROVED') and l.purchase_order_item_id is not null
+    group by l.purchase_order_item_id
+  ), waiting as (
+    select o.id, o.status, i.quantity, i.line_subtotal + i.line_tax as amount, coalesce(v.quantity, 0) as invoiced,
+           -- Une boîte entamée ne se facture pas : une facture compte des unités entières.
+           floor(app.purchase_item_received(i.id)::numeric / i.units_per_unit) as received
+    from public.purchase_orders o
+    join public.purchase_order_items i on i.purchase_order_id = o.id
+    left join invoiced v on v.item_id = i.id
+    where o.facility_id = p_facility_id and (p_supplier_id is null or o.supplier_id = p_supplier_id)
+      and o.status in ('ISSUED', 'CLOSED') and coalesce(v.quantity, 0) < i.quantity
+  )
+  select w.id, bool_or(w.received > w.invoiced),
+         case when bool_or(w.received > w.invoiced)
+              then sum(round(w.amount * greatest(w.received - w.invoiced, 0) / w.quantity))
+              else sum(round(w.amount * (w.quantity - w.invoiced) / w.quantity)) end
+  from waiting w
+  group by w.id, w.status
+  having w.status = 'ISSUED' or bool_or(w.received > w.invoiced)
+$$;
+revoke all on function app.orders_to_invoice(uuid, uuid) from public;
+
+-- AIB plausible : 5 % au plus du montant hors taxes (le taux le plus haut au Bénin). Le reste d'un
+-- montant tapé comme AIB compte comme une dépense ordinaire.
+create or replace function app.supplier_invoice_aib_limit(p_invoice public.supplier_invoices)
+returns numeric
+language sql
+immutable
+set search_path = ''
+as $$
+  select ceil((p_invoice.subtotal + p_invoice.delivery_fee) * 5 / 100)
+$$;
+revoke all on function app.supplier_invoice_aib_limit(public.supplier_invoices) from public;
+
 -- Écarts : [{code, line, description, expected, actual, detail}].
 --   OVER_ORDERED  facturé en plus de la quantité commandée     OVER_RECEIVED  facturé sans être reçu
 --   PRICE         prix (taxes comprises) au-dessus du bon       NOT_ORDERED    article absent du bon
---   DELIVERY_FEE  frais de livraison au-dessus du bon           DUPLICATE      même fournisseur, même montant, à 15 jours près
+--   DELIVERY_FEE  frais de livraison au-dessus du bon           ORDER_CANCELLED commande annulée depuis
+--   ORDER_OPEN    sans commande, alors que le fournisseur en a une pas encore facturée
+--   SUPPLIER_SUSPENDED sans commande, à un fournisseur suspendu AIB          plus de 5 % du montant hors taxes
+--   SPLIT         sans commande : avec celles des 15 jours autour, le seuil de la direction est atteint
+--   DUPLICATE     même fournisseur et même montant (à 10 FCFA près), à 15 jours près ou même numéro
+--   ALREADY_REFUSED, ALREADY_APPROVED  la même a déjà été refusée, ou son bon à payer retiré
+-- Une facture d'un autre établissement n'est pas nommée (detail vide) : le lecteur n'y a peut-être pas accès.
 create or replace function app.supplier_invoice_issues(p_invoice public.supplier_invoices)
 returns jsonb
 language sql
@@ -223,8 +293,9 @@ stable
 set search_path = ''
 as $$
   with lines as (
-    select l.line_number, l.description, l.unit_price, l.tax_rate, o.id as order_item_id, o.quantity as ordered,
-           o.unit_price as order_price, o.tax_rate as order_rate,
+    select l.line_number, l.description, o.id as order_item_id, o.quantity as ordered,
+           l.unit_price * case when l.price_includes_tax then 100 else 100 + l.tax_rate end / 100 as price,
+           o.unit_price * (100 + o.tax_rate) / 100 as order_price,
            app.purchase_item_received(o.id)::numeric / o.units_per_unit as received,
            l.quantity + coalesce((select sum(xl.quantity) from app.supplier_invoices_before(p_invoice) x
                                   join public.supplier_invoice_items xl on xl.supplier_invoice_id = x.id
@@ -232,42 +303,77 @@ as $$
     from public.supplier_invoice_items l
     left join public.purchase_order_items o on o.id = l.purchase_order_item_id
     where l.supplier_invoice_id = p_invoice.id
-  ), fees as (
-    select o.delivery_fee as expected,
+  ), purchase as (
+    select o.order_number, o.status, o.delivery_fee as expected,
            p_invoice.delivery_fee + coalesce((select sum(x.delivery_fee) from app.supplier_invoices_before(p_invoice) x), 0) as actual
     from public.purchase_orders o where o.id = p_invoice.purchase_order_id
+  ), others as (
+    select x.*, abs(x.total_amount - p_invoice.total_amount) <= 10 as same_amount, x.reference_key = p_invoice.reference_key as same_reference,
+           abs(x.invoice_date - p_invoice.invoice_date) <= 15 as close_date,
+           case when x.facility_id = p_invoice.facility_id then x.invoice_number || ' (' || x.supplier_reference || ')' end as label
+    from public.supplier_invoices x
+    where x.organization_id = p_invoice.organization_id and x.supplier_id = p_invoice.supplier_id and x.id <> p_invoice.id
+      and x.recorded_at < p_invoice.recorded_at
+  ), near as (
+    select sum(x.total_amount) as total from others x
+    where x.facility_id = p_invoice.facility_id and x.purchase_order_id is null and x.status in ('TO_APPROVE', 'APPROVED') and x.close_date
   ), issues (rank, line, code, description, expected, actual, detail) as (
-    select 1, line_number, 'OVER_ORDERED', description, ordered::numeric, invoiced::numeric, null::text
+    select 0, null::int, 'ORDER_CANCELLED', null::text, null::numeric, null::numeric, order_number::text from purchase where status in ('CANCELLED', 'REFUSED')
+    union all
+    select 1, line_number, 'OVER_ORDERED', description, ordered::numeric, invoiced::numeric, null
     from lines where invoiced > ordered
     union all
     -- La quantité au-delà de la commande est déjà dite.
-    select 2, line_number, 'OVER_RECEIVED', description, trunc(received, 2), least(invoiced, ordered)::numeric, null
+    select 2, line_number, 'OVER_RECEIVED', description, trunc(received, 2), invoiced::numeric, null
     from lines where least(invoiced, ordered) > received
     union all
-    select 3, line_number, 'PRICE', description, round(order_price * (100 + order_rate) / 100), round(unit_price * (100 + tax_rate) / 100), null
-    from lines where unit_price * (100 + tax_rate) > order_price * (100 + order_rate)
+    -- Moins d'un franc d'écart vient de l'arrondi entre prix hors taxes et taxes comprises.
+    select 3, line_number, 'PRICE', description, round(order_price, 2), round(price, 2), null
+    from lines where price - order_price > least(1, order_price / 200)
     union all
     select 4, line_number, 'NOT_ORDERED', description, null, null, null
     from lines where p_invoice.purchase_order_id is not null and order_item_id is null
     union all
-    select 5, null, 'DELIVERY_FEE', null, expected, actual, null from fees where p_invoice.delivery_fee > 0 and actual > expected
+    select 5, null, 'DELIVERY_FEE', null, expected, actual, null from purchase where p_invoice.delivery_fee > 0 and actual > expected
     union all
-    select 6, null, 'DUPLICATE', null, null, x.total_amount, x.invoice_number || ' (' || x.supplier_reference || ')'
-    from public.supplier_invoices x
-    where x.organization_id = p_invoice.organization_id and x.supplier_id = p_invoice.supplier_id and x.id <> p_invoice.id
-      and x.status in ('TO_APPROVE', 'APPROVED') and x.total_amount = p_invoice.total_amount
-      and x.recorded_at < p_invoice.recorded_at and abs(x.invoice_date - p_invoice.invoice_date) <= 15
+    select 6, null, 'AIB', null, app.supplier_invoice_aib_limit(p_invoice), p_invoice.aib_amount, null
+    where p_invoice.aib_amount > app.supplier_invoice_aib_limit(p_invoice) + 10
+    union all
+    select 7, null, 'ORDER_OPEN', null, null, null, string_agg(o.order_number, ', ' order by o.order_number)
+    from app.orders_to_invoice(p_invoice.facility_id, p_invoice.supplier_id) w join public.purchase_orders o on o.id = w.order_id
+    where p_invoice.purchase_order_id is null and o.ordered_at < p_invoice.recorded_at and o.order_date <= p_invoice.invoice_date
+    having count(*) > 0
+    union all
+    select 8, null, 'SUPPLIER_SUSPENDED', null, null, null, null
+    from public.pharmacy_suppliers p where p.id = p_invoice.supplier_id and p_invoice.purchase_order_id is null and p.status = 'SUSPENDED'
+    union all
+    select 9, null, 'SPLIT', null, p_invoice.approval_threshold, p_invoice.total_amount + near.total, null
+    from near where p_invoice.purchase_order_id is null and p_invoice.total_amount < p_invoice.approval_threshold
+      and p_invoice.total_amount + near.total >= p_invoice.approval_threshold
+    union all
+    select 10, null, 'DUPLICATE', null, null, x.total_amount, x.label
+    from others x where x.status in ('TO_APPROVE', 'APPROVED') and x.same_amount and (x.close_date or x.same_reference)
+    union all
+    -- Une correction annoncée (replaces_id) montre déjà ce qu'elle remplace.
+    select 11, null, case when x.status = 'REFUSED' then 'ALREADY_REFUSED' else 'ALREADY_APPROVED' end, null, null, x.total_amount,
+           x.label || ' : ' || x.end_reason
+    from others x
+    where (x.status = 'REFUSED' or (x.status = 'CANCELLED' and x.approved_at is not null))
+      and x.id is distinct from p_invoice.replaces_id
+      and ((x.same_reference and extract(year from x.invoice_date) = extract(year from p_invoice.invoice_date))
+           or (x.same_amount and (x.same_reference or x.close_date or x.purchase_order_id = p_invoice.purchase_order_id)))
   )
   select case when p_invoice.status in ('TO_APPROVE', 'APPROVED')
               then coalesce(jsonb_agg(jsonb_build_object('code', code, 'line', line, 'description', description, 'expected', expected,
-                                                         'actual', actual, 'detail', detail) order by rank, line), '[]'::jsonb)
+                                                         'actual', actual, 'detail', detail) order by rank, line, detail), '[]'::jsonb)
               else '[]'::jsonb end
   from issues
 $$;
 revoke all on function app.supplier_invoice_issues(public.supplier_invoices) from public;
 
--- Accords encore attendus. La direction s'engage à partir du seuil quand la dépense n'a pas de commande, ou
--- quand les factures dépassent la commande de plus que la tolérance (l'AIB n'est pas une dépense de plus).
+-- Accords encore attendus. La direction s'engage à partir du seuil quand la dépense n'a pas de commande (ou
+-- plus), quand les articles hors commande l'atteignent, ou quand les factures dépassent la commande de plus que
+-- la tolérance (un AIB plausible n'est pas une dépense de plus).
 create or replace function app.supplier_invoice_missing(p_invoice public.supplier_invoices)
 returns text[]
 language plpgsql
@@ -276,7 +382,8 @@ set search_path = ''
 as $$
 declare
   v_missing text[] := array[]::text[];
-  v_amount  numeric := p_invoice.total_amount - p_invoice.aib_amount;
+  v_amount  numeric := p_invoice.total_amount - least(p_invoice.aib_amount, app.supplier_invoice_aib_limit(p_invoice));
+  v_extra   numeric;
   v_needed  boolean;
 begin
   if p_invoice.status <> 'TO_APPROVE' then
@@ -286,14 +393,24 @@ begin
     v_missing := v_missing || 'FINANCE'::text;
   end if;
   if p_invoice.purchase_order_id is not null then
-    v_amount := v_amount + coalesce((select sum(x.total_amount - x.aib_amount) from app.supplier_invoices_before(p_invoice) x), 0);
-    select v_amount > floor(o.total_amount * (100 + s.order_tolerance_percent) / 100) into v_needed
+    select v_amount + coalesce(sum(x.total_amount - least(x.aib_amount, app.supplier_invoice_aib_limit(x))), 0) into v_amount
+    from app.supplier_invoices_before(p_invoice) x;
+    select coalesce(sum(l.line_subtotal + l.line_tax), 0) into v_extra
+    from public.supplier_invoice_items l
+    where l.purchase_order_item_id is null
+      and (l.supplier_invoice_id = p_invoice.id or l.supplier_invoice_id in (select x.id from app.supplier_invoices_before(p_invoice) x))
+      -- Une facture qui n'ajoute rien hors commande n'a pas à répondre de la précédente.
+      and exists (select 1 from public.supplier_invoice_items m where m.supplier_invoice_id = p_invoice.id and m.purchase_order_item_id is null);
+    select v_extra >= p_invoice.approval_threshold
+           or (v_amount >= p_invoice.approval_threshold
+               and (o.status in ('CANCELLED', 'REFUSED') or v_amount > floor(o.total_amount * (100 + s.order_tolerance_percent) / 100)))
+      into v_needed
     from public.purchase_orders o, app.get_purchasing_settings(p_invoice.organization_id) s
     where o.id = p_invoice.purchase_order_id;
   else
-    v_needed := true;
+    v_needed := v_amount >= p_invoice.approval_threshold;
   end if;
-  if v_needed and v_amount >= p_invoice.approval_threshold and p_invoice.direction_by is null then
+  if (v_needed or p_invoice.direction_required) and p_invoice.direction_by is null then
     v_missing := v_missing || 'DIRECTION'::text;
   end if;
   return v_missing;
@@ -354,6 +471,7 @@ revoke all on function app.lock_supplier_invoice(uuid) from public;
 -- -----------------------------------------------------------------------------
 -- p_lines = [{order_item_id, description, quantity, unit_price, tax_rate}] : order_item_id pour un article de la
 -- commande (son nom vient d'elle), sinon une description. p_total_amount : le total imprimé sur la facture.
+-- p_prices_include_tax : les prix imprimés sont taxes comprises. p_deduction : remise ou acompte déjà facturé.
 create or replace function public.record_supplier_invoice(
   p_facility_id        uuid,
   p_supplier_id        uuid,
@@ -367,7 +485,10 @@ create or replace function public.record_supplier_invoice(
   p_aib_amount         bigint default 0,
   p_subject            text default null,
   p_notes              text default null,
-  p_submission_id      uuid default null
+  p_submission_id      uuid default null,
+  p_deduction          bigint default 0,
+  p_prices_include_tax boolean default false,
+  p_replaces_id        uuid default null
 )
 returns public.supplier_invoices
 language plpgsql
@@ -389,13 +510,19 @@ declare
   v_text      text;
   v_seen      uuid[] := array[]::uuid[];
   v_qty       bigint;
-  v_price     bigint;
+  v_price     numeric;
+  v_amount    numeric;
+  v_part      numeric;
   v_rate      numeric;
   v_lines     jsonb := '[]'::jsonb;
   v_subtotal  numeric := 0;
   v_tax       numeric := 0;
   v_fee       numeric := coalesce(p_delivery_fee, 0);
   v_aib       numeric := coalesce(p_aib_amount, 0);
+  v_deduction numeric := coalesce(p_deduction, 0);
+  v_ttc       boolean := coalesce(p_prices_include_tax, false);
+  v_hash      text;
+  v_constraint text;
   v_sum       numeric;
   v_due       date;
 begin
@@ -413,13 +540,14 @@ begin
   end if;
   if p_submission_id is not null then
     -- Deux envois simultanés de la même saisie se suivent, même sans commande.
+    v_hash := md5(jsonb_build_array(p_facility_id, p_supplier_id, p_supplier_reference, p_invoice_date, p_lines, p_total_amount, p_purchase_order_id,
+                                    p_due_date, p_delivery_fee, p_aib_amount, p_subject, p_notes, p_deduction, p_prices_include_tax, p_replaces_id)::text);
     perform pg_advisory_xact_lock(hashtextextended(p_submission_id::text, 0));
     select i.* into v_row from public.supplier_invoices i where i.organization_id = v_org and i.submission_id = p_submission_id;
     if v_row.id is not null then
-      if v_row.recorded_by <> auth.uid() or v_row.supplier_id is distinct from p_supplier_id
-         or v_row.supplier_reference is distinct from v_reference
-         or v_row.purchase_order_id is distinct from p_purchase_order_id or v_row.total_amount is distinct from p_total_amount::numeric then
-        raise exception 'Cette opération a déjà été enregistrée pour une autre facture (%).', v_row.invoice_number using errcode = '22023';
+      if v_row.recorded_by <> auth.uid() or v_row.submission_hash is distinct from v_hash then
+        raise exception 'Cette saisie est déjà enregistrée (%). Pour la corriger, annulez cette facture puis saisissez-la de nouveau.',
+          v_row.invoice_number using errcode = '22023';
       end if;
       return v_row;
     end if;
@@ -442,19 +570,27 @@ begin
   if p_invoice_date is null or p_invoice_date > v_today or p_invoice_date < v_today - 730 then
     raise exception 'Date de la facture : dans les deux dernières années, au plus tard aujourd''hui.' using errcode = '22023';
   end if;
-  v_due := coalesce(p_due_date, p_invoice_date + coalesce(v_order.payment_days, v_supplier.payment_days, 0));
+  v_due := coalesce(p_due_date, p_invoice_date + coalesce(v_order.payment_days, v_supplier.payment_days));
+  if v_due is null then
+    raise exception 'Aucun délai de paiement n''est noté pour ce fournisseur : indiquez la date limite de paiement.' using errcode = '22023';
+  end if;
   if v_due < p_invoice_date or v_due > p_invoice_date + 730 then
     raise exception 'La date limite de paiement vient après la date de la facture, dans les deux ans.' using errcode = '22023';
   end if;
   if v_order.id is null and v_subject is null then
     raise exception 'Sans bon de commande, écrivez ce que paie cette facture.' using errcode = '22023';
   end if;
+  if p_replaces_id is not null and not exists (select 1 from public.supplier_invoices i where i.id = p_replaces_id
+       and i.facility_id = p_facility_id and i.status in ('REFUSED', 'CANCELLED')) then
+    raise exception 'La facture à corriger n''est ni refusée ni annulée.' using errcode = '22023';
+  end if;
   select i.* into v_row from public.supplier_invoices i
   where i.organization_id = v_org and i.supplier_id = p_supplier_id and i.status in ('TO_APPROVE', 'APPROVED')
     and i.reference_key = regexp_replace(upper(v_reference), '[^A-Z0-9]', '', 'g')
     and extract(year from i.invoice_date) = extract(year from p_invoice_date);
   if v_row.id is not null then
-    raise exception 'La facture % de % est déjà enregistrée (%).', v_reference, v_supplier.name, v_row.invoice_number using errcode = '23505';
+    raise exception 'La facture % de % est déjà enregistrée (%).', v_reference, v_supplier.name,
+      case when v_row.facility_id = p_facility_id then v_row.invoice_number else 'dans un autre établissement' end using errcode = '23505';
   end if;
 
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' then
@@ -489,10 +625,10 @@ begin
     if v_qty is null or v_qty not between 1 and 1000000 then
       raise exception '% : la quantité est un nombre entier de 1 à 1 000 000.', v_label using errcode = '22023';
     end if;
-    v_price := app.jsonb_int(v_rec.line -> 'unit_price');
-    if v_price is null or v_price not between 1 and 100000000000 then
-      raise exception '% : indiquez le prix hors taxes, en FCFA entiers.', v_label using errcode = '22023';
+    if coalesce(v_rec.line ->> 'unit_price', '') !~ '^[0-9]{1,12}(\.[0-9]{1,2})?$' or (v_rec.line ->> 'unit_price')::numeric not between 0.01 and 100000000000 then
+      raise exception '% : indiquez le prix, en FCFA (deux décimales au plus).', v_label using errcode = '22023';
     end if;
+    v_price := (v_rec.line ->> 'unit_price')::numeric;
     v_rate := 0;
     if coalesce(jsonb_typeof(v_rec.line -> 'tax_rate'), 'null') <> 'null' then
       if (v_rec.line ->> 'tax_rate') !~ '^[0-9]{1,3}(\.[0-9]{1,2})?$' or (v_rec.line ->> 'tax_rate')::numeric > 100 then
@@ -500,42 +636,54 @@ begin
       end if;
       v_rate := (v_rec.line ->> 'tax_rate')::numeric;
     end if;
-    v_subtotal := v_subtotal + v_qty * v_price;
-    v_tax := v_tax + round(v_qty * v_price * v_rate / 100);
+    -- Au franc entier, comme les colonnes calculées des lignes.
+    v_amount := round(v_qty * v_price);
+    v_part := round(v_amount * v_rate / case when v_ttc then 100 + v_rate else 100 end);
+    v_subtotal := v_subtotal + v_amount - case when v_ttc then v_part else 0 end;
+    v_tax := v_tax + v_part;
     v_lines := v_lines || jsonb_build_object('item', v_item.id, 'n', v_rec.n, 'text', v_text, 'unit', v_item.unit_label,
                                              'qty', v_qty, 'price', v_price, 'rate', v_rate);
   end loop;
-  if v_fee not between 0 and 1000000000 or v_aib not between 0 and 1000000000 then
-    raise exception 'Les frais de livraison et l''AIB sont des montants positifs, en FCFA entiers.' using errcode = '22023';
+  if v_subtotal < 1 then
+    raise exception 'Les lignes de la facture font moins d''un franc : vérifiez les prix.' using errcode = '22023';
   end if;
-  v_sum := v_subtotal + v_tax + v_fee + v_aib;
+  if v_fee not between 0 and 1000000000 or v_aib not between 0 and 1000000000 or v_deduction not between 0 and 100000000000 then
+    raise exception 'Les frais de livraison, l''AIB et la somme à déduire sont des montants positifs, en FCFA entiers.' using errcode = '22023';
+  end if;
+  v_sum := v_subtotal + v_tax + v_fee + v_aib - v_deduction;
   if v_sum > 100000000000 then
     raise exception 'Le total (% FCFA) est trop grand : vérifiez les quantités et les prix.', app.fcfa(v_sum) using errcode = '22023';
   end if;
   -- Le total imprimé fait foi, à quelques francs d'arrondi près.
-  if p_total_amount is null or abs(p_total_amount - v_sum) > 10 then
+  if p_total_amount is null or p_total_amount < 1 or abs(p_total_amount - v_sum) > 10 then
     raise exception 'Les lignes font % FCFA, le total écrit sur la facture est % : vérifiez la saisie.', app.fcfa(v_sum),
       coalesce(app.fcfa(p_total_amount), 'vide') using errcode = '22023';
   end if;
 
-  insert into public.supplier_invoices (organization_id, facility_id, supplier_id, supplier_name, supplier_reference, invoice_date, due_date,
-                                        purchase_order_id, subject, notes, subtotal, tax_amount, delivery_fee, aib_amount, rounding,
-                                        total_amount, approval_threshold, recorded_by, submission_id)
-  select v_org, p_facility_id, p_supplier_id, v_supplier.name, v_reference, p_invoice_date, v_due, v_order.id, v_subject,
-         app.optional_text(p_notes, 500, 'Remarques'), v_subtotal, v_tax, v_fee, v_aib, p_total_amount - v_sum,
-         p_total_amount, s.high_value_threshold, auth.uid(), p_submission_id
-  from app.get_purchasing_settings(v_org) s
-  returning * into v_row;
+  begin
+    insert into public.supplier_invoices (organization_id, facility_id, supplier_id, supplier_name, supplier_reference, invoice_date, due_date,
+                                          purchase_order_id, subject, notes, subtotal, tax_amount, delivery_fee, aib_amount, deduction, rounding,
+                                          total_amount, approval_threshold, recorded_by, submission_id, submission_hash, replaces_id)
+    select v_org, p_facility_id, p_supplier_id, v_supplier.name, v_reference, p_invoice_date, v_due, v_order.id, v_subject,
+           app.optional_text(p_notes, 500, 'Remarques'), v_subtotal, v_tax, v_fee, v_aib, v_deduction, p_total_amount - v_sum,
+           p_total_amount, s.high_value_threshold, auth.uid(), p_submission_id, v_hash, p_replaces_id
+    from app.get_purchasing_settings(v_org) s
+    returning * into v_row;
+  exception when unique_violation then
+    get stacked diagnostics v_constraint = constraint_name;
+    if v_constraint <> 'supplier_invoices_one_active' then
+      raise;
+    end if;
+    -- Saisie au même moment par quelqu'un d'autre.
+    raise exception 'Cette facture vient d''être enregistrée par une autre personne.' using errcode = '23505';
+  end;
   insert into public.supplier_invoice_items (organization_id, facility_id, supplier_invoice_id, line_number, purchase_order_item_id, description,
-                                             unit_label, quantity, unit_price, tax_rate)
+                                             unit_label, quantity, unit_price, price_includes_tax, tax_rate)
   select v_org, p_facility_id, v_row.id, (l.value ->> 'n')::int, (l.value ->> 'item')::uuid, l.value ->> 'text', l.value ->> 'unit',
-         (l.value ->> 'qty')::int, (l.value ->> 'price')::numeric, (l.value ->> 'rate')::numeric
+         (l.value ->> 'qty')::int, (l.value ->> 'price')::numeric, v_ttc, (l.value ->> 'rate')::numeric
   from jsonb_array_elements(v_lines) l;
   perform app.emit_event('purchasing.invoice_recorded', 'supplier_invoice', v_row.id, v_row.facility_id, '{}'::jsonb);
   return v_row;
-exception when unique_violation then
-  -- Saisie au même moment par quelqu'un d'autre.
-  raise exception 'Cette facture est déjà enregistrée.' using errcode = '23505';
 end;
 $$;
 comment on function public.record_supplier_invoice is
@@ -544,7 +692,10 @@ comment on function public.record_supplier_invoice is
 -- -----------------------------------------------------------------------------
 -- Décision et annulation
 -- -----------------------------------------------------------------------------
-create or replace function public.decide_supplier_invoice(p_id uuid, p_decision text, p_reason text, p_expected_updated_at timestamptz)
+-- p_expected_issues : les écarts que la personne a lus ; s'ils ont changé (livraison annulée…), elle relit.
+create or replace function public.decide_supplier_invoice(
+  p_id uuid, p_decision text, p_reason text, p_expected_updated_at timestamptz, p_expected_issues jsonb default null
+)
 returns public.supplier_invoices
 language plpgsql
 security definer
@@ -570,6 +721,9 @@ begin
     raise exception 'Cette facture a changé entre-temps. Relisez-la avant de décider.' using errcode = '40001';
   end if;
   v_issues := app.supplier_invoice_issues(v_row);
+  if p_expected_issues <> v_issues then
+    raise exception 'Les écarts de cette facture ont changé entre-temps. Relisez-la avant de décider.' using errcode = '40001';
+  end if;
   if p_decision = 'REFUSED' then
     if v_reason is null then
       raise exception 'Indiquez le motif du refus.' using errcode = '22023';
@@ -581,6 +735,7 @@ begin
     if v_reason is null and jsonb_array_length(v_issues) > 0 then
       raise exception 'Cette facture a des écarts : écrivez pourquoi elle peut être payée.' using errcode = '22023';
     end if;
+    v_row.direction_required := v_row.direction_required or 'DIRECTION' = any (app.supplier_invoice_missing(v_row));
     if v_capacity = 'FINANCE' then
       v_row.finance_by := auth.uid();
     else
@@ -592,7 +747,7 @@ begin
            finance_note = case when v_capacity = 'FINANCE' then v_reason else finance_note end,
            direction_at = case when v_capacity = 'DIRECTION' then now() else direction_at end,
            direction_note = case when v_capacity = 'DIRECTION' then v_reason else direction_note end,
-           decision_issues = v_issues,
+           decision_issues = v_issues, direction_required = v_row.direction_required,
            status = case when cardinality(app.supplier_invoice_missing(v_row)) = 0 then 'APPROVED' else status end,
            approved_at = case when cardinality(app.supplier_invoice_missing(v_row)) = 0 then clock_timestamp() end
      where id = p_id returning * into v_row;
@@ -642,7 +797,7 @@ comment on function public.cancel_supplier_invoice is
 -- Lectures pour les écrans
 -- -----------------------------------------------------------------------------
 create or replace function public.supplier_invoice_follow_up(p_invoice_ids uuid[])
-returns table (invoice_id uuid, missing text[], can_decide boolean, issues jsonb, pharmacy_receipt text)
+returns table (invoice_id uuid, missing text[], can_decide boolean, issues jsonb, pharmacy_receipt text, replaces text, replaced boolean)
 language plpgsql
 stable
 security definer
@@ -658,17 +813,25 @@ begin
   return query
   select i.id, app.supplier_invoice_missing(i), app.supplier_invoice_capacity(i) is not null, app.supplier_invoice_issues(i),
          -- Sans commande : la pharmacie a peut-être noté une livraison avec ce numéro de facture.
-         (select r.receipt_number::text from public.pharmacy_receipts r
+         (select r.receipt_number || ' du ' || to_char(r.received_on, 'DD/MM/YYYY') || coalesce(', commande ' || o.order_number, '')
+          from public.pharmacy_receipts r
+          left join public.purchase_order_pharmacy_receipts l on l.pharmacy_receipt_id = r.id
+          left join public.purchase_orders o on o.id = l.purchase_order_id
           where i.purchase_order_id is null and r.facility_id = i.facility_id and r.supplier_id = i.supplier_id and r.cancelled_at is null
             and regexp_replace(upper(r.invoice_number), '[^A-Z0-9]', '', 'g') = i.reference_key
-          order by r.received_on desc limit 1)
+            and abs(r.received_on - i.invoice_date) <= 90
+          order by r.received_on desc limit 1),
+         -- Ce que cette facture corrige, et si elle a elle-même été corrigée.
+         (select x.invoice_number || case x.status when 'REFUSED' then ', refusée : ' else ', annulée : ' end || x.end_reason
+          from public.supplier_invoices x where x.id = i.replaces_id),
+         exists (select 1 from public.supplier_invoices x where x.replaces_id = i.id and x.status <> 'CANCELLED')
   from public.supplier_invoices i
   where i.id = any (p_invoice_ids) and i.organization_id = app.current_organization_id()
     and app.has_permission('purchasing.view', i.facility_id);
 end;
 $$;
 comment on function public.supplier_invoice_follow_up is
-  'Par facture lisible : accords attendus, droit de décider, écarts avec la commande et les réceptions, réception de la pharmacie qui porte ce numéro.';
+  'Par facture lisible : accords attendus, droit de décider, écarts avec la commande et les réceptions, réception de la pharmacie qui porte ce numéro, facture corrigée.';
 
 -- Articles d'une commande, reçus et déjà facturés, en unités d'achat (pour préremplir une facture).
 create or replace function public.purchase_order_invoicing(p_order_id uuid)
@@ -693,9 +856,9 @@ end;
 $$;
 comment on function public.purchase_order_invoicing is 'Quantités reçues et déjà facturées d''une commande, article par article (purchasing.view).';
 
--- Commandes livrées, même en partie, dont la facture n'est pas encore saisie.
+-- Commandes parties et pas encore entièrement facturées ; delivered : la facture est attendue, des articles sont reçus.
 create or replace function public.purchase_orders_to_invoice(p_facility_id uuid)
-returns table (order_id uuid, order_number text, supplier_id uuid, supplier_name text, order_date date, amount_to_invoice numeric)
+returns table (order_id uuid, order_number text, supplier_id uuid, supplier_name text, order_date date, amount_to_invoice numeric, delivered boolean)
 language plpgsql
 stable
 security definer
@@ -706,28 +869,13 @@ begin
     raise exception 'Vous n''avez pas le droit de lire les commandes à facturer.' using errcode = '42501';
   end if;
   return query
-  with invoiced as materialized (
-    select l.purchase_order_item_id as item_id, sum(l.quantity) as quantity
-    from public.supplier_invoice_items l join public.supplier_invoices f on f.id = l.supplier_invoice_id
-    where f.facility_id = p_facility_id and f.status in ('TO_APPROVE', 'APPROVED') and l.purchase_order_item_id is not null
-    group by l.purchase_order_item_id
-  ), waiting as (
-    select o.id, i.quantity, i.line_subtotal + i.line_tax as amount, coalesce(v.quantity, 0) as invoiced,
-           app.purchase_item_received(i.id)::numeric / i.units_per_unit as received
-    from public.purchase_orders o
-    join public.purchase_order_items i on i.purchase_order_id = o.id
-    left join invoiced v on v.item_id = i.id
-    where o.facility_id = p_facility_id and o.organization_id = app.current_organization_id() and o.status in ('ISSUED', 'CLOSED')
-      and coalesce(v.quantity, 0) < i.quantity
-  )
-  select o.id, o.order_number::text, o.supplier_id, o.supplier_name::text, o.order_date,
-         sum(round(w.amount * (w.received - w.invoiced) / w.quantity))
-  from waiting w join public.purchase_orders o on o.id = w.id
-  where w.received > w.invoiced
-  group by o.id order by o.order_date, o.order_number limit 200;
+  select o.id, o.order_number::text, o.supplier_id, o.supplier_name::text, o.order_date, w.amount, w.delivered
+  from app.orders_to_invoice(p_facility_id, null) w join public.purchase_orders o on o.id = w.order_id
+  where o.organization_id = app.current_organization_id()
+  order by w.delivered desc, o.order_date, o.order_number limit 500;
 end;
 $$;
-comment on function public.purchase_orders_to_invoice is 'Commandes livrées et pas encore entièrement facturées, avec le montant attendu (purchasing.view).';
+comment on function public.purchase_orders_to_invoice is 'Commandes parties et pas encore entièrement facturées, avec le montant attendu, livrées d''abord (purchasing.view).';
 
 -- Sommes dues : factures avec bon à payer. Le paiement sera noté avec la comptabilité.
 create or replace function public.supplier_balances(p_facility_id uuid)

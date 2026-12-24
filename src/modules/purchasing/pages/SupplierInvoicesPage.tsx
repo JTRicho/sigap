@@ -20,6 +20,7 @@ const PERIODS = [
 
 const EMPTY: Record<InvoiceView, string> = {
   TO_DECIDE: 'Aucune facture n’attend votre décision.',
+  REFUSED: 'Aucune facture refusée.',
   WAITING: 'Aucune facture n’attend de bon à payer.',
   DUE: 'Aucune facture à payer.',
   ALL: 'Aucune facture sur cette période.',
@@ -31,11 +32,14 @@ function Balances({ facilityId }: { facilityId: string }) {
   if (balances.isPending) return <p className="text-slate-600">Chargement…</p>
   if (balances.isError) return <ErrorText>{balances.error.message}</ErrorText>
   const due = balances.data.filter((b) => b.approved_count > 0)
-  if (due.length === 0) return null
+  const waiting = balances.data.reduce((sum, b) => sum + b.waiting_amount, 0)
+  const more = waiting > 0 && <p className="text-sm">En plus, {formatFcfa(waiting)} attendent encore un bon à payer.</p>
+  if (due.length === 0) return more || null
   const total = due.reduce((sum, b) => sum + b.approved_amount, 0)
   return (
     <section aria-labelledby="dues" className="max-w-3xl space-y-1">
       <h2 id="dues" className="font-semibold text-(--mod)">Sommes à payer par fournisseur : {formatFcfa(total)}</h2>
+      {more}
       <p className="text-xs text-slate-600">SIGAP n’enregistre pas encore les paiements : une facture déjà payée reste comptée ici jusqu’à l’arrivée de la comptabilité.</p>
       <table className="w-full text-left text-sm">
         <thead>
@@ -67,16 +71,35 @@ function Balances({ facilityId }: { facilityId: string }) {
 function ToInvoice({ facilityId }: { facilityId: string }) {
   const orders = useOrdersToInvoice(facilityId)
   if (orders.isError) return <ErrorText>Commandes à facturer : {orders.error.message}</ErrorText>
-  if (!orders.data || orders.data.length === 0) return null
+  const delivered = orders.data?.filter((o) => o.delivered) ?? []
+  if (delivered.length === 0) return null
   return (
     <section aria-labelledby="a-saisir" className="max-w-3xl space-y-1">
       <h2 id="a-saisir" className="font-semibold text-(--mod)">Livrées, facture pas encore saisie</h2>
       <ul className="space-y-1 text-sm">
-        {orders.data.map((o) => (
+        {delivered.map((o) => (
           <li key={o.order_id} className="flex flex-wrap items-baseline gap-x-3">
             <Link className="font-medium text-(--mod) underline" to={`/achats/factures/nouvelle?commande=${o.order_id}`}>Saisir la facture de {o.order_number}</Link>
             <span>{o.supplier_name}, commandée le {formatDate(o.order_date)}, environ {formatFcfa(o.amount_to_invoice)} attendus</span>
           </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Refus des deux derniers mois que le comptable n'a pas encore corrigés. */
+function RefusedInvoices({ facilityId }: { facilityId: string }) {
+  const refused = useInvoices(facilityId, 'REFUSED', addDays(todayIso(), -60))
+  if (refused.isError) return <ErrorText>Factures refusées : {refused.error.message}</ErrorText>
+  const open = refused.data?.filter((i) => !i.replaced) ?? []
+  if (open.length === 0) return null
+  return (
+    <section aria-labelledby="refusees" className="max-w-3xl space-y-1">
+      <h2 id="refusees" className="font-semibold text-(--mod)">Refusées depuis moins de deux mois, à régler avec le fournisseur</h2>
+      <ul className="space-y-1 text-sm">
+        {open.map((i) => (
+          <li key={i.id}><Link className="font-medium text-(--mod) underline" to={`/achats/factures/${i.id}`}>{i.invoice_number}</Link> {i.supplier_name}, {formatFcfa(i.total_amount)} : « {i.end_reason} »</li>
         ))}
       </ul>
     </section>
@@ -111,8 +134,9 @@ export function SupplierInvoicesPage() {
           ]} />
           {view === 'ALL' && <SelectField label="Datées depuis" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />}
           <TextField label="Chercher" type="search" className="w-64" value={search} placeholder="n°, fournisseur, commande, objet" onChange={(e) => setSearch(e.target.value)} />
-          {canRecord && <Link to="/achats/factures/nouvelle" className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">Saisir une facture sans commande</Link>}
+          {canRecord && <Link to="/achats/factures/nouvelle" className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">Saisir une autre facture</Link>}
         </div>
+        {canRecord && view === 'WAITING' && <RefusedInvoices facilityId={facilityId} />}
         {canRecord && view === 'WAITING' && <ToInvoice facilityId={facilityId} />}
         {view === 'DUE' && <Balances facilityId={facilityId} />}
         {list.isPending ? <p className="text-slate-600">Chargement…</p>

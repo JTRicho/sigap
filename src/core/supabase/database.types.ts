@@ -4381,14 +4381,14 @@ isOneToOne: false
                   ]
                 },"supplier_invoice_items": {
                   Row: {
-                    "created_at": string,"description": string,"facility_id": string,"id": string,"line_number": number,"line_subtotal": number | null,"line_tax": number | null,"organization_id": string,"purchase_order_item_id": string | null,"quantity": number,"supplier_invoice_id": string,"tax_rate": number,"unit_label": string | null,"unit_price": number
+                    "created_at": string,"description": string,"facility_id": string,"id": string,"line_number": number,"line_subtotal": number,"line_tax": number,"organization_id": string,"price_includes_tax": boolean,"purchase_order_item_id": string | null,"quantity": number,"supplier_invoice_id": string,"tax_rate": number,"unit_label": string | null,"unit_price": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"description": string,"facility_id": string,"id"?: string,"line_number": number,"line_subtotal"?: never,"line_tax"?: never,"organization_id": string,"purchase_order_item_id"?: string | null,"quantity": number,"supplier_invoice_id": string,"tax_rate"?: number,"unit_label"?: string | null,"unit_price": number
+                    "created_at"?: string,"description": string,"facility_id": string,"id"?: string,"line_number": number,"line_subtotal"?: never,"line_tax"?: never,"organization_id": string,"price_includes_tax"?: boolean,"purchase_order_item_id"?: string | null,"quantity": number,"supplier_invoice_id": string,"tax_rate"?: number,"unit_label"?: string | null,"unit_price": number
                   }
                   Update: {
-                    "created_at"?: string,"description"?: string,"facility_id"?: string,"id"?: string,"line_number"?: number,"line_subtotal"?: never,"line_tax"?: never,"organization_id"?: string,"purchase_order_item_id"?: string | null,"quantity"?: number,"supplier_invoice_id"?: string,"tax_rate"?: number,"unit_label"?: string | null,"unit_price"?: number
+                    "created_at"?: string,"description"?: string,"facility_id"?: string,"id"?: string,"line_number"?: number,"line_subtotal"?: never,"line_tax"?: never,"organization_id"?: string,"price_includes_tax"?: boolean,"purchase_order_item_id"?: string | null,"quantity"?: number,"supplier_invoice_id"?: string,"tax_rate"?: number,"unit_label"?: string | null,"unit_price"?: number
                   }
                   Relationships: [
                     {
@@ -4419,14 +4419,14 @@ isOneToOne: false
                   ]
                 },"supplier_invoices": {
                   Row: {
-                    "aib_amount": number,"approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"decision_issues": Json | null,"delivery_fee": number,"direction_at": string | null,"direction_by": string | null,"direction_note": string | null,"due_date": string,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"finance_at": string | null,"finance_by": string | null,"finance_note": string | null,"id": string,"invoice_date": string,"invoice_number": string,"notes": string | null,"organization_id": string,"purchase_order_id": string | null,"recorded_at": string,"recorded_by": string,"reference_key": string,"rounding": number,"status": string,"subject": string | null,"submission_id": string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"supplier_reference": string,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
+                    "aib_amount": number,"approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"decision_issues": Json | null,"deduction": number,"delivery_fee": number,"direction_at": string | null,"direction_by": string | null,"direction_note": string | null,"direction_required": boolean,"due_date": string,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"finance_at": string | null,"finance_by": string | null,"finance_note": string | null,"id": string,"invoice_date": string,"invoice_number": string,"notes": string | null,"organization_id": string,"purchase_order_id": string | null,"recorded_at": string,"recorded_by": string,"reference_key": string,"replaces_id": string | null,"rounding": number,"status": string,"subject": string | null,"submission_hash": string | null,"submission_id": string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"supplier_reference": string,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "aib_amount"?: number,"approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"decision_issues"?: Json | null,"delivery_fee"?: number,"direction_at"?: string | null,"direction_by"?: string | null,"direction_note"?: string | null,"due_date": string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id": string,"finance_at"?: string | null,"finance_by"?: string | null,"finance_note"?: string | null,"id"?: string,"invoice_date": string,"invoice_number": string,"notes"?: string | null,"organization_id": string,"purchase_order_id"?: string | null,"recorded_at"?: string,"recorded_by": string,"reference_key"?: never,"rounding"?: number,"status"?: string,"subject"?: string | null,"submission_id"?: string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"supplier_reference": string,"tax_amount": number,"total_amount": number,"updated_at"?: string,"updated_by"?: string | null
+                    "aib_amount"?: number,"approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"decision_issues"?: Json | null,"deduction"?: number,"delivery_fee"?: number,"direction_at"?: string | null,"direction_by"?: string | null,"direction_note"?: string | null,"direction_required"?: boolean,"due_date": string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id": string,"finance_at"?: string | null,"finance_by"?: string | null,"finance_note"?: string | null,"id"?: string,"invoice_date": string,"invoice_number": string,"notes"?: string | null,"organization_id": string,"purchase_order_id"?: string | null,"recorded_at"?: string,"recorded_by": string,"reference_key"?: never,"replaces_id"?: string | null,"rounding"?: number,"status"?: string,"subject"?: string | null,"submission_hash"?: string | null,"submission_id"?: string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"supplier_reference": string,"tax_amount": number,"total_amount": number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "aib_amount"?: number,"approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"decision_issues"?: Json | null,"delivery_fee"?: number,"direction_at"?: string | null,"direction_by"?: string | null,"direction_note"?: string | null,"due_date"?: string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id"?: string,"finance_at"?: string | null,"finance_by"?: string | null,"finance_note"?: string | null,"id"?: string,"invoice_date"?: string,"invoice_number"?: string,"notes"?: string | null,"organization_id"?: string,"purchase_order_id"?: string | null,"recorded_at"?: string,"recorded_by"?: string,"reference_key"?: never,"rounding"?: number,"status"?: string,"subject"?: string | null,"submission_id"?: string | null,"subtotal"?: number,"supplier_id"?: string,"supplier_name"?: string,"supplier_reference"?: string,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "aib_amount"?: number,"approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"decision_issues"?: Json | null,"deduction"?: number,"delivery_fee"?: number,"direction_at"?: string | null,"direction_by"?: string | null,"direction_note"?: string | null,"direction_required"?: boolean,"due_date"?: string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id"?: string,"finance_at"?: string | null,"finance_by"?: string | null,"finance_note"?: string | null,"id"?: string,"invoice_date"?: string,"invoice_number"?: string,"notes"?: string | null,"organization_id"?: string,"purchase_order_id"?: string | null,"recorded_at"?: string,"recorded_by"?: string,"reference_key"?: never,"replaces_id"?: string | null,"rounding"?: number,"status"?: string,"subject"?: string | null,"submission_hash"?: string | null,"submission_id"?: string | null,"subtotal"?: number,"supplier_id"?: string,"supplier_name"?: string,"supplier_reference"?: string,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -4471,6 +4471,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoices_replaces"
+      columns: ["replaces_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "supplier_invoices"
+      referencedColumns: ["id","facility_id"]
     },{
       foreignKeyName: "supplier_invoices_supplier_same_org"
       columns: ["supplier_id","organization_id"]
@@ -5816,10 +5822,12 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "decision_issues": Json | null,
+"deduction": number,
 "delivery_fee": number,
 "direction_at": string | null,
 "direction_by": string | null,
 "direction_note": string | null,
+"direction_required": boolean,
 "due_date": string,
 "end_reason": string | null,
 "ended_at": string | null,
@@ -5837,9 +5845,11 @@ isOneToOne: false
 "recorded_at": string,
 "recorded_by": string,
 "reference_key": string,
+"replaces_id": string | null,
 "rounding": number,
 "status": string,
 "subject": string | null,
+"submission_hash": string | null,
 "submission_id": string | null,
 "subtotal": number,
 "supplier_id": string,
@@ -6608,17 +6618,19 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "decide_supplier_invoice":
-{ Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+{ Args: { "p_decision": string,"p_expected_issues"?: Json,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "aib_amount": number,
 "approval_threshold": number,
 "approved_at": string | null,
 "created_at": string,
 "created_by": string | null,
 "decision_issues": Json | null,
+"deduction": number,
 "delivery_fee": number,
 "direction_at": string | null,
 "direction_by": string | null,
 "direction_note": string | null,
+"direction_required": boolean,
 "due_date": string,
 "end_reason": string | null,
 "ended_at": string | null,
@@ -6636,9 +6648,11 @@ isOneToOne: false
 "recorded_at": string,
 "recorded_by": string,
 "reference_key": string,
+"replaces_id": string | null,
 "rounding": number,
 "status": string,
 "subject": string | null,
+"submission_hash": string | null,
 "submission_id": string | null,
 "subtotal": number,
 "supplier_id": string,
@@ -7611,7 +7625,7 @@ isOneToOne: false
                            },
 "purchase_orders_to_invoice":
 { Args: { "p_facility_id": string }; Returns: {
-              "amount_to_invoice": number,"order_date": string,"order_id": string,"order_number": string,"supplier_id": string,"supplier_name": string
+              "amount_to_invoice": number,"delivered": boolean,"order_date": string,"order_id": string,"order_number": string,"supplier_id": string,"supplier_name": string
             }[]
                            },
 "purchase_recent_receipts":
@@ -8119,17 +8133,19 @@ isOneToOne: false
 { Args: { "p_error"?: string,"p_provider_message_id"?: string,"p_reminder_id": string,"p_status": string }; Returns: undefined
                            },
 "record_supplier_invoice":
-{ Args: { "p_aib_amount"?: number,"p_delivery_fee"?: number,"p_due_date"?: string,"p_facility_id": string,"p_invoice_date": string,"p_lines": Json,"p_notes"?: string,"p_purchase_order_id"?: string,"p_subject"?: string,"p_submission_id"?: string,"p_supplier_id": string,"p_supplier_reference": string,"p_total_amount": number }; Returns: {
+{ Args: { "p_aib_amount"?: number,"p_deduction"?: number,"p_delivery_fee"?: number,"p_due_date"?: string,"p_facility_id": string,"p_invoice_date": string,"p_lines": Json,"p_notes"?: string,"p_prices_include_tax"?: boolean,"p_purchase_order_id"?: string,"p_replaces_id"?: string,"p_subject"?: string,"p_submission_id"?: string,"p_supplier_id": string,"p_supplier_reference": string,"p_total_amount": number }; Returns: {
               "aib_amount": number,
 "approval_threshold": number,
 "approved_at": string | null,
 "created_at": string,
 "created_by": string | null,
 "decision_issues": Json | null,
+"deduction": number,
 "delivery_fee": number,
 "direction_at": string | null,
 "direction_by": string | null,
 "direction_note": string | null,
+"direction_required": boolean,
 "due_date": string,
 "end_reason": string | null,
 "ended_at": string | null,
@@ -8147,9 +8163,11 @@ isOneToOne: false
 "recorded_at": string,
 "recorded_by": string,
 "reference_key": string,
+"replaces_id": string | null,
 "rounding": number,
 "status": string,
 "subject": string | null,
+"submission_hash": string | null,
 "submission_id": string | null,
 "subtotal": number,
 "supplier_id": string,
@@ -10278,7 +10296,7 @@ isOneToOne: false
                            },
 "supplier_invoice_follow_up":
 { Args: { "p_invoice_ids": (string)[] }; Returns: {
-              "can_decide": boolean,"invoice_id": string,"issues": Json,"missing": (string)[],"pharmacy_receipt": string
+              "can_decide": boolean,"invoice_id": string,"issues": Json,"missing": (string)[],"pharmacy_receipt": string,"replaced": boolean,"replaces": string
             }[]
                            },
 "surgeries_to_bill":

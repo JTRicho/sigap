@@ -323,11 +323,11 @@ Demande (DA) → validation → devis → commande (BC) → réception → factu
 | `receive_pharmacy_order(...)` | livraison à la pharmacie : entrée en stock et lien avec la commande (`pharmacy.receive`) |
 | `close_purchase_request(id, motif)` | le reste ne sera pas commandé |
 | `purchase_request_progress`, `purchase_order_progress`, `purchase_deliveries(site)`, `pharmacy_purchase_needs(site)` | lecture : reste à commander, reste à recevoir, livraisons attendues (sans prix), produits sous le minimum |
-| `record_supplier_invoice(...)` | facture d'un fournisseur, avec ou sans commande ; le total imprimé fait foi à 10 FCFA près (`purchasing.record_invoice`, comptable) |
-| `decide_supplier_invoice(id, décision, motif, version)` | « bon à payer » ou refus (`purchasing.approve_invoice`, jamais celui qui a saisi) ; la direction aussi à partir du seuil, sans commande ou au-delà d'elle ; un écart oblige à écrire une raison |
+| `record_supplier_invoice(...)` | facture d'un fournisseur, avec ou sans commande ; le total imprimé fait foi à 10 FCFA près ; prix hors taxes ou taxes comprises (`p_prices_include_tax`), remise ou acompte à déduire (`p_deduction`), facture corrigée (`p_replaces_id`) (`purchasing.record_invoice`, comptable) |
+| `decide_supplier_invoice(id, décision, motif, version, écarts lus)` | « bon à payer » ou refus (`purchasing.approve_invoice`, jamais celui qui a saisi) ; la direction aussi à partir du seuil, sans commande ou au-delà d'elle ; un écart oblige à écrire une raison |
 | `cancel_supplier_invoice(id, motif)` | le comptable tant qu'elle attend, le directeur financier après le bon à payer |
-| `supplier_invoice_follow_up(ids)` | lecture : accords attendus, droit de décider, écarts avec la commande, les réceptions et les autres factures |
-| `purchase_order_invoicing(id)`, `purchase_orders_to_invoice(site)`, `supplier_balances(site)` | lecture : reçu et déjà facturé, commandes livrées sans facture, sommes dues par fournisseur |
+| `supplier_invoice_follow_up(ids)` | lecture : accords attendus, droit de décider, écarts (commande, réceptions, prix, AIB de plus de 5 %, commande oubliée, découpage sous le seuil, doublon, refus précédent), correction |
+| `purchase_order_invoicing(id)`, `purchase_orders_to_invoice(site)`, `supplier_balances(site)` | lecture : reçu et déjà facturé, commandes pas encore facturées (`delivered` : livrées), sommes dues par fournisseur |
 
 Le paiement n'est pas encore enregistré : une facture reste « à payer » tant que la comptabilité n'existe pas.
 

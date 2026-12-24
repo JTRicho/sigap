@@ -1,8 +1,10 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
+import type { Json } from '@/core/supabase/database.types'
 import type {
   Capacity, InvoiceDetail, InvoiceIssue, InvoiceRow, InvoiceView, ItemInvoicing, OrderToInvoice, RecordInvoiceInput, SupplierBalance, SupplierInvoice,
 } from '../types'
+import { toError } from './purchasingService'
 
 /** Nombre de factures lues au plus dans une liste. */
 export const INVOICES_LIMIT = 200
@@ -47,6 +49,8 @@ async function toInvoices(rows: InvoiceJoin[]): Promise<SupplierInvoice[]> {
       can_decide: f.can_decide,
       issues: f.issues as unknown as InvoiceIssue[],
       pharmacy_receipt: f.pharmacy_receipt ?? null,
+      replaces: f.replaces ?? null,
+      replaced: f.replaced,
     }
   })
 }
@@ -54,6 +58,7 @@ async function toInvoices(rows: InvoiceJoin[]): Promise<SupplierInvoice[]> {
 export async function listInvoices(input: { facilityId: string; view: InvoiceView; since: string }): Promise<SupplierInvoice[]> {
   let query = getSupabase().from('supplier_invoices').select(INVOICE_SELECT).eq('facility_id', input.facilityId)
   if (input.view === 'ALL') query = query.gte('invoice_date', input.since).order('invoice_date', { ascending: false })
+  else if (input.view === 'REFUSED') query = query.eq('status', 'REFUSED').gte('ended_at', input.since).order('ended_at', { ascending: false })
   else query = query.eq('status', input.view === 'DUE' ? 'APPROVED' : 'TO_APPROVE').order('due_date')
   const { data, error } = await query.order('recorded_at').limit(INVOICES_LIMIT)
   if (error) throw toServiceError(error)
@@ -124,15 +129,26 @@ export async function recordInvoice(input: RecordInvoiceInput): Promise<InvoiceR
     p_aib_amount: input.aib,
     p_subject: opt(input.subject),
     p_notes: opt(input.notes),
+    p_deduction: input.deduction,
+    p_prices_include_tax: input.pricesIncludeTax,
+    p_replaces_id: input.replacesId ?? undefined,
     p_submission_id: input.submissionId,
   })
-  if (error) throw toServiceError(error)
+  if (error) throw toError(error)
   return data
 }
 
-export async function decideInvoice(input: { id: string; decision: 'APPROVED' | 'REFUSED'; reason: string; expectedUpdatedAt: string }): Promise<InvoiceRow> {
+export async function decideInvoice(input: {
+  id: string
+  decision: 'APPROVED' | 'REFUSED'
+  reason: string
+  expectedUpdatedAt: string
+  /** Écarts lus à l'écran : s'ils ont changé, la base demande de relire. */
+  expectedIssues: InvoiceIssue[]
+}): Promise<InvoiceRow> {
   const { data, error } = await getSupabase().rpc('decide_supplier_invoice', {
     p_id: input.id, p_decision: input.decision, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+    p_expected_issues: input.expectedIssues as unknown as Json,
   })
   if (error) throw toServiceError(error)
   return data

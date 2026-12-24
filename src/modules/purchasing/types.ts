@@ -310,7 +310,8 @@ export type InvoiceItemRow = Tables['supplier_invoice_items']['Row']
 
 /** Écart calculé par la base entre une facture et sa commande, les livraisons ou une autre facture. */
 export interface InvoiceIssue {
-  code: 'OVER_ORDERED' | 'OVER_RECEIVED' | 'PRICE' | 'NOT_ORDERED' | 'DELIVERY_FEE' | 'DUPLICATE'
+  code: 'OVER_ORDERED' | 'OVER_RECEIVED' | 'PRICE' | 'NOT_ORDERED' | 'DELIVERY_FEE' | 'ORDER_CANCELLED' | 'ORDER_OPEN' | 'SUPPLIER_SUSPENDED'
+    | 'AIB' | 'SPLIT' | 'DUPLICATE' | 'ALREADY_REFUSED' | 'ALREADY_APPROVED'
   line: number | null
   description: string | null
   expected: number | null
@@ -331,6 +332,10 @@ export interface SupplierInvoice extends InvoiceRow {
   issues: InvoiceIssue[]
   /** Sans commande : réception de la pharmacie qui porte ce numéro de facture. */
   pharmacy_receipt: string | null
+  /** Facture refusée ou annulée que celle-ci corrige : « FF-…, refusée : motif ». */
+  replaces: string | null
+  /** Une autre facture a corrigé celle-ci. */
+  replaced: boolean
 }
 
 export interface InvoiceDetail {
@@ -338,8 +343,8 @@ export interface InvoiceDetail {
   items: InvoiceItemRow[]
 }
 
-/** Quelles factures afficher : à valider par moi, en attente, à payer, toutes sur une période. */
-export type InvoiceView = 'TO_DECIDE' | 'WAITING' | 'DUE' | 'ALL'
+/** Quelles factures afficher : à valider par moi, en attente, refusées, à payer, toutes sur une période. */
+export type InvoiceView = 'TO_DECIDE' | 'WAITING' | 'REFUSED' | 'DUE' | 'ALL'
 
 /** Reçu et déjà facturé d'un article de commande, en unités d'achat. */
 export interface ItemInvoicing {
@@ -348,7 +353,7 @@ export interface ItemInvoicing {
   quantity_invoiced: number
 }
 
-/** Commande livrée dont la facture n'est pas encore saisie. */
+/** Commande partie et pas encore entièrement facturée. */
 export interface OrderToInvoice {
   order_id: string
   order_number: string
@@ -356,6 +361,8 @@ export interface OrderToInvoice {
   supplier_name: string
   order_date: string
   amount_to_invoice: number
+  /** Des articles reçus attendent leur facture ; sinon rien n'est encore livré. */
+  delivered: boolean
 }
 
 export interface SupplierBalance {
@@ -381,7 +388,12 @@ export interface RecordInvoiceInput {
   lines: { orderItemId: string | null; description: string; quantity: number; unitPrice: number; taxRate: number }[]
   deliveryFee: number
   aib: number
+  /** Remise en bas de facture ou acompte déjà facturé, taxes comprises. */
+  deduction: number
+  pricesIncludeTax: boolean
   /** Total imprimé sur la facture. */
   total: number
+  /** Facture refusée ou annulée que celle-ci corrige. */
+  replacesId: string | null
   submissionId: string
 }

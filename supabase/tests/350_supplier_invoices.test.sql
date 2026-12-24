@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(84);
+select plan(114);
 
 -- 2 accueil · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -59,6 +59,14 @@ create function pg_temp.bill(p_notes text, p_ref text, p_qty int, p_price int, p
     p_qty::bigint * p_price + round(p_qty::numeric * p_price * 0.18)::bigint + p_fee + p_aib + p_extra,
     (pg_temp.bc(p_notes)).id, null, p_fee, p_aib, null, null, p_key)
 $$;
+-- Facture libre d'Équipement Démo, qui n'a pas de commande ; p_order : rattachée à une commande de la papeterie.
+create function pg_temp.any(p_ref text, p_price numeric, p_total bigint, p_qty int default 1, p_rate numeric default 0, p_aib bigint default 0,
+                            p_deduction bigint default 0, p_ttc boolean default false, p_replaces uuid default null, p_order uuid default null)
+returns public.supplier_invoices language sql as $$
+  select public.record_supplier_invoice(pg_temp.fac(), pg_temp.sup(case when p_order is null then 'Équipement' else 'Papeterie' end), p_ref, current_date,
+    jsonb_build_array(jsonb_build_object('description', 'Travaux', 'quantity', p_qty, 'unit_price', p_price, 'tax_rate', p_rate)), p_total, p_order,
+    current_date + 10, 0, p_aib, 'Travaux', null, null, p_deduction, p_ttc, p_replaces)
+$$;
 -- Facture sans commande, une ligne sans TVA.
 create function pg_temp.free(p_ref text, p_amount bigint, p_date date default current_date, p_subject text default 'Électricité')
 returns public.supplier_invoices language sql as $$
@@ -96,7 +104,7 @@ select throws_ok($$select pg_temp.free('F-1', 1000)$$, '42501', null, 'l''accuei
 
 -- ------------------------------------------------- à facturer, préremplissage
 select pg_temp.login(11);
-select results_eq($$select order_number, amount_to_invoice from public.purchase_orders_to_invoice(pg_temp.fac()) order by 1$$,
+select results_eq($$select order_number, amount_to_invoice from public.purchase_orders_to_invoice(pg_temp.fac()) where delivered order by 1$$,
   $$select (pg_temp.bc(n)).order_number::text, a::numeric from (values ('A', 7080), ('B', 11800), ('G', 1180000)) v (n, a) order by 1$$,
   'les commandes livrées sans facture sont listées, au prorata du reçu ; pas celle qui n''est pas livrée');
 select results_eq($$select quantity_received, quantity_invoiced from public.purchase_order_invoicing((pg_temp.bc('A')).id)$$,
@@ -116,7 +124,7 @@ select is((pg_temp.bill('A', 'F-001', 6, 1000, 500, 60, 3, '00000000-0000-4000-8
   'le même envoi répété rend la même facture');
 select throws_ok($$select pg_temp.bill('A', 'F-002', 5, 1000, 0, 0, 0, '00000000-0000-4000-8000-00000000f001')$$, '22023', null,
   'le même envoi ne sert pas pour une autre facture');
-select is_empty($$select 1 from public.purchase_orders_to_invoice(pg_temp.fac()) where order_id = (pg_temp.bc('A')).id$$,
+select is_empty($$select 1 from public.purchase_orders_to_invoice(pg_temp.fac()) where delivered and order_id = (pg_temp.bc('A')).id$$,
   'la part reçue de la commande A est facturée');
 
 -- ------------------------------------------------------------------- refus de saisie
@@ -152,7 +160,7 @@ select pg_temp.bill('A', 'F-010', 5, 1200, 400);
 select is(pg_temp.codes('F-010'), 'OVER_ORDERED,OVER_RECEIVED,PRICE,DELIVERY_FEE', 'écarts cumulés avec la facture précédente');
 select results_eq($$select (x ->> 'expected')::numeric, (x ->> 'actual')::numeric from public.supplier_invoice_follow_up(array[(pg_temp.ff('F-010')).id]) f,
   jsonb_array_elements(f.issues) x$$,
-  $$values (10::numeric, 11::numeric), (6.00, 10), (1180, 1416), (500, 900)$$, 'attendu et facturé, chiffrés');
+  $$values (10::numeric, 11::numeric), (6.00, 11), (1180, 1416), (500, 900)$$, 'attendu et facturé, chiffrés');
 select is(pg_temp.codes('F-001'), '', 'la première facture reste sans écart');
 select public.record_supplier_invoice(pg_temp.fac(), pg_temp.sup('Papeterie'), 'F-011', current_date,
   '[{"description":"Agrafes","quantity":1,"unit_price":7643}]', 7643, (pg_temp.bc('B')).id);
@@ -182,8 +190,8 @@ select pg_temp.free('L-1', 499999, current_date, 'Loyer');
 select pg_temp.free('L-2', 500000, current_date, 'Loyer');
 select is(pg_temp.missing('L-1'), 'FINANCE', 'sans commande, sous le seuil : le directeur financier');
 select is(pg_temp.missing('L-2'), 'FINANCE,DIRECTION', 'sans commande, à partir du seuil : le directeur aussi');
-select is(pg_temp.decide(12, 'L-2'), 'TO_APPROVE', 'le directeur peut s''engager le premier');
-select is(pg_temp.decide(9, 'L-2'), 'APPROVED', 'puis le directeur financier');
+select is(pg_temp.decide(12, 'L-2', 'APPROVED', 'Loyer, sans rapport avec les commandes'), 'TO_APPROVE', 'le directeur peut s''engager le premier');
+select is(pg_temp.decide(9, 'L-2', 'APPROVED', 'Loyer'), 'APPROVED', 'puis le directeur financier');
 select pg_temp.login(11);
 select pg_temp.bill('G', 'G-1', 10, 100000);
 select is(pg_temp.missing('G-1'), 'FINANCE', 'conforme à une commande déjà validée par les deux : le directeur financier suffit');
@@ -222,9 +230,72 @@ select lives_ok($$select public.record_pharmacy_receipt(pg_temp.fac(), (select i
     'expiry_date', (current_date + 700)::text, 'quantity', 5)), 'PH/77')$$, 'réception sans commande à la pharmacie');
 select pg_temp.login(11);
 select public.record_supplier_invoice(pg_temp.fac(), (select id from public.pharmacy_suppliers where supplies_health_products and status = 'APPROVED' limit 1),
-  'ph-77', current_date, '[{"description":"Médicaments","quantity":1,"unit_price":5000}]', 5000, null, null, 0, 0, 'Médicaments urgents');
+  'ph-77', current_date, '[{"description":"Médicaments","quantity":1,"unit_price":5000}]', 5000, null, current_date + 30, 0, 0, 'Médicaments urgents');
 select ok((select pharmacy_receipt like 'REC-%' from public.supplier_invoice_follow_up(array[(pg_temp.ff('ph-77')).id])),
   'la réception de la pharmacie qui porte ce numéro est retrouvée');
+
+-- ------------------------------------- remise, prix taxes comprises, AIB
+select pg_temp.login(11);
+select lives_ok($$select pg_temp.any('E-1', 100000, 95000, p_deduction => 5000)$$, 'une remise en bas de facture se déduit');
+select lives_ok($$select pg_temp.any('E-2', 1000, 100000, 100, 18, p_ttc => true)$$, 'des prix taxes comprises se recopient tels quels');
+select results_eq($$select subtotal, tax_amount, rounding from public.supplier_invoices where supplier_reference = 'E-2'$$,
+  $$values (84746::numeric, 15254::numeric, 0::numeric)$$, 'la TVA en est extraite');
+select is((select line_subtotal + line_tax from public.supplier_invoice_items where supplier_invoice_id = (pg_temp.ff('E-2')).id), 100000::numeric, 'comme sur la ligne');
+select lives_ok($$select pg_temp.any('E-3', 847.46, 200000, 200, 18)$$, 'un prix hors taxes a deux décimales au plus');
+select throws_ok($$select pg_temp.any('E-4', 847.461, 100000, 100, 18)$$, '22023', null, 'pas trois');
+select throws_ok($$select pg_temp.any('E-4', 1000, 0, p_deduction => 1000)$$, '22023', null, 'la somme déduite laisse quelque chose à payer');
+select pg_temp.any('E-5', 1, 900000001, p_aib => 900000000);
+select is(pg_temp.codes('E-5'), 'AIB', 'un AIB de plus de 5 % est un écart');
+select is(pg_temp.missing('E-5'), 'FINANCE,DIRECTION', 'et ne fait pas échapper au seuil');
+select throws_ok($$select public.record_supplier_invoice(pg_temp.fac(), pg_temp.sup('Équipement'), 'E-6', current_date,
+  '[{"description":"x","quantity":1,"unit_price":1000}]', 1000, null, null, 0, 0, 'x')$$, '22023', null, 'sans délai convenu, la date limite s''écrit');
+
+-- --------------------------- découpage, doublon, refus déjà donné, correction
+select pg_temp.any('S-1', 300000, 300000);
+select is(pg_temp.codes('S-1'), 'SPLIT', 'avec les factures voisines du même fournisseur, le seuil est atteint');
+select is(pg_temp.missing('S-1'), 'FINANCE', 'le directeur financier l''explique');
+select pg_temp.any('S-2', 299995, 299995);
+select matches(pg_temp.codes('S-2'), 'DUPLICATE', 'même montant à 10 FCFA près : doublon possible');
+select is(pg_temp.decide(9, 'S-1', 'REFUSED', 'Pas de travaux constatés'), 'REFUSED', 'refus');
+select pg_temp.login(11);
+select pg_temp.any('S-1', 300000, 300000);
+select matches(pg_temp.codes('S-1'), 'ALREADY_REFUSED', 'ressaisie telle quelle : le refus est rappelé');
+select public.cancel_supplier_invoice((pg_temp.ff('S-1')).id, 'x');
+select throws_ok($$select pg_temp.any('S-3', 1, 1, p_replaces => (pg_temp.ff('S-2')).id)$$, '22023', null, 'on ne corrige qu''une facture close');
+select pg_temp.any('S-1', 300000, 300000, p_replaces => (select id from public.supplier_invoices where supplier_reference = 'S-1' and status = 'REFUSED'));
+select unalike(pg_temp.codes('S-1'), '%ALREADY%', 'une correction annoncée ne se répète pas en écart');
+select ok((select replaces like '%Pas de travaux constatés' from public.supplier_invoice_follow_up(array[(pg_temp.ff('S-1')).id])), 'elle rappelle le motif du refus');
+select ok((select replaced from public.supplier_invoice_follow_up(array(select id from public.supplier_invoices where supplier_reference = 'S-1' and status = 'REFUSED'))),
+  'la facture refusée est notée comme corrigée');
+
+-- ------------------- commande annulée, hors commande, commande oubliée, accord figé
+select pg_temp.buy('H', 10, 100000, 0);
+select pg_temp.buy('J', 10, 100000, 10);
+select pg_temp.login(11);
+select pg_temp.free('H-0', 1000, current_date, 'Acompte');
+select matches(pg_temp.codes('H-0'), 'ORDER_OPEN', 'sans commande alors qu''il y en a une : c''est dit');
+select ok((select detail like '%' || (pg_temp.bc('H')).order_number || '%' from public.supplier_invoice_follow_up(array[(pg_temp.ff('H-0')).id]) f,
+  jsonb_to_recordset(f.issues) x (code text, detail text) where code = 'ORDER_OPEN'), 'avec son numéro');
+select ok((select not delivered from public.purchase_orders_to_invoice(pg_temp.fac()) where order_id = (pg_temp.bc('H')).id), 'pas encore livrée');
+select pg_temp.any('H-1', 600000, 600000, p_order => (pg_temp.bc('H')).id);
+select is(pg_temp.missing('H-1'), 'FINANCE,DIRECTION', 'hors commande au-delà du seuil : la direction aussi');
+select pg_temp.bill('H', 'H-2', 10, 100000);
+select pg_temp.login(20);
+select public.end_purchase_order((pg_temp.bc('H')).id, 'Rupture');
+select matches(pg_temp.codes('H-2'), '^ORDER_CANCELLED', 'commande annulée après la facture : un écart');
+select is(pg_temp.missing('H-2'), 'FINANCE,DIRECTION', 'et l''accord de la direction');
+select pg_temp.login(11);
+select pg_temp.bill('J', 'J-1', 10, 100000);
+select pg_temp.bill('J', 'J-2', 2, 100000);
+select throws_ok($$select pg_temp.login(9), public.decide_supplier_invoice((pg_temp.ff('J-2')).id, 'APPROVED', 'x', (pg_temp.ff('J-2')).updated_at, '[]')$$,
+  '40001', null, 'on décide sur les écarts lus');
+select is(pg_temp.decide(9, 'J-2', 'APPROVED', 'Livraison en plus'), 'TO_APPROVE', 'la direction est attendue');
+select pg_temp.login(11);
+select public.cancel_supplier_invoice((pg_temp.ff('J-1')).id, 'Mal saisie');
+select is(pg_temp.missing('J-2'), 'DIRECTION', 'elle le reste quand l''autre facture disparaît');
+select is(pg_temp.decide(12, 'J-2', 'APPROVED', 'Vu'), 'APPROVED', 'et la facture aboutit');
+select pg_temp.login(11);
+select throws_like($$select pg_temp.bill('J', 'J-2', 1, 100000)$$, '%déjà enregistrée (FF-%', 'le doublon refusé est nommé');
 
 -- -------------------------------------------------------------- lecture, verrous
 select pg_temp.login(20);
@@ -247,7 +318,7 @@ select throws_ok($$update public.supplier_invoices set status = 'TO_APPROVE', ap
 select throws_ok($$delete from public.supplier_invoices$$, '22023', null, 'rien ne s''efface');
 select throws_ok($$update public.supplier_invoice_items set quantity = 2$$, '22023', null, 'une ligne ne se modifie pas');
 select throws_ok($$truncate public.supplier_invoice_items$$, '22023', null, 'ni en masse');
-select ok(not has_function_privilege('service_role', 'public.decide_supplier_invoice(uuid, text, text, timestamptz)', 'execute'),
+select ok(not has_function_privilege('service_role', 'public.decide_supplier_invoice(uuid, text, text, timestamptz, jsonb)', 'execute'),
   'chaque geste est signé par une personne');
 select is((select count(*)::int from public.audit_logs where module = 'purchasing' and table_name = 'supplier_invoices' and action = 'INSERT'),
   (select count(*)::int from public.supplier_invoices), 'chaque facture laisse sa trace dans le journal');

@@ -32,7 +32,7 @@ export function InvoiceDecisionPanel({ invoice }: { invoice: SupplierInvoice }) 
     if (decision === 'APPROVED' && gaps && !reason.trim()) return setError('Cette facture a des écarts : écrivez pourquoi elle peut être payée.')
     setError(null)
     inFlight.current = true
-    decide.mutateAsync({ id: invoice.id, decision, reason, expectedUpdatedAt: invoice.updated_at })
+    decide.mutateAsync({ id: invoice.id, decision, reason, expectedUpdatedAt: invoice.updated_at, expectedIssues: invoice.issues })
       .catch(() => undefined).finally(() => { inFlight.current = false })
   }
 
@@ -46,7 +46,7 @@ export function InvoiceDecisionPanel({ invoice }: { invoice: SupplierInvoice }) 
   return (
     <section aria-labelledby="decision" className="space-y-3 rounded-sm border-2 border-(--mod) p-4">
       <h2 id="decision" className="font-semibold text-(--mod)">Votre décision</h2>
-      <p className="text-sm">{invoice.supplier_name} demande <strong>{formatFcfa(invoice.total_amount)}</strong>.</p>
+      <p className="text-sm">{invoice.supplier_name} demande <strong>{formatFcfa(invoice.total_amount)}</strong>. Comparez avec la facture papier avant de décider.</p>
       <form noValidate aria-label="Décision sur la facture" className="space-y-3" onSubmit={(e) => { e.preventDefault(); send() }}>
         <fieldset disabled={decide.isPending} className="space-y-1 text-sm">
           <legend className="sr-only">Décision</legend>

@@ -123,12 +123,14 @@ function OrderInvoices({ order }: { order: PurchaseOrder }) {
   const canRecord = useCan('purchasing.record_invoice')
   const invoices = useOrderInvoices(order.id)
   if (invoices.isError) return <ErrorText>Factures de la commande : {invoices.error.message}</ErrorText>
-  if (!canRecord && !invoices.data?.length) return null
+  // Annulée ou pas encore partie : plus rien à saisir, mais une facture déjà reçue reste visible.
+  const open = canRecord && ['ISSUED', 'CLOSED'].includes(order.status)
+  if (!open && !invoices.data?.length) return null
   return (
     <section aria-labelledby="factures" className="space-y-2 text-sm">
       <h2 id="factures" className="font-semibold text-(--mod)">Factures du fournisseur</h2>
       {invoices.data && (invoices.data.length > 0 ? <InvoicesTable invoices={invoices.data} withOrder={false} /> : <p>Aucune facture saisie.</p>)}
-      {canRecord && <Link to={`/achats/factures/nouvelle?commande=${order.id}`} className={`${LINK_BUTTON} bg-(--mod) text-white`}>Saisir une facture</Link>}
+      {open && <Link to={`/achats/factures/nouvelle?commande=${order.id}`} className={`${LINK_BUTTON} bg-(--mod) text-white`}>Saisir une facture</Link>}
     </section>
   )
 }
@@ -224,7 +226,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
           </section>
         )}
         <Receipts detail={detail.data} />
-        {canView && ['ISSUED', 'CLOSED'].includes(o.status) && <OrderInvoices order={o} />}
+        {canView && <OrderInvoices order={o} />}
         {o.can_decide && <OrderDecisionPanel order={o} />}
         {awaitsDelivery(o) && orderedByMe && <p className="text-sm text-slate-700">Vous avez passé cette commande : une autre personne notera la livraison.</p>}
 

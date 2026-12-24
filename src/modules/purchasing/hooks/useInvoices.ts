@@ -14,8 +14,8 @@ export const invoiceKeys = {
 }
 
 export function useInvoices(facilityId: string, view: InvoiceView, since: string) {
-  // La période ne compte que pour la liste complète ; « à valider » et « en attente » lisent la même liste.
-  const from = view === 'ALL' ? since : ''
+  // La période compte pour la liste complète et les refus ; « à valider » et « en attente » lisent la même liste.
+  const from = view === 'ALL' || view === 'REFUSED' ? since : ''
   const read = view === 'TO_DECIDE' ? 'WAITING' : view
   return useQuery({
     queryKey: invoiceKeys.list(facilityId, read, from), queryFn: () => service.listInvoices({ facilityId, view: read, since: from }), enabled: facilityId !== '',
