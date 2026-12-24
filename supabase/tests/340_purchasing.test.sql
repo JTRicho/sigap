@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(251);
+select plan(253);
 
 -- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -440,7 +440,9 @@ select pg_temp.login(16);
 select throws_ok($$select pg_temp.get('DV', 1)$$, '22023', null, 'soldée : pas de livraison en plus');
 select lives_ok($$select cancel_purchase_receipt((select id from purchase_receipts where purchase_order_id = (pg_temp.bc('DV')).id), 'Mauvais jour')$$, 'réception annulée après solde');
 select throws_like($$select pg_temp.get('DV', 2)$$, '%recommandé ailleurs%', 'pas plus que la demande');
+select is((select count(*)::int from purchase_deliveries(pg_temp.fac()) where order_id = (pg_temp.bc('DV')).id), 1, 'la commande à corriger reste dans les livraisons');
 select lives_ok($$select pg_temp.get('DV', 1)$$, 'bonne quantité saisie');
+select throws_like($$select pg_temp.get('DV', 1)$$, '%rouvrir%', 'une seule correction par réception annulée');
 select pg_temp.login(20);
 select throws_ok($$select reopen_purchase_order((pg_temp.bc('DV')).id, 'x')$$, '22023', null, 'recommandé ailleurs : pas de réouverture');
 select pg_temp.login(16);

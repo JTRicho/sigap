@@ -1948,7 +1948,9 @@ begin
   end if;
   -- Exception : le directeur qui a fait la demande donne lui-même l'accord de la direction sur un
   -- dépassement ; les finances valident de toute façon.
+  select r.* into v_req from public.purchase_requests r where r.id = v_row.purchase_request_id;
   if auth.uid() = v_row.ordered_by
+     or (auth.uid() = v_req.created_by and auth.uid() <> v_row.requested_by)
      or (auth.uid() = v_row.requested_by and not app.has_permission('purchasing.approve_high', v_row.facility_id)) then
     raise exception 'Ni le demandeur ni celui qui passe la commande ne la valident.' using errcode = '42501';
   end if;
@@ -1968,7 +1970,6 @@ begin
              and a.decision = 'APPROVED' and a.decided_by = auth.uid()) then
     raise exception 'Vous avez déjà validé cette commande : une autre personne doit la valider.' using errcode = '22023';
   end if;
-  select r.* into v_req from public.purchase_requests r where r.id = v_row.purchase_request_id;
   v_missing := app.purchase_missing_capacities(v_req, p_id, 1, v_row.approval_amount);
   if auth.uid() = v_row.requested_by then
     v_missing := array_remove(v_missing, 'FINANCE');
@@ -2092,6 +2093,28 @@ comment on function public.reopen_purchase_order is
 -- =============================================================================
 -- Réceptions
 -- =============================================================================
+-- Commande soldée dont une réception a été annulée depuis et pas encore ressaisie : une réception de
+-- remplacement par réception annulée, pas plus.
+create or replace function app.purchase_order_correctable(p_order_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select o.status = 'CLOSED'
+         and count(*) filter (where x.cancelled_at >= o.ended_at)
+             > count(*) filter (where x.cancelled_at is null and x.created_at >= o.ended_at)
+  from public.purchase_orders o
+  join (select r.purchase_order_id, r.cancelled_at, r.created_at from public.purchase_receipts r
+        union all
+        select l.purchase_order_id, pr.cancelled_at, pr.created_at
+        from public.purchase_order_pharmacy_receipts l join public.pharmacy_receipts pr on pr.id = l.pharmacy_receipt_id) x
+    on x.purchase_order_id = o.id
+  where o.id = p_order_id
+  group by o.id
+$$;
+revoke all on function app.purchase_order_correctable(uuid) from public;
+
 create or replace function app.check_purchase_reception(p_order public.purchase_orders, p_received_on date)
 returns void
 language plpgsql
@@ -2102,13 +2125,7 @@ begin
   if p_order.ordered_by = auth.uid() then
     raise exception 'Celui qui a passé la commande ne reçoit pas la livraison.' using errcode = '42501';
   end if;
-  -- Commande soldée : seulement pour corriger une réception annulée depuis.
-  if p_order.status = 'CLOSED'
-     and not exists (select 1 from public.purchase_receipts r
-                     where r.purchase_order_id = p_order.id and r.cancelled_at >= p_order.ended_at)
-     and not exists (select 1 from public.purchase_order_pharmacy_receipts l
-                     join public.pharmacy_receipts pr on pr.id = l.pharmacy_receipt_id
-                     where l.purchase_order_id = p_order.id and pr.cancelled_at >= p_order.ended_at) then
+  if p_order.status = 'CLOSED' and not coalesce(app.purchase_order_correctable(p_order.id), false) then
     raise exception 'Cette commande est soldée : demandez au responsable des achats de la rouvrir.' using errcode = '22023';
   elsif p_order.status not in ('ISSUED', 'CLOSED') then
     raise exception 'Cette commande n''attend pas de livraison (à valider, refusée ou annulée).' using errcode = '22023';
@@ -2131,6 +2148,7 @@ set search_path = ''
 as $$
 declare
   v_name text;
+  v_req  public.purchase_requests;
 begin
   if p_order.status = 'CLOSED' then
     select i.description into v_name
@@ -2138,6 +2156,13 @@ begin
     where i.purchase_order_id = p_order.id and app.purchase_item_ordered(r.id) > r.quantity limit 1;
     if found then
       raise exception '% : le reste a été recommandé ailleurs, la quantité reçue ici dépasserait la demande.', v_name
+        using errcode = '22023';
+    end if;
+    select r.* into v_req from public.purchase_requests r where r.id = p_order.purchase_request_id;
+    if exists (select 1 from public.purchase_orders o where o.purchase_request_id = v_req.id and o.id <> p_order.id
+               and o.status in ('TO_APPROVE', 'ISSUED', 'CLOSED'))
+       and app.purchase_committed_amount(v_req.id) > app.purchase_authorized_amount(v_req) then
+      raise exception 'Avec les autres commandes de la demande, le montant validé serait dépassé : voyez avec le responsable des achats.'
         using errcode = '22023';
     end if;
   end if;
@@ -2472,7 +2497,8 @@ begin
   join public.profiles pr on pr.id = o.requested_by
   join public.purchase_order_items i on i.purchase_order_id = o.id
   cross join lateral (select app.purchase_item_received(i.id) as received) x
-  where o.facility_id = p_facility_id and o.kind = 'GENERAL' and o.status = 'ISSUED'
+  where o.facility_id = p_facility_id and o.kind = 'GENERAL'
+    and (o.status = 'ISSUED' or (o.status = 'CLOSED' and app.purchase_order_correctable(o.id)))
     and (v_receive or v_view or o.requested_by = auth.uid())
     and exists (select 1 from public.purchase_order_items j
                 where j.purchase_order_id = o.id and app.purchase_item_received(j.id) < j.quantity)
