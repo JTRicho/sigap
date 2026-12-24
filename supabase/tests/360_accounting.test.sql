@@ -179,10 +179,11 @@ select ok((select o.reversed_by_entry_id = r.id and r.reversal_of_entry_id = o.i
 select is((public.post_pending_entries(pg_temp.fac()) ->> 'posted')::int, 0, 'une annulation ne passe qu''une fois');
 
 -- Dispense accordée après le passage de la facture : réduction à part, répartie selon la part du patient.
+-- Décidée une seconde avant l'écriture mais enregistrée après elle (passage simultané) : elle ne se perd pas.
 reset role;
 insert into public.invoice_waivers (organization_id, facility_id, invoice_id, reason_type, request_comment, requested_by, status, amount, decided_by, decided_at)
 values (pg_temp.org(), pg_temp.fac(), (pg_temp.inv('AGOSSOU')).id, 'INDIGENT', 'Essai', '00000000-0000-4000-8000-000000001004', 'GRANTED', 1000,
-        '00000000-0000-4000-8000-000000001012', clock_timestamp());
+        '00000000-0000-4000-8000-000000001012', now() - interval '1 second');
 select results_eq($$select code, amount from app.waiver_split((pg_temp.inv('AGOSSOU')).id, 1000) where amount <> 0 order by 1$$,
   $$values ('REVENUE_CONSULTATION'::text, 833::bigint), ('REVENUE_NURSING', 167)$$, 'répartie au franc près');
 select results_eq($$select code, amount from app.waiver_split((pg_temp.inv('HOUNSOU')).id, 1500) where amount <> 0 order by 1$$,
@@ -320,6 +321,10 @@ select lives_ok($$select public.record_manual_entry(pg_temp.fac(), 'OD', current
   pg_temp.line('622', 300, 0), pg_temp.line('4711', 200, 0, (select id from public.accounting_third_parties)), pg_temp.line('422', 0, 400, '00000000-0000-4000-8000-000000001004'),
   pg_temp.line('5211', 0, 100)))$$, 'plusieurs débits, plusieurs crédits, chacun son tiers');
 select public.cancel_manual_entry((pg_temp.manual('T-1')).id, 'Fin de l''essai');
+select lives_ok($$select public.save_accounting_third_party((select id from public.accounting_third_parties), 'Bailleur', false, (select updated_at from public.accounting_third_parties))$$, 'on le désactive');
+select throws_ok($$select public.record_manual_entry(pg_temp.fac(), 'OD', current_date, 'T-2', 'X', jsonb_build_array(
+  pg_temp.line('4711', 200, 0, (select id from public.accounting_third_parties)), pg_temp.line('5211', 0, 200)))$$, '22023', null, 'un tiers désactivé ne reçoit plus d''écriture');
+select throws_ok($$select pg_temp.od('R-0', 100, (pg_temp.month(2)).start_date - 1)$$, '22023', null, 'ni une pièce d''avant le départ');
 select throws_ok($$select public.record_manual_entry(pg_temp.fac(), 'AN', current_date, 'S', 'X', jsonb_build_array(pg_temp.line('5211', 5, 0), pg_temp.line('121', 0, 5)))$$, '22023', null, 'les soldes de départ se datent du départ');
 select throws_ok($$select public.record_manual_entry(pg_temp.fac(), 'OD', current_date, 'N', 'X', jsonb_build_array(pg_temp.line('6051', -5, 0), pg_temp.line('5211', 0, -5)))$$, '22023', null, 'pas de montant négatif à la saisie');
 select lives_ok($$select public.record_manual_entry(pg_temp.fac(), 'AN', (pg_temp.month(2)).start_date, 'SOLDES', 'Soldes de départ', jsonb_build_array(
@@ -418,6 +423,14 @@ select pg_temp.login(9);
 select is((public.decide_manual_entry((pg_temp.manual('SUSP')).id, 'REFUSED', 'Site fermé')).status, 'REFUSED', 'décidée par qui a le droit partout');
 reset role;
 update public.facilities set status = 'ACTIVE' where id = pg_temp.fac();
+set local role authenticated;
+
+-- Avant le départ : la facture annulée se corrige pour son net.
+reset role;
+update public.invoice_waivers set decided_at = (pg_temp.month(2)).start_date - interval '3 days' where id = pg_temp.waiver('DOSSOU');
+update public.invoices set invoice_date = (pg_temp.month(2)).start_date - 3 where id = (pg_temp.inv('DOSSOU')).id;
+update public.invoices set status = 'CANCELLED', cancelled_at = now(), cancelled_by = '00000000-0000-4000-8000-000000001009', cancel_reason = 'Essai' where id = (pg_temp.inv('DOSSOU')).id;
+select is((select amount from app.accounting_sources(pg_temp.org()) where source_id = (pg_temp.inv('DOSSOU')).id and needs_account), 3000::bigint, 'le solde de départ contenait le net');
 set local role authenticated;
 
 -- -------------------------------------------------------------------- verrous

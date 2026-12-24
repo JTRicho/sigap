@@ -327,6 +327,15 @@ create table public.accounting_cash_shortages (
 comment on table public.accounting_cash_shortages is 'Décision du directeur financier sur un manque de caisse : à la charge du caissier ou de la clinique.';
 create index accounting_cash_shortages_facility_idx on public.accounting_cash_shortages (facility_id);
 
+-- Dispenses déjà déduites de l'écriture de leur facture. Toute autre dispense accordée passe à part : on retient ce que
+-- l'écriture contient, car comparer des heures en perdrait une décidée pendant un passage.
+create table public.accounting_netted_waivers (
+  waiver_id           uuid primary key references public.invoice_waivers (id),
+  accounting_entry_id uuid not null references public.accounting_entries (id)
+);
+comment on table public.accounting_netted_waivers is 'Dispenses comprises dans le montant net de l''écriture de leur facture (usage interne).';
+create index accounting_netted_waivers_entry_idx on public.accounting_netted_waivers (accounting_entry_id);
+
 -- -----------------------------------------------------------------------------
 -- Garde-fous
 -- -----------------------------------------------------------------------------
@@ -500,10 +509,10 @@ declare
 begin
   foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'accounting_journals', 'fiscal_years', 'accounting_periods',
                            'accounting_journal_counters', 'accounting_entries', 'accounting_entry_lines', 'accounting_posting_errors',
-                           'accounting_opening_documents', 'accounting_cash_shortages', 'accounting_third_parties'] loop
+                           'accounting_opening_documents', 'accounting_cash_shortages', 'accounting_third_parties', 'accounting_netted_waivers'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
-    if t not in ('accounting_journal_counters', 'accounting_posting_errors') then
+    if t not in ('accounting_journal_counters', 'accounting_posting_errors', 'accounting_netted_waivers') then
       execute format('grant select on public.%I to authenticated', t);
     end if;
   end loop;
@@ -678,15 +687,15 @@ as $$
   from public.accounting_entry_lines l where l.accounting_entry_id = p_entry_id
 $$;
 
--- Dispenses accordées sur une facture jusqu'à un moment donné : celles-là réduisent la facture, les suivantes passent à part.
-create or replace function app.invoice_waived(p_invoice_id uuid, p_until timestamptz)
+-- Dispenses accordées sur une facture : au passage de la facture, elles la réduisent ; les suivantes passent à part.
+create or replace function app.invoice_waived(p_invoice_id uuid)
 returns bigint
 language sql
 stable
 set search_path = ''
 as $$
   select coalesce(sum(w.amount), 0)::bigint from public.invoice_waivers w
-  where w.invoice_id = p_invoice_id and w.status = 'GRANTED' and w.decided_at <= p_until
+  where w.invoice_id = p_invoice_id and w.status = 'GRANTED'
 $$;
 
 -- Répartit une dispense entre les activités (et la TVA) selon la part du patient ; la part de l'assureur ne bouge pas.
@@ -726,10 +735,10 @@ as $$
              where x.organization_id = p_org),
   docs as (
     select i.facility_id, 'INVOICE' as source_type, i.id as source_id, 'POST' as source_event, i.invoice_date as operation_date,
-           i.invoice_number::text as reference, i.total_amount::bigint - app.invoice_waived(i.id, now()) as amount, false as needs_account, 1 as rank
+           i.invoice_number::text as reference, i.total_amount::bigint - app.invoice_waived(i.id) as amount, false as needs_account, 1 as rank
     from s, public.invoices i join public.cash_sessions c on c.id = i.cash_session_id
     -- Une dispense est une réduction : seul le net compte. Dispensée en entier, la facture ne donne aucune écriture.
-    where i.organization_id = p_org and i.status <> 'CANCELLED' and i.total_amount > app.invoice_waived(i.id, now()) and c.status = 'VALIDATED' and i.invoice_date >= s.start_date
+    where i.organization_id = p_org and i.status <> 'CANCELLED' and i.total_amount > app.invoice_waived(i.id) and c.status = 'VALIDATED' and i.invoice_date >= s.start_date
     union all
     select p.facility_id, 'PAYMENT', p.id, 'POST', (p.paid_at at time zone s.timezone)::date, p.payment_number::text, p.amount::bigint, false, 2
     from s, public.payments p join public.cash_sessions c on c.id = p.cash_session_id
@@ -741,7 +750,8 @@ as $$
     where w.organization_id = p_org and w.status = 'GRANTED' and c.status = 'VALIDATED' and (w.decided_at at time zone s.timezone)::date >= s.start_date
       and (i.invoice_date < s.start_date
            or exists (select 1 from public.accounting_entries e
-                      where e.source_type = 'INVOICE' and e.source_id = i.id and e.source_event = 'POST' and e.created_at < w.decided_at))
+                      where e.source_type = 'INVOICE' and e.source_id = i.id and e.source_event = 'POST'))
+      and not exists (select 1 from public.accounting_netted_waivers n where n.waiver_id = w.id)
     union all
     select c.facility_id, 'CASH_SESSION', c.id, 'POST', (c.closed_at at time zone s.timezone)::date,
            'Clôture du ' || to_char(c.closed_at at time zone s.timezone, 'DD/MM/YYYY'), abs(c.cash_difference)::bigint,
@@ -778,9 +788,12 @@ as $$
     where e.organization_id = p_org and e.source_event = 'POST' and e.reversed_by_entry_id is null
   ), opening_cancelled as (
     -- Document compris dans les soldes de départ et annulé depuis : rien ne peut passer seul, le comptable corrige le solde.
-    select i.facility_id, 'INVOICE', i.id, 'CANCEL', (i.cancelled_at at time zone s.timezone)::date, i.invoice_number::text, i.total_amount::bigint, true, 6
+    select i.facility_id, 'INVOICE', i.id, 'CANCEL', (i.cancelled_at at time zone s.timezone)::date, i.invoice_number::text, i.total_amount::bigint - w.waived, true, 6
     from s, public.invoices i
-    where i.organization_id = p_org and i.status = 'CANCELLED' and i.invoice_date < s.start_date and i.total_amount > 0
+    -- Le solde de départ contient le net. L'annulation de la facture a aussi annulé ses dispenses : leur montant reste lisible.
+    cross join lateral (select coalesce(sum(x.amount), 0)::bigint as waived from public.invoice_waivers x
+                        where x.invoice_id = i.id and x.amount is not null and (x.decided_at at time zone s.timezone)::date < s.start_date) w
+    where i.organization_id = p_org and i.status = 'CANCELLED' and i.invoice_date < s.start_date and i.total_amount > w.waived
       and (i.cancelled_at at time zone s.timezone)::date >= s.start_date
     union all
     select f.facility_id, 'SUPPLIER_INVOICE', f.id, 'CANCEL', (f.ended_at at time zone s.timezone)::date, f.invoice_number::text, f.total_amount::bigint, true, 6
@@ -846,7 +859,7 @@ begin
     if v_invoice.status = 'CANCELLED' then
       raise exception 'La facture % vient d''être annulée.', v_invoice.invoice_number using errcode = '40001';
     end if;
-    v_waived := app.invoice_waived(p_id, now());
+    v_waived := app.invoice_waived(p_id);
     select jsonb_build_array(
              jsonb_build_object('account_id', app.mapped_account(p_org, 'PATIENTS'), 'auxiliary_id', v_invoice.patient_id, 'debit', v_invoice.patient_amount - v_waived),
              case when v_invoice.insurer_amount > 0 then
@@ -862,6 +875,9 @@ begin
     v_entry := app.insert_entry(p_org, v_invoice.facility_id, 'VE', v_date, p_operation_date, v_invoice.invoice_number,
       'Facture ' || v_invoice.invoice_number || case when v_waived > 0 then ', réduction accordée de ' || app.fcfa(v_waived) || ' FCFA' else '' end,
       v_lines, 'AUTO', 'POSTED', p_type, p_id, p_event, null, null, null);
+    -- La facture est verrouillée : aucune dispense n'a pu s'ajouter depuis le calcul du net.
+    insert into public.accounting_netted_waivers (waiver_id, accounting_entry_id)
+    select w.id, v_entry.id from public.invoice_waivers w where w.invoice_id = p_id and w.status = 'GRANTED';
   when 'PAYMENT' then
     select p.* into v_payment from public.payments p where p.id = p_id for share;
     if v_payment.status <> 'COMPLETED' then
@@ -1003,7 +1019,7 @@ declare
   v_org uuid;
 begin
   for v_org in select s.organization_id from public.accounting_settings s join public.organizations o on o.id = s.organization_id and o.status = 'ACTIVE'
-               where exists (select 1 from public.accounting_entries e where e.organization_id = s.organization_id) loop
+               where exists (select 1 from public.accounting_entries e where e.organization_id = s.organization_id and e.origin = 'AUTO') loop
     begin
       perform app.run_posting(v_org, null, 500);
     exception when others then
@@ -1648,6 +1664,9 @@ begin
   if exists (select 1 from public.accounting_entries e where e.source_type = 'CASH_SESSION' and e.source_id = p_cash_session_id) then
     raise exception 'Ce manque est déjà en comptabilité : corrigez-le par une écriture d''opérations diverses (OD).' using errcode = '22023';
   end if;
+  if not exists (select 1 from app.accounting_sources(v_org) s where s.source_type = 'CASH_SESSION' and s.source_id = p_cash_session_id) then
+    raise exception 'Cette session date d''avant le départ de la comptabilité : son manque est dans les soldes de départ.' using errcode = '22023';
+  end if;
   if p_charged_to_cashier is null or v_reason is null then
     raise exception 'Dites qui supporte ce manque, et pourquoi.' using errcode = '22023';
   end if;
@@ -1784,6 +1803,9 @@ begin
   if p_document_date is null or p_document_date > app.org_today(v_org) or p_document_date < app.org_today(v_org) - 730 then
     raise exception 'Indiquez la date de la pièce : au plus tard aujourd''hui, au plus tôt il y a deux ans.' using errcode = '22023';
   end if;
+  if p_document_date < (select s.start_date from public.accounting_settings s where s.organization_id = v_org) then
+    raise exception 'Cette pièce date d''avant le départ de la comptabilité : elle fait partie des soldes de départ. Si elle n''y est pas, datez-la du premier jour et écrivez sa vraie date dans le libellé.' using errcode = '22023';
+  end if;
   -- Trois dates : celle de la pièce, celle de la saisie (created_at, automatique et figée), et celle de la comptabilité,
   -- qui est la date de la pièce ou, si son mois est clos, le premier jour ouvert ensuite.
   v_date := app.accounting_open_date(v_org, p_document_date);
@@ -1816,6 +1838,11 @@ begin
     if v_debit is null or v_credit is null or v_debit not between 0 and 100000000000 or v_credit not between 0 and 100000000000
        or (v_debit > 0) = (v_credit > 0) then
       raise exception '% : un débit ou un crédit, en FCFA entiers.', v_label using errcode = '22023';
+    end if;
+    -- Seulement à la saisie : une annulation doit rester possible sur un tiers désactivé depuis.
+    if exists (select 1 from public.accounting_third_parties x join public.accounting_accounts a on a.id = v_account_id and a.auxiliary_type = 'OTHER'
+               where x.organization_id = v_org and x.id = app.json_uuid(v_rec.line, 'auxiliary_id', v_label || ' : tiers') and not x.is_active) then
+      raise exception '% : ce débiteur ou créditeur est désactivé. Réactivez-le d''abord.', v_label using errcode = '22023';
     end if;
     v_debits := v_debits + v_debit;
     v_credits := v_credits + v_credit;

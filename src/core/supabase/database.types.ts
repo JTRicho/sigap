@@ -229,6 +229,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"accounting_netted_waivers": {
+                  Row: {
+                    "accounting_entry_id": string,"waiver_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accounting_entry_id": string,"waiver_id": string
+                  }
+                  Update: {
+                    "accounting_entry_id"?: string,"waiver_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "accounting_netted_waivers_accounting_entry_id_fkey"
+      columns: ["accounting_entry_id"]
+isOneToOne: false
+      referencedRelation: "accounting_entries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "accounting_netted_waivers_waiver_id_fkey"
+      columns: ["waiver_id"]
+isOneToOne: true
+      referencedRelation: "invoice_waivers"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"accounting_opening_documents": {
                   Row: {
                     "created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"reason": string,"source_event": string,"source_id": string,"source_type": string
