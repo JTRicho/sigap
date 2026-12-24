@@ -467,6 +467,8 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 | `propose_contract(agent, valeurs, clé)`, `propose_contract_change(contrat, valeurs, date, motif)` | contrat, ou nouveau salaire au premier jour d'un mois ; une seule proposition en attente par agent |
 | `decide_contract_term(proposition, décision, motif)` | le directeur ou le directeur financier (`hr.validate`) accepte ou refuse, jamais son propre contrat ni sa propre proposition |
 | `withdraw_contract_term(proposition)` | les RH retirent une proposition sans réponse |
+| `cancel_contract_term(conditions, motif)` | `hr.validate` : annule un contrat ou un salaire accepté par erreur, jamais le sien ; le contrat remplacé reprend |
+| `correct_hire_date(id, date, motif, version lue)` | corrige une date d'embauche ou de retour mal saisie |
 | `record_departure(...)`, `cancel_departure(id, motif)`, `rehire_employee(id, valeurs, date)` | départ passé ou annoncé, annulé, retour d'un ancien agent |
 | `save_position(...)`, `save_allowance_type(...)` | listes communes (`hr.manage`, toute l'organisation) |
 | `staff_directory(site)` | annuaire, pour tous (`hr.self`) : rien de personnel |
@@ -476,7 +478,8 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 
 - Un contrat ou un salaire ne compte qu'une fois accepté. Un nouveau contrat accepté ferme le précédent la veille de son début.
 - Un départ ferme le contrat, mais pas le compte SIGAP : une alerte rappelle de demander sa fermeture à l'administrateur.
-- Un départ annulé rouvre le contrat ; un retour garde l'ancien contrat fermé et fait repartir l'ancienneté.
+- Celui qui accepte ou annule doit avoir son propre dossier relié à son compte ; un compte détaché garde l'interdiction de décider pour son ancien dossier (`employee_history.profile_id`).
+- Un départ annulé remet les contrats comme avant ; un retour garde l'ancien contrat fermé et fait repartir l'ancienneté.
 - Le directeur financier lit les contrats et les salaires, pas l'identité ni les coordonnées.
 - Le SMIG (52 000 FCFA par mois pour 40 heures) donne un avertissement, sans bloquer.
 

@@ -116,17 +116,17 @@ export async function getOwnEmployee(userId: string): Promise<Employee | null> {
 
 export async function listHistory(employeeId: string): Promise<HistoryRow[]> {
   const { data, error } = await getSupabase().from('employee_history')
-    .select('*, position:positions(name), service:services(name), manager:employees!employee_history_manager_id_fkey(first_name, last_name)')
+    .select('*, position:positions(name), service:services(name), manager:employees!employee_history_manager_id_fkey(first_name, last_name), account:profiles!employee_history_profile_id_fkey(display_name)')
     .eq('employee_id', employeeId).order('created_at', { ascending: false })
   check(error)
-  const rows = data as unknown as (HistoryRow & { position: Named | null; service: Named | null; manager: { first_name: string; last_name: string } | null })[]
+  const rows = data as unknown as (HistoryRow & { account: Person | null; position: Named | null; service: Named | null; manager: { first_name: string; last_name: string } | null })[]
   const authors = [...new Set(rows.map((r) => r.created_by).filter((id): id is string => id !== null))]
   const people = authors.length > 0 ? await getSupabase().from('profiles').select('id, display_name').in('id', authors) : { data: [], error: null }
   check(people.error)
   const names = new Map(people.data?.map((p) => [p.id, p.display_name]))
-  return rows.map(({ position, service, manager, ...r }) => ({
+  return rows.map(({ position, service, manager, account, ...r }) => ({
     ...r, position_name: position?.name ?? null, service_name: service?.name ?? null, manager_name: manager ? `${manager.first_name} ${manager.last_name}` : null,
-    created_by_name: names.get(r.created_by ?? '') ?? null,
+    account_name: account?.display_name ?? null, created_by_name: names.get(r.created_by ?? '') ?? null,
   }))
 }
 
@@ -136,18 +136,18 @@ export async function listQualifications(employeeId: string): Promise<Qualificat
   return data as Qualification[]
 }
 
-type RawTerm = Term & { recorder: Person | null; decider: Person | null; contract_allowances: { allowance_type_id: string; amount: number; type: Named }[] }
+type RawTerm = Term & { recorder: Person | null; decider: Person | null; canceller: Person | null; contract_allowances: { allowance_type_id: string; amount: number; type: Named }[] }
 
 export async function listContracts(employeeId: string): Promise<Contract[]> {
   const { data, error } = await getSupabase().from('employment_contracts')
-    .select('*, contract_terms(*, recorder:profiles!contract_terms_recorded_by_fkey(display_name), decider:profiles!contract_terms_decided_by_fkey(display_name), '
+    .select('*, contract_terms(*, recorder:profiles!contract_terms_recorded_by_fkey(display_name), decider:profiles!contract_terms_decided_by_fkey(display_name), canceller:profiles!contract_terms_cancelled_by_fkey(display_name), '
       + 'contract_allowances(allowance_type_id, amount, type:allowance_types!contract_allowances_type(name)))')
     .eq('employee_id', employeeId).order('start_date', { ascending: false }).order('created_at', { ascending: false })
   check(error)
   return (data as unknown as (Contract & { contract_terms: RawTerm[] })[]).map(({ contract_terms, ...c }) => ({
     ...c,
-    terms: contract_terms.sort((a, b) => a.term_number - b.term_number).map(({ recorder, decider, contract_allowances, ...t }) => ({
-      ...t, recorded_by_name: recorder?.display_name ?? null, decided_by_name: decider?.display_name ?? null,
+    terms: contract_terms.sort((a, b) => a.term_number - b.term_number).map(({ recorder, decider, canceller, contract_allowances, ...t }) => ({
+      ...t, recorded_by_name: recorder?.display_name ?? null, decided_by_name: decider?.display_name ?? null, cancelled_by_name: canceller?.display_name ?? null,
       allowances: contract_allowances.map((a): Allowance => ({ allowance_type_id: a.allowance_type_id, name: a.type.name, amount: a.amount })).sort((a, b) => a.name.localeCompare(b.name, 'fr')),
     })),
   }))
@@ -163,6 +163,11 @@ export async function registerEmployee(input: { facilityId: string; values: obje
 
 export async function updateEmployee(input: { id: string; values: object; updatedAt: string }): Promise<void> {
   const { error } = await getSupabase().rpc('update_employee', { p_id: input.id, p_values: input.values as Json, p_expected_updated_at: input.updatedAt })
+  check(error)
+}
+
+export async function correctHireDate(input: { id: string; date: string; reason: string; updatedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('correct_hire_date', { p_id: input.id, p_date: input.date, p_reason: input.reason, p_expected_updated_at: input.updatedAt })
   check(error)
 }
 
@@ -219,6 +224,12 @@ export async function proposeChange(input: { contractId: string; values: object;
 
 export async function decideTerm(input: { termId: string; accept: boolean; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('decide_contract_term', { p_term_id: input.termId, p_decision: input.accept ? 'ACTIVE' : 'REFUSED', p_reason: input.reason })
+  check(error)
+}
+
+/** Contrat ou salaire accepté par erreur. */
+export async function cancelTerm(input: { termId: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_contract_term', { p_term_id: input.termId, p_reason: input.reason })
   check(error)
 }
 

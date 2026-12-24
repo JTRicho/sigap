@@ -7,7 +7,7 @@ import { Loaded } from '@/modules/accounting/components/Parts'
 import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { ChangeForm, ContractForm } from '../components/ContractForms'
 import { ContractList } from '../components/ContractList'
-import { AccountForm, AssignmentForm, CancelDepartureForm, DepartureForm, IdentityForm } from '../components/EmployeeActions'
+import { AccountForm, AssignmentForm, CancelDepartureForm, DepartureForm, HireDateForm, IdentityForm } from '../components/EmployeeActions'
 import { DEPARTURE_LABELS, EVENT_LABELS, seniorityText } from '../components/hrDisplay'
 import { IdentityFacts } from '../components/IdentityFacts'
 import { Fact, HrPage, Section } from '../components/Parts'
@@ -16,6 +16,7 @@ import { useContracts, useEmployee, useHistory, useStaffRow, useWithdrawTerm } f
 import type { Contract, Employee, StaffRow } from '../types'
 
 function Contracts({ row, canManage }: { row: StaffRow; canManage: boolean }) {
+  const canValidate = useCan('hr.validate')
   const query = useContracts(row.employee_id)
   const [open, setOpen] = useState<'NEW' | 'CHANGE' | null>(null)
   const withdraw = useWithdrawTerm()
@@ -39,9 +40,9 @@ function Contracts({ row, canManage }: { row: StaffRow; canManage: boolean }) {
           </p>
         )}
         {withdraw.isError && <ErrorText>{withdraw.error.message}</ErrorText>}
-        {open === 'NEW' && <ContractForm employeeId={row.employee_id} hireDate={row.hire_date} current={current} onDone={() => setOpen(null)} />}
+        {open === 'NEW' && <ContractForm employeeId={row.employee_id} category={row.category} hireDate={row.hire_date} current={current} onDone={() => setOpen(null)} />}
         {open === 'CHANGE' && current && last && <ChangeForm contract={current} last={last} onDone={() => setOpen(null)} />}
-        <ContractList contracts={contracts} />
+        <ContractList contracts={contracts} canCancel={canValidate} />
       </>
     )
   }
@@ -58,7 +59,8 @@ function History({ employeeId }: { employeeId: string }) {
             {rows.map((h) => (
               <li key={h.id}>
                 {formatDate(h.event_date)} : <span className="font-medium">{EVENT_LABELS[h.event]}</span>
-                {!h.event.startsWith('DEPARTURE') && `, ${[h.position_name, h.service_name, h.manager_name && `responsable : ${h.manager_name}`].filter(Boolean).join(', ')}`}
+                {h.account_name && `, ${h.account_name}`}
+                {['HIRED', 'ASSIGNMENT', 'RETURN'].includes(h.event) && `, ${[h.position_name, h.service_name, h.manager_name && `responsable : ${h.manager_name}`].filter(Boolean).join(', ')}`}
                 {h.note && ` (${h.note})`}
                 <span className="text-xs text-slate-600"> noté le {formatTimestampDate(h.created_at)}{h.created_by_name && ` par ${h.created_by_name}`}</span>
               </li>
@@ -70,20 +72,21 @@ function History({ employeeId }: { employeeId: string }) {
   )
 }
 
-type Action = 'IDENTITY' | 'ASSIGNMENT' | 'ACCOUNT' | 'DEPARTURE' | 'CANCEL' | 'REHIRE'
+type Action = 'IDENTITY' | 'HIRE_DATE' | 'ASSIGNMENT' | 'ACCOUNT' | 'DEPARTURE' | 'CANCEL' | 'REHIRE'
 
 /** Identité et actions : seulement pour qui lit les dossiers (hr.view). */
 function PrivateRecord({ employee: e, row, canManage }: { employee: Employee; row: StaffRow; canManage: boolean }) {
   const [action, setAction] = useState<Action | null>(null)
   const done = () => setAction(null)
   const actions: [Action, string][] = [
-    ['IDENTITY', 'Corriger le dossier'], ...(row.is_gone ? [] : [['ASSIGNMENT', 'Changer d’affectation']] as [Action, string][]), ['ACCOUNT', 'Compte SIGAP'],
-    ...((e.departure_date ? [['CANCEL', 'Annuler le départ'], ['REHIRE', 'Retour']] : [['DEPARTURE', 'Noter un départ']]) as [Action, string][]),
+    ['IDENTITY', 'Corriger le dossier'], ['HIRE_DATE', 'Corriger la date d’embauche'], ...(row.is_gone ? [] : [['ASSIGNMENT', 'Changer d’affectation']] as [Action, string][]), ['ACCOUNT', 'Compte SIGAP'],
+    ...((e.departure_date ? [['CANCEL', 'Annuler le départ'], ...(row.is_gone ? [['REHIRE', 'Retour']] : [])] : [['DEPARTURE', 'Noter un départ']]) as [Action, string][]),
   ]
   return (
     <>
       {canManage && action === null && <div className="flex flex-wrap gap-2">{actions.map(([key, label]) => <Button key={key} variant="outline" onClick={() => setAction(key)}>{label}</Button>)}</div>}
       {action === 'IDENTITY' && <IdentityForm employee={e} onDone={done} />}
+      {action === 'HIRE_DATE' && <HireDateForm employee={e} onDone={done} />}
       {action === 'ASSIGNMENT' && <AssignmentForm employee={e} row={row} mode="CHANGE" onDone={done} />}
       {action === 'REHIRE' && <AssignmentForm employee={e} row={row} mode="REHIRE" onDone={done} />}
       {action === 'ACCOUNT' && <AccountForm employee={e} onDone={done} />}

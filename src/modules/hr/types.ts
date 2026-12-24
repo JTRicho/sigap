@@ -6,12 +6,12 @@ export type PositionCategory = 'WORKER' | 'SUPERVISOR' | 'EXECUTIVE'
 export type ContractType = 'PERMANENT' | 'FIXED_TERM' | 'INTERNSHIP' | 'SESSIONAL'
 export type ContractStatus = 'TO_VALIDATE' | 'ACTIVE' | 'ENDED' | 'REFUSED' | 'CANCELLED'
 export type TermStatus = 'TO_VALIDATE' | 'ACTIVE' | 'REFUSED' | 'CANCELLED'
-export type DepartureReason = 'RESIGNATION' | 'DISMISSAL' | 'END_OF_CONTRACT' | 'RETIREMENT' | 'MUTUAL' | 'DEATH' | 'OTHER'
+export type DepartureReason = 'RESIGNATION' | 'DISMISSAL' | 'END_OF_CONTRACT' | 'RETIREMENT' | 'MUTUAL' | 'DEATH' | 'NO_SHOW' | 'OTHER'
 export type MaritalStatus = 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED'
 export type QualificationKind = 'DIPLOMA' | 'LICENSE' | 'CERTIFICATE'
-export type HistoryEvent = 'HIRED' | 'ASSIGNMENT' | 'DEPARTURE' | 'DEPARTURE_CANCELLED' | 'RETURN'
+export type HistoryEvent = 'HIRED' | 'HIRE_DATE' | 'ASSIGNMENT' | 'DEPARTURE' | 'DEPARTURE_CANCELLED' | 'RETURN' | 'ACCOUNT_LINKED' | 'ACCOUNT_UNLINKED'
 export type AlertCode =
-  | 'CONTRACT_EXPIRED' | 'CONTRACT_ENDING' | 'TRIAL_ENDING' | 'NO_CONTRACT' | 'QUALIFICATION_EXPIRED' | 'QUALIFICATION_ENDING'
+  | 'CONTRACT_EXPIRED' | 'CONTRACT_ENDING' | 'TRIAL_ENDING' | 'NO_CONTRACT' | 'CONTRACT_PENDING' | 'PROPOSAL_REFUSED' | 'QUALIFICATION_EXPIRED' | 'QUALIFICATION_ENDING'
   | 'LICENSE_MISSING' | 'CNSS_MISSING' | 'BELOW_MINIMUM_WAGE' | 'MANAGER_LEFT' | 'ACCOUNT_OPEN'
 
 export interface Position extends Omit<Tables['positions']['Row'], 'category'> {
@@ -64,6 +64,8 @@ export interface HistoryRow extends Omit<Tables['employee_history']['Row'], 'eve
   position_name: string | null
   service_name: string | null
   manager_name: string | null
+  /** Compte relié ou détaché. */
+  account_name: string | null
   created_by_name: string | null
 }
 
@@ -82,6 +84,7 @@ export interface Term extends Omit<Tables['contract_terms']['Row'], 'status'> {
   allowances: Allowance[]
   recorded_by_name: string | null
   decided_by_name: string | null
+  cancelled_by_name: string | null
 }
 
 export interface Contract extends Omit<Tables['employment_contracts']['Row'], 'contract_type' | 'status'> {
@@ -110,6 +113,7 @@ export interface Proposal {
   weekly_hours: number | null
   allowances: { name: string; amount: number }[]
   reason: string | null
+  previous_type: ContractType | null
   previous_salary: number | null
   previous_allowances: number | null
   recorded_by: string | null

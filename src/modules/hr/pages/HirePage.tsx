@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
-import { todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { Hint, Loaded } from '@/modules/accounting/components/Parts'
@@ -22,7 +21,7 @@ export function HirePage() {
   const lists = useAssignmentLists(facilityId)
   const [identity, setIdentity] = useState(EMPTY_IDENTITY)
   const [assignment, setAssignment] = useState({ position_id: '', service_id: '', manager_id: '' })
-  const [hireDate, setHireDate] = useState(todayIso())
+  const [hireDate, setHireDate] = useState('')
   const register = useRegisterEmployee()
   const { error, submit } = useSubmit()
   // Même numéro d'envoi tant que la saisie ne change pas : un second clic ne crée pas de doublon.
@@ -41,11 +40,11 @@ export function HirePage() {
   return (
     <HrPage title="nouvel agent">
       <div className="space-y-4">
-        <Hint><p>Seuls le nom, le prénom, le sexe, la date de naissance, le poste et la date d’embauche sont obligatoires : le reste se complète plus tard. Ensuite, proposez le contrat depuis le dossier.</p></Hint>
+        <Hint><p>Seuls le nom, le prénom, le sexe, la date de naissance, le poste et la date d’embauche sont obligatoires : le reste se complète plus tard. Pour une personne déjà en poste, mettez sa vraie date d’embauche. Ensuite, proposez le contrat depuis le dossier.</p></Hint>
         <Loaded query={lists}>
           {(data) => (
             <form noValidate aria-label="Nouvel agent" className={FORM} onSubmit={(e) => { e.preventDefault(); send(false) }}>
-              <IdentityFields value={identity} onChange={setIdentity} />
+              <IdentityFields value={identity} onChange={(v) => { setIdentity(v); if (duplicate) register.reset() }} />
               <AssignmentFields value={assignment} lists={data} onChange={setAssignment} />
               <TextField label="Date d’embauche (l’ancienneté part de ce jour)" type="date" className="max-w-xs" value={hireDate} onChange={(e) => setHireDate(e.target.value)} />
               {message && <ErrorText>{message}</ErrorText>}

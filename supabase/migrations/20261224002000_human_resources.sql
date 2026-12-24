@@ -108,7 +108,7 @@ create table public.employees (
   -- Date dont part l'ancienneté.
   hire_date         date         not null,
   departure_date    date,
-  departure_reason  varchar(20)  check (departure_reason in ('RESIGNATION', 'DISMISSAL', 'END_OF_CONTRACT', 'RETIREMENT', 'MUTUAL', 'DEATH', 'OTHER')),
+  departure_reason  varchar(20)  check (departure_reason in ('RESIGNATION', 'DISMISSAL', 'END_OF_CONTRACT', 'RETIREMENT', 'MUTUAL', 'DEATH', 'NO_SHOW', 'OTHER')),
   submission_id     uuid,
   created_at        timestamptz  not null default now(),
   created_by        uuid         default auth.uid(),
@@ -136,16 +136,20 @@ create table public.employee_history (
   organization_id uuid         not null references public.organizations (id),
   facility_id     uuid         not null,
   employee_id     uuid         not null,
-  event           varchar(20)  not null check (event in ('HIRED', 'ASSIGNMENT', 'DEPARTURE', 'DEPARTURE_CANCELLED', 'RETURN')),
+  event           varchar(20)  not null check (event in ('HIRED', 'HIRE_DATE', 'ASSIGNMENT', 'DEPARTURE', 'DEPARTURE_CANCELLED', 'RETURN',
+                                                         'ACCOUNT_LINKED', 'ACCOUNT_UNLINKED')),
   event_date      date         not null,
   position_id     uuid         references public.positions (id),
   service_id      uuid         references public.services (id),
   manager_id      uuid         references public.employees (id),
+  -- Compte relié ou détaché : celui qui a eu ce dossier ne décide jamais de ses contrats.
+  profile_id      uuid         references public.profiles (id),
   note            varchar(300),
   created_at      timestamptz  not null default clock_timestamp(),
   created_by      uuid         default auth.uid(),
   constraint employee_history_employee foreign key (employee_id, facility_id) references public.employees (id, facility_id),
-  constraint employee_history_facility foreign key (facility_id, organization_id) references public.facilities (id, organization_id)
+  constraint employee_history_facility foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
+  constraint employee_history_account check ((event like 'ACCOUNT%') = (profile_id is not null))
 );
 comment on table public.employee_history is 'Vie d''un dossier : embauche, changements de poste, de service ou de responsable, départ, retour.';
 create index employee_history_employee_idx on public.employee_history (employee_id, created_at desc);
@@ -168,8 +172,10 @@ create table public.employment_contracts (
   trial_end_date  date,
   ended_on        date,
   end_reason      varchar(300),
-  -- Fermé par le départ de l'agent : annuler le départ le rouvre.
-  ended_by_departure boolean   not null default false,
+  -- État d'avant le départ de l'agent : annuler le départ le remet.
+  before_departure jsonb,
+  -- Contrat qui l'a remplacé : annuler celui-là rouvre celui-ci.
+  replaced_by     uuid         references public.employment_contracts (id),
   status          varchar(12)  not null default 'TO_VALIDATE' check (status in ('TO_VALIDATE', 'ACTIVE', 'REFUSED', 'ENDED', 'CANCELLED')),
   submission_id   uuid,
   created_at      timestamptz  not null default now(),
@@ -191,6 +197,7 @@ create table public.employment_contracts (
 );
 comment on table public.employment_contracts is 'Contrats de travail ; le salaire est dans contract_terms.';
 create index employment_contracts_employee_idx on public.employment_contracts (employee_id, start_date desc);
+create index employment_contracts_replaced_idx on public.employment_contracts (replaced_by);
 create index employment_contracts_facility_idx on public.employment_contracts (facility_id, status);
 
 create table public.contract_terms (
@@ -210,6 +217,10 @@ create table public.contract_terms (
   decided_by      uuid         references public.profiles (id),
   decided_at      timestamptz,
   decision_note   varchar(300),
+  -- Accepté par erreur, puis annulé.
+  cancelled_by    uuid         references public.profiles (id),
+  cancelled_at    timestamptz,
+  cancel_reason   varchar(300),
   created_at      timestamptz  not null default now(),
   created_by      uuid         default auth.uid(),
   updated_at      timestamptz  not null default now(),
@@ -220,6 +231,7 @@ create table public.contract_terms (
   constraint contract_terms_facility foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
   constraint contract_terms_change check (term_number = 1 or (reason is not null and extract(day from effective_date) = 1)),
   constraint contract_terms_decided check (num_nonnulls(decided_by, decided_at) in (0, 2) and (status <> 'TO_VALIDATE' or decided_by is null)),
+  constraint contract_terms_cancelled check (num_nonnulls(cancelled_by, cancelled_at, cancel_reason) in (0, 3) and (cancelled_by is null or status = 'CANCELLED')),
   constraint contract_terms_refused check (status <> 'REFUSED' or decision_note is not null),
   constraint contract_terms_two_people check (decided_by <> recorded_by or status = 'CANCELLED')
 );
@@ -296,9 +308,11 @@ begin
   end if;
   -- Contrat et conditions : seule la décision, puis la fin, s'ajoutent.
   v_free := case tg_table_name
-    when 'employment_contracts' then array['status', 'ended_on', 'end_reason', 'ended_by_departure', 'updated_at', 'updated_by']
-    else array['status', 'decided_by', 'decided_at', 'decision_note', 'updated_at', 'updated_by'] end;
-  if (v_old - v_free) <> (v_new - v_free) or v_old ->> 'status' in ('REFUSED', 'CANCELLED') then
+    when 'employment_contracts' then array['status', 'ended_on', 'end_reason', 'before_departure', 'replaced_by', 'updated_at', 'updated_by']
+    else array['status', 'decided_by', 'decided_at', 'decision_note', 'cancelled_by', 'cancelled_at', 'cancel_reason', 'updated_at', 'updated_by'] end;
+  if (v_old - v_free) <> (v_new - v_free)
+     -- Un contrat annulé par un départ reste réparable tant que ce départ peut s'annuler.
+     or (v_old ->> 'status' in ('REFUSED', 'CANCELLED') and v_old ->> 'before_departure' is null) then
     raise exception 'Un contrat enregistré ne se modifie pas : proposez un changement ou un nouveau contrat.' using errcode = '22023';
   end if;
   return new;
@@ -377,6 +391,11 @@ create policy audit_logs_hr on public.audit_logs
   as restrictive for select to authenticated
   using (module <> 'hr' or (app.has_scoped_permission('hr.view', facility_id) and app.has_scoped_permission('hr.view_salary', facility_id)));
 
+-- Les événements disent qui part ou qui a une proposition : pas pour tout le personnel.
+create policy domain_events_hr on public.domain_events
+  as restrictive for select to authenticated
+  using (entity_type not in ('employee', 'employment_contract') or app.has_scoped_permission('hr.view', facility_id) or app.has_scoped_permission('hr.view_salary', facility_id));
+
 -- -----------------------------------------------------------------------------
 -- Outils internes
 -- -----------------------------------------------------------------------------
@@ -430,6 +449,32 @@ begin
   perform app.require_hr(v_row.facility_id, p_permission);
   select e.* into v_row from public.employees e where e.id = p_id for update;
   return v_row;
+end;
+$$;
+
+-- Un seul changement d'effectif à la fois : pas de doublon, pas de boucle entre responsables. Se prend avant de verrouiller un dossier.
+create or replace function app.lock_staff()
+returns void language sql set search_path = '' as $$
+  select pg_advisory_xact_lock(hashtextextended('employee:' || coalesce(app.current_organization_id()::text, ''), 0))
+$$;
+
+-- Le dossier est, ou a été, celui de la personne connectée : détacher un compte ne rend pas le droit de décider.
+create or replace function app.is_own_record(p_employee_id uuid)
+returns boolean language sql stable set search_path = '' as $$
+  select exists (select 1 from public.employees e where e.id = p_employee_id and e.profile_id = auth.uid())
+      or exists (select 1 from public.employee_history h where h.employee_id = p_employee_id and h.profile_id = auth.uid())
+$$;
+
+-- Accepter un contrat ou l'annuler : jamais le sien. Sans dossier relié, SIGAP ne peut pas le vérifier.
+create or replace function app.check_not_own_contract(p_employee_id uuid)
+returns void language plpgsql stable set search_path = '' as $$
+begin
+  if app.current_employee_id() is null then
+    raise exception 'Votre compte n''est relié à aucun dossier du personnel : demandez-le d''abord aux ressources humaines.' using errcode = '42501';
+  end if;
+  if app.is_own_record(p_employee_id) then
+    raise exception 'Personne ne décide de son propre contrat.' using errcode = '42501';
+  end if;
 end;
 $$;
 
@@ -706,7 +751,7 @@ begin
   if p_submission_id is null then
     raise exception 'Envoi illisible : rechargez la page.' using errcode = '22023';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('employee:' || v_org::text, 0));
+  perform app.lock_staff();
   select e.* into v_row from public.employees e where e.organization_id = v_org and e.submission_id = p_submission_id;
   if v_row.id is not null then
     return v_row;
@@ -719,7 +764,7 @@ begin
   if v_row.hire_date is null or v_row.hire_date > v_today + 90 or v_row.hire_date < (v_row.birth_date + interval '14 years')::date then
     raise exception 'Vérifiez la date d''embauche (au plus tard dans 90 jours).' using errcode = '22023';
   end if;
-  select e.employee_number into v_other from public.employees e
+  select case when e.facility_id in (select app.current_facility_ids()) then e.employee_number else 'autre établissement' end into v_other from public.employees e
   where e.organization_id = v_org and e.birth_date = v_row.birth_date and lower(e.last_name) = lower(v_row.last_name) and lower(e.first_name) = lower(v_row.first_name) limit 1;
   if v_other is not null and not coalesce(p_confirm_duplicate, false) then
     raise exception 'Cette personne a déjà un dossier (%). S''il s''agit d''un retour, rouvrez ce dossier.', v_other using errcode = '22023', hint = 'CONFIRM_DUPLICATE';
@@ -765,6 +810,46 @@ end;
 $$;
 comment on function public.update_employee is 'Corrige l''identité et les coordonnées d''un agent (hr.manage) ; 40001 si la fiche a changé entre-temps.';
 
+create or replace function public.correct_hire_date(p_id uuid, p_date date, p_reason text, p_expected_updated_at timestamptz)
+returns public.employees
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row    public.employees := app.lock_employee(p_id, 'hr.manage');
+  v_reason text := app.optional_text(p_reason, 300, 'Motif');
+  v_first  date;
+  v_left   date;
+begin
+  perform app.check_not_changed(v_row.updated_at, p_expected_updated_at);
+  if v_reason is null then
+    raise exception 'Indiquez pourquoi la date change.' using errcode = '22023';
+  end if;
+  if p_date is null or p_date = v_row.hire_date or p_date > app.org_today(v_row.organization_id) + 90 or p_date < (v_row.birth_date + interval '14 years')::date
+     or p_date > v_row.departure_date then
+    raise exception 'Vérifiez la date d''embauche.' using errcode = '22023';
+  end if;
+  select min(c.start_date) into v_first from public.employment_contracts c
+  where c.employee_id = p_id and c.status in ('TO_VALIDATE', 'ACTIVE', 'ENDED') and c.start_date >= v_row.hire_date;
+  if p_date > v_first then
+    raise exception 'Un contrat commence déjà le % : l''embauche ne peut pas venir après.', to_char(v_first, 'DD/MM/YYYY') using errcode = '22023';
+  end if;
+  -- Après un retour, la date reste après le départ précédent.
+  select h.event_date into v_left from public.employee_history h
+  where h.employee_id = p_id and h.event = 'DEPARTURE'
+    and h.created_at < (select max(x.created_at) from public.employee_history x where x.employee_id = p_id and x.event = 'RETURN')
+  order by h.created_at desc limit 1;
+  if p_date <= v_left then
+    raise exception 'Cette personne était partie le % : son retour vient après.', to_char(v_left, 'DD/MM/YYYY') using errcode = '22023';
+  end if;
+  update public.employees set hire_date = p_date where id = p_id returning * into v_row;
+  perform app.insert_employee_history(v_row, 'HIRE_DATE', p_date, v_reason);
+  return v_row;
+end;
+$$;
+comment on function public.correct_hire_date is 'Corrige une date d''embauche ou de retour mal saisie : l''ancienneté en dépend (hr.manage).';
+
 create or replace function public.change_employee_assignment(p_id uuid, p_values jsonb, p_date date, p_note text, p_expected_updated_at timestamptz)
 returns public.employees
 language plpgsql
@@ -772,16 +857,20 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_row  public.employees := app.lock_employee(p_id, 'hr.manage');
-  v_old  public.employees := v_row;
+  v_row  public.employees;
+  v_old  public.employees;
   v_note text := app.optional_text(p_note, 300, 'Remarque');
 begin
+  perform app.lock_staff();
+  v_row := app.lock_employee(p_id, 'hr.manage');
+  v_old := v_row;
   perform app.check_not_changed(v_row.updated_at, p_expected_updated_at);
   if app.is_gone(v_row.departure_date, v_row.organization_id) then
     raise exception 'Cette personne est partie : son affectation ne change plus.' using errcode = '22023';
   end if;
   if p_date is null or p_date > app.org_today(v_row.organization_id)
-     or p_date < (select max(h.event_date) from public.employee_history h where h.employee_id = p_id and h.event in ('HIRED', 'ASSIGNMENT', 'RETURN') and h.event_date <= app.org_today(v_row.organization_id)) then
+     or p_date < least(app.org_today(v_row.organization_id), greatest(v_row.hire_date,
+          (select max(h.event_date) from public.employee_history h where h.employee_id = p_id and h.event = 'ASSIGNMENT'))) then
     raise exception 'La date du changement va du dernier changement noté jusqu''à aujourd''hui.' using errcode = '22023';
   end if;
   v_row := app.read_employee_assignment(v_row, p_values);
@@ -805,15 +894,25 @@ declare
   v_row   public.employees := app.lock_employee(p_id, 'hr.manage');
   v_other text;
 begin
+  if p_profile_id is not distinct from v_row.profile_id then
+    return v_row;
+  end if;
   if p_profile_id is not null then
+    if v_row.profile_id is not null then
+      raise exception 'Détachez d''abord le compte actuel.' using errcode = '22023';
+    end if;
     if not exists (select 1 from public.profiles p where p.id = p_profile_id and p.organization_id = v_row.organization_id) then
       raise exception 'Ce compte est introuvable.' using errcode = 'P0002';
     end if;
-    select e.employee_number into v_other from public.employees e where e.profile_id = p_profile_id and e.id <> p_id;
+    select case when e.facility_id in (select app.current_facility_ids()) then e.employee_number else 'd''un autre établissement' end into v_other
+    from public.employees e where e.profile_id = p_profile_id and e.id <> p_id;
     if v_other is not null then
       raise exception 'Ce compte est déjà relié au dossier %.', v_other using errcode = '22023';
     end if;
   end if;
+  insert into public.employee_history (organization_id, facility_id, employee_id, event, event_date, profile_id)
+  values (v_row.organization_id, v_row.facility_id, p_id, case when p_profile_id is null then 'ACCOUNT_UNLINKED' else 'ACCOUNT_LINKED' end,
+          app.org_today(v_row.organization_id), coalesce(p_profile_id, v_row.profile_id));
   update public.employees set profile_id = p_profile_id where id = p_id returning * into v_row;
   return v_row;
 end;
@@ -984,7 +1083,6 @@ as $$
 declare
   v_row      public.contract_terms;
   v_contract public.employment_contracts;
-  v_employee public.employees;
   v_reason   text := app.optional_text(p_reason, 300, 'Motif');
   v_id       uuid;
 begin
@@ -996,7 +1094,7 @@ begin
   if v_id is null then
     raise exception 'Cette proposition est introuvable.' using errcode = 'P0002';
   end if;
-  v_employee := app.lock_employee(v_id, 'hr.validate');
+  perform app.lock_employee(v_id, 'hr.validate');
   select t.* into v_row from public.contract_terms t where t.id = p_term_id for update;
   select c.* into v_contract from public.employment_contracts c where c.id = v_row.contract_id for update;
   if v_row.status <> 'TO_VALIDATE' then
@@ -1005,9 +1103,7 @@ begin
   if v_row.recorded_by = auth.uid() then
     raise exception 'Celui qui a fait la proposition ne l''accepte pas.' using errcode = '42501';
   end if;
-  if v_employee.profile_id = auth.uid() then
-    raise exception 'Personne ne décide de son propre contrat.' using errcode = '42501';
-  end if;
+  perform app.check_not_own_contract(v_id);
   if p_decision = 'REFUSED' and v_reason is null then
     raise exception 'Indiquez le motif du refus.' using errcode = '22023';
   end if;
@@ -1016,7 +1112,7 @@ begin
     if p_decision = 'ACTIVE' then
       -- Le contrat précédent s'arrête la veille ; s'il était déjà arrivé à son terme, il s'arrête à son terme.
       update public.employment_contracts c set status = 'ENDED', ended_on = least(c.end_date, v_contract.start_date - 1),
-        end_reason = 'Remplacé par le contrat ' || v_contract.contract_number
+        end_reason = 'Remplacé par le contrat ' || v_contract.contract_number, replaced_by = v_contract.id
       where c.employee_id = v_id and c.status = 'ACTIVE';
     end if;
     update public.employment_contracts set status = p_decision where id = v_contract.id;
@@ -1028,6 +1124,49 @@ end;
 $$;
 comment on function public.decide_contract_term is
   'Accepte ou refuse un contrat ou un changement de salaire (hr.validate), jamais le sien ni sa propre proposition.';
+
+create or replace function public.cancel_contract_term(p_term_id uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row      public.contract_terms;
+  v_contract public.employment_contracts;
+  v_reason   text := app.optional_text(p_reason, 300, 'Motif');
+  v_id       uuid;
+begin
+  select c.employee_id into v_id from public.contract_terms t join public.employment_contracts c on c.id = t.contract_id
+  where t.id = p_term_id and t.organization_id = app.current_organization_id();
+  if v_id is null then
+    raise exception 'Ce contrat est introuvable.' using errcode = 'P0002';
+  end if;
+  perform app.lock_employee(v_id, 'hr.validate');
+  perform app.check_not_own_contract(v_id);
+  select t.* into v_row from public.contract_terms t where t.id = p_term_id for update;
+  select c.* into v_contract from public.employment_contracts c where c.id = v_row.contract_id for update;
+  if v_reason is null then
+    raise exception 'Indiquez pourquoi vous annulez.' using errcode = '22023';
+  end if;
+  if v_row.status <> 'ACTIVE' or v_contract.status <> 'ACTIVE'
+     or exists (select 1 from public.contract_terms t where t.contract_id = v_contract.id and t.status = 'ACTIVE' and t.effective_date > v_row.effective_date) then
+    raise exception 'Seul le dernier salaire accepté d''un contrat en cours s''annule.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.contract_terms t join public.employment_contracts c on c.id = t.contract_id where c.employee_id = v_id and t.status = 'TO_VALIDATE') then
+    raise exception 'Une proposition attend une réponse pour cette personne : répondez-y d''abord.' using errcode = '22023';
+  end if;
+  update public.contract_terms set status = 'CANCELLED', cancelled_by = auth.uid(), cancelled_at = now(), cancel_reason = v_reason where id = p_term_id;
+  if v_row.term_number = 1 then
+    update public.employment_contracts set status = 'CANCELLED' where id = v_contract.id;
+    -- Le contrat qu'il remplaçait reprend.
+    update public.employment_contracts set status = 'ACTIVE', ended_on = null, end_reason = null, replaced_by = null where replaced_by = v_contract.id;
+  end if;
+  perform app.emit_event('contract.cancelled', 'employment_contract', v_contract.id, v_contract.facility_id, jsonb_build_object('term_number', v_row.term_number),
+                         v_contract.organization_id);
+end;
+$$;
+comment on function public.cancel_contract_term is 'Annule un contrat ou un salaire accepté par erreur (hr.validate), jamais le sien ; le contrat remplacé reprend.';
 
 create or replace function public.withdraw_contract_term(p_term_id uuid)
 returns void
@@ -1073,22 +1212,26 @@ begin
   if v_row.departure_date is not null then
     raise exception 'Le départ de cette personne est déjà noté.' using errcode = '22023';
   end if;
-  if p_reason is null or p_reason not in ('RESIGNATION', 'DISMISSAL', 'END_OF_CONTRACT', 'RETIREMENT', 'MUTUAL', 'DEATH', 'OTHER') then
+  if p_reason is null or p_reason not in ('RESIGNATION', 'DISMISSAL', 'END_OF_CONTRACT', 'RETIREMENT', 'MUTUAL', 'DEATH', 'NO_SHOW', 'OTHER') then
     raise exception 'Choisissez la raison du départ.' using errcode = '22023';
   end if;
   if p_date is null or p_date < v_row.hire_date or p_date > app.org_today(v_row.organization_id) + 180 then
     raise exception 'Le départ se note entre l''embauche et dans six mois au plus.' using errcode = '22023';
   end if;
-  if exists (select 1 from public.employment_contracts c where c.employee_id = p_id and c.status = 'ENDED' and c.ended_on > p_date) then
-    raise exception 'Un contrat déjà terminé va plus loin que cette date.' using errcode = '22023';
+  if p_reason = 'NO_SHOW' and p_date <> v_row.hire_date then
+    raise exception 'Une personne jamais venue part à sa date d''embauche.' using errcode = '22023';
   end if;
-  -- Propositions sans réponse et contrats qui n'ont pas commencé : sans objet.
-  update public.employment_contracts c set status = 'CANCELLED'
-  where c.employee_id = p_id and (c.status = 'TO_VALIDATE' or (c.status = 'ACTIVE' and c.start_date > p_date));
+  -- Une proposition sans réponse n'a plus d'objet.
   update public.contract_terms t set status = 'CANCELLED'
   from public.employment_contracts c where c.id = t.contract_id and c.employee_id = p_id and t.status = 'TO_VALIDATE';
-  update public.employment_contracts c set status = 'ENDED', ended_on = least(c.end_date, p_date), end_reason = 'Départ de l''agent', ended_by_departure = true
-  where c.employee_id = p_id and c.status = 'ACTIVE';
+  update public.employment_contracts c set status = 'CANCELLED' where c.employee_id = p_id and c.status = 'TO_VALIDATE';
+  -- Contrats qui n'auront pas commencé : annulés ; celui de ce jour-là : arrêté. Leur état d'avant est gardé.
+  update public.employment_contracts c set status = 'CANCELLED', ended_on = null,
+    before_departure = jsonb_build_object('status', c.status, 'ended_on', c.ended_on, 'end_reason', c.end_reason)
+  where c.employee_id = p_id and c.status in ('ACTIVE', 'ENDED') and (c.start_date > p_date or (p_reason = 'NO_SHOW' and c.start_date = p_date));
+  update public.employment_contracts c set status = 'ENDED', ended_on = least(c.end_date, p_date), end_reason = 'Départ de l''agent',
+    before_departure = jsonb_build_object('status', c.status, 'ended_on', c.ended_on, 'end_reason', c.end_reason)
+  where c.employee_id = p_id and (c.status = 'ACTIVE' or (c.status = 'ENDED' and c.ended_on > p_date));
   update public.employees set departure_date = p_date, departure_reason = p_reason where id = p_id returning * into v_row;
   perform app.insert_employee_history(v_row, 'DEPARTURE', p_date, v_note);
   perform app.emit_event('employee.departed', 'employee', p_id, v_row.facility_id, '{}'::jsonb, v_row.organization_id);
@@ -1114,8 +1257,9 @@ begin
   if v_reason is null then
     raise exception 'Indiquez pourquoi le départ est annulé.' using errcode = '22023';
   end if;
-  update public.employment_contracts c set status = 'ACTIVE', ended_on = null, end_reason = null, ended_by_departure = false
-  where c.employee_id = p_id and c.ended_by_departure;
+  update public.employment_contracts c set status = c.before_departure ->> 'status', ended_on = (c.before_departure ->> 'ended_on')::date,
+    end_reason = c.before_departure ->> 'end_reason', before_departure = null
+  where c.employee_id = p_id and c.before_departure is not null;
   update public.employees set departure_date = null, departure_reason = null where id = p_id returning * into v_row;
   perform app.insert_employee_history(v_row, 'DEPARTURE_CANCELLED', v_date, v_reason);
   return v_row;
@@ -1130,17 +1274,19 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_row public.employees := app.lock_employee(p_id, 'hr.manage');
+  v_row public.employees;
 begin
-  if v_row.departure_date is null then
-    raise exception 'Cette personne fait déjà partie du personnel.' using errcode = '22023';
+  perform app.lock_staff();
+  v_row := app.lock_employee(p_id, 'hr.manage');
+  if not app.is_gone(v_row.departure_date, v_row.organization_id) then
+    raise exception 'Cette personne fait encore partie du personnel : pour qu''elle reste, annulez son départ.' using errcode = '22023';
   end if;
-  if p_date is null or p_date <= v_row.departure_date or p_date > app.org_today(v_row.organization_id) + 90 then
-    raise exception 'Le retour vient après le départ (%), dans 90 jours au plus.', to_char(v_row.departure_date, 'DD/MM/YYYY') using errcode = '22023';
+  if p_date is null or p_date <= v_row.departure_date or p_date > app.org_today(v_row.organization_id) then
+    raise exception 'Le retour vient après le départ (%), et se note au plus tôt le jour même.', to_char(v_row.departure_date, 'DD/MM/YYYY') using errcode = '22023';
   end if;
   v_row := app.read_employee_assignment(v_row, p_values);
   -- L'ancien contrat reste fermé : un départ annulé plus tard ne doit pas le rouvrir.
-  update public.employment_contracts c set ended_by_departure = false where c.employee_id = p_id and c.ended_by_departure;
+  update public.employment_contracts c set before_departure = null where c.employee_id = p_id and c.before_departure is not null;
   update public.employees set hire_date = p_date, departure_date = null, departure_reason = null, position_id = v_row.position_id,
     service_id = v_row.service_id, manager_id = v_row.manager_id
   where id = p_id returning * into v_row;
@@ -1214,7 +1360,7 @@ create or replace function public.contract_proposals(p_facility_id uuid)
 returns table (
   term_id uuid, contract_id uuid, contract_number text, employee_id uuid, employee_number text, employee_name text, position_name text, contract_type text,
   start_date date, end_date date, trial_end_date date, term_number smallint, effective_date date, base_salary bigint, weekly_hours numeric, allowances jsonb,
-  reason text, previous_salary bigint, previous_allowances bigint, recorded_by uuid, recorded_by_name text, recorded_at timestamptz, is_mine boolean, below_minimum boolean)
+  reason text, previous_type text, previous_salary bigint, previous_allowances bigint, recorded_by uuid, recorded_by_name text, recorded_at timestamptz, is_mine boolean, below_minimum boolean)
 language plpgsql
 stable
 security definer
@@ -1227,13 +1373,14 @@ begin
          c.start_date, c.end_date, c.trial_end_date, t.term_number, t.effective_date, t.base_salary, t.weekly_hours,
          (select coalesce(jsonb_agg(jsonb_build_object('name', y.name, 'amount', a.amount) order by y.name), '[]'::jsonb)
           from public.contract_allowances a join public.allowance_types y on y.id = a.allowance_type_id where a.term_id = t.id),
-         t.reason::text, o.base_salary, (select sum(a.amount)::bigint from public.contract_allowances a where a.term_id = o.id),
-         t.recorded_by, r.display_name::text, t.created_at, coalesce(e.profile_id = auth.uid(), false),
+         t.reason::text, k.contract_type::text, o.base_salary, (select sum(a.amount)::bigint from public.contract_allowances a where a.term_id = o.id),
+         t.recorded_by, r.display_name::text, t.created_at, app.is_own_record(e.id),
          c.contract_type in ('PERMANENT', 'FIXED_TERM') and t.base_salary < round(app.minimum_wage() * least(t.weekly_hours, 40) / 40)
   from public.contract_terms t join public.employment_contracts c on c.id = t.contract_id join public.employees e on e.id = c.employee_id
   join public.positions p on p.id = e.position_id left join public.profiles r on r.id = t.recorded_by
   -- Ce que la personne touche juste avant ; rien pour une première embauche.
   left join lateral (select x.* from app.contract_term_at(e.id, t.effective_date - 1) x where x.id is not null) o on true
+  left join public.employment_contracts k on k.id = o.contract_id
   where t.facility_id = p_facility_id and t.status = 'TO_VALIDATE'
   order by t.created_at;
 end;
@@ -1248,9 +1395,11 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_today date;
+  v_today  date;
+  v_salary boolean;
 begin
   perform app.require_hr(p_facility_id, 'hr.view');
+  v_salary := app.has_permission('hr.view_salary', p_facility_id);
   v_today := app.org_today(app.current_organization_id());
   return query
   with staff as (
@@ -1267,8 +1416,18 @@ begin
     from staff s join public.employment_contracts c on c.employee_id = s.id and c.status = 'ACTIVE'
     where not s.gone and s.departure_date is null and c.trial_end_date between v_today and v_today + 15
     union all
-    select 'NO_CONTRACT', p.id, null::date, null::text from present p
-    where p.term_id is null and not exists (select 1 from public.employment_contracts c where c.employee_id = p.id and c.status = 'ACTIVE' and c.end_date < v_today)
+    select case when exists (select 1 from public.employment_contracts c where c.employee_id = p.id and c.status = 'TO_VALIDATE') then 'CONTRACT_PENDING' else 'NO_CONTRACT' end,
+           p.id, null::date, null::text
+    from present p
+    -- Déjà signalé comme contrat fini, ou contrat accepté qui commence bientôt.
+    where p.term_id is null and not exists (select 1 from public.employment_contracts c where c.employee_id = p.id and c.status = 'ACTIVE'
+                                                                                           and (c.end_date < v_today or c.start_date > v_today))
+    union all
+    -- Refus récent, sans nouvelle proposition depuis.
+    select 'PROPOSAL_REFUSED', s.id, null, x.decision_note::text
+    from staff s cross join lateral (select t.status, t.decision_note, t.decided_at from public.employment_contracts c join public.contract_terms t on t.contract_id = c.id
+                                     where c.employee_id = s.id order by t.created_at desc, t.term_number desc limit 1) x
+    where v_salary and not s.gone and x.status = 'REFUSED' and x.decided_at > now() - interval '30 days'
     union all
     select case when q.expires_on < v_today then 'QUALIFICATION_EXPIRED' else 'QUALIFICATION_ENDING' end, p.id, q.expires_on, q.title::text
     from present p join public.employee_qualifications q on q.employee_id = p.id and q.is_active and q.expires_on <= v_today + 60
@@ -1280,7 +1439,7 @@ begin
     where p.cnss_number is null and c.contract_type <> 'INTERNSHIP'
     union all
     select 'BELOW_MINIMUM_WAGE', p.id, null, null from present p join public.contract_terms t on t.id = p.term_id join public.employment_contracts c on c.id = t.contract_id
-    where c.contract_type in ('PERMANENT', 'FIXED_TERM') and t.base_salary < round(app.minimum_wage() * least(t.weekly_hours, 40) / 40)
+    where v_salary and c.contract_type in ('PERMANENT', 'FIXED_TERM') and t.base_salary < round(app.minimum_wage() * least(t.weekly_hours, 40) / 40)
     union all
     select 'MANAGER_LEFT', p.id, m.departure_date, m.first_name || ' ' || m.last_name
     from present p join public.employees m on m.id = p.manager_id where app.is_gone(m.departure_date, m.organization_id)
@@ -1308,6 +1467,7 @@ begin
   return query
   select p.id, p.display_name::text, p.username::text from public.profiles p
   where p.organization_id = app.current_organization_id() and p.status = 'ACTIVE' and not exists (select 1 from public.employees e where e.profile_id = p.id)
+    and exists (select 1 from public.user_roles u where u.user_id = p.id and u.status = 'ACTIVE' and (u.facility_id is null or u.facility_id = p_facility_id))
   order by p.display_name;
 end;
 $$;
@@ -1325,7 +1485,7 @@ as $$
   select p_org, v.name, v.category, v.license
   from (values
     ('Médecin généraliste', 'EXECUTIVE', true), ('Médecin spécialiste', 'EXECUTIVE', true), ('Chirurgien', 'EXECUTIVE', true), ('Anesthésiste', 'EXECUTIVE', true),
-    ('Pharmacien', 'EXECUTIVE', true), ('Sage-femme', 'SUPERVISOR', true), ('Infirmier', 'SUPERVISOR', true), ('Aide-soignant', 'WORKER', false),
+    ('Pharmacien', 'EXECUTIVE', true), ('Sage-femme', 'SUPERVISOR', true), ('Infirmier', 'SUPERVISOR', false), ('Aide-soignant', 'WORKER', false),
     ('Technicien de laboratoire', 'SUPERVISOR', false), ('Manipulateur en radiologie', 'SUPERVISOR', false), ('Agent d''accueil', 'WORKER', false),
     ('Caissier', 'WORKER', false), ('Comptable', 'SUPERVISOR', false), ('Acheteur', 'SUPERVISOR', false), ('Responsable des ressources humaines', 'EXECUTIVE', false),
     ('Directeur financier', 'EXECUTIVE', false), ('Directeur', 'EXECUTIVE', false), ('Informaticien', 'SUPERVISOR', false),
@@ -1344,14 +1504,15 @@ declare
 begin
   for f in
     select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-      and p.proname in ('guard_hr_record', 'minimum_wage', 'require_hr', 'require_org_hr', 'lock_employee', 'check_not_changed', 'is_gone', 'contract_term_at',
+      and p.proname in ('guard_hr_record', 'minimum_wage', 'require_hr', 'require_org_hr', 'lock_employee', 'lock_staff', 'is_own_record', 'check_not_own_contract', 'check_not_changed', 'is_gone', 'contract_term_at',
                         'read_employee_identity', 'read_employee_assignment', 'insert_employee_history', 'insert_contract_term', 'install_hr')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;
   for f in
     select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace
-      and p.proname in ('save_position', 'save_allowance_type', 'register_employee', 'update_employee', 'change_employee_assignment', 'link_employee_account',
+      and p.proname in ('save_position', 'save_allowance_type', 'register_employee', 'update_employee', 'change_employee_assignment', 'correct_hire_date',
+                        'link_employee_account', 'cancel_contract_term',
                         'save_employee_qualification', 'propose_contract', 'propose_contract_change', 'decide_contract_term', 'withdraw_contract_term',
                         'record_departure', 'cancel_departure', 'rehire_employee', 'staff_directory', 'list_employees', 'contract_proposals', 'hr_alerts',
                         'linkable_accounts')

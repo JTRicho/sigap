@@ -1019,6 +1019,8 @@ begin
   where e.last_name = a.last_name and e.first_name = a.first_name;
   insert into public.employee_history (organization_id, facility_id, employee_id, event, event_date, position_id, service_id, manager_id)
   select e.organization_id, e.facility_id, e.id, 'HIRED', e.hire_date, e.position_id, e.service_id, e.manager_id from public.employees e;
+  insert into public.employee_history (organization_id, facility_id, employee_id, event, event_date, profile_id)
+  select e.organization_id, e.facility_id, e.id, 'ACCOUNT_LINKED', current_date, e.profile_id from public.employees e where e.profile_id is not null;
   -- Numéros inventés ; quelques dossiers restent incomplets, pour montrer l'écran « À faire ».
   update public.employees e set cnss_number = 'DEMO-' || a.n from demo_staff a where e.last_name = a.last_name and e.first_name = a.first_name and a.n <= 21;
   insert into public.employee_qualifications (organization_id, facility_id, employee_id, kind, title, reference)

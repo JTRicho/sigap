@@ -6,7 +6,7 @@ import { TextField } from '@/core/ui/TextField'
 import { Loaded } from '@/modules/accounting/components/Parts'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
-import { useAccounts, useCancelDeparture, useChangeAssignment, useLinkAccount, useRecordDeparture, useRehire, useUpdateEmployee } from '../hooks/useHr'
+import { useAccounts, useCancelDeparture, useChangeAssignment, useCorrectHireDate, useLinkAccount, useRecordDeparture, useRehire, useUpdateEmployee } from '../hooks/useHr'
 import { useAssignmentLists } from '../hooks/useAssignmentLists'
 import type { AssignmentDraft, Employee, StaffRow } from '../types'
 import { AssignmentFields, IdentityFields } from './EmployeeFields'
@@ -45,6 +45,33 @@ export function IdentityForm({ employee, onDone }: FormProps) {
   )
 }
 
+/** L'ancienneté part de cette date : elle se corrige avec un motif. */
+export function HireDateForm({ employee, onDone }: FormProps) {
+  const [first] = useState(employee)
+  const [date, setDate] = useState(first.hire_date)
+  const [reason, setReason] = useState('')
+  const correct = useCorrectHireDate()
+  const { error, submit } = useSubmit()
+  const message = error ?? correct.error?.message
+  return (
+    <form noValidate aria-label="Corriger la date d’embauche" className={FORM} onSubmit={(e) => {
+      e.preventDefault()
+      void submit(!date || date === first.hire_date ? 'Indiquez la bonne date.' : !reason.trim() ? 'Indiquez pourquoi la date change.' : null, async () => {
+        await correct.mutateAsync({ id: first.id, date, reason, updatedAt: first.updated_at })
+        onDone()
+      })
+    }}>
+      <p className="text-sm">L’ancienneté part de cette date. Elle ne peut pas venir après le début du premier contrat.</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField label="Date d’embauche" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <TextField label="Pourquoi" className="sm:col-span-2" maxLength={300} placeholder="ex. mal saisie" value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
+      {message && <ErrorText>{message}</ErrorText>}
+      <Buttons label="Enregistrer" busy={correct.isPending} onDone={onDone} />
+    </form>
+  )
+}
+
 /** Changement de poste, ou retour d'un ancien agent : les mêmes champs. */
 export function AssignmentForm({ employee, row, mode, onDone }: FormProps & { row: StaffRow; mode: 'CHANGE' | 'REHIRE' }) {
   const [first] = useState(employee)
@@ -72,7 +99,7 @@ export function AssignmentForm({ employee, row, mode, onDone }: FormProps & { ro
         {(data) => <AssignmentFields value={d} lists={data} employeeId={first.id} current={{ service: row.service_name, manager: row.manager_name, ids }} onChange={setD} />}
       </Loaded>
       <div className="grid gap-3 sm:grid-cols-3">
-        <TextField label={back ? 'De retour le' : 'Depuis le'} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <TextField label={back ? 'De retour le' : 'Depuis le'} type="date" max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
         {!back && <TextField label="Remarque" className="sm:col-span-2" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}
       </div>
       {message && <ErrorText>{message}</ErrorText>}
@@ -92,19 +119,19 @@ export function AccountForm({ employee, onDone }: FormProps) {
       e.preventDefault()
       void submit(profileId ? null : 'Choisissez un compte.', async () => { await link.mutateAsync({ id: employee.id, profileId }); onDone() })
     }}>
-      <p className="text-sm">Relié à son compte, l’agent retrouve ici son dossier et ses contrats. Vérifiez bien le nom : ce compte pourra lire ce dossier.</p>
+      <p className="text-sm">Dossier de <strong className="font-semibold">{employee.first_name} {employee.last_name}</strong>. Relié à son compte, l’agent retrouve ici son dossier et ses contrats. Vérifiez bien le nom : ce compte pourra lire ce dossier.</p>
       {employee.account_name && (
         <p className="flex flex-wrap items-center gap-3 text-sm">
           Compte relié : {employee.account_name}
           <Button variant="outline" disabled={link.isPending} onClick={() => void submit(null, async () => { await link.mutateAsync({ id: employee.id, profileId: null }); onDone() })}>Détacher ce compte</Button>
         </p>
       )}
-      <Loaded query={accounts}>
+      {!employee.account_name && <Loaded query={accounts}>
         {(rows) => (rows.length === 0 ? <p className="text-sm text-slate-600">Tous les comptes ouverts sont déjà reliés à un dossier.</p>
           : <SelectField label="Compte sans dossier" className="max-w-md" placeholder="Choisir" value={profileId} options={rows.map((a) => ({ value: a.profile_id, label: `${a.display_name} (${a.username})` }))} onChange={(e) => setProfileId(e.target.value)} />)}
-      </Loaded>
+      </Loaded>}
       {message && <ErrorText>{message}</ErrorText>}
-      <Buttons label="Relier ce compte" busy={link.isPending} onDone={onDone} />
+      {employee.account_name ? <Button variant="outline" disabled={link.isPending} onClick={onDone}>Revenir</Button> : <Buttons label="Relier ce compte" busy={link.isPending} onDone={onDone} />}
     </form>
   )
 }
@@ -125,10 +152,10 @@ export function DepartureForm({ employee, onDone }: FormProps) {
         onDone()
       })
     }}>
-      <p className="text-sm">Le contrat s’arrête ce jour-là et une proposition en attente est annulée. Le dossier reste. Le compte SIGAP, lui, se ferme à part : demandez-le à l’administrateur.</p>
+      <p className="text-sm">Le contrat s’arrête ce jour-là et une proposition en attente est annulée. Le dossier reste. L’agent voit cette date dans son propre dossier : prévenez-le d’abord. Le compte SIGAP, lui, se ferme à part : demandez-le à l’administrateur.</p>
       <div className="grid gap-3 sm:grid-cols-3">
-        <TextField label="Dernier jour de travail" type="date" min={first.hire_date} value={date} onChange={(e) => setDate(e.target.value)} />
-        <SelectField label="Raison" placeholder="Choisir" value={reason} options={options(DEPARTURE_LABELS)} onChange={(e) => setReason(e.target.value)} />
+        <TextField label="Dernier jour de travail" type="date" min={first.hire_date} disabled={reason === 'NO_SHOW'} value={date} onChange={(e) => setDate(e.target.value)} />
+        <SelectField label="Raison" placeholder="Choisir" value={reason} options={options(DEPARTURE_LABELS)} onChange={(e) => { setReason(e.target.value); if (e.target.value === 'NO_SHOW') setDate(first.hire_date) }} />
         <TextField label="Remarque" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       {message && <ErrorText>{message}</ErrorText>}
@@ -141,7 +168,7 @@ export function CancelDepartureForm({ employee, onDone }: FormProps) {
   const cancel = useCancelDeparture()
   return (
     <ReasonForm title="Annuler le départ" label="Pourquoi" placeholder="ex. erreur de date" submitLabel="Annuler le départ" missing="Indiquez pourquoi le départ est annulé."
-      warning={`Le départ du ${formatDate(employee.departure_date)} est effacé et le contrat qu’il avait fermé reprend. Si la personne est vraiment partie puis revenue, choisissez plutôt « Retour ».`}
+      warning={`Le départ du ${formatDate(employee.departure_date)} est effacé et les contrats reprennent comme avant ce départ. Si la personne est vraiment partie puis revenue, choisissez plutôt « Retour ». Une proposition qui attendait est à refaire.`}
       onDone={onDone} action={{ mutateAsync: (reason) => cancel.mutateAsync({ id: employee.id, reason }), isPending: cancel.isPending, error: cancel.error }} />
   )
 }

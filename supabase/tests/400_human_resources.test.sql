@@ -21,7 +21,7 @@ create function pg_temp.term(p_last text) returns public.contract_terms language
 $$;
 create function pg_temp.prime(p_name text) returns uuid language sql security definer as $$ select id from public.allowance_types where name = p_name $$;
 create function pg_temp.v(p_last text, p_more jsonb default '{}') returns jsonb language sql as $$
-  select jsonb_build_object('last_name', p_last, 'first_name', 'Test', 'sex', 'F', 'birth_date', '1990-05-04', 'position_id', pg_temp.pos('Infirmier'),
+  select jsonb_build_object('last_name', p_last, 'first_name', 'Test', 'sex', 'F', 'birth_date', '1990-05-04', 'position_id', pg_temp.pos('Sage-femme'),
                             'hire_date', current_date - 100) || p_more
 $$;
 create function pg_temp.c(p_type text, p_start date, p_salary bigint, p_more jsonb default '{}') returns jsonb language sql as $$
@@ -50,8 +50,8 @@ select throws_ok($$select public.update_employee((pg_temp.emp('Alpha')).id, pg_t
 select is((select address::text from public.update_employee((pg_temp.emp('Alpha')).id, pg_temp.v('Alpha', '{"address":"Cotonou"}'), (pg_temp.emp('Alpha')).updated_at)), 'Cotonou', 'adresse corrigée');
 select throws_ok($$select public.change_employee_assignment((pg_temp.emp('Kpadonou')).id, jsonb_build_object('position_id', pg_temp.pos('Infirmier'), 'manager_id', (pg_temp.emp('Alpha')).id), current_date, null, (pg_temp.emp('Kpadonou')).updated_at)$$,
                  '22023', 'Ce responsable dépend déjà de cette personne.', 'pas de boucle entre responsables');
-select lives_ok($$select public.change_employee_assignment((pg_temp.emp('Alpha')).id, jsonb_build_object('position_id', pg_temp.pos('Sage-femme')), current_date, 'Mutation', (pg_temp.emp('Alpha')).updated_at)$$, 'changement de poste');
-select throws_ok($$select public.change_employee_assignment((pg_temp.emp('Alpha')).id, jsonb_build_object('position_id', pg_temp.pos('Sage-femme')), current_date, null, (pg_temp.emp('Alpha')).updated_at)$$, '22023', 'Rien n''a changé.', 'un changement change quelque chose');
+select lives_ok($$select public.change_employee_assignment((pg_temp.emp('Alpha')).id, jsonb_build_object('position_id', pg_temp.pos('Infirmier')), current_date, 'Mutation', (pg_temp.emp('Alpha')).updated_at)$$, 'changement de poste');
+select throws_ok($$select public.change_employee_assignment((pg_temp.emp('Alpha')).id, jsonb_build_object('position_id', pg_temp.pos('Infirmier')), current_date, null, (pg_temp.emp('Alpha')).updated_at)$$, '22023', 'Rien n''a changé.', 'un changement change quelque chose');
 select is((select count(*)::int from public.employee_history where employee_id = (pg_temp.emp('Alpha')).id), 2, 'l''embauche et la mutation sont dans l''historique');
 select lives_ok($$select public.save_employee_qualification((pg_temp.emp('Alpha')).id, null, jsonb_build_object('kind', 'LICENSE', 'title', 'Ordre', 'expires_on', current_date + 20))$$, 'inscription à l''ordre');
 select is(pg_temp.alert('Alpha'), 'NO_CONTRACT, QUALIFICATION_ENDING', 'l''inscription finit bientôt');
@@ -121,6 +121,75 @@ select ok(pg_temp.alert('Mensah') like '%MANAGER_LEFT%', 'son équipe n''a plus 
 select lives_ok($$select public.record_departure((pg_temp.emp('Hounsa')).id, current_date + 30, 'END_OF_CONTRACT', null, (pg_temp.emp('Hounsa')).updated_at)$$, 'départ annoncé');
 select is((select is_gone from public.list_employees(pg_temp.fac(), (pg_temp.emp('Hounsa')).id)), false, 'elle travaille encore');
 select is((select base_salary from public.list_employees(pg_temp.fac(), (pg_temp.emp('Hounsa')).id)), 60000::bigint, 'et garde son contrat jusque-là');
+
+-- Détacher un compte ne rend pas le droit de décider ----------------------------
+select lives_ok($$select public.link_employee_account((pg_temp.emp('Finances')).id, null)$$, 'compte du directeur financier détaché');
+select lives_ok($$select public.propose_contract_change((pg_temp.con('Finances')).id, pg_temp.c('PERMANENT', current_date, 5000000), pg_temp.next_month(), 'Augmentation')$$, 'son augmentation est proposée');
+select pg_temp.login(9);
+select throws_ok($$select public.decide_contract_term((pg_temp.term('Finances')).id, 'ACTIVE')$$, '42501', null, 'sans dossier relié, il ne décide de rien');
+select pg_temp.login(21);
+select lives_ok($$select public.link_employee_account((pg_temp.emp('Accueil')).id, null)$$, 'on détache l''accueil');
+select lives_ok($$select public.link_employee_account((pg_temp.emp('Accueil')).id, '00000000-0000-4000-8000-000000001009')$$, 'et on relie son compte à un autre dossier');
+select pg_temp.login(9);
+select is((select is_mine from public.contract_proposals(pg_temp.fac()) where employee_name like '%Finances'), true, 'SIGAP se souvient du dossier d''origine');
+select throws_ok($$select public.decide_contract_term((pg_temp.term('Finances')).id, 'ACTIVE')$$, '42501', 'Personne ne décide de son propre contrat.', 'détacher ne contourne pas la règle');
+select pg_temp.login(21);
+select throws_ok($$select public.link_employee_account((pg_temp.emp('Finances')).id, '00000000-0000-4000-8000-000000001009')$$, '22023', null, 'un compte relié ne se relie pas ailleurs');
+select lives_ok($$select public.link_employee_account((pg_temp.emp('Accueil')).id, null)$$, 'retour à la normale');
+select lives_ok($$select public.link_employee_account((pg_temp.emp('Accueil')).id, '00000000-0000-4000-8000-000000001002')$$, 'compte de l''accueil');
+select lives_ok($$select public.link_employee_account((pg_temp.emp('Finances')).id, '00000000-0000-4000-8000-000000001009')$$, 'compte du directeur financier');
+select pg_temp.login(2);
+select is((select count(*)::int from public.domain_events where entity_type in ('employee', 'employment_contract')), 0, 'l''accueil ne voit ni départs ni propositions dans les événements');
+
+-- Accepté par erreur, puis annulé ; départ avec une suite déjà acceptée ----------
+select pg_temp.login(21);
+select lives_ok($$select public.register_employee(pg_temp.fac(), pg_temp.v('Delta'), gen_random_uuid())$$, 'nouveau dossier');
+select lives_ok($$select public.propose_contract((pg_temp.emp('Delta')).id, pg_temp.c('FIXED_TERM', current_date - 100, 100000, jsonb_build_object('end_date', current_date + 29)), gen_random_uuid())$$, 'CDD');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_contract_term((pg_temp.term('Delta')).id, 'ACTIVE')$$, 'accepté');
+select pg_temp.login(21);
+select lives_ok($$select public.propose_contract((pg_temp.emp('Delta')).id, pg_temp.c('PERMANENT', current_date + 10, 1500000), gen_random_uuid())$$, 'CDI avec un zéro de trop');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_contract_term((pg_temp.term('Delta')).id, 'ACTIVE')$$, 'accepté trop vite');
+select pg_temp.login(21);
+select throws_ok($$select public.cancel_contract_term((pg_temp.term('Delta')).id, 'Erreur')$$, '42501', null, 'les RH n''annulent pas un contrat accepté');
+select pg_temp.login(12);
+select throws_ok($$select public.cancel_contract_term((pg_temp.term('Delta')).id, '')$$, '22023', 'Indiquez pourquoi vous annulez.', 'motif obligatoire');
+select lives_ok($$select public.cancel_contract_term((pg_temp.term('Delta')).id, 'Un zéro de trop')$$, 'la directrice l''annule');
+select throws_ok($$select public.cancel_contract_term((pg_temp.term('Ahouandjinou')).id, 'Erreur')$$, '42501', null, 'pas le sien');
+select is((select string_agg(contract_type || ' ' || status, ', ' order by contract_number) from public.employment_contracts where employee_id = (pg_temp.emp('Delta')).id),
+          'FIXED_TERM ACTIVE, PERMANENT CANCELLED', 'le CDD reprend');
+select pg_temp.login(21);
+select lives_ok($$select public.propose_contract((pg_temp.emp('Delta')).id, pg_temp.c('PERMANENT', current_date + 30, 150000), gen_random_uuid())$$, 'CDI corrigé');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_contract_term((pg_temp.term('Delta')).id, 'ACTIVE')$$, 'accepté');
+select pg_temp.login(21);
+select lives_ok($$select public.record_departure((pg_temp.emp('Delta')).id, current_date + 5, 'RESIGNATION', null, (pg_temp.emp('Delta')).updated_at)$$, 'départ avant la fin du CDD, malgré le CDI déjà accepté');
+select is((select string_agg(contract_type || ' ' || status || ' ' || coalesce((ended_on - current_date)::text, '-'), ', ' order by contract_number) from public.employment_contracts where employee_id = (pg_temp.emp('Delta')).id),
+          'FIXED_TERM ENDED 5, PERMANENT CANCELLED -, PERMANENT CANCELLED -', 'le CDD est raccourci, le CDI annulé');
+select throws_ok($$select public.rehire_employee((pg_temp.emp('Delta')).id, jsonb_build_object('position_id', pg_temp.pos('Infirmier')), current_date)$$, '22023', null, 'pas de retour avant le départ');
+select lives_ok($$select public.cancel_departure((pg_temp.emp('Delta')).id, 'Reste finalement')$$, 'départ annulé');
+select is((select string_agg(contract_type || ' ' || status || ' ' || coalesce((ended_on - current_date)::text, '-'), ', ' order by contract_number) from public.employment_contracts where employee_id = (pg_temp.emp('Delta')).id),
+          'FIXED_TERM ENDED 29, PERMANENT CANCELLED -, PERMANENT ACTIVE -', 'tout est remis comme avant');
+
+-- Date d'embauche, personne jamais venue, refus ----------------------------------
+select throws_ok($$select public.correct_hire_date((pg_temp.emp('Delta')).id, current_date - 50, 'Erreur', (pg_temp.emp('Delta')).updated_at)$$, '22023', null, 'pas après le premier contrat');
+select throws_ok($$select public.correct_hire_date((pg_temp.emp('Delta')).id, current_date - 900, '', (pg_temp.emp('Delta')).updated_at)$$, '22023', 'Indiquez pourquoi la date change.', 'motif obligatoire');
+select is((select hire_date from public.correct_hire_date((pg_temp.emp('Delta')).id, current_date - 900, 'Mal saisie', (pg_temp.emp('Delta')).updated_at)), current_date - 900, 'date d''embauche corrigée');
+select throws_ok($$select public.correct_hire_date((pg_temp.emp('Tossou')).id, current_date - 5, 'Erreur', (pg_temp.emp('Tossou')).updated_at)$$, '22023', null, 'un retour reste après le départ');
+select lives_ok($$select public.register_employee(pg_temp.fac(), pg_temp.v('Omega', jsonb_build_object('hire_date', current_date + 60)), gen_random_uuid())$$, 'embauche à venir');
+select lives_ok($$select public.propose_contract((pg_temp.emp('Omega')).id, pg_temp.c('PERMANENT', current_date + 60, 100000), gen_random_uuid())$$, 'contrat à venir');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_contract_term((pg_temp.term('Omega')).id, 'ACTIVE')$$, 'accepté');
+select pg_temp.login(21);
+select throws_ok($$select public.record_departure((pg_temp.emp('Omega')).id, current_date + 61, 'NO_SHOW', null, (pg_temp.emp('Omega')).updated_at)$$, '22023', null, 'jamais venue : à la date d''embauche');
+select lives_ok($$select public.record_departure((pg_temp.emp('Omega')).id, current_date + 60, 'NO_SHOW', null, (pg_temp.emp('Omega')).updated_at)$$, 'elle ne viendra pas');
+select is((pg_temp.con('Omega')).status::text, 'CANCELLED', 'son contrat est annulé');
+select lives_ok($$select public.propose_contract_change((pg_temp.con('Caisse')).id, pg_temp.c('PERMANENT', current_date, 130000), pg_temp.next_month(), 'Augmentation')$$, 'augmentation proposée');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_contract_term((pg_temp.term('Caisse')).id, 'REFUSED', 'Pas cette année')$$, 'refusée');
+select pg_temp.login(21);
+select is(pg_temp.alert('Caisse'), 'PROPOSAL_REFUSED', 'les RH sont prévenues du refus');
 
 -- Listes -----------------------------------------------------------------------
 select lives_ok($$select public.save_position(null, 'Kinésithérapeute', 'SUPERVISOR', true)$$, 'nouveau poste');

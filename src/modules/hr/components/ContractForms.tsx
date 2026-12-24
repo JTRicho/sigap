@@ -7,8 +7,8 @@ import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { useAllowanceTypes, useProposeChange, useProposeContract } from '../hooks/useHr'
-import type { Contract, ContractDraft, Term, TermDraft } from '../types'
-import { checkContract, checkTerm, contractValues, effectiveMonths, EMPTY_TERM, isBelowMinimum, MINIMUM_WAGE, monthlyTotal, termOf, termValues } from './hrChecks'
+import type { Contract, ContractDraft, PositionCategory, Term, TermDraft } from '../types'
+import { checkContract, checkTerm, contractValues, effectiveMonths, EMPTY_TERM, isBelowMinimum, isLongTrial, MINIMUM_WAGE, monthlyTotal, parseHours, termOf, termValues } from './hrChecks'
 import { CONTRACT_LABELS, options } from './hrDisplay'
 import { FORM } from './Parts'
 import { useSubmit } from './useSubmit'
@@ -22,10 +22,11 @@ function TermFields<D extends TermDraft>({ type, value: d, onChange }: { type: s
   return (
     <div className="space-y-2">
       <div className="grid gap-3 sm:grid-cols-3">
-        <TextField label="Salaire de base brut par mois (FCFA)" inputMode="numeric" value={d.base_salary} onChange={(e) => onChange({ ...d, base_salary: numberInput(e.target.value) })} />
+        <TextField label={type === 'INTERNSHIP' ? 'Gratification par mois (FCFA, 0 si aucune)' : 'Salaire de base brut par mois (FCFA)'} inputMode="numeric" value={d.base_salary} onChange={(e) => onChange({ ...d, base_salary: numberInput(e.target.value) })} />
         <TextField label="Heures par semaine" inputMode="decimal" value={d.weekly_hours} onChange={(e) => onChange({ ...d, weekly_hours: numberInput(e.target.value) })} />
       </div>
       {isBelowMinimum(type, d) && <p className="text-sm text-amber-900">C’est moins que le minimum légal : le SMIG est de {formatFcfa(MINIMUM_WAGE)} par mois pour 40 heures par semaine.</p>}
+      {(parseHours(d.weekly_hours) ?? 0) > 40 && <p className="text-sm text-amber-900">La durée légale est de 40 heures par semaine : au-delà, ce sont des heures supplémentaires.</p>}
       <p className="text-sm font-semibold text-(--mod)">Primes fixes de chaque mois</p>
       {d.allowances.map((a, i) => (
         <div key={i} className="flex flex-wrap items-end gap-2">
@@ -43,7 +44,7 @@ function TermFields<D extends TermDraft>({ type, value: d, onChange }: { type: s
 }
 
 /** Nouveau contrat : il part à la validation du directeur ou du directeur financier. */
-export function ContractForm({ employeeId, hireDate, current, onDone }: { employeeId: string; hireDate: string; current: Contract | null; onDone: () => void }) {
+export function ContractForm({ employeeId, category, hireDate, current, onDone }: { employeeId: string; category: PositionCategory; hireDate: string; current: Contract | null; onDone: () => void }) {
   const last = current?.terms.filter((t) => t.status === 'ACTIVE').at(-1)
   const [d, setD] = useState<ContractDraft>({ ...(last ? termOf(last) : EMPTY_TERM), contract_type: '', start_date: current ? '' : hireDate, end_date: '', trial_end_date: '' })
   const propose = useProposeContract()
@@ -62,13 +63,15 @@ export function ContractForm({ employeeId, hireDate, current, onDone }: { employ
         onDone()
       })
     }}>
-      {current && <p className="text-sm">Une fois accepté, ce contrat remplace le contrat {current.contract_number}, qui s’arrête la veille.</p>}
+      {current && <p className="text-sm">{current.end_date && current.end_date < todayIso() ? `Une fois accepté, ce contrat fait suite au contrat ${current.contract_number}, fini le ${formatDate(current.end_date)}.` : `Une fois accepté, ce contrat remplace le contrat ${current.contract_number}, qui s’arrête la veille.`}</p>}
+      {!current && <p className="text-sm">Pour une personne déjà en poste, son contrat actuel suffit. Si vous voulez aussi garder ses anciens contrats, commencez par le plus ancien.</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <SelectField label="Type de contrat" placeholder="Choisir" value={d.contract_type} options={options(CONTRACT_LABELS)} onChange={(e) => setD({ ...d, contract_type: e.target.value })} />
         <TextField label="Début" type="date" min={hireDate} value={d.start_date} onChange={(e) => setD({ ...d, start_date: e.target.value })} />
         {d.contract_type !== '' && d.contract_type !== 'PERMANENT' && <TextField label={d.contract_type === 'SESSIONAL' ? 'Fin (si elle est prévue)' : 'Fin'} type="date" min={d.start_date} value={d.end_date} onChange={(e) => setD({ ...d, end_date: e.target.value })} />}
-        <TextField label="Fin de l’essai (s’il y en a un)" type="date" min={d.start_date} value={d.trial_end_date} onChange={(e) => setD({ ...d, trial_end_date: e.target.value })} />
+        {d.contract_type !== 'INTERNSHIP' && <TextField label="Fin de l’essai (s’il y en a un)" type="date" min={d.start_date} value={d.trial_end_date} onChange={(e) => setD({ ...d, trial_end_date: e.target.value })} />}
       </div>
+      {d.contract_type !== 'INTERNSHIP' && isLongTrial(category, d.start_date, d.trial_end_date) && <p className="text-sm text-amber-900">Cet essai est plus long que l’usage : un mois pour un agent d’exécution, trois mois pour un agent de maîtrise ou un cadre (convention collective générale).</p>}
       <TermFields type={d.contract_type} value={d} onChange={setD} />
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">

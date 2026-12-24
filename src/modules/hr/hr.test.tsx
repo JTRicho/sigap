@@ -6,7 +6,7 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
-import { checkContract, checkIdentity, checkTerm, contractValues, effectiveMonths, EMPTY_IDENTITY, isBelowMinimum, parseHours, termValues } from './components/hrChecks'
+import { checkContract, checkIdentity, checkTerm, contractValues, effectiveMonths, EMPTY_IDENTITY, isBelowMinimum, isLongTrial, parseHours, termValues } from './components/hrChecks'
 import { alertText, seniorityText } from './components/hrDisplay'
 import * as hrService from './services/hrService'
 import type { Contract, Employee, Proposal, StaffRow, Term } from './types'
@@ -45,15 +45,15 @@ const row = (over: Partial<StaffRow> = {}): StaffRow => ({
 })
 const term = (over: Partial<Term> = {}): Term => ({
   ...STAMP, id: 't1', contract_id: 'c1', term_number: 1, effective_date: '2020-01-01', base_salary: 65000, weekly_hours: 40, reason: null, status: 'ACTIVE', recorded_by: 'u-rh', decided_by: 'u-dir', decided_at: null,
-  decision_note: null, allowances: [{ allowance_type_id: 'a1', name: 'Transport', amount: 10000 }], recorded_by_name: 'Solange', decided_by_name: 'Clarisse', ...over,
+  decision_note: null, cancelled_by: null, cancelled_at: null, cancel_reason: null, cancelled_by_name: null, allowances: [{ allowance_type_id: 'a1', name: 'Transport', amount: 10000 }], recorded_by_name: 'Solange', decided_by_name: 'Clarisse', ...over,
 })
 const contract = (over: Partial<Contract> = {}): Contract => ({
-  ...STAMP, id: 'c1', employee_id: 'e1', contract_number: 'CTR-1', contract_type: 'PERMANENT', start_date: '2020-01-01', end_date: null, trial_end_date: null, ended_on: null, end_reason: null, ended_by_departure: false,
+  ...STAMP, id: 'c1', employee_id: 'e1', contract_number: 'CTR-1', contract_type: 'PERMANENT', start_date: '2020-01-01', end_date: null, trial_end_date: null, ended_on: null, end_reason: null, before_departure: null, replaced_by: null,
   status: 'ACTIVE', submission_id: null, terms: [term()], ...over,
 })
 const proposal = (over: Partial<Proposal> = {}): Proposal => ({
   term_id: 't2', contract_id: 'c1', contract_number: 'CTR-1', employee_id: 'e1', employee_number: 'MAT-1', employee_name: 'Prosper Tossou', position_name: 'Gardien', contract_type: 'PERMANENT', start_date: '2020-01-01',
-  end_date: null, trial_end_date: null, term_number: 2, effective_date: '2027-01-01', base_salary: 45000, weekly_hours: 40, allowances: [], reason: 'Révision', previous_salary: 65000, previous_allowances: 10000,
+  end_date: null, trial_end_date: null, term_number: 2, effective_date: '2027-01-01', base_salary: 45000, weekly_hours: 40, allowances: [], reason: 'Révision', previous_type: 'PERMANENT', previous_salary: 65000, previous_allowances: 10000,
   recorded_by: 'u-rh', recorded_by_name: 'Solange', recorded_at: '2026-12-23T09:00:00Z', is_mine: false, below_minimum: true, ...over,
 })
 
@@ -123,8 +123,15 @@ describe('règles des formulaires', () => {
   })
 
   it('propose des premiers jours de mois après la dernière condition, avant la fin du contrat', () => {
-    expect(effectiveMonths('2026-12-24', '2026-12-01', '2027-03-15')).toEqual(['2027-01-01', '2027-02-01', '2027-03-01'])
-    expect(effectiveMonths('2026-12-24', '2020-01-01', null)[0]).toBe('2026-11-01')
+    expect(effectiveMonths('2026-12-24', '2026-12-01', '2027-03-15')).toEqual(['2027-03-01', '2027-02-01', '2027-01-01'])
+    const all = effectiveMonths('2026-12-24', '2020-01-01', null)
+    expect([all[0], all.at(-1)]).toEqual(['2027-06-01', '2020-02-01'])
+  })
+
+  it('signale un essai plus long que l’usage', () => {
+    expect(isLongTrial('WORKER', '2027-01-01', '2027-01-31')).toBe(false)
+    expect(isLongTrial('WORKER', '2027-01-01', '2027-02-01')).toBe(true)
+    expect(isLongTrial('EXECUTIVE', '2027-01-01', '2027-03-31')).toBe(false)
   })
 
   it('dit l’ancienneté et les alertes en clair', () => {
@@ -183,6 +190,7 @@ describe('dossiers', () => {
     await userEvent.selectOptions(screen.getByLabelText('Sexe'), 'F')
     await userEvent.type(screen.getByLabelText('Date de naissance'), '1995-03-02')
     await userEvent.selectOptions(screen.getByLabelText('Poste'), 'p1')
+    await userEvent.type(screen.getByLabelText(/Date d’embauche/), '2026-12-24')
     await userEvent.click(screen.getByRole('button', { name: 'Créer le dossier' }))
     await userEvent.click(await screen.findByRole('button', { name: /créer quand même/ }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/personnel/dossiers/e9'))
@@ -216,6 +224,23 @@ describe('dossiers', () => {
     expect(screen.queryByRole('button', { name: /Proposer un/ })).not.toBeInTheDocument()
   })
 
+  it('ne propose le retour qu’après le départ, et corrige la date d’embauche', async () => {
+    const leaving = { departure_date: '2027-01-31' }
+    service.getStaffRow.mockResolvedValue(row(leaving))
+    service.getEmployee.mockResolvedValue(employee({ ...leaving, departure_reason: 'RESIGNATION' }))
+    renderAs(RH, '/personnel/dossiers/e1')
+    expect(await screen.findByRole('button', { name: 'Annuler le départ' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retour' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Corriger la date d’embauche' }))
+    const form = screen.getByRole('form', { name: 'Corriger la date d’embauche' })
+    const date = within(form).getByLabelText('Date d’embauche')
+    await userEvent.clear(date)
+    await userEvent.type(date, '2015-05-04')
+    await userEvent.type(within(form).getByLabelText('Pourquoi'), 'Mal saisie')
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.correctHireDate).toHaveBeenCalledWith({ id: 'e1', date: '2015-05-04', reason: 'Mal saisie', updatedAt: STAMP.updated_at }, expect.anything()))
+  })
+
   it('note un départ avec la version lue', async () => {
     renderAs(RH, '/personnel/dossiers/e1')
     await userEvent.click(await screen.findByRole('button', { name: 'Noter un départ' }))
@@ -245,6 +270,31 @@ describe('contrats à valider', () => {
     await userEvent.type(within(form).getByLabelText('Motif du refus'), 'Trop bas')
     await userEvent.click(within(form).getByRole('button', { name: 'Refuser' }))
     await waitFor(() => expect(service.decideTerm).toHaveBeenCalledWith({ termId: 't2', accept: false, reason: 'Trop bas' }, expect.anything()))
+  })
+
+  it('garde le message quand un collègue a déjà répondu', async () => {
+    service.listProposals.mockResolvedValueOnce([proposal()]).mockResolvedValue([])
+    service.decideTerm.mockRejectedValue(new ServiceError('Cette proposition a déjà sa réponse.', '22023'))
+    renderAs(FINANCES, '/personnel/contrats')
+    await userEvent.click(await screen.findByRole('button', { name: /Accepter la proposition/ }))
+    expect(await screen.findByText('Aucune proposition n’attend de réponse.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Cette proposition a déjà sa réponse.')
+  })
+
+  it('la directrice annule un contrat accepté par erreur', async () => {
+    renderAs(DIRECTRICE, '/personnel/dossiers/e1')
+    await userEvent.click(await screen.findByRole('button', { name: /annuler ce contrat/ }))
+    const form = screen.getByRole('form', { name: 'Annuler ce qui a été accepté' })
+    await userEvent.type(within(form).getByLabelText('Pourquoi'), 'Un zéro de trop')
+    await userEvent.click(within(form).getByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(service.cancelTerm).toHaveBeenCalledWith({ termId: 't1', reason: 'Un zéro de trop' }, expect.anything()))
+  })
+
+  it('un contrat qui s’arrêtera plus tard est encore en cours', async () => {
+    service.listContracts.mockResolvedValue([contract({ status: 'ENDED', ended_on: '2026-12-31', end_reason: 'Départ de l’agent' })])
+    renderAs(RH, '/personnel/dossiers/e1')
+    expect(await screen.findByText('En cours')).toBeInTheDocument()
+    expect(screen.getByText(/S’arrêtera le 31\/12\/2026/)).toBeInTheDocument()
   })
 
   it('personne ne répond pour son propre contrat', async () => {

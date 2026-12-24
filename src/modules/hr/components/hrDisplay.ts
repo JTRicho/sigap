@@ -8,11 +8,11 @@ export const CONTRACT_STATUS: Record<ContractStatus, string> = { TO_VALIDATE: 'A
 export const TERM_STATUS: Record<TermStatus, string> = { TO_VALIDATE: 'Attend une réponse', ACTIVE: 'Accepté', REFUSED: 'Refusé', CANCELLED: 'Retiré' }
 export const MARITAL_LABELS: Record<MaritalStatus, string> = { SINGLE: 'Célibataire', MARRIED: 'Marié(e)', DIVORCED: 'Divorcé(e)', WIDOWED: 'Veuf ou veuve' }
 export const DEPARTURE_LABELS: Record<DepartureReason, string> = {
-  RESIGNATION: 'Démission', DISMISSAL: 'Licenciement', END_OF_CONTRACT: 'Fin de contrat', RETIREMENT: 'Retraite', MUTUAL: 'Accord entre les deux parties', DEATH: 'Décès', OTHER: 'Autre',
+  RESIGNATION: 'Démission', DISMISSAL: 'Licenciement', END_OF_CONTRACT: 'Fin de contrat', RETIREMENT: 'Retraite', MUTUAL: 'Accord entre les deux parties', DEATH: 'Décès', NO_SHOW: 'Jamais venu(e)', OTHER: 'Autre',
 }
 export const QUALIFICATION_LABELS: Record<QualificationKind, string> = { DIPLOMA: 'Diplôme', LICENSE: 'Inscription à l’ordre', CERTIFICATE: 'Certificat' }
 export const EVENT_LABELS: Record<HistoryEvent, string> = {
-  HIRED: 'Embauche', ASSIGNMENT: 'Changement d’affectation', DEPARTURE: 'Départ', DEPARTURE_CANCELLED: 'Départ annulé', RETURN: 'Retour',
+  HIRED: 'Embauche', HIRE_DATE: 'Date d’embauche corrigée', ASSIGNMENT: 'Changement d’affectation', DEPARTURE: 'Départ', DEPARTURE_CANCELLED: 'Départ annulé', RETURN: 'Retour', ACCOUNT_LINKED: 'Compte relié', ACCOUNT_UNLINKED: 'Compte détaché',
 }
 
 export function options<K extends string>(labels: Record<K, string>): { value: K; label: string }[] {
@@ -43,6 +43,8 @@ const ALERTS: Record<AlertCode, (a: Alert) => { text: string; todo: string }> = 
   CONTRACT_ENDING: (a) => ({ text: `Son contrat ${a.detail} finit le ${formatDate(a.due_date)}`, todo: 'Préparez la suite : nouveau contrat ou départ.' }),
   TRIAL_ENDING: (a) => ({ text: `Sa période d’essai finit le ${formatDate(a.due_date)}`, todo: 'Décidez avant cette date de garder la personne ou non.' }),
   NO_CONTRACT: () => ({ text: 'Aucun contrat accepté', todo: 'Proposez son contrat : sans lui, pas de paie.' }),
+  CONTRACT_PENDING: () => ({ text: 'Contrat proposé, pas encore accepté', todo: 'Le directeur ou le directeur financier doit répondre.' }),
+  PROPOSAL_REFUSED: (a) => ({ text: `Proposition refusée : « ${a.detail} »`, todo: 'Proposez autre chose, si besoin.' }),
   QUALIFICATION_EXPIRED: (a) => ({ text: `« ${a.detail} » n’est plus valable depuis le ${formatDate(a.due_date)}`, todo: 'Demandez le document renouvelé, puis changez sa date.' }),
   QUALIFICATION_ENDING: (a) => ({ text: `« ${a.detail} » finit le ${formatDate(a.due_date)}`, todo: 'Demandez son renouvellement.' }),
   LICENSE_MISSING: (a) => ({ text: `Pas d’inscription à l’ordre au dossier (poste : ${a.detail})`, todo: 'Ajoutez-la dans les diplômes.' }),
@@ -53,4 +55,4 @@ const ALERTS: Record<AlertCode, (a: Alert) => { text: string; todo: string }> = 
 }
 export const alertText = (a: Alert) => ALERTS[a.code](a)
 /** Déjà en faute, et pas seulement à prévoir. */
-export const isUrgent = (code: AlertCode) => ['CONTRACT_EXPIRED', 'NO_CONTRACT', 'QUALIFICATION_EXPIRED', 'BELOW_MINIMUM_WAGE', 'ACCOUNT_OPEN'].includes(code)
+export const isUrgent = (code: AlertCode) => ['CONTRACT_EXPIRED', 'NO_CONTRACT', 'CONTRACT_PENDING', 'QUALIFICATION_EXPIRED', 'BELOW_MINIMUM_WAGE', 'ACCOUNT_OPEN'].includes(code)

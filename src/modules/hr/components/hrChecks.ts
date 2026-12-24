@@ -1,5 +1,5 @@
 import { parseWhole } from '@/modules/purchasing/components/purchasingChecks'
-import type { AssignmentDraft, ContractDraft, Employee, IdentityDraft, QualificationDraft, StaffRow, Term, TermDraft } from '../types'
+import type { AssignmentDraft, ContractDraft, Employee, IdentityDraft, PositionCategory, QualificationDraft, StaffRow, Term, TermDraft } from '../types'
 
 /** SMIG par mois, pour 40 heures par semaine (depuis janvier 2023). */
 export const MINIMUM_WAGE = 52000
@@ -90,15 +90,27 @@ export function checkContract(d: ContractDraft): string | null {
 
 export function contractValues(d: ContractDraft): Record<string, unknown> {
   return {
-    contract_type: d.contract_type, start_date: d.start_date, end_date: d.contract_type === 'PERMANENT' ? null : d.end_date || null, trial_end_date: d.trial_end_date || null,
+    contract_type: d.contract_type, start_date: d.start_date, end_date: d.contract_type === 'PERMANENT' ? null : d.end_date || null, trial_end_date: d.contract_type === 'INTERNSHIP' ? null : d.trial_end_date || null,
     ...termValues(d.contract_type, d),
   }
 }
 
-/** Premiers jours de mois proposés pour un changement de salaire : ce mois-ci et les six suivants, après la dernière condition acceptée. */
+/** Premiers jours de mois possibles pour un changement de salaire, du plus lointain (six mois) au plus ancien : après la dernière condition acceptée, avant la fin du contrat. */
 export function effectiveMonths(today: string, after: string, end: string | null): string[] {
   const [y, m] = today.split('-').map(Number)
-  return Array.from({ length: 8 }, (_, i) => new Date(Date.UTC(y, m - 2 + i, 1)).toISOString().slice(0, 10)).filter((d) => d > after && (!end || d <= end))
+  const months: string[] = []
+  for (let i = 6; ; i -= 1) {
+    const day = new Date(Date.UTC(y, m - 1 + i, 1)).toISOString().slice(0, 10)
+    if (day <= after) return months
+    if (!end || day <= end) months.push(day)
+  }
+}
+
+/** Essai plus long que l'usage : un mois pour un agent d'exécution, trois pour les autres (convention collective générale). */
+export function isLongTrial(category: PositionCategory, start: string, trialEnd: string): boolean {
+  if (!start || !trialEnd) return false
+  const [y, m, d] = start.split('-').map(Number)
+  return trialEnd >= new Date(Date.UTC(y, m - 1 + (category === 'WORKER' ? 1 : 3), d)).toISOString().slice(0, 10)
 }
 
 export const EMPTY_QUALIFICATION: QualificationDraft = { kind: '', title: '', reference: '', issuer: '', issued_on: '', expires_on: '', is_active: true }

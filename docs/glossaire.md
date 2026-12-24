@@ -333,7 +333,7 @@ Permissions `asset.` : `view` (comptable, directeur financier, directeur, audite
 | Poste | `positions` | catégorie de la convention collective : `WORKER` agent d'exécution, `SUPERVISOR` agent de maîtrise, `EXECUTIVE` cadre ; `requires_license` : inscription à l'ordre attendue |
 | Agent, dossier | `employees` | numéro MAT ; avec ou sans compte SIGAP (`profile_id`) ; `hire_date` : départ de l'ancienneté ; « parti » se déduit de `departure_date` |
 | Responsable direct | `employees.manager_id` | jamais en boucle |
-| Historique | `employee_history` | `HIRED` embauche, `ASSIGNMENT` affectation, `DEPARTURE` départ, `DEPARTURE_CANCELLED` départ annulé, `RETURN` retour |
+| Historique | `employee_history` | `HIRED` embauche, `ASSIGNMENT` affectation, `DEPARTURE` départ, `DEPARTURE_CANCELLED` départ annulé, `RETURN` retour, `HIRE_DATE` date corrigée, `ACCOUNT_LINKED` / `ACCOUNT_UNLINKED` compte relié ou détaché |
 | Contrat | `employment_contracts` | numéro CTR ; `PERMANENT` CDI, `FIXED_TERM` CDD, `INTERNSHIP` stage, `SESSIONAL` vacations ; `TO_VALIDATE` → `ACTIVE` → `ENDED`, ou `REFUSED`, `CANCELLED` |
 | Salaire, heures | `contract_terms` | conditions d'un contrat : une augmentation ajoute une ligne au premier jour d'un mois ; `base_salary` : par mois, ou par vacation |
 | Prime fixe | `allowance_types`, `contract_allowances` | logement, transport… ; montant par mois |
