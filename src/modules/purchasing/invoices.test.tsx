@@ -55,7 +55,7 @@ function invoice(over: Partial<SupplierInvoice> = {}): SupplierInvoice {
     tax_amount: 9000, delivery_fee: 0, aib_amount: 0, rounding: 0, total_amount: 59000, approval_threshold: 500000, status: 'TO_APPROVE',
     recorded_by: 'u-cpt', recorded_at: '2026-12-21T09:00:00Z', recorded_by_name: 'Léa', finance_by_name: null, finance_at: null, finance_note: null,
     direction_by_name: null, direction_at: null, direction_note: null, approved_at: null, decision_issues: null, ended_at: null, ended_by_name: null,
-    end_reason: null, updated_at: 'v1', missing: ['FINANCE'], can_decide: false, issues: [], pharmacy_receipt: null, replaces: null, replaced: false, deduction: 0, direction_required: false, ...over,
+    end_reason: null, updated_at: 'v1', missing: ['FINANCE'], can_decide: false, issues: [], pharmacy_receipt: null, replaces: null, replaced: false, paid_amount: 0, in_progress_amount: 0, deduction: 0, direction_required: false, ...over,
   } as SupplierInvoice
 }
 
@@ -184,7 +184,16 @@ describe('liste des factures', () => {
     renderAt('/achats/factures')
     await userEvent.click(await screen.findByRole('button', { name: 'À payer' }))
     expect(await screen.findByRole('heading', { name: /Sommes à payer par fournisseur : 90\s000/ })).toBeInTheDocument()
-    expect(screen.getByText(/n’enregistre pas encore les paiements/)).toBeInTheDocument()
+    expect(screen.getByText(/déjà payé est déduit/)).toBeInTheDocument()
+  })
+
+  it('dit ce qui est payé, et ne retire pas le bon à payer d’une facture qui a un paiement', async () => {
+    service.getInvoice.mockResolvedValue(detail({ status: 'APPROVED', missing: [], paid_amount: 9000, in_progress_amount: 20000 }))
+    loginAs(FINANCES)
+    renderAt('/achats/factures/fi1')
+    const section = (await screen.findByRole('heading', { name: 'Paiement' })).closest('section')!
+    expect(section).toHaveTextContent(/Déjà payé9\s000 FCFAPaiement en cours20\s000 FCFAReste à payer30\s000 FCFA/)
+    expect(screen.queryByRole('button', { name: /Retirer le bon à payer/ })).not.toBeInTheDocument()
   })
 })
 

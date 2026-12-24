@@ -3,6 +3,7 @@ import { RequirePermission } from '@/core/auth/RequirePermission'
 import { CashHomePage } from './pages/CashHomePage'
 import { InvoiceDuePage } from './pages/InvoiceDuePage'
 import { InvoiceNewPage } from './pages/InvoiceNewPage'
+import { PayoutReceiptPage } from './pages/PayoutReceiptPage'
 import { ReceiptPage } from './pages/ReceiptPage'
 
 /** Routes du module Caisse (sous /caisse). */
@@ -25,6 +26,8 @@ export const cashRoutes: RouteObject = {
             </RequirePermission>
           ),
         },
+        // Bon signé par un fournisseur payé en espèces.
+        { path: 'sorties/:sessionId/:paymentId', element: <PayoutReceiptPage /> },
         // Facture à payer : dispense en attente, reste à payer.
         {
           path: 'factures/:invoiceId',

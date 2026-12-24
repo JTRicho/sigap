@@ -61,4 +61,7 @@ export interface InsurerReceivable {
   total_amount: number
   insurer_amount: number
   patient_amount: number
+  /** Payé par l'assureur, ou abandonné par la clinique. */
+  settled_amount: number
+  remaining_amount: number
 }

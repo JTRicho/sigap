@@ -6,7 +6,7 @@ import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
-import { sourceLabel } from '../components/accountingDisplay'
+import { sourceLabel, sourceLink } from '../components/accountingDisplay'
 import { AccountingPage, EntryStatusBadge, Hint, LinesTable, Loaded } from '../components/Parts'
 import { useCancelEntry, useDecideEntry, useEntry, useReverseEntry } from '../hooks/useAccounting'
 import type { Entry } from '../types'
@@ -102,7 +102,7 @@ function Actions({ entry: e }: { entry: Entry }) {
 export function EntryPage() {
   const { entryId = '' } = useParams()
   const entry = useEntry(entryId)
-  const seesInvoices = useCan('purchasing.view')
+  const sees = { invoices: useCan('purchasing.view'), treasury: useCan('treasury.view') }
   return (
     <AccountingPage title="une écriture">
       <Loaded query={entry}>
@@ -119,8 +119,8 @@ export function EntryPage() {
               <Fact label="Date en comptabilité">{formatDate(e.entry_date)}</Fact>
               <Fact label="Date de la pièce">{formatDate(e.document_date)}</Fact>
               <Fact label="Numéro de pièce">
-                {e.source_type === 'SUPPLIER_INVOICE' && seesInvoices
-                  ? <Link className="text-(--mod) underline" to={`/achats/factures/${e.source_id}`}>{e.document_reference}</Link> : e.document_reference}
+                {sourceLink(e, sees)
+                  ? <Link className="text-(--mod) underline" to={sourceLink(e, sees) as string}>{e.document_reference}</Link> : e.document_reference}
               </Fact>
               <Fact label="Origine">{sourceLabel(e)}</Fact>
               <Fact label="Enregistrée le">{formatFullDayTime(e.created_at)}{e.recorded_by_name && ` par ${e.recorded_by_name}`}</Fact>

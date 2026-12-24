@@ -141,6 +141,11 @@ export function invoiceAwaitingText(missing: Capacity[]): string {
   return missing[0] === 'DIRECTION' ? 'l’accord du directeur' : 'l’accord du directeur financier'
 }
 
+/** Entièrement payée. */
+export function isPaid(i: Pick<SupplierInvoice, 'status' | 'total_amount' | 'paid_amount'>): boolean {
+  return i.status === 'APPROVED' && i.paid_amount >= i.total_amount
+}
+
 export function isOverdue(i: Pick<SupplierInvoice, 'status' | 'due_date'>, today: string): boolean {
   return ['TO_APPROVE', 'APPROVED'].includes(i.status) && i.due_date < today
 }

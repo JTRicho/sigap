@@ -929,13 +929,16 @@ join public.practitioner_agendas g on g.practitioner_id = pr.id
 cross join lateral generate_series(v.first_day, v.last_day) as d (weekday);
 
 -- -----------------------------------------------------------------------------
--- Achats : numéros DA, BC, BR et FF, et deux fournisseurs FICTIFS hors produits de santé.
+-- Achats et trésorerie : numéros DA, BC, BR, FF, PF, RA et VF, et deux fournisseurs FICTIFS hors produits de santé.
 -- -----------------------------------------------------------------------------
 insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PURCHASE_REQUEST', 'DA'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PURCHASE_ORDER',   'BC'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PURCHASE_RECEIPT', 'BR'),
-  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'SUPPLIER_INVOICE', 'FF');
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'SUPPLIER_INVOICE', 'FF'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'SUPPLIER_PAYMENT', 'PF'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'INSURER_SETTLEMENT', 'RA'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'FUNDS_TRANSFER', 'VF');
 
 insert into public.pharmacy_suppliers (organization_id, name, supplier_type, address, phone, status, approved_by, approved_at,
                                        supplies_health_products, payment_days)

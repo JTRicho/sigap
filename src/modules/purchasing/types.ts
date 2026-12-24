@@ -336,6 +336,9 @@ export interface SupplierInvoice extends InvoiceRow {
   replaces: string | null
   /** Une autre facture a corrigé celle-ci. */
   replaced: boolean
+  /** Déjà payé, et engagé dans un paiement en cours. */
+  paid_amount: number
+  in_progress_amount: number
 }
 
 export interface InvoiceDetail {

@@ -3,7 +3,9 @@ import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
-import { invoiceAwaitingText, issueText } from '../components/invoiceChecks'
+import { PaymentsTable } from '@/modules/treasury/components/Parts'
+import { useInvoicePayments } from '@/modules/treasury/hooks/useTreasury'
+import { invoiceAwaitingText, isPaid, issueText } from '../components/invoiceChecks'
 import { InvoiceDecisionPanel } from '../components/InvoiceDecisionPanel'
 import { InvoicesTable, InvoiceStatusBadge } from '../components/InvoiceParts'
 import { ErrorText, PurchasingPage } from '../components/Parts'
@@ -101,6 +103,24 @@ function SameSupplier({ invoice: i }: { invoice: SupplierInvoice }) {
   )
 }
 
+/** Ce qui est payé, en cours et reste à payer ; le détail pour qui lit la trésorerie. */
+function Payments({ invoice: i }: { invoice: SupplierInvoice }) {
+  const seesTreasury = useCan('treasury.view')
+  const prepares = useCan('treasury.record')
+  const payments = useInvoicePayments(i.facility_id, i.id, seesTreasury)
+  const left = i.total_amount - i.paid_amount - i.in_progress_amount
+  const facts: [string, number][] = [['Déjà payé', i.paid_amount], ['Paiement en cours', i.in_progress_amount], ['Reste à payer', left]]
+  return (
+    <section aria-labelledby="paiements" className="space-y-2">
+      <h2 id="paiements" className="text-sm font-semibold text-(--mod)">Paiement</h2>
+      <dl className="flex flex-wrap gap-x-8 gap-y-1 text-sm">{facts.map(([label, amount]) => <div key={label}><dt className="text-xs text-slate-600">{label}</dt><dd className="font-medium">{formatFcfa(amount)}</dd></div>)}</dl>
+      {payments.isError && <ErrorText>Paiements de cette facture : {payments.error.message}</ErrorText>}
+      {payments.data && payments.data.length > 0 && <PaymentsTable payments={payments.data} withSupplier={false} />}
+      {prepares && left > 0 && <Link to={`/tresorerie/paiements/nouveau?facture=${i.id}`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">Payer cette facture</Link>}
+    </section>
+  )
+}
+
 function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
   const { user } = useAuth()
   const canRecord = useCan('purchasing.record_invoice')
@@ -119,7 +139,9 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
   }
   const i = detail.data.invoice
   const ended = ['REFUSED', 'CANCELLED'].includes(i.status)
-  const canCancel = i.status === 'APPROVED' ? finance : i.status === 'TO_APPROVE' && canRecord
+  // Payée, même en partie ou bientôt : le paiement s'annule d'abord.
+  const hasPayment = i.paid_amount + i.in_progress_amount > 0
+  const canCancel = i.status === 'APPROVED' ? finance && !hasPayment : i.status === 'TO_APPROVE' && canRecord
 
   return (
     <PurchasingPage title={`Achats : facture ${i.invoice_number}`}>
@@ -127,7 +149,7 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <InvoiceStatusBadge invoice={i} />
           {i.status === 'TO_APPROVE' && <span>Attend {invoiceAwaitingText(i.missing)}. Ne la payez pas encore.</span>}
-          {i.status === 'APPROVED' && <span>À payer au plus tard le {formatDate(i.due_date)}.</span>}
+          {i.status === 'APPROVED' && !isPaid(i) && <span>À payer au plus tard le {formatDate(i.due_date)}.</span>}
         </div>
         {ended && (
           <p role="status" className="rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
@@ -152,6 +174,7 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
         </dl>
         <Lines detail={detail.data} />
         <Decisions invoice={i} />
+        {i.status === 'APPROVED' && <Payments invoice={i} />}
         {i.can_decide && <SameSupplier invoice={i} />}
         {i.can_decide && <InvoiceDecisionPanel invoice={i} />}
         {i.status === 'TO_APPROVE' && i.recorded_by === user?.userId && <p className="text-sm text-slate-700">Vous avez saisi cette facture : une autre personne donnera le bon à payer.</p>}

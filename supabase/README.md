@@ -327,9 +327,9 @@ Demande (DA) → validation → devis → commande (BC) → réception → factu
 | `decide_supplier_invoice(id, décision, motif, version, écarts lus)` | « bon à payer » ou refus (`purchasing.approve_invoice`, jamais celui qui a saisi) ; la direction aussi à partir du seuil, sans commande ou au-delà d'elle ; un écart oblige à écrire une raison |
 | `cancel_supplier_invoice(id, motif)` | le comptable tant qu'elle attend, le directeur financier après le bon à payer |
 | `supplier_invoice_follow_up(ids)` | lecture : accords attendus, droit de décider, écarts (commande, réceptions, prix, AIB de plus de 5 %, commande oubliée, découpage sous le seuil, doublon, refus précédent), correction |
-| `purchase_order_invoicing(id)`, `purchase_orders_to_invoice(site)`, `supplier_balances(site)` | lecture : reçu et déjà facturé, commandes pas encore facturées (`delivered` : livrées), sommes dues par fournisseur |
+| `purchase_order_invoicing(id)`, `purchase_orders_to_invoice(site)`, `supplier_balances(site)` | lecture : reçu et déjà facturé, commandes pas encore facturées (`delivered` : livrées), reste dû par fournisseur, paiements déduits |
 
-Le paiement n'est pas encore enregistré : une facture reste « à payer » tant que les paiements aux fournisseurs n'existent pas dans SIGAP.
+Le paiement se fait dans la trésorerie (ci-dessous). Une facture qui a un paiement, même en préparation, ne s'annule plus : on annule d'abord le paiement.
 
 Mise en service : créer les numérotations `PURCHASE_REQUEST` (DA), `PURCHASE_ORDER` (BC), `PURCHASE_RECEIPT` (BR) et `SUPPLIER_INVOICE` (FF) de chaque établissement dans `numbering_sequences` (la base de démonstration les a déjà).
 
@@ -363,13 +363,14 @@ Ce qui se comptabilise seul :
 - La caisse (factures, encaissements, écart de clôture) quand le directeur financier a validé la session. Un manque attend en plus `decide_cash_shortage`.
 - Une dispense est une réduction : la facture se comptabilise au net, sur la part du patient seulement. Accordée après le passage de la facture, elle fait une écriture de réduction à part.
 - Les factures de fournisseurs après le bon à payer. Celles liées à une commande de produits de santé passent seules (sauf remise ou acompte déduit), les autres attendent le choix du comptable.
+- Les paiements aux fournisseurs, les règlements des assureurs et les mouvements de fonds, une fois partis ou confirmés ; des espèces, une fois la session de caisse validée.
 - L'annulation d'un document déjà comptabilisé, par une écriture en négatif.
 
 Une écriture validée ne se modifie pas et ne s'efface pas, même par un administrateur de la base. Chaque écriture porte la date de la pièce (`document_date`), la date de saisie (`created_at`, automatique et figée) et la date comptable (`entry_date`) : celle de la pièce ou, si son mois est clos, le premier jour ouvert ensuite. Une pièce d'avant le départ se refuse : elle est dans les soldes de départ. Un document en échec n'arrête pas les autres : sa raison est gardée dans `accounting_posting_errors`.
 
 En attendant les étapes suivantes :
 
-- Une dépense payée avec l'argent de la caisse apparaît comme un manque à la clôture. Le directeur financier la met à la charge de la clinique (65881), puis le comptable la reclasse : débit du compte de charge, crédit de 65881. Il ne crédite pas 5711 une deuxième fois.
+- Une dépense payée avec l'argent de la caisse sans bon de sortie (petit achat sans facture) apparaît comme un manque à la clôture. Le directeur financier la met à la charge de la clinique (65881), puis le comptable la reclasse : débit du compte de charge, crédit de 65881. Il ne crédite pas 5711 une deuxième fois.
 - Un mauvais compte de charge sur une facture de fournisseur se corrige par une écriture de reclassement. Si la facture est ensuite annulée, ce reclassement s'annule aussi à la main.
 - Un solde de départ faux se corrige, une fois le premier mois clos, par une écriture dans le journal `OD`.
 - Avec la TVA récupérable, une remise ou un acompte réduit la TVA dans la même proportion que la facture. Si une partie n'est pas taxée (livraison), le comptable ajuste par une écriture.
@@ -378,3 +379,26 @@ En attendant les étapes suivantes :
 - La facture finale après un acompte porté en 4091 : une écriture solde 4091 par le compte de charge.
 
 Mise en service : le directeur financier appelle `start_accounting` avec le premier jour du mois de départ, puis le comptable vérifie la liste « à comptabiliser », lance le premier passage (`post_pending_entries`) et saisit les soldes de départ dans le journal `AN`, à cette même date. Après ce passage, la date de départ ne change plus. Les années suivantes, SIGAP reporte les soldes seul. La base de démonstration est déjà démarrée au 1er janvier.
+
+## Trésorerie
+
+La comptabilité doit être démarrée. Personne n'écrit dans les tables : tout passe par les fonctions.
+
+| Fonction | Rôle |
+| --- | --- |
+| `record_supplier_payment(...)` | le comptable (`treasury.record`) prépare le paiement d'une ou plusieurs factures d'un fournisseur, chacune avec son bon à payer, en une ou plusieurs fois |
+| `sign_supplier_payment(id, décision, motif)` | chèque, virement, mobile money : le directeur financier (`treasury.sign`) ou le directeur (`treasury.sign_direction`) signe ou refuse ; les deux à partir du seuil des achats, atteint par le paiement ou par l'une de ses factures |
+| `complete_supplier_payment(id, date, numéro)` | le comptable note que le paiement signé est parti |
+| `pay_out_cash(id, reçu par)` | espèces : le caissier (`cash.pay_out`) les remet depuis sa session ouverte ; elles se déduisent des espèces attendues à la clôture |
+| `cancel_supplier_payment(id, motif)` | le comptable ou le directeur financier avant le départ ; ensuite le directeur financier seul, et pour des espèces tant que la session est ouverte |
+| `record_insurer_settlement(...)`, `decide_insurer_settlement(id, décision, motif)` | règlement d'un assureur réparti entre ses factures, avec les sommes abandonnées (perte) et une somme sans facture dans SIGAP ; confirmé par le directeur financier |
+| `record_funds_transfer(...)`, `decide_funds_transfer(id, décision, motif)` | argent passé de la caisse à la banque, du mobile money à la banque…, avec les frais ; confirmé par le directeur financier |
+| `treasury_accounts(site)`, `supplier_invoices_to_pay(site)`, `list_supplier_payments(...)`, `insurer_open_invoices(site, assureur)`, `list_insurer_settlements(site)`, `list_funds_transfers(site)` | lectures de la trésorerie (`treasury.view`) |
+| `cash_payments_to_make(site)`, `cash_session_payouts(session)` | lectures de la caisse : bons à payer, espèces remises pendant une session |
+| `supplier_invoice_payments(factures)`, `unpaid_supplier_invoices(site)` | lectures des achats (`purchasing.view`) : payé et en cours, factures pas encore soldées |
+
+Celui qui prépare ne signe pas et ne remet pas les espèces. Les espèces restent sous 100 000 FCFA (Code général des impôts, article 21), en tout par facture et par jour pour un même fournisseur. Un chèque rejeté ou un virement revenu s'annule avec un motif, et l'écriture d'annulation suit seule. Des espèces rendues après la clôture de la caisse passent par une écriture manuelle.
+
+Écritures : paiement 4011 au compte de trésorerie ; règlement d'assureur, trésorerie et 65111 (abandon) à 41112 ; mouvement, compte d'arrivée et 631 (frais) à compte de départ. Une seule caisse comptable (5711) sert à tous les guichets.
+
+Mise en service : créer les numérotations `SUPPLIER_PAYMENT` (PF), `INSURER_SETTLEMENT` (RA) et `FUNDS_TRANSFER` (VF) de chaque nouvel établissement dans `numbering_sequences`. La migration les crée pour ceux qui numérotent déjà leurs factures de fournisseurs.
