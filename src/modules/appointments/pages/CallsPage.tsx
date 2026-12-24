@@ -39,7 +39,7 @@ export function CallsPage() {
   const facilityId = user?.facilityId ?? ''
   const [params, setParams] = useSearchParams()
   // La page passe seule au jour suivant après minuit.
-  useNow()
+  const now = useNow()
   const tomorrow = addDays(todayIso(), 1)
   const query = useAppointments(facilityId, { from: tomorrow, to: addDays(tomorrow, DAYS_AHEAD - 1) })
   const days = Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(tomorrow, i))
@@ -54,7 +54,9 @@ export function CallsPage() {
   if (places.day !== day || unplaced.length > 0) {
     setPlaces({ ...places, day, groups: { ...placed, ...Object.fromEntries(unplaced.map((a) => [a.id, groupOf(a)])) } })
   }
-  const rows = all.filter((a) => placed[a.id])
+  // Un rendez-vous pris entre-temps s'ajoute à la fin de son groupe, sans décaler les autres.
+  const order = Object.keys(placed)
+  const rows = all.filter((a) => placed[a.id]).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
   const moved = rows.some((a) => !isUpcoming(a) || groupOf(a) !== placed[a.id])
   const here = `/rendez-vous/appels?jour=${day}`
 
@@ -87,7 +89,7 @@ export function CallsPage() {
           return list.length > 0 && (
             <section key={`${day}-${places.version}-${key}`} aria-label={title}>
               <h2 className="border-b border-slate-200 pb-1 font-semibold text-(--mod)">{title} ({list.length})</h2>
-              <ul className="divide-y divide-slate-100">{list.map((a) => <CallRow key={a.id} appointment={a} backTo={here} />)}</ul>
+              <ul className="divide-y divide-slate-100">{list.map((a) => <CallRow key={a.id} appointment={a} backTo={here} now={now} />)}</ul>
             </section>
           )
         })}
@@ -96,7 +98,7 @@ export function CallsPage() {
   )
 }
 
-function CallRow({ appointment: a, backTo }: { appointment: Appointment; backTo: string }) {
+function CallRow({ appointment: a, backTo, now }: { appointment: Appointment; backTo: string; now: number }) {
   const confirm = useConfirmAppointment()
   const call = useUnansweredCall()
   const busy = confirm.isPending || call.isPending
@@ -105,6 +107,8 @@ function CallRow({ appointment: a, backTo }: { appointment: Appointment; backTo:
   const open = isUpcoming(a)
   const waiting = open && a.status === 'SCHEDULED' && !deceased
   const name = `${a.last_name} ${a.first_name}`
+  // Un double clic ne compte pas deux appels ; on peut en noter un autre une minute plus tard.
+  const justCalled = a.last_call_at !== null && now - Date.parse(a.last_call_at) < 60_000
   const error = confirm.error ?? call.error
 
   const link = 'inline-flex min-h-9 items-center rounded-sm border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50'
@@ -130,8 +134,8 @@ function CallRow({ appointment: a, backTo }: { appointment: Appointment; backTo:
             <Button variant="module" disabled={busy} aria-label={`${name} viendra`} onClick={() => { call.reset(); confirm.mutate({ ...target, confirmed: true }) }}>Viendra</Button>
           )}
           {waiting && a.phone && (
-            <Button variant="outline" disabled={busy || call.isSuccess} aria-label={`${name} : pas de réponse`} onClick={() => { confirm.reset(); call.mutate(target) }}>
-              {call.isSuccess ? 'Appel noté' : 'Pas de réponse'}
+            <Button variant="outline" disabled={busy || justCalled} aria-label={`${name} : pas de réponse`} onClick={() => { confirm.reset(); call.mutate(target) }}>
+              {justCalled ? 'Appel noté' : 'Pas de réponse'}
             </Button>
           )}
           {!deceased && <Link to={reschedulePath(a.id, backTo)} className={link}>Déplacer</Link>}

@@ -72,7 +72,8 @@ export function HoursPage() {
 
   async function refresh() {
     const result = await query.refetch()
-    return result.isError ? undefined : result.data?.find((x) => x.practitioner_id === practitionerId)
+    if (result.isError) return undefined
+    return result.data?.find((x) => x.practitioner_id === practitionerId) ?? null
   }
   function reopen(text: string, saved: Practitioner) {
     setOpened((old) => ({ value: saved, version: (old?.version ?? 0) + 1 }))

@@ -20,7 +20,8 @@ interface Props {
   /** Dernière version relue. */
   current: Practitioner
   facilityId: string
-  refresh: () => Promise<Practitioner | undefined>
+  /** null : plus dans la liste (parti et agenda fermé) ; undefined : relecture impossible. */
+  refresh: () => Promise<Practitioner | null | undefined>
   onEdit: () => void
   onSaved: (message: string, saved: Practitioner) => void
 }
@@ -33,6 +34,7 @@ export function AgendaForm({ practitioner: opened, current, facilityId, refresh,
   const save = useSaveAgenda()
   const conflict = isConflict(save.error)
   // Après un conflit, l'utilisateur voit les horaires actuels et décide en connaissance de cause.
+  const notReread = conflict && save.variables?.updatedAt === current.updated_at
   const p = conflict ? current : opened
   const [serviceId, setServiceId] = useState(opened.service_id ?? '')
   const [slot, setSlot] = useState(opened.slot_minutes ?? 20)
@@ -59,7 +61,8 @@ export function AgendaForm({ practitioner: opened, current, facilityId, refresh,
       // Réponse perdue : l'enregistrement a pu passer. S'il est en base, c'est réussi.
       onError: async () => {
         const fresh = await refresh()
-        if (fresh && sameAgenda(fresh, input)) onSaved(message, fresh)
+        if (fresh === null && !input.active) onSaved(message, { ...p, is_active: false })
+        else if (fresh && sameAgenda(fresh, input)) onSaved(message, fresh)
       },
     })
   }
@@ -131,7 +134,8 @@ export function AgendaForm({ practitioner: opened, current, facilityId, refresh,
       {(error ?? save.error) && (
         <div role="alert" className="space-y-1 text-sm text-red-800">
           <p>{error ?? (conflict ? 'Ces horaires ont été modifiés entre-temps. Votre saisie n’est pas enregistrée.' : save.error?.message)}</p>
-          {conflict && (
+          {notReread && <button type="button" className="underline" onClick={() => void refresh()}>Horaires actuels non chargés : réessayer</button>}
+          {conflict && !notReread && (
             <p className="text-slate-900">
               Horaires actuels : {current.is_active ? summarizeHours(current.hours).join(' ; ') : 'agenda fermé'}.{' '}
               <button type="button" className="underline" onClick={() => onSaved('Voici les horaires actuels.', current)}>Repartir de ceux-là</button>
@@ -141,7 +145,7 @@ export function AgendaForm({ practitioner: opened, current, facilityId, refresh,
       )}
       <div className="flex flex-wrap gap-2">
         {p.receives && !closing && (
-          <Button type="submit" variant="module" disabled={save.isPending}>
+          <Button type="submit" variant="module" disabled={save.isPending || notReread}>
             {save.isPending ? 'Enregistrement…' : conflict ? 'Les remplacer par ma saisie' : p.agenda_id && !p.is_active ? 'Enregistrer et rouvrir l’agenda' : 'Enregistrer les horaires'}
           </Button>
         )}

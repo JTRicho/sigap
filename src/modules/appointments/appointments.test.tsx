@@ -400,10 +400,16 @@ describe('appels de la veille', () => {
     renderAt('/rendez-vous/appels')
     await userEvent.click(await screen.findByRole('button', { name: 'DOSSOU Aïcha viendra' }))
     expect(service.confirmAppointment.mock.calls[0][0]).toEqual({ id: 'a1', updatedAt: 'v1', confirmed: true })
+    service.listAppointments.mockResolvedValue([
+      appointment({ starts_at: at(TOMORROW, '08:00'), last_call_at: new Date().toISOString(), unanswered_calls: 1 }),
+      appointment({ id: 'a2', last_name: 'TOSSOU', starts_at: at(TOMORROW, '09:00'), phone: null }),
+      appointment({ id: 'a3', last_name: 'KOSSI', starts_at: at(TOMORROW, '10:00'), patient_status: 'DECEASED' }),
+    ])
     await userEvent.click(screen.getByRole('button', { name: 'DOSSOU Aïcha : pas de réponse' }))
     expect(service.recordUnansweredCall.mock.calls[0][0]).toEqual({ id: 'a1', updatedAt: 'v1' })
     // Un second clic trop rapide ne compte pas un second appel.
-    expect(await screen.findByRole('button', { name: 'DOSSOU Aïcha : pas de réponse' })).toBeDisabled()
+    expect(await screen.findByText(/1 appel sans réponse/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'DOSSOU Aïcha : pas de réponse' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'KOSSI Aïcha viendra' })).not.toBeInTheDocument()
     expect(screen.getByText(/n’appelez pas, annulez/)).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Sans téléphone' })).getByText(/TOSSOU/)).toBeInTheDocument()
@@ -517,6 +523,18 @@ describe('horaires et absences', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les horaires' }))
     expect(await screen.findByText(/Horaires enregistrés/)).toBeInTheDocument()
     expect(screen.queryByText('Vérifiez le réseau.')).not.toBeInTheDocument()
+  })
+
+  it('praticien parti, réponse perdue à la fermeture : la fermeture est reconnue', async () => {
+    loginAs(ACCUEIL)
+    service.listPractitioners.mockResolvedValue([practitioner({ hours: HOURS, receives: false })])
+    renderAt('/rendez-vous/horaires/u-med')
+    await userEvent.click(await screen.findByRole('button', { name: 'Fermer l’agenda…' }))
+    service.saveAgenda.mockRejectedValueOnce(new ServiceError('Vérifiez le réseau.'))
+    service.listPractitioners.mockResolvedValue([])
+    await userEvent.click(screen.getByRole('button', { name: 'Fermer l’agenda' }))
+    expect(await screen.findByText(/Agenda fermé : aucun nouveau/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Fermer/ })).not.toBeInTheDocument()
   })
 
   it('absence de plusieurs jours entiers, puis retrait confirmé', async () => {
