@@ -191,6 +191,10 @@ select lives_ok($$select public.decide_contract_term((pg_temp.term('Caisse')).id
 select pg_temp.login(21);
 select is(pg_temp.alert('Caisse'), 'PROPOSAL_REFUSED', 'les RH sont prévenues du refus');
 
+select throws_ok($$select public.record_departure((pg_temp.emp('Comptable')).id, (pg_temp.emp('Comptable')).hire_date, 'NO_SHOW', null, (pg_temp.emp('Comptable')).updated_at)$$, '22023', null, 'jamais venue : pas pour un agent en poste depuis des années');
+select lives_ok($$select public.record_departure((pg_temp.emp('Caisse')).id, current_date + 20, 'RESIGNATION', null, (pg_temp.emp('Caisse')).updated_at)$$, 'départ après un refus');
+select is(pg_temp.alert('Caisse'), null, 'plus rien à proposer à qui s''en va');
+
 -- Listes -----------------------------------------------------------------------
 select lives_ok($$select public.save_position(null, 'Kinésithérapeute', 'SUPERVISOR', true)$$, 'nouveau poste');
 select throws_ok($$select public.save_position(null, 'kinésithérapeute', 'SUPERVISOR', true)$$, '22023', null, 'poste en double refusé');

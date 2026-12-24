@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatDate, todayIso } from '@/core/format/dates'
-import { Badge } from '@/modules/purchasing/components/Parts'
+import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { useCancelTerm } from '../hooks/useHr'
@@ -39,6 +39,8 @@ export function ContractList({ contracts, canCancel = false }: { contracts: Cont
   if (contracts.length === 0) return <p className="text-slate-600">Aucun contrat.</p>
   const pending = contracts.some((c) => c.terms.some((t) => t.status === 'TO_VALIDATE'))
   return (
+    <>
+    {cancel.isError && <ErrorText>{cancel.error.message}</ErrorText>}
     <ul aria-label="Contrats" className="max-w-4xl space-y-3">
       {contracts.map((c) => {
         const last = canCancel && !pending && c.status === 'ACTIVE' ? c.terms.filter((t) => t.status === 'ACTIVE').at(-1) : undefined
@@ -51,15 +53,16 @@ export function ContractList({ contracts, canCancel = false }: { contracts: Cont
             </div>
             {c.trial_end_date && <p>Période d’essai jusqu’au {formatDate(c.trial_end_date)}.</p>}
             {c.ended_on && <p>{isRunning(c) ? 'S’arrêtera' : 'Arrêté'} le {formatDate(c.ended_on)}{c.end_reason && ` : ${c.end_reason}`}.</p>}
-            <ul className="space-y-1">{[...c.terms].reverse().map((t) => <TermLine key={t.id} contract={c} term={t} onCancel={t.id === last?.id && cancelling === null ? () => setCancelling(t.id) : null} />)}</ul>
+            <ul className="space-y-1">{[...c.terms].reverse().map((t) => <TermLine key={t.id} contract={c} term={t} onCancel={t.id === last?.id && cancelling !== last.id ? () => setCancelling(t.id) : null} />)}</ul>
             {last && cancelling === last.id && (
               <ReasonForm title="Annuler ce qui a été accepté" label="Pourquoi" placeholder="ex. un zéro de trop" submitLabel="Annuler" missing="Indiquez pourquoi vous annulez."
                 warning={last.term_number === 1 ? 'Ce contrat ne comptera plus. S’il en remplaçait un autre, l’ancien reprend.' : 'Ce salaire ne comptera plus : le précédent continue.'} onDone={() => setCancelling(null)}
-                action={{ mutateAsync: (reason) => cancel.mutateAsync({ termId: last.id, reason }), isPending: cancel.isPending, error: cancel.error }} />
+                action={{ mutateAsync: (reason) => cancel.mutateAsync({ termId: last.id, reason }), isPending: cancel.isPending, error: null }} />
             )}
           </li>
         )
       })}
     </ul>
+    </>
   )
 }

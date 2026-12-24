@@ -1218,8 +1218,8 @@ begin
   if p_date is null or p_date < v_row.hire_date or p_date > app.org_today(v_row.organization_id) + 180 then
     raise exception 'Le départ se note entre l''embauche et dans six mois au plus.' using errcode = '22023';
   end if;
-  if p_reason = 'NO_SHOW' and p_date <> v_row.hire_date then
-    raise exception 'Une personne jamais venue part à sa date d''embauche.' using errcode = '22023';
+  if p_reason = 'NO_SHOW' and (p_date <> v_row.hire_date or p_date < app.org_today(v_row.organization_id) - 60) then
+    raise exception '« Jamais venu(e) » se note à la date d''embauche, dans les 60 jours qui la suivent.' using errcode = '22023';
   end if;
   -- Une proposition sans réponse n'a plus d'objet.
   update public.contract_terms t set status = 'CANCELLED'
@@ -1421,13 +1421,14 @@ begin
     from present p
     -- Déjà signalé comme contrat fini, ou contrat accepté qui commence bientôt.
     where p.term_id is null and not exists (select 1 from public.employment_contracts c where c.employee_id = p.id and c.status = 'ACTIVE'
-                                                                                           and (c.end_date < v_today or c.start_date > v_today))
+                                                                                           and (c.end_date < v_today or c.start_date between v_today + 1 and v_today + 15))
+      and p.departure_date is null
     union all
     -- Refus récent, sans nouvelle proposition depuis.
     select 'PROPOSAL_REFUSED', s.id, null, x.decision_note::text
     from staff s cross join lateral (select t.status, t.decision_note, t.decided_at from public.employment_contracts c join public.contract_terms t on t.contract_id = c.id
                                      where c.employee_id = s.id order by t.created_at desc, t.term_number desc limit 1) x
-    where v_salary and not s.gone and x.status = 'REFUSED' and x.decided_at > now() - interval '30 days'
+    where v_salary and s.departure_date is null and x.status = 'REFUSED' and x.decided_at > now() - interval '30 days'
     union all
     select case when q.expires_on < v_today then 'QUALIFICATION_EXPIRED' else 'QUALIFICATION_ENDING' end, p.id, q.expires_on, q.title::text
     from present p join public.employee_qualifications q on q.employee_id = p.id and q.is_active and q.expires_on <= v_today + 60

@@ -155,7 +155,7 @@ export function DepartureForm({ employee, onDone }: FormProps) {
       <p className="text-sm">Le contrat s’arrête ce jour-là et une proposition en attente est annulée. Le dossier reste. L’agent voit cette date dans son propre dossier : prévenez-le d’abord. Le compte SIGAP, lui, se ferme à part : demandez-le à l’administrateur.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <TextField label="Dernier jour de travail" type="date" min={first.hire_date} disabled={reason === 'NO_SHOW'} value={date} onChange={(e) => setDate(e.target.value)} />
-        <SelectField label="Raison" placeholder="Choisir" value={reason} options={options(DEPARTURE_LABELS)} onChange={(e) => { setReason(e.target.value); if (e.target.value === 'NO_SHOW') setDate(first.hire_date) }} />
+        <SelectField label="Raison" placeholder="Choisir" value={reason} options={options(DEPARTURE_LABELS)} onChange={(e) => { setReason(e.target.value); if (e.target.value === 'NO_SHOW') setDate(first.hire_date); else if (reason === 'NO_SHOW') setDate('') }} />
         <TextField label="Remarque" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       {message && <ErrorText>{message}</ErrorText>}
