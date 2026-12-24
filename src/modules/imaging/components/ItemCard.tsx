@@ -1,9 +1,12 @@
 import { useCallback, useState } from 'react'
 import { useCan } from '@/core/auth/useAuth'
-import { formatDayTime } from '@/core/format/dates'
+import { formatFullDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { useMarkNotDone, usePregnancyCheck, useRedoExam, useRestoreItem } from '../hooks/useImaging'
 import type { ImagingItemDetail, ImagingPerformance } from '../types'
+import { AttachFiles } from './AttachFiles'
+import { FileList } from './FileList'
+import { currentFiles } from './fileRules'
 import { ITEM_STATUS_LABELS, examLabel } from './imagingDisplay'
 import { PerformForm } from './PerformForm'
 import { ReasonForm } from './ReasonForm'
@@ -22,10 +25,10 @@ function PerformanceLine({ p }: { p: ImagingPerformance }) {
   ].filter(Boolean)
   return (
     <div className="text-xs text-slate-700">
-      <p>Réalisé le {formatDayTime(p.performed_at)}{p.performed_by_name ? ` par ${p.performed_by_name}` : ''}{facts.length > 0 ? ` · ${facts.join(' · ')}` : ''}</p>
+      <p>Réalisé le {formatFullDayTime(p.performed_at)}{p.performed_by_name ? ` par ${p.performed_by_name}` : ''}{facts.length > 0 ? ` · ${facts.join(' · ')}` : ''}</p>
       {p.note && <p className="text-sm text-slate-900"><strong>Remarque du manipulateur :</strong> {p.note}</p>}
       {p.status === 'REJECTED' && (
-        <p className="font-semibold text-red-800">À refaire{p.rejected_at ? `, noté le ${formatDayTime(p.rejected_at)}` : ''} : {p.reject_reason}</p>
+        <p className="font-semibold text-red-800">À refaire{p.rejected_at ? `, noté le ${formatFullDayTime(p.rejected_at)}` : ''} : {p.reject_reason}</p>
       )}
     </div>
   )
@@ -41,7 +44,7 @@ interface Props {
   payable: boolean
   waitingReason: string
   active: boolean
-  /** Un compte rendu non enregistré est à l'écran (l'écran prévient avant de partir). */
+  /** Un compte rendu ou des images non enregistrés sont à l'écran (l'écran prévient avant de partir). */
   onDirty: (itemId: string, dirty: boolean) => void
 }
 
@@ -66,6 +69,10 @@ export function ItemCard({ item, patientId, facilityId, patientLine, clinicalInf
   const redo = useRedoExam()
   const notDone = useMarkNotDone()
   const restore = useRestoreItem()
+  const [pendingFiles, setPendingFiles] = useState(0)
+  const filesPending = useCallback((n: number) => { setPendingFiles(n); onDirty(`${id}:files`, n > 0) }, [id, onDirty])
+  const heading = `${patientLine} · ${examLabel(item.exam_name, item.side)}`
+  const filesOf = (performanceId: string | null) => item.files.filter((f) => f.performance_id === performanceId)
   const ref = { itemId: item.id, expectedUpdatedAt: item.updated_at }
   const performance = item.performances.find((p) => p.id === item.performance_id)
   const rejected = item.performances.filter((p) => p.status === 'REJECTED')
@@ -127,12 +134,18 @@ export function ItemCard({ item, patientId, facilityId, patientLine, clinicalInf
       )}
       {report && !showCorrection && <ReportView report={report} />}
 
+      {performance && <FileList files={filesOf(performance.id)} heading={heading} canWithdraw={canReport} />}
+      {performance && canReport && (
+        <AttachFiles key={performance.id} itemId={item.id} performanceId={performance.id} patientLine={patientLine}
+          count={currentFiles(item).length} onPending={filesPending} />
+      )}
+
       {writing && (
-        <ReportForm key={`draft-${reload}`} item={item} current={draft} patientLine={patientLine} clinicalInfo={clinicalInfo}
+        <ReportForm key={`draft-${reload}`} item={item} current={draft} patientLine={patientLine} clinicalInfo={clinicalInfo} pendingFiles={pendingFiles}
           onDirty={reportDirty} onReload={drop} />
       )}
       {showCorrection && (
-        <ReportForm key={`correct-${reload}`} item={item} current={report} correcting patientLine={patientLine} clinicalInfo={clinicalInfo}
+        <ReportForm key={`correct-${reload}`} item={item} current={report} correcting patientLine={patientLine} clinicalInfo={clinicalInfo} pendingFiles={pendingFiles}
           onDirty={reportDirty} onDone={closeCorrection} onReload={() => { closeCorrection(); drop() }} />
       )}
       {panel === 'perform' && item.status === 'PENDING' && canPerform && payable && (
@@ -153,6 +166,8 @@ export function ItemCard({ item, patientId, facilityId, patientLine, clinicalInf
             {item.status === 'VALIDATED'
               ? <strong>Le compte rendu validé sera ANNULÉ. Prévenez le médecin qui l’a peut-être déjà lu.</strong>
               : item.status === 'REPORTED' ? <strong>Le brouillon du compte rendu sera effacé.</strong> : 'Le patient ne paie pas une deuxième fois.'}
+            {pendingFiles > 0 && <strong> Les fichiers choisis ne seront pas joints.</strong>}
+            {performance && currentFiles(item).length > 0 && ' Les images déjà jointes restent dans l’historique : si elles sont d’un autre patient, retirez-les.'}
             {dirty && <strong> Le texte pas encore enregistré sera perdu aussi.</strong>}
           </p>
         </ReasonForm>
@@ -181,7 +196,12 @@ export function ItemCard({ item, patientId, facilityId, patientLine, clinicalInf
         <details className="text-sm">
           <summary className="cursor-pointer text-(--mod) underline">Historique de cet examen</summary>
           <div className="mt-2 space-y-2">
-            {rejected.map((p) => <PerformanceLine key={p.id} p={p} />)}
+            {rejected.map((p) => (
+              <div key={p.id} className="space-y-1">
+                <PerformanceLine p={p} />
+                <FileList files={filesOf(p.id)} heading={heading} warning="Examen noté « à refaire » : ne tenez plus compte de ces images." canWithdraw={canReport} />
+              </div>
+            ))}
             {[...oldReports].reverse().map((r) => <ReportView key={r.id} report={r} cancelled={isCancelledReport(item, r)} replaced />)}
           </div>
         </details>

@@ -1337,6 +1337,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"imaging_files": {
+                  Row: {
+                    "added_at": string,"added_by": string,"created_at": string,"created_by": string | null,"facility_id": string,"file_name": string,"id": string,"imaging_order_item_id": string,"mime_type": string,"organization_id": string,"performance_id": string,"size_bytes": number,"status": string,"storage_path": string,"updated_at": string,"updated_by": string | null,"withdraw_reason": string | null,"withdrawn_at": string | null,"withdrawn_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_at"?: string,"added_by": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"file_name": string,"id"?: string,"imaging_order_item_id": string,"mime_type": string,"organization_id": string,"performance_id": string,"size_bytes": number,"status"?: string,"storage_path": string,"updated_at"?: string,"updated_by"?: string | null,"withdraw_reason"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Update: {
+                    "added_at"?: string,"added_by"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"file_name"?: string,"id"?: string,"imaging_order_item_id"?: string,"mime_type"?: string,"organization_id"?: string,"performance_id"?: string,"size_bytes"?: number,"status"?: string,"storage_path"?: string,"updated_at"?: string,"updated_by"?: string | null,"withdraw_reason"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "imaging_files_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_files_item"
+      columns: ["imaging_order_item_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "imaging_order_items"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "imaging_files_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "imaging_files_performance"
+      columns: ["performance_id","imaging_order_item_id"]
+isOneToOne: false
+      referencedRelation: "imaging_performances"
+      referencedColumns: ["id","imaging_order_item_id"]
+    },{
+      foreignKeyName: "imaging_files_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"imaging_order_items": {
                   Row: {
                     "created_at": string,"created_by": string | null,"facility_id": string,"id": string,"imaging_exam_id": string,"imaging_order_id": string,"not_done_at": string | null,"not_done_by": string | null,"not_done_reason": string | null,"organization_id": string,"performance_id": string | null,"side": string | null,"status": string,"updated_at": string,"updated_by": string | null,"version": number
@@ -4978,6 +5022,34 @@ isOneToOne: false
               "absent": boolean,"ends_at": string,"starts_at": string,"taken": boolean
             }[]
                            },
+"attach_imaging_file":
+{ Args: { "p_file_name": string,"p_item_id": string,"p_path": string }; Returns: {
+              "added_at": string,
+"added_by": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"file_name": string,
+"id": string,
+"imaging_order_item_id": string,
+"mime_type": string,
+"organization_id": string,
+"performance_id": string,
+"size_bytes": number,
+"status": string,
+"storage_path": string,
+"updated_at": string,
+"updated_by": string | null,
+"withdraw_reason": string | null,
+"withdrawn_at": string | null,
+"withdrawn_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_files"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "bed_board":
 { Args: { "p_facility_id": string }; Returns: {
               "admission_id": string,"admission_number": string,"admission_status": string,"admitted_at": string,"attending_doctor_name": string,"bed_code": string,"bed_id": string,"bed_status": string,"bed_status_reason": string,"bed_type": string,"bed_updated_at": string,"expected_discharge_date": string,"occupancy": string,"occupied_since": string,"patient_birth_date": string,"patient_birth_estimated": boolean,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_middle_name": string,"patient_number": string,"room_code": string,"room_floor": string,"room_id": string,"room_name": string,"room_type": string,"service_id": string,"service_name": string
@@ -10440,6 +10512,34 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "lab_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"withdraw_imaging_file":
+{ Args: { "p_file_id": string,"p_reason": string }; Returns: {
+              "added_at": string,
+"added_by": string,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"file_name": string,
+"id": string,
+"imaging_order_item_id": string,
+"mime_type": string,
+"organization_id": string,
+"performance_id": string,
+"size_bytes": number,
+"status": string,
+"storage_path": string,
+"updated_at": string,
+"updated_by": string | null,
+"withdraw_reason": string | null,
+"withdrawn_at": string | null,
+"withdrawn_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "imaging_files"
         isOneToOne: true
         isSetofReturn: false
       } },

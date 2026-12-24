@@ -1,16 +1,20 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
+import { AuthProvider } from '@/core/auth/AuthProvider'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
+import { ImagingOrdersCard } from './components/ImagingOrdersCard'
+import { fileProblem } from './components/fileRules'
 import { imagingRequestPath } from './components/imagingPaths'
 import * as imagingService from './services/imagingService'
-import type { ImagingExamChoice, ImagingItemDetail, ImagingOrderDetail, ImagingReport } from './types'
+import type { ImagingExamChoice, ImagingFile, ImagingItemDetail, ImagingOrderDetail, ImagingReport } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -25,7 +29,7 @@ vi.mock('./services/imagingService', () => ({
   cancelOrder: vi.fn(), listForPatient: vi.fn(), getOrder: vi.fn(), getOrderBilling: vi.fn(), getWorklist: vi.fn(),
   scheduleOrder: vi.fn(), performExam: vi.fn(), redoExam: vi.fn(), markNotDone: vi.fn(), restoreItem: vi.fn(), saveReport: vi.fn(),
   validateReport: vi.fn(), correctReport: vi.fn(), listCatalogExams: vi.fn(), listImagingServices: vi.fn(), saveExam: vi.fn(),
-  listToRead: vi.fn(), markSeen: vi.fn(),
+  listToRead: vi.fn(), markSeen: vi.fn(), attachFile: vi.fn(), downloadFile: vi.fn(), withdrawFile: vi.fn(),
 }))
 
 const auth = vi.mocked(authService)
@@ -70,7 +74,7 @@ const EXAMS: ImagingExamChoice[] = [
 function itemOf(over: Partial<ImagingItemDetail> = {}): ImagingItemDetail {
   return {
     id: 'i1', status: 'PENDING', side: null, version: 1, not_done_reason: null, exam_id: 'e-tho', exam_name: 'Radiographie du thorax',
-    preparation: null, uses_contrast: false, critical: false, updated_at: 'v1', performance_id: null, performances: [], reports: [],
+    preparation: null, uses_contrast: false, critical: false, conclusion: null, files: [], updated_at: 'v1', performance_id: null, performances: [], reports: [],
     exam: { modality: 'XRAY', uses_radiation: true, uses_contrast: false, report_technique: 'Cliché de face.', report_findings: 'Cœur ___.', report_conclusion: 'Normal.' },
     ...over,
   }
@@ -87,6 +91,11 @@ function reportOf(over: Partial<ImagingReport> = {}): ImagingReport {
     id: 'r1', version: 1, performance_id: 'pf1', technique: null, findings: 'Poumons clairs', conclusion: 'Thorax normal', is_critical: false,
     critical_notice: null, correction_reason: null, validated_at: '2026-12-23T10:00:00Z', validated_by_name: 'Dr Radio', written_by_name: 'Dr Radio', ...over,
   } as ImagingReport
+}
+
+function fileOf(over: Partial<ImagingFile> = {}): ImagingFile {
+  return { id: 'f-1', performance_id: 'pf1', storage_path: 'pf1/a.jpg', file_name: 'thorax.jpg', mime_type: 'image/jpeg', size_bytes: 1_572_864,
+    status: 'ACTIVE', added_at: '2026-12-24T09:00:00Z', withdrawn_at: null, withdraw_reason: null, ...over }
 }
 
 const ORDER = {
@@ -567,7 +576,7 @@ describe('lecture par le médecin', () => {
     await userEvent.click(screen.getByRole('button', { name: 'J’ai vu les comptes rendus' }))
     await waitFor(() => expect(service.markSeen).toHaveBeenCalled())
     expect(service.markSeen.mock.calls[0][0]).toEqual({ orderId: 'io1',
-      seen: [{ id: 'i1', status: 'VALIDATED', version: 1 }, { id: 'i3', status: 'PENDING', version: 2 }] })
+      seen: [{ id: 'i1', status: 'VALIDATED', version: 1, files: [] }, { id: 'i3', status: 'PENDING', version: 2, files: [] }] })
   })
 
   it('un autre médecin confirme avant ; la radiologie ne peut pas marquer « vu »', async () => {
@@ -626,5 +635,125 @@ describe('lecture par le médecin', () => {
     expect(screen.getByText(/COMPTE RENDU PARTIEL/)).toBeInTheDocument()
     expect(screen.queryByText('Ancien texte')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Imprimer' })).toBeInTheDocument()
+  })
+})
+
+describe('images jointes', () => {
+  const jpg = (name = 'thorax.jpg') => new File(['x'], name, { type: 'image/jpeg' })
+  function open(over: object, user = RADIO, path = '/radiologie/demandes/io1') {
+    loginAs(user)
+    service.getOrder.mockResolvedValue({ ...ORDER, status: 'IN_PROGRESS', ...over } as ImagingOrderDetail)
+    return renderAt(path)
+  }
+
+  it('type, taille : refus avant l’envoi', () => {
+    expect(fileProblem({ name: 'a.JPG', type: '', size: 5 })).toBeNull()
+    expect(fileProblem({ name: 'a.dcm', type: '', size: 5 })).toMatch(/pas accepté/)
+    expect(fileProblem({ name: 'a.jpg', type: 'text/html', size: 5 })).toMatch(/pas accepté/)
+    expect(fileProblem({ name: 'a.pdf', type: 'application/pdf', size: 0 })).toBe('fichier vide')
+    expect(fileProblem({ name: 'a.pdf', type: 'application/pdf', size: 20 * 1024 * 1024 + 1 })).toMatch(/20 Mo/)
+  })
+
+  it('le radiologue choisit, vérifie le patient, joint ; après un échec, le nouvel essai garde le même chemin', async () => {
+    open({ items: [itemOf(PERFORMED)] })
+    await screen.findByRole('button', { name: 'Joindre des images ou un PDF' })
+    await userEvent.upload(screen.getByLabelText('Fichiers à joindre'), [jpg('face.jpg'), jpg('profil.jpg')])
+    expect(screen.getByText(/Vérifiez que ces fichiers sont bien de : .*DOSSOU/)).toBeInTheDocument()
+    expect(service.attachFile).not.toHaveBeenCalled()
+    service.attachFile.mockResolvedValueOnce().mockRejectedValueOnce(new ServiceError('Le fichier n’est pas parti.')).mockResolvedValueOnce()
+    await userEvent.click(screen.getByRole('button', { name: 'Joindre au dossier du patient' }))
+    expect(await screen.findByText('Le fichier n’est pas parti.')).toBeInTheDocument()
+    expect(screen.queryByText('face.jpg')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Joindre au dossier du patient' }))
+    await waitFor(() => expect(screen.queryByText('profil.jpg')).not.toBeInTheDocument())
+    const calls = service.attachFile.mock.calls.map(([c]) => c)
+    expect(calls).toHaveLength(3)
+    expect(calls[0]).toMatchObject({ itemId: 'i1', mime: 'image/jpeg' })
+    expect(calls[0].path).toMatch(/^pf1\/[0-9a-f-]{36}\.jpg$/)
+    expect(calls[2].path).toBe(calls[1].path)
+  })
+
+  it('fichiers choisis mais pas joints : quitter demande confirmation', async () => {
+    const router = open({ items: [itemOf(PERFORMED)] }, RADIO, '/radiologie/demandes/io1?retour=%2Fradiologie')
+    await screen.findByRole('button', { name: 'Joindre des images ou un PDF' })
+    await userEvent.upload(screen.getByLabelText('Fichiers à joindre'), jpg())
+    await userEvent.click(screen.getByRole('link', { name: 'Retour' }))
+    expect(await screen.findByText(/pas encore tous joints au dossier/)).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/radiologie/demandes/io1')
+  })
+
+  it('le médecin ouvre l’image, sans pouvoir joindre ni retirer ; un fichier retiré garde son motif', async () => {
+    const create = vi.fn(() => 'blob:x')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() }))
+    service.downloadFile.mockResolvedValue(new Blob(['x']))
+    service.markSeen.mockResolvedValue()
+    open({ items: [itemOf({ ...PERFORMED, status: 'VALIDATED', reports: [reportOf()], files: [
+      fileOf(), fileOf({ id: 'f-2', file_name: 'faux.jpg', status: 'WITHDRAWN', withdrawn_at: '2026-12-24T10:00:00Z', withdraw_reason: 'Autre patient' })] })] }, MEDECIN)
+    await userEvent.click(await screen.findByRole('button', { name: 'Voir thorax.jpg' }))
+    expect(await screen.findByRole('img', { name: 'thorax.jpg' })).toHaveAttribute('src', 'blob:x')
+    expect(screen.getByRole('dialog')).toHaveTextContent(/DOSSOU.*Radiographie du thorax/)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText(/Fichier retiré.*Autre patient/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retirer/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Joindre/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'J’ai vu les comptes rendus' }))
+    await waitFor(() => expect(service.markSeen).toHaveBeenCalled())
+    expect(service.markSeen.mock.calls[0][0].seen).toEqual([{ id: 'i1', status: 'VALIDATED', version: 1, files: ['f-1'] }])
+  })
+
+  it('retirer demande un motif', async () => {
+    service.withdrawFile.mockResolvedValue()
+    open({ items: [itemOf({ ...PERFORMED, files: [fileOf()] })] })
+    await userEvent.click(await screen.findByRole('button', { name: 'Retirer thorax.jpg' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer le fichier' }))
+    expect(service.withdrawFile).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByLabelText('Pourquoi ce fichier est retiré'), 'Autre patient')
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer le fichier' }))
+    await waitFor(() => expect(service.withdrawFile).toHaveBeenCalled())
+    expect(service.withdrawFile.mock.calls[0][0]).toEqual({ fileId: 'f-1', reason: 'Autre patient' })
+  })
+
+  it('valider en oubliant des fichiers choisis : rappel dans la confirmation', async () => {
+    open({ items: [itemOf({ ...PERFORMED, status: 'REPORTED', reports: [reportOf({ validated_at: null })] })] })
+    await screen.findByRole('button', { name: 'Joindre des images ou un PDF' })
+    await userEvent.upload(screen.getByLabelText('Fichiers à joindre'), jpg())
+    await userEvent.click(screen.getByRole('button', { name: 'Valider le compte rendu' }))
+    expect(await screen.findByText(/1 fichier choisi n’est pas encore joint/)).toBeInTheDocument()
+  })
+
+  it('page quittée pendant l’envoi : les fichiers suivants ne partent pas', async () => {
+    let done = () => {}
+    service.attachFile.mockImplementationOnce(() => new Promise((resolve) => { done = () => resolve() }))
+    open({ items: [itemOf(PERFORMED)] }, RADIO, '/radiologie/demandes/io1?retour=%2Fradiologie')
+    await screen.findByRole('button', { name: 'Joindre des images ou un PDF' })
+    await userEvent.upload(screen.getByLabelText('Fichiers à joindre'), [jpg('a.jpg'), jpg('b.jpg')])
+    await userEvent.click(screen.getByRole('button', { name: 'Joindre au dossier du patient' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Retour' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Quitter sans joindre' }))
+    await waitFor(() => expect(screen.queryByText('a.jpg')).not.toBeInTheDocument())
+    expect(service.attachFile.mock.calls[0][0].signal.aborted).toBe(true)
+    done()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(service.attachFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('image ajoutée après la validation : le médecin en est averti', async () => {
+    open({ items: [itemOf({ ...PERFORMED, status: 'VALIDATED', reports: [reportOf()], files: [fileOf()] })] }, MEDECIN)
+    expect(await screen.findByText(/ajouté après le compte rendu/)).toBeInTheDocument()
+  })
+
+  it('dossier du patient : conclusion et image ; examen annulé puis non réalisé, sans faire attendre un résultat', async () => {
+    loginAs(MEDECIN)
+    service.listForPatient.mockResolvedValue([{ ...ORDER, status: 'COMPLETED', items: [
+      itemOf({ ...PERFORMED, status: 'VALIDATED', conclusion: 'Thorax normal', files: [fileOf()] }),
+      itemOf({ id: 'i2', exam_name: 'Radiographie du genou', status: 'NOT_DONE', version: 2, not_done_reason: 'Panne' })] } as never])
+    render(<QueryClientProvider client={new QueryClient()}><AuthProvider><MemoryRouter>
+      <ImagingOrdersCard patientId="p1" deceased={false} /></MemoryRouter></AuthProvider></QueryClientProvider>)
+    expect(await screen.findByText('Thorax normal')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Voir thorax.jpg' })).toBeInTheDocument()
+    expect(screen.getByText(/ANNULÉ/)).toBeInTheDocument()
+    expect(screen.queryByText(/attendre le nouveau/)).not.toBeInTheDocument()
+    expect(screen.getByText(/non réalisé \(Panne\)/)).toBeInTheDocument()
   })
 })

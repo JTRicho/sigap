@@ -18,6 +18,8 @@ interface Props {
   patientLine: string
   /** Motif de la demande, sous les yeux pendant la rédaction. */
   clinicalInfo: string
+  /** Images ou PDF choisis mais pas encore joints à l'examen. */
+  pendingFiles?: number
   /** Un texte non enregistré est à l'écran : ne pas fermer sans prévenir. */
   onDirty: (dirty: boolean) => void
   onDone?: () => void
@@ -34,7 +36,7 @@ function textOf(r: ImagingReport | undefined, correcting: boolean): ReportText {
 }
 
 /** Rédaction du compte rendu : brouillon, validation confirmée, ou correction après validation. */
-export function ReportForm({ item, current, correcting = false, patientLine, clinicalInfo, onDirty, onDone, onReload }: Props) {
+export function ReportForm({ item, current, correcting = false, patientLine, clinicalInfo, pendingFiles = 0, onDirty, onDone, onReload }: Props) {
   const save = useSaveReport()
   const validate = useValidateReport()
   const correct = useCorrectReport()
@@ -210,6 +212,11 @@ export function ReportForm({ item, current, correcting = false, patientLine, cli
             {correcting ? 'Publier la correction' : 'Valider le compte rendu'} : <strong>{title}</strong>, pour <strong>{patientLine}</strong>.
             Le médecin pourra le lire, et le texte ne changera plus sans une correction.
           </p>
+          {pendingFiles > 0 && (
+            <p className="font-semibold text-red-900">
+              Attention : {pendingFiles === 1 ? '1 fichier choisi n’est pas encore joint' : `${pendingFiles} fichiers choisis ne sont pas encore joints`} à cet examen. Cliquez d’abord sur « Joindre au dossier du patient », plus haut.
+            </p>
+          )}
           {contradiction && (
             <p className="font-semibold text-red-900">
               Attention : les résultats sont encore ceux du modèle normal, sans changement, mais la conclusion est différente. Vérifiez qu’ils disent la même chose.

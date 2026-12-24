@@ -1,19 +1,23 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
-import { examLabel } from '../components/imagingDisplay'
+import { PATIENT_ORDERS_LIMIT, examLabel } from '../components/imagingDisplay'
+import type { ImagingMime } from '../components/fileRules'
 import { isRetracted } from '../components/seenRules'
 import { prescriberLabel } from '@/modules/laboratory/services/labService'
 import type {
-  ImagingCatalogExam, ImagingExamChoice, ImagingItemDetail, ImagingItemInput, ImagingItemStatus, ImagingModality, ImagingOrder,
+  ImagingCatalogExam, ImagingExamChoice, ImagingFile, ImagingItemDetail, ImagingItemInput, ImagingItemStatus, ImagingModality, ImagingOrder,
   ImagingOrderBilling, ImagingOrderDetail, ImagingOrderRow, ImagingOrigin, ImagingPerformance, ImagingPregnancyAnswer, ImagingPriority,
   ImagingReport, ImagingServiceChoice, ImagingSide, ImagingToRead, ImagingWorklistRow, PregnancyCheck,
 } from '../types'
 
+const FILES_SELECT = 'files:imaging_files!imaging_files_item'
+  + '(id, performance_id, storage_path, file_name, mime_type, size_bytes, status, added_at, withdrawn_at, withdraw_reason)'
 const ORDER_SELECT =
   '*, prescriber:profiles!imaging_orders_prescriber_id_fkey(display_name), '
-  + 'imaging_order_items(id, status, side, version, not_done_reason, imaging_exams(id, name, uses_contrast, preparation, display_order), '
-  + 'reports:imaging_reports!imaging_reports_item(version, is_critical))'
+  + 'imaging_order_items(id, status, side, version, not_done_reason, performance_id, '
+  + 'imaging_exams(id, name, uses_contrast, preparation, display_order), '
+  + `reports:imaging_reports!imaging_reports_item(version, is_critical, conclusion), ${FILES_SELECT})`
 
 interface OrderJoin extends ImagingOrderRow {
   prescriber: { display_name: string } | null
@@ -24,7 +28,9 @@ interface OrderJoin extends ImagingOrderRow {
     version: number
     not_done_reason: string | null
     imaging_exams: { id: string; name: string; uses_contrast: boolean; preparation: string | null; display_order: number }
-    reports: { version: number; is_critical: boolean }[]
+    performance_id: string | null
+    reports: { version: number; is_critical: boolean; conclusion: string | null }[]
+    files: ImagingFile[]
   }[]
 }
 
@@ -51,6 +57,9 @@ function toOrder({ prescriber, imaging_order_items, ...row }: OrderJoin): Imagin
         uses_contrast: i.imaging_exams.uses_contrast,
         preparation: i.imaging_exams.preparation,
         critical: isCritical(i),
+        conclusion: i.status === 'VALIDATED' ? i.reports.find((r) => r.version === i.version)?.conclusion ?? null : null,
+        performance_id: i.performance_id,
+        files: [...i.files].sort((a, b) => a.added_at.localeCompare(b.added_at)),
       })),
   }
 }
@@ -152,7 +161,7 @@ export async function listForPatient(patientId: string): Promise<ImagingOrder[]>
     .select(ORDER_SELECT)
     .eq('patient_id', patientId)
     .order('requested_at', { ascending: false })
-    .limit(50)
+    .limit(PATIENT_ORDERS_LIMIT)
   if (error) throw toServiceError(error)
   return (data as unknown as OrderJoin[]).map(toOrder)
 }
@@ -166,12 +175,11 @@ const DETAIL_SELECT =
   + `performances:imaging_performances!imaging_performances_item(*, performer:${NAME('imaging_performances_performed_by_fkey')}, `
   + `rejecter:${NAME('imaging_performances_rejected_by_fkey')}), `
   + `reports:imaging_reports!imaging_reports_item(*, writer:${NAME('imaging_reports_written_by_fkey')}, `
-  + `validator:${NAME('imaging_reports_validated_by_fkey')}))`
+  + `validator:${NAME('imaging_reports_validated_by_fkey')}), ${FILES_SELECT})`
 
 type Named = { display_name: string } | null
 type DetailItemJoin = Omit<OrderJoin['imaging_order_items'][number], 'reports'> & {
   updated_at: string
-  performance_id: string | null
   imaging_exams: ImagingItemDetail['exam']
   performances: (Omit<ImagingPerformance, 'performed_by_name' | 'rejected_by_name'> & { performer: Named; rejecter: Named })[]
   reports: (Omit<ImagingReport, 'written_by_name' | 'validated_by_name'> & { writer: Named; validator: Named })[]
@@ -194,7 +202,6 @@ export async function getOrder(orderId: string): Promise<ImagingOrderDetail | nu
       return {
         ...item,
         updated_at: i.updated_at,
-        performance_id: i.performance_id,
         exam: i.imaging_exams,
         performances: i.performances
           .map(({ performer, rejecter, ...p }) => ({ ...p, performed_by_name: performer?.display_name ?? null, rejected_by_name: rejecter?.display_name ?? null }))
@@ -436,7 +443,54 @@ export async function listToRead(facilityId: string, prescriberId: string | null
 }
 
 /** Le médecin renvoie ce qu'il a lu ; refus (40001) si la radiologie a changé quelque chose entre-temps. */
-export async function markSeen(input: { orderId: string; seen: { id: string; status: string; version: number }[] }): Promise<void> {
+export async function markSeen(input: { orderId: string; seen: { id: string; status: string; version: number; files: string[] }[] }): Promise<void> {
   const { error } = await getSupabase().rpc('mark_imaging_results_seen', { p_order_id: input.orderId, p_seen: input.seen })
+  if (error) throw toServiceError(error)
+}
+
+const BUCKET = 'imaging'
+
+export interface AttachFileInput {
+  itemId: string
+  /** Choisi par l'écran, le même à chaque essai. */
+  path: string
+  file: File
+  mime: ImagingMime
+  /** Interrompu (page quittée, « Arrêter ») : le fichier n'est pas rattaché. */
+  signal: AbortSignal
+}
+
+/** Envoie le fichier dans l'espace privé, puis le rattache à l'examen. Rejouable sans doublon. */
+export async function attachFile({ itemId, path, file, mime, signal }: AttachFileInput): Promise<void> {
+  // Le service de fichiers lit le type porté par le contenu : certains postes ne le donnent pas.
+  const content = file.slice(0, file.size, mime)
+  const { error: uploadError } = await getSupabase().storage.from(BUCKET).upload(path, content, { contentType: mime, upsert: false, cacheControl: '0' })
+  // Déjà arrivé lors d'un essai précédent (réponse perdue) : il reste à le rattacher.
+  if (uploadError && !isDuplicate(uploadError)) throw uploadProblem(uploadError)
+  if (signal.aborted) throw new ServiceError('Envoi arrêté : ce fichier n’est pas joint.')
+  const { error } = await getSupabase().rpc('attach_imaging_file', { p_item_id: itemId, p_path: path, p_file_name: file.name.slice(-200) })
+  if (error) throw toServiceError(error)
+}
+
+type StorageFailure = { message: string; status?: number; statusCode?: string }
+const isDuplicate = (e: StorageFailure) => e.statusCode === '409' || e.status === 409
+
+function uploadProblem(e: StorageFailure): ServiceError {
+  const code = e.statusCode ?? String(e.status ?? '')
+  if (code === '413') return new ServiceError('Fichier trop lourd : 20 Mo au plus.')
+  if (code === '415') return new ServiceError('Type de fichier refusé : seulement JPEG, PNG ou PDF.')
+  if (code === '403') return new ServiceError('Envoi refusé : l’examen a peut-être changé. Rechargez la page.')
+  return new ServiceError('Le fichier n’est pas parti. Vérifiez le réseau puis réessayez.')
+}
+
+/** Contenu d'un fichier joint, sans copie gardée par le navigateur ; l'espace privé vérifie les droits à chaque ouverture. */
+export async function downloadFile(path: string): Promise<Blob> {
+  const { data, error } = await getSupabase().storage.from(BUCKET).download(path, {}, { cache: 'no-store' })
+  if (error) throw new ServiceError('Impossible d’ouvrir ce fichier : il a peut-être été retiré, ou le réseau est coupé.')
+  return data
+}
+
+export async function withdrawFile(input: { fileId: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('withdraw_imaging_file', { p_file_id: input.fileId, p_reason: input.reason.trim() })
   if (error) throw toServiceError(error)
 }
