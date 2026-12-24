@@ -196,9 +196,10 @@ select is((pg_temp.asset('Rénovation')).opening_date, pg_temp.d(12, 31, -1), 'a
 select lives_ok($$select public.register_assets(pg_temp.line('ACH-3', '22'), jsonb_build_array(pg_temp.one('Parcelle', 'LAND', 5000000, pg_temp.d(6, 1))))$$, 'terrain');
 select is((pg_temp.asset('Parcelle')).method, 'NONE', 'il ne s''amortit pas');
 select throws_ok($$select public.ignore_asset_line(gen_random_uuid(), 'x')$$, 'P0002', null, 'ligne inconnue');
-select lives_ok($$select public.ignore_asset_line(pg_temp.line('ACH-3', '2442'), 'Petit matériel')$$, 'un achat laissé de côté');
+select lives_ok($$select public.ignore_asset_line(pg_temp.line('ACH-3', '2442'), 'Déjà reclassé')$$, 'un achat laissé de côté');
 select is((select count(*)::int from public.assets_to_register(pg_temp.fac())), 1, 'il quitte la liste');
-select is((select ignored_reason from public.assets_to_register(pg_temp.fac(), true) where account_number = '2442'), 'Petit matériel', 'mais se retrouve');
+select is(pg_temp.chk('ASSET_ACCOUNT_GAP'), '1 avertit', 'mais la clôture signale l''écart tant que l''achat n''est pas reclassé');
+select is((select ignored_reason from public.assets_to_register(pg_temp.fac(), true) where account_number = '2442'), 'Déjà reclassé', 'mais se retrouve');
 select throws_ok($$select public.register_assets(pg_temp.line('ACH-3', '2442'), jsonb_build_array(pg_temp.one('PC', 'COMPUTER', 90000, null)))$$, '22023', null, 'laissé de côté, il ne s''inscrit pas');
 select lives_ok($$select public.ignore_asset_line(pg_temp.line('ACH-3', '2442'), null)$$, 'il revient dans la liste');
 
@@ -222,6 +223,7 @@ select throws_ok($$select public.register_assets(pg_temp.line('ACH-3', '2442'), 
 select is(pg_temp.decide('Lits', 'REFUSED', 'Combien de lits ?'), 'REFUSED', 'fiche refusée');
 select is((select count(*)::int from (select pg_temp.decide(n) from unnest(array['Échographe', 'Ambulance', 'Rénovation', 'Parcelle']) n) z), 4, 'fiches validées');
 select throws_ok($$select pg_temp.decide('Ambulance')$$, '22023', null, 'une seule fois');
+select throws_ok($$select public.decide_assets(jsonb_build_array(jsonb_build_object('id', (pg_temp.asset('Lits')).id, 'updated_at', 'zz')), 'ACTIVE')$$, '22023', null, 'refusée, elle attend sa correction');
 select pg_temp.login(11);
 select is((public.update_asset((pg_temp.asset('Lits')).id, pg_temp.one('Lits', 'MEDICAL', 2400000, null, '{"location": "Étage 1"}'), (pg_temp.asset('Lits')).updated_at)).status, 'TO_VALIDATE', 'corrigée, elle repart');
 select is((public.update_asset((pg_temp.asset('Échographe')).id, pg_temp.one('Échographe', 'MEDICAL', 1, null, '{"tag": "MED-001", "serial_number": "SN-9"}'), (pg_temp.asset('Échographe')).updated_at)).cost, 3600000::bigint, 'validée, seule la description change');
@@ -252,9 +254,18 @@ select throws_ok($$select public.request_entry_reversal((select accounting_entry
 select pg_temp.login(9);
 select lives_ok($$select public.close_accounting_period(p.id) from (select id from public.accounting_periods where start_date < pg_temp.d(8, 1) order by start_date) p$$, 'janvier à juillet clos');
 select pg_temp.login(11);
-select throws_ok($$select public.put_asset_in_service((pg_temp.asset('Lits')).id, pg_temp.d(3, 1))$$, '22023', null, 'pas avant l''achat');
-select throws_ok($$select public.put_asset_in_service((pg_temp.asset('Échographe')).id, pg_temp.d(7, 1))$$, '22023', null, 'une seule fois');
-select is((public.put_asset_in_service((pg_temp.asset('Lits')).id, pg_temp.d(7, 1))).in_service_date, pg_temp.d(7, 1), 'lits en service le 1er juillet');
+select throws_ok($$select public.request_asset_in_service((pg_temp.asset('Lits')).id, pg_temp.d(3, 1))$$, '22023', null, 'pas avant l''achat');
+select throws_ok($$select public.request_asset_in_service((pg_temp.asset('Échographe')).id, pg_temp.d(7, 1))$$, '22023', null, 'une seule fois');
+select is((public.request_asset_in_service((pg_temp.asset('Lits')).id, pg_temp.d(7, 1))).in_service_date, null, 'mise en service demandée');
+select throws_ok($$select public.request_asset_in_service((pg_temp.asset('Lits')).id, pg_temp.d(7, 1))$$, '22023', null, 'une demande à la fois');
+select throws_ok($$select public.decide_asset_plan((pg_temp.plan('Lits')).id, 'ACTIVE')$$, '42501', null, 'le comptable ne la valide pas');
+select pg_temp.login(9);
+select is((public.decide_asset_plan((pg_temp.plan('Lits')).id, 'REFUSED', 'Quelle date ?')).status, 'REFUSED', 'refusée');
+select pg_temp.login(11);
+select public.request_asset_in_service((pg_temp.asset('Lits')).id, pg_temp.d(7, 1));
+select pg_temp.login(9);
+select is((public.decide_asset_plan((pg_temp.plan('Lits')).id, 'ACTIVE')).duration_days, 1800, 'validée');
+select is((pg_temp.asset('Lits')).in_service_date, pg_temp.d(7, 1), 'lits en service le 1er juillet');
 select is(pg_temp.run(), '0', 'passage');
 select is(pg_temp.dep('Lits', pg_temp.d(1, 1), pg_temp.d(7, 31)), 0::bigint, 'juillet est clos');
 select is(pg_temp.dep('Lits', pg_temp.d(8, 1), pg_temp.d(8, 31)), 80000::bigint, 'août rattrape juillet');
@@ -276,12 +287,12 @@ select throws_ok($$select public.request_asset_revision((pg_temp.asset('Échogra
 select is((public.request_asset_revision((pg_temp.asset('Échographe')).id, 'LINEAR', 100, 100000, 'Bon état')).status, 'TO_VALIDATE', 'révision demandée');
 select throws_ok($$select public.request_asset_revision((pg_temp.asset('Échographe')).id, 'LINEAR', 12, 0, 'x')$$, '22023', null, 'une à la fois');
 select throws_ok($$select public.request_asset_disposal((pg_temp.asset('Échographe')).id, 'SCRAP', current_date, 'x')$$, '22023', null, 'pas de sortie pendant une révision');
-select throws_ok($$select public.decide_asset_revision((pg_temp.plan('Échographe')).id, 'ACTIVE')$$, '42501', null, 'le comptable ne la valide pas');
-select is((public.decide_asset_revision((pg_temp.plan('Échographe')).id, 'CANCELLED', 'Trop tôt')).status, 'CANCELLED', 'il peut la retirer');
+select throws_ok($$select public.decide_asset_plan((pg_temp.plan('Échographe')).id, 'ACTIVE')$$, '42501', null, 'le comptable ne la valide pas');
+select is((public.decide_asset_plan((pg_temp.plan('Échographe')).id, 'CANCELLED', 'Trop tôt')).status, 'CANCELLED', 'il peut la retirer');
 select public.request_asset_revision((pg_temp.asset('Échographe')).id, 'LINEAR', 100, 100000, 'Bon état');
 select pg_temp.login(9);
-select is((select has_pending_revision from public.list_assets(pg_temp.fac(), null, (pg_temp.asset('Échographe')).id)), true, 'le registre la montre');
-select is((public.decide_asset_revision((pg_temp.plan('Échographe')).id, 'ACTIVE')).from_date, date_trunc('month', current_date)::date, 'elle vaut à partir de ce mois');
+select is((select has_pending_plan from public.list_assets(pg_temp.fac(), null, (pg_temp.asset('Échographe')).id)), true, 'le registre la montre');
+select is((public.decide_asset_plan((pg_temp.plan('Échographe')).id, 'ACTIVE')).from_date, date_trunc('month', current_date)::date, 'elle vaut à partir de ce mois');
 select is((pg_temp.plan('Échographe')).depreciable_amount, 3600000 - 100000 - (select accumulated from public.list_assets(pg_temp.fac(), null, (pg_temp.asset('Échographe')).id)), 'le reste à amortir, moins la valeur en fin de vie');
 select is(pg_temp.run(), '0', 'passage');
 select is(pg_temp.dep('Échographe', pg_temp.d(1, 1), pg_temp.d(12, 31)), 570000::bigint, 'le passé ne bouge pas');
@@ -382,6 +393,66 @@ select pg_temp.bill('EQ-3', 100000, 0);
 select public.post_supplier_invoice((pg_temp.ff('EQ-3')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc('2411'), 'amount', 100000)));
 select is(pg_temp.entry('SUPPLIER_INVOICE', (pg_temp.ff('EQ-3')).id), 'AC : 2411 D 100000, 4451 D 18000, 4011 C 118000', 'dette sur le compte ordinaire');
 
+-- ------------------------------------------------------------------ annuler et réinscrire, sortir : chaque mois garde son vrai montant
+select pg_temp.post('BQ', pg_temp.d(9, 1), 'SCAN-1', '2411 D 5000000; 5211 C 5000000');
+select pg_temp.post('BQ', pg_temp.d(9, 10), 'SCAN-2', '2411 D 1000000; 5211 C 1000000');
+select pg_temp.post('BQ', pg_temp.d(9, 10), 'SCAN-3', '2442 D 1000000; 5211 C 1000000');
+create function pg_temp.scan(p_name text, p_cost bigint, p_months int, p_others jsonb) returns void language plpgsql as $$
+begin
+  perform pg_temp.login(11);
+  perform public.register_assets(pg_temp.line('SCAN-1', '2411'), jsonb_build_array(pg_temp.one(p_name, 'MEDICAL', p_cost, pg_temp.d(10, 1), jsonb_build_object('life_months', p_months, 'other_sources', p_others))));
+end;
+$$;
+create function pg_temp.src(p_ref text, p_amount bigint, p_account text default '2411') returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('entry_line_id', pg_temp.line(p_ref, p_account), 'amount', p_amount))
+$$;
+select throws_ok($$select pg_temp.scan('Scanner', 6000000, 60, pg_temp.src('SCAN-3', 1000000, '2442'))$$, '22023', null, 'un autre achat est sur le même compte');
+select throws_ok($$select pg_temp.scan('Scanner', 6000000, 60, pg_temp.src('SCAN-2', 1000000) || pg_temp.src('SCAN-2', 1000000))$$, '22023', null, 'cité une fois');
+select throws_ok($$select pg_temp.scan('Scanner', 6000000, 60, pg_temp.src('SCAN-2', 1000001))$$, '22023', null, 'pas plus que son montant');
+select throws_ok($$select pg_temp.scan('Scanner', 6000000, 60, pg_temp.src('SCAN-1', 1))$$, '22023', null, 'pas la ligne principale');
+select throws_ok($$select pg_temp.scan('Scanner', 1000000, 60, pg_temp.src('SCAN-2', 1000000))$$, '22023', null, 'la valeur comprend tout');
+select throws_ok($$select pg_temp.scan('Scanner', 6000000, 60, '3')$$, '22023', null, 'liste illisible');
+select lives_ok($$select pg_temp.scan('Scanner', 6000000, 60, pg_temp.src('SCAN-2', 1000000))$$, 'un appareil et son transport : une seule fiche');
+select is((select count(*)::int from public.assets_to_register(pg_temp.fac()) where document_reference in ('SCAN-1', 'SCAN-2')), 0, 'les deux achats sont inscrits');
+select pg_temp.login(9);
+select pg_temp.decide('Scanner');
+select is(pg_temp.run(), '0', 'passage');
+select is(pg_temp.dep('Scanner', pg_temp.d(1, 1), pg_temp.d(12, 31)), 300000::bigint, 'trois mois sur 60');
+select pg_temp.login(11);
+select throws_ok($$select public.request_entry_reversal(e.id, current_date, 'x'), pg_temp.login(9) from public.accounting_entries e where e.document_reference = 'SCAN-2';
+  select public.decide_manual_entry((select id from public.accounting_entries where status = 'TO_VALIDATE'), 'POSTED')$$, '22023', null, 'le transport non plus ne se contre-passe pas');
+create function pg_temp.y681(p_years int) returns bigint language sql security definer as $$
+  select coalesce(sum(l.debit - l.credit), 0)::bigint from public.accounting_entry_lines l join public.accounting_entries e on e.id = l.accounting_entry_id
+  where l.account_id = pg_temp.acc('681') and e.entry_date between pg_temp.d(1, 1, p_years) and pg_temp.d(12, 31, p_years)
+$$;
+create temp table before_681 as select pg_temp.y681(0) - 300000 as last_year, pg_temp.y681(1) - pg_temp.dep('Scanner', pg_temp.d(1, 1, 1), current_date) as this_year;
+select pg_temp.login(9);
+select public.cancel_asset((pg_temp.asset('Scanner')).id, 'Durée fausse');
+select is((select b.cancelled_by is not null and b.decided_by is not null from pg_temp.asset('Scanner') b), true, 'qui a validé, qui a annulé');
+select pg_temp.scan('Scanner', 6000000, 120, pg_temp.src('SCAN-2', 1000000));
+select pg_temp.login(9);
+select pg_temp.decide('Scanner');
+select is(pg_temp.run(), '0', 'annulée puis réinscrite');
+select is(pg_temp.y681(0) - (select last_year from before_681), 150000::bigint, 'l''année dernière ne porte que la bonne durée');
+select is(pg_temp.y681(1) - (select this_year from before_681), pg_temp.dep('Scanner', pg_temp.d(1, 1, 1), current_date), 'cette année aussi');
+select pg_temp.login(11);
+select public.request_asset_disposal((pg_temp.asset('Scanner')).id, 'LOSS', pg_temp.d(11, 15), 'Volé');
+select throws_ok($$select public.update_asset((pg_temp.asset('Scanner')).id, '{"name": "Vieille chaise"}', (pg_temp.asset('Scanner')).updated_at)$$, '22023', null, 'la fiche ne change pas pendant la décision');
+select pg_temp.login(9);
+select is((public.decide_asset_disposal((pg_temp.disposal('Scanner')).id, 'CONFIRMED')).accumulated, 75000::bigint, 'sortie datée de l''année dernière');
+select is(pg_temp.run(), '0', 'passage');
+select is(pg_temp.y681(0) - (select last_year from before_681), 75000::bigint, 'amorti jusqu''au jour de la sortie');
+select is(pg_temp.y681(1), (select this_year from before_681), 'et rien cette année');
+select pg_temp.login(9);
+select public.decide_asset_disposal((pg_temp.disposal('Scanner')).id, 'CANCELLED', 'Retrouvé');
+select is(pg_temp.run(), '0', 'passage');
+select is(pg_temp.y681(0) - (select last_year from before_681), 150000::bigint, 'retrouvé : chaque année reprend son montant');
+select is((select booked from public.asset_schedule((pg_temp.asset('Scanner')).id, extract(year from current_date)::int - 1) where start_date = pg_temp.d(12, 1)), 50000::bigint, 'chaque mois aussi');
+select pg_temp.login(11);
+select throws_like($$select public.save_accounting_account(a.id, a.account_number, a.account_name, a.allows_posting, a.auxiliary_type, false, a.updated_at)
+                     from public.accounting_accounts a where a.account_number = '2841'$$, '%registre des immobilisations%', 'un compte d''amortissement utilisé ne se désactive pas');
+select ok(exists (select 1 from public.fiscal_year_checks((select id from public.fiscal_years where start_date = pg_temp.d(1, 1))) c where c.code = 'ASSETS_TO_REGISTER'), 'la clôture de l''année rappelle les achats à inscrire');
+
 -- ------------------------------------------------------------------ familles
 select throws_ok($$select public.save_asset_category(null, 'NEUF', 'Neuf', pg_temp.acc('5211'), null, 'NONE', null)$$, '22023', null, 'un compte d''immobilisation');
 select throws_ok($$select public.save_asset_category(null, 'NEUF', 'Neuf', pg_temp.acc('2411'), pg_temp.acc('284'), 'LINEAR', 12)$$, '22023', null, 'pas un compte de regroupement');
@@ -412,8 +483,19 @@ select throws_ok($$select 1 from public.supplier_invoice_asset_dues$$, '42501', 
 select throws_ok($$update public.assets set cost = 1$$, '42501', null, 'aucune écriture directe');
 select throws_ok($$insert into public.asset_movements (organization_id, facility_id, asset_id, moved_on, condition) select organization_id, facility_id, id, current_date, 'IDLE' from public.assets$$, '42501', null, 'ni dans l''historique');
 reset role;
+insert into public.user_roles select (jsonb_populate_record(ur, jsonb_build_object('id', gen_random_uuid(), 'role_id', (select id from public.roles where code = 'COMPTABLE')))).*
+from public.user_roles ur where ur.user_id = '00000000-0000-4000-8000-000000001009' limit 1;
+set local role authenticated;
+select pg_temp.login(9);
+select public.register_assets(pg_temp.line('SCAN-3', '2442'), jsonb_build_array(pg_temp.one('Serveur', 'COMPUTER', 1000000, pg_temp.d(10, 1))));
+select pg_temp.login(11);
+select public.update_asset((pg_temp.asset('Serveur')).id, pg_temp.one('Serveur', 'COMPUTER', 1000000, pg_temp.d(10, 1), '{"notes": "vu"}'), (pg_temp.asset('Serveur')).updated_at);
+select pg_temp.login(9);
+select throws_ok($$select pg_temp.decide('Serveur')$$, '42501', null, 'qui a rempli ne valide pas, même après la correction d''un collègue');
+reset role;
 select throws_ok($$update public.assets set cost = cost + 1 where status = 'ACTIVE'$$, '22023', null, 'une fiche validée garde sa valeur');
 select throws_ok($$delete from public.assets$$, '22023', null, 'une fiche ne s''efface pas');
+select throws_ok($$delete from public.asset_sources$$, '22023', null, 'ni ses achats');
 select throws_ok($$update public.asset_depreciation_lines set amount = 1$$, '22023', null, 'une dotation ne change pas');
 select throws_ok($$update public.asset_plans set life_months = 1 where status = 'ACTIVE'$$, '22023', null, 'un plan en vigueur non plus');
 select ok((select count(*) from public.audit_logs where module = 'asset') > 0, 'tout est tracé');

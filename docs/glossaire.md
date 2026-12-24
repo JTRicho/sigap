@@ -315,7 +315,8 @@ Permissions `treasury.` : `view` (comptable, directeur financier, directeur, aud
 | Mode d'amortissement | `assets.method` | `LINEAR` linéaire, `DECLINING` dégressif, `NONE` ne s'amortit pas |
 | Financement | `assets.funding` | `OWN` fonds propres, `LOAN` emprunt, `LEASE` crédit-bail, `GRANT` subvention, `DONATION` don |
 | État de fonctionnement | `assets.condition` | `WORKING` en marche, `BROKEN` en panne, `REPAIR` en réparation, `IDLE` inutilisé |
-| Plan d'amortissement, révision | `asset_plans` | le premier vient de la fiche ; une révision ne vaut que pour la suite |
+| Achats d'un bien | `asset_sources` | une ou plusieurs lignes d'écriture du même compte (appareil, transport, douane, acompte) |
+| Plan d'amortissement, mise en service, révision | `asset_plans` | le premier vient de la fiche ou de la mise en service ; une révision ne vaut que pour la suite |
 | Déplacement | `asset_movements` | service, emplacement, responsable, état : tout l'historique |
 | Dotation | `asset_depreciations`, `asset_depreciation_lines` | calculée par SIGAP à chaque fin de mois ; un montant négatif reprend un amortissement |
 | Sortie | `asset_disposals` | numéro SIM ; `SALE` vente, `SCRAP` rebut, `LOSS` perte ou vol, `DONATION` don ; `TO_VALIDATE` → `CONFIRMED`, ou `REFUSED`, `CANCELLED` |

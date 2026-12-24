@@ -81,6 +81,7 @@ create table public.assets (
   model                   varchar(100),
   serial_number           varchar(100),
   supplier_id             uuid         references public.pharmacy_suppliers (id),
+  -- Ligne d'achat principale ; le détail (transport, douane, acompte…) est dans asset_sources.
   source_line_id          uuid         not null references public.accounting_entry_lines (id),
   asset_account_id        uuid         not null,
   depreciation_account_id uuid,
@@ -109,6 +110,11 @@ create table public.assets (
   decided_by              uuid         references public.profiles (id),
   decided_at              timestamptz,
   decision_note           varchar(300),
+  -- Tous ceux qui ont rempli ou corrigé la fiche : aucun d'eux ne la valide.
+  editors                 uuid[]       not null,
+  cancelled_by            uuid         references public.profiles (id),
+  cancelled_at            timestamptz,
+  cancel_reason           varchar(300),
   submission_id           uuid,
   submission_hash         varchar(32),
   submission_position     smallint,
@@ -132,9 +138,10 @@ create table public.assets (
   constraint assets_opening check (opening_accumulated = 0 or opening_date is not null),
   constraint assets_dates check (in_service_date >= acquisition_date),
   constraint assets_decided check (num_nonnulls(decided_by, decided_at) in (0, 2)
-                                   and (status = 'TO_VALIDATE') = (decided_by is null)),
-  constraint assets_reason check (status not in ('REFUSED', 'CANCELLED') or decision_note is not null),
-  constraint assets_two_people check (status not in ('ACTIVE', 'REFUSED', 'DISPOSED') or decided_by <> recorded_by)
+                                   and case status when 'TO_VALIDATE' then decided_by is null when 'CANCELLED' then true else decided_by is not null end),
+  constraint assets_reason check (status <> 'REFUSED' or decision_note is not null),
+  constraint assets_cancelled check (num_nonnulls(cancelled_by, cancelled_at, cancel_reason) = case status when 'CANCELLED' then 3 else 0 end),
+  constraint assets_two_people check (recorded_by = any (editors) and (decided_by is null or decided_by <> all (editors)))
 );
 comment on table public.assets is 'Registre des immobilisations : une fiche par bien, issue de son écriture d''achat.';
 create unique index assets_tag_unique on public.assets (organization_id, (upper(tag)))
@@ -148,7 +155,22 @@ create index assets_service_idx on public.assets (service_id);
 create index assets_account_idx on public.assets (asset_account_id);
 create index assets_depreciation_account_idx on public.assets (depreciation_account_id);
 
--- Le premier plan vient de la fiche ; les suivants, d'une révision.
+-- D'où vient la valeur d'un bien : une ou plusieurs lignes d'achat du même compte (facture, transport, douane, acompte).
+create table public.asset_sources (
+  asset_id        uuid   not null,
+  entry_line_id   uuid   not null references public.accounting_entry_lines (id),
+  organization_id uuid   not null references public.organizations (id),
+  facility_id     uuid   not null,
+  amount          bigint not null check (amount > 0),
+  primary key (asset_id, entry_line_id),
+  constraint asset_sources_asset foreign key (asset_id, facility_id) references public.assets (id, facility_id),
+  constraint asset_sources_facility foreign key (facility_id, organization_id) references public.facilities (id, organization_id)
+);
+comment on table public.asset_sources is 'Part de chaque ligne d''achat dans la valeur d''un bien ; leur somme est sa valeur.';
+create index asset_sources_line_idx on public.asset_sources (entry_line_id);
+create index asset_sources_facility_idx on public.asset_sources (facility_id);
+
+-- Le premier plan vient de la fiche (ou de la mise en service, demandée puis validée) ; les suivants, d'une révision.
 create table public.asset_plans (
   id                  uuid primary key default gen_random_uuid(),
   organization_id     uuid         not null references public.organizations (id),
@@ -324,7 +346,8 @@ as $$
 declare
   -- Après la validation, seuls le suivi et la description bougent.
   v_free text[] := array['name', 'tag', 'brand', 'model', 'serial_number', 'service_id', 'location', 'custodian', 'condition', 'warranty_end',
-                         'notes', 'funding', 'status', 'decided_by', 'decided_at', 'decision_note', 'updated_at', 'updated_by', 'in_service_date'];
+                         'notes', 'funding', 'status', 'decided_by', 'decided_at', 'decision_note', 'cancelled_by', 'cancelled_at', 'cancel_reason',
+                         'updated_at', 'updated_by', 'in_service_date'];
 begin
   if tg_op <> 'UPDATE' then
     raise exception 'Une fiche ne s''efface pas : elle s''annule, avec un motif.' using errcode = '22023';
@@ -364,6 +387,42 @@ begin
 end;
 $$;
 
+-- La valeur d'une fiche validée est figée : ses lignes d'achat aussi.
+create or replace function app.guard_asset_sources()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op in ('UPDATE', 'TRUNCATE')
+     or (select a.status from public.assets a where a.id = old.asset_id) not in ('TO_VALIDATE', 'REFUSED') then
+    raise exception 'La valeur d''une fiche validée ne change pas.' using errcode = '22023';
+  end if;
+  return old;
+end;
+$$;
+create trigger guard_change before update or delete on public.asset_sources for each row execute function app.guard_asset_sources();
+create trigger guard_truncate before truncate on public.asset_sources for each statement execute function app.guard_asset_sources();
+
+-- Un compte qui sert encore à des biens reste ouvert : sinon, plus aucune dotation de l'établissement ne passe.
+create or replace function app.guard_asset_account()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.assets a where new.id in (a.asset_account_id, a.depreciation_account_id) and a.status in ('TO_VALIDATE', 'REFUSED', 'ACTIVE'))
+     or exists (select 1 from public.asset_categories c where new.id in (c.asset_account_id, c.depreciation_account_id) and c.is_active) then
+    raise exception 'Le compte % sert à une famille ou à des biens du registre des immobilisations : il reste ouvert aux écritures.', new.account_number
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+create trigger guard_asset_account before update on public.accounting_accounts
+  for each row when (old.is_active and old.allows_posting and not (new.is_active and new.allows_posting)) execute function app.guard_asset_account();
+
 -- Un achat dont la fiche existe ne s'annule pas avant elle.
 create or replace function app.guard_asset_purchase()
 returns trigger
@@ -375,7 +434,7 @@ declare
   v_number text;
 begin
   select a.asset_number into v_number
-  from public.accounting_entry_lines l join public.assets a on a.source_line_id = l.id
+  from public.accounting_entry_lines l join public.asset_sources s on s.entry_line_id = l.id join public.assets a on a.id = s.asset_id
   where l.accounting_entry_id = new.id and a.status in ('TO_VALIDATE', 'ACTIVE', 'DISPOSED') order by a.asset_number limit 1;
   if v_number is not null then
     raise exception 'Cet achat a une fiche d''immobilisation (%) : annulez d''abord la fiche.', v_number using errcode = '22023';
@@ -390,7 +449,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['asset_categories', 'assets', 'asset_plans', 'asset_movements', 'asset_depreciations', 'asset_depreciation_lines',
+  foreach t in array array['asset_categories', 'assets', 'asset_sources', 'asset_plans', 'asset_movements', 'asset_depreciations', 'asset_depreciation_lines',
                            'asset_disposals', 'asset_ignored_lines', 'supplier_invoice_asset_dues'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
@@ -680,38 +739,58 @@ as $$
   from public.assets a where a.id = p_asset_id
 $$;
 
--- Cumul déjà passé (avec celui d'avant SIGAP), et jusqu'à quel jour.
+-- Cumul déjà passé (avec celui d'avant SIGAP), et jusqu'à quel jour : une dotation entièrement reprise ne compte plus.
 create or replace function app.asset_booked(p_asset_id uuid)
 returns table (accumulated bigint, booked_to date)
 language sql
 stable
 set search_path = ''
 as $$
-  select a.opening_accumulated + coalesce(sum(l.amount), 0)::bigint, max(d.depreciated_to)
+  select a.opening_accumulated + coalesce(sum(x.amount), 0)::bigint, max(x.depreciated_to) filter (where x.amount <> 0)
   from public.assets a
-  left join public.asset_depreciation_lines l on l.asset_id = a.id
-  left join public.asset_depreciations d on d.id = l.depreciation_id
+  left join lateral (
+    select d.depreciated_to, sum(l.amount) as amount
+    from public.asset_depreciation_lines l join public.asset_depreciations d on d.id = l.depreciation_id
+    where l.asset_id = a.id group by d.depreciated_to) x on true
   where a.id = p_asset_id group by a.opening_accumulated
 $$;
 
--- Dotation d'un seul bien, le jour de sa sortie ou de son annulation : amène son cumul à p_accumulated.
-create or replace function app.book_asset_depreciation(p_asset public.assets, p_date date, p_accumulated bigint)
+-- Dotation d'un seul bien, positive ou négative.
+create or replace function app.insert_asset_depreciation(p_asset public.assets, p_date date, p_amount bigint)
 returns void
 language plpgsql
 set search_path = ''
 as $$
 declare
-  v_amount bigint;
-  v_id     uuid;
+  v_id uuid;
 begin
-  select p_accumulated - b.accumulated into v_amount from app.asset_booked(p_asset.id) b;
-  if v_amount = 0 then
+  if p_amount = 0 then
     return;
   end if;
   insert into public.asset_depreciations (organization_id, facility_id, depreciated_to)
   values (p_asset.organization_id, p_asset.facility_id, p_date) returning id into v_id;
   insert into public.asset_depreciation_lines (organization_id, facility_id, depreciation_id, asset_id, amount)
-  values (p_asset.organization_id, p_asset.facility_id, v_id, p_asset.id, v_amount);
+  values (p_asset.organization_id, p_asset.facility_id, v_id, p_asset.id, p_amount);
+end;
+$$;
+
+-- Reprend ce qui a été amorti après p_after (tout, si vide), chaque dotation à sa propre date : chaque mois et chaque année
+-- retrouvent leur vrai montant. Un mois clos se corrige dans le premier mois ouvert, comme toute écriture.
+create or replace function app.take_back_depreciation(p_asset public.assets, p_after date)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_month record;
+begin
+  for v_month in
+    select d.depreciated_to, sum(l.amount)::bigint as amount
+    from public.asset_depreciation_lines l join public.asset_depreciations d on d.id = l.depreciation_id
+    where l.asset_id = p_asset.id and (p_after is null or d.depreciated_to > p_after) group by d.depreciated_to order by d.depreciated_to
+  loop
+    perform app.insert_asset_depreciation(p_asset, v_month.depreciated_to, -v_month.amount);
+  end loop;
 end;
 $$;
 
@@ -829,7 +908,7 @@ $$;
 
 alter function app.post_source(uuid, text, uuid, text, date, jsonb) rename to post_treasury_source;
 
--- Facture qui contient des immobilisations : leur part est due sur 481 et leur TVA récupérée va en 4451.
+-- Facture qui contient des immobilisations (ou une avance sur immobilisation, 25) : leur part est due sur 481 et leur TVA récupérée va en 4451.
 create or replace function app.post_asset_invoice(p_org uuid, p_id uuid, p_date date, p_charges jsonb)
 returns public.accounting_entries
 language plpgsql
@@ -850,7 +929,7 @@ begin
   if v_bill.status <> 'APPROVED' then
     raise exception 'La facture % n''a plus son bon à payer.', v_bill.invoice_number using errcode = '40001';
   end if;
-  select sum((l.value ->> 'debit')::bigint) filter (where a.account_number ~ '^2[1-4]'), sum((l.value ->> 'debit')::bigint) into v_assets, v_charges
+  select sum((l.value ->> 'debit')::bigint) filter (where a.account_number ~ '^2[1-5]'), sum((l.value ->> 'debit')::bigint) into v_assets, v_charges
   from jsonb_array_elements(p_charges) l (value) join public.accounting_accounts a on a.id = (l.value ->> 'account_id')::uuid;
   select app.supplier_invoice_vat(v_bill, s.recover_vat) into v_vat from public.accounting_settings s where s.organization_id = p_org;
   v_vat_due := round(v_vat * v_assets / v_charges);
@@ -898,8 +977,8 @@ begin
   select p_org, x.supplier_invoice_id, p_id, x.account_id, x.amount
   from (
     select l.supplier_invoice_id, d.account_id,
-           case when paid.total + l.amount >= f.total_amount then d.amount - paid.due
-                else least(round(d.amount * l.amount / f.total_amount), d.amount - paid.due) end as amount
+           -- Part soldée visée après ce paiement, moins celle déjà soldée : le dernier paiement tombe juste.
+           least(l.amount, greatest(0, round(d.amount * (paid.total + l.amount) / f.total_amount) - paid.due)) as amount
     from public.supplier_payment_lines l
     join public.supplier_invoices f on f.id = l.supplier_invoice_id
     join public.supplier_invoice_asset_dues d on d.supplier_invoice_id = f.id and d.supplier_payment_id is null
@@ -949,7 +1028,7 @@ begin
   end if;
   if p_type = 'SUPPLIER_INVOICE' and exists (
        select 1 from jsonb_array_elements(p_charges) l (value) join public.accounting_accounts a on a.id = (l.value ->> 'account_id')::uuid
-       where a.account_number ~ '^2[1-4]' and l.value ? 'debit') then
+       where a.account_number ~ '^2[1-5]' and l.value ? 'debit') then
     return app.post_asset_invoice(p_org, p_id, v_date, p_charges);
   elsif p_type = 'SUPPLIER_PAYMENT' and exists (
        select 1 from public.supplier_payment_lines l join public.supplier_invoice_asset_dues d on d.supplier_invoice_id = l.supplier_invoice_id
@@ -983,7 +1062,7 @@ begin
     select a.* into v_asset from public.assets a where a.id = v_disposal.asset_id;
     return app.insert_entry(p_org, v_disposal.facility_id, 'OD', v_date, p_operation_date, v_disposal.disposal_number,
       left(case v_disposal.disposal_type when 'SALE' then 'Vente' when 'SCRAP' then 'Mise au rebut' when 'LOSS' then 'Perte ou vol' else 'Don' end
-           || ' de ' || v_asset.asset_number || ', ' || v_asset.name, 200),
+           || ' de ' || v_asset.asset_number || ', ' || v_asset.name || coalesce(' à ' || v_disposal.buyer, ''), 200),
       jsonb_build_array(
         case when v_disposal.accumulated > 0 then jsonb_build_object('account_id', v_asset.depreciation_account_id, 'debit', v_disposal.accumulated)
              else '{}'::jsonb end,
@@ -1003,9 +1082,9 @@ declare
   f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-             and p.proname in ('guard_asset', 'guard_asset_history', 'guard_asset_purchase', 'accounting_mapping_rule', 'install_assets',
+             and p.proname in ('guard_asset', 'guard_asset_history', 'guard_asset_purchase', 'guard_asset_sources', 'guard_asset_account', 'accounting_mapping_rule', 'install_assets',
                                'install_assets_on_start', 'day_rank', 'plan_depreciation', 'first_asset_plan', 'plans_accumulated', 'asset_accumulated',
-                               'asset_booked', 'book_asset_depreciation', 'prepare_depreciations', 'run_posting', 'accounting_sources',
+                               'asset_booked', 'insert_asset_depreciation', 'take_back_depreciation', 'prepare_depreciations', 'run_posting', 'accounting_sources',
                                'accounting_treasury_sources', 'post_source', 'post_treasury_source', 'post_asset_invoice', 'post_asset_payment') loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;

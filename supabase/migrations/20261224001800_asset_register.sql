@@ -3,7 +3,8 @@
 -- lectures. Les tables, le calcul et les écritures sont dans la migration précédente.
 -- =============================================================================
 
--- Lignes d'écriture à inscrire : achats sur un compte 21 à 24, avec ce que les fiches en couvrent déjà.
+-- Lignes d'écriture à inscrire : achats sur un compte 21 à 24, avec ce que les fiches en couvrent déjà. Les comptes « en cours »
+-- (219, 239, 249…) attendent : le bien s'inscrit quand il passe sur son compte définitif.
 create or replace function app.asset_purchase_lines(p_org uuid, p_facility_id uuid)
 returns table (line_id uuid, entry_id uuid, facility_id uuid, account_id uuid, entry_date date, document_date date, is_opening boolean, amount bigint,
                registered bigint, is_ignored boolean)
@@ -12,18 +13,90 @@ stable
 set search_path = ''
 as $$
   select l.id, e.id, e.facility_id, l.account_id, e.entry_date, e.document_date, j.code = 'AN', l.debit,
-         coalesce((select sum(x.cost) from public.assets x where x.source_line_id = l.id and x.status not in ('REFUSED', 'CANCELLED')), 0)::bigint,
+         coalesce((select sum(s.amount) from public.asset_sources s join public.assets x on x.id = s.asset_id
+                   where s.entry_line_id = l.id and x.status not in ('REFUSED', 'CANCELLED')), 0)::bigint,
          exists (select 1 from public.asset_ignored_lines i where i.entry_line_id = l.id)
   from public.accounting_accounts a
   join public.accounting_entry_lines l on l.account_id = a.id and l.debit > 0
   join public.accounting_entries e on e.id = l.accounting_entry_id
   join public.accounting_journals j on j.id = e.journal_id
-  where a.organization_id = p_org and a.account_number ~ '^2[1-4]'
+  where a.organization_id = p_org and a.account_number ~ '^2[1-4]' and a.account_number !~ '^2[1-4]9'
     and e.status = 'POSTED' and e.reversed_by_entry_id is null and e.reversal_of_entry_id is null
     and (p_facility_id is null or e.facility_id = p_facility_id)
 $$;
 
--- Avant de clôturer un mois : ce qui manque au registre fausse les amortissements du mois.
+-- Par établissement et par compte 21 à 24 et 28 : solde en comptabilité, et valeur au registre. Comme en comptabilité, une dotation
+-- ou une sortie compte une fois son écriture passée.
+create or replace function app.asset_balances(p_org uuid, p_facility_id uuid)
+returns table (facility_id uuid, account_id uuid, ledger bigint, register bigint)
+language sql
+stable
+set search_path = ''
+as $$
+  select z.facility_id, z.account_id, sum(z.ledger)::bigint, sum(z.register)::bigint
+  from (
+    select e.facility_id, l.account_id, l.debit - l.credit as ledger, 0::bigint as register
+    from public.accounting_accounts a
+    join public.accounting_entry_lines l on l.account_id = a.id
+    join public.accounting_entries e on e.id = l.accounting_entry_id
+    where a.organization_id = p_org and a.account_number ~ '^2([1-4]|8)' and a.account_number !~ '^2[1-4]9' and e.status = 'POSTED'
+    union all
+    select a.facility_id, v.id, 0, v.amount from public.assets a
+    cross join lateral (values (a.asset_account_id, a.cost), (a.depreciation_account_id, -a.opening_accumulated)) v (id, amount)
+    where a.organization_id = p_org and a.status in ('ACTIVE', 'DISPOSED')
+    union all
+    select l.facility_id, a.depreciation_account_id, 0, -l.amount
+    from public.asset_depreciation_lines l join public.assets a on a.id = l.asset_id
+    where l.organization_id = p_org and exists (
+      select 1 from public.accounting_entries e where e.source_type = 'DEPRECIATION' and e.source_id = l.depreciation_id and e.source_event = 'POST')
+    union all
+    select d.facility_id, v.id, 0, v.amount from public.asset_disposals d join public.assets a on a.id = d.asset_id
+    cross join lateral (values (a.asset_account_id, -d.cost), (a.depreciation_account_id, d.accumulated)) v (id, amount)
+    where d.organization_id = p_org and exists (
+      select 1 from public.accounting_entries e where e.source_type = 'ASSET_DISPOSAL' and e.source_id = d.id and e.source_event = 'POST'
+        and e.reversed_by_entry_id is null)
+  ) z
+  where z.account_id is not null and (p_facility_id is null or z.facility_id = p_facility_id) group by z.facility_id, z.account_id
+$$;
+
+-- Avant de clôturer un mois ou une année : ce qui manque au registre fausse les amortissements.
+create or replace function app.asset_checks(p_org uuid, p_end date)
+returns table (code text, is_blocking boolean, items bigint, detail text)
+language sql
+stable
+set search_path = ''
+as $$
+  with lines as materialized (select l.* from app.asset_purchase_lines(p_org, null) l)
+  select x.code, false, x.items, x.detail from (
+    select 1 as n, 'ASSETS_TO_REGISTER' as code, count(*) as items, min(e.document_reference)::text as detail
+    from lines l join public.accounting_entries e on e.id = l.entry_id
+    where l.entry_date <= p_end and not l.is_ignored and l.registered < l.amount
+    union all
+    select 2, 'ASSETS_TO_VALIDATE', count(*), min(a.asset_number) from public.assets a
+    where a.organization_id = p_org and a.status = 'TO_VALIDATE' and coalesce(a.in_service_date, a.acquisition_date) <= p_end
+    union all
+    select 3, 'ASSET_CHANGES_TO_VALIDATE', count(*), min(z.asset_number) from (
+      select a.asset_number from public.asset_plans p join public.assets a on a.id = p.asset_id
+      where p.organization_id = p_org and p.status = 'TO_VALIDATE' and coalesce(p.from_date, p_end) <= p_end
+      union all
+      select a.asset_number from public.asset_disposals d join public.assets a on a.id = d.asset_id
+      where d.organization_id = p_org and d.status = 'TO_VALIDATE' and d.disposal_date <= p_end) z
+    union all
+    -- Écart que rien de ce qui précède n'explique : achat laissé de côté sans être reclassé, écriture passée à la main.
+    select 4, 'ASSET_ACCOUNT_GAP', count(*), min(c.account_number) from (
+      select b.account_id from app.asset_balances(p_org, null) b
+      join public.accounting_accounts a on a.id = b.account_id and a.account_number ~ '^2[1-4]'
+      left join lateral (
+        select sum(l.amount - l.registered) as amount from lines l
+        where l.account_id = b.account_id and l.facility_id = b.facility_id and not l.is_ignored) todo on true
+      left join lateral (
+        select sum(s.cost) as amount from public.assets s
+        where s.asset_account_id = b.account_id and s.facility_id = b.facility_id and s.status = 'TO_VALIDATE') waiting on true
+      where b.ledger - b.register - coalesce(todo.amount, 0) - coalesce(waiting.amount, 0) <> 0) g
+    join public.accounting_accounts c on c.id = g.account_id
+  ) x where x.items > 0 order by x.n
+$$;
+
 alter function public.accounting_period_checks(uuid) set schema app;
 alter function app.accounting_period_checks(uuid) rename to accounting_treasury_checks;
 create function public.accounting_period_checks(p_period_id uuid)
@@ -33,33 +106,32 @@ stable
 security definer
 set search_path = ''
 as $$
-declare
-  v_org uuid := app.current_organization_id();
-  v_end date;
 begin
   -- Contrôle aussi le droit et l'existence du mois.
   return query select * from app.accounting_treasury_checks(p_period_id);
-  select p.end_date into v_end from public.accounting_periods p where p.id = p_period_id;
-  return query
-  select x.code, false, x.items, x.detail from (
-    select 1 as n, 'ASSETS_TO_REGISTER' as code, count(*) as items, min(e.document_reference)::text as detail
-    from app.asset_purchase_lines(v_org, null) l join public.accounting_entries e on e.id = l.entry_id
-    where l.entry_date <= v_end and not l.is_ignored and l.registered < l.amount
-    union all
-    select 2, 'ASSETS_TO_VALIDATE', count(*), min(a.asset_number) from public.assets a
-    where a.organization_id = v_org and a.status = 'TO_VALIDATE' and coalesce(a.in_service_date, a.acquisition_date) <= v_end
-    union all
-    select 3, 'ASSET_CHANGES_TO_VALIDATE', count(*), min(z.asset_number) from (
-      select a.asset_number from public.asset_plans p join public.assets a on a.id = p.asset_id
-      where p.organization_id = v_org and p.status = 'TO_VALIDATE'
-      union all
-      select a.asset_number from public.asset_disposals d join public.assets a on a.id = d.asset_id
-      where d.organization_id = v_org and d.status = 'TO_VALIDATE' and d.disposal_date <= v_end) z
-  ) x where x.items > 0 order by x.n;
+  return query select c.* from public.accounting_periods p cross join lateral app.asset_checks(p.organization_id, p.end_date) c where p.id = p_period_id;
 end;
 $$;
 comment on function public.accounting_period_checks is
   'Avant de clôturer un mois : ce qui bloque (is_blocking) et ce qui mérite un regard (accounting.view, toute l''organisation).';
+
+alter function public.fiscal_year_checks(uuid) set schema app;
+alter function app.fiscal_year_checks(uuid) rename to accounting_year_checks;
+create function public.fiscal_year_checks(p_fiscal_year_id uuid)
+returns table (code text, is_blocking boolean, items bigint, detail text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  return query select * from app.accounting_year_checks(p_fiscal_year_id);
+  return query select c.* from public.fiscal_years y cross join lateral app.asset_checks(y.organization_id, y.end_date) c
+               where y.id = p_fiscal_year_id and y.status = 'OPEN';
+end;
+$$;
+comment on function public.fiscal_year_checks is
+  'Avant de clôturer l''année : ce qui bloque et ce qui mérite un regard (accounting.view, toute l''organisation).';
 
 create or replace function public.save_asset_category(
   p_id uuid, p_code text, p_name text, p_asset_account_id uuid, p_depreciation_account_id uuid, p_default_method text, p_default_life_months int,
@@ -80,8 +152,8 @@ begin
     raise exception 'Donnez un nom à la famille, et un code en lettres et chiffres (20 au plus).' using errcode = '22023';
   end if;
   if not exists (select 1 from public.accounting_accounts a where a.id = p_asset_account_id and a.organization_id = v_org and a.allows_posting
-                   and a.is_active and a.account_number ~ '^2[1-4]') then
-    raise exception 'Choisissez un compte d''immobilisation actif (21 à 24).' using errcode = '22023';
+                   and a.is_active and a.account_number ~ '^2[1-4]' and a.account_number !~ '^2[1-4]9') then
+    raise exception 'Choisissez un compte d''immobilisation actif (21 à 24, sauf les comptes en cours).' using errcode = '22023';
   end if;
   if p_default_method is null or p_default_method not in ('LINEAR', 'DECLINING', 'NONE') then
     raise exception 'Choisissez le mode d''amortissement.' using errcode = '22023';
@@ -392,7 +464,50 @@ as $$
   values (p_asset.organization_id, p_asset.facility_id, p_asset.id, p_date, p_asset.service_id, p_asset.location, p_asset.custodian, p_asset.condition, p_note)
 $$;
 
-create or replace function app.check_asset_line(p_line_id uuid, p_org uuid)
+-- D'où vient la valeur : p_values.other_sources = [{entry_line_id, amount}] pour le transport, la douane, un acompte… ; le reste vient
+-- de la ligne principale.
+create or replace function app.save_asset_sources(p_asset public.assets, p_values jsonb, p_label text)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_others jsonb := coalesce(nullif(p_values -> 'other_sources', 'null'::jsonb), '[]'::jsonb);
+  v_source record;
+  v_line   record;
+  v_amount bigint;
+  v_rest   bigint := p_asset.cost;
+begin
+  if jsonb_typeof(v_others) <> 'array' or jsonb_array_length(v_others) > 50 then
+    raise exception '%Autres achats illisibles (50 au plus).', p_label using errcode = '22023';
+  end if;
+  delete from public.asset_sources s where s.asset_id = p_asset.id;
+  for v_source in select app.json_uuid(x.value, 'entry_line_id', p_label || 'Autre achat') as line_id, x.value from jsonb_array_elements(v_others) x (value) loop
+    select l.* into v_line from app.asset_purchase_lines(p_asset.organization_id, p_asset.facility_id) l where l.line_id = v_source.line_id;
+    if v_line.line_id is null or v_line.account_id <> p_asset.asset_account_id or v_line.is_ignored or v_source.line_id = p_asset.source_line_id then
+      raise exception '%Un autre achat est une autre ligne à inscrire, sur le même compte que le bien.', p_label using errcode = '22023';
+    end if;
+    v_amount := app.json_amount(v_source.value, 'amount', p_label || 'Montant d''un autre achat');
+    if v_amount is null or v_amount < 1 then
+      raise exception '%Indiquez la part de chaque autre achat, en FCFA.', p_label using errcode = '22023';
+    end if;
+    if exists (select 1 from public.asset_sources s where s.asset_id = p_asset.id and s.entry_line_id = v_source.line_id) then
+      raise exception '%Le même achat est cité deux fois.', p_label using errcode = '22023';
+    end if;
+    insert into public.asset_sources (asset_id, entry_line_id, organization_id, facility_id, amount)
+    values (p_asset.id, v_source.line_id, p_asset.organization_id, p_asset.facility_id, v_amount);
+    v_rest := v_rest - v_amount;
+  end loop;
+  if v_rest < 1 then
+    raise exception '%La valeur du bien comprend tous ses achats : elle dépasse la somme des autres achats.', p_label using errcode = '22023';
+  end if;
+  insert into public.asset_sources (asset_id, entry_line_id, organization_id, facility_id, amount)
+  values (p_asset.id, p_asset.source_line_id, p_asset.organization_id, p_asset.facility_id, v_rest);
+end;
+$$;
+
+-- Aucune ligne d'achat de ces biens n'est inscrite pour plus que son montant.
+create or replace function app.check_asset_sources(p_asset_ids uuid[], p_org uuid)
 returns void
 language plpgsql
 stable
@@ -401,15 +516,17 @@ as $$
 declare
   v_line record;
 begin
-  select l.* into v_line from app.asset_purchase_lines(p_org, null) l where l.line_id = p_line_id;
-  if v_line.registered > v_line.amount then
+  select l.* into v_line from app.asset_purchase_lines(p_org, null) l
+  where l.registered > l.amount and l.line_id in (select s.entry_line_id from public.asset_sources s where s.asset_id = any (p_asset_ids)) limit 1;
+  if v_line.line_id is not null then
     raise exception 'Les fiches de cet achat font % FCFA, mais l''écriture n''en porte que %.', app.fcfa(v_line.registered), app.fcfa(v_line.amount)
       using errcode = '22023';
   end if;
 end;
 $$;
 
--- p_assets : une fiche par bien (cinq lits : cinq fiches), chacune avec tous ses champs.
+-- p_assets : une fiche par bien (cinq lits : cinq fiches), chacune avec tous ses champs ; voir app.save_asset_sources pour un bien payé
+-- par plusieurs achats.
 create or replace function public.register_assets(p_entry_line_id uuid, p_assets jsonb, p_submission_id uuid default null)
 returns setof public.assets
 language plpgsql
@@ -425,6 +542,7 @@ declare
   v_label text;
   v_row   public.assets;
   v_empty public.assets;
+  v_ids   uuid[] := array[]::uuid[];
 begin
   select l.* into v_line from app.asset_purchase_lines(v_org, null) l where l.line_id = p_entry_line_id;
   if v_line.line_id is null or not app.has_permission('asset.view', v_line.facility_id) then
@@ -464,18 +582,20 @@ begin
     insert into public.assets (id, organization_id, facility_id, category_id, parent_asset_id, name, tag, brand, model, serial_number, supplier_id,
                                source_line_id, asset_account_id, depreciation_account_id, acquisition_date, cost, in_service_date, opening_date,
                                opening_accumulated, residual_value, method, life_months, funding, service_id, location, custodian, condition,
-                               warranty_end, notes, recorded_by, submission_id, submission_hash, submission_position)
+                               warranty_end, notes, recorded_by, editors, submission_id, submission_hash, submission_position)
     values (v_row.id, v_org, v_row.facility_id, v_row.category_id, v_row.parent_asset_id, v_row.name, v_row.tag, v_row.brand, v_row.model,
             v_row.serial_number, v_row.supplier_id, v_row.source_line_id, v_row.asset_account_id, v_row.depreciation_account_id, v_row.acquisition_date,
             v_row.cost, v_row.in_service_date, v_row.opening_date, v_row.opening_accumulated, v_row.residual_value, v_row.method, v_row.life_months,
-            v_row.funding, v_row.service_id, v_row.location, v_row.custodian, v_row.condition, v_row.warranty_end, v_row.notes, auth.uid(),
+            v_row.funding, v_row.service_id, v_row.location, v_row.custodian, v_row.condition, v_row.warranty_end, v_row.notes, auth.uid(), array[auth.uid()],
             p_submission_id, v_hash, case when p_submission_id is not null then v_rec.n end)
     returning * into v_row;
+    perform app.save_asset_sources(v_row, v_rec.value, v_label);
+    v_ids := v_ids || v_row.id;
     perform app.insert_asset_movement(v_row, coalesce(v_row.in_service_date, v_row.acquisition_date), null);
     perform app.emit_event('asset.registered', 'asset', v_row.id, v_row.facility_id, '{}'::jsonb);
     return next v_row;
   end loop;
-  perform app.check_asset_line(p_entry_line_id, v_org);
+  perform app.check_asset_sources(v_ids, v_org);
 end;
 $$;
 comment on function public.register_assets is
@@ -502,6 +622,10 @@ begin
   end if;
   v_row := app.read_asset_description(v_row, p_values, '');
   if v_row.status = 'ACTIVE' then
+    -- Le directeur financier décide sur le bien qu'il a lu.
+    if exists (select 1 from public.asset_disposals d where d.asset_id = p_id and d.status = 'TO_VALIDATE') then
+      raise exception 'La sortie de ce bien attend sa validation : sa fiche ne change pas entre-temps.' using errcode = '22023';
+    end if;
     update public.assets
        set name = v_row.name, tag = v_row.tag, brand = v_row.brand, model = v_row.model, serial_number = v_row.serial_number,
            warranty_end = v_row.warranty_end, notes = v_row.notes, funding = v_row.funding
@@ -519,9 +643,11 @@ begin
          residual_value = v_row.residual_value, method = v_row.method, life_months = v_row.life_months, funding = v_row.funding,
          service_id = v_row.service_id, location = v_row.location, custodian = v_row.custodian, condition = v_row.condition,
          warranty_end = v_row.warranty_end, notes = v_row.notes, status = 'TO_VALIDATE', recorded_by = auth.uid(), recorded_at = now(),
+         editors = array(select distinct x from unnest(v_row.editors || auth.uid()) x),
          decided_by = null, decided_at = null, decision_note = null
    where id = p_id returning * into v_row;
-  perform app.check_asset_line(v_row.source_line_id, v_row.organization_id);
+  perform app.save_asset_sources(v_row, p_values, '');
+  perform app.check_asset_sources(array[p_id], v_row.organization_id);
   select m.* into v_last from public.asset_movements m where m.asset_id = p_id order by m.created_at desc limit 1;
   if (v_last.service_id, v_last.location, v_last.custodian, v_last.condition)
      is distinct from (v_row.service_id, v_row.location, v_row.custodian, v_row.condition) then
@@ -580,11 +706,11 @@ begin
     if v_row.status <> 'TO_VALIDATE' then
       raise exception 'La fiche % n''attend plus de décision.', v_row.asset_number using errcode = '22023';
     end if;
-    if v_rec.updated_at is null or v_row.updated_at <> v_rec.updated_at::timestamptz then
+    if not coalesce(pg_input_is_valid(v_rec.updated_at, 'timestamptz'), false) or v_row.updated_at <> v_rec.updated_at::timestamptz then
       raise exception 'La fiche % a changé depuis que vous l''avez lue. Relisez-la.', v_row.asset_number using errcode = '40001';
     end if;
-    if v_row.recorded_by = auth.uid() then
-      raise exception 'Celui qui a rempli la fiche % ne la valide pas.', v_row.asset_number using errcode = '42501';
+    if auth.uid() = any (v_row.editors) then
+      raise exception 'Celui qui a rempli ou corrigé la fiche % ne la valide pas.', v_row.asset_number using errcode = '42501';
     end if;
     update public.assets set status = p_decision, decided_by = auth.uid(), decided_at = now(), decision_note = v_reason
     where id = v_row.id returning * into v_row;
@@ -599,7 +725,9 @@ $$;
 comment on function public.decide_assets is
   'Valide (ACTIVE) ou refuse des fiches (asset.validate), jamais les siennes ; validées, elles s''amortissent au prochain passage.';
 
-create or replace function public.put_asset_in_service(p_id uuid, p_date date)
+-- La date de mise en service lance l'amortissement : le comptable la demande, le directeur financier la valide avec
+-- decide_asset_plan. Un bien qui ne s'amortit pas se met en service tout de suite.
+create or replace function public.request_asset_in_service(p_id uuid, p_date date)
 returns public.assets
 language plpgsql
 security definer
@@ -614,17 +742,25 @@ begin
   if p_date is null or p_date > app.org_today(v_row.organization_id) or p_date < v_row.acquisition_date then
     raise exception 'La mise en service est entre l''achat (%) et aujourd''hui.', to_char(v_row.acquisition_date, 'DD/MM/YYYY') using errcode = '22023';
   end if;
+  if exists (select 1 from public.asset_plans p where p.asset_id = p_id and p.status = 'TO_VALIDATE') then
+    raise exception 'La mise en service de ce bien attend déjà sa validation.' using errcode = '22023';
+  end if;
   if exists (select 1 from public.asset_disposals d where d.asset_id = p_id and d.status = 'TO_VALIDATE') then
     raise exception 'La sortie de ce bien attend sa validation.' using errcode = '22023';
   end if;
-  update public.assets set in_service_date = p_date where id = p_id returning * into v_row;
-  perform app.activate_first_plan(v_row);
-  perform app.emit_event('asset.put_in_service', 'asset', p_id, v_row.facility_id, '{}'::jsonb);
+  if v_row.method = 'NONE' then
+    update public.assets set in_service_date = p_date where id = p_id returning * into v_row;
+    return v_row;
+  end if;
+  insert into public.asset_plans (organization_id, facility_id, asset_id, plan_number, method, life_months, residual_value, from_date, reason, status, recorded_by)
+  values (v_row.organization_id, v_row.facility_id, p_id, (select coalesce(max(p.plan_number), 0) + 1 from public.asset_plans p where p.asset_id = p_id),
+          v_row.method, v_row.life_months, v_row.residual_value, p_date, 'Mise en service', 'TO_VALIDATE', auth.uid());
+  perform app.emit_event('asset.in_service_requested', 'asset', p_id, v_row.facility_id, '{}'::jsonb);
   return v_row;
 end;
 $$;
-comment on function public.put_asset_in_service is
-  'Date la mise en service d''un bien validé : son amortissement commence ce jour-là (asset.record).';
+comment on function public.request_asset_in_service is
+  'Demande la mise en service d''un bien validé (asset.record) ; validée par decide_asset_plan, son amortissement commence ce jour-là.';
 
 -- Déplacement, nouveau responsable, panne ou remise en marche. p_values = {service_id, location, custodian, condition}.
 create or replace function public.move_asset(p_id uuid, p_values jsonb, p_moved_on date, p_note text, p_expected_updated_at timestamptz)
@@ -683,7 +819,7 @@ begin
   -- Relue sous verrou : elle a pu être validée entre-temps.
   if v_row.status = 'ACTIVE' then
     perform app.require_asset_permission(v_row.facility_id, 'asset.validate');
-    if v_row.recorded_by = auth.uid() then
+    if auth.uid() = any (v_row.editors) then
       raise exception 'Celui qui a rempli la fiche ne l''annule pas une fois validée.' using errcode = '42501';
     end if;
   end if;
@@ -695,13 +831,12 @@ begin
   end if;
   if exists (select 1 from public.asset_plans p where p.asset_id = p_id and p.status = 'TO_VALIDATE')
      or exists (select 1 from public.asset_disposals d where d.asset_id = p_id and d.status = 'TO_VALIDATE') then
-    raise exception 'Une révision ou une sortie de ce bien attend une décision : refusez-la d''abord.' using errcode = '22023';
+    raise exception 'Une mise en service, une révision ou une sortie de ce bien attend une décision : refusez-la d''abord.' using errcode = '22023';
   end if;
-  -- Reprend tout ce que SIGAP a amorti pour cette fiche.
   if v_row.status = 'ACTIVE' then
-    perform app.book_asset_depreciation(v_row, app.org_today(v_row.organization_id), v_row.opening_accumulated);
+    perform app.take_back_depreciation(v_row, null);
   end if;
-  update public.assets set status = 'CANCELLED', decided_by = auth.uid(), decided_at = now(), decision_note = v_reason
+  update public.assets set status = 'CANCELLED', cancelled_by = auth.uid(), cancelled_at = now(), cancel_reason = v_reason
   where id = p_id returning * into v_row;
   perform app.emit_event('asset.cancelled', 'asset', p_id, v_row.facility_id, '{}'::jsonb);
   return v_row;
@@ -785,7 +920,7 @@ $$;
 comment on function public.request_asset_revision is
   'Demande une nouvelle durée, un autre mode ou une autre valeur en fin de vie, pour la suite seulement (asset.record).';
 
-create or replace function public.decide_asset_revision(p_plan_id uuid, p_decision text, p_reason text default null)
+create or replace function public.decide_asset_plan(p_plan_id uuid, p_decision text, p_reason text default null)
 returns public.asset_plans
 language plpgsql
 security definer
@@ -794,6 +929,7 @@ as $$
 declare
   v_reason text := app.optional_text(p_reason, 300, 'Motif');
   v_plan   public.asset_plans;
+  v_first  public.asset_plans;
   v_asset  public.assets;
   v_from   date;
   v_last   date;
@@ -807,10 +943,10 @@ begin
   v_asset := app.lock_asset(v_plan.asset_id, case when p_decision = 'CANCELLED' then 'asset.record' else 'asset.validate' end);
   select p.* into v_plan from public.asset_plans p where p.id = p_plan_id for update;
   if v_plan.status <> 'TO_VALIDATE' then
-    raise exception 'Cette révision n''attend plus de décision.' using errcode = '22023';
+    raise exception 'Cette demande n''attend plus de décision.' using errcode = '22023';
   end if;
   if p_decision <> 'CANCELLED' and v_plan.recorded_by = auth.uid() then
-    raise exception 'Celui qui demande une révision ne la décide pas.' using errcode = '42501';
+    raise exception 'Celui qui fait la demande ne la décide pas.' using errcode = '42501';
   end if;
   if p_decision <> 'ACTIVE' then
     if v_reason is null then
@@ -818,6 +954,17 @@ begin
     end if;
     update public.asset_plans set status = p_decision, decided_by = auth.uid(), decided_at = now(), decision_note = v_reason
     where id = p_plan_id returning * into v_plan;
+    return v_plan;
+  end if;
+  -- Mise en service : from_date porte la date demandée.
+  if v_asset.in_service_date is null then
+    update public.assets set in_service_date = v_plan.from_date where id = v_asset.id returning * into v_asset;
+    v_first := app.first_asset_plan(v_asset);
+    update public.asset_plans
+       set status = 'ACTIVE', decided_by = auth.uid(), decided_at = now(), decision_note = v_reason, from_date = v_first.from_date,
+           opening_accumulated = v_first.opening_accumulated, depreciable_amount = v_first.depreciable_amount, duration_days = v_first.duration_days
+     where id = p_plan_id returning * into v_plan;
+    perform app.emit_event('asset.put_in_service', 'asset', v_asset.id, v_asset.facility_id, '{}'::jsonb);
     return v_plan;
   end if;
   -- Les mois finis suivent l'ancien plan ; le nouveau prend la suite.
@@ -840,8 +987,8 @@ begin
   return v_plan;
 end;
 $$;
-comment on function public.decide_asset_revision is
-  'Valide (ACTIVE) ou refuse une révision (asset.validate) ; CANCELLED retire la demande (asset.record). Rien de déjà passé ne change.';
+comment on function public.decide_asset_plan is
+  'Valide (ACTIVE) ou refuse une mise en service ou une révision (asset.validate) ; CANCELLED retire la demande (asset.record). Rien de déjà passé ne change.';
 
 -- -----------------------------------------------------------------------------
 -- Sorties
@@ -935,7 +1082,8 @@ begin
     -- Amorti jusqu'au jour de la sortie, ni plus ni moins.
     perform app.prepare_depreciations(v_asset.organization_id, v_asset.facility_id);
     v_total := app.asset_accumulated(v_asset.id, v_row.disposal_date);
-    perform app.book_asset_depreciation(v_asset, v_row.disposal_date, v_total);
+    perform app.take_back_depreciation(v_asset, v_row.disposal_date);
+    perform app.insert_asset_depreciation(v_asset, v_row.disposal_date, v_total - (select b.accumulated from app.asset_booked(v_asset.id) b));
     update public.assets set status = 'DISPOSED' where id = v_asset.id;
     update public.asset_disposals set status = 'CONFIRMED', confirmed_by = auth.uid(), confirmed_at = now(), cost = v_asset.cost, accumulated = v_total
     where id = p_disposal_id returning * into v_row;
@@ -1000,7 +1148,7 @@ comment on function public.assets_to_register is
 create or replace function public.list_assets(p_facility_id uuid, p_status text default null, p_asset_id uuid default null)
 returns table (asset_id uuid, asset_number text, name text, tag text, category_name text, account_number text, service_name text, location text,
                condition text, acquisition_date date, in_service_date date, cost bigint, accumulated bigint, net_value bigint, booked_to date, method text,
-               life_months smallint, status text, has_pending_revision boolean, has_pending_disposal boolean, parent_asset_number text,
+               life_months smallint, status text, has_pending_plan boolean, has_pending_disposal boolean, parent_asset_number text,
                supplier_name text, recorded_by_name text, decided_by_name text, updated_at timestamptz)
 language plpgsql
 stable
@@ -1094,35 +1242,9 @@ declare
   v_org uuid := app.require_asset_permission(p_facility_id, 'asset.view');
 begin
   return query
-  with ledger as (
-    select a.id, sum(l.debit - l.credit)::bigint as balance
-    from public.accounting_accounts a
-    join public.accounting_entry_lines l on l.account_id = a.id
-    join public.accounting_entries e on e.id = l.accounting_entry_id
-    where a.organization_id = v_org and a.account_number ~ '^2([1-4]|8)' and e.facility_id = p_facility_id and e.status = 'POSTED' group by a.id
-  ), register as (
-    -- Comme la comptabilité : une dotation ou une sortie compte une fois son écriture passée.
-    select z.id, sum(z.amount)::bigint as balance from (
-      select a.asset_account_id as id, a.cost as amount from public.assets a
-      where a.facility_id = p_facility_id and a.status in ('ACTIVE', 'DISPOSED')
-      union all
-      select a.depreciation_account_id, -a.opening_accumulated from public.assets a
-      where a.facility_id = p_facility_id and a.status in ('ACTIVE', 'DISPOSED') and a.opening_accumulated > 0
-      union all
-      select a.depreciation_account_id, -l.amount from public.asset_depreciation_lines l join public.assets a on a.id = l.asset_id
-      where l.facility_id = p_facility_id and exists (
-        select 1 from public.accounting_entries e where e.source_type = 'DEPRECIATION' and e.source_id = l.depreciation_id and e.source_event = 'POST')
-      union all
-      select v.id, v.amount from public.asset_disposals d join public.assets a on a.id = d.asset_id
-      cross join lateral (values (a.asset_account_id, -d.cost), (a.depreciation_account_id, d.accumulated)) v (id, amount)
-      where d.facility_id = p_facility_id and v.id is not null and exists (
-        select 1 from public.accounting_entries e where e.source_type = 'ASSET_DISPOSAL' and e.source_id = d.id and e.source_event = 'POST'
-          and e.reversed_by_entry_id is null)
-    ) z group by z.id
-  )
-  select a.id, a.account_number::text, a.account_name::text, coalesce(l.balance, 0), coalesce(r.balance, 0), coalesce(l.balance, 0) - coalesce(r.balance, 0)
-  from ledger l full join register r on r.id = l.id join public.accounting_accounts a on a.id = coalesce(l.id, r.id)
-  where coalesce(l.balance, 0) <> 0 or coalesce(r.balance, 0) <> 0
+  select a.id, a.account_number::text, a.account_name::text, b.ledger, b.register, b.ledger - b.register
+  from app.asset_balances(v_org, p_facility_id) b join public.accounting_accounts a on a.id = b.account_id
+  where b.ledger <> 0 or b.register <> 0
   order by a.account_number;
 end;
 $$;
@@ -1134,15 +1256,15 @@ declare
   f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-             and p.proname in ('asset_purchase_lines', 'accounting_treasury_checks', 'require_asset_permission', 'read_asset', 'lock_asset', 'json_day',
+             and p.proname in ('asset_purchase_lines', 'asset_balances', 'asset_checks', 'accounting_treasury_checks', 'accounting_year_checks', 'require_asset_permission', 'read_asset', 'lock_asset', 'json_day',
                                'json_amount', 'read_asset_description', 'read_asset_place', 'read_asset_values', 'insert_asset_movement',
-                               'check_asset_line', 'activate_first_plan') loop
+                               'save_asset_sources', 'check_asset_sources', 'activate_first_plan') loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace
-             and p.proname in ('accounting_period_checks', 'save_asset_category', 'register_assets', 'update_asset', 'decide_assets',
-                               'put_asset_in_service', 'move_asset', 'cancel_asset', 'ignore_asset_line', 'request_asset_revision',
-                               'decide_asset_revision', 'request_asset_disposal', 'decide_asset_disposal', 'assets_to_register', 'list_assets',
+             and p.proname in ('accounting_period_checks', 'fiscal_year_checks', 'save_asset_category', 'register_assets', 'update_asset', 'decide_assets',
+                               'request_asset_in_service', 'move_asset', 'cancel_asset', 'ignore_asset_line', 'request_asset_revision',
+                               'decide_asset_plan', 'request_asset_disposal', 'decide_asset_disposal', 'assets_to_register', 'list_assets',
                                'asset_schedule', 'asset_account_check') loop
     execute format('revoke all on function %s from public, anon, service_role', f);
     execute format('grant execute on function %s to authenticated', f);
