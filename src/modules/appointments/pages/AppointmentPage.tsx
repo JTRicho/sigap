@@ -7,7 +7,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { safeReturn } from '@/modules/laboratory/components/labPaths'
 import { useNow } from '@/modules/queue/hooks/useQueues'
 import { actionError, appointmentWarning, dayOf, formatAppointmentAt, isUpcoming, minutesBetween, sexAge, TYPE_LABELS } from '../components/appointmentDisplay'
-import { appointmentPath, reschedulePath } from '../components/appointmentPaths'
+import { appointmentPath, reschedulePath, slipPath } from '../components/appointmentPaths'
 import { CancelForm, EditForm } from '../components/AppointmentForms'
 import { CheckInButton } from '../components/CheckInButton'
 import { StatusBadge } from '../components/StatusBadge'
@@ -128,6 +128,11 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
                 <Link to={reschedulePath(a.id, `${location.pathname}${location.search}`)}
                   className="inline-flex min-h-9 items-center rounded-sm border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50">
                   {a.status === 'NO_SHOW' ? 'Donner une nouvelle date' : 'Déplacer'}
+                </Link>
+              )}
+              {isUpcoming(a) && !past && a.patient_status !== 'DECEASED' && !a.practitioner_absent && (
+                <Link to={slipPath(a.id)} className="inline-flex min-h-9 items-center rounded-sm border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50">
+                  Imprimer le bulletin
                 </Link>
               )}
               {canManageAll && isUpcoming(a) && past && (

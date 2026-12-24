@@ -10,12 +10,17 @@ export const appointmentKeys = {
   list: (facilityId: string, filter: AppointmentFilter) => ['appointments', 'list', facilityId, filter] as const,
 }
 
-export function usePractitioners(facilityId: string, enabled = true) {
+/** fresh : toujours relire en ouvrant l'écran (réglage des horaires). */
+export function usePractitioners(facilityId: string, fresh = false) {
   return useQuery({
     queryKey: appointmentKeys.practitioners(facilityId),
     queryFn: () => service.listPractitioners(facilityId),
-    enabled: enabled && facilityId !== '',
+    enabled: facilityId !== '',
+    refetchOnMount: fresh ? 'always' : true,
   })
+}
+export function useFacilityContact(facilityId: string) {
+  return useQuery({ queryKey: [...appointmentKeys.all, 'contact', facilityId], queryFn: () => service.getFacilityContact(facilityId), enabled: facilityId !== '' })
 }
 
 /** Créneaux d'une semaine, relus toutes les minutes (un collègue réserve en même temps). */
@@ -35,6 +40,25 @@ export function useAppointments(facilityId: string, filter: AppointmentFilter, e
     queryFn: () => service.listAppointments(facilityId, filter),
     enabled: enabled && facilityId !== '',
     refetchInterval: 30_000,
+  })
+}
+
+export function useFollowUps(facilityId: string) {
+  return useQuery({
+    queryKey: [...appointmentKeys.all, 'follow-ups', facilityId],
+    queryFn: () => service.listFollowUps(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+export function useAgendaServices(facilityId: string) {
+  return useQuery({ queryKey: [...appointmentKeys.all, 'services', facilityId], queryFn: () => service.listServices(facilityId), enabled: facilityId !== '' })
+}
+export function useAbsences(practitionerId: string, facilityId: string) {
+  return useQuery({
+    queryKey: [...appointmentKeys.all, 'absences', practitionerId, facilityId],
+    queryFn: () => service.listAbsences(practitionerId, facilityId),
+    enabled: practitionerId !== '' && facilityId !== '',
   })
 }
 
@@ -71,6 +95,18 @@ export function useCancelAppointment() {
 export function useMarkNoShow() {
   return useAppointmentMutation(service.markNoShow)
 }
+export function useUnansweredCall() {
+  return useAppointmentMutation(service.recordUnansweredCall)
+}
 export function useCheckIn() {
   return useAppointmentMutation(service.checkIn)
+}
+export function useSaveAgenda() {
+  return useAppointmentMutation(service.saveAgenda)
+}
+export function useAddAbsence() {
+  return useAppointmentMutation(service.addAbsence)
+}
+export function useCancelAbsence() {
+  return useAppointmentMutation(service.cancelAbsence)
 }

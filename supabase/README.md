@@ -264,5 +264,6 @@ Facturation du séjour : chaque soin noté « fait » est facturé une fois, au 
 | `bookable_practitioners(site)` / `appointment_slots(praticien, site, du, au)` | praticiens et créneaux (pris, absent) |
 | `book_appointment(...)` | donne un rendez-vous ; indice `CONFIRM:SLOT_TAKEN,OUTSIDE_HOURS,SAME_DAY` : à renvoyer dans `p_confirmed` |
 | `update_` / `confirm_` / `reschedule_` / `cancel_appointment`, `mark_appointment_no_show` | vie d'un rendez-vous |
+| `record_unanswered_call(id, version)` | appel de la veille sans réponse (compteur remis à zéro si le rendez-vous est déplacé) |
 | `check_in_appointment(id, version)` | arrivée : ouvre la venue (ou relie celle du jour) |
 | `list_appointments(...)` / `follow_ups_to_book(site)` | lecture ; contrôles demandés et pas encore programmés |

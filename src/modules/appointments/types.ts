@@ -14,6 +14,7 @@ type ListRow = Functions['list_appointments']['Returns'][number]
 type NullableListColumns =
   | 'notes' | 'phone' | 'confirmed_at' | 'arrived_at' | 'encounter_id' | 'cancel_origin' | 'cancel_reason' | 'cancelled_at'
   | 'rescheduled_from_id' | 'previous_starts_at' | 'replaced_by_id' | 'replaced_starts_at' | 'seen_by_name' | 'created_by_name'
+  | 'last_call_at'
 /** Un rendez-vous tel que l'agenda le montre (les types générés marquent toutes les colonnes comme remplies). */
 export type Appointment = Omit<ListRow, NullableListColumns | 'status' | 'appointment_type'> & {
   [K in NullableListColumns]: ListRow[K] | null
@@ -25,6 +26,9 @@ export interface OpeningHours { weekday: number; start: string; end: string }
 export type Practitioner = Omit<PractitionerRow, NullablePractitionerColumns | 'hours'> & {
   [K in NullablePractitionerColumns]: PractitionerRow[K] | null
 } & { hours: OpeningHours[] }
+
+export type FollowUp = Omit<Functions['follow_ups_to_book']['Returns'][number], 'phone'> & { phone: string | null }
+export type Absence = Pick<Database['public']['Tables']['practitioner_absences']['Row'], 'id' | 'starts_at' | 'ends_at' | 'reason'>
 
 export type Slot = Functions['appointment_slots']['Returns'][number]
 
