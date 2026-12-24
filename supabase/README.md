@@ -409,3 +409,36 @@ Chèque d'assureur rejeté après sa remise en banque : annuler le règlement et
 Écritures : paiement 4011 au compte de trésorerie ; règlement d'assureur, trésorerie et 65111 (abandon) à 41112 ; mouvement, compte d'arrivée et 631 (frais) à compte de départ ; les frais d'un paiement ou d'un règlement vont aussi en 631. Les deux modèles d'écriture « Versement de la caisse à la banque » sont désactivés : le mouvement de fonds passe l'écriture seul. Une seule caisse comptable (5711) sert à tous les guichets.
 
 Mise en service : créer les numérotations `SUPPLIER_PAYMENT` (PF), `INSURER_SETTLEMENT` (RA) et `FUNDS_TRANSFER` (VF) de chaque nouvel établissement dans `numbering_sequences`. La migration les crée pour ceux qui numérotent déjà leurs factures de fournisseurs.
+
+## Immobilisations
+
+La comptabilité doit être démarrée. Personne n'écrit dans les tables : tout passe par les fonctions.
+
+| Fonction | Rôle |
+| --- | --- |
+| `assets_to_register(site, avec les laissés de côté)` | achats passés sur un compte 21 à 24 et pas encore entièrement inscrits, avec les lignes de la facture |
+| `register_assets(ligne d'écriture, fiches, clé)` | le comptable (`asset.record`) inscrit un ou plusieurs biens ; leur total ne dépasse pas la ligne. Un bien payé en plusieurs fois (transport, douane, acompte) cite ses autres achats du même compte dans `other_sources` |
+| `ignore_asset_line(ligne, motif)` | laisse un achat hors du registre ; sans motif, le remet dans la liste |
+| `update_asset(...)` | corrige toute la fiche avant sa validation, puis seulement sa description |
+| `decide_assets(fiches lues, décision, motif)` | le directeur financier (`asset.validate`) valide ou refuse, plusieurs fiches à la fois |
+| `cancel_asset(id, motif)` | fiche fausse : par le comptable avant la validation, par le directeur financier ensuite ; ses amortissements sont repris |
+| `move_asset(...)` | déplacement, responsable, état |
+| `request_asset_in_service(id, date)`, `request_asset_revision(...)`, `decide_asset_plan(id, décision, motif)` | mise en service d'un bien déjà validé (l'amortissement commence ce jour-là) ; nouvelle durée, nouveau mode ou nouvelle valeur en fin de vie, pour la suite seulement ; validées par le directeur financier |
+| `request_asset_disposal(...)`, `decide_asset_disposal(id, décision, motif)` | sortie ; une sortie validée s'annule par le directeur financier |
+| `save_asset_category(...)` | familles, comptes et durées proposées (`asset.record`, toute l'organisation) |
+| `list_assets(site, état, fiche)`, `asset_schedule(fiche, année)`, `asset_account_check(site)` | registre, tableau d'amortissement, écart entre le registre et la comptabilité |
+
+Calcul : l'amortissement cumulé visé à la fin du mois, moins ce qui est déjà passé. Un mois compte 30 jours. Le linéaire commence le jour de la mise en service, le dégressif le premier jour de ce mois (taux linéaire × 1,5 sous 5 ans, 2 jusqu'à 6 ans, 2,5 au-delà). Une fiche validée en retard se rattrape dans le premier mois ouvert. `app.run_posting` prépare les dotations des mois finis avant de passer les documents : rien n'est à lancer. Une fiche annulée ou une sortie datée du passé reprend chaque dotation à sa propre date : chaque année garde son vrai montant.
+
+Écritures, dans le journal `OD` : dotation 681 à 28 ; reprise 28 à 681 ; sortie 28 et 81 (valeur nette) à 2, et pour une vente 485 à 82. L'encaissement d'une vente se saisit à la main, sur 485. Une facture qui contient un équipement doit la part de l'équipement sur 481 et porte sa TVA récupérée en 4451 ; chaque paiement solde 481 et 4011 en proportion. Si un paiement est passé avant la facture, tout reste en 4011.
+
+À savoir :
+
+- Un achat qui a une fiche ne s'annule pas en comptabilité avant elle.
+- Un achat laissé de côté doit être reclassé (petit matériel en 6056) : sinon la clôture signale un écart sur son compte.
+- Les comptes en cours (239, 249) ne s'inscrivent pas : le bien s'inscrit quand il passe sur son compte définitif.
+- La TVA et la dette d'une facture mixte se répartissent selon les montants hors taxe. Si seule une partie est taxée, le comptable ajuste entre 4451 et 4452.
+- Le dégressif n'est pas vérifié contre la loi (matériel neuf d'au moins 10 millions, plus de 3 ans, régime réel) : le comptable en juge. De même pour le petit matériel de moins de 250 000 FCFA, qui peut passer en charge.
+- Un compte 281, 283 ou 284 qui avait déjà des écritures n'est pas subdivisé : les familles l'utilisent tel quel.
+
+Mise en service : créer les numérotations `ASSET` (IMM) et `ASSET_DISPOSAL` (SIM) de chaque nouvel établissement. Les biens d'avant SIGAP s'inscrivent depuis les soldes de départ (journal `AN`), avec l'amortissement déjà passé.

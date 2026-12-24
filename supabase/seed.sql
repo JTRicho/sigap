@@ -929,7 +929,7 @@ join public.practitioner_agendas g on g.practitioner_id = pr.id
 cross join lateral generate_series(v.first_day, v.last_day) as d (weekday);
 
 -- -----------------------------------------------------------------------------
--- Achats et trésorerie : numéros DA, BC, BR, FF, PF, RA et VF, et deux fournisseurs FICTIFS hors produits de santé.
+-- Achats, trésorerie et immobilisations : numéros DA, BC, BR, FF, PF, RA, VF, IMM et SIM, et deux fournisseurs FICTIFS hors produits de santé.
 -- -----------------------------------------------------------------------------
 insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'PURCHASE_REQUEST', 'DA'),
@@ -938,7 +938,9 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'SUPPLIER_INVOICE', 'FF'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'SUPPLIER_PAYMENT', 'PF'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'INSURER_SETTLEMENT', 'RA'),
-  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'FUNDS_TRANSFER', 'VF');
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'FUNDS_TRANSFER', 'VF'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ASSET', 'IMM'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ASSET_DISPOSAL', 'SIM');
 
 insert into public.pharmacy_suppliers (organization_id, name, supplier_type, address, phone, status, approved_by, approved_at,
                                        supplies_health_products, payment_days)
