@@ -13,6 +13,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : 
 export function InventorySheet({ inventory: i }: { inventory: Inventory }) {
   const { user } = useAuth()
   const counting = i.status === 'OPEN'
+  // Un bien sorti pendant l'inventaire n'a pas été compté : il ne figure pas au procès-verbal.
+  const lines = counting ? i.lines : i.lines.filter((l) => l.result !== null)
   const missing = i.lines.filter((l) => l.result === 'MISSING')
   const cell = 'border border-slate-400 px-1.5 py-1 align-top'
   return (
@@ -26,7 +28,7 @@ export function InventorySheet({ inventory: i }: { inventory: Inventory }) {
           <tr>{['Numéro', 'Bien', 'Devait être', ...(counting ? ['Vu', 'Où et dans quel état, si différent'] : ['Constat', 'Valeur d’achat', 'Valeur nette'])].map((h) => <th key={h} className={`${cell} font-semibold`}>{h}</th>)}</tr>
         </thead>
         <tbody>
-          {i.lines.map((l) => (
+          {lines.map((l) => (
             <tr key={l.asset_id}>
               <td className={`${cell} whitespace-nowrap`}>{l.asset_number}{l.tag && <div>{l.tag}</div>}</td>
               <td className={cell}>{l.name}{l.serial_number && <div>série {l.serial_number}</div>}</td>
@@ -36,9 +38,9 @@ export function InventorySheet({ inventory: i }: { inventory: Inventory }) {
             </tr>
           ))}
         </tbody>
-        {!counting && <tfoot><tr className="font-semibold"><td className={cell} colSpan={4}>Total</td><td className={`${cell} text-right whitespace-nowrap`}>{formatNumber(sum(i.lines, 'cost'))}</td><td className={`${cell} text-right whitespace-nowrap`}>{formatNumber(sum(i.lines, 'net_value'))}</td></tr></tfoot>}
+        {!counting && <tfoot><tr className="font-semibold"><td className={cell} colSpan={4}>Total</td><td className={`${cell} text-right whitespace-nowrap`}>{formatNumber(sum(lines, 'cost'))}</td><td className={`${cell} text-right whitespace-nowrap`}>{formatNumber(sum(lines, 'net_value'))}</td></tr></tfoot>}
       </table>
-      {!counting && <p>{plural(i.lines.length, 'bien', 'biens')}, {plural(i.lines.filter((l) => l.result === 'FOUND').length, 'vu', 'vus')}, {plural(missing.length, 'pas trouvé', 'pas trouvés')}{missing.length > 0 && ` (valeur nette ${formatNumber(sum(missing, 'net_value'))} FCFA)`}. Montants en FCFA, valeurs nettes au {formatDate(i.count_date)}.</p>}
+      {!counting && <p>{plural(lines.length, 'bien', 'biens')}, {plural(i.lines.filter((l) => l.result === 'FOUND').length, 'vu', 'vus')}, {plural(missing.length, 'pas trouvé', 'pas trouvés')}{missing.length > 0 && ` (valeur nette ${formatNumber(sum(missing, 'net_value'))} FCFA)`}. Montants en FCFA, valeurs nettes au {formatDate(i.count_date)}.</p>}
 
       {(counting || i.extras.length > 0) && (
         <section>

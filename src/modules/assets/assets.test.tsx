@@ -83,7 +83,7 @@ const disposal = (over: Partial<Disposal> = {}): Disposal => ({
 } as Disposal)
 const line = (over: Partial<InventoryLine> = {}): InventoryLine => ({
   asset_id: 'b1', asset_number: 'IMM-1', name: 'Échographe', tag: 'CSL-1', serial_number: null, category_name: 'Matériel médical', asset_status: 'ACTIVE', cost: 12600000, net_value: 10808000, has_disposal: false,
-  expected_service_id: 'v1', expected_service_name: 'Accueil', expected_location: 'Salle 1', expected_condition: 'WORKING', added: false, moved_since: false, result: null, found_service_id: null, found_service_name: null, found_location: null,
+  expected_service_id: 'v1', expected_service_name: 'Accueil', expected_location: 'Salle 1', expected_condition: 'WORKING', added: false, skipped: false, result: null, found_service_id: null, found_service_name: null, found_location: null,
   found_condition: null, note: null, counted_by_name: null, counted_at: null, ...over,
 })
 const LIT = line({ asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit', tag: null })
@@ -646,12 +646,12 @@ describe('inventaire physique', () => {
     const code = await screen.findByLabelText('Scannez l’étiquette, ou tapez le numéro')
     await userEvent.type(code, 'csl-1{Enter}')
     expect(await screen.findByText('IMM-1 Échographe : vu à sa place.')).toBeInTheDocument()
-    expect(service.countAssets.mock.calls[0][0]).toEqual({ inventoryId: 'i1', lines: [{ asset_id: 'b1', result: 'FOUND', service_id: 'v1', location: 'Salle 1', condition: 'WORKING' }] })
+    expect(service.countAssets.mock.calls[0][0]).toEqual({ inventoryId: 'i1', lines: [{ asset_id: 'b1', result: 'FOUND' }] })
     await userEvent.selectOptions(screen.getByLabelText('Je suis dans'), 'v2')
     await userEvent.type(code, 'IMM-2{Enter}')
     expect(await screen.findByText(/ailleurs que prévu \(Accueil, Salle 1\)/)).toBeInTheDocument()
-    // L'ancienne salle ne suit pas dans un autre service.
-    expect(service.countAssets.mock.calls[1][0].lines[0]).toMatchObject({ asset_id: 'b2', service_id: 'v2', location: null })
+    // Seul le lieu dit part : la base laisse l'ancienne salle quand le service change.
+    expect(service.countAssets.mock.calls[1][0].lines[0]).toEqual({ asset_id: 'b2', result: 'FOUND', service_id: 'v2' })
     await userEvent.type(code, 'IMM-99{Enter}')
     expect(await screen.findByText(/Aucun bien du registre ne porte « IMM-99 »/)).toBeInTheDocument()
     expect(service.countAssets).toHaveBeenCalledTimes(2)
@@ -666,10 +666,32 @@ describe('inventaire physique', () => {
     // Lecteur réglé sur un clavier américain, ordinateur au clavier français.
     await userEvent.type(code, 'I??)è{Enter}')
     expect(await screen.findByText(/IMM-7 Lit : vu. Il n’était pas sur cette liste \(sa fiche dit : Bloc\)/)).toBeInTheDocument()
-    expect(service.countAssets.mock.calls[0][0].lines).toEqual([{ asset_id: 'b7', result: 'FOUND', service_id: 'v1', location: null }])
+    expect(service.countAssets.mock.calls[0][0].lines).toEqual([{ asset_id: 'b7', result: 'FOUND', service_id: 'v1' }])
     await userEvent.type(code, 'IMM-1{Enter}')
     expect(await screen.findByText(/déjà noté vu \(Accueil, Salle 1, en panne\)/)).toBeInTheDocument()
     expect(service.countAssets).toHaveBeenCalledTimes(1)
+  })
+  it('un numéro repris d’un bien vendu désigne celui qui est au registre', async () => {
+    service.listRegister.mockResolvedValue([row({ asset_id: 'b8', asset_number: 'IMM-8', tag: 'A12', status: 'DISPOSED' }), row({ asset_id: 'b9', asset_number: 'IMM-9', tag: 'A12' }), row({ asset_id: 'b10', asset_number: 'IMM-10', tag: 'Q12' })])
+    service.countAssets.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt(ID)
+    await userEvent.type(await screen.findByLabelText('Scannez l’étiquette, ou tapez le numéro'), 'a12{Enter}')
+    expect(await screen.findByText(/IMM-9 Échographe : vu/)).toBeInTheDocument()
+    expect(service.countAssets.mock.calls[0][0].lines[0].asset_id).toBe('b9')
+  })
+  it('un bien ajouté se précise (panne, remarque) ou se retire ; un écart pas reporté se dit', async () => {
+    service.getInventory.mockResolvedValue(inventory({ lines: [line({ ...FOUND, added: true, found_location: 'Salle 9', skipped: true })] }))
+    service.countAssets.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt(ID)
+    await userEvent.click(await screen.findByRole('button', { name: 'Tous (1)' }))
+    expect(screen.getByText(/elle reste comme elle est/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retirer IMM-1 Échographe' })).toHaveTextContent('Retirer de la liste')
+    await userEvent.click(screen.getByRole('button', { name: 'Préciser IMM-1 Échographe' }))
+    await userEvent.selectOptions(screen.getByLabelText('État'), 'BROKEN')
+    await userEvent.click(screen.getByRole('button', { name: 'Noter' }))
+    expect(service.countAssets.mock.calls[0][0].lines[0]).toMatchObject({ asset_id: 'b1', location: 'Salle 9', condition: 'BROKEN' })
   })
   it('compter à la main, et noter un bien sans fiche', async () => {
     service.countAssets.mockResolvedValue()

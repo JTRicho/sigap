@@ -1043,14 +1043,14 @@ isOneToOne: false
                   ]
                 },"asset_inventory_lines": {
                   Row: {
-                    "added": boolean,"asset_id": string,"counted_at": string | null,"counted_by": string | null,"expected_condition": string,"expected_location": string | null,"expected_service_id": string | null,"facility_id": string,"found_condition": string | null,"found_location": string | null,"found_service_id": string | null,"id": string,"inventory_id": string,"note": string | null,"organization_id": string,"result": string | null
+                    "added": boolean,"asset_id": string,"counted_at": string | null,"counted_by": string | null,"expected_condition": string,"expected_location": string | null,"expected_service_id": string | null,"facility_id": string,"found_condition": string | null,"found_location": string | null,"found_service_id": string | null,"id": string,"inventory_id": string,"note": string | null,"organization_id": string,"result": string | null,"skipped": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "added"?: boolean,"asset_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition": string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id": string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"id"?: string,"inventory_id": string,"note"?: string | null,"organization_id": string,"result"?: string | null
+                    "added"?: boolean,"asset_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition": string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id": string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"id"?: string,"inventory_id": string,"note"?: string | null,"organization_id": string,"result"?: string | null,"skipped"?: boolean
                   }
                   Update: {
-                    "added"?: boolean,"asset_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition"?: string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id"?: string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"id"?: string,"inventory_id"?: string,"note"?: string | null,"organization_id"?: string,"result"?: string | null
+                    "added"?: boolean,"asset_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"expected_condition"?: string,"expected_location"?: string | null,"expected_service_id"?: string | null,"facility_id"?: string,"found_condition"?: string | null,"found_location"?: string | null,"found_service_id"?: string | null,"id"?: string,"inventory_id"?: string,"note"?: string | null,"organization_id"?: string,"result"?: string | null,"skipped"?: boolean
                   }
                   Relationships: [
                     {

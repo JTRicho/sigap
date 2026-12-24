@@ -74,12 +74,17 @@ function Selection({ chosen, facilityId, onDone }: { chosen: RegisterRow[]; faci
   )
 }
 
+/** Année à inventorier : un comptage de janvier à mars vaut pour l'année d'avant, comme à la clôture. */
+function countYear(): number {
+  const today = todayIso()
+  return Number(today.slice(0, 4)) - (today.slice(5, 7) < '04' ? 1 : 0)
+}
+
 /** Un logiciel (21) ne se compte pas ; un bien sorti ou à valider non plus. */
 function isCountCase(a: RegisterRow, last: LastCounts[string] | undefined, kind: string) {
   if (a.status !== 'ACTIVE' || a.account_number.startsWith('21')) return false
   if (kind === 'missing') return last?.result === 'MISSING'
-  const today = todayIso()
-  return !last || last.count_date <= `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`
+  return !last || last.count_date < `${countYear()}-04-01`
 }
 
 function Register({ rows, revised, facilityId }: { rows: RegisterRow[]; revised: Map<string, Revision>; facilityId: string }) {
@@ -110,7 +115,7 @@ function Register({ rows, revised, facilityId }: { rows: RegisterRow[]; revised:
         <SelectField label="Famille" className="w-40" value={category} placeholder="Toutes" options={names(rows.map((a) => a.category_name))} onChange={(e) => setCategory(e.target.value)} />
         <SelectField label="Service" className="w-36" value={service} placeholder="Tous" options={names(rows.map((a) => a.service_name))} onChange={(e) => setService(e.target.value)} />
         <SelectField label="État du bien" className="w-36" value={condition} placeholder="Tous" options={options(CONDITION_LABELS)} onChange={(e) => setCondition(e.target.value)} />
-        <SelectField label="Inventaire" className="w-52" value={count} placeholder="Tous" options={[{ value: 'late', label: 'Pas comptés depuis un an' }, { value: 'missing', label: 'Pas trouvés' }]} onChange={(e) => setCount(e.target.value)} />
+        <SelectField label="Inventaire" className="w-52" value={count} placeholder="Tous" options={[{ value: 'late', label: `Pas comptés pour ${countYear()}` }, { value: 'missing', label: 'Pas trouvés' }]} onChange={(e) => setCount(e.target.value)} />
         <Button variant="outline" disabled={shown.length === 0} onClick={() => exportRegister(shown, revised)}>Télécharger pour Excel (CSV)</Button>
       </div>
       {shown.length === 0 ? (

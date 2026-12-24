@@ -15,6 +15,7 @@ import { fromAzerty } from '../components/barcode'
 import { InventorySheet } from '../components/InventorySheet'
 import { AssetsPage, Fact, Section } from '../components/Parts'
 import { useAddExtra, useCountAssets, useDecideInventory, useInventory, useRegister, useRemoveExtra, useServices, useSubmitInventory } from '../hooks/useAssets'
+import { LIST_LIMIT } from '../services/assetService'
 import type { Condition, CountInput, Inventory, InventoryLine } from '../types'
 import { InventoryStatusBadge } from './InventoriesPage'
 
@@ -26,10 +27,11 @@ const isTodo = (l: InventoryLine) => l.result === null && l.asset_status === 'AC
 
 /** Vu ailleurs que prévu, ou dans un autre état. */
 function ElsewhereForm({ line: l, services, pending, onSave, onDone }: { line: InventoryLine; services: Services; pending: boolean; onSave: (line: CountInput) => void; onDone: () => void }) {
-  const [serviceId, setServiceId] = useState(l.expected_service_id ?? '')
-  const [location, setLocation] = useState(l.expected_location ?? '')
-  const [condition, setCondition] = useState<Condition>(l.expected_condition)
-  const [note, setNote] = useState('')
+  const seen = l.result === 'FOUND'
+  const [serviceId, setServiceId] = useState((seen ? l.found_service_id : l.expected_service_id) ?? '')
+  const [location, setLocation] = useState((seen ? l.found_location : l.expected_location) ?? '')
+  const [condition, setCondition] = useState<Condition>((seen && l.found_condition) || l.expected_condition)
+  const [note, setNote] = useState(l.note ?? '')
   const known = l.expected_service_id && !services.some((s) => s.id === l.expected_service_id) ? [{ id: l.expected_service_id, name: l.expected_service_name ?? '' }, ...services] : services
   return (
     <form noValidate aria-label={`Où est ${l.name} ?`} className="mt-1 flex flex-wrap items-end gap-2 rounded-sm border border-slate-300 bg-white p-2" onSubmit={(e) => {
@@ -61,35 +63,41 @@ function Scan({ inventory: i, services, count }: { inventory: Inventory; service
       const asked = code.trim()
       if (!asked) return
       setCode('')
-      const same = (x: { asset_number: string; tag: string | null }) => [asked, fromAzerty(asked)].some((text) => [x.asset_number, x.tag].some((v) => v !== null && v.toUpperCase() === text.toUpperCase()))
-      const l = i.lines.find(same)
+      // Le numéro exact d'abord, un bien au registre avant une vieille fiche ; le clavier mal réglé en dernier.
+      const find = <T extends { asset_number: string; tag: string | null }>(rows: T[], text: string, active: (row: T) => boolean) => {
+        const same = rows.filter((x) => [x.asset_number, x.tag].some((v) => v !== null && v.toUpperCase() === text.toUpperCase()))
+        return same.find(active) ?? same[0]
+      }
+      const search = (text: string) => {
+        const listed = find(i.lines, text, (x) => x.asset_status === 'ACTIVE')
+        const known = find(register.data ?? [], text, (x) => x.status === 'ACTIVE')
+        return listed && (listed.asset_status === 'ACTIVE' || known?.status !== 'ACTIVE') ? { listed } : known ? { known } : null
+      }
+      const found = search(asked) ?? search(fromAzerty(asked))
+      if (!found) {
+        const text = !register.data ? 'Le registre se charge encore : recommencez dans un instant.'
+          : register.data.length >= LIST_LIMIT ? `« ${asked} » n’est ni dans cet inventaire, ni parmi les ${LIST_LIMIT} premiers biens du registre. Cherchez sa fiche avant de le noter sans fiche.`
+            : `Aucun bien du registre ne porte « ${asked} ». S’il n’a pas de fiche, notez-le plus bas.`
+        return setLast({ ok: false, text })
+      }
+      // Seul le lieu dit ici part : le reste est ce que dit la fiche.
+      const place = { ...(serviceId && { service_id: serviceId }), ...(location.trim() && { location: location.trim() }) }
+      const { listed: l, known } = found
+      const name = l ? `${l.asset_number} ${l.name}` : `${known!.asset_number} ${known!.name}`
+      const failed = (problem: Error) => setLast({ ok: false, text: `${name} : ${problem.message}` })
       if (!l) {
-        const known = register.data?.find(same)
-        if (!known) {
-          return setLast({ ok: false, text: register.data ? `Aucun bien du registre ne porte « ${asked} ». S’il n’a pas de fiche, notez-le plus bas.` : 'Le registre se charge encore : recommencez dans un instant.' })
-        }
-        const place = placeText(known.service_name, known.location)
-        const name = `${known.asset_number} ${known.name}`
-        // Sans autre précision, il est noté à la place que dit sa fiche.
-        count({ asset_id: known.asset_id, result: 'FOUND', ...(serviceId && { service_id: serviceId, location: location.trim() || null }) }).then(
-          () => setLast({ ok: true, text: `${name} : vu. Il n’était pas sur cette liste (sa fiche dit : ${place}), il y est ajouté.` }),
-          (problem: Error) => setLast({ ok: false, text: `${name} : ${problem.message}` }),
-        )
+        count({ asset_id: known!.asset_id, result: 'FOUND', ...place }).then(
+          () => setLast({ ok: true, text: `${name} : vu. Il n’était pas sur cette liste (sa fiche dit : ${placeText(known!.service_name, known!.location)}), il y est ajouté.` }), failed)
         return
       }
       // Un second passage n'efface pas ce qui a été noté, une panne par exemple.
       if (l.result !== null) {
         const noted = l.result === 'MISSING' ? 'pas trouvé' : `vu (${placeText(l.found_service_name, l.found_location, l.found_condition)})`
-        return setLast({ ok: l.result === 'FOUND', text: `${l.asset_number} ${l.name} : déjà noté ${noted}. Pour changer, cliquez sur « Recompter » dans la liste « Tous ».` })
+        return setLast({ ok: l.result === 'FOUND', text: `${name} : déjà noté ${noted}. Pour changer, cliquez sur « Recompter » dans la liste « Tous ».` })
       }
-      const moved = serviceId !== '' && serviceId !== l.expected_service_id
-      // Dans un autre service, l'ancien emplacement ne vaut plus.
-      const place = { service_id: serviceId || l.expected_service_id, location: location.trim() || (moved ? null : l.expected_location) }
-      const elsewhere = moved || place.location !== l.expected_location
-      count({ asset_id: l.asset_id, result: 'FOUND', ...place, condition: l.expected_condition }).then(
-        () => setLast({ ok: true, text: `${l.asset_number} ${l.name} : vu${elsewhere ? `, ailleurs que prévu (${placeText(l.expected_service_name, l.expected_location)})` : ' à sa place'}.` }),
-        (problem: Error) => setLast({ ok: false, text: `${l.asset_number} : ${problem.message}` }),
-      )
+      const elsewhere = (place.service_id && place.service_id !== l.expected_service_id) || (place.location && place.location !== l.expected_location)
+      count({ asset_id: l.asset_id, result: 'FOUND', ...place }).then(
+        () => setLast({ ok: true, text: `${name} : vu${elsewhere ? `, ailleurs que prévu (${placeText(l.expected_service_name, l.expected_location)})` : ' à sa place'}.` }), failed)
     }}>
       <div className="flex flex-wrap items-end gap-2">
         <SelectField label="Je suis dans" className="w-52" placeholder="Sans préciser" value={serviceId} options={services.map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setServiceId(e.target.value)} />
@@ -110,8 +118,9 @@ function Outcome({ line: l, inventory: i }: { line: InventoryLine; inventory: In
   return (
     <>
       {l.result === 'MISSING' ? <Badge tone="red">Pas trouvé</Badge> : !isChanged(l) ? <Badge tone="green">Vu</Badge>
-        : l.moved_since || l.asset_status !== 'ACTIVE' ? <Badge tone="slate">Vu, fiche changée depuis</Badge> : closed ? <Badge tone="green">Vu, fiche corrigée</Badge> : <Badge tone="amber">Vu, à corriger</Badge>}
+        : l.skipped ? <Badge tone="slate">Vu, fiche pas modifiée</Badge> : closed ? <Badge tone="green">Vu, fiche corrigée</Badge> : <Badge tone="amber">Vu, à corriger</Badge>}
       {isChanged(l) && <span className="ml-1">{placeText(l.found_service_name, l.found_location, l.found_condition)}{l.found_condition === 'WORKING' && l.expected_condition !== 'WORKING' && ', en marche'}</span>}
+      {isChanged(l) && l.skipped && <div className="text-xs text-slate-700">Sa fiche a changé depuis, ou après la date de l’inventaire : elle reste comme elle est. Corrigez-la à la main si besoin.</div>}
       {l.added && <div className="text-xs text-slate-700">Ajouté pendant le comptage : il n’était pas attendu ici.</div>}
       <div className="text-xs text-slate-600">{l.note && `« ${l.note} » `}{l.counted_by_name}</div>
       {closed && l.result === 'MISSING' && l.asset_status === 'ACTIVE' && !l.has_disposal && canRecord && (
@@ -165,7 +174,12 @@ function Lines({ inventory: i }: { inventory: Inventory }) {
                     {open === l.asset_id
                       ? <ElsewhereForm line={l} services={services} pending={count.isPending} onSave={save} onDone={() => setOpen(null)} />
                       : l.result !== null
-                        ? <Button variant="outline" aria-label={`Recompter ${l.name}`} onClick={() => save({ asset_id: l.asset_id, result: null })}>Recompter</Button>
+                        ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {l.result === 'FOUND' && <Button variant="outline" aria-label={`Préciser ${l.asset_number} ${l.name}`} onClick={() => setOpen(l.asset_id)}>Préciser…</Button>}
+                            <Button variant="outline" aria-label={`${l.added ? 'Retirer' : 'Recompter'} ${l.asset_number} ${l.name}`} onClick={() => save({ asset_id: l.asset_id, result: null })}>{l.added ? 'Retirer de la liste' : 'Recompter'}</Button>
+                          </div>
+                        )
                         : l.asset_status === 'ACTIVE' && (
                           <div className="flex flex-wrap gap-1.5">
                             <Button variant="module" aria-label={`Vu : ${l.asset_number} ${l.name}`} onClick={() => save({ asset_id: l.asset_id, result: 'FOUND' })}>Vu</Button>

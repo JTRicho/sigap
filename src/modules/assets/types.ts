@@ -227,8 +227,8 @@ export interface InventoryLine {
   expected_condition: Condition
   /** Hors de la liste de départ : vu ici alors qu'on ne l'y attendait pas. */
   added: boolean
-  /** Déplacé ou changé sur sa fiche depuis qu'il a été vu : la validation n'y touche pas. */
-  moved_since: boolean
+  /** Sa fiche en sait plus (changée depuis, ou recompté ailleurs) : la validation n'y reporte pas l'écart. */
+  skipped: boolean
   /** Vide : pas encore compté. */
   result: 'FOUND' | 'MISSING' | null
   found_service_id: string | null
