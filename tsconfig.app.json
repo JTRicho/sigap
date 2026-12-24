@@ -25,5 +25,5 @@
     /* Alias : @/core/... = src/core/... */
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src"]
+  "include": ["src", "supabase/functions/_shared"]
 }

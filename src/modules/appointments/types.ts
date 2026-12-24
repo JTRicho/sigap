@@ -39,3 +39,24 @@ export interface AppointmentFilter {
   patientId?: string
   appointmentId?: string
 }
+
+type SettingsRow = Functions['get_reminder_settings']['Returns'][number]
+type NullableSettingsColumns = 'updated_at' | 'facility_phone' | 'last_sent_at' | 'problem'
+export type ReminderSettings = Omit<SettingsRow, NullableSettingsColumns> & { [K in NullableSettingsColumns]: SettingsRow[K] | null }
+
+export interface ReminderState {
+  appointment_id: string
+  /** Pourquoi aucun message n'est parti ; null quand il y en a un. */
+  plan: 'OFF' | 'NONE' | 'ASK' | 'REFUSED' | 'BAD_PHONE' | 'SHARED' | 'LATE' | 'BROKEN' | 'PLANNED' | null
+  channel: 'WHATSAPP' | 'SMS' | null
+  status: 'SENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null
+  status_at: string | null
+}
+
+export interface Consent {
+  /** Null : à demander (jamais demandé, ou le numéro a changé). */
+  accepts: boolean | null
+  /** Le patient a répondu STOP à un message. */
+  stopped_at: string | null
+  phone_ok: boolean
+}

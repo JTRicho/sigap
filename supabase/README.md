@@ -267,3 +267,29 @@ Facturation du séjour : chaque soin noté « fait » est facturé une fois, au 
 | `record_unanswered_call(id, version)` | appel de la veille sans réponse (compteur remis à zéro si le rendez-vous est déplacé) |
 | `check_in_appointment(id, version)` | arrivée : ouvre la venue (ou relie celle du jour) |
 | `list_appointments(...)` / `follow_ups_to_book(site)` | lecture ; contrôles demandés et pas encore programmés |
+
+### Rappels automatiques (WhatsApp, puis SMS)
+
+Éteints par défaut. La veille, entre l'heure réglée et 20 h, la base lance toutes les cinq minutes la fonction Edge
+`send-reminders` (tâche `appointment-reminders`). Elle n'envoie qu'aux patients qui ont accepté, avec un numéro du Bénin.
+`whatsapp-webhook` reçoit ensuite les nouvelles de Meta et les réponses STOP. Un message que le compte refuse (clé, facture,
+limite) attend et repart quinze minutes plus tard. Le SMS part si WhatsApp échoue ou n'est pas arrivé après deux heures (une demi-heure à partir de 17 h) ; son fournisseur n'est pas encore choisi (`smsSender` dans `functions/_shared/sendReminders.ts`).
+
+| Fonction | Rôle |
+| --- | --- |
+| `get_` / `save_reminder_settings(site, ...)` | réglage et état de l'envoi (`admin.manage_settings`) |
+| `get_` / `set_reminder_consent(patient, ...)` | accord du patient pour son numéro actuel ; après un STOP, indice `CONFIRM:STOPPED` |
+| `list_appointment_reminders(site, du, au)` | dernier message de chaque rendez-vous, ou `plan` : prévu, ou pourquoi rien ne part |
+| `claim_appointment_reminders`, `record_reminder_status`, `record_reminder_run`, `stop_reminders_for_phone` | réservées aux fonctions Edge |
+
+Mise en service, une fois l'autorisation de l'APDP obtenue :
+
+1. Créer le compte WhatsApp Business et faire approuver le modèle `rappel_rendez_vous` (catégorie utilitaire, français) : « Bonjour, {{1}} vous rappelle votre
+   rendez-vous du {{2}} à {{3}}. Pour le déplacer ou l'annuler, appelez le {{4}}. Répondez STOP pour ne plus recevoir ces messages. »
+2. Donner aux fonctions Edge leurs secrets : `REMINDERS_SECRET` (un long mot de passe au hasard), `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
+   `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` ; puis les déployer : `supabase functions deploy`.
+3. Chez Meta, donner l'adresse `https://<projet>.supabase.co/functions/v1/whatsapp-webhook` et s'abonner à `messages`.
+4. Ranger dans le coffre de la base (Vault) `reminders_project_url` (`https://<projet>.supabase.co`) et `reminders_secret` (le même que `REMINDERS_SECRET`).
+5. L'administrateur allume les rappels dans Rendez-vous, onglet « Rappels automatiques ».
+
+Le mot de passe `reminders_secret` passe par la file de `pg_net` : ne jamais exposer le schéma `net` dans l'API ; en cas de doute, le changer aux deux endroits.

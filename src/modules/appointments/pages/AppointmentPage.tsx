@@ -10,8 +10,10 @@ import { actionError, appointmentWarning, dayOf, formatAppointmentAt, isUpcoming
 import { appointmentPath, reschedulePath, slipPath } from '../components/appointmentPaths'
 import { CancelForm, EditForm } from '../components/AppointmentForms'
 import { CheckInButton } from '../components/CheckInButton'
+import { ReminderConsent } from '../components/ReminderConsent'
+import { reminderText } from '../components/reminderText'
 import { StatusBadge } from '../components/StatusBadge'
-import { useAppointments, useConfirmAppointment, useMarkNoShow } from '../hooks/useAppointments'
+import { useAppointments, useConfirmAppointment, useMarkNoShow, useReminders } from '../hooks/useAppointments'
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -38,9 +40,15 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
   const confirm = useConfirmAppointment()
   const noShow = useMarkNoShow()
   const now = useNow()
+  const facilityId = user?.facilityId ?? ''
   const [panel, setPanel] = useState<'edit' | 'cancel' | 'noShow' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const a = query.data?.[0]
+  const day = a ? dayOf(a.starts_at) : ''
+  const reminders = useReminders(facilityId, day, day)
+  const state = reminders.data?.find((r) => r.appointment_id === appointmentId)
+  // L'accord et le numéro se lisent déjà à côté.
+  const reminder = a && !['ASK', 'REFUSED', 'BAD_PHONE'].includes(state?.plan ?? '') ? reminderText(state, a) : null
   const backTo = safeReturn(params.get('retour'), a ? `/rendez-vous?jour=${dayOf(a.starts_at)}` : '/rendez-vous')
   const given = (location.state as { given?: boolean } | null)?.given === true && message === null && a !== undefined && isUpcoming(a)
   const busy = confirm.isPending || noShow.isPending
@@ -101,6 +109,13 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
               <Field label="Remplacé par"><Link to={appointmentPath(a.replaced_by_id)} className="underline">le rendez-vous du {formatAppointmentAt(a.replaced_starts_at)}</Link></Field>
             )}
           </dl>
+          {a.patient_status !== 'DECEASED' && (
+            <div className="space-y-1 empty:hidden">
+              {isUpcoming(a) && !past && <ReminderConsent patientId={a.patient_id} />}
+              {reminder && <p className="text-sm text-slate-700">{reminder}</p>}
+              {reminders.isError && <p role="alert" className="text-sm text-red-800">État du rappel non actualisé : {reminders.error.message}</p>}
+            </div>
+          )}
 
           {panel === 'edit' ? (
             <EditForm appointment={a} onClose={() => setPanel(null)} />

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/appointmentService'
+import * as reminders from '../services/reminderService'
 import type { AppointmentFilter } from '../types'
 
 export const appointmentKeys = {
@@ -62,6 +63,35 @@ export function useAbsences(practitionerId: string, facilityId: string) {
   })
 }
 
+/** Réglages des rappels ; toujours relus en ouvrant l'écran qui les modifie. */
+export function useReminderSettings(facilityId: string, fresh = false) {
+  return useQuery({
+    queryKey: [...appointmentKeys.all, 'reminder-settings', facilityId],
+    queryFn: () => reminders.getReminderSettings(facilityId),
+    enabled: facilityId !== '',
+    refetchOnMount: fresh ? 'always' : true,
+    refetchInterval: 60_000,
+  })
+}
+export function useReminders(facilityId: string, from: string, to: string) {
+  return useQuery({
+    queryKey: [...appointmentKeys.all, 'reminders', facilityId, from, to],
+    queryFn: () => reminders.listReminders(facilityId, from, to),
+    enabled: facilityId !== '' && from !== '',
+    refetchInterval: 60_000,
+  })
+}
+/** Relu toutes les minutes : le patient peut répondre STOP à tout moment. */
+export function useReminderConsent(patientId: string) {
+  return useQuery({
+    queryKey: [...appointmentKeys.all, 'reminder-consent', patientId],
+    queryFn: () => reminders.getReminderConsent(patientId),
+    enabled: patientId !== '',
+    refetchOnMount: 'always',
+    refetchInterval: 60_000,
+  })
+}
+
 /** Après un refus aussi, on relit : l'écran montre l'état réel. L'arrivée change aussi la file d'attente. */
 function useAppointmentMutation<T, R>(fn: (input: T) => Promise<R>) {
   const queryClient = useQueryClient()
@@ -109,4 +139,10 @@ export function useAddAbsence() {
 }
 export function useCancelAbsence() {
   return useAppointmentMutation(service.cancelAbsence)
+}
+export function useSaveReminderSettings() {
+  return useAppointmentMutation(reminders.saveReminderSettings)
+}
+export function useSetReminderConsent() {
+  return useAppointmentMutation(reminders.setReminderConsent)
 }
