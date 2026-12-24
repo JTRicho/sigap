@@ -40,7 +40,7 @@ export function HirePage() {
   return (
     <HrPage title="nouvel agent">
       <div className="space-y-4">
-        <Hint><p>Seuls le nom, le prénom, le sexe, la date de naissance, le poste et la date d’embauche sont obligatoires : le reste se complète plus tard. Pour une personne déjà en poste, mettez sa vraie date d’embauche. Ensuite, proposez le contrat depuis le dossier.</p></Hint>
+        <Hint><p>Seuls le profil, le nom, le prénom, le sexe, la date de naissance, le poste et la date d’embauche sont obligatoires : le reste se complète plus tard. Pour une personne déjà en poste, mettez sa vraie date d’embauche. Ensuite, proposez le contrat depuis le dossier.</p></Hint>
         <Loaded query={lists}>
           {(data) => (
             <form noValidate aria-label="Nouvel agent" className={FORM} onSubmit={(e) => { e.preventDefault(); send(false) }}>

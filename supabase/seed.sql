@@ -988,7 +988,7 @@ insert into demo_staff values
   (16, 16, 'Infirmière',  'Estelle',   'F', 'Infirmier', 'HMED', 4, 1986, 7, 210000),
   (17, 15, 'Agossou',     'Brice',     'M', 'Pharmacien', null, 1, 1983, 3, 500000),
   (18, 17, 'Bio',         'Moussa',    'M', 'Médecin généraliste', 'URG', 4, 1985, 2, 620000),
-  (19, 18, 'Zinsou',      'Aurélie',   'F', 'Médecin spécialiste', null, 4, 1979, 3, 820000),
+  (19, 18, 'Zinsou',      'Aurélie',   'F', 'Médecin spécialiste', null, 4, 1979, 3, 40000),
   (20, 19, 'Manipulateur','Luc',       'M', 'Manipulateur en radiologie', null, 19, 1992, 2, 190000),
   (21, 20, 'Achats',      'Nadège',    'F', 'Acheteur', 'CAISSE', 2, 1989, 2, 240000),
   (22, null, 'Tossou',    'Prosper',   'M', 'Gardien', null, 3, 1981, 6, 65000),
@@ -1009,10 +1009,11 @@ begin
            (select x.id from public.profiles x where x.id = ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.account)::text, 5, '0'))::uuid), v_hire
     from public.positions p where p.organization_id = '00000000-0000-4000-8000-000000000001' and p.name = d.position_name
     returning id into v_id;
-    insert into public.employment_contracts (organization_id, facility_id, employee_id, contract_number, contract_type, start_date, status)
-    values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', v_id, null, 'PERMANENT', v_hire, 'ACTIVE') returning id into v_c;
+    insert into public.employment_contracts (organization_id, facility_id, employee_id, contract_number, contract_type, pay_profile, start_date, status)
+    values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', v_id, null, case d.n when 19 then 'SESSIONAL' else 'PERMANENT' end,
+            case d.n when 19 then 'PROVIDER' else 'EMPLOYEE' end, v_hire, 'ACTIVE') returning id into v_c;
     insert into public.contract_terms (organization_id, facility_id, contract_id, term_number, effective_date, base_salary, weekly_hours, status)
-    values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', v_c, 1, v_hire, d.salary, 40, 'ACTIVE');
+    values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', v_c, 1, v_hire, d.salary, case when d.n <> 19 then 40 end, 'ACTIVE');
   end loop;
   update public.employees e set manager_id = m.id
   from demo_staff a join demo_staff b on b.n = a.manager join public.employees m on m.last_name = b.last_name and m.first_name = b.first_name
@@ -1021,8 +1022,10 @@ begin
   select e.organization_id, e.facility_id, e.id, 'HIRED', e.hire_date, e.position_id, e.service_id, e.manager_id from public.employees e;
   insert into public.employee_history (organization_id, facility_id, employee_id, event, event_date, profile_id)
   select e.organization_id, e.facility_id, e.id, 'ACCOUNT_LINKED', current_date, e.profile_id from public.employees e where e.profile_id is not null;
+  -- La radiologue vient à la vacation et présente ses factures.
+  update public.employees e set pay_profile = 'PROVIDER' where e.last_name = 'Zinsou';
   -- Numéros inventés ; quelques dossiers restent incomplets, pour montrer l'écran « À faire ».
-  update public.employees e set cnss_number = 'DEMO-' || a.n from demo_staff a where e.last_name = a.last_name and e.first_name = a.first_name and a.n <= 21;
+  update public.employees e set cnss_number = 'DEMO-' || a.n from demo_staff a where e.last_name = a.last_name and e.first_name = a.first_name and a.n <= 21 and a.n <> 19;
   insert into public.employee_qualifications (organization_id, facility_id, employee_id, kind, title, reference)
   select e.organization_id, e.facility_id, e.id, 'LICENSE', 'Inscription à l''ordre (démonstration)', 'DEMO-' || a.n
   from demo_staff a join public.employees e on e.last_name = a.last_name and e.first_name = a.first_name join public.positions p on p.id = e.position_id

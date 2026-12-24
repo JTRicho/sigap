@@ -3,7 +3,7 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { numberInput } from '@/modules/purchasing/components/purchasingChecks'
 import type { AssignmentDraft, DirectoryRow, IdentityDraft, Position } from '../types'
-import { MARITAL_LABELS, options } from './hrDisplay'
+import { MARITAL_LABELS, options, PROFILE_LABELS } from './hrDisplay'
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return <fieldset className="space-y-2"><legend className="mb-1 font-semibold text-slate-800">{title}</legend><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div></fieldset>
@@ -15,6 +15,10 @@ export function IdentityFields({ value: d, onChange }: { value: IdentityDraft; o
   )
   return (
     <>
+      <Group title="Profil">
+        <SelectField label="Salarié ou prestataire" placeholder="Choisir" value={d.pay_profile} options={options(PROFILE_LABELS)} onChange={(e) => onChange({ ...d, pay_profile: e.target.value })} />
+        <p className="self-end pb-2 text-sm sm:col-span-1 lg:col-span-2">Un salarié reçoit un bulletin de paie. Un prestataire, par exemple un médecin de passage, présente sa facture à la fin du mois.</p>
+      </Group>
       <Group title="Identité">
         {text('last_name', 'Nom', 100)}
         {text('first_name', 'Prénom', 100)}

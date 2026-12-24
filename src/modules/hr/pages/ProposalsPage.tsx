@@ -23,7 +23,7 @@ function ProposalCard({ proposal: p, decide }: { proposal: Proposal; decide: Ret
   return (
     <li className="max-w-4xl space-y-2 rounded-sm border border-slate-300 p-3 text-sm">
       <p className="flex flex-wrap items-baseline gap-x-3">
-        <Link className="font-semibold text-(--mod) underline" to={`/personnel/dossiers/${p.employee_id}`}>{p.employee_name}</Link><span>{p.position_name}</span>
+        <Link className="font-semibold text-(--mod) underline" to={`/personnel/dossiers/${p.employee_id}`}>{p.employee_name}</Link><span>{p.position_name}{p.pay_profile === 'PROVIDER' && ', prestataire payé sur facture'}</span>
         <span className="ml-auto font-medium">{isNew ? 'Nouveau contrat' : 'Changement de salaire'}</span>
       </p>
       <p>

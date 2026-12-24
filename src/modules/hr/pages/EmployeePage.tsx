@@ -8,7 +8,7 @@ import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { ChangeForm, ContractForm } from '../components/ContractForms'
 import { ContractList } from '../components/ContractList'
 import { AccountForm, AssignmentForm, CancelDepartureForm, DepartureForm, HireDateForm, IdentityForm } from '../components/EmployeeActions'
-import { DEPARTURE_LABELS, EVENT_LABELS, seniorityText } from '../components/hrDisplay'
+import { DEPARTURE_LABELS, EVENT_LABELS, PROFILE_LABELS, seniorityText } from '../components/hrDisplay'
 import { IdentityFacts } from '../components/IdentityFacts'
 import { Fact, HrPage, Section } from '../components/Parts'
 import { Qualifications } from '../components/Qualifications'
@@ -40,7 +40,7 @@ function Contracts({ row, canManage }: { row: StaffRow; canManage: boolean }) {
           </p>
         )}
         {withdraw.isError && <ErrorText>{withdraw.error.message}</ErrorText>}
-        {open === 'NEW' && <ContractForm employeeId={row.employee_id} category={row.category} hireDate={row.hire_date} current={current} onDone={() => setOpen(null)} />}
+        {open === 'NEW' && <ContractForm employeeId={row.employee_id} profile={row.pay_profile} category={row.category} hireDate={row.hire_date} current={current} onDone={() => setOpen(null)} />}
         {open === 'CHANGE' && current && last && <ChangeForm contract={current} last={last} onDone={() => setOpen(null)} />}
         <ContractList contracts={contracts} canCancel={canValidate} />
       </>
@@ -111,7 +111,7 @@ function Record({ row }: { row: StaffRow }) {
           {row.departure_date && <Badge tone={row.is_gone ? 'slate' : 'amber'}>{`${row.is_gone ? 'Parti' : 'Part'} le ${formatDate(row.departure_date)}`}</Badge>}
         </p>
         <dl className="grid max-w-5xl grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
-          <Fact label="Poste">{row.position_name}</Fact><Fact label="Service">{row.service_name}</Fact><Fact label="Responsable direct">{row.manager_name}</Fact>
+          <Fact label="Profil">{PROFILE_LABELS[row.pay_profile]}</Fact><Fact label="Poste">{row.position_name}</Fact><Fact label="Service">{row.service_name}</Fact><Fact label="Responsable direct">{row.manager_name}</Fact>
           <Fact label="Embauche">{formatDate(row.hire_date)} ({seniorityText(row.hire_date, row.is_gone && row.departure_date ? row.departure_date : todayIso())})</Fact>
           {canView && <Fact label="Compte SIGAP">{employee.data ? employee.data.account_name ?? 'Aucun' : ''}</Fact>}
         </dl>

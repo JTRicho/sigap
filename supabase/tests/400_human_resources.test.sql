@@ -21,7 +21,7 @@ create function pg_temp.term(p_last text) returns public.contract_terms language
 $$;
 create function pg_temp.prime(p_name text) returns uuid language sql security definer as $$ select id from public.allowance_types where name = p_name $$;
 create function pg_temp.v(p_last text, p_more jsonb default '{}') returns jsonb language sql as $$
-  select jsonb_build_object('last_name', p_last, 'first_name', 'Test', 'sex', 'F', 'birth_date', '1990-05-04', 'position_id', pg_temp.pos('Sage-femme'),
+  select jsonb_build_object('pay_profile', 'EMPLOYEE', 'last_name', p_last, 'first_name', 'Test', 'sex', 'F', 'birth_date', '1990-05-04', 'position_id', pg_temp.pos('Sage-femme'),
                             'hire_date', current_date - 100) || p_more
 $$;
 create function pg_temp.c(p_type text, p_start date, p_salary bigint, p_more jsonb default '{}') returns jsonb language sql as $$
@@ -194,6 +194,41 @@ select is(pg_temp.alert('Caisse'), 'PROPOSAL_REFUSED', 'les RH sont prévenues d
 select throws_ok($$select public.record_departure((pg_temp.emp('Comptable')).id, (pg_temp.emp('Comptable')).hire_date, 'NO_SHOW', null, (pg_temp.emp('Comptable')).updated_at)$$, '22023', null, 'jamais venue : pas pour un agent en poste depuis des années');
 select lives_ok($$select public.record_departure((pg_temp.emp('Caisse')).id, current_date + 20, 'RESIGNATION', null, (pg_temp.emp('Caisse')).updated_at)$$, 'départ après un refus');
 select is(pg_temp.alert('Caisse'), null, 'plus rien à proposer à qui s''en va');
+
+-- Prestataire --------------------------------------------------------------------
+select throws_ok($$select public.register_employee(pg_temp.fac(), pg_temp.v('Presta', '{"pay_profile":null}'), gen_random_uuid())$$, '22023', 'Indiquez le profil : salarié ou prestataire.', 'le profil se choisit à la création');
+select lives_ok($$select public.register_employee(pg_temp.fac(), pg_temp.v('Presta', '{"pay_profile":"PROVIDER"}'), gen_random_uuid())$$, 'un prestataire');
+select throws_ok($$select public.propose_contract((pg_temp.emp('Presta')).id, pg_temp.c('PERMANENT', current_date - 10, 200000), gen_random_uuid())$$, '22023', null, 'pas de CDI pour un prestataire');
+select lives_ok($$select public.propose_contract((pg_temp.emp('Presta')).id, pg_temp.c('SESSIONAL', current_date - 10, 20000, '{"weekly_hours":null}'), gen_random_uuid())$$, 'des vacations');
+select is((pg_temp.con('Presta')).pay_profile::text, 'PROVIDER', 'le contrat garde le profil');
+select is((select pay_profile from public.contract_proposals(pg_temp.fac()) where employee_id = (pg_temp.emp('Presta')).id), 'PROVIDER', 'qui valide le voit');
+select throws_ok($$select public.update_employee((pg_temp.emp('Presta')).id, pg_temp.v('Presta'), (pg_temp.emp('Presta')).updated_at)$$, '22023', null, 'profil figé pendant la proposition');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_contract_term((pg_temp.term('Presta')).id, 'ACTIVE')$$, 'accepté');
+select pg_temp.login(21);
+select is(pg_temp.alert('Presta'), 'LICENSE_MISSING, TAX_ID_MISSING', 'on lui demande son IFU, pas de numéro CNSS');
+select throws_ok($$select public.update_employee((pg_temp.emp('Presta')).id, pg_temp.v('Presta'), (pg_temp.emp('Presta')).updated_at)$$, '22023', null, 'profil figé pendant le contrat');
+select lives_ok($$select public.update_employee((pg_temp.emp('Presta')).id, pg_temp.v('Presta', '{"pay_profile":"PROVIDER","tax_id":"DEMO-1"}'), (pg_temp.emp('Presta')).updated_at)$$, 'le reste se corrige');
+select lives_ok($$select public.record_departure((pg_temp.emp('Presta')).id, current_date - 1, 'MUTUAL', null, (pg_temp.emp('Presta')).updated_at)$$, 'fin de la prestation');
+select throws_ok($$select public.update_employee((pg_temp.emp('Presta')).id, pg_temp.v('Presta'), (pg_temp.emp('Presta')).updated_at)$$, '22023', 'Le départ de cette personne est noté : son profil se change après son retour, avant le nouveau contrat. Si ce départ est une erreur, annulez-le.', 'son départ peut encore s''annuler : profil figé');
+select lives_ok($$select public.rehire_employee((pg_temp.emp('Presta')).id, pg_temp.v('Presta'), current_date)$$, 'elle revient');
+select lives_ok($$select public.update_employee((pg_temp.emp('Presta')).id, pg_temp.v('Presta'), (pg_temp.emp('Presta')).updated_at)$$, 'cette fois comme salariée');
+select lives_ok($$select public.propose_contract((pg_temp.emp('Presta')).id, pg_temp.c('PERMANENT', current_date, 200000), gen_random_uuid())$$, 'avec un CDI');
+-- CDI, puis CDD fini, puis profil changé : annuler le CDD rouvre le CDI et son profil.
+select lives_ok($$select public.register_employee(pg_temp.fac(), pg_temp.v('Bascule'), gen_random_uuid())$$, 'une salariée');
+select lives_ok($$select public.propose_contract((pg_temp.emp('Bascule')).id, pg_temp.c('PERMANENT', current_date - 100, 200000), gen_random_uuid())$$, 'CDI');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_contract_term((pg_temp.term('Bascule')).id, 'ACTIVE')$$, 'accepté');
+select pg_temp.login(21);
+select lives_ok($$select public.propose_contract((pg_temp.emp('Bascule')).id, pg_temp.c('FIXED_TERM', current_date - 30, 200000, jsonb_build_object('end_date', current_date - 5)), gen_random_uuid())$$, 'CDD déjà fini');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_contract_term((pg_temp.term('Bascule')).id, 'ACTIVE')$$, 'accepté par erreur');
+select pg_temp.login(21);
+select lives_ok($$select public.update_employee((pg_temp.emp('Bascule')).id, pg_temp.v('Bascule', '{"pay_profile":"PROVIDER"}'), (pg_temp.emp('Bascule')).updated_at)$$, 'aucun contrat en cours : le profil change');
+select pg_temp.login(12);
+select lives_ok($$select public.cancel_contract_term((pg_temp.term('Bascule')).id, 'Erreur')$$, 'le CDD est annulé');
+select pg_temp.login(21);
+select is((select contract_type || ' ' || pay_profile from public.list_employees(pg_temp.fac(), (pg_temp.emp('Bascule')).id)), 'PERMANENT EMPLOYEE', 'le CDI reprend, avec son profil');
 
 -- Listes -----------------------------------------------------------------------
 select lives_ok($$select public.save_position(null, 'Kinésithérapeute', 'SUPERVISOR', true)$$, 'nouveau poste');

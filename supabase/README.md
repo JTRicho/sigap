@@ -477,6 +477,7 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 À savoir :
 
 - Un contrat ou un salaire ne compte qu'une fois accepté. Un nouveau contrat accepté ferme le précédent la veille de son début.
+- Le profil (`pay_profile`) se choisit à la création : un prestataire n'a que des contrats de vacations. Il ne change pas tant qu'un contrat est proposé, en cours, ou peut être rouvert en annulant un départ.
 - Un départ ferme le contrat, mais pas le compte SIGAP : une alerte rappelle de demander sa fermeture à l'administrateur.
 - Celui qui accepte ou annule doit avoir son propre dossier relié à son compte ; un compte détaché garde l'interdiction de décider pour son ancien dossier (`employee_history.profile_id`).
 - Un départ annulé remet les contrats comme avant ; un retour garde l'ancien contrat fermé et fait repartir l'ancienneté.

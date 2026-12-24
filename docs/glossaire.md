@@ -335,6 +335,7 @@ Permissions `asset.` : `view` (comptable, directeur financier, directeur, audite
 | Responsable direct | `employees.manager_id` | jamais en boucle |
 | Historique | `employee_history` | `HIRED` embauche, `ASSIGNMENT` affectation, `DEPARTURE` départ, `DEPARTURE_CANCELLED` départ annulé, `RETURN` retour, `HIRE_DATE` date corrigée, `ACCOUNT_LINKED` / `ACCOUNT_UNLINKED` compte relié ou détaché |
 | Contrat | `employment_contracts` | numéro CTR ; `PERMANENT` CDI, `FIXED_TERM` CDD, `INTERNSHIP` stage, `SESSIONAL` vacations ; `TO_VALIDATE` → `ACTIVE` → `ENDED`, ou `REFUSED`, `CANCELLED` |
+| Profil de paie | `employees.pay_profile` | `EMPLOYEE` salarié (bulletin), `PROVIDER` prestataire (facture en fin de mois) ; recopié sur chaque contrat |
 | Salaire, heures | `contract_terms` | conditions d'un contrat : une augmentation ajoute une ligne au premier jour d'un mois ; `base_salary` : par mois, ou par vacation |
 | Prime fixe | `allowance_types`, `contract_allowances` | logement, transport… ; montant par mois |
 | Diplôme, ordre, certificat | `employee_qualifications` | `DIPLOMA`, `LICENSE`, `CERTIFICATE` ; `expires_on` : fin de validité |

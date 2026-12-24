@@ -94,7 +94,7 @@ export function AssignmentForm({ employee, row, mode, onDone }: FormProps & { ro
         onDone()
       })
     }}>
-      <p className="text-sm">{back ? 'Le même dossier est rouvert. L’ancienneté repart de la date de retour, et il faudra proposer un nouveau contrat.' : 'L’ancien poste reste dans l’historique. Le salaire ne change pas ici : il se change dans le contrat.'}</p>
+      <p className="text-sm">{back ? 'Le même dossier est rouvert. L’ancienneté repart de la date de retour, et il faudra proposer un nouveau contrat. Si la personne revient comme prestataire, ou comme salariée, changez d’abord son profil dans « Corriger le dossier ».' : 'L’ancien poste reste dans l’historique. Le salaire ne change pas ici : il se change dans le contrat.'}</p>
       <Loaded query={lists}>
         {(data) => <AssignmentFields value={d} lists={data} employeeId={first.id} current={{ service: row.service_name, manager: row.manager_name, ids }} onChange={setD} />}
       </Loaded>

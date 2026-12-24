@@ -4,6 +4,8 @@ type Tables = Database['public']['Tables']
 
 export type PositionCategory = 'WORKER' | 'SUPERVISOR' | 'EXECUTIVE'
 export type ContractType = 'PERMANENT' | 'FIXED_TERM' | 'INTERNSHIP' | 'SESSIONAL'
+/** Salarié : bulletin de paie. Prestataire : facture en fin de mois. */
+export type PayProfile = 'EMPLOYEE' | 'PROVIDER'
 export type ContractStatus = 'TO_VALIDATE' | 'ACTIVE' | 'ENDED' | 'REFUSED' | 'CANCELLED'
 export type TermStatus = 'TO_VALIDATE' | 'ACTIVE' | 'REFUSED' | 'CANCELLED'
 export type DepartureReason = 'RESIGNATION' | 'DISMISSAL' | 'END_OF_CONTRACT' | 'RETIREMENT' | 'MUTUAL' | 'DEATH' | 'NO_SHOW' | 'OTHER'
@@ -12,7 +14,7 @@ export type QualificationKind = 'DIPLOMA' | 'LICENSE' | 'CERTIFICATE'
 export type HistoryEvent = 'HIRED' | 'HIRE_DATE' | 'ASSIGNMENT' | 'DEPARTURE' | 'DEPARTURE_CANCELLED' | 'RETURN' | 'ACCOUNT_LINKED' | 'ACCOUNT_UNLINKED'
 export type AlertCode =
   | 'CONTRACT_EXPIRED' | 'CONTRACT_ENDING' | 'TRIAL_ENDING' | 'NO_CONTRACT' | 'CONTRACT_PENDING' | 'PROPOSAL_REFUSED' | 'QUALIFICATION_EXPIRED' | 'QUALIFICATION_ENDING'
-  | 'LICENSE_MISSING' | 'CNSS_MISSING' | 'BELOW_MINIMUM_WAGE' | 'MANAGER_LEFT' | 'ACCOUNT_OPEN'
+  | 'LICENSE_MISSING' | 'CNSS_MISSING' | 'TAX_ID_MISSING' | 'BELOW_MINIMUM_WAGE' | 'MANAGER_LEFT' | 'ACCOUNT_OPEN'
 
 export interface Position extends Omit<Tables['positions']['Row'], 'category'> {
   category: PositionCategory
@@ -35,6 +37,7 @@ export interface DirectoryRow {
 export interface StaffRow {
   employee_id: string
   employee_number: string
+  pay_profile: PayProfile
   last_name: string
   first_name: string
   position_name: string
@@ -52,7 +55,8 @@ export interface StaffRow {
   has_pending_term: boolean
 }
 
-export interface Employee extends Omit<Tables['employees']['Row'], 'sex' | 'marital_status' | 'departure_reason'> {
+export interface Employee extends Omit<Tables['employees']['Row'], 'sex' | 'pay_profile' | 'marital_status' | 'departure_reason'> {
+  pay_profile: PayProfile
   sex: 'M' | 'F'
   marital_status: MaritalStatus | null
   departure_reason: DepartureReason | null
@@ -87,8 +91,9 @@ export interface Term extends Omit<Tables['contract_terms']['Row'], 'status'> {
   cancelled_by_name: string | null
 }
 
-export interface Contract extends Omit<Tables['employment_contracts']['Row'], 'contract_type' | 'status'> {
+export interface Contract extends Omit<Tables['employment_contracts']['Row'], 'contract_type' | 'pay_profile' | 'status'> {
   contract_type: ContractType
+  pay_profile: PayProfile
   status: ContractStatus
   /** De la plus ancienne à la plus récente. */
   terms: Term[]
@@ -104,6 +109,7 @@ export interface Proposal {
   employee_name: string
   position_name: string
   contract_type: ContractType
+  pay_profile: PayProfile
   start_date: string
   end_date: string | null
   trial_end_date: string | null
@@ -141,6 +147,7 @@ export interface Account {
 
 /** Champs d'un dossier tels que tapés à l'écran. */
 export interface IdentityDraft {
+  pay_profile: string
   last_name: string
   first_name: string
   sex: string

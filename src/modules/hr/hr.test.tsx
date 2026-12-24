@@ -35,12 +35,12 @@ const FINANCES: UserContext = { ...BASE, userId: 'u-fin', displayName: 'Paul', p
 
 const STAMP = { organization_id: 'o1', facility_id: 'f1', created_at: '2026-01-02T09:00:00Z', created_by: null, updated_at: '2026-01-02T09:00:00Z', updated_by: null }
 const employee = (over: Partial<Employee> = {}): Employee => ({
-  ...STAMP, id: 'e1', employee_number: 'MAT-1', last_name: 'Tossou', first_name: 'Prosper', sex: 'M', birth_date: '1981-11-23', birth_place: null, nationality: 'Béninoise', marital_status: null, dependent_children: 2,
+  ...STAMP, id: 'e1', employee_number: 'MAT-1', pay_profile: 'EMPLOYEE', last_name: 'Tossou', first_name: 'Prosper', sex: 'M', birth_date: '1981-11-23', birth_place: null, nationality: 'Béninoise', marital_status: null, dependent_children: 2,
   work_phone: null, work_email: null, personal_phone: '+229 01', personal_email: null, address: 'Cotonou', national_id: null, cnss_number: null, tax_id: null, emergency_contact_name: null, emergency_contact_phone: null,
   emergency_contact_relation: null, position_id: 'p1', service_id: null, manager_id: null, profile_id: null, hire_date: '2020-01-01', departure_date: null, departure_reason: null, submission_id: null, account_name: null, ...over,
 })
 const row = (over: Partial<StaffRow> = {}): StaffRow => ({
-  employee_id: 'e1', employee_number: 'MAT-1', last_name: 'Tossou', first_name: 'Prosper', position_name: 'Gardien', category: 'WORKER', service_name: null, manager_name: null, has_account: false, hire_date: '2020-01-01',
+  employee_id: 'e1', employee_number: 'MAT-1', pay_profile: 'EMPLOYEE', last_name: 'Tossou', first_name: 'Prosper', position_name: 'Gardien', category: 'WORKER', service_name: null, manager_name: null, has_account: false, hire_date: '2020-01-01',
   departure_date: null, is_gone: false, contract_id: 'c1', contract_type: 'PERMANENT', contract_end_date: null, base_salary: 65000, has_pending_term: false, ...over,
 })
 const term = (over: Partial<Term> = {}): Term => ({
@@ -48,11 +48,11 @@ const term = (over: Partial<Term> = {}): Term => ({
   decision_note: null, cancelled_by: null, cancelled_at: null, cancel_reason: null, cancelled_by_name: null, allowances: [{ allowance_type_id: 'a1', name: 'Transport', amount: 10000 }], recorded_by_name: 'Solange', decided_by_name: 'Clarisse', ...over,
 })
 const contract = (over: Partial<Contract> = {}): Contract => ({
-  ...STAMP, id: 'c1', employee_id: 'e1', contract_number: 'CTR-1', contract_type: 'PERMANENT', start_date: '2020-01-01', end_date: null, trial_end_date: null, ended_on: null, end_reason: null, before_departure: null, replaced_by: null,
+  ...STAMP, id: 'c1', employee_id: 'e1', contract_number: 'CTR-1', contract_type: 'PERMANENT', pay_profile: 'EMPLOYEE', start_date: '2020-01-01', end_date: null, trial_end_date: null, ended_on: null, end_reason: null, before_departure: null, replaced_by: null,
   status: 'ACTIVE', submission_id: null, terms: [term()], ...over,
 })
 const proposal = (over: Partial<Proposal> = {}): Proposal => ({
-  term_id: 't2', contract_id: 'c1', contract_number: 'CTR-1', employee_id: 'e1', employee_number: 'MAT-1', employee_name: 'Prosper Tossou', position_name: 'Gardien', contract_type: 'PERMANENT', start_date: '2020-01-01',
+  term_id: 't2', contract_id: 'c1', contract_number: 'CTR-1', employee_id: 'e1', employee_number: 'MAT-1', employee_name: 'Prosper Tossou', position_name: 'Gardien', contract_type: 'PERMANENT', pay_profile: 'EMPLOYEE', start_date: '2020-01-01',
   end_date: null, trial_end_date: null, term_number: 2, effective_date: '2027-01-01', base_salary: 45000, weekly_hours: 40, allowances: [], reason: 'Révision', previous_type: 'PERMANENT', previous_salary: 65000, previous_allowances: 10000,
   recorded_by: 'u-rh', recorded_by_name: 'Solange', recorded_at: '2026-12-23T09:00:00Z', is_mine: false, below_minimum: true, ...over,
 })
@@ -91,7 +91,7 @@ beforeEach(() => {
 
 describe('règles des formulaires', () => {
   it('contrôle l’identité', () => {
-    const ok = { ...EMPTY_IDENTITY, last_name: 'A', first_name: 'B', sex: 'F', birth_date: '1990-01-01' }
+    const ok = { ...EMPTY_IDENTITY, pay_profile: 'EMPLOYEE', last_name: 'A', first_name: 'B', sex: 'F', birth_date: '1990-01-01' }
     expect(checkIdentity(ok)).toBeNull()
     expect(checkIdentity({ ...ok, last_name: ' ' })).toMatch(/nom et le prénom/)
     expect(checkIdentity({ ...ok, dependent_children: '31' })).toMatch(/30 au plus/)
@@ -185,6 +185,7 @@ describe('dossiers', () => {
     const router = renderAs(RH, '/personnel/dossiers/nouveau')
     await userEvent.click(await screen.findByRole('button', { name: 'Créer le dossier' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Le nom et le prénom sont obligatoires.')
+    await userEvent.selectOptions(screen.getByLabelText('Salarié ou prestataire'), 'EMPLOYEE')
     await userEvent.type(screen.getByLabelText('Nom'), 'Zola')
     await userEvent.type(screen.getByLabelText('Prénom'), 'Ama')
     await userEvent.selectOptions(screen.getByLabelText('Sexe'), 'F')
@@ -195,7 +196,7 @@ describe('dossiers', () => {
     await userEvent.click(await screen.findByRole('button', { name: /créer quand même/ }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/personnel/dossiers/e9'))
     const [first, second] = service.registerEmployee.mock.calls.map(([input]) => input)
-    expect(first).toMatchObject({ confirmDuplicate: false, values: { last_name: 'Zola', position_id: 'p1', service_id: null, hire_date: '2026-12-24', dependent_children: 0 } })
+    expect(first).toMatchObject({ confirmDuplicate: false, values: { pay_profile: 'EMPLOYEE', last_name: 'Zola', position_id: 'p1', service_id: null, hire_date: '2026-12-24', dependent_children: 0 } })
     expect(second).toMatchObject({ confirmDuplicate: true, submissionId: first.submissionId })
   })
 
@@ -214,6 +215,19 @@ describe('dossiers', () => {
     await waitFor(() => expect(service.proposeChange).toHaveBeenCalledWith({
       contractId: 'c1', values: { base_salary: 80000, weekly_hours: '40', allowances: [{ allowance_type_id: 'a1', amount: 10000 }] }, date: '2027-01-01', reason: 'Ancienneté',
     }, expect.anything()))
+  })
+
+  it('ne propose que des vacations à un prestataire', async () => {
+    service.getStaffRow.mockResolvedValue(row({ pay_profile: 'PROVIDER', contract_id: null, contract_type: null }))
+    service.listContracts.mockResolvedValue([contract({ contract_type: 'FIXED_TERM', end_date: '2026-11-30' })])
+    renderAs(RH, '/personnel/dossiers/e1')
+    expect(await screen.findByText('Prestataire')).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Proposer un nouveau contrat' }))
+    // L'ancien salaire du mois ne devient pas le prix d'une vacation.
+    expect(screen.getByLabelText(/Montant d’une vacation/)).toHaveValue('')
+    const type = within(screen.getByRole('form', { name: 'Nouveau contrat' })).getByLabelText('Type de contrat')
+    expect(type).toHaveValue('SESSIONAL')
+    expect(within(type).getAllByRole('option').map((o) => o.textContent)).not.toContain('CDI')
   })
 
   it('une proposition en attente se retire, et bloque les autres', async () => {

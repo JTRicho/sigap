@@ -10,7 +10,7 @@ import { Badge, ViewSwitch } from '@/modules/purchasing/components/Parts'
 import { fold } from '@/modules/purchasing/components/purchasingChecks'
 import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
 import { inView, type StaffView } from '../components/hrChecks'
-import { CATEGORY_LABELS, CONTRACT_LABELS } from '../components/hrDisplay'
+import { CATEGORY_LABELS, CONTRACT_LABELS, PROFILE_LABELS } from '../components/hrDisplay'
 import { HrPage } from '../components/Parts'
 import { useStaff } from '../hooks/useHr'
 import type { StaffRow } from '../types'
@@ -19,7 +19,7 @@ const VIEWS: { value: StaffView; label: string }[] = [{ value: 'PRESENT', label:
 
 function exportStaff(rows: StaffRow[], salaries: boolean) {
   saveCsv(`personnel-${todayIso()}`, [
-    ['Matricule', (r) => r.employee_number], ['Nom', (r) => r.last_name], ['Prénom', (r) => r.first_name], ['Poste', (r) => r.position_name], ['Catégorie', (r) => CATEGORY_LABELS[r.category]],
+    ['Matricule', (r) => r.employee_number], ['Nom', (r) => r.last_name], ['Prénom', (r) => r.first_name], ['Profil', (r) => PROFILE_LABELS[r.pay_profile]], ['Poste', (r) => r.position_name], ['Catégorie', (r) => CATEGORY_LABELS[r.category]],
     ['Service', (r) => r.service_name], ['Responsable', (r) => r.manager_name], ['Embauche', (r) => formatDate(r.hire_date)], ['Départ', (r) => formatDate(r.departure_date)],
     ['Contrat', (r) => r.contract_type && CONTRACT_LABELS[r.contract_type]], ['Fin du contrat', (r) => formatDate(r.contract_end_date)],
     ...(salaries ? [['Salaire de base', (r: StaffRow) => r.base_salary] as [string, (r: StaffRow) => number | null]] : []),
@@ -67,7 +67,7 @@ export function StaffPage() {
                           <td className="py-1.5 pr-3"><Link className="font-medium text-(--mod) underline" to={`/personnel/dossiers/${r.employee_id}`}>{r.last_name} {r.first_name}</Link>{' '}
                             {r.departure_date && <Badge tone={r.is_gone ? 'slate' : 'amber'}>{r.is_gone ? `Parti le ${formatDate(r.departure_date)}` : `Part le ${formatDate(r.departure_date)}`}</Badge>}</td>
                           <td className="py-1.5 pr-3">{r.position_name}</td><td className="py-1.5 pr-3">{r.service_name ?? '—'}</td><td className="py-1.5 pr-3">{formatDate(r.hire_date)}</td>
-                          <td className="py-1.5 pr-3">{r.contract_type ? `${CONTRACT_LABELS[r.contract_type]}${r.contract_end_date ? ` jusqu’au ${formatDate(r.contract_end_date)}` : ''}` : 'Aucun'} {r.has_pending_term && <Badge tone="amber">Proposition en attente</Badge>}</td>
+                          <td className="py-1.5 pr-3">{r.contract_type ? `${CONTRACT_LABELS[r.contract_type]}${r.contract_end_date ? ` jusqu’au ${formatDate(r.contract_end_date)}` : ''}` : 'Aucun'}{r.pay_profile === 'PROVIDER' && ' (prestataire)'} {r.has_pending_term && <Badge tone="amber">Proposition en attente</Badge>}</td>
                           {salaries && <td className="py-1.5 text-right whitespace-nowrap">{r.base_salary === null ? '—' : `${formatNumber(r.base_salary)}${r.contract_type === 'SESSIONAL' ? ' / vacation' : ''}`}</td>}
                         </tr>
                       ))}

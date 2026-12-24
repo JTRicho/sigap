@@ -5,7 +5,7 @@ import type { AssignmentDraft, ContractDraft, Employee, IdentityDraft, PositionC
 export const MINIMUM_WAGE = 52000
 
 export const EMPTY_IDENTITY: IdentityDraft = {
-  last_name: '', first_name: '', sex: '', birth_date: '', birth_place: '', nationality: 'Béninoise', marital_status: '', dependent_children: '0', work_phone: '', work_email: '',
+  pay_profile: '', last_name: '', first_name: '', sex: '', birth_date: '', birth_place: '', nationality: 'Béninoise', marital_status: '', dependent_children: '0', work_phone: '', work_email: '',
   personal_phone: '', personal_email: '', address: '', national_id: '', cnss_number: '', tax_id: '', emergency_contact_name: '', emergency_contact_phone: '', emergency_contact_relation: '',
 }
 
@@ -24,6 +24,7 @@ export function identityValues(d: IdentityDraft): Record<string, unknown> {
 
 export function checkIdentity(d: IdentityDraft): string | null {
   if (!d.last_name.trim() || !d.first_name.trim()) return 'Le nom et le prénom sont obligatoires.'
+  if (!d.pay_profile) return 'Indiquez le profil : salarié ou prestataire.'
   if (!d.sex) return 'Indiquez le sexe.'
   if (!d.birth_date) return 'Indiquez la date de naissance.'
   if (d.dependent_children.trim() && (parseWhole(d.dependent_children) ?? 99) > 30) return 'Nombre d’enfants à charge : 30 au plus.'
@@ -74,6 +75,11 @@ export function isBelowMinimum(type: string, d: TermDraft): boolean {
   const salary = parseWhole(d.base_salary)
   const hours = parseHours(d.weekly_hours)
   return (type === 'PERMANENT' || type === 'FIXED_TERM') && salary !== null && hours !== null && salary < Math.round((MINIMUM_WAGE * Math.min(hours, 40)) / 40)
+}
+
+/** Un salaire du mois n'est pas le prix d'une vacation : le montant n'est repris que si l'unité reste la même. */
+export function keepTerm(from: string, to: string, d: TermDraft): TermDraft {
+  return (from === 'SESSIONAL') === (to === 'SESSIONAL') ? { base_salary: d.base_salary, weekly_hours: d.weekly_hours, allowances: d.allowances } : EMPTY_TERM
 }
 
 export function monthlyTotal(d: TermDraft): number {

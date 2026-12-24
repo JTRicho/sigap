@@ -80,6 +80,8 @@ create table public.employees (
   organization_id   uuid         not null references public.organizations (id),
   facility_id       uuid         not null,
   employee_number   varchar(30)  not null,
+  -- Salarié (bulletin de paie) ou prestataire (facture en fin de mois) : les RH choisissent à la création.
+  pay_profile       varchar(10)  not null default 'EMPLOYEE' check (pay_profile in ('EMPLOYEE', 'PROVIDER')),
   last_name         varchar(100) not null check (btrim(last_name) <> ''),
   first_name        varchar(100) not null check (btrim(first_name) <> ''),
   sex               varchar(1)   not null check (sex in ('M', 'F')),
@@ -166,6 +168,8 @@ create table public.employment_contracts (
   contract_number varchar(30)  not null,
   -- CDI, CDD, stage, vacations (payé à la vacation).
   contract_type   varchar(12)  not null check (contract_type in ('PERMANENT', 'FIXED_TERM', 'INTERNSHIP', 'SESSIONAL')),
+  -- Profil de l'agent au moment du contrat : la paie s'y fie, même si le profil change ensuite.
+  pay_profile     varchar(10)  not null default 'EMPLOYEE' check (pay_profile in ('EMPLOYEE', 'PROVIDER')),
   start_date      date         not null,
   -- Fin prévue ; ended_on : fin réelle, si elle vient plus tôt.
   end_date        date,
@@ -190,6 +194,7 @@ create table public.employment_contracts (
   constraint employment_contracts_dates check (end_date >= start_date and trial_end_date >= start_date and (end_date is null or trial_end_date <= end_date)
                                                and ended_on >= start_date),
   constraint employment_contracts_end check (case contract_type when 'PERMANENT' then end_date is null when 'SESSIONAL' then true else end_date is not null end),
+  constraint employment_contracts_provider check (pay_profile = 'EMPLOYEE' or contract_type = 'SESSIONAL'),
   constraint employment_contracts_ended check ((status = 'ENDED') = (ended_on is not null)),
   -- Un agent n'a qu'un contrat à la fois.
   constraint employment_contracts_no_overlap exclude using gist
@@ -520,6 +525,7 @@ begin
   if jsonb_typeof(p_values) is distinct from 'object' then
     raise exception 'Dossier illisible.' using errcode = '22023';
   end if;
+  p_row.pay_profile := app.json_text(p_values, 'pay_profile', 10, 'Profil');
   p_row.last_name := app.json_text(p_values, 'last_name', 100, 'Nom');
   p_row.first_name := app.json_text(p_values, 'first_name', 100, 'Prénom');
   p_row.sex := app.json_text(p_values, 'sex', 1, 'Sexe');
@@ -541,6 +547,9 @@ begin
   p_row.emergency_contact_relation := app.json_text(p_values, 'emergency_contact_relation', 60, 'Lien avec la personne à prévenir');
   if p_row.last_name is null or p_row.first_name is null then
     raise exception 'Le nom et le prénom sont obligatoires.' using errcode = '22023';
+  end if;
+  if p_row.pay_profile is null or p_row.pay_profile not in ('EMPLOYEE', 'PROVIDER') then
+    raise exception 'Indiquez le profil : salarié ou prestataire.' using errcode = '22023';
   end if;
   if p_row.sex is null or p_row.sex not in ('M', 'F') then
     raise exception 'Indiquez le sexe.' using errcode = '22023';
@@ -769,10 +778,10 @@ begin
   if v_other is not null and not coalesce(p_confirm_duplicate, false) then
     raise exception 'Cette personne a déjà un dossier (%). S''il s''agit d''un retour, rouvrez ce dossier.', v_other using errcode = '22023', hint = 'CONFIRM_DUPLICATE';
   end if;
-  insert into public.employees (organization_id, facility_id, employee_number, last_name, first_name, sex, birth_date, birth_place, nationality, marital_status,
+  insert into public.employees (organization_id, facility_id, employee_number, pay_profile, last_name, first_name, sex, birth_date, birth_place, nationality, marital_status,
     dependent_children, work_phone, work_email, personal_phone, personal_email, address, national_id, cnss_number, tax_id, emergency_contact_name,
     emergency_contact_phone, emergency_contact_relation, position_id, service_id, manager_id, hire_date, submission_id)
-  values (v_org, p_facility_id, null, v_row.last_name, v_row.first_name, v_row.sex, v_row.birth_date, v_row.birth_place, v_row.nationality, v_row.marital_status,
+  values (v_org, p_facility_id, null, v_row.pay_profile, v_row.last_name, v_row.first_name, v_row.sex, v_row.birth_date, v_row.birth_place, v_row.nationality, v_row.marital_status,
     v_row.dependent_children, v_row.work_phone, v_row.work_email, v_row.personal_phone, v_row.personal_email, v_row.address, v_row.national_id, v_row.cnss_number,
     v_row.tax_id, v_row.emergency_contact_name, v_row.emergency_contact_phone, v_row.emergency_contact_relation, v_row.position_id, v_row.service_id,
     v_row.manager_id, v_row.hire_date, p_submission_id)
@@ -791,14 +800,25 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_row public.employees := app.lock_employee(p_id, 'hr.manage');
+  v_row     public.employees := app.lock_employee(p_id, 'hr.manage');
+  v_profile text := v_row.pay_profile;
 begin
   perform app.check_not_changed(v_row.updated_at, p_expected_updated_at);
   v_row := app.read_employee_identity(v_row, p_values);
+  -- Un contrat rouvert en annulant le départ garde son profil : il compte aussi.
+  if v_row.pay_profile <> v_profile and exists (
+    select 1 from public.employment_contracts c where c.employee_id = p_id
+    and (c.status = 'TO_VALIDATE' or c.before_departure is not null
+         or (c.status in ('ACTIVE', 'ENDED') and coalesce(least(c.ended_on, c.end_date), 'infinity'::date) >= app.org_today(c.organization_id)))) then
+    if v_row.departure_date is not null then
+      raise exception 'Le départ de cette personne est noté : son profil se change après son retour, avant le nouveau contrat. Si ce départ est une erreur, annulez-le.' using errcode = '22023';
+    end if;
+    raise exception 'Le profil ne change pas tant qu''un contrat est proposé ou en cours. En cas d''erreur, faites d''abord retirer ou annuler ce contrat ; sinon, notez le départ, puis le retour.' using errcode = '22023';
+  end if;
   if v_row.birth_date > (v_row.hire_date - interval '14 years')::date then
     raise exception 'La date de naissance ne va pas avec la date d''embauche.' using errcode = '22023';
   end if;
-  update public.employees set last_name = v_row.last_name, first_name = v_row.first_name, sex = v_row.sex, birth_date = v_row.birth_date,
+  update public.employees set pay_profile = v_row.pay_profile, last_name = v_row.last_name, first_name = v_row.first_name, sex = v_row.sex, birth_date = v_row.birth_date,
     birth_place = v_row.birth_place, nationality = v_row.nationality, marital_status = v_row.marital_status, dependent_children = v_row.dependent_children,
     work_phone = v_row.work_phone, work_email = v_row.work_email, personal_phone = v_row.personal_phone, personal_email = v_row.personal_email,
     address = v_row.address, national_id = v_row.national_id, cnss_number = v_row.cnss_number, tax_id = v_row.tax_id,
@@ -1001,6 +1021,9 @@ begin
   if v_type is null or v_type not in ('PERMANENT', 'FIXED_TERM', 'INTERNSHIP', 'SESSIONAL') then
     raise exception 'Choisissez le type de contrat.' using errcode = '22023';
   end if;
+  if v_employee.pay_profile = 'PROVIDER' and v_type <> 'SESSIONAL' then
+    raise exception 'Un prestataire est payé sur facture : seul un contrat de vacations lui convient.' using errcode = '22023';
+  end if;
   if v_start is null or v_start < v_employee.hire_date or v_start > v_today + 90 then
     raise exception 'Le contrat commence entre la date d''embauche (%) et dans 90 jours au plus.', to_char(v_employee.hire_date, 'DD/MM/YYYY') using errcode = '22023';
   end if;
@@ -1023,8 +1046,8 @@ begin
      or exists (select 1 from public.employment_contracts c where c.employee_id = p_employee_id and c.status = 'ENDED' and c.ended_on >= v_start) then
     raise exception 'Un autre contrat couvre déjà cette période.' using errcode = '22023';
   end if;
-  insert into public.employment_contracts (organization_id, facility_id, employee_id, contract_number, contract_type, start_date, end_date, trial_end_date, submission_id)
-  values (v_employee.organization_id, v_employee.facility_id, p_employee_id, null, v_type, v_start, v_end, v_trial, p_submission_id)
+  insert into public.employment_contracts (organization_id, facility_id, employee_id, contract_number, contract_type, pay_profile, start_date, end_date, trial_end_date, submission_id)
+  values (v_employee.organization_id, v_employee.facility_id, p_employee_id, null, v_type, v_employee.pay_profile, v_start, v_end, v_trial, p_submission_id)
   returning * into v_row;
   perform app.insert_contract_term(v_row, 1, v_start, p_values, null);
   perform app.emit_event('contract.proposed', 'employment_contract', v_row.id, v_row.facility_id, '{}'::jsonb, v_row.organization_id);
@@ -1161,6 +1184,10 @@ begin
     update public.employment_contracts set status = 'CANCELLED' where id = v_contract.id;
     -- Le contrat qu'il remplaçait reprend.
     update public.employment_contracts set status = 'ACTIVE', ended_on = null, end_reason = null, replaced_by = null where replaced_by = v_contract.id;
+    -- Le profil avait pu changer après la fin du contrat annulé : il suit le contrat qui reprend.
+    update public.employees e set pay_profile = c.pay_profile from public.employment_contracts c
+    where e.id = v_id and c.employee_id = v_id and c.status = 'ACTIVE' and c.pay_profile <> e.pay_profile
+      and coalesce(c.end_date, 'infinity'::date) >= app.org_today(c.organization_id);
   end if;
   perform app.emit_event('contract.cancelled', 'employment_contract', v_contract.id, v_contract.facility_id, jsonb_build_object('term_number', v_row.term_number),
                          v_contract.organization_id);
@@ -1321,7 +1348,7 @@ comment on function public.staff_directory is 'Annuaire : nom, poste, service, t
 
 create or replace function public.list_employees(p_facility_id uuid, p_employee_id uuid default null)
 returns table (
-  employee_id uuid, employee_number text, last_name text, first_name text, position_name text, category text, service_name text, manager_name text,
+  employee_id uuid, employee_number text, pay_profile text, last_name text, first_name text, position_name text, category text, service_name text, manager_name text,
   has_account boolean, hire_date date, departure_date date, is_gone boolean, contract_id uuid, contract_type text, contract_end_date date, base_salary bigint,
   has_pending_term boolean)
 language plpgsql
@@ -1340,7 +1367,7 @@ begin
   v_today := app.org_today(app.current_organization_id());
   v_salary := app.has_permission('hr.view_salary', p_facility_id);
   return query
-  select e.id, e.employee_number::text, e.last_name::text, e.first_name::text, p.name::text, p.category::text, s.name::text,
+  select e.id, e.employee_number::text, e.pay_profile::text, e.last_name::text, e.first_name::text, p.name::text, p.category::text, s.name::text,
          case when m.id is not null then m.first_name || ' ' || m.last_name end,
          e.profile_id is not null, e.hire_date, e.departure_date, app.is_gone(e.departure_date, e.organization_id),
          c.id, c.contract_type::text, c.end_date, case when v_salary then t.base_salary end,
@@ -1358,7 +1385,7 @@ comment on function public.list_employees is 'Personnel d''un établissement, pr
 
 create or replace function public.contract_proposals(p_facility_id uuid)
 returns table (
-  term_id uuid, contract_id uuid, contract_number text, employee_id uuid, employee_number text, employee_name text, position_name text, contract_type text,
+  term_id uuid, contract_id uuid, contract_number text, employee_id uuid, employee_number text, employee_name text, position_name text, contract_type text, pay_profile text,
   start_date date, end_date date, trial_end_date date, term_number smallint, effective_date date, base_salary bigint, weekly_hours numeric, allowances jsonb,
   reason text, previous_type text, previous_salary bigint, previous_allowances bigint, recorded_by uuid, recorded_by_name text, recorded_at timestamptz, is_mine boolean, below_minimum boolean)
 language plpgsql
@@ -1369,7 +1396,7 @@ as $$
 begin
   perform app.require_hr(p_facility_id, 'hr.view_salary');
   return query
-  select t.id, c.id, c.contract_number::text, e.id, e.employee_number::text, e.first_name || ' ' || e.last_name, p.name::text, c.contract_type::text,
+  select t.id, c.id, c.contract_number::text, e.id, e.employee_number::text, e.first_name || ' ' || e.last_name, p.name::text, c.contract_type::text, c.pay_profile::text,
          c.start_date, c.end_date, c.trial_end_date, t.term_number, t.effective_date, t.base_salary, t.weekly_hours,
          (select coalesce(jsonb_agg(jsonb_build_object('name', y.name, 'amount', a.amount) order by y.name), '[]'::jsonb)
           from public.contract_allowances a join public.allowance_types y on y.id = a.allowance_type_id where a.term_id = t.id),
@@ -1437,7 +1464,10 @@ begin
     where not exists (select 1 from public.employee_qualifications q where q.employee_id = p.id and q.is_active and q.kind = 'LICENSE')
     union all
     select 'CNSS_MISSING', p.id, null, null from present p join public.contract_terms t on t.id = p.term_id join public.employment_contracts c on c.id = t.contract_id
-    where p.cnss_number is null and c.contract_type <> 'INTERNSHIP'
+    where p.cnss_number is null and c.contract_type <> 'INTERNSHIP' and c.pay_profile = 'EMPLOYEE'
+    union all
+    -- Un prestataire présente des factures.
+    select 'TAX_ID_MISSING', p.id, null, null from present p where p.tax_id is null and p.pay_profile = 'PROVIDER'
     union all
     select 'BELOW_MINIMUM_WAGE', p.id, null, null from present p join public.contract_terms t on t.id = p.term_id join public.employment_contracts c on c.id = t.contract_id
     where v_salary and c.contract_type in ('PERMANENT', 'FIXED_TERM') and t.base_salary < round(app.minimum_wage() * least(t.weekly_hours, 40) / 40)
