@@ -224,6 +224,7 @@ select throws_ok($$delete from public.accounting_periods where locked_at is not 
 
 -- ------------------------------------------------------------------ départ en cours d'année
 set constraints all immediate;
+set constraints all deferred;
 set local session_replication_role = replica;
 truncate public.accounting_entry_lines, public.accounting_entries, public.accounting_journal_counters, public.fiscal_year_results, public.accounting_period_reopenings,
   public.accounting_periods, public.fiscal_years, public.accounting_netted_waivers cascade;
