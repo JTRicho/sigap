@@ -11,6 +11,8 @@ import { orderAwaitingText } from '../components/purchasingChecks'
 import { CAPACITY_LABELS, DECISION_LABELS, formatFcfa, formatNumber, paymentDaysLabel } from '../components/purchasingDisplay'
 import { QuotesSection } from '../components/QuotesSection'
 import { ReasonForm } from '../components/ReasonForm'
+import { InvoicesTable } from '../components/InvoiceParts'
+import { useOrderInvoices } from '../hooks/useInvoices'
 import { useEndOrder, useOrder, useReopenOrder, useRequestOrders } from '../hooks/useOrders'
 import type { OrderDetail, OrderItem, PurchaseKind, PurchaseOrder } from '../types'
 
@@ -116,6 +118,23 @@ function SiblingOrders({ order }: { order: PurchaseOrder }) {
   )
 }
 
+/** Factures reçues pour cette commande, et le chemin pour en saisir une. */
+function OrderInvoices({ order }: { order: PurchaseOrder }) {
+  const canRecord = useCan('purchasing.record_invoice')
+  const invoices = useOrderInvoices(order.id)
+  if (invoices.isError) return <ErrorText>Factures de la commande : {invoices.error.message}</ErrorText>
+  // Annulée ou pas encore partie : plus rien à saisir, mais une facture déjà reçue reste visible.
+  const open = canRecord && ['ISSUED', 'CLOSED'].includes(order.status)
+  if (!open && !invoices.data?.length) return null
+  return (
+    <section aria-labelledby="factures" className="space-y-2 text-sm">
+      <h2 id="factures" className="font-semibold text-(--mod)">Factures du fournisseur</h2>
+      {invoices.data && (invoices.data.length > 0 ? <InvoicesTable invoices={invoices.data} withOrder={false} /> : <p>Aucune facture saisie.</p>)}
+      {open && <Link to={`/achats/factures/nouvelle?commande=${order.id}`} className={`${LINK_BUTTON} bg-(--mod) text-white`}>Saisir une facture</Link>}
+    </section>
+  )
+}
+
 /** Un bon de commande : articles, écart avec la demande, décisions, livraisons. */
 export function PurchaseOrderPage() {
   const { orderId = '' } = useParams()
@@ -207,6 +226,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
           </section>
         )}
         <Receipts detail={detail.data} />
+        {canView && <OrderInvoices order={o} />}
         {o.can_decide && <OrderDecisionPanel order={o} />}
         {awaitsDelivery(o) && orderedByMe && <p className="text-sm text-slate-700">Vous avez passé cette commande : une autre personne notera la livraison.</p>}
 

@@ -11,6 +11,9 @@ import { PurchaseRequestsPage } from './pages/PurchaseRequestsPage'
 import { PurchaseSuppliersPage } from './pages/PurchaseSuppliersPage'
 import { PurchasingRulesPage } from './pages/PurchasingRulesPage'
 import { ReceiveOrderPage } from './pages/ReceiveOrderPage'
+import { SupplierInvoiceFormPage } from './pages/SupplierInvoiceFormPage'
+import { SupplierInvoicePage } from './pages/SupplierInvoicePage'
+import { SupplierInvoicesPage } from './pages/SupplierInvoicesPage'
 
 /** Routes du module Achats (sous /achats). */
 export const purchasingRoutes: RouteObject = {
@@ -38,6 +41,12 @@ export const purchasingRoutes: RouteObject = {
     { path: 'commandes/:orderId/bon', element: <RequirePermission anyOf={['purchasing.view']} what="les commandes"><PurchaseOrderPrintPage /></RequirePermission> },
     { path: 'livraisons', element: <PurchaseDeliveriesPage /> },
     { path: 'livraisons/:orderId', element: <ReceiveOrderPage /> },
+    { path: 'factures', element: <RequirePermission anyOf={['purchasing.view']} what="les factures des fournisseurs"><SupplierInvoicesPage /></RequirePermission> },
+    {
+      path: 'factures/nouvelle',
+      element: <RequirePermission anyOf={['purchasing.record_invoice']} what="la saisie des factures"><SupplierInvoiceFormPage /></RequirePermission>,
+    },
+    { path: 'factures/:invoiceId', element: <RequirePermission anyOf={['purchasing.view']} what="les factures des fournisseurs"><SupplierInvoicePage /></RequirePermission> },
     { path: 'fournisseurs', element: <RequirePermission anyOf={['purchasing.view']} what="les fournisseurs"><PurchaseSuppliersPage /></RequirePermission> },
     { path: 'regles', element: <RequirePermission anyOf={['purchasing.view']} what="les règles d’achat"><PurchasingRulesPage /></RequirePermission> },
   ],

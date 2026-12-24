@@ -4379,6 +4379,112 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"supplier_invoice_items": {
+                  Row: {
+                    "created_at": string,"description": string,"facility_id": string,"id": string,"line_number": number,"line_subtotal": number,"line_tax": number,"organization_id": string,"price_includes_tax": boolean,"purchase_order_item_id": string | null,"quantity": number,"supplier_invoice_id": string,"tax_rate": number,"unit_label": string | null,"unit_price": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"description": string,"facility_id": string,"id"?: string,"line_number": number,"line_subtotal"?: never,"line_tax"?: never,"organization_id": string,"price_includes_tax"?: boolean,"purchase_order_item_id"?: string | null,"quantity": number,"supplier_invoice_id": string,"tax_rate"?: number,"unit_label"?: string | null,"unit_price": number
+                  }
+                  Update: {
+                    "created_at"?: string,"description"?: string,"facility_id"?: string,"id"?: string,"line_number"?: number,"line_subtotal"?: never,"line_tax"?: never,"organization_id"?: string,"price_includes_tax"?: boolean,"purchase_order_item_id"?: string | null,"quantity"?: number,"supplier_invoice_id"?: string,"tax_rate"?: number,"unit_label"?: string | null,"unit_price"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_invoice_items_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "supplier_invoice_items_invoice"
+      columns: ["supplier_invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "supplier_invoices"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "supplier_invoice_items_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoice_items_purchase_order_item_id_fkey"
+      columns: ["purchase_order_item_id"]
+isOneToOne: false
+      referencedRelation: "purchase_order_items"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"supplier_invoices": {
+                  Row: {
+                    "aib_amount": number,"approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"decision_issues": Json | null,"deduction": number,"delivery_fee": number,"direction_at": string | null,"direction_by": string | null,"direction_note": string | null,"direction_required": boolean,"due_date": string,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"finance_at": string | null,"finance_by": string | null,"finance_note": string | null,"id": string,"invoice_date": string,"invoice_number": string,"notes": string | null,"organization_id": string,"purchase_order_id": string | null,"recorded_at": string,"recorded_by": string,"reference_key": string,"replaces_id": string | null,"rounding": number,"status": string,"subject": string | null,"submission_hash": string | null,"submission_id": string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"supplier_reference": string,"tax_amount": number,"total_amount": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "aib_amount"?: number,"approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"decision_issues"?: Json | null,"deduction"?: number,"delivery_fee"?: number,"direction_at"?: string | null,"direction_by"?: string | null,"direction_note"?: string | null,"direction_required"?: boolean,"due_date": string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id": string,"finance_at"?: string | null,"finance_by"?: string | null,"finance_note"?: string | null,"id"?: string,"invoice_date": string,"invoice_number": string,"notes"?: string | null,"organization_id": string,"purchase_order_id"?: string | null,"recorded_at"?: string,"recorded_by": string,"reference_key"?: never,"replaces_id"?: string | null,"rounding"?: number,"status"?: string,"subject"?: string | null,"submission_hash"?: string | null,"submission_id"?: string | null,"subtotal": number,"supplier_id": string,"supplier_name": string,"supplier_reference": string,"tax_amount": number,"total_amount": number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "aib_amount"?: number,"approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"decision_issues"?: Json | null,"deduction"?: number,"delivery_fee"?: number,"direction_at"?: string | null,"direction_by"?: string | null,"direction_note"?: string | null,"direction_required"?: boolean,"due_date"?: string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"facility_id"?: string,"finance_at"?: string | null,"finance_by"?: string | null,"finance_note"?: string | null,"id"?: string,"invoice_date"?: string,"invoice_number"?: string,"notes"?: string | null,"organization_id"?: string,"purchase_order_id"?: string | null,"recorded_at"?: string,"recorded_by"?: string,"reference_key"?: never,"replaces_id"?: string | null,"rounding"?: number,"status"?: string,"subject"?: string | null,"submission_hash"?: string | null,"submission_id"?: string | null,"subtotal"?: number,"supplier_id"?: string,"supplier_name"?: string,"supplier_reference"?: string,"tax_amount"?: number,"total_amount"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_invoices_direction_by_fkey"
+      columns: ["direction_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoices_ended_by_fkey"
+      columns: ["ended_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoices_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "supplier_invoices_finance_by_fkey"
+      columns: ["finance_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoices_order"
+      columns: ["purchase_order_id","facility_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "purchase_orders"
+      referencedColumns: ["id","facility_id","supplier_id"]
+    },{
+      foreignKeyName: "supplier_invoices_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoices_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_invoices_replaces"
+      columns: ["replaces_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "supplier_invoices"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "supplier_invoices_supplier_same_org"
+      columns: ["supplier_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_suppliers"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"surgeries": {
                   Row: {
                     "aborted_reason": string | null,"anesthesia_start_at": string | null,"anesthetist_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"closed_at": string | null,"closure_at": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"incision_at": string | null,"indication": string,"operating_room_id": string | null,"organization_id": string,"outcome_destination": string | null,"patient_id": string,"patient_in_room_at": string | null,"patient_out_room_at": string | null,"planned_duration_minutes": number | null,"planned_start_at": string | null,"procedure_id": string,"request_notes": string | null,"requested_at": string,"requested_by": string,"scheduled_at": string | null,"scheduled_by": string | null,"status": string,"surgeon_id": string | null,"surgery_number": string,"updated_at": string,"updated_by": string | null,"urgency": string
@@ -5708,6 +5814,58 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_supplier_invoice":
+{ Args: { "p_id": string,"p_reason": string }; Returns: {
+              "aib_amount": number,
+"approval_threshold": number,
+"approved_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"decision_issues": Json | null,
+"deduction": number,
+"delivery_fee": number,
+"direction_at": string | null,
+"direction_by": string | null,
+"direction_note": string | null,
+"direction_required": boolean,
+"due_date": string,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"facility_id": string,
+"finance_at": string | null,
+"finance_by": string | null,
+"finance_note": string | null,
+"id": string,
+"invoice_date": string,
+"invoice_number": string,
+"notes": string | null,
+"organization_id": string,
+"purchase_order_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"reference_key": string,
+"replaces_id": string | null,
+"rounding": number,
+"status": string,
+"subject": string | null,
+"submission_hash": string | null,
+"submission_id": string | null,
+"subtotal": number,
+"supplier_id": string,
+"supplier_name": string,
+"supplier_reference": string,
+"tax_amount": number,
+"total_amount": number,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "supplier_invoices"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "cancel_surgery":
 { Args: { "p_reason": string,"p_surgery_id": string }; Returns: {
               "aborted_reason": string | null,
@@ -6456,6 +6614,58 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "purchase_requests"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"decide_supplier_invoice":
+{ Args: { "p_decision": string,"p_expected_issues"?: Json,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "aib_amount": number,
+"approval_threshold": number,
+"approved_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"decision_issues": Json | null,
+"deduction": number,
+"delivery_fee": number,
+"direction_at": string | null,
+"direction_by": string | null,
+"direction_note": string | null,
+"direction_required": boolean,
+"due_date": string,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"facility_id": string,
+"finance_at": string | null,
+"finance_by": string | null,
+"finance_note": string | null,
+"id": string,
+"invoice_date": string,
+"invoice_number": string,
+"notes": string | null,
+"organization_id": string,
+"purchase_order_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"reference_key": string,
+"replaces_id": string | null,
+"rounding": number,
+"status": string,
+"subject": string | null,
+"submission_hash": string | null,
+"submission_id": string | null,
+"subtotal": number,
+"supplier_id": string,
+"supplier_name": string,
+"supplier_reference": string,
+"tax_amount": number,
+"total_amount": number,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "supplier_invoices"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -7403,9 +7613,19 @@ isOneToOne: false
               "can_decide": boolean,"correctable": boolean,"delivery": string,"missing": (string)[],"order_id": string
             }[]
                            },
+"purchase_order_invoicing":
+{ Args: { "p_order_id": string }; Returns: {
+              "order_item_id": string,"quantity_invoiced": number,"quantity_received": number
+            }[]
+                           },
 "purchase_order_progress":
 { Args: { "p_order_id": string }; Returns: {
               "line_number": number,"order_item_id": string,"units_left": number,"units_ordered": number,"units_received": number
+            }[]
+                           },
+"purchase_orders_to_invoice":
+{ Args: { "p_facility_id": string }; Returns: {
+              "amount_to_invoice": number,"delivered": boolean,"order_date": string,"order_id": string,"order_number": string,"supplier_id": string,"supplier_name": string
             }[]
                            },
 "purchase_recent_receipts":
@@ -7912,6 +8132,58 @@ isOneToOne: false
 "record_reminder_status":
 { Args: { "p_error"?: string,"p_provider_message_id"?: string,"p_reminder_id": string,"p_status": string }; Returns: undefined
                            },
+"record_supplier_invoice":
+{ Args: { "p_aib_amount"?: number,"p_deduction"?: number,"p_delivery_fee"?: number,"p_due_date"?: string,"p_facility_id": string,"p_invoice_date": string,"p_lines": Json,"p_notes"?: string,"p_prices_include_tax"?: boolean,"p_purchase_order_id"?: string,"p_replaces_id"?: string,"p_subject"?: string,"p_submission_id"?: string,"p_supplier_id": string,"p_supplier_reference": string,"p_total_amount": number }; Returns: {
+              "aib_amount": number,
+"approval_threshold": number,
+"approved_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"decision_issues": Json | null,
+"deduction": number,
+"delivery_fee": number,
+"direction_at": string | null,
+"direction_by": string | null,
+"direction_note": string | null,
+"direction_required": boolean,
+"due_date": string,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"facility_id": string,
+"finance_at": string | null,
+"finance_by": string | null,
+"finance_note": string | null,
+"id": string,
+"invoice_date": string,
+"invoice_number": string,
+"notes": string | null,
+"organization_id": string,
+"purchase_order_id": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"reference_key": string,
+"replaces_id": string | null,
+"rounding": number,
+"status": string,
+"subject": string | null,
+"submission_hash": string | null,
+"submission_id": string | null,
+"subtotal": number,
+"supplier_id": string,
+"supplier_name": string,
+"supplier_reference": string,
+"tax_amount": number,
+"total_amount": number,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "supplier_invoices"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "record_surgery_time":
 { Args: { "p_at"?: string,"p_destination"?: string,"p_event": string,"p_surgery_id": string }; Returns: {
               "aborted_reason": string | null,
@@ -10016,6 +10288,16 @@ isOneToOne: false
       } },
 "suggest_emergency_triage":
 { Args: { "p_consciousness"?: string,"p_pain_score"?: number,"p_sign_ids"?: (string)[],"p_visit_id": string,"p_vitals"?: Json }; Returns: Json
+                           },
+"supplier_balances":
+{ Args: { "p_facility_id": string }; Returns: {
+              "approved_amount": number,"approved_count": number,"next_due_date": string,"overdue_amount": number,"supplier_id": string,"supplier_name": string,"waiting_amount": number,"waiting_count": number
+            }[]
+                           },
+"supplier_invoice_follow_up":
+{ Args: { "p_invoice_ids": (string)[] }; Returns: {
+              "can_decide": boolean,"invoice_id": string,"issues": Json,"missing": (string)[],"pharmacy_receipt": string,"replaced": boolean,"replaces": string
+            }[]
                            },
 "surgeries_to_bill":
 { Args: { "p_facility_id": string }; Returns: {

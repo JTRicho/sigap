@@ -8,6 +8,7 @@ import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as pharmacyService from '@/modules/pharmacy/services/pharmacyService'
 import { awaitingText, canDecide, checkLines, checkSupplier, lineTotal, parseWhole, stillNeededAfter, type LineDraft } from './components/purchasingChecks'
+import * as invoicesService from './services/invoicesService'
 import * as ordersService from './services/ordersService'
 import * as purchasingService from './services/purchasingService'
 import type { Approval, ApprovalMark, GeneralSupplierInput, PurchaseRequest, RequestDetail, RequestItem, SupplierRow } from './types'
@@ -32,6 +33,10 @@ vi.mock('./services/ordersService', async (importOriginal) => {
 vi.mock('@/modules/pharmacy/services/pharmacyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/pharmacy/services/pharmacyService')>()
   return { ...original, listSuppliers: vi.fn(), listPurchasingSuppliers: vi.fn(), addHealthSupplier: vi.fn() }
+})
+vi.mock('./services/invoicesService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/invoicesService')>()
+  return { ...original, listInvoices: vi.fn(), listOrderInvoices: vi.fn() }
 })
 
 const auth = vi.mocked(authService)
@@ -128,6 +133,7 @@ beforeEach(() => {
   service.listPurchaseNeeds.mockResolvedValue([])
   service.getSettings.mockResolvedValue({ highValueThreshold: 500000, orderTolerancePercent: 10, quotesRequired: 3 })
   vi.mocked(ordersService.listOrders).mockResolvedValue([])
+  vi.mocked(invoicesService.listInvoices).mockResolvedValue([])
   vi.mocked(ordersService.listQuotes).mockResolvedValue([])
   vi.mocked(ordersService.listRequestOrders).mockResolvedValue([])
   service.listSuppliers.mockResolvedValue([supplier({}), supplier({ id: 's-gro', name: 'Grossiste Démo', supplies_health_products: true, payment_days: null })])
