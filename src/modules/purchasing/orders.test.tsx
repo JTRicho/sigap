@@ -437,7 +437,8 @@ describe('après les relectures', () => {
     service.getBudget.mockRejectedValue(down)
     requests.listSuppliers.mockRejectedValue(down)
     await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
-    expect(await screen.findByText(/L’envoi est peut-être passé/)).toBeInTheDocument()
+    // Le message attend la fin des relectures, réessayées une fois après une seconde : le délai par défaut (1 s) est trop juste.
+    expect(await screen.findByText(/L’envoi est peut-être passé/, {}, { timeout: 4000 })).toBeInTheDocument()
     await waitFor(() => expect(service.listQuotes.mock.calls.length).toBeGreaterThan(1))
     expect(screen.getByLabelText(/^Prix hors taxes/)).toHaveValue('200000')
   })
