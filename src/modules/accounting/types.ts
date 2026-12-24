@@ -7,6 +7,8 @@ export type EntryRow = Tables['accounting_entries']['Row']
 export type PeriodRow = Tables['accounting_periods']['Row']
 export type SettingsRow = Tables['accounting_settings']['Row']
 export type ThirdPartyRow = Tables['accounting_third_parties']['Row']
+export type YearRow = Tables['fiscal_years']['Row']
+export type ReopeningRow = Tables['accounting_period_reopenings']['Row']
 type TemplateRow = Tables['accounting_entry_templates']['Row']
 type OpeningDocumentRow = Tables['accounting_opening_documents']['Row']
 
@@ -148,4 +150,72 @@ export interface PartyBalance {
 
 export interface OpeningDocument extends OpeningDocumentRow {
   settled_by_name: string | null
+}
+
+/** Ligne du bilan ; `side` : ASSETS (actif) ou LIABILITIES (passif). */
+export interface SheetRow {
+  side: 'ASSETS' | 'LIABILITIES'
+  code: string
+  label: string
+  is_total: boolean
+  gross: number
+  /** Amortissements et dépréciations. */
+  reduction: number
+  net: number
+  /** Fin de l'année précédente ; vide si elle n'est pas dans SIGAP. */
+  previous_net: number | null
+}
+
+/** Ligne du compte de résultat : un produit est positif, une charge négative. */
+export interface IncomeRow {
+  code: string
+  label: string
+  is_total: boolean
+  amount: number
+  previous_amount: number | null
+}
+
+export interface AgingRow {
+  auxiliary_id: string
+  auxiliary_name: string | null
+  account_number: string
+  /** Positif : le tiers doit ; négatif : la clinique doit. */
+  balance: number
+  up_to_30: number
+  up_to_60: number
+  up_to_90: number
+  over_90: number
+  oldest_date: string
+}
+
+export interface JournalLine {
+  entry_id: string
+  line_number: number
+  entry_date: string
+  posted_at: string
+  journal_code: string
+  entry_number: string
+  document_date: string
+  document_reference: string
+  description: string
+  account_number: string
+  account_name: string
+  auxiliary_name: string | null
+  debit: number
+  credit: number
+  /** Écriture qui solde les charges et produits en fin d'année. */
+  is_closing: boolean
+}
+
+export interface JournalTotal {
+  month: string
+  journal_code: string
+  journal_name: string
+  entries: number
+  debit: number
+  credit: number
+}
+
+export interface Reopening extends ReopeningRow {
+  reopened_by_name: string | null
 }

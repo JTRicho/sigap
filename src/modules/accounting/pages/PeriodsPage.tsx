@@ -7,10 +7,11 @@ import { TextField } from '@/core/ui/TextField'
 import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { addDays, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
-import { checkText, monthLabel } from '../components/accountingDisplay'
+import { monthLabel } from '../components/accountingDisplay'
 import { AccountingPage, Hint, Loaded } from '../components/Parts'
+import { CheckLists, YearEnd } from '../components/YearEnd'
 import {
-  useClosePeriod, useOpenFiscalYear, usePeriodChecks, usePeriods, useReopenPeriod, useSetEntryRules, useSettings, useSetTaxRegime, useStartAccounting, useStartFixed,
+  useClosePeriod, useOpenFiscalYear, usePeriodChecks, usePeriods, useReopenings, useReopenPeriod, useSetEntryRules, useSettings, useSetTaxRegime, useStartAccounting, useStartFixed,
 } from '../hooks/useAccounting'
 import type { PeriodRow, SettingsRow } from '../types'
 
@@ -51,19 +52,16 @@ function ClosePanel({ period, onDone }: { period: PeriodRow; onDone: () => void 
   const name = monthLabel(period.start_date)
   return (
     <div role="group" aria-label={`Clôturer ${name}`} className="max-w-2xl space-y-2 rounded-sm border border-slate-300 p-3 text-sm">
-      <p>Une fois {name} clos, plus aucune écriture n’y entre. Vous pourrez rouvrir seulement le dernier mois clos.</p>
+      <p>Une fois {name} clos, plus aucune écriture n’y entre. Vous pourrez rouvrir seulement le dernier mois clos, tant que son trimestre n’est pas arrêté.</p>
       <Loaded query={checks}>
         {(rows) => {
-          const blocking = rows.filter((c) => c.is_blocking)
-          const warnings = rows.filter((c) => !c.is_blocking)
+          const blocking = rows.some((c) => c.is_blocking)
           return (
             <>
-              {blocking.length > 0 && <div><p className="font-semibold text-red-800">À régler d’abord :</p><ul className="list-disc pl-5">{blocking.map((c) => <li key={c.code}>{checkText(c)}</li>)}</ul></div>}
-              {warnings.length > 0 && <div><p className="font-semibold text-amber-900">À regarder avant de clôturer :</p><ul className="list-disc pl-5">{warnings.map((c) => <li key={c.code}>{checkText(c)}</li>)}</ul></div>}
-              {rows.length === 0 && <p className="text-emerald-900">Tout est en ordre pour ce mois.</p>}
+              <CheckLists rows={rows} clean="Tout est en ordre pour ce mois." />
               {close.isError && <ErrorText>{close.error.message}</ErrorText>}
               <div className="flex gap-2">
-                {blocking.length === 0 && <Button variant="module" disabled={close.isPending || checks.isFetching} onClick={() => close.mutate(period.id, { onSuccess: onDone })}>{close.isPending ? 'Clôture…' : `Clôturer ${name}`}</Button>}
+                {!blocking && <Button variant="module" disabled={close.isPending || checks.isFetching} onClick={() => close.mutate(period.id, { onSuccess: onDone })}>{close.isPending ? 'Clôture…' : `Clôturer ${name}`}</Button>}
                 <Button variant="outline" onClick={onDone}>Revenir</Button>
               </div>
             </>
@@ -79,6 +77,7 @@ function Months({ periods }: { periods: PeriodRow[] }) {
   const [open, setOpen] = useState<{ id: string; action: 'close' | 'reopen' } | null>(null)
   const reopen = useReopenPeriod()
   const openYear = useOpenFiscalYear()
+  const reopenings = useReopenings()
   const today = todayIso()
   const toClose = periods.find((p) => p.status === 'OPEN')
   const lastClosed = periods.filter((p) => p.status === 'CLOSED').at(-1)
@@ -97,20 +96,23 @@ function Months({ periods }: { periods: PeriodRow[] }) {
         </div>
       )}
       <table aria-label="Mois" className="w-full max-w-4xl text-left text-sm">
-        <thead><tr className="border-b border-slate-200 text-slate-600"><th className="py-2 pr-3 font-medium">Mois</th><th className="py-2 pr-3 font-medium">État</th><th className="py-2 pr-3 font-medium">Dernière action</th><th className="py-2"><span className="sr-only">Actions</span></th></tr></thead>
+        <thead><tr className="border-b border-slate-200 text-slate-600"><th className="py-2 pr-3 font-medium">Mois</th><th className="py-2 pr-3 font-medium">État</th><th className="py-2 pr-3 font-medium">Clôtures et réouvertures</th><th className="py-2"><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>
           {shown.map((p) => {
             const name = monthLabel(p.start_date)
             return (
               <tr key={p.id} className="border-b border-slate-100 align-top">
                 <td className="py-1.5 pr-3 font-medium">{name}</td>
-                <td className="py-1.5 pr-3">{p.status === 'CLOSED' ? <Badge tone="slate">Clos</Badge> : <Badge tone="green">Ouvert</Badge>}</td>
+                <td className="py-1.5 pr-3">{p.locked_at ? <Badge tone="slate">Arrêté définitivement</Badge> : p.status === 'CLOSED' ? <Badge tone="slate">Clos</Badge> : <Badge tone="green">Ouvert</Badge>}</td>
                 <td className="py-1.5 pr-3">
-                  {p.status === 'CLOSED' && p.closed_at ? `Clos le ${formatFullDayTime(p.closed_at)}` : p.reopened_at ? `Rouvert le ${formatFullDayTime(p.reopened_at)} : « ${p.reopen_reason} »` : ''}
+                  {p.closed_at && <p>Clos le {formatFullDayTime(p.closed_at)}</p>}
+                  {reopenings.data?.filter((r) => r.accounting_period_id === p.id).map((r) => (
+                    <p key={r.id} className="text-slate-600">Rouvert le {formatFullDayTime(r.reopened_at)}{r.reopened_by_name && ` par ${r.reopened_by_name}`} : « {r.reason} »</p>
+                  ))}
                 </td>
                 <td className="py-1.5 text-right">
                   {canClose && !(open?.action === 'close' && open.id === p.id) && p.id === toClose?.id && p.end_date < today && <Button variant="outline" onClick={() => setOpen({ id: p.id, action: 'close' })}>Clôturer…</Button>}
-                  {canClose && !(open?.action === 'reopen' && open.id === p.id) && p.id === lastClosed?.id && <Button variant="outline" onClick={() => setOpen({ id: p.id, action: 'reopen' })}>Rouvrir…</Button>}
+                  {canClose && !(open?.action === 'reopen' && open.id === p.id) && p.id === lastClosed?.id && !p.locked_at && <Button variant="outline" onClick={() => setOpen({ id: p.id, action: 'reopen' })}>Rouvrir…</Button>}
                 </td>
               </tr>
             )
@@ -209,7 +211,7 @@ export function PeriodsPage() {
                 {canClose && fixed.data === false && !changing && <button type="button" className="ml-2 text-(--mod) underline" onClick={() => setChanging(true)}>Corriger cette date</button>}</p>
               {changing && <StartForm current={s.start_date} onDone={() => setChanging(false)} />}
             </div>
-            <Loaded query={periods}>{(p) => <Months periods={p} />}</Loaded>
+            <Loaded query={periods}>{(p) => <><Months periods={p} /><Section id="annee" title="Trimestres et années"><YearEnd periods={p} /></Section></>}</Loaded>
             <Section id="fiscal" title="Régime fiscal"><TaxForm settings={s} /></Section>
             <Section id="regles" title="Règles de saisie"><RulesForm settings={s} /></Section>
           </div>

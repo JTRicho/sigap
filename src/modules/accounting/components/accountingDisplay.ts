@@ -45,6 +45,7 @@ const SOURCES: Record<string, [string, string]> = {
   SUPPLIER_INVOICE: ['Facture de fournisseur', 'Annulation d’une facture de fournisseur'],
   SUPPLIER_PAYMENT: ['Paiement d’un fournisseur', 'Annulation d’un paiement de fournisseur'],
   INSURER_SETTLEMENT: ['Règlement d’un assureur', 'Annulation d’un règlement d’assureur'],
+  YEAR_RESULT: ['Clôture de l’année', 'Annulation de la clôture de l’année'],
   FUNDS_TRANSFER: ['Mouvement entre banque et caisse', 'Annulation d’un mouvement entre banque et caisse'],
 }
 
@@ -115,6 +116,12 @@ export function checkText(c: PeriodCheck): string {
     case 'FIRST_POSTING': return 'Le premier passage en comptabilité n’est pas fait : le comptable le lance dans « À comptabiliser », après avoir vérifié la date de départ et les comptes.'
     case 'READY': return many ? `${n} documents ne sont pas encore passés${example} : la clôture les passera d’abord. Si l’un d’eux est en erreur, elle s’arrêtera et vous le dira.` : `Un document n’est pas encore passé${c.detail ? ` (${c.detail})` : ''} : la clôture le passera d’abord. S’il est en erreur, elle s’arrêtera et vous le dira.`
     case 'OPEN_TRANSFERS': return 'Le compte 585 (virements de fonds) n’est pas à zéro : un versement de la caisse à la banque n’a que sa sortie ou que son arrivée.'
+    case 'PREVIOUS_YEAR': return `L’exercice ${c.detail ?? 'précédent'} n’est pas encore clos : commencez par lui.`
+    case 'MONTHS_OPEN': return many ? `${n} mois de cet exercice sont encore ouverts. Clôturez-les un par un, dans l’ordre.` : 'Un mois de cet exercice est encore ouvert : clôturez-le.'
+    case 'NO_DEPRECIATION': return 'La clinique a du matériel ou des bâtiments, mais aucun amortissement n’est passé cette année (compte 681).'
+    case 'NO_STOCK_CHANGE': return 'Des achats de médicaments ou de fournitures sont enregistrés, mais aucune variation de stock (compte 603). Comptez ce qui reste au 31 décembre.'
+    case 'NO_INCOME_TAX': return 'Aucun impôt sur le résultat n’est passé (compte 89).'
+    case 'PRIOR_RESULT': return 'Le résultat d’une année précédente n’est pas encore réparti (comptes 131 et 139). Trois modèles d’écriture sont prêts pour cela.'
     default: return c.code
   }
 }
@@ -152,4 +159,33 @@ export function amountText(value: number): string {
 export function periodProblem(from: string, to: string): string | null {
   if (!from || !to) return 'Indiquez les deux dates.'
   return from > to ? 'La première date doit précéder la seconde.' : null
+}
+
+export interface Quarter {
+  number: number
+  label: string
+  end: string
+  /** Fin du trimestre suivant : dernier jour pour l'arrêter (AUDCIF, article 22). */
+  deadline: string
+  /** LOCKED arrêté ; READY mois clos ; WAITING mois encore ouverts. */
+  state: 'LOCKED' | 'READY' | 'WAITING'
+}
+
+/** Trimestres terminés d'un exercice, avec ce qui reste à faire. */
+export function endedQuarters(periods: PeriodRow[], yearId: string, today: string): Quarter[] {
+  const months = periods.filter((p) => p.fiscal_year_id === yearId)
+  return [1, 2, 3, 4].flatMap((number) => {
+    const last = months.find((p) => Number(p.start_date.slice(5, 7)) === number * 3)
+    if (!last || last.end_date >= today) return []
+    const year = Number(last.end_date.slice(0, 4))
+    const deadline = ['', `${year}-06-30`, `${year}-09-30`, `${year}-12-31`, `${year + 1}-03-31`][number]
+    const open = periods.some((p) => p.end_date <= last.end_date && p.status === 'OPEN')
+    return [{ number, label: `${number === 1 ? '1er' : `${number}e`} trimestre ${year}`, end: last.end_date, deadline, state: last.locked_at ? 'LOCKED' as const : open ? 'WAITING' as const : 'READY' as const }]
+  })
+}
+
+/** Lignes d'un état à montrer : un poste vide se cache, un total reste. */
+export function shownRows<T extends { code: string; is_total: boolean }>(rows: T[], amounts: (row: T) => (number | null)[], all: boolean): T[] {
+  // Ce poste n'est pas dans le modèle officiel : vide, il ne se montre jamais.
+  return rows.filter((r) => amounts(r).some((a) => a) || (r.code !== 'PRIOR' && (all || r.is_total)))
 }

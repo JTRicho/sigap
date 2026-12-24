@@ -1,8 +1,8 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AccountRow, BalanceRow, Entry, EntryInput, EntryLine, EntryRow, EntryView, Journal, LedgerRow, OpeningDocument, Party, PartyBalance, PeriodCheck,
-  PeriodRow, SettingsRow, Template, ThirdPartyRow, ToPost, Usage,
+  AccountRow, AgingRow, BalanceRow, Entry, EntryInput, EntryLine, EntryRow, EntryView, IncomeRow, Journal, JournalLine, JournalTotal, LedgerRow, OpeningDocument, Party, PartyBalance, PeriodCheck,
+  PeriodRow, Reopening, SettingsRow, SheetRow, Template, ThirdPartyRow, ToPost, Usage, YearRow,
 } from '../types'
 
 /** Nombre d'écritures lues au plus dans une liste. */
@@ -349,4 +349,68 @@ export async function getLedger(input: { accountId: string; from: string; to: st
 
 export async function getPartyBalances(input: { type: string; date: string }): Promise<PartyBalance[]> {
   return readAll((from, to) => getSupabase().rpc('auxiliary_balance', { p_auxiliary_type: input.type, p_date: input.date }).range(from, to))
+}
+
+// ------------------------------------------------------------------ états et clôture
+
+export async function getBalanceSheet(date: string): Promise<SheetRow[]> {
+  const { data, error } = await getSupabase().rpc('balance_sheet', { p_date: date })
+  if (error) throw toServiceError(error)
+  return data as SheetRow[]
+}
+
+export async function getIncomeStatement(input: { from: string; to: string }): Promise<IncomeRow[]> {
+  const { data, error } = await getSupabase().rpc('income_statement', { p_from: input.from, p_to: input.to })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function getAging(input: { type: string; date: string }): Promise<AgingRow[]> {
+  return readAll((from, to) => getSupabase().rpc('auxiliary_aging', { p_auxiliary_type: input.type, p_date: input.date }).range(from, to))
+}
+
+/** Toutes les lignes du livre-journal ; la fonction les donne elle-même par pages de 1 000. */
+export async function getJournalLines(input: { from: string; to: string; journalId: string }): Promise<JournalLine[]> {
+  return readAll((from, to) => getSupabase().rpc('journal_lines', {
+    p_from: input.from, p_to: input.to, p_journal_id: input.journalId || undefined, p_offset: from, p_limit: to - from + 1,
+  }))
+}
+
+export async function getJournalTotals(input: { from: string; to: string }): Promise<JournalTotal[]> {
+  const { data, error } = await getSupabase().rpc('journal_totals', { p_from: input.from, p_to: input.to })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function listYears(): Promise<YearRow[]> {
+  const { data, error } = await getSupabase().from('fiscal_years').select('*').order('start_date')
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function listReopenings(): Promise<Reopening[]> {
+  const db = getSupabase()
+  const { data, error } = await db.from('accounting_period_reopenings').select('*').order('reopened_at')
+  if (error) throw toServiceError(error)
+  if (data.length === 0) return []
+  const people = await db.from('profiles').select('id, display_name').in('id', [...new Set(data.map((r) => r.reopened_by))])
+  if (people.error) throw toServiceError(people.error)
+  const names = new Map(people.data.map((p) => [p.id, p.display_name]))
+  return data.map((r) => ({ ...r, reopened_by_name: names.get(r.reopened_by) ?? null }))
+}
+
+export async function checkYear(yearId: string): Promise<PeriodCheck[]> {
+  const { data, error } = await getSupabase().rpc('fiscal_year_checks', { p_fiscal_year_id: yearId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function lockQuarter(input: { yearId: string; quarter: number }): Promise<void> {
+  const { error } = await getSupabase().rpc('lock_accounting_quarter', { p_fiscal_year_id: input.yearId, p_quarter: input.quarter })
+  if (error) throw toServiceError(error)
+}
+
+export async function closeYear(input: { yearId: string; expectedResult: number }): Promise<void> {
+  const { error } = await getSupabase().rpc('close_fiscal_year', { p_fiscal_year_id: input.yearId, p_expected_result: input.expectedResult })
+  if (error) throw toServiceError(error)
 }

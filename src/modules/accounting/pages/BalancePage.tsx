@@ -3,9 +3,11 @@ import { Link } from 'react-router'
 import { todayIso } from '@/core/format/dates'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, CLASS_LABELS, periodProblem, yearBounds } from '../components/accountingDisplay'
+import { amountText, CLASS_LABELS, periodProblem, periodText, yearBounds } from '../components/accountingDisplay'
+import { saveCsv } from '../components/csv'
 import { AccountingPage, Loaded } from '../components/Parts'
 import { PeriodFields } from '../components/PeriodFields'
+import { ReportActions, ReportSheet } from '../components/Report'
 import { useBalance, usePeriods } from '../hooks/useAccounting'
 import type { BalanceRow, PeriodRow } from '../types'
 
@@ -37,6 +39,11 @@ function Balance({ periods }: { periods: PeriodRow[] }) {
             const classes = [...new Set(rows.map((r) => Number(r.account_number[0])))]
             return (
               <>
+                <ReportActions onCsv={() => saveCsv(`balance-${dates.from}-${dates.to}`, [
+                  ['Compte', (r) => r.account_number], ['Nom', (r) => r.account_name], ['Début, débit', (r) => r.opening_debit], ['Début, crédit', (r) => r.opening_credit],
+                  ['Mouvements, débit', (r) => r.debit], ['Mouvements, crédit', (r) => r.credit], ['Fin, débit', (r) => r.closing_debit], ['Fin, crédit', (r) => r.closing_credit],
+                ], rows)} />
+                <ReportSheet title="Balance générale" period={periodText(dates.from, dates.to)}>
                 <table aria-label="Balance générale" className="w-full text-left text-sm">
                   <thead className="text-slate-600">
                     <tr>
@@ -67,6 +74,7 @@ function Balance({ periods }: { periods: PeriodRow[] }) {
                   })}
                   <tfoot><tr className="font-semibold"><td className="py-2 pr-3">Total</td><Amounts values={total} zero /></tr></tfoot>
                 </table>
+                </ReportSheet>
                 {balanced ? <p className="text-sm text-emerald-900">La balance est équilibrée : le débit et le crédit sont égaux. Cela ne prouve pas que chaque compte est le bon.</p>
                   : <ErrorText>Le débit et le crédit ne sont pas égaux. Prévenez l’administrateur.</ErrorText>}
               </>

@@ -4,7 +4,7 @@ import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import type { ReportPeriod } from '../types'
-import { checkPeriod, presetOf, presetPeriod, toCsv, type ReportColumn } from './reportUtils'
+import { checkPeriod, download, presetOf, presetPeriod, toCsv, type ReportColumn } from './reportUtils'
 
 const PRESETS = [
   { value: 'month', label: 'Ce mois-ci' },
@@ -44,15 +44,6 @@ export function PeriodPicker({ value, onChange }: { value: ReportPeriod; onChang
       )}
     </div>
   )
-}
-
-function download(name: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  URL.revokeObjectURL(url)
 }
 
 /** Tableau d'un état, avec export pour le tableur et avertissement si la liste est coupée. */

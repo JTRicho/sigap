@@ -2,13 +2,17 @@ import { useId, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { csvDateOf } from '@/modules/pharmacy/components/reportUtils'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa, formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
 import { amountText, AUXILIARY_ONE, periodProblem, periodText, sideText, yearBounds } from '../components/accountingDisplay'
 import { accountText, findAccount, postingAccounts } from '../components/entryChecks'
 import { AccountInput, AccountOptions, PartyInput } from '../components/Fields'
+import { saveCsv } from '../components/csv'
 import { AccountingPage, Loaded } from '../components/Parts'
 import { PeriodFields } from '../components/PeriodFields'
+import { ReportActions, ReportSheet } from '../components/Report'
+import { getFullLedger } from '../services/fullLedger'
 import { useAccounts, useLedger, usePeriods } from '../hooks/useAccounting'
 import type { AccountRow, AuxiliaryType, Party, PeriodRow } from '../types'
 
@@ -23,6 +27,7 @@ function Ledger({ accounts, periods }: { accounts: AccountRow[]; periods: Period
   const [text, setText] = useState(account ? accountText(account) : '')
   const [party, setParty] = useState<Party | null>(partyId ? { id: partyId, name: 'Tiers choisi' } : null)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [dates, setDates] = useState({ from, to })
   const typed = findAccount(text, accounts)
   const type = typed?.auxiliary_type as AuxiliaryType | null | undefined
@@ -33,6 +38,24 @@ function Ledger({ accounts, periods }: { accounts: AccountRow[]; periods: Period
   const debit = ledger.data?.slice(1).reduce((sum, r) => sum + r.debit, 0) ?? 0
   const credit = ledger.data?.slice(1).reduce((sum, r) => sum + r.credit, 0) ?? 0
   const closing = ledger.data?.at(-1)?.balance ?? 0
+
+  /** Grand livre complet : tous les comptes de la période, dans un seul fichier. */
+  async function downloadAll() {
+    const problem = periodProblem(dates.from, dates.to)
+    setError(problem)
+    if (problem) return
+    setBusy(true)
+    try {
+      saveCsv(`grand-livre-complet-${dates.from}-${dates.to}`, [
+        ['Compte', (r) => r.account_number], ['Nom du compte', (r) => r.account_name], ['Date', (r) => csvDateOf(r.entry_date)], ['Écriture', (r) => r.entry_number],
+        ['Pièce', (r) => r.document_reference], ['Libellé', (r) => r.description], ['Tiers', (r) => r.auxiliary_name], ['Débit', (r) => r.debit], ['Crédit', (r) => r.credit], ['Solde', (r) => r.balance],
+      ], await getFullLedger(dates))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Le fichier n’a pas pu être préparé.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function submit() {
     const problem = !typed ? 'Choisissez un compte de la liste.' : !typed.allows_posting ? `Le compte ${typed.account_number} regroupe d’autres comptes : choisissez l’un d’eux.` : periodProblem(dates.from, dates.to)
@@ -56,6 +79,7 @@ function Ledger({ accounts, periods }: { accounts: AccountRow[]; periods: Period
         )}
         <PeriodFields {...dates} onChange={setDates} />
         <Button type="submit" variant="module">Afficher</Button>
+        <Button disabled={busy} onClick={() => void downloadAll()}>{busy ? 'Préparation…' : 'Tous les comptes, pour Excel (CSV)'}</Button>
       </form>
       {error && <ErrorText>{error}</ErrorText>}
       {!account ? <p className="text-slate-600">Choisissez un compte : vous verrez toutes ses écritures validées et son solde après chacune.</p> : (
@@ -64,6 +88,11 @@ function Ledger({ accounts, periods }: { accounts: AccountRow[]; periods: Period
             <section aria-labelledby="compte" className="space-y-2">
               <h2 id="compte" className="font-semibold text-(--mod)">{accountText(account)}, {periodText(from, to)}</h2>
               <p className="text-sm">Solde : <strong>{formatFcfa(Math.abs(closing))}</strong> {closing !== 0 && sideText(closing)}{partyId && `, pour ${readName ?? 'le tiers choisi'} seulement`}</p>
+              <ReportActions onCsv={() => saveCsv(`grand-livre-${account.account_number}-${from}-${to}`, [
+                ['Date', (r) => csvDateOf(r.entry_date)], ['Écriture', (r) => r.entry_number], ['Pièce', (r) => r.document_reference], ['Libellé', (r) => r.description],
+                ['Tiers', (r) => r.auxiliary_name], ['Débit', (r) => r.debit], ['Crédit', (r) => r.credit], ['Solde', (r) => r.balance],
+              ], rows)} />
+              <ReportSheet title={`Grand livre : ${accountText(account)}${partyId ? `, ${readName ?? 'un tiers'}` : ''}`} period={periodText(from, to)}>
               <table aria-label="Grand livre" className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-600">
@@ -104,6 +133,7 @@ function Ledger({ accounts, periods }: { accounts: AccountRow[]; periods: Period
                   </tr>
                 </tfoot>
               </table>
+              </ReportSheet>
               <p className="text-xs text-slate-600">Un solde négatif est créditeur. Une annulation se lit en négatif, du même côté que l’écriture d’origine.</p>
             </section>
           )}

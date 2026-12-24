@@ -14,6 +14,7 @@ const LINKS = [
   { to: '/comptabilite/grand-livre', label: 'Grand livre' },
   { to: '/comptabilite/balance', label: 'Balance' },
   { to: '/comptabilite/tiers', label: 'Tiers' },
+  { to: '/comptabilite/etats', label: 'États' },
   { to: '/comptabilite/modeles', label: 'Modèles' },
   { to: '/comptabilite/comptes', label: 'Plan comptable' },
   { to: '/comptabilite/mois', label: 'Mois et réglages' },
