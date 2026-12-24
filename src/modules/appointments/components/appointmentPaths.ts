@@ -24,6 +24,14 @@ export function bookingPath({ patientId, practitionerId, type, day, backTo }: Bo
   return query ? `/rendez-vous/nouveau?${query}` : '/rendez-vous/nouveau'
 }
 
+export function slipPath(id: string): string {
+  return `/rendez-vous/${id}/bulletin`
+}
+
+export function hoursPath(practitionerId: string): string {
+  return `/rendez-vous/horaires/${practitionerId}`
+}
+
 export function reschedulePath(id: string, backTo?: string): string {
   return `/rendez-vous/${id}/deplacer${backTo ? `?retour=${encodeURIComponent(backTo)}` : ''}`
 }

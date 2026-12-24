@@ -26,6 +26,9 @@ export type Practitioner = Omit<PractitionerRow, NullablePractitionerColumns | '
   [K in NullablePractitionerColumns]: PractitionerRow[K] | null
 } & { hours: OpeningHours[] }
 
+export type FollowUp = Omit<Functions['follow_ups_to_book']['Returns'][number], 'phone'> & { phone: string | null }
+export type Absence = Pick<Database['public']['Tables']['practitioner_absences']['Row'], 'id' | 'starts_at' | 'ends_at' | 'reason'>
+
 export type Slot = Functions['appointment_slots']['Returns'][number]
 
 export interface AppointmentFilter {

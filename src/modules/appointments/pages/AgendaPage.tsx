@@ -9,6 +9,7 @@ import {
   addDays, appointmentWarning, dayOf, formatLongDay, formatTime, isIsoDay, isUpcoming, mondayOf, sexAge, TYPE_LABELS,
 } from '../components/appointmentDisplay'
 import { appointmentPath, bookingPath } from '../components/appointmentPaths'
+import { AppointmentNav } from '../components/AppointmentNav'
 import { CheckInButton } from '../components/CheckInButton'
 import { StatusBadge } from '../components/StatusBadge'
 import { useAppointments, usePractitioners } from '../hooks/useAppointments'
@@ -63,6 +64,7 @@ export function AgendaPage() {
         <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p>
       ) : (
         <div className="space-y-4">
+          <AppointmentNav />
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" aria-label={week ? 'Semaine précédente' : 'Jour précédent'} onClick={() => change({ jour: addDays(day, -step) })}>‹</Button>
             <Button variant="outline" onClick={() => change({ jour: '' })}>Aujourd’hui</Button>

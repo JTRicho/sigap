@@ -38,6 +38,25 @@ export function useAppointments(facilityId: string, filter: AppointmentFilter, e
   })
 }
 
+export function useFollowUps(facilityId: string) {
+  return useQuery({
+    queryKey: [...appointmentKeys.all, 'follow-ups', facilityId],
+    queryFn: () => service.listFollowUps(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+export function useAgendaServices(facilityId: string) {
+  return useQuery({ queryKey: [...appointmentKeys.all, 'services', facilityId], queryFn: () => service.listServices(facilityId), enabled: facilityId !== '' })
+}
+export function useAbsences(practitionerId: string, facilityId: string) {
+  return useQuery({
+    queryKey: [...appointmentKeys.all, 'absences', practitionerId, facilityId],
+    queryFn: () => service.listAbsences(practitionerId, facilityId),
+    enabled: practitionerId !== '' && facilityId !== '',
+  })
+}
+
 /** Après un refus aussi, on relit : l'écran montre l'état réel. L'arrivée change aussi la file d'attente. */
 function useAppointmentMutation<T, R>(fn: (input: T) => Promise<R>) {
   const queryClient = useQueryClient()
@@ -73,4 +92,13 @@ export function useMarkNoShow() {
 }
 export function useCheckIn() {
   return useAppointmentMutation(service.checkIn)
+}
+export function useSaveAgenda() {
+  return useAppointmentMutation(service.saveAgenda)
+}
+export function useAddAbsence() {
+  return useAppointmentMutation(service.addAbsence)
+}
+export function useCancelAbsence() {
+  return useAppointmentMutation(service.cancelAbsence)
 }
