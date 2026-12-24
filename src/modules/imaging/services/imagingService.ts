@@ -1,10 +1,11 @@
-import { toServiceError } from '@/core/data/serviceError'
+import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
 import { prescriberLabel } from '@/modules/laboratory/services/labService'
 import type {
-  ImagingExamChoice, ImagingItemInput, ImagingItemStatus, ImagingModality, ImagingOrder, ImagingOrderBilling, ImagingOrderRow,
-  ImagingOrigin, ImagingPriority, ImagingSide, ImagingWorklistRow, PregnancyCheck,
+  ImagingCatalogExam, ImagingExamChoice, ImagingItemDetail, ImagingItemInput, ImagingItemStatus, ImagingModality, ImagingOrder,
+  ImagingOrderBilling, ImagingOrderDetail, ImagingOrderRow, ImagingOrigin, ImagingPerformance, ImagingPregnancyAnswer, ImagingPriority,
+  ImagingReport, ImagingServiceChoice, ImagingSide, ImagingWorklistRow, PregnancyCheck,
 } from '../types'
 
 const ORDER_SELECT =
@@ -146,10 +147,51 @@ export async function listForPatient(patientId: string): Promise<ImagingOrder[]>
   return (data as unknown as OrderJoin[]).map(toOrder)
 }
 
-export async function getOrder(orderId: string): Promise<ImagingOrder | null> {
-  const { data, error } = await getSupabase().from('imaging_orders').select(ORDER_SELECT).eq('id', orderId).maybeSingle()
+const NAME = (key: string) => `profiles!${key}(display_name)`
+const DETAIL_SELECT =
+  '*, prescriber:profiles!imaging_orders_prescriber_id_fkey(display_name), '
+  + 'imaging_order_items(id, status, side, version, not_done_reason, updated_at, performance_id, '
+  + 'imaging_exams(id, name, preparation, display_order, modality, uses_radiation, uses_contrast, report_technique, report_findings, report_conclusion), '
+  + `performances:imaging_performances!imaging_performances_item(*, performer:${NAME('imaging_performances_performed_by_fkey')}, `
+  + `rejecter:${NAME('imaging_performances_rejected_by_fkey')}), `
+  + `reports:imaging_reports!imaging_reports_item(*, writer:${NAME('imaging_reports_written_by_fkey')}, `
+  + `validator:${NAME('imaging_reports_validated_by_fkey')}))`
+
+type Named = { display_name: string } | null
+type DetailItemJoin = OrderJoin['imaging_order_items'][number] & {
+  updated_at: string
+  performance_id: string | null
+  imaging_exams: ImagingItemDetail['exam']
+  performances: (Omit<ImagingPerformance, 'performed_by_name' | 'rejected_by_name'> & { performer: Named; rejecter: Named })[]
+  reports: (Omit<ImagingReport, 'written_by_name' | 'validated_by_name'> & { writer: Named; validator: Named })[]
+}
+
+/** Demande avec ses réalisations et ses comptes rendus (la base cache les brouillons hors radiologie). */
+export async function getOrder(orderId: string): Promise<ImagingOrderDetail | null> {
+  const { data, error } = await getSupabase().from('imaging_orders').select(DETAIL_SELECT).eq('id', orderId).maybeSingle()
   if (error) throw toServiceError(error)
-  return data ? toOrder(data as unknown as OrderJoin) : null
+  if (!data) return null
+  const join = data as unknown as OrderJoin
+  const byId = new Map((join.imaging_order_items as DetailItemJoin[]).map((i) => [i.id, i]))
+  const order = toOrder(join)
+  return {
+    ...order,
+    items: order.items.map((item) => {
+      const i = byId.get(item.id)!
+      return {
+        ...item,
+        updated_at: i.updated_at,
+        performance_id: i.performance_id,
+        exam: i.imaging_exams,
+        performances: i.performances
+          .map(({ performer, rejecter, ...p }) => ({ ...p, performed_by_name: performer?.display_name ?? null, rejected_by_name: rejecter?.display_name ?? null }))
+          .sort((x, y) => x.created_at.localeCompare(y.created_at)),
+        reports: i.reports
+          .map(({ writer, validator, ...r }) => ({ ...r, written_by_name: writer?.display_name ?? null, validated_by_name: validator?.display_name ?? null }))
+          .sort((x, y) => x.version - y.version),
+      }
+    }),
+  }
 }
 
 export async function getOrderBilling(orderId: string): Promise<ImagingOrderBilling> {
@@ -162,4 +204,171 @@ export async function getWorklist(facilityId: string, since?: string): Promise<I
   const { data, error } = await getSupabase().rpc('imaging_worklist', { p_facility_id: facilityId, p_since: since })
   if (error) throw toServiceError(error)
   return data as unknown as ImagingWorklistRow[]
+}
+
+/** Chaque geste de la radiologie porte l'heure de la version lue : la base refuse (40001) si l'examen a changé. */
+export interface ItemRef {
+  itemId: string
+  expectedUpdatedAt: string
+}
+
+export async function scheduleOrder(input: { orderId: string; expectedUpdatedAt: string; scheduledAt: string | null; note: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('schedule_imaging_order', {
+    p_order_id: input.orderId,
+    p_expected_updated_at: input.expectedUpdatedAt,
+    p_scheduled_at: input.scheduledAt ?? (null as unknown as string),
+    p_note: input.note.trim() || undefined,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export interface PerformInput extends ItemRef {
+  /** Vide : maintenant (heure de la base). */
+  performedAt?: string
+  side: ImagingSide | null
+  imagesCount?: number
+  dose: string
+  pregnancy?: ImagingPregnancyAnswer
+  pregnancyNote: string
+  contrastProduct: string
+  contrastChecked: boolean
+  note: string
+}
+
+export async function performExam(input: PerformInput): Promise<void> {
+  const { error } = await getSupabase().rpc('perform_imaging_exam', {
+    p_item_id: input.itemId,
+    p_expected_updated_at: input.expectedUpdatedAt,
+    p_performed_at: input.performedAt,
+    p_side: input.side ?? undefined,
+    p_images_count: input.imagesCount,
+    p_dose: input.dose.trim() || undefined,
+    p_pregnancy: input.pregnancy,
+    p_pregnancy_note: input.pregnancyNote.trim() || undefined,
+    p_contrast_product: input.contrastProduct.trim() || undefined,
+    p_contrast_checked: input.contrastChecked,
+    p_note: input.note.trim() || undefined,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function redoExam(input: ItemRef & { reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('redo_imaging_exam', {
+    p_item_id: input.itemId, p_expected_updated_at: input.expectedUpdatedAt, p_reason: input.reason.trim(),
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function markNotDone(input: ItemRef & { reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('mark_imaging_item_not_done', {
+    p_item_id: input.itemId, p_expected_updated_at: input.expectedUpdatedAt, p_reason: input.reason.trim(),
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function restoreItem(input: ItemRef): Promise<void> {
+  const { error } = await getSupabase().rpc('restore_imaging_item', { p_item_id: input.itemId, p_expected_updated_at: input.expectedUpdatedAt })
+  if (error) throw toServiceError(error)
+}
+
+export interface ReportText {
+  technique: string
+  findings: string
+  conclusion: string
+  isCritical: boolean
+  criticalNotice: string
+}
+
+function reportArgs(input: ItemRef & ReportText) {
+  return {
+    p_item_id: input.itemId,
+    p_expected_updated_at: input.expectedUpdatedAt,
+    p_technique: input.technique,
+    p_findings: input.findings,
+    p_conclusion: input.conclusion,
+    p_is_critical: input.isCritical,
+    p_critical_notice: input.isCritical ? input.criticalNotice : '',
+  }
+}
+
+/** Enregistre le brouillon ; rend la nouvelle version de l'examen, pour continuer sans relire. */
+export async function saveReport(input: ItemRef & ReportText): Promise<{ updated_at: string }> {
+  const { data, error } = await getSupabase().rpc('save_imaging_report', reportArgs(input))
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function validateReport(input: ItemRef): Promise<void> {
+  const { error } = await getSupabase().rpc('validate_imaging_report', { p_item_id: input.itemId, p_expected_updated_at: input.expectedUpdatedAt })
+  if (error) throw toServiceError(error)
+}
+
+export async function correctReport(input: ItemRef & ReportText & { reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('correct_imaging_report', { ...reportArgs(input), p_reason: input.reason.trim() })
+  if (error) throw toServiceError(error)
+}
+
+/** Catalogue de la radiologie, examens retirés compris. */
+export async function listCatalogExams(): Promise<ImagingCatalogExam[]> {
+  const { data, error } = await getSupabase()
+    .from('imaging_exams')
+    .select('*, service:service_catalog(code, unit_price, tax_rate, is_active)')
+    .order('display_order')
+    .order('name')
+  if (error) throw toServiceError(error)
+  return data as unknown as ImagingCatalogExam[]
+}
+
+export async function listImagingServices(): Promise<ImagingServiceChoice[]> {
+  const sb = getSupabase()
+  const [services, exams] = await Promise.all([
+    sb.from('service_catalog').select('id, code, name, unit_price, tax_rate, is_active').eq('category', 'IMAGING').order('name'),
+    sb.from('imaging_exams').select('id, service_catalog_id'),
+  ])
+  if (services.error) throw toServiceError(services.error)
+  if (exams.error) throw toServiceError(exams.error)
+  const usedBy = new Map(exams.data.map((e) => [e.service_catalog_id, e.id]))
+  return services.data.map((s) => ({ ...s, used_by_exam_id: usedBy.get(s.id) ?? null }))
+}
+
+export interface ExamInput {
+  id?: string
+  expectedUpdatedAt?: string
+  serviceCatalogId: string
+  code: string
+  name: string
+  modality: ImagingModality
+  requiresSide: boolean
+  usesContrast: boolean
+  preparation: string
+  technique: string
+  findings: string
+  conclusion: string
+  displayOrder: number
+  isActive: boolean
+}
+
+export async function saveExam(input: ExamInput): Promise<{ id: string }> {
+  const { data, error } = await getSupabase().rpc('save_imaging_exam', {
+    p_id: input.id ?? (null as unknown as string),
+    p_service_catalog_id: input.serviceCatalogId,
+    p_code: input.code,
+    p_name: input.name,
+    p_modality: input.modality,
+    p_requires_side: input.requiresSide,
+    p_uses_contrast: input.usesContrast,
+    p_preparation: input.preparation,
+    p_report_technique: input.technique,
+    p_report_findings: input.findings,
+    p_report_conclusion: input.conclusion,
+    p_display_order: input.displayOrder,
+    p_is_active: input.isActive,
+    p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) {
+    // Message rédigé par la base ; ce code n'est pas relayé par défaut.
+    if (error.code === '23505') throw new ServiceError(error.message, '23505')
+    throw toServiceError(error)
+  }
+  return { id: data.id }
 }

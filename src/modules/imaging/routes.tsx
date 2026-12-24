@@ -1,8 +1,9 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
-import { ImagingHomePage } from './pages/ImagingHomePage'
+import { ImagingCatalogPage } from './pages/ImagingCatalogPage'
 import { ImagingOrderPage } from './pages/ImagingOrderPage'
 import { ImagingRequestPage } from './pages/ImagingRequestPage'
+import { ImagingWorklistPage } from './pages/ImagingWorklistPage'
 
 /** Routes du module Radiologie (sous /radiologie). */
 export const imagingRoutes: RouteObject = {
@@ -17,7 +18,7 @@ export const imagingRoutes: RouteObject = {
       index: true,
       element: (
         <RequirePermission anyOf={['imaging.view']} what="l’espace de la radiologie">
-          <ImagingHomePage />
+          <ImagingWorklistPage />
         </RequirePermission>
       ),
     },
@@ -34,6 +35,14 @@ export const imagingRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['imaging.request_external']} what="la saisie d’une ordonnance extérieure">
           <ImagingRequestPage external />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'catalogue',
+      element: (
+        <RequirePermission anyOf={['imaging.manage_catalog']} what="le catalogue de la radiologie">
+          <ImagingCatalogPage />
         </RequirePermission>
       ),
     },

@@ -46,6 +46,52 @@ export interface ImagingOrder extends ImagingOrderRow {
   items: ImagingOrderItem[]
 }
 
+export type ImagingPregnancyAnswer = 'NO' | 'POSSIBLE' | 'YES'
+
+/** Réalisation d'un examen ; REJECTED : à refaire, elle reste lisible avec sa dose. */
+export type ImagingPerformance = Omit<Tables['imaging_performances']['Row'], 'performed_by' | 'rejected_by'> & {
+  performed_by_name: string | null
+  rejected_by_name: string | null
+}
+
+/** Compte rendu, par version ; le brouillon n'est lu que par la radiologie. */
+export type ImagingReport = Tables['imaging_reports']['Row'] & {
+  written_by_name: string | null
+  validated_by_name: string | null
+}
+
+export type ImagingExam = Tables['imaging_exams']['Row']
+
+export interface ImagingItemDetail extends ImagingOrderItem {
+  updated_at: string
+  performance_id: string | null
+  exam: Pick<ImagingExam, 'modality' | 'uses_radiation' | 'uses_contrast' | 'report_technique' | 'report_findings' | 'report_conclusion'>
+  /** De la plus ancienne à la plus récente. */
+  performances: ImagingPerformance[]
+  /** De la version 1 à la plus récente. */
+  reports: ImagingReport[]
+}
+
+export interface ImagingOrderDetail extends Omit<ImagingOrder, 'items'> {
+  items: ImagingItemDetail[]
+}
+
+/** Examen du catalogue de la radiologie, avec l'acte qui porte son prix. */
+export interface ImagingCatalogExam extends ImagingExam {
+  service: { code: string; unit_price: number; tax_rate: number; is_active: boolean } | null
+}
+
+/** Acte « Imagerie » du catalogue des prix, et l'examen qui l'utilise déjà. */
+export interface ImagingServiceChoice {
+  id: string
+  code: string
+  name: string
+  unit_price: number
+  tax_rate: number
+  is_active: boolean
+  used_by_exam_id: string | null
+}
+
 /** Origine d'une demande : au plus une consultation, une CPN ou une intervention. */
 export interface ImagingOrigin {
   consultationId?: string
