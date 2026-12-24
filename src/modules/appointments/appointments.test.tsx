@@ -301,6 +301,28 @@ describe('fiche du rendez-vous', () => {
     expect(screen.queryByRole('button', { name: 'Le patient n’est pas venu' })).not.toBeInTheDocument()
   })
 
+  it('modifier : une coupure n’autorise pas à écraser un collègue ; un conflit montre sa valeur', async () => {
+    loginAs(ACCUEIL)
+    service.listAppointments.mockResolvedValue([appointment()])
+    renderAt('/rendez-vous/a1')
+    await userEvent.click(await screen.findByRole('button', { name: /^Modifier/ }))
+    await userEvent.type(screen.getByLabelText(/Remarque/), 'Vient avec sa mère')
+    const first = appointment().updated_at
+    service.updateAppointment.mockRejectedValueOnce(new ServiceError('Vérifiez le réseau.'))
+    service.listAppointments.mockResolvedValue([appointment({ updated_at: 'v2', reason: 'Motif du collègue' })])
+    const save = () => userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await save()
+    await screen.findByText('Vérifiez le réseau.')
+    service.updateAppointment.mockRejectedValueOnce(new ServiceError('Modifié entre-temps.', '40001'))
+    await save()
+    expect(service.updateAppointment.mock.calls[1][0].updatedAt).toBe(first)
+    await waitFor(() => expect(screen.getByLabelText('Motif')).toHaveValue('Motif du collègue'))
+    expect(screen.getByLabelText(/Remarque/)).toHaveValue('Vient avec sa mère')
+    await save()
+    await waitFor(() => expect(service.updateAppointment).toHaveBeenCalledTimes(3))
+    expect(service.updateAppointment.mock.calls[2][0]).toMatchObject({ updatedAt: 'v2', reason: 'Motif du collègue', notes: 'Vient avec sa mère' })
+  })
+
   it('jour passé sans suite : « Il est venu » ; en lecture seule, aucune consigne', async () => {
     loginAs(ACCUEIL)
     service.listAppointments.mockResolvedValue([appointment({ starts_at: at(addDays(TODAY, -1), '09:00') })])

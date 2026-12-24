@@ -34,7 +34,11 @@ export function CheckInButton({ appointment: a, onDone }: Props) {
         onClick={() => checkIn.mutate({ id: a.id, updatedAt: a.updated_at }, { onSuccess: () => onDone?.(past ? `${name} : venue notée.` : `${name} : arrivée notée.`) })}>
         {checkIn.isPending ? 'Enregistrement…' : past ? 'Il est venu' : 'Arrivé'}
       </Button>
-      {checkIn.error && <p role="alert" className="mt-1 max-w-64 text-xs text-red-800">{actionError(checkIn.error)}</p>}
+      {checkIn.error && <p role="alert" className="mt-1 max-w-64 text-xs text-red-800">
+        {past && checkIn.error.message.startsWith('Ce rendez-vous n\'est pas prévu aujourd')
+          ? 'Aucune consultation signée de ce praticien ce jour-là : s’il n’est pas venu, notez-le absent, ou déplacez le rendez-vous.'
+          : actionError(checkIn.error)}
+      </p>}
     </div>
   )
 }

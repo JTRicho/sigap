@@ -54,7 +54,10 @@ export function ReschedulePage() {
   const current = query.data?.[0]
   if (current && !opened) setOpened(current)
   const a = opened
-  const reload = () => setOpened(current ?? null)
+  const reload = async () => {
+    const fresh = (await query.refetch()).data?.[0]
+    if (fresh) setOpened(fresh)
+  }
   const backTo = safeReturn(params.get('retour'), appointmentPath(appointmentId))
   return (
     <ModulePage color="appointment" title="Déplacer un rendez-vous" icon="calendar">

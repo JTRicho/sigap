@@ -53,6 +53,8 @@ export function SlotPicker({ practitionerId, facilityId, day, onDayChange, value
         <label className="flex items-center gap-2 text-sm text-slate-700">
           Aller au
           <input type="date" min={todayIso()} max={addDays(todayIso(), 730)} disabled={disabled} className="min-h-9 rounded-sm border border-slate-300 px-2 py-1"
+            // Entrée enverrait le formulaire avec l'heure déjà choisie dans une autre semaine.
+            onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
             onChange={(e) => isIsoDay(e.target.value) && e.target.value >= todayIso() && e.target.value <= addDays(todayIso(), 730) && onDayChange(e.target.value)} />
         </label>
         <p className="ml-auto flex items-center gap-3 text-xs text-slate-700">

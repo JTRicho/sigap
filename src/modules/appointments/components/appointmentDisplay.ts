@@ -86,9 +86,14 @@ export function sexAge(a: Pick<Appointment, 'gender' | 'birth_date' | 'birth_dat
   return `${a.gender === 'F' ? 'F' : 'H'}, ${formatAge(a.birth_date, a.birth_date_is_estimated)}`
 }
 
+/** Un collègue a modifié le rendez-vous depuis la dernière lecture. */
+export function isConflict(error: Error | null): boolean {
+  return error instanceof ServiceError && error.code === '40001'
+}
+
 /** Après un conflit, l'écran s'est déjà relu : inutile de demander de recharger. */
 export function actionError(error: Error): string {
-  return error instanceof ServiceError && error.code === '40001'
+  return isConflict(error)
     ? 'Ce rendez-vous venait d’être modifié. L’écran est maintenant à jour : vérifiez, puis recommencez.'
     : error.message
 }

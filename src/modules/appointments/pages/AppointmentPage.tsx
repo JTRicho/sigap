@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
-import { formatFullDayTime } from '@/core/format/dates'
+import { formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { safeReturn } from '@/modules/laboratory/components/labPaths'
@@ -108,7 +108,7 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
             <CancelForm appointment={a} onClose={() => setPanel(null)} />
           ) : panel === 'noShow' ? (
             <div className="space-y-2 rounded-sm border border-slate-300 bg-slate-50 p-4 text-sm">
-              <p>Noter que <strong>{a.last_name} {a.first_name}</strong> n’est pas venu ? Il pourra encore être noté « Arrivé » aujourd’hui, ou recevoir une nouvelle date.</p>
+              <p>Noter que <strong>{a.last_name} {a.first_name}</strong> n’est pas venu ? {dayOf(a.starts_at) === todayIso() ? 'Il pourra encore être noté « Arrivé » aujourd’hui, ou recevoir une nouvelle date.' : 'Il pourra recevoir une nouvelle date.'}</p>
               {noShow.error && <p role="alert" className="text-red-800">{actionError(noShow.error)}</p>}
               <div className="flex gap-2">
                 <Button variant="dark" disabled={busy} onClick={() => noShow.mutate(target, { onSuccess: () => setPanel(null) })}>Noter absent</Button>
