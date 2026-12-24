@@ -60,7 +60,7 @@ export function useSuppliers() {
 }
 
 // Rechargé après succès ET après refus : un refus vient souvent de données périmées à l'écran.
-function useInvalidate() {
+export function useInvalidatePurchasing() {
   const queryClient = useQueryClient()
   return () => Promise.all([
     queryClient.invalidateQueries({ queryKey: purchasingKeys.all }),
@@ -70,33 +70,33 @@ function useInvalidate() {
 }
 
 export function useSubmitRequest() {
-  return useMutation({ mutationFn: service.submitRequest, onSettled: useInvalidate() })
+  return useMutation({ mutationFn: service.submitRequest, onSettled: useInvalidatePurchasing() })
 }
 
 export function useUpdateRequest() {
-  return useMutation({ mutationFn: service.updateRequest, onSettled: useInvalidate() })
+  return useMutation({ mutationFn: service.updateRequest, onSettled: useInvalidatePurchasing() })
 }
 
 export function useCancelRequest() {
-  return useMutation({ mutationFn: service.cancelRequest, onSettled: useInvalidate() })
+  return useMutation({ mutationFn: service.cancelRequest, onSettled: useInvalidatePurchasing() })
 }
 
 export function useCloseRequest() {
-  return useMutation({ mutationFn: service.closeRequest, onSettled: useInvalidate() })
+  return useMutation({ mutationFn: service.closeRequest, onSettled: useInvalidatePurchasing() })
 }
 
 export function useDecideRequest() {
-  return useMutation({ mutationFn: service.decideRequest, onSettled: useInvalidate() })
+  return useMutation({ mutationFn: service.decideRequest, onSettled: useInvalidatePurchasing() })
 }
 
 export function useSaveSettings() {
-  return useMutation({ mutationFn: service.saveSettings, onSettled: useInvalidate() })
+  return useMutation({ mutationFn: service.saveSettings, onSettled: useInvalidatePurchasing() })
 }
 
 export function useSaveSupplier() {
-  return useMutation({ mutationFn: service.saveSupplier, onSettled: useInvalidate() })
+  return useMutation({ mutationFn: service.saveSupplier, onSettled: useInvalidatePurchasing() })
 }
 
 export function useSetPaymentDays() {
-  return useMutation({ mutationFn: service.setPaymentDays, onSettled: useInvalidate() })
+  return useMutation({ mutationFn: service.setPaymentDays, onSettled: useInvalidatePurchasing() })
 }

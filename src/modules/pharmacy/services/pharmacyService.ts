@@ -1,11 +1,12 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
+import type { Json } from '@/core/supabase/database.types'
 import type {
   AvailabilityRow, CareService, Handover, RecordReturnInput, ReturnRow, ItemBatch, PatientAdministration, PatientItem, RecordAdministrationInput, ServiceItem, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
   ActConsumptionRow, BatchReportRow, DashboardRow, InventoryReportRow, MovementReportRow, PatientConsumptionRow, ReceiptReportRow, ReportPeriod, ServiceIssueRow,
   Inventory, InventoryCountInput, InventoryDetail, InventoryLine, InventoryRow, StartInventoryInput,
-  ReceiptDetail, ReceiptInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
+  ReceiptDetail, ReceiptInput, ReceiptLineInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
 } from '../types'
 
 /** État du stock de l'établissement : un produit par ligne, avec ses alertes. */
@@ -317,25 +318,44 @@ export async function getReceipt(receiptId: string): Promise<ReceiptDetail> {
   }
 }
 
+function toReceiptLines(lines: ReceiptLineInput[]): Json {
+  return lines.map((l) => ({
+    product_id: l.productId,
+    batch_number: l.batchNumber.trim(),
+    expiry_date: l.expiryDate,
+    manufactured_on: l.manufacturedOn,
+    quarantine: l.quarantine,
+    ...(l.inPacks ? { packs: l.quantity } : { quantity: l.quantity }),
+    ...(l.cost == null ? {} : l.inPacks ? { pack_cost: l.cost } : { unit_cost: l.cost }),
+  }))
+}
+
 export async function recordReceipt(input: ReceiptInput): Promise<ReceiptRow> {
   const { data, error } = await getSupabase().rpc('record_pharmacy_receipt', {
     p_facility_id: input.facilityId,
     p_supplier_id: input.supplierId,
-    p_lines: input.lines.map((l) => ({
-      product_id: l.productId,
-      batch_number: l.batchNumber.trim(),
-      expiry_date: l.expiryDate,
-      manufactured_on: l.manufacturedOn,
-      quarantine: l.quarantine,
-      ...(l.inPacks ? { packs: l.quantity } : { quantity: l.quantity }),
-      ...(l.cost == null ? {} : l.inPacks ? { pack_cost: l.cost } : { unit_cost: l.cost }),
-    })),
+    p_lines: toReceiptLines(input.lines),
     p_invoice_number: opt(input.invoiceNumber),
     p_delivery_note_number: opt(input.deliveryNoteNumber),
     p_order_reference: opt(input.orderReference),
     p_received_on: input.receivedOn,
     p_notes: opt(input.notes),
     p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Livraison d'un bon de commande : fournisseur et numéro viennent de la commande, et son prix si le coût est laissé vide. */
+export async function receiveOrder(orderId: string, input: Omit<ReceiptInput, 'facilityId' | 'supplierId' | 'orderReference'>): Promise<ReceiptRow> {
+  const { data, error } = await getSupabase().rpc('receive_pharmacy_order', {
+    p_order_id: orderId,
+    p_lines: toReceiptLines(input.lines),
+    p_invoice_number: opt(input.invoiceNumber),
+    p_delivery_note_number: opt(input.deliveryNoteNumber),
+    p_received_on: input.receivedOn,
+    p_notes: opt(input.notes),
+    p_submission_id: input.requestId,
   })
   if (error) throw toServiceError(error)
   return data

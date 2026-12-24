@@ -202,7 +202,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/achats',
     color: 'purchasing',
     icon: 'cart',
-    anyOf: ['purchasing.view', 'purchasing.request'],
+    anyOf: ['purchasing.view', 'purchasing.request', 'purchasing.receive'],
     description: 'Demandes d’achat, validations et fournisseurs.',
   },
   {

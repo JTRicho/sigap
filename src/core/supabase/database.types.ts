@@ -7395,9 +7395,27 @@ isOneToOne: false
               "missing": (string)[],"request_id": string,"requested_by_direction": boolean
             }[]
                            },
+"purchase_open_orders":
+{ Args: { "p_facility_id": string,"p_kind"?: string }; Returns: string[]
+                           },
+"purchase_order_follow_up":
+{ Args: { "p_order_ids": (string)[] }; Returns: {
+              "can_decide": boolean,"correctable": boolean,"delivery": string,"missing": (string)[],"order_id": string
+            }[]
+                           },
 "purchase_order_progress":
 { Args: { "p_order_id": string }; Returns: {
               "line_number": number,"order_item_id": string,"units_left": number,"units_ordered": number,"units_received": number
+            }[]
+                           },
+"purchase_recent_receipts":
+{ Args: { "p_facility_id": string,"p_since": string }; Returns: {
+              "can_cancel": boolean,"cancel_reason": string,"cancelled_at": string,"created_at": string,"delivery_note_number": string,"description": string,"line_number": number,"notes": string,"order_id": string,"order_number": string,"quantity_received": number,"quantity_rejected": number,"receipt_id": string,"receipt_number": string,"received_by_name": string,"received_on": string,"reject_reason": string,"supplier_name": string,"unit_label": string
+            }[]
+                           },
+"purchase_request_budget":
+{ Args: { "p_request_id": string }; Returns: {
+              "authorized_amount": number,"committed_amount": number
             }[]
                            },
 "purchase_request_progress":

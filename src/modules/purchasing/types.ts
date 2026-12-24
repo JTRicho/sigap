@@ -12,6 +12,9 @@ export type RequestRow = Tables['purchase_requests']['Row']
 export type RequestItemRow = Tables['purchase_request_items']['Row']
 export type ApprovalRow = Tables['purchase_approvals']['Row']
 export type SupplierRow = Tables['pharmacy_suppliers']['Row']
+export type QuoteRow = Tables['purchase_quotes']['Row']
+export type OrderRow = Tables['purchase_orders']['Row']
+export type OrderItemRow = Tables['purchase_order_items']['Row']
 
 /** Validation vue dans une liste : juste de quoi savoir ce qui manque. */
 export type ApprovalMark = Pick<ApprovalRow, 'capacity' | 'decision' | 'round' | 'decided_by' | 'purchase_order_id'>
@@ -131,4 +134,156 @@ export interface GeneralSupplierInput {
   paymentDays: string
   notes: string
   expectedUpdatedAt: string | null
+}
+
+export interface Quote extends QuoteRow {
+  recorded_by_name: string | null
+}
+
+export interface QuoteInput {
+  requestId: string
+  supplierId: string
+  totalAmount: number
+  quotedOn: string
+  reference: string
+  validUntil: string | null
+  deliveryDays: number | null
+  notes: string
+}
+
+/** Déjà commandé, et plafond des commandes sans nouvelle validation. */
+export interface RequestBudget {
+  committed: number
+  authorized: number
+}
+
+/** Livraison d'une commande : rien reçu, reçue en partie, entièrement reçue. */
+export type DeliveryState = 'NONE' | 'PARTIAL' | 'COMPLETE'
+
+export interface PurchaseOrder extends OrderRow {
+  ordered_by_name: string | null
+  requested_by_name: string | null
+  ended_by_name: string | null
+  reopened_by_name: string | null
+  request_number: string
+  request_reason: string
+  /** Montant validé de la demande. */
+  request_total: number
+  /** Seuil des deux accords, figé sur la demande. */
+  approval_threshold: number
+  /** Accords encore attendus (vide si la commande n'est pas à valider). */
+  missing: Capacity[]
+  /** La personne connectée peut décider maintenant (calculé par la base). */
+  can_decide: boolean
+  delivery: DeliveryState
+  /** Soldée, mais une réception annulée depuis reste à ressaisir. */
+  correctable: boolean
+}
+
+export interface OrderItem extends OrderItemRow {
+  /** Prix estimé dans la demande, taxes comprises, pour une unité d'achat. */
+  estimated_unit_price: number
+  /** En unités de stock (unités d'achat × units_per_unit). */
+  units_received: number
+  units_left: number
+}
+
+/** Réception d'une commande : bon BR, ou réception REC de la pharmacie. */
+export interface OrderReceipt {
+  id: string
+  number: string
+  received_on: string
+  received_by_name: string | null
+  created_at: string
+  cancelled_at: string | null
+  cancel_reason: string | null
+}
+
+export interface FacilityContact {
+  name: string
+  address: string | null
+  phone: string | null
+  email: string | null
+}
+
+export interface OrderDetail {
+  order: PurchaseOrder
+  items: OrderItem[]
+  approvals: Approval[]
+  receipts: OrderReceipt[]
+  /** Lu seulement par les achats. */
+  supplier: SupplierRow | null
+  facility: FacilityContact | null
+}
+
+/** Quelles commandes afficher : à valider par moi, en cours, toutes sur une période. */
+export type OrderView = 'TO_DECIDE' | 'OPEN' | 'ALL'
+
+export interface OrderLineInput {
+  requestItemId: string
+  quantity: number
+  /** Hors taxes, FCFA entiers. */
+  unitPrice: number
+  taxRate: number
+}
+
+export interface CreateOrderInput {
+  requestId: string
+  supplierId: string
+  lines: OrderLineInput[]
+  deliveryFee: number
+  /** Total affiché : la base refuse s'il ne correspond pas au sien. */
+  expectedTotal: number
+  expectedOn: string | null
+  selectionReason: string
+  notes: string
+  submissionId: string
+}
+
+/** Livraison hors pharmacie attendue, sans les prix. */
+export interface Delivery {
+  order_id: string
+  order_number: string
+  supplier_name: string
+  order_date: string
+  expected_on: string | null
+  requester_name: string
+  can_receive: boolean
+  lines: DeliveryLine[]
+}
+
+export interface DeliveryLine {
+  order_item_id: string
+  description: string
+  unit_label: string
+  quantity_ordered: number
+  quantity_received: number
+  quantity_left: number
+}
+
+/** Livraison hors pharmacie déjà notée, sans les prix. */
+export interface RecentReceipt {
+  receipt_id: string
+  receipt_number: string
+  order_id: string
+  order_number: string
+  supplier_name: string
+  received_on: string
+  delivery_note_number: string | null
+  notes: string | null
+  received_by_name: string
+  created_at: string
+  cancelled_at: string | null
+  cancel_reason: string | null
+  can_cancel: boolean
+  lines: { description: string; unit_label: string; quantity_received: number; quantity_rejected: number; reject_reason: string | null }[]
+}
+
+export interface ReceiveOrderInput {
+  orderId: string
+  receivedOn: string
+  deliveryNoteNumber: string
+  notes: string
+  lines: { orderItemId: string; received: number; rejected: number; rejectReason: string }[]
+  submissionId: string
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -8,12 +8,15 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa } from '@/modules/cash/components/money'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
+import { awaitsDelivery } from '@/modules/purchasing/components/orderChecks'
+import { useOpenOrders, useOrder } from '@/modules/purchasing/hooks/useOrders'
+import type { OrderDetail, OrderItem } from '@/modules/purchasing/types'
 import { PharmacyNav } from '../components/PharmacyNav'
 import {
   addDays, checkReceiptLines, existingBatch, parseExpiry, parseManufacturing, parseWhole, type ReceiptLineDraft,
 } from '../components/pharmacyChecks'
 import { BATCH_STATUS_LABELS, canDeliver, formatQty, pluralUnit } from '../components/pharmacyDisplay'
-import { useFacilityBatches, useProducts, useRecordReceipt, useSuppliers } from '../hooks/usePharmacy'
+import { useFacilityBatches, useProducts, useReceivePharmacyOrder, useRecordReceipt, useSuppliers } from '../hooks/usePharmacy'
 import type { BatchRow, BatchStatus, ProductRow } from '../types'
 
 function fold(text: string): string {
@@ -25,9 +28,9 @@ function frDate(iso: string): string {
 }
 
 let lineCounter = 0
-function emptyLine(): ReceiptLineDraft {
+function emptyLine(values: Partial<ReceiptLineDraft> = {}): ReceiptLineDraft {
   lineCounter += 1
-  return { key: `l${lineCounter}`, productId: '', batchNumber: '', expiry: '', manufactured: '', quantity: '', inPacks: false, cost: '', quarantine: false }
+  return { key: `l${lineCounter}`, productId: '', batchNumber: '', expiry: '', manufactured: '', quantity: '', inPacks: false, cost: '', quarantine: false, ...values }
 }
 
 /** Ce que représente la ligne, en unités de délivrance et en FCFA (null si incomplet). */
@@ -39,9 +42,30 @@ function lineSummary(line: ReceiptLineDraft, product: ProductRow | undefined): {
   return { units, total: qty != null && cost != null ? qty * cost : null }
 }
 
-function LineEditor({ index, line, products, batches, disabled, canRemove, onChange, onRemove }: {
+/** « 12 boîtes », ou « 1 250 comprimés » si le conditionnement a changé ou ne tombe pas juste. */
+function unitsLeft(item: OrderItem, product: ProductRow | undefined): string {
+  return item.units_left % item.units_per_unit === 0
+    ? `${item.units_left / item.units_per_unit} × ${item.unit_label}`
+    : formatQty(item.units_left, product?.dispensing_unit ?? 'unité')
+}
+
+/** Plus que ce qui reste à livrer ? La base le refuserait aussi. */
+function checkAgainstOrder(lines: ReceiptLineDraft[], items: OrderItem[], products: ProductRow[]): string | null {
+  for (const item of items) {
+    const product = products.find((p) => p.id === item.product_id)
+    const units = lines.filter((l) => l.productId === item.product_id).reduce((sum, l) => sum + (lineSummary(l, product).units ?? 0), 0)
+    if (units > item.units_left) {
+      return `${item.description} : il reste ${unitsLeft(item, product)} à recevoir sur cette commande. Ce qui est en plus (unités gratuites…) se reçoit à part, sans la commande.`
+    }
+  }
+  return null
+}
+
+function LineEditor({ index, line, ordered, products, batches, disabled, canRemove, onChange, onRemove }: {
   index: number
   line: ReceiptLineDraft
+  /** Ligne du bon de commande livré, s'il y en a un. */
+  ordered?: OrderItem
   products: ProductRow[]
   batches: BatchRow[]
   disabled: boolean
@@ -56,7 +80,9 @@ function LineEditor({ index, line, products, batches, disabled, canRemove, onCha
   const productBatches = batches.filter((b) => b.product_id === line.productId && b.quantity_available > 0)
   const known = existingBatch(batches, line.productId, line.batchNumber)
   const listId = `lots-${line.key}`
-  const packs = !!product && product.units_per_purchase_unit > 1
+  // Conditionnement changé depuis la commande : seules les unités sont sûres (la base refuse les boîtes).
+  const repacked = !!ordered && !!product && ordered.units_per_unit !== product.units_per_purchase_unit
+  const packs = !!product && product.units_per_purchase_unit > 1 && !repacked
   const unitWord = product ? (line.inPacks ? (product.purchase_unit ?? 'conditionnement') : product.dispensing_unit) : 'unité'
   const { units, total } = lineSummary(line, product)
   const expiry = line.expiry.trim() ? parseExpiry(line.expiry) : null
@@ -106,6 +132,15 @@ function LineEditor({ index, line, products, batches, disabled, canRemove, onCha
           À contrôler (quarantaine)
         </label>
       </div>
+      {ordered && (
+        <p className="text-xs text-slate-700">
+          Reste à recevoir : <strong>{unitsLeft(ordered, product)}</strong>.{' '}
+          {repacked ? 'Le conditionnement a changé depuis la commande : comptez en unités et indiquez le coût.' : (
+            <>Prix de la commande : {formatFcfa(Math.round(((ordered.line_subtotal ?? 0) + (ordered.line_tax ?? 0)) / ordered.quantity))} pour
+              1 {ordered.unit_label}, taxes comprises. Il est repris si vous laissez le coût vide.</>
+          )}
+        </p>
+      )}
       {known && (
         <p className="text-xs text-slate-700">
           Lot déjà en stock ({BATCH_STATUS_LABELS[known.status as BatchStatus] ?? known.status}, péremption {frDate(known.expiry_date)}) : la quantité s’y ajoute
@@ -127,28 +162,73 @@ function LineEditor({ index, line, products, batches, disabled, canRemove, onCha
   )
 }
 
-/** Enregistrer une livraison d'un fournisseur agréé, justifiée par une facture ou un bon de livraison. */
+/**
+ * Enregistrer une livraison d'un fournisseur agréé, justifiée par une facture ou un bon de livraison.
+ * ?commande=<id> : livraison d'un bon de commande des achats.
+ */
 export function PharmacyReceiptNewPage() {
+  const [params] = useSearchParams()
+  const orderId = params.get('commande') ?? ''
+  return orderId ? <OrderReceipt key={orderId} orderId={orderId} /> : <ReceiptForm key="libre" order={null} />
+}
+
+function OrderReceipt({ orderId }: { orderId: string }) {
+  const { user } = useAuth()
+  const detail = useOrder(orderId, true)
+  const [opened, setOpened] = useState<OrderDetail | null>(null)
+  if (!opened && detail.isFetchedAfterMount && detail.isSuccess && !detail.isFetching) setOpened(detail.data)
+  const problem = !opened ? null
+    : opened.order.kind !== 'HEALTH' ? 'Cette commande ne contient pas de produits de santé : elle se reçoit dans les achats.'
+      : !awaitsDelivery(opened.order) ? 'Cette commande n’attend pas de livraison.'
+        : opened.order.ordered_by === user?.userId ? 'Vous avez passé cette commande : une autre personne enregistre la livraison.' : null
+  if (opened && !problem) return <ReceiptForm order={opened} />
+  return (
+    <ModulePage color="pharmacy" icon="pill" title="Pharmacie : nouvelle réception">
+      <PharmacyNav />
+      {problem || detail.isError ? <p role="alert" className="text-red-800">{problem ?? detail.error?.message}</p> : <p className="text-slate-600">Chargement…</p>}
+      <p className="mt-3"><Link className="text-sm underline" to="/pharmacie/receptions">← Toutes les réceptions</Link></p>
+    </ModulePage>
+  )
+}
+
+function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const facilityId = user?.facilityId ?? ''
   const products = useProducts()
   const suppliers = useSuppliers()
   const batches = useFacilityBatches(facilityId)
-  const record = useRecordReceipt()
+  const recordFree = useRecordReceipt()
+  const recordOrder = useReceivePharmacyOrder()
+  const record = detail ? recordOrder : recordFree
+  const order = detail?.order
+  const awaited = useMemo(() => (detail?.items ?? []).filter((i) => i.units_left > 0), [detail])
+  const openOrders = useOpenOrders(facilityId, 'HEALTH', !detail)
   const today = todayIso()
   const [requestId] = useState(() => crypto.randomUUID())
-  const [supplierId, setSupplierId] = useState('')
+  const [supplierId, setSupplierId] = useState(order?.supplier_id ?? '')
   const [invoice, setInvoice] = useState('')
   const [deliveryNote, setDeliveryNote] = useState('')
   const [orderRef, setOrderRef] = useState('')
   const [receivedOn, setReceivedOn] = useState(today)
   const [notes, setNotes] = useState('')
-  const [lines, setLines] = useState<ReceiptLineDraft[]>(() => [emptyLine()])
+  const [drafts, setLines] = useState<ReceiptLineDraft[]>(() => (detail
+    ? awaited.map((i) => emptyLine({ productId: i.product_id ?? '', inPacks: i.units_per_unit > 1 })) : [emptyLine()]))
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const activeProducts = useMemo(() => (products.data ?? []).filter((p) => p.status === 'ACTIVE'), [products.data])
+  const activeProducts = useMemo(
+    () => (products.data ?? []).filter((p) => p.status === 'ACTIVE' && (!detail || awaited.some((i) => i.product_id === p.id))),
+    [products.data, detail, awaited],
+  )
+  // Conditionnement changé depuis la commande : on compte en unités.
+  const lineOf = (l: ReceiptLineDraft) => {
+    const item = awaited.find((i) => i.product_id === l.productId)
+    const product = activeProducts.find((p) => p.id === l.productId)
+    return item && product && item.units_per_unit !== product.units_per_purchase_unit ? { ...l, inPacks: false } : l
+  }
+  const lines = drafts.map(lineOf)
+  const sameSupplier = detail ? [] : (openOrders.data ?? []).filter((o) => o.supplier_id === supplierId && awaitsDelivery(o))
   const deliverable = (suppliers.data ?? []).filter((s) => canDeliver(s, today))
   const busy = record.isPending
   const locked = busy || confirming
@@ -161,12 +241,13 @@ export function PharmacyReceiptNewPage() {
     if (!supplierId) return 'Choisissez le fournisseur.'
     if (!invoice.trim() && !deliveryNote.trim()) return 'Indiquez la pièce qui justifie la réception : numéro de facture ou de bon de livraison.'
     if (!receivedOn || receivedOn > today || receivedOn < addDays(today, -90)) return 'Date de réception : aujourd’hui ou dans les 90 derniers jours.'
-    return checkReceiptLines(lines, activeProducts, receivedOn, today, batches.data ?? [])
+    if (order && receivedOn < order.order_date) return `Date de réception : pas avant la commande (${frDate(order.order_date)}).`
+    return checkReceiptLines(lines, activeProducts, receivedOn, today, batches.data ?? []) ?? checkAgainstOrder(lines, awaited, activeProducts)
   }
 
   function send() {
-    record.mutateAsync({
-      facilityId, supplierId, invoiceNumber: invoice, deliveryNoteNumber: deliveryNote, orderReference: orderRef, receivedOn, notes, requestId,
+    const input = {
+      invoiceNumber: invoice, deliveryNoteNumber: deliveryNote, receivedOn, notes, requestId,
       lines: lines.map((l) => ({
         productId: l.productId,
         batchNumber: l.batchNumber,
@@ -177,7 +258,11 @@ export function PharmacyReceiptNewPage() {
         cost: l.cost.trim() ? parseWhole(l.cost) : null,
         quarantine: l.quarantine,
       })),
-    }).then((r) => navigate(`/pharmacie/receptions/${r.id}`, { replace: true }), () => setConfirming(false))
+    }
+    const sent = order
+      ? recordOrder.mutateAsync({ ...input, orderId: order.id })
+      : recordFree.mutateAsync({ ...input, facilityId, supplierId, orderReference: orderRef })
+    sent.then((r) => navigate(`/pharmacie/receptions/${r.id}`, { replace: true }), () => setConfirming(false))
   }
 
   const loading = products.isPending || suppliers.isPending || batches.isPending
@@ -194,27 +279,51 @@ export function PharmacyReceiptNewPage() {
           setError(problem)
           if (!problem) setConfirming(true)
         }}>
-          {deliverable.length === 0 && (
+          {order && (
+            <p className="text-sm">
+              Livraison de la commande <strong>{order.order_number}</strong> du {frDate(order.order_date)}, chez <strong>{order.supplier_name}</strong>.
+              Retirez les lignes qui ne sont pas livrées ; ajoutez une ligne si un produit arrive en plusieurs lots.
+            </p>
+          )}
+          {order && awaited.some((i) => !activeProducts.some((p) => p.id === i.product_id)) && (
+            <p role="alert" className="text-sm text-red-800">Un produit commandé est suspendu ou retiré du catalogue : il ne peut pas être reçu.</p>
+          )}
+          {!order && deliverable.length === 0 && (
             <p role="alert" className="text-sm text-red-800">
               Aucun fournisseur n’est agréé avec un justificatif valable : mettez à jour la fiche du fournisseur avant de recevoir sa livraison.
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-3">
-            <SelectField label="Fournisseur (agréé)" value={supplierId} disabled={locked} placeholder="— choisir —"
-              options={deliverable.map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setSupplierId(e.target.value)} />
+            {!order && (
+              <SelectField label="Fournisseur (agréé)" value={supplierId} disabled={locked} placeholder="— choisir —"
+                options={deliverable.map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setSupplierId(e.target.value)} />
+            )}
             <TextField label="N° de facture" value={invoice} maxLength={50} disabled={locked} onChange={(e) => setInvoice(e.target.value)} />
             <TextField label="N° de bon de livraison" value={deliveryNote} maxLength={50} disabled={locked} onChange={(e) => setDeliveryNote(e.target.value)} />
             <TextField label="Reçu le" type="date" value={receivedOn} min={addDays(today, -90)} max={today} disabled={locked}
               onChange={(e) => setReceivedOn(e.target.value)} />
-            <TextField label="Réf. de commande (facult.)" value={orderRef} maxLength={50} disabled={locked} onChange={(e) => setOrderRef(e.target.value)} />
+            {!order && <TextField label="Réf. de commande (facult.)" value={orderRef} maxLength={50} disabled={locked} onChange={(e) => setOrderRef(e.target.value)} />}
           </div>
+          {sameSupplier.length > 0 && (
+            <div role="status" className="space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <p>
+                {sameSupplier.length === 1 ? 'Une commande est attendue' : 'Des commandes sont attendues'} chez ce fournisseur. Si c’est elle qui arrive, passez par la commande :
+              </p>
+              <ul className="list-disc pl-5">
+                {sameSupplier.map((o) => (
+                  <li key={o.id}><Link className="font-medium underline" to={`/pharmacie/receptions/nouvelle?commande=${o.id}`}>Recevoir la commande {o.order_number}</Link> du {frDate(o.order_date)}</li>
+                ))}
+              </ul>
+              <p>Continuez ici seulement pour ce qui n’est pas commandé, comme des unités gratuites.</p>
+            </div>
+          )}
           <p className="text-xs text-slate-600">
             Au moins une pièce : facture ou bon de livraison. Dates de péremption au format 31/03/2028 ou 03/2028 (= fin du mois).
           </p>
 
           <div className="space-y-3">
             {lines.map((l, i) => (
-              <LineEditor key={l.key} index={i} line={l} products={activeProducts} batches={batches.data ?? []} disabled={locked} canRemove={lines.length > 1}
+              <LineEditor key={l.key} index={i} line={l} ordered={awaited.find((x) => x.product_id === l.productId)} products={activeProducts} batches={batches.data ?? []} disabled={locked} canRemove={lines.length > 1}
                 onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key ? { ...x, ...patch } : x)))}
                 onRemove={() => setLines((all) => all.filter((x) => x.key !== l.key))} />
             ))}
@@ -230,7 +339,7 @@ export function PharmacyReceiptNewPage() {
           {confirming ? (
             <div role="alertdialog" aria-label="Confirmer la réception" className="space-y-2 rounded-sm border border-slate-300 bg-slate-50 p-3">
               <p className="text-sm">
-                {lines.length} {pluralUnit('ligne', lines.length)} de {deliverable.find((s) => s.id === supplierId)?.name ?? 'ce fournisseur'}
+                {lines.length} {pluralUnit('ligne', lines.length)} de {order?.supplier_name ?? deliverable.find((s) => s.id === supplierId)?.name ?? 'ce fournisseur'}
                 {grandTotal != null && grandTotal > 0 && <>, pour {formatFcfa(grandTotal)}</>}. Les lots entrent en stock
                 {lines.some((l) => l.quarantine) ? ' (ceux « à contrôler » restent de côté)' : ''}. Une erreur se corrige en annulant la réception dans les 7 jours, tant que ses lots n’ont pas bougé.
               </p>

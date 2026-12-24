@@ -5,6 +5,8 @@ import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
+import { awaitsDelivery } from '@/modules/purchasing/components/orderChecks'
+import { useOpenOrders } from '@/modules/purchasing/hooks/useOrders'
 import { Badge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
 import { addDays } from '../components/pharmacyChecks'
@@ -16,6 +18,27 @@ const PERIODS = [
   { value: '90', label: '3 derniers mois' },
   { value: '365', label: '12 derniers mois' },
 ]
+
+/** Bons de commande de produits de santé pas encore entièrement livrés. */
+function AwaitedOrders({ facilityId, userId }: { facilityId: string; userId: string }) {
+  const open = useOpenOrders(facilityId, 'HEALTH')
+  if (open.isError) return <p role="alert" className="text-sm text-red-800">Commandes attendues : {open.error.message}</p>
+  const orders = open.data?.filter(awaitsDelivery) ?? []
+  if (orders.length === 0) return null
+  return (
+    <section aria-labelledby="attendues" className="space-y-1 rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
+      <h2 id="attendues" className="font-semibold text-(--mod)">Commandes attendues</h2>
+      <ul className="space-y-1">
+        {orders.map((o) => (
+          <li key={o.id}>
+            {o.order_number}, {o.supplier_name}{o.expected_on ? `, prévue le ${formatDate(o.expected_on)}` : ''}{o.delivery === 'PARTIAL' && ', déjà reçue en partie'}{' '}
+            {o.ordered_by !== userId && <Link className="font-medium text-(--mod) underline" to={`/pharmacie/receptions/nouvelle?commande=${o.id}`} aria-label={`Recevoir la commande ${o.order_number}`}>Recevoir</Link>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 /** Livraisons reçues par la pharmacie de l'établissement, les plus récentes d'abord. */
 export function PharmacyReceiptsPage() {
@@ -34,6 +57,7 @@ export function PharmacyReceiptsPage() {
           {canReceive && <Button variant="module" icon="plus" onClick={() => navigate('/pharmacie/receptions/nouvelle')}>Nouvelle réception</Button>}
           <SelectField label="Période" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />
         </div>
+        {canReceive && <AwaitedOrders facilityId={user?.facilityId ?? ''} userId={user?.userId ?? ''} />}
         {list.isPending ? (
           <p className="text-slate-600">Chargement…</p>
         ) : list.isError ? (
