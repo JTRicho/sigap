@@ -111,3 +111,23 @@
     margin: 10mm;
   }
 }
+
+/* Étiquettes : la planche autocollante occupe toute la feuille, sans marge. */
+@page etiquettes {
+  size: A4 portrait;
+  margin: 0;
+}
+@media print {
+  .sigap-labels {
+    page: etiquettes;
+    margin: 0;
+  }
+  .sigap-label-sheet {
+    height: 296mm;
+    overflow: hidden;
+    break-after: page;
+  }
+  .sigap-label-sheet:last-child {
+    break-after: auto;
+  }
+}

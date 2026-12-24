@@ -52,6 +52,39 @@ export function useMovements(assetId: string) {
 export function useAccountCheck(facilityId: string) {
   return useQuery({ queryKey: [root, 'account-check', facilityId], queryFn: () => service.checkAccounts(facilityId), enabled: facilityId !== '', refetchOnMount: 'always' })
 }
+export function useDisposals(facilityId: string) {
+  return useQuery({ queryKey: [root, 'disposals', facilityId], queryFn: () => service.listDisposals({ facilityId }), enabled: facilityId !== '', refetchOnMount: 'always' })
+}
+export function useDisposalsToValidate(facilityId: string, enabled = true) {
+  return useQuery({ queryKey: [root, 'disposals-to-validate', facilityId], queryFn: () => service.listDisposals({ facilityId, status: 'TO_VALIDATE' }), enabled: enabled && facilityId !== '', refetchOnMount: 'always' })
+}
+export function useAssetDisposals(assetId: string) {
+  return useQuery({ queryKey: [root, 'asset-disposals', assetId], queryFn: () => service.listAssetDisposals(assetId), refetchOnMount: 'always' })
+}
+export function useDisposalPreview(assetId: string, date: string) {
+  return useQuery({ queryKey: [root, 'disposal-preview', assetId, date], queryFn: () => service.previewDisposal({ assetId, date }), enabled: date !== '' })
+}
+export function useSaleReceivable(facilityId: string) {
+  return useQuery({ queryKey: [root, 'sale-receivable', facilityId], queryFn: () => service.getSaleReceivable(facilityId), enabled: facilityId !== '', refetchOnMount: 'always' })
+}
+export function useCancelledPurchases(facilityId: string) {
+  return useQuery({ queryKey: [root, 'cancelled-purchases', facilityId], queryFn: () => service.listCancelledPurchases(facilityId), enabled: facilityId !== '', refetchOnMount: 'always' })
+}
+export function useInventories(facilityId: string, enabled = true) {
+  return useQuery({ queryKey: [root, 'inventories', facilityId], queryFn: () => service.listInventories(facilityId), enabled: enabled && facilityId !== '', refetchOnMount: 'always' })
+}
+export function useInventory(id: string) {
+  return useQuery({ queryKey: [root, 'inventory', id], queryFn: () => service.getInventory(id), refetchOnMount: 'always' })
+}
+export function usePeriodReport(facilityId: string, from: string, to: string) {
+  return useQuery({ queryKey: [root, 'period-report', facilityId, from, to], queryFn: () => service.getPeriodReport({ facilityId, from, to }), enabled: facilityId !== '', refetchOnMount: 'always' })
+}
+
+/** Un comptage ne change que l'inventaire : pas besoin de relire tout le registre à chaque bien vu. */
+export function useCountAssets() {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: service.countAssets, onSettled: (_data, _error, input) => client.invalidateQueries({ queryKey: [root, 'inventory', input.inventoryId] }) })
+}
 
 /** Une fiche ou une décision change aussi ce que montre la comptabilité (amortissements à passer, contrôles du mois). */
 function useAction<I, O>(mutationFn: (input: I) => Promise<O>) {
@@ -68,3 +101,13 @@ export const useCancelAsset = () => useAction(service.cancelAsset)
 export const useRequestInService = () => useAction(service.requestInService)
 export const useRequestRevision = () => useAction(service.requestRevision)
 export const useDecidePlan = () => useAction(service.decidePlan)
+export const useDecideRequests = () => useAction(service.decideRequests)
+export const useRequestAllInService = () => useAction(service.requestAllInService)
+export const useRequestDisposal = () => useAction(service.requestDisposal)
+export const useDecideDisposal = () => useAction(service.decideDisposal)
+export const useMoveAssets = () => useAction(service.moveAssets)
+export const useStartInventory = () => useAction(service.startInventory)
+export const useAddExtra = () => useAction(service.addExtra)
+export const useRemoveExtra = () => useAction(service.removeExtra)
+export const useSubmitInventory = () => useAction(service.submitInventory)
+export const useDecideInventory = () => useAction(service.decideInventory)

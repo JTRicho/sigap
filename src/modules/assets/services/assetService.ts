@@ -2,7 +2,8 @@ import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import type { Json } from '@/core/supabase/database.types'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AccountCheck, Asset, AssetMovement, AssetPlan, AssetSource, AssetValues, Category, CategoryInput, PurchaseLine, RegisterRow, Revision, ScheduleRow,
+  AccountCheck, Asset, AssetMovement, AssetPlan, AssetSource, AssetValues, CancelledPurchase, Category, CategoryInput, CountInput, Disposal, DisposalPreview, DisposalType,
+  Inventory, InventoryRow, PeriodReport, PlaceChanges, PurchaseLine, RegisterRow, Revision, ScheduleRow,
 } from '../types'
 
 /** Nombre de lignes lues au plus dans une liste (limite de la base). */
@@ -241,7 +242,143 @@ export async function decidePlan(input: { id: string; decision: 'ACTIVE' | 'REFU
   if (error) throw toError(error)
 }
 
+/** Mises en service, révisions et sorties, plusieurs à la fois : tout passe, ou rien. */
+export async function decideRequests(input: { planIds: string[]; disposalIds: string[]; accept: boolean; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('decide_asset_requests', {
+    p_plan_ids: input.planIds, p_disposal_ids: input.disposalIds, p_accept: input.accept, p_reason: opt(input.reason),
+  })
+  if (error) throw toError(error)
+}
+
+export async function requestAllInService(input: { ids: string[]; date: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('request_assets_in_service', { p_ids: input.ids, p_date: input.date })
+  if (error) throw toError(error)
+}
+
+// ------------------------------------------------------------------ sorties
+
+const DISPOSAL_SELECT = '*, asset:assets!asset_disposals_asset(asset_number, name), recorder:profiles!asset_disposals_recorded_by_fkey(display_name), '
+  + 'confirmer:profiles!asset_disposals_confirmed_by_fkey(display_name), ender:profiles!asset_disposals_ended_by_fkey(display_name)'
+
+function toDisposal(raw: unknown): Disposal {
+  const { asset, recorder, confirmer, ender, ...d } = raw as Disposal & { asset: { asset_number: string; name: string }; recorder: Person | null; confirmer: Person | null; ender: Person | null }
+  return {
+    ...d, asset_number: asset.asset_number, asset_name: asset.name, recorded_by_name: recorder?.display_name ?? null, confirmed_by_name: confirmer?.display_name ?? null, ended_by_name: ender?.display_name ?? null,
+  }
+}
+
+/** Les plus récentes d'abord ; `status` ne garde que celles qui attendent une décision. */
+export async function listDisposals(input: { facilityId: string; status?: 'TO_VALIDATE' }): Promise<Disposal[]> {
+  let query = getSupabase().from('asset_disposals').select(DISPOSAL_SELECT).eq('facility_id', input.facilityId)
+  if (input.status) query = query.eq('status', input.status)
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(LIST_LIMIT)
+  if (error) throw toError(error)
+  return (data as unknown[]).map(toDisposal)
+}
+
+export async function listAssetDisposals(assetId: string): Promise<Disposal[]> {
+  const { data, error } = await getSupabase().from('asset_disposals').select(DISPOSAL_SELECT).eq('asset_id', assetId).order('created_at', { ascending: false })
+  if (error) throw toError(error)
+  return (data as unknown[]).map(toDisposal)
+}
+
+export async function previewDisposal(input: { assetId: string; date: string }): Promise<DisposalPreview | null> {
+  const { data, error } = await getSupabase().rpc('asset_disposal_preview', { p_id: input.assetId, p_date: input.date })
+  if (error) throw toError(error)
+  return data[0] ?? null
+}
+
+export async function requestDisposal(input: { id: string; type: DisposalType; date: string; reason: string; price: number; buyer: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('request_asset_disposal', {
+    p_id: input.id, p_disposal_type: input.type, p_disposal_date: input.date, p_reason: input.reason, p_price: input.price, p_buyer: opt(input.buyer),
+  })
+  if (error) throw toError(error)
+}
+
+/** CANCELLED : une demande se retire, une sortie validée s'annule. */
+export async function decideDisposal(input: { id: string; decision: 'CONFIRMED' | 'REFUSED' | 'CANCELLED'; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('decide_asset_disposal', { p_disposal_id: input.id, p_decision: input.decision, p_reason: opt(input.reason) })
+  if (error) throw toError(error)
+}
+
+/** Reste à encaisser sur les ventes de biens, d'après la comptabilité. */
+export async function getSaleReceivable(facilityId: string): Promise<number> {
+  const { data, error } = await getSupabase().rpc('asset_sale_receivable', { p_facility_id: facilityId })
+  if (error) throw toError(error)
+  return data
+}
+
+export async function listCancelledPurchases(facilityId: string): Promise<CancelledPurchase[]> {
+  const { data, error } = await getSupabase().rpc('asset_cancelled_purchases', { p_facility_id: facilityId })
+  if (error) throw toError(error)
+  return data as CancelledPurchase[]
+}
+
+// ------------------------------------------------------------------ déplacements
+
+export async function moveAssets(input: { assets: { id: string; updated_at: string }[]; changes: PlaceChanges; date: string; note: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('move_assets', {
+    p_assets: input.assets.map((a) => ({ id: a.id, updated_at: a.updated_at })), p_changes: input.changes as Json, p_moved_on: input.date, p_note: opt(input.note),
+  })
+  if (error) throw toError(error)
+}
+
+// ------------------------------------------------------------------ inventaire physique
+
+export async function listInventories(facilityId: string): Promise<InventoryRow[]> {
+  const { data, error } = await getSupabase().rpc('list_asset_inventories', { p_facility_id: facilityId })
+  if (error) throw toError(error)
+  return data as InventoryRow[]
+}
+
+export async function getInventory(id: string): Promise<Inventory> {
+  if (!UUID.test(id)) throw new ServiceError('Cet inventaire est introuvable.', 'P0002')
+  const { data, error } = await getSupabase().rpc('get_asset_inventory', { p_id: id })
+  if (error) throw toError(error)
+  return data as unknown as Inventory
+}
+
+export async function startInventory(input: { facilityId: string; date: string; serviceId: string }): Promise<string> {
+  const { data, error } = await getSupabase().rpc('start_asset_inventory', { p_facility_id: input.facilityId, p_count_date: input.date, p_service_id: opt(input.serviceId) })
+  if (error) throw toError(error)
+  return data.id
+}
+
+export async function countAssets(input: { inventoryId: string; lines: CountInput[] }): Promise<void> {
+  const { error } = await getSupabase().rpc('count_assets', { p_inventory_id: input.inventoryId, p_lines: input.lines as unknown as Json })
+  if (error) throw toError(error)
+}
+
+export async function addExtra(input: { inventoryId: string; description: string; location: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('add_asset_inventory_extra', { p_inventory_id: input.inventoryId, p_description: input.description, p_location: opt(input.location) })
+  if (error) throw toError(error)
+}
+
+export async function removeExtra(id: string): Promise<void> {
+  const { error } = await getSupabase().rpc('remove_asset_inventory_extra', { p_id: id })
+  if (error) throw toError(error)
+}
+
+export async function submitInventory(id: string): Promise<void> {
+  const { error } = await getSupabase().rpc('submit_asset_inventory', { p_id: id })
+  if (error) throw toError(error)
+}
+
+/** CLOSED valide, OPEN rend au comptage, CANCELLED abandonne. */
+export async function decideInventory(input: { id: string; decision: 'CLOSED' | 'OPEN' | 'CANCELLED'; updatedAt: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('decide_asset_inventory', {
+    p_id: input.id, p_decision: input.decision, p_expected_updated_at: input.updatedAt, p_reason: opt(input.reason),
+  })
+  if (error) throw toError(error)
+}
+
 // ------------------------------------------------------------------ historique et contrôle
+
+export async function getPeriodReport(input: { facilityId: string; from: string; to: string }): Promise<PeriodReport> {
+  const { data, error } = await getSupabase().rpc('asset_period_report', { p_facility_id: input.facilityId, p_from: input.from, p_to: input.to })
+  if (error) throw toError(error)
+  return data as unknown as PeriodReport
+}
 
 export async function listMovements(assetId: string): Promise<AssetMovement[]> {
   const { data, error } = await getSupabase().from('asset_movements').select('id, moved_on, location, custodian, condition, note, created_by, service:services(name)')

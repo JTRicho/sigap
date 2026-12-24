@@ -1,4 +1,5 @@
-import type { AssetPlan, AssetStatus, Condition, Funding, Method } from '../types'
+import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
+import type { AssetPlan, AssetStatus, Condition, DisposalStatus, DisposalType, Funding, InventoryLine, InventoryStatus, Method } from '../types'
 
 export const STATUS_LABELS: Record<AssetStatus, string> = {
   TO_VALIDATE: 'À valider', ACTIVE: 'Au registre', REFUSED: 'À corriger', CANCELLED: 'Annulée', DISPOSED: 'Sorti',
@@ -45,4 +46,24 @@ export const SMALL_EQUIPMENT_NOTE = 'Moins de 250 000 FCFA l’unité : ce petit
 export function planTitle(p: Pick<AssetPlan, 'plan_number' | 'reason' | 'status' | 'asset_in_service_date'>): string {
   if (p.reason === null) return 'Plan de départ'
   return p.asset_in_service_date === null || p.reason === 'Mise en service' ? 'Mise en service' : 'Révision'
+}
+
+export const DISPOSAL_LABELS: Record<DisposalType, string> = { SALE: 'Vente', SCRAP: 'Mise au rebut', LOSS: 'Perte ou vol', DONATION: 'Don' }
+export const DISPOSAL_STATUS: Record<DisposalStatus, string> = { TO_VALIDATE: 'À valider', CONFIRMED: 'Validée', REFUSED: 'Refusée', CANCELLED: 'Annulée' }
+export const INVENTORY_STATUS: Record<InventoryStatus, string> = { OPEN: 'Comptage en cours', SUBMITTED: 'À valider', CLOSED: 'Validé', CANCELLED: 'Abandonné' }
+
+/** Ce que la sortie rapporte ou coûte : le prix, moins ce que le bien valait encore. */
+export function outcomeText(price: number, net: number): string {
+  const result = price - net
+  return result > 0 ? `gain de ${formatFcfa(result)}` : result < 0 ? `perte de ${formatFcfa(-result)}` : 'ni gain ni perte'
+}
+
+/** « Urgences, salle 2 » ; l'état ne se dit que s'il n'est pas « en marche ». */
+export function placeText(service: string | null, location: string | null, condition: Condition | null = null): string {
+  return [service ?? (location ? null : 'lieu non précisé'), location, condition && condition !== 'WORKING' ? CONDITION_LABELS[condition].toLowerCase() : null].filter(Boolean).join(', ')
+}
+
+/** Vu ailleurs que prévu, ou dans un autre état. */
+export function isChanged(l: InventoryLine): boolean {
+  return l.result === 'FOUND' && (l.found_service_id !== l.expected_service_id || l.found_location !== l.expected_location || l.found_condition !== l.expected_condition)
 }

@@ -9,10 +9,12 @@ import { ServiceError } from '@/core/data/serviceError'
 import {
   canDecideAsset, catchUp, checkDraft, draftOf, draftValues, isSmallEquipment, lifeMonths, newDraft, openingGap, previousMonthEnd, remainingMonths, share, suggestedOpening, theoretical, type AssetDraft, type DraftContext,
 } from './components/assetChecks'
-import { lifeText, planTitle, rateText } from './components/assetDisplay'
+import { lifeText, outcomeText, placeText, planTitle, rateText } from './components/assetDisplay'
+import { barcodeBars, code128 } from './components/barcode'
+import { accumulatedEnd, byAccount, costEnd, ledgerGaps } from './components/periodReport'
 import * as accountingService from '@/modules/accounting/services/accountingService'
 import * as assetService from './services/assetService'
-import type { Asset, AssetPlan, Category, PurchaseLine, RegisterRow, ScheduleRow } from './types'
+import type { Asset, AssetPlan, Category, Disposal, Inventory, InventoryLine, InventoryRow, PeriodAsset, PeriodReport, PurchaseLine, RegisterRow, ScheduleRow } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -74,6 +76,27 @@ const plan = (over: Partial<AssetPlan> = {}): AssetPlan => ({
 })
 const REVISION = plan({ id: 'p2', plan_number: 2, life_months: 72, from_date: null, depreciable_amount: null, reason: 'Sonde neuve', status: 'TO_VALIDATE', decided_by: null, decided_at: null, decided_by_name: null })
 const YEAR: ScheduleRow = { start_date: '2026-01-01', end_date: '2026-12-31', opening_net: 12600000, depreciation: 2002000, accumulated: 2002000, closing_net: 10598000, booked: 1792000 }
+const disposal = (over: Partial<Disposal> = {}): Disposal => ({
+  ...STAMP, id: 'd1', facility_id: 'f1', asset_id: 'b1', disposal_number: 'SIM-1', disposal_type: 'SALE', disposal_date: '2026-12-20', price: 11000000, buyer: 'Clinique du Nord', reason: 'Remplacé', status: 'TO_VALIDATE',
+  cost: null, accumulated: null, recorded_by: 'u-cpt', recorded_at: STAMP.created_at, confirmed_by: null, confirmed_at: null, ended_by: null, ended_at: null, end_reason: null,
+  asset_number: 'IMM-1', asset_name: 'Échographe', recorded_by_name: 'Léa', confirmed_by_name: null, ended_by_name: null, ...over,
+} as Disposal)
+const line = (over: Partial<InventoryLine> = {}): InventoryLine => ({
+  asset_id: 'b1', asset_number: 'IMM-1', name: 'Échographe', tag: 'CSL-1', serial_number: null, category_name: 'Matériel médical', asset_status: 'ACTIVE', cost: 12600000, net_value: 10808000, has_disposal: false,
+  expected_service_id: 'v1', expected_service_name: 'Accueil', expected_location: 'Salle 1', expected_condition: 'WORKING', result: null, found_service_id: null, found_service_name: null, found_location: null,
+  found_condition: null, note: null, counted_by_name: null, counted_at: null, ...over,
+})
+const LIT = line({ asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit', tag: null })
+const FOUND = { result: 'FOUND', found_service_id: 'v1', found_service_name: 'Accueil', found_location: 'Salle 1', found_condition: 'WORKING', counted_by_name: 'Léa' } as const
+const inventory = (over: Partial<Inventory> = {}): Inventory => ({
+  id: 'i1', inventory_number: 'IPH-1', count_date: '2026-12-24', status: 'OPEN', updated_at: STAMP.updated_at, service_name: null, opened_by_name: 'Léa', submitted_by_name: null, submitted_at: null, decided_by_name: null,
+  decided_at: null, return_reason: null, cancel_reason: null, has_counted: false, counters: ['Léa'], lines: [line(), LIT], extras: [], ...over,
+})
+const INVENTORY_ROW: InventoryRow = { inventory_id: 'i1', inventory_number: 'IPH-1', count_date: '2026-12-24', service_name: null, status: 'OPEN', opened_by_name: 'Léa', decided_by_name: null, decided_at: null, total: 2, counted: 1, missing: 1, changed: 0, extras: 0 }
+const periodAsset = (over: Partial<PeriodAsset> = {}): PeriodAsset => ({
+  asset_id: 'b1', asset_number: 'IMM-1', name: 'Échographe', category_name: 'Matériel médical', account_number: '2411', account_name: 'Matériel médical', depreciation_account_number: '2841', acquisition_date: '2026-03-10',
+  in_service_date: '2026-03-15', cost_start: 0, cost_in: 12600000, cost_out: 0, accumulated_start: 0, accumulated_in: 1792000, accumulated_out: 0, ...over,
+})
 
 function loginAs(user: UserContext) {
   auth.onSessionChange.mockImplementation((callback) => {
@@ -104,6 +127,14 @@ beforeEach(() => {
   service.listPlans.mockResolvedValue([])
   service.listMovements.mockResolvedValue([])
   service.getSchedule.mockResolvedValue([YEAR])
+  service.listDisposals.mockResolvedValue([])
+  service.listAssetDisposals.mockResolvedValue([])
+  service.previewDisposal.mockResolvedValue({ cost: 12600000, accumulated: 1932000, net_value: 10668000 })
+  service.getSaleReceivable.mockResolvedValue(0)
+  service.listCancelledPurchases.mockResolvedValue([])
+  service.listInventories.mockResolvedValue([])
+  service.getInventory.mockResolvedValue(inventory())
+  vi.mocked(accountingService).listYears.mockResolvedValue([])
 })
 
 describe('contrôles', () => {
@@ -421,5 +452,263 @@ describe('fiche et registre', () => {
     loginAs(FINANCES)
     renderAt('/immobilisations/controle')
     expect(await screen.findByText('Écart à expliquer')).toBeInTheDocument()
+  })
+})
+
+describe('sorties', () => {
+  it('le comptable demande une vente : prix et acheteur obligatoires, résultat annoncé', async () => {
+    service.getAsset.mockResolvedValue(asset({ status: 'ACTIVE' }))
+    service.requestDisposal.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/biens/b1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Sortir du registre' }))
+    await userEvent.selectOptions(screen.getByLabelText('Comment sort-il ?'), 'SALE')
+    await userEvent.click(screen.getByRole('button', { name: 'Demander la sortie' }))
+    expect(await screen.findByText(/Indiquez le prix de vente/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Prix de vente (FCFA)'), '11000000')
+    expect(await screen.findByText(/gain de 332/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Acheteur'), 'Clinique du Nord')
+    await userEvent.type(screen.getByLabelText('Pourquoi ?'), 'Remplacé')
+    await userEvent.click(screen.getByRole('button', { name: 'Demander la sortie' }))
+    expect(service.requestDisposal.mock.calls[0][0]).toEqual({ id: 'b1', type: 'SALE', date: '2026-12-24', reason: 'Remplacé', price: 11000000, buyer: 'Clinique du Nord' })
+  })
+  it('le prix saisi avant de changer d’avis ne part pas avec une mise au rebut', async () => {
+    service.getAsset.mockResolvedValue(asset({ status: 'ACTIVE' }))
+    service.requestDisposal.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/biens/b1?sortie=SALE&motif=Usé')
+    await userEvent.type(await screen.findByLabelText('Prix de vente (FCFA)'), '500')
+    await userEvent.selectOptions(screen.getByLabelText('Comment sort-il ?'), 'SCRAP')
+    await userEvent.click(screen.getByRole('button', { name: 'Demander la sortie' }))
+    expect(service.requestDisposal.mock.calls[0][0]).toMatchObject({ type: 'SCRAP', price: 0, buyer: '', reason: 'Usé' })
+  })
+  it('un bien qui a des parties au registre ne se sort pas encore', async () => {
+    service.getAsset.mockResolvedValue(asset({ status: 'ACTIVE' }))
+    service.listRegister.mockResolvedValue([row(), row({ asset_id: 'b2', asset_number: 'IMM-2', name: 'Sonde', parent_asset_number: 'IMM-1' })])
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/biens/b1')
+    expect(await screen.findByText(/sortez-les d’abord/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sortir du registre' })).not.toBeInTheDocument()
+  })
+  it('le directeur financier valide une sortie, jamais la sienne', async () => {
+    service.listDisposals.mockResolvedValue([disposal(), disposal({ id: 'd2', asset_id: 'b2', asset_name: 'Lit', recorded_by: 'u-fin' })])
+    service.decideDisposal.mockResolvedValue()
+    loginAs(FINANCES)
+    renderAt('/immobilisations/sorties')
+    await userEvent.click(await screen.findByRole('button', { name: 'Valider : Sortie de Échographe' }))
+    expect(service.decideDisposal.mock.calls[0][0]).toEqual({ id: 'd1', decision: 'CONFIRMED', reason: '' })
+    expect(screen.queryByRole('button', { name: 'Valider : Sortie de Lit' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Un autre responsable doit la valider/)).toBeInTheDocument()
+  })
+  it('une sortie validée s’annule avec un motif', async () => {
+    service.getAsset.mockResolvedValue(asset({ status: 'DISPOSED' }))
+    service.listAssetDisposals.mockResolvedValue([disposal({ status: 'CONFIRMED', cost: 12600000, accumulated: 1932000, confirmed_by_name: 'Paul', confirmed_at: STAMP.updated_at })])
+    service.decideDisposal.mockResolvedValue()
+    loginAs(FINANCES)
+    renderAt('/immobilisations/biens/b1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler la sortie' }))
+    await userEvent.type(screen.getByLabelText('Pourquoi l’annuler ?'), 'Vente non faite')
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler la sortie' }))
+    expect(service.decideDisposal.mock.calls[0][0]).toEqual({ id: 'd1', decision: 'CANCELLED', reason: 'Vente non faite' })
+  })
+  it('rappelle l’argent des ventes à encaisser, et l’auditeur ne décide rien', async () => {
+    service.getSaleReceivable.mockResolvedValue(10000000)
+    service.listDisposals.mockResolvedValue([disposal()])
+    loginAs(AUDITEUR)
+    renderAt('/immobilisations/sorties')
+    expect(await screen.findByText(/à encaisser sur des ventes de biens/)).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Sortie de Échographe' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(Valider|Refuser|Retirer)/ })).not.toBeInTheDocument()
+  })
+  it('plusieurs demandes se valident ensemble', async () => {
+    service.listPlansToValidate.mockResolvedValue([REVISION])
+    service.listDisposals.mockResolvedValue([disposal({ asset_id: 'b2', asset_number: 'IMM-2', asset_name: 'Lit' })])
+    service.decideRequests.mockResolvedValue()
+    loginAs(FINANCES)
+    renderAt('/immobilisations/a-valider')
+    await userEvent.click(await screen.findByLabelText('Choisir toutes les demandes'))
+    await userEvent.click(screen.getByRole('button', { name: 'Valider les demandes choisies (2)' }))
+    expect(service.decideRequests.mock.calls[0][0]).toEqual({ planIds: ['p2'], disposalIds: ['d1'], accept: true, reason: '' })
+  })
+  it('une facture annulée se voit sur la fiche et à la validation', async () => {
+    service.listCancelledPurchases.mockResolvedValue([{ asset_id: 'b1', asset_number: 'IMM-1', asset_name: 'Échographe', asset_status: 'ACTIVE', document_reference: 'F-10' }])
+    loginAs(FINANCES)
+    renderAt('/immobilisations/a-valider')
+    expect(await screen.findByText(/La facture F-10 de/)).toHaveTextContent('Annulez aussi sa fiche (le directeur financier)')
+  })
+})
+
+describe('déplacements et registre', () => {
+  it('déplacer un bien exige un changement', async () => {
+    service.getAsset.mockResolvedValue(asset({ status: 'ACTIVE' }))
+    service.moveAssets.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/biens/b1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Déplacer ou changer l’état' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByText('Changez au moins une information.')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Emplacement'), 'Salle 2')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(service.moveAssets.mock.calls[0][0]).toMatchObject({ assets: [{ id: 'b1', updated_at: STAMP.updated_at }], changes: { location: 'Salle 2', service_id: null, condition: 'WORKING' }, date: '2026-12-24' })
+  })
+  it('plusieurs biens : seuls les champs remplis changent, et un bien filtré ne suit pas', async () => {
+    service.listRegister.mockResolvedValue([row(), row({ asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit' }), row({ asset_id: 'b3', asset_number: 'IMM-3', name: 'Lit' })])
+    service.moveAssets.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/registre')
+    await userEvent.click(await screen.findByLabelText('Choisir tous les biens affichés'))
+    await userEvent.type(screen.getByLabelText('Chercher'), 'lit')
+    await userEvent.click(screen.getByRole('button', { name: 'Déplacer' }))
+    const form = screen.getByRole('form', { name: 'Déplacer 2 biens' })
+    await userEvent.type(within(form).getByLabelText('Responsable'), 'Rita')
+    await userEvent.click(within(form).getByRole('button', { name: 'Déplacer les 2 biens' }))
+    expect(service.moveAssets.mock.calls[0][0].changes).toEqual({ custodian: 'Rita' })
+    expect(service.moveAssets.mock.calls[0][0].assets.map((a) => a.id)).toEqual(['b2', 'b3'])
+  })
+  it('des biens pas encore en service se mettent en service ensemble, et leurs étiquettes s’impriment', async () => {
+    service.listRegister.mockResolvedValue([row({ in_service_date: null }), row({ asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit', in_service_date: null }), row({ asset_id: 'b3', asset_number: 'IMM-3', name: 'Table' })])
+    service.requestAllInService.mockResolvedValue()
+    loginAs(COMPTABLE)
+    const router = renderAt('/immobilisations/registre')
+    await userEvent.click(await screen.findByLabelText('Choisir IMM-3 Table'))
+    expect(screen.queryByRole('button', { name: 'Mettre en service' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Choisir IMM-3 Table'))
+    await userEvent.click(screen.getByLabelText('Choisir IMM-1 Échographe'))
+    await userEvent.click(screen.getByLabelText('Choisir IMM-2 Lit'))
+    await userEvent.click(screen.getByRole('button', { name: 'Mettre en service' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Demander la mise en service' }))
+    expect(service.requestAllInService.mock.calls[0][0]).toEqual({ ids: ['b1', 'b2'], date: '2026-12-24' })
+    await userEvent.click(await screen.findByLabelText('Choisir IMM-2 Lit'))
+    await userEvent.click(screen.getByRole('button', { name: 'Imprimer les étiquettes' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/immobilisations/etiquettes'))
+    expect(await screen.findByRole('img', { name: 'Code-barres IMM-2' })).toBeInTheDocument()
+    expect(screen.getAllByRole('img', { name: /Code-barres/ })).toHaveLength(1)
+  })
+  it('les étiquettes d’une planche entamée passent à la suivante ; un logiciel n’en a pas', async () => {
+    service.listRegister.mockResolvedValue([row(), row({ asset_id: 'b2', asset_number: 'IMM-2' }), row({ asset_id: 'b3', asset_number: 'IMM-3', account_number: '2131' })])
+    loginAs(COMPTABLE)
+    renderAt('/immobilisations/etiquettes')
+    const first = await screen.findByLabelText('Commencer à l’étiquette n°')
+    expect(screen.getAllByRole('img', { name: /Code-barres/ })).toHaveLength(2)
+    expect(document.querySelectorAll('.sigap-label-sheet')).toHaveLength(1)
+    await userEvent.clear(first)
+    await userEvent.type(first, '24')
+    expect(document.querySelectorAll('.sigap-label-sheet')).toHaveLength(2)
+  })
+  it('code-barres : départ, clé et largeurs du Code 128', () => {
+    // Exemple connu : « PJJ123C » a pour clé 55 avec le jeu A ; avec le jeu B, le départ vaut un de plus.
+    expect(code128('PJJ123C')).toEqual([104, 48, 42, 42, 17, 18, 19, 35, 55])
+    expect(barcodeBars('IMM-2026-000001')!.width).toBe((15 + 2) * 11 + 13)
+    expect(code128('É')).toBeNull()
+    expect(code128('')).toBeNull()
+    // Chaque signe fait 11 modules et ne ressemble à aucun autre.
+    const signs = Array.from({ length: 95 }, (_, n) => JSON.stringify(barcodeBars(String.fromCharCode(32 + n))!.bars.filter((b) => b.x >= 11 && b.x < 22)))
+    expect(new Set(signs).size).toBe(95)
+  })
+})
+
+describe('inventaire physique', () => {
+  const ID = '/immobilisations/inventaires/i1'
+  it('le comptable commence un inventaire, un seul à la fois', async () => {
+    service.startInventory.mockImplementation(async () => {
+      service.listInventories.mockResolvedValue([INVENTORY_ROW])
+      return 'i1'
+    })
+    loginAs(COMPTABLE)
+    const router = renderAt('/immobilisations/inventaires')
+    await userEvent.click(await screen.findByRole('button', { name: 'Commencer un inventaire' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(ID))
+    expect(service.startInventory.mock.calls[0][0]).toEqual({ facilityId: 'f1', date: '2026-12-24', serviceId: '' })
+    await router.navigate('/immobilisations/inventaires')
+    expect(await screen.findByRole('link', { name: 'IPH-1' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Commencer un inventaire' })).not.toBeInTheDocument()
+  })
+  it('compter au lecteur : le numéro ou le code interne, à sa place ou ailleurs', async () => {
+    service.listServices.mockResolvedValue([{ id: 'v1', name: 'Accueil' }, { id: 'v2', name: 'Bloc' }])
+    service.countAssets.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt(ID)
+    const code = await screen.findByLabelText('Scannez l’étiquette, ou tapez le numéro')
+    await userEvent.type(code, 'csl-1{Enter}')
+    expect(await screen.findByText('IMM-1 Échographe : vu à sa place.')).toBeInTheDocument()
+    expect(service.countAssets.mock.calls[0][0]).toEqual({ inventoryId: 'i1', lines: [{ asset_id: 'b1', result: 'FOUND', service_id: 'v1', location: 'Salle 1', condition: 'WORKING' }] })
+    await userEvent.selectOptions(screen.getByLabelText('Je suis dans'), 'v2')
+    await userEvent.type(code, 'IMM-2{Enter}')
+    expect(await screen.findByText(/ailleurs que prévu \(Accueil, Salle 1\)/)).toBeInTheDocument()
+    // L'ancienne salle ne suit pas dans un autre service.
+    expect(service.countAssets.mock.calls[1][0].lines[0]).toMatchObject({ asset_id: 'b2', service_id: 'v2', location: null })
+    await userEvent.type(code, 'IMM-99{Enter}')
+    expect(await screen.findByText(/Aucun bien de cet inventaire ne porte « IMM-99 »/)).toBeInTheDocument()
+    expect(service.countAssets).toHaveBeenCalledTimes(2)
+  })
+  it('compter à la main, et noter un bien sans fiche', async () => {
+    service.countAssets.mockResolvedValue()
+    service.addExtra.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt(ID)
+    await userEvent.click(await screen.findByRole('button', { name: 'Pas trouvé : IMM-2 Lit' }))
+    expect(service.countAssets.mock.calls[0][0].lines).toEqual([{ asset_id: 'b2', result: 'MISSING' }])
+    expect(screen.getByRole('button', { name: 'Terminer le comptage' })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Quel bien ?'), 'Ventilateur')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    expect(service.addExtra.mock.calls[0][0]).toEqual({ inventoryId: 'i1', description: 'Ventilateur', location: '' })
+  })
+  it('un bien sorti pendant le comptage ne bloque pas la fin', async () => {
+    service.getInventory.mockResolvedValue(inventory({ lines: [line(FOUND), { ...LIT, asset_status: 'DISPOSED' }] }))
+    service.submitInventory.mockResolvedValue()
+    loginAs(COMPTABLE)
+    renderAt(ID)
+    await userEvent.click(await screen.findByRole('button', { name: 'Terminer le comptage' }))
+    expect(service.submitInventory.mock.calls[0][0]).toBe('i1')
+  })
+  it('le directeur financier valide la version lue ; celui qui a compté ne valide pas', async () => {
+    const counted = inventory({ status: 'SUBMITTED', lines: [line(FOUND), { ...LIT, result: 'MISSING' }] })
+    service.getInventory.mockResolvedValue(counted)
+    service.decideInventory.mockResolvedValue()
+    loginAs(FINANCES)
+    const first = renderAt(ID)
+    await userEvent.click(await screen.findByRole('button', { name: 'Valider l’inventaire' }))
+    expect(service.decideInventory.mock.calls[0][0]).toEqual({ id: 'i1', decision: 'CLOSED', updatedAt: STAMP.updated_at, reason: '' })
+    service.getInventory.mockResolvedValue({ ...counted, id: 'i2', has_counted: true })
+    await first.navigate('/immobilisations/inventaires/i2')
+    expect(await screen.findByText(/un autre responsable doit valider/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Valider l’inventaire' })).not.toBeInTheDocument()
+  })
+  it('après validation, le bien pas trouvé mène à sa demande de sortie', async () => {
+    service.getInventory.mockResolvedValue(inventory({ status: 'CLOSED', decided_by_name: 'Paul', decided_at: STAMP.updated_at, lines: [line(FOUND), { ...LIT, result: 'MISSING' }] }))
+    service.getAsset.mockResolvedValue(asset({ status: 'ACTIVE' }))
+    loginAs(COMPTABLE)
+    renderAt(ID)
+    await userEvent.click(await screen.findByRole('link', { name: 'Demander sa sortie' }))
+    expect(await screen.findByLabelText('Comment sort-il ?')).toHaveValue('LOSS')
+    expect(screen.getByLabelText('Pourquoi ?')).toHaveValue('Pas trouvé à l’inventaire')
+  })
+})
+
+describe('tableaux de l’année', () => {
+  const report: PeriodReport = {
+    assets: [periodAsset(), periodAsset({ asset_id: 'b2', asset_number: 'IMM-2', cost_start: 1000, cost_in: 0, cost_out: 1000, accumulated_start: 400, accumulated_in: 100, accumulated_out: 500 })],
+    disposals: [{ disposal_id: 'd1', disposal_number: 'SIM-1', asset_id: 'b2', asset_number: 'IMM-2', name: 'Lit', disposal_type: 'SALE', disposal_date: '2026-06-30', cost: 1000, accumulated: 500, price: 200 }],
+    ledger: [{ account_number: '2411', account_name: 'Matériel médical', balance: 12600000 }, { account_number: '2841', account_name: 'Amortissements', balance: -1792000 }],
+  }
+  it('réunit par compte et compare avec la comptabilité', () => {
+    const [group] = byAccount(report.assets)
+    expect([costEnd(group.total), accumulatedEnd(group.total)]).toEqual([12600000, 1792000])
+    expect(ledgerGaps(report)).toEqual([])
+    expect(ledgerGaps({ ...report, ledger: [...report.ledger, { account_number: '2442', account_name: 'Informatique', balance: 90000 }] })).toEqual([{ number: '2442', name: 'Informatique', ledger: 90000, register: 0 }])
+    expect(outcomeText(5, 5)).toBe('ni gain ni perte')
+    expect(placeText(null, null)).toBe('lieu non précisé')
+    expect(placeText('Bloc', null, 'BROKEN' as never)).toMatch(/^Bloc, /)
+  })
+  it('montre l’année, chaque bien sur demande, et les biens sortis', async () => {
+    service.getPeriodReport.mockResolvedValue(report)
+    loginAs(AUDITEUR)
+    renderAt('/immobilisations/tableaux')
+    expect(await screen.findByRole('table', { name: 'Valeurs d’achat' })).toBeInTheDocument()
+    expect(service.getPeriodReport).toHaveBeenCalledWith({ facilityId: 'f1', from: '2026-01-01', to: '2026-12-31' })
+    expect(screen.queryByText('IMM-1')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Montrer chaque bien'))
+    expect(screen.getAllByText('IMM-1')).toHaveLength(2)
+    expect(screen.getByRole('table', { name: 'Biens sortis dans l’année' })).toHaveTextContent('-300')
   })
 })

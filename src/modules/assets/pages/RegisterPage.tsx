@@ -1,18 +1,19 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { saveCsv } from '@/modules/accounting/components/csv'
 import { Loaded } from '@/modules/accounting/components/Parts'
-import { Badge } from '@/modules/purchasing/components/Parts'
+import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { fold } from '@/modules/purchasing/components/purchasingChecks'
 import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
 import { CONDITION_LABELS, lifeText, METHOD_LABELS, options, STATUS_LABELS } from '../components/assetDisplay'
+import { MoveManyForm } from '../components/MoveForm'
 import { AssetsPage, AssetStatusBadge } from '../components/Parts'
-import { useRegister, useRevisions } from '../hooks/useAssets'
+import { useRegister, useRequestAllInService, useRevisions } from '../hooks/useAssets'
 import { LIST_LIMIT } from '../services/assetService'
 import type { RegisterRow, Revision } from '../types'
 
@@ -30,19 +31,63 @@ function exportRegister(rows: RegisterRow[], revised: Map<string, Revision>) {
   ], rows)
 }
 
-function Register({ rows, revised }: { rows: RegisterRow[]; revised: Map<string, Revision> }) {
+function InServiceManyForm({ assets, onDone }: { assets: RegisterRow[]; onDone: () => void }) {
+  const [date, setDate] = useState(todayIso())
+  const request = useRequestAllInService()
+  const bought = assets.reduce((last, a) => (a.acquisition_date > last ? a.acquisition_date : last), '')
+  const valid = date >= bought && date <= todayIso()
+  return (
+    <form noValidate aria-label="Mise en service de plusieurs biens" className="max-w-xl space-y-2 rounded-sm border border-slate-300 p-3" onSubmit={(e) => {
+      e.preventDefault()
+      if (valid && !request.isPending) request.mutate({ ids: assets.map((a) => a.asset_id), date }, { onSuccess: onDone })
+    }}>
+      <p className="text-sm">Ces {assets.length} biens commencent à servir le même jour ? Leur amortissement partira de cette date, après validation du directeur financier.</p>
+      <TextField label="Mis en service le" type="date" className="w-52" min={bought} max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
+      {!valid && <ErrorText>La date est entre le dernier achat ({formatDate(bought)}) et aujourd’hui.</ErrorText>}
+      {request.isError && <ErrorText>{request.error.message}</ErrorText>}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={!valid || request.isPending}>{request.isPending ? 'Envoi…' : 'Demander la mise en service'}</Button>
+        <Button variant="outline" disabled={request.isPending} onClick={onDone}>Revenir</Button>
+      </div>
+    </form>
+  )
+}
+
+/** Ce qu'on peut faire de plusieurs biens cochés. */
+function Selection({ chosen, facilityId, onDone }: { chosen: RegisterRow[]; facilityId: string; onDone: () => void }) {
+  const navigate = useNavigate()
+  const canRecord = useCan('asset.record')
+  const [form, setForm] = useState<'move' | 'service' | null>(null)
+  const waiting = chosen.every((a) => a.in_service_date === null && !a.has_pending_plan && !a.has_pending_disposal)
+  if (form === 'move') return <MoveManyForm assets={chosen.map((a) => ({ id: a.asset_id, updated_at: a.updated_at }))} facilityId={facilityId} onDone={onDone} />
+  if (form === 'service' && waiting) return <InServiceManyForm assets={chosen} onDone={onDone} />
+  return (
+    <div role="group" aria-label="Biens choisis" className="flex flex-wrap items-center gap-3 rounded-sm border border-slate-300 bg-slate-50 px-3 py-2 text-sm">
+      <strong>{chosen.length} {chosen.length > 1 ? 'biens choisis' : 'bien choisi'}</strong>
+      {canRecord && <Button variant="outline" onClick={() => setForm('move')}>Déplacer</Button>}
+      {canRecord && waiting && <Button variant="outline" onClick={() => setForm('service')}>Mettre en service</Button>}
+      <Button variant="outline" onClick={() => void navigate('/immobilisations/etiquettes', { state: { ids: chosen.map((a) => a.asset_id) } })}>Imprimer les étiquettes</Button>
+      <button type="button" className="text-(--mod) underline" onClick={onDone}>Ne rien choisir</button>
+    </div>
+  )
+}
+
+function Register({ rows, revised, facilityId }: { rows: RegisterRow[]; revised: Map<string, Revision>; facilityId: string }) {
   const [params, setParams] = useSearchParams()
   const status = params.get('etat') ?? 'ACTIVE'
   const [category, setCategory] = useState('')
   const [service, setService] = useState('')
   const [condition, setCondition] = useState('')
   const [search, setSearch] = useState('')
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
   const words = fold(search).split(/\s+/).filter(Boolean)
   const shown = rows.filter((a) => (status === 'ALL' || a.status === status) && (!category || a.category_name === category) && (!service || a.service_name === service)
     && (!condition || a.condition === condition)
     && words.every((w) => fold([a.asset_number, a.name, a.tag, a.location, a.supplier_name].join(' ')).includes(w)))
   // Seuls les biens validés et présents comptent dans la valeur du registre.
   const counted = shown.filter((a) => a.status === 'ACTIVE')
+  // Un bien caché par les filtres ne compte plus parmi les biens choisis.
+  const chosen = counted.filter((a) => marked.has(a.asset_id))
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
@@ -57,9 +102,12 @@ function Register({ rows, revised }: { rows: RegisterRow[]; revised: Map<string,
       {shown.length === 0 ? (
         <p className="text-slate-600">{rows.length === 0 ? 'Le registre est vide. Les biens y entrent depuis « À inscrire », une fois leur achat en comptabilité.' : 'Aucun bien pour ce choix.'}</p>
       ) : (
+        <>
+        {chosen.length > 0 && <Selection chosen={chosen} facilityId={facilityId} onDone={() => setMarked(new Set())} />}
         <table aria-label="Registre" className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-slate-600">
+              <th className="w-7 py-2">{counted.length > 0 && <input type="checkbox" className="size-4 align-middle" aria-label="Choisir tous les biens affichés" checked={chosen.length === counted.length} onChange={(e) => setMarked(new Set(e.target.checked ? counted.map((a) => a.asset_id) : []))} />}</th>
               <th className="py-2 pr-3 font-medium">Bien</th>
               <th className="py-2 pr-3 font-medium">Famille</th>
               <th className="py-2 pr-3 font-medium">Où</th>
@@ -74,6 +122,16 @@ function Register({ rows, revised }: { rows: RegisterRow[]; revised: Map<string,
           <tbody>
             {shown.map((a) => (
               <tr key={a.asset_id} className="border-b border-slate-100 align-top">
+                <td className="py-1.5">
+                  {a.status === 'ACTIVE' && (
+                    <input type="checkbox" className="size-4" aria-label={`Choisir ${a.asset_number} ${a.name}`} checked={marked.has(a.asset_id)} onChange={(e) => setMarked((all) => {
+                      const next = new Set(all)
+                      if (e.target.checked) next.add(a.asset_id)
+                      else next.delete(a.asset_id)
+                      return next
+                    })} />
+                  )}
+                </td>
                 <td className="py-1.5 pr-3">
                   <Link className="font-medium text-(--mod) underline" to={`/immobilisations/biens/${a.asset_id}`}>{a.name}</Link>
                   <div className="text-xs text-slate-600">{[a.asset_number, a.tag, a.parent_asset_number && `partie de ${a.parent_asset_number}`].filter(Boolean).join(', ')}</div>
@@ -95,7 +153,7 @@ function Register({ rows, revised }: { rows: RegisterRow[]; revised: Map<string,
           </tbody>
           <tfoot>
             <tr className="font-semibold">
-              <td className="py-2 pr-3" colSpan={5}>Total des biens au registre ({counted.length})</td>
+              <td className="py-2 pr-3" colSpan={6}>Total des biens au registre ({counted.length})</td>
               <td className="py-2 pr-3 text-right whitespace-nowrap">{formatNumber(total(counted, 'cost'))}</td>
               <td className="py-2 pr-3 text-right whitespace-nowrap">{formatNumber(total(counted, 'accumulated'))}</td>
               <td className="py-2 pr-3 text-right whitespace-nowrap">{formatNumber(total(counted, 'net_value'))}</td>
@@ -103,6 +161,7 @@ function Register({ rows, revised }: { rows: RegisterRow[]; revised: Map<string,
             </tr>
           </tfoot>
         </table>
+        </>
       )}
       <p className="text-xs text-slate-600">Montants en FCFA. La valeur nette est la valeur d’achat moins les amortissements déjà calculés.</p>
       {rows.length >= LIST_LIMIT && <p className="text-xs text-amber-900">Seuls les {LIST_LIMIT} premiers biens ont été lus : les totaux sont incomplets.</p>}
@@ -117,5 +176,5 @@ export function RegisterPage() {
   const revisions = useRevisions(user?.facilityId ?? '')
   // La dernière révision d'un bien l'emporte.
   const revised = new Map(revisions.data?.map((r) => [r.asset_id, r]))
-  return <AssetsPage title="registre"><Loaded query={rows}>{(data) => <Register rows={data} revised={revised} />}</Loaded></AssetsPage>
+  return <AssetsPage title="registre"><Loaded query={rows}>{(data) => <Register rows={data} revised={revised} facilityId={user?.facilityId ?? ''} />}</Loaded></AssetsPage>
 }

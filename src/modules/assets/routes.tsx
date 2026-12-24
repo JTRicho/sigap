@@ -4,6 +4,11 @@ import { AccountCheckPage } from './pages/AccountCheckPage'
 import { AssetEditPage } from './pages/AssetEditPage'
 import { AssetPage } from './pages/AssetPage'
 import { CategoriesPage } from './pages/CategoriesPage'
+import { DisposalsPage } from './pages/DisposalsPage'
+import { InventoriesPage } from './pages/InventoriesPage'
+import { InventoryPage } from './pages/InventoryPage'
+import { LabelsPage } from './pages/LabelsPage'
+import { PeriodReportPage } from './pages/PeriodReportPage'
 import { RegisterFormPage } from './pages/RegisterFormPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ToRegisterPage } from './pages/ToRegisterPage'
@@ -21,6 +26,11 @@ export const assetRoutes: RouteObject = {
     { path: 'a-valider', element: <ToValidatePage /> },
     { path: 'biens/:assetId', element: <AssetPage /> },
     { path: 'biens/:assetId/modifier', element: <RequirePermission anyOf={['asset.record']} what="la saisie des fiches"><AssetEditPage /></RequirePermission> },
+    { path: 'sorties', element: <DisposalsPage /> },
+    { path: 'inventaires', element: <InventoriesPage /> },
+    { path: 'inventaires/:inventoryId', element: <InventoryPage /> },
+    { path: 'etiquettes', element: <LabelsPage /> },
+    { path: 'tableaux', element: <PeriodReportPage /> },
     { path: 'familles', element: <CategoriesPage /> },
     { path: 'controle', element: <AccountCheckPage /> },
   ],

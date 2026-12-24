@@ -53,7 +53,7 @@ select throws_ok($$update public.accounting_settings set reference_min_length = 
 
 -- ------------------------------------------------------------------ modèles
 select is(pg_temp.lines((pg_temp.tpl('Loyer payé par banque')).id), '622 DEBIT, 5211 CREDIT', 'les modèles de départ sont posés');
-select is((select count(*)::int from public.accounting_entry_templates), 16, 'seize modèles de départ');
+select is((select count(*)::int from public.accounting_entry_templates), 17, 'dix-sept modèles de départ');
 select pg_temp.login(9);
 select throws_ok($$select public.save_accounting_template(null, 'X', 'OD', 'X', jsonb_build_array(pg_temp.l('6051', 'DEBIT'), pg_temp.l('5211', 'CREDIT')))$$, '42501', null, 'le directeur financier ne crée pas de modèle');
 select pg_temp.login(4);
