@@ -6,7 +6,7 @@ import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { safeReturn } from '@/modules/laboratory/components/labPaths'
 import { useNow } from '@/modules/queue/hooks/useQueues'
-import { appointmentWarning, dayOf, formatAppointmentAt, isUpcoming, minutesBetween, sexAge, TYPE_LABELS } from '../components/appointmentDisplay'
+import { actionError, appointmentWarning, dayOf, formatAppointmentAt, isUpcoming, minutesBetween, sexAge, TYPE_LABELS } from '../components/appointmentDisplay'
 import { appointmentPath, reschedulePath } from '../components/appointmentPaths'
 import { CancelForm, EditForm } from '../components/AppointmentForms'
 import { CheckInButton } from '../components/CheckInButton'
@@ -38,18 +38,17 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
   const confirm = useConfirmAppointment()
   const noShow = useMarkNoShow()
   const now = useNow()
-  const [panel, setPanel] = useState<'edit' | 'cancel' | null>(null)
+  const [panel, setPanel] = useState<'edit' | 'cancel' | 'noShow' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const a = query.data?.[0]
   const backTo = safeReturn(params.get('retour'), a ? `/rendez-vous?jour=${dayOf(a.starts_at)}` : '/rendez-vous')
   const given = (location.state as { given?: boolean } | null)?.given === true && message === null && a !== undefined && isUpcoming(a)
   const busy = confirm.isPending || noShow.isPending
   const target = a ? { id: a.id, updatedAt: a.updated_at } : { id: '', updatedAt: '' }
-  const error = confirm.error ?? noShow.error
   const past = a !== undefined && Date.parse(a.starts_at) <= now
-  const warning = a ? appointmentWarning(a) : null
+  const warning = a && (a.can_manage || a.status === 'COMPLETED') ? appointmentWarning(a) : null
 
-  function start(next: 'edit' | 'cancel') {
+  function start(next: 'edit' | 'cancel' | 'noShow') {
     confirm.reset()
     noShow.reset()
     setMessage(null)
@@ -107,6 +106,15 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
             <EditForm appointment={a} onClose={() => setPanel(null)} />
           ) : panel === 'cancel' ? (
             <CancelForm appointment={a} onClose={() => setPanel(null)} />
+          ) : panel === 'noShow' ? (
+            <div className="space-y-2 rounded-sm border border-slate-300 bg-slate-50 p-4 text-sm">
+              <p>Noter que <strong>{a.last_name} {a.first_name}</strong> n’est pas venu ? Il pourra encore être noté « Arrivé » aujourd’hui, ou recevoir une nouvelle date.</p>
+              {noShow.error && <p role="alert" className="text-red-800">{actionError(noShow.error)}</p>}
+              <div className="flex gap-2">
+                <Button variant="dark" disabled={busy} onClick={() => noShow.mutate(target, { onSuccess: () => setPanel(null) })}>Noter absent</Button>
+                <Button variant="outline" disabled={busy} onClick={() => setPanel(null)}>Retour</Button>
+              </div>
+            </div>
           ) : (
             <div className="flex flex-wrap items-start gap-2 border-t border-slate-200 pt-4">
               <CheckInButton appointment={a} onDone={setMessage} />
@@ -116,20 +124,20 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
               {a.can_manage && a.status === 'CONFIRMED' && (
                 <Button variant="outline" disabled={busy} onClick={() => confirm.mutate({ ...target, confirmed: false })}>Retirer la confirmation</Button>
               )}
-              {a.can_manage && (isUpcoming(a) || a.status === 'NO_SHOW') && !a.replaced_by_id && a.patient_status !== 'DECEASED' && (
+              {a.can_manage && (isUpcoming(a) || a.status === 'NO_SHOW') && !a.replaced_by_id && a.patient_status !== 'DECEASED' && !busy && (
                 <Link to={reschedulePath(a.id, `${location.pathname}${location.search}`)}
                   className="inline-flex min-h-9 items-center rounded-sm border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50">
                   {a.status === 'NO_SHOW' ? 'Donner une nouvelle date' : 'Déplacer'}
                 </Link>
               )}
               {canManageAll && isUpcoming(a) && past && (
-                <Button variant="outline" disabled={busy} onClick={() => noShow.mutate(target)}>Le patient n’est pas venu</Button>
+                <Button variant="outline" disabled={busy} onClick={() => start('noShow')}>Le patient n’est pas venu</Button>
               )}
               {a.can_manage && isUpcoming(a) && <Button variant="outline" disabled={busy} onClick={() => start('edit')}>Modifier le motif</Button>}
               {a.can_manage && isUpcoming(a) && <Button variant="outline" disabled={busy} onClick={() => start('cancel')}>Annuler le rendez-vous</Button>}
             </div>
           )}
-          {error && panel === null && <p role="alert" className="text-sm text-red-800">{error.message}</p>}
+          {confirm.error && panel === null && <p role="alert" className="text-sm text-red-800">{actionError(confirm.error)}</p>}
         </div>
       )}
     </ModulePage>

@@ -3,7 +3,7 @@ import { Button } from '@/core/ui/Button'
 import { useNow } from '@/modules/queue/hooks/useQueues'
 import { useSlots } from '../hooks/useAppointments'
 import type { Slot } from '../types'
-import { addDays, dayOf, formatShortDay, formatTime, mondayOf } from './appointmentDisplay'
+import { addDays, dayOf, formatShortDay, formatTime, isIsoDay, mondayOf } from './appointmentDisplay'
 
 interface Props {
   practitionerId: string
@@ -50,6 +50,11 @@ export function SlotPicker({ practitionerId, facilityId, day, onDayChange, value
         <Button variant="outline" aria-label="Semaine précédente" disabled={disabled || monday <= thisWeek} onClick={() => onDayChange(addDays(monday, -7))}>‹</Button>
         <p aria-live="polite" className="text-sm font-semibold text-slate-800">Semaine du {formatShortDay(monday)} au {formatShortDay(addDays(monday, 6))}</p>
         <Button variant="outline" aria-label="Semaine suivante" disabled={disabled} onClick={() => onDayChange(addDays(monday, 7))}>›</Button>
+        <label className="flex items-center gap-2 text-sm text-slate-700">
+          Aller au
+          <input type="date" min={todayIso()} max={addDays(todayIso(), 730)} disabled={disabled} className="min-h-9 rounded-sm border border-slate-300 px-2 py-1"
+            onChange={(e) => isIsoDay(e.target.value) && e.target.value >= todayIso() && e.target.value <= addDays(todayIso(), 730) && onDayChange(e.target.value)} />
+        </label>
         <p className="ml-auto flex items-center gap-3 text-xs text-slate-700">
           <span><span className="mr-1 inline-block size-3 border border-slate-400 bg-white align-middle" />libre</span>
           <span><span className="mr-1 inline-block size-3 bg-slate-300 align-middle" />déjà pris</span>
@@ -58,7 +63,7 @@ export function SlotPicker({ practitionerId, facilityId, day, onDayChange, value
       </div>
       {slots.isPending ? (
         <p className="mt-3 text-sm text-slate-600">Chargement des heures…</p>
-      ) : slots.isError ? (
+      ) : slots.isError && !slots.data ? (
         <p role="alert" className="mt-3 text-sm text-red-800">{slots.error.message}</p>
       ) : days.length === 0 ? (
         <p className="mt-3 text-sm text-slate-700">Ce praticien ne reçoit plus cette semaine. Passez à la semaine suivante.</p>

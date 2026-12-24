@@ -1,4 +1,5 @@
 import { DEMO_TIMEZONE } from '@/core/config/app'
+import { ServiceError } from '@/core/data/serviceError'
 import { formatAge, todayIso } from '@/core/format/dates'
 import type { Appointment, AppointmentStatus, AppointmentType, ConfirmCode } from '../types'
 
@@ -85,6 +86,13 @@ export function sexAge(a: Pick<Appointment, 'gender' | 'birth_date' | 'birth_dat
   return `${a.gender === 'F' ? 'F' : 'H'}, ${formatAge(a.birth_date, a.birth_date_is_estimated)}`
 }
 
+/** Après un conflit, l'écran s'est déjà relu : inutile de demander de recharger. */
+export function actionError(error: Error): string {
+  return error instanceof ServiceError && error.code === '40001'
+    ? 'Ce rendez-vous venait d’être modifié. L’écran est maintenant à jour : vérifiez, puis recommencez.'
+    : error.message
+}
+
 const CONFIRM_CODES: ConfirmCode[] = ['OUTSIDE_HOURS', 'SLOT_TAKEN', 'SAME_DAY']
 /** Points à confirmer lus dans l'indice de la base (« CONFIRM:SLOT_TAKEN,SAME_DAY »), sinon null. */
 export function confirmCodes(hint: string | null | undefined): ConfirmCode[] | null {
@@ -100,6 +108,6 @@ export function appointmentWarning(a: Appointment): string | null {
     return a.status === 'ARRIVED' ? 'Praticien absent : un autre peut recevoir ce patient.' : 'Praticien absent ou agenda fermé : à déplacer.'
   }
   if (a.status === 'COMPLETED' && !a.seen_by_name) return 'Reparti sans consultation.'
-  if (isUpcoming(a) && dayOf(a.starts_at) < todayIso()) return 'Jour passé : notez s’il est venu, absent, ou déplacez.'
+  if (isUpcoming(a) && dayOf(a.starts_at) < todayIso()) return 'Jour passé : notez s’il est venu ou absent, ou déplacez.'
   return null
 }

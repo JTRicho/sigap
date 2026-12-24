@@ -4,6 +4,7 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { useNow } from '@/modules/queue/hooks/useQueues'
 import {
   addDays, appointmentWarning, dayOf, formatLongDay, formatTime, isIsoDay, isUpcoming, mondayOf, sexAge, TYPE_LABELS,
 } from '../components/appointmentDisplay'
@@ -24,6 +25,8 @@ export function AgendaPage() {
   const [params, setParams] = useSearchParams()
   const [message, setMessage] = useState<string | null>(null)
   const [showClosed, setShowClosed] = useState(false)
+  // Un poste laissé allumé passe tout seul au jour suivant.
+  useNow()
   const dayParam = params.get('jour')
   const day = isIsoDay(dayParam) ? dayParam : todayIso()
   const week = params.get('vue') === 'semaine'
@@ -75,6 +78,9 @@ export function AgendaPage() {
             </div>
             <select aria-label="Praticien" className={field} value={chosen} onChange={(e) => change({ praticien: e.target.value })}>
               <option value="tous">Tous les praticiens</option>
+              {practitionerId && !practitioners.data?.some((p) => p.practitioner_id === practitionerId) && (
+                <option value={practitionerId}>{practitionerId === user?.userId ? 'Mon agenda' : 'Praticien choisi'}</option>
+              )}
               {(practitioners.data ?? []).map((p) => <option key={p.practitioner_id} value={p.practitioner_id}>{p.display_name}</option>)}
             </select>
             {(manageAll || manageOwn) && (
@@ -85,6 +91,7 @@ export function AgendaPage() {
             )}
           </div>
           {message && <p role="status" className="rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">{message}</p>}
+          {practitioners.isError && <p role="alert" className="text-sm text-red-800">Liste des praticiens non chargée : {practitioners.error.message}</p>}
           {agenda.isError && agenda.data && <p role="alert" className="text-sm text-red-800">Agenda non actualisé : {agenda.error.message}</p>}
           {agenda.isPending ? (
             <p className="text-slate-600">Chargement…</p>
@@ -116,7 +123,8 @@ export function AgendaPage() {
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {list.map((a) => {
-                            const warning = appointmentWarning(a)
+                            // Une consigne ne se montre qu'à qui peut la suivre.
+                            const warning = a.can_manage || a.status === 'COMPLETED' ? appointmentWarning(a) : null
                             return (
                               <tr key={a.id} className="align-top">
                                 <td className="w-28 py-2 pr-3">

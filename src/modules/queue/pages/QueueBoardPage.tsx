@@ -143,7 +143,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
       onSuccess: (ticket) => !ticket && onMessage({
         tone: 'info',
         // La base laisse à chaque praticien les patients qui ont rendez-vous avec lui.
-        text: waiting.some((t) => t.appointment_practitioner_id && t.appointment_practitioner_id !== userId)
+        text: queue.serve_permission === 'consultation.create' && waiting.some((t) => t.appointment_practitioner_id && t.appointment_practitioner_id !== userId)
           ? 'Les patients qui attendent ont rendez-vous avec un autre praticien. Pour en recevoir un quand même, cliquez sur « Appeler » à côté de son nom.'
           : `Personne n’attend à : ${queue.name}.`,
       }),

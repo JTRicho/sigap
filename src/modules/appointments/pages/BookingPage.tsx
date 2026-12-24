@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
@@ -8,12 +8,12 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { safeReturn } from '@/modules/laboratory/components/labPaths'
-import { isoToLocalInput, localInputToIso } from '@/modules/laboratory/components/labTime'
+import { localInputToIso } from '@/modules/laboratory/components/labTime'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { useNow } from '@/modules/queue/hooks/useQueues'
 import {
-  confirmCodes, dayOf, formatAppointmentAt, formatLongDay, isIsoDay, isUpcoming, minutesBetween, TYPE_LABELS,
+  addDays, confirmCodes, dayOf, formatAppointmentAt, formatLongDay, isIsoDay, isUpcoming, minutesBetween, TYPE_LABELS,
 } from '../components/appointmentDisplay'
 import { appointmentPath } from '../components/appointmentPaths'
 import { PatientPicker } from '../components/PatientPicker'
@@ -54,6 +54,7 @@ export function ReschedulePage() {
   const current = query.data?.[0]
   if (current && !opened) setOpened(current)
   const a = opened
+  const reload = () => setOpened(current ?? null)
   const backTo = safeReturn(params.get('retour'), appointmentPath(appointmentId))
   return (
     <ModulePage color="appointment" title="Déplacer un rendez-vous" icon="calendar">
@@ -66,7 +67,7 @@ export function ReschedulePage() {
       ) : !(isUpcoming(a) || a.status === 'NO_SHOW') || a.replaced_by_id || !a.can_manage ? (
         <p className="text-slate-700">Ce rendez-vous ne peut plus être déplacé. <Link to={appointmentPath(a.id)} className="text-(--mod) underline">Voir le rendez-vous</Link></p>
       ) : (
-        <BookingForm patientId={a.patient_id} backTo={backTo} moving={a} />
+        <BookingForm patientId={a.patient_id} backTo={backTo} moving={a} onReload={reload} key={a.updated_at} />
       )}
     </ModulePage>
   )
@@ -77,9 +78,11 @@ interface FormProps {
   backTo: string
   /** Rendez-vous à déplacer. */
   moving?: Appointment
+  /** Le rendez-vous a changé entre-temps : repartir de sa version actuelle. */
+  onReload?: () => void
 }
 
-function BookingForm({ patientId, backTo, moving }: FormProps) {
+function BookingForm({ patientId, backTo, moving, onReload }: FormProps) {
   const { user } = useAuth()
   const facilityId = user?.facilityId ?? ''
   const navigate = useNavigate()
@@ -92,6 +95,12 @@ function BookingForm({ patientId, backTo, moving }: FormProps) {
   const reschedule = useRescheduleAppointment()
   const request = moving ? reschedule : book
   const inFlight = useRef(false)
+  // Parti pendant l'enregistrement : on ne ramène pas l'utilisateur ici de force.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const now = useNow()
   // Un identifiant par écran : un double clic ou une coupure réseau ne créent qu'un rendez-vous.
   const [requestId] = useState(() => crypto.randomUUID())
@@ -120,6 +129,8 @@ function BookingForm({ patientId, backTo, moving }: FormProps) {
   // Réponse perdue : le rendez-vous a peut-être été enregistré. On ne peut que renvoyer la même demande.
   const uncertain = request.isError && !(request.error instanceof ServiceError && request.error.code !== null)
   const locked = request.isPending || uncertain
+  const outdated = request.error instanceof ServiceError && request.error.code === '40001' && onReload !== undefined
+  const [otherInput, setOtherInput] = useState('')
 
   /** Toute modification fait tomber la confirmation demandée : elle valait pour l'ancien choix. */
   function edit(change: () => void) {
@@ -140,13 +151,16 @@ function BookingForm({ patientId, backTo, moving }: FormProps) {
       ? reschedule.mutateAsync({ ...common, id: moving.id, updatedAt: moving.updated_at })
       : book.mutateAsync({ ...common, facilityId, patientId, type, reason, notes })
     sent
-      .then((a) => navigate(appointmentPath(a.id, backTo), { replace: true, state: { given: true } }), () => undefined)
+      .then((a) => {
+        if (mounted.current) navigate(appointmentPath(a.id, backTo), { replace: true, state: { given: true } })
+      }, () => undefined)
       .finally(() => { inFlight.current = false })
   }
 
   if (patientQuery.isPending || practitioners.isPending) return <p className="text-slate-600">Chargement…</p>
-  if (patientQuery.isError) return <p role="alert" className="text-red-800">{patientQuery.error.message}</p>
-  if (practitioners.isError) return <p role="alert" className="text-red-800">{practitioners.error.message}</p>
+  // Une relecture ratée ne remplace jamais le formulaire : « Renvoyer » doit rester accessible.
+  if (patientQuery.isError && !patientQuery.data) return <p role="alert" className="text-red-800">{patientQuery.error.message}</p>
+  if (practitioners.isError && !practitioners.data) return <p role="alert" className="text-red-800">{practitioners.error.message}</p>
   if (!patient) return <p className="text-slate-700">Ce patient est introuvable.</p>
   if (patient.status === 'DECEASED') return <p className="text-slate-700">Ce patient est enregistré comme décédé : aucun rendez-vous n’est possible.</p>
   if (choices.length === 0) return <p className="text-slate-700">Aucun agenda ouvert : les horaires du praticien doivent d’abord être enregistrés.</p>
@@ -177,14 +191,18 @@ function BookingForm({ patientId, backTo, moving }: FormProps) {
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex min-h-9 items-center gap-2 text-sm">
               <input type="checkbox" className="size-4 accent-(--mod)" checked={otherTime} disabled={locked}
-                onChange={(e) => edit(() => { setOtherTime(e.target.checked); setStartsAt('') })} />
+                onChange={(e) => edit(() => { setOtherTime(e.target.checked); setStartsAt(''); setOtherInput('') })} />
               Autre heure (hors de la liste)
             </label>
             {otherTime && (
-              <TextField label="Date et heure" type="datetime-local" min={`${todayIso()}T00:00`} value={startsAt ? isoToLocalInput(startsAt) : ''} disabled={locked}
+              <TextField label="Date et heure" type="datetime-local" min={`${todayIso()}T00:00`} max={`${addDays(todayIso(), 730)}T23:59`} value={otherInput} disabled={locked}
                 onChange={(e) => edit(() => {
-                  setStartsAt(e.target.value ? localInputToIso(e.target.value) : '')
-                  if (e.target.value >= todayIso()) setDay(e.target.value.slice(0, 10))
+                  // Une année en cours de frappe (« 0002 », « 20260 ») n'est pas encore une date.
+                  const typed = e.target.value
+                  const valid = /^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(typed) && isIsoDay(typed.slice(0, 10))
+                  setOtherInput(typed)
+                  setStartsAt(valid ? localInputToIso(typed) : '')
+                  if (valid && typed.slice(0, 10) >= todayIso()) setDay(typed.slice(0, 10))
                 })} />
             )}
           </div>
@@ -228,7 +246,8 @@ function BookingForm({ patientId, backTo, moving }: FormProps) {
                 {uncertain && ' Le rendez-vous a peut-être été enregistré : renvoyez, il ne sera pas créé deux fois.'}
               </p>
             )}
-            <Button type="submit" variant="module" className="w-full" disabled={request.isPending}>
+            {outdated && <Button variant="dark" className="w-full" onClick={onReload}>Recharger le rendez-vous</Button>}
+            <Button type="submit" variant="module" className="w-full" disabled={request.isPending || outdated}>
               {request.isPending ? 'Enregistrement…' : uncertain ? 'Renvoyer' : moving ? 'Déplacer le rendez-vous' : 'Donner ce rendez-vous'}
             </Button>
           </>
