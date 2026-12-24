@@ -413,7 +413,15 @@ set search_path = ''
 as $$
 begin
   if exists (select 1 from public.assets a where new.id in (a.asset_account_id, a.depreciation_account_id) and a.status in ('TO_VALIDATE', 'REFUSED', 'ACTIVE'))
-     or exists (select 1 from public.asset_categories c where new.id in (c.asset_account_id, c.depreciation_account_id) and c.is_active) then
+     or exists (select 1 from public.asset_categories c where new.id in (c.asset_account_id, c.depreciation_account_id) and c.is_active)
+     -- Écritures du registre pas encore passées.
+     or exists (select 1 from public.asset_depreciation_lines l join public.assets a on a.id = l.asset_id
+                where a.depreciation_account_id = new.id and not exists (
+                  select 1 from public.accounting_entries e where e.source_type = 'DEPRECIATION' and e.source_id = l.depreciation_id and e.source_event = 'POST'))
+     or exists (select 1 from public.asset_disposals d join public.assets a on a.id = d.asset_id
+                left join public.accounting_entries e on e.source_type = 'ASSET_DISPOSAL' and e.source_id = d.id and e.source_event = 'POST'
+                where new.id in (a.asset_account_id, a.depreciation_account_id)
+                  and case d.status when 'CONFIRMED' then e.id is null when 'CANCELLED' then e.id is not null and e.reversed_by_entry_id is null else false end) then
     raise exception 'Le compte % sert à une famille ou à des biens du registre des immobilisations : il reste ouvert aux écritures.', new.account_number
       using errcode = '22023';
   end if;
@@ -478,6 +486,7 @@ begin
   end loop;
 end;
 $$;
+create trigger audit after insert or update or delete on public.asset_sources for each row execute function app.audit_row('asset');
 create policy asset_categories_select on public.asset_categories for select to authenticated
   using (organization_id = (select app.current_organization_id()) and (select app.has_permission('asset.view')));
 create policy audit_logs_asset on public.audit_logs
@@ -717,7 +726,7 @@ begin
 end;
 $$;
 
--- Cumul visé à une date, selon le dernier plan commencé. p_plans : plans en vigueur.
+-- Cumul visé à une date, selon le dernier plan décidé qui est commencé (après une sortie annulée, il peut commencer avant le précédent). p_plans : plans en vigueur.
 create or replace function app.plans_accumulated(p_plans public.asset_plans[], p_opening bigint, p_date date)
 returns bigint
 language sql
@@ -725,7 +734,7 @@ immutable
 set search_path = ''
 as $$
   select coalesce((select x.opening_accumulated + app.plan_depreciation(x, p_date)
-                   from unnest(p_plans) x where x.from_date <= p_date order by x.from_date desc, x.plan_number desc limit 1), p_opening)
+                   from unnest(p_plans) x where x.from_date <= p_date order by x.plan_number desc limit 1), p_opening)
 $$;
 
 create or replace function app.asset_accumulated(p_asset_id uuid, p_date date)
@@ -898,10 +907,9 @@ as $$
   where s.organization_id = p_org and s.status = 'CONFIRMED'
     and not exists (select 1 from public.accounting_entries e where e.source_type = 'ASSET_DISPOSAL' and e.source_id = s.id and e.source_event = 'POST')
   union all
-  select s.facility_id, 'ASSET_DISPOSAL', s.id, 'CANCEL', greatest((s.ended_at at time zone o.timezone)::date, e.entry_date), s.disposal_number::text,
-         s.cost, false, 11
+  -- À la date de la sortie (ou au premier mois ouvert) : une année pas encore close ne garde pas une fausse perte.
+  select s.facility_id, 'ASSET_DISPOSAL', s.id, 'CANCEL', e.entry_date, s.disposal_number::text, s.cost, false, 11
   from public.asset_disposals s
-  join public.organizations o on o.id = s.organization_id
   join public.accounting_entries e on e.source_type = 'ASSET_DISPOSAL' and e.source_id = s.id and e.source_event = 'POST' and e.reversed_by_entry_id is null
   where s.organization_id = p_org and s.status = 'CANCELLED'
 $$;

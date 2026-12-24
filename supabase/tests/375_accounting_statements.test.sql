@@ -174,7 +174,7 @@ select throws_ok($$select public.lock_accounting_quarter((pg_temp.year()).id, 1)
 
 -- ------------------------------------------------------------------ année
 select results_eq($$select code, is_blocking, items from public.fiscal_year_checks((pg_temp.year()).id)$$,
-  $$values ('MONTHS_OPEN', true, 9::bigint), ('NO_STOCK_CHANGE', false, 1), ('NO_INCOME_TAX', false, 1)$$, 'ce qui bloque et ce qui mérite un regard');
+  $$values ('MONTHS_OPEN', true, 9::bigint), ('NO_STOCK_CHANGE', false, 1), ('NO_INCOME_TAX', false, 1), ('ASSETS_TO_REGISTER', false, 1)$$, 'ce qui bloque et ce qui mérite un regard');
 select throws_ok($$select public.close_fiscal_year((pg_temp.year()).id, 190000)$$, '22023', null, 'l''année attend ses douze mois');
 select throws_ok($$select public.close_fiscal_year((pg_temp.year(1)).id, 0)$$, '22023', null, 'et l''année précédente');
 select lives_ok($$select public.close_accounting_period((pg_temp.month(m)).id) from generate_series(4, 12) m$$, 'tous les mois clos');

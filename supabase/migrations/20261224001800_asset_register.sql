@@ -82,10 +82,13 @@ as $$
       select a.asset_number from public.asset_disposals d join public.assets a on a.id = d.asset_id
       where d.organization_id = p_org and d.status = 'TO_VALIDATE' and d.disposal_date <= p_end) z
     union all
-    -- Écart que rien de ce qui précède n'explique : achat laissé de côté sans être reclassé, écriture passée à la main.
+    -- Écart que rien de ce qui précède n'explique : achat laissé de côté sans être reclassé, écriture passée à la main. Il se mesure
+    -- aujourd'hui, pas à la fin du mois contrôlé. Les amortissements (28) se comparent une fois que tout est inscrit et validé.
     select 4, 'ASSET_ACCOUNT_GAP', count(*), min(c.account_number) from (
       select b.account_id from app.asset_balances(p_org, null) b
-      join public.accounting_accounts a on a.id = b.account_id and a.account_number ~ '^2[1-4]'
+      join public.accounting_accounts a on a.id = b.account_id and (a.account_number ~ '^2[1-4]' or not exists (
+        select 1 from lines l where l.facility_id = b.facility_id and not l.is_ignored and l.registered < l.amount)
+        and not exists (select 1 from public.assets s where s.facility_id = b.facility_id and s.status = 'TO_VALIDATE'))
       left join lateral (
         select sum(l.amount - l.registered) as amount from lines l
         where l.account_id = b.account_id and l.facility_id = b.facility_id and not l.is_ignored) todo on true
@@ -480,6 +483,11 @@ declare
 begin
   if jsonb_typeof(v_others) <> 'array' or jsonb_array_length(v_others) > 50 then
     raise exception '%Autres achats illisibles (50 au plus).', p_label using errcode = '22023';
+  end if;
+  -- Fiche corrigée sans parler de ses autres achats : ils restent.
+  if not p_values ? 'other_sources' then
+    select coalesce(jsonb_agg(jsonb_build_object('entry_line_id', s.entry_line_id, 'amount', s.amount)), '[]'::jsonb) into v_others
+    from public.asset_sources s where s.asset_id = p_asset.id and s.entry_line_id <> p_asset.source_line_id;
   end if;
   delete from public.asset_sources s where s.asset_id = p_asset.id;
   for v_source in select app.json_uuid(x.value, 'entry_line_id', p_label || 'Autre achat') as line_id, x.value from jsonb_array_elements(v_others) x (value) loop
@@ -1093,6 +1101,10 @@ begin
     end if;
     -- Le bien revient au registre ; les mois manqués se rattrapent au prochain passage.
     if v_row.status = 'CONFIRMED' then
+      if exists (select 1 from public.accounting_accounts c
+                 where c.id in (v_asset.asset_account_id, v_asset.depreciation_account_id) and not (c.is_active and c.allows_posting)) then
+        raise exception 'Un compte de ce bien est désactivé : réactivez-le d''abord dans le plan comptable.' using errcode = '22023';
+      end if;
       if exists (select 1 from public.assets x where x.organization_id = v_asset.organization_id and upper(x.tag) = upper(v_asset.tag)
                    and x.status in ('TO_VALIDATE', 'ACTIVE')) then
         raise exception 'Le code « % » est maintenant sur un autre bien : changez-le d''abord là-bas.', v_asset.tag using errcode = '23505';
@@ -1208,7 +1220,7 @@ begin
   -- Dernier mois du dernier plan : jours restants comptés en mois de 30 jours, arrondis au mois entamé.
   select (date_trunc('month', x.from_date) + make_interval(months => (least(extract(day from x.from_date)::int, 30) - 1 + x.duration_days + 29) / 30)
           - interval '1 day')::date into v_last
-  from unnest(v_plans) x order by x.from_date desc, x.plan_number desc limit 1;
+  from unnest(v_plans) x order by x.plan_number desc limit 1;
   select d.disposal_date into v_out from public.asset_disposals d where d.asset_id = p_id and d.status = 'CONFIRMED';
   v_last := least(v_last, v_out);
   return query

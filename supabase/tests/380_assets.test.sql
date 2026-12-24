@@ -129,6 +129,11 @@ select is((select array_agg(app.plan_depreciation(row(null, null, null, null, 1,
 select is((select array_agg(app.plan_depreciation(row(null, null, null, null, 1, 'DECLINING', 48, 0, '2025-05-01', 0, 12000000, 1440, null, 'ACTIVE', null, null, null, null, now(), null, now(), null)::public.asset_plans, d::date))
            from unnest(array['2025-04-30', '2025-05-31', '2025-12-31', '2026-12-31', '2027-12-31', '2028-12-31', '2029-04-30']) d),
           array[0, 375000, 3000000, 6375000, 8785714, 11196429, 12000000]::bigint[], 'dégressif : taux × 1,5, puis linéaire sur la fin');
+select is(app.plans_accumulated(array[
+    row(null, null, null, null, 1, 'LINEAR', 60, 0, '2025-03-01', 0, 6000000, 1800, null, 'ACTIVE', null, null, null, null, now(), null, now(), null)::public.asset_plans,
+    row(null, null, null, null, 2, 'LINEAR', 30, 0, '2026-12-01', 2100000, 3900000, 900, null, 'ACTIVE', null, null, null, null, now(), null, now(), null)::public.asset_plans,
+    row(null, null, null, null, 3, 'LINEAR', 100, 0, '2026-10-16', 1950000, 4050000, 3000, null, 'ACTIVE', null, null, null, null, now(), null, now(), null)::public.asset_plans],
+  0, '2026-12-31'), 2051250::bigint, 'la dernière révision décidée l''emporte, même si elle commence avant la précédente');
 select is(app.plan_depreciation(row(null, null, null, null, 1, 'DECLINING', 60, 0, '2025-01-01', 0, 1000000, 1800, null, 'ACTIVE', null, null, null, null, now(), null, now(), null)::public.asset_plans, '2025-12-31'),
           400000::bigint, 'coefficient 2 sur 5 ans');
 select is(app.plan_depreciation(row(null, null, null, null, 1, 'DECLINING', 120, 0, '2025-01-01', 0, 1000000, 3600, null, 'ACTIVE', null, null, null, null, now(), null, now(), null)::public.asset_plans, '2025-12-31'),
@@ -413,6 +418,8 @@ select throws_ok($$select pg_temp.scan('Scanner', 6000000, 60, pg_temp.src('SCAN
 select throws_ok($$select pg_temp.scan('Scanner', 1000000, 60, pg_temp.src('SCAN-2', 1000000))$$, '22023', null, 'la valeur comprend tout');
 select throws_ok($$select pg_temp.scan('Scanner', 6000000, 60, '3')$$, '22023', null, 'liste illisible');
 select lives_ok($$select pg_temp.scan('Scanner', 6000000, 60, pg_temp.src('SCAN-2', 1000000))$$, 'un appareil et son transport : une seule fiche');
+select public.update_asset((pg_temp.asset('Scanner')).id, pg_temp.one('Scanner', 'MEDICAL', 6000000, pg_temp.d(10, 1), '{"notes": "Vu"}'), (pg_temp.asset('Scanner')).updated_at);
+select is((select count(*)::int from public.asset_sources s where s.asset_id = (pg_temp.asset('Scanner')).id), 2, 'corrigée sans en parler, elle garde ses deux achats');
 select is((select count(*)::int from public.assets_to_register(pg_temp.fac()) where document_reference in ('SCAN-1', 'SCAN-2')), 0, 'les deux achats sont inscrits');
 select pg_temp.login(9);
 select pg_temp.decide('Scanner');
@@ -447,6 +454,8 @@ select pg_temp.login(9);
 select public.decide_asset_disposal((pg_temp.disposal('Scanner')).id, 'CANCELLED', 'Retrouvé');
 select is(pg_temp.run(), '0', 'passage');
 select is(pg_temp.y681(0) - (select last_year from before_681), 150000::bigint, 'retrouvé : chaque année reprend son montant');
+select is((select x.entry_date = p.entry_date from public.accounting_entries p join public.accounting_entries x on x.id = p.reversed_by_entry_id
+           where p.source_id = (pg_temp.disposal('Scanner')).id and p.source_event = 'POST'), true, 'la fausse perte s''efface dans son année');
 select is((select booked from public.asset_schedule((pg_temp.asset('Scanner')).id, extract(year from current_date)::int - 1) where start_date = pg_temp.d(12, 1)), 50000::bigint, 'chaque mois aussi');
 select pg_temp.login(11);
 select throws_like($$select public.save_accounting_account(a.id, a.account_number, a.account_name, a.allows_posting, a.auxiliary_type, false, a.updated_at)
