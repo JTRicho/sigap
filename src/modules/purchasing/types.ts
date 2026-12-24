@@ -22,6 +22,10 @@ export interface PurchaseRequest extends RequestRow {
   ended_by_name: string | null
   item_count: number
   approvals: ApprovalMark[]
+  /** Accords encore attendus, calculés par la base (vide si la demande n'est pas à valider). */
+  missing: Capacity[]
+  /** Demande du directeur : elle vaut accord de la direction, les finances la valident toujours. */
+  requested_by_direction: boolean
 }
 
 export interface Approval extends ApprovalRow {

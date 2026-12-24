@@ -19,7 +19,7 @@ function Items({ detail }: { detail: RequestDetail }) {
         <tr className="border-b border-slate-200 text-slate-600">
           <th className="py-2 pr-3 font-medium">Article</th>
           <th className="py-2 pr-3 text-right font-medium">Quantité</th>
-          <th className="py-2 pr-3 text-right font-medium">Prix estimé</th>
+          <th className="py-2 pr-3 text-right font-medium">Prix estimé, taxes comprises</th>
           <th className="py-2 pr-3 text-right font-medium">Total</th>
           {ordered && <th className="py-2 text-right font-medium">Déjà commandé</th>}
         </tr>
@@ -30,9 +30,9 @@ function Items({ detail }: { detail: RequestDetail }) {
             <td className="py-1.5 pr-3">{i.description}{i.notes && <div className="text-xs text-slate-600">{i.notes}</div>}</td>
             <td className="py-1.5 pr-3 text-right">
               {formatNumber(i.quantity)} × {i.unit_label}
-              {i.units_per_unit > 1 && <div className="text-xs text-slate-600">{formatNumber(i.units_per_unit)} unités dans chacun</div>}
+              {i.units_per_unit > 1 && <div className="text-xs text-slate-600">1 {i.unit_label} = {formatNumber(i.units_per_unit)} unités de stock</div>}
             </td>
-            <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(i.estimated_unit_price)}</td>
+            <td className="py-1.5 pr-3 text-right ">{formatFcfa(i.estimated_unit_price)}<div className="text-xs text-slate-600">pour 1 {i.unit_label}</div></td>
             <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(i.estimated_total ?? 0)}</td>
             {ordered && <td className="py-1.5 text-right">{formatNumber(i.quantity_ordered)}</td>}
           </tr>
@@ -104,21 +104,25 @@ function RequestScreen({ requestId }: { requestId: string }) {
   const canCancel = OPEN_STATUSES.includes(r.status) && (mine || team) && items.every((i) => i.quantity_ordered === 0)
   const canClose = canOrder && r.status === 'APPROVED'
   const allOrdered = items.length > 0 && items.every((i) => i.quantity_left === 0)
-  const decides = canDecide(r, { userId: user?.userId ?? '', finance, direction })
+  const me = { userId: user?.userId ?? '', finance, direction }
+  const decides = canDecide(r, me)
+  const lastReturn = r.status === 'CHANGES_REQUESTED' ? detail.data?.approvals.filter((a) => a.decision === 'CHANGES_REQUESTED').at(-1) : undefined
   const partlyApproved = r.status === 'SUBMITTED' && r.approvals.some((a) => a.round === r.round && a.decision === 'APPROVED')
 
   return (
     <PurchasingPage title={`Achats : demande ${r.request_number}`}>
       <div className="max-w-5xl space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <RequestStatusBadge status={r.status} />
+          <RequestStatusBadge status={r.status} mine={mine} />
           {r.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
           {r.status === 'SUBMITTED' && (
-            <span>{mine && direction ? 'Attend l’accord du directeur financier (vous ne validez pas votre propre demande).' : `Attend ${awaitingText(r)}.`}</span>
+            <span>Attend {awaitingText(r)}{mine && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
           )}
           {r.status === 'APPROVED' && <span>L’achat peut être passé par le responsable des achats.</span>}
         </div>
-        {needsBoth(r) && (
+        {r.requested_by_direction ? (
+          <p className="text-xs text-slate-600">La demande du directeur vaut son accord : seul le directeur financier la valide.</p>
+        ) : needsBoth(r) && (
           <p className="text-xs text-slate-600">
             À partir de {formatFcfa(r.approval_threshold)}, il faut deux accords : celui du directeur financier et celui du directeur.
           </p>
@@ -139,8 +143,11 @@ function RequestScreen({ requestId }: { requestId: string }) {
 
         {r.status === 'CHANGES_REQUESTED' && canEdit && (
           <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-            Cette demande vous a été renvoyée (voir le motif dans « Décisions ») : modifiez-la pour la renvoyer, ou retirez-la.
+            <strong>{lastReturn?.decided_by_name ?? 'La personne qui valide'} vous a renvoyé cette demande</strong>{lastReturn?.reason && ` : « ${lastReturn.reason} »`}. Modifiez-la pour la renvoyer, ou retirez-la.
           </p>
+        )}
+        {canClose && !allOrdered && (
+          <p className="text-sm text-slate-700">La commande se passera depuis cet écran, bientôt disponible. Ne clôturez la demande que si l’achat est abandonné ou terminé.</p>
         )}
         {canClose && allOrdered && (
           <p role="status" className="rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
@@ -150,7 +157,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
 
         <Items detail={detail.data as RequestDetail} />
         <Decisions detail={detail.data as RequestDetail} />
-        {decides && <DecisionPanel request={r} />}
+        {decides && <DecisionPanel request={r} me={me} />}
 
         {action === null && (canEdit || canCancel || canClose) && (
           <div className="flex flex-wrap items-center gap-2">
@@ -167,12 +174,14 @@ function RequestScreen({ requestId }: { requestId: string }) {
         {action === 'cancel' && (
           <ReasonForm title="Retirer la demande" label="Pourquoi la retirer" placeholder="ex. demande faite en double" submitLabel="Retirer la demande"
             missing="Indiquez pourquoi vous retirez cette demande."
+            warning="C’est définitif : pour la reprendre, il faudra faire une nouvelle demande."
             action={{ mutateAsync: (reason) => cancel.mutateAsync({ id: r.id, reason }), isPending: cancel.isPending, error: cancel.error }}
             onDone={() => setAction(null)} />
         )}
         {action === 'close' && (
           <ReasonForm title="Clore la demande" label="Motif de la clôture" placeholder="ex. tout est reçu, le reste n’est plus nécessaire" submitLabel="Clore la demande"
             missing="Indiquez le motif de la clôture."
+            warning="C’est définitif : ce qui n’est pas encore commandé ne le sera plus. Les commandes déjà passées continuent."
             action={{ mutateAsync: (reason) => close.mutateAsync({ id: r.id, reason }), isPending: close.isPending, error: close.error }}
             onDone={() => setAction(null)} />
         )}

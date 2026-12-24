@@ -79,7 +79,7 @@ export function PurchaseRequestsPage() {
         ) : list.isError ? (
           <ErrorText>{list.error.message}</ErrorText>
         ) : !rows || rows.length === 0 ? (
-          <p className="text-slate-600">{EMPTY[view]}</p>
+          <p className="text-slate-600">{view === 'TO_DECIDE' && (list.data?.length ?? 0) >= REQUESTS_LIMIT ? 'Aucune demande pour vous parmi celles lues : voyez aussi « En cours ».' : EMPTY[view]}</p>
         ) : (
           <table className="w-full text-left text-sm">
             <thead>
@@ -113,7 +113,7 @@ export function PurchaseRequestsPage() {
                   <td className="py-1.5 pr-3">{r.service_name ?? '—'}</td>
                   <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(r.estimated_total)}</td>
                   <td className="py-1.5">
-                    <RequestStatusBadge status={r.status} />
+                    <RequestStatusBadge status={r.status} mine={r.requested_by === me.userId} />
                     {r.status === 'SUBMITTED' && <div className="text-xs text-slate-600">attend {awaitingText(r)}</div>}
                   </td>
                 </tr>

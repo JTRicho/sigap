@@ -24,8 +24,12 @@ export function useRequests(facilityId: string, view: RequestView, since: string
   })
 }
 
-export function useRequest(id: string) {
-  return useQuery({ queryKey: purchasingKeys.request(id), queryFn: () => service.getRequest(id), enabled: id !== '' })
+/** `fresh` : relit toujours à l'ouverture (pour modifier, on ne part pas d'une copie en mémoire). */
+export function useRequest(id: string, fresh = false) {
+  return useQuery({
+    queryKey: purchasingKeys.request(id), queryFn: () => service.getRequest(id), enabled: id !== '',
+    refetchOnMount: fresh ? 'always' : true,
+  })
 }
 
 export function useRelatedRequests(request: PurchaseRequest, days: number) {
@@ -58,7 +62,11 @@ export function useSuppliers() {
 // Rechargé après succès ET après refus : un refus vient souvent de données périmées à l'écran.
 function useInvalidate() {
   const queryClient = useQueryClient()
-  return () => queryClient.invalidateQueries({ queryKey: purchasingKeys.all })
+  return () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: purchasingKeys.all }),
+    // Même table de fournisseurs que la pharmacie.
+    queryClient.invalidateQueries({ queryKey: ['pharmacy', 'suppliers'] }),
+  ])
 }
 
 export function useSubmitRequest() {

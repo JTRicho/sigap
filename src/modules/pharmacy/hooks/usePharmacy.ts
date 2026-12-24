@@ -115,7 +115,12 @@ export function usePurchasingSuppliers(enabled: boolean) {
 
 export function useAddHealthSupplier() {
   const invalidate = useInvalidate()
-  return useMutation({ mutationFn: service.addHealthSupplier, onSettled: invalidate })
+  const queryClient = useQueryClient()
+  // Les achats lisent la même table de fournisseurs.
+  return useMutation({
+    mutationFn: service.addHealthSupplier,
+    onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ['purchasing', 'suppliers'] })]),
+  })
 }
 
 export function useSaveSupplier() {

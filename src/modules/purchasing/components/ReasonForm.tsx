@@ -4,13 +4,15 @@ import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from './Parts'
 
 /** Action qui demande un motif (retirer, clore). */
-export function ReasonForm({ title, label, placeholder, submitLabel, missing, action, onDone }: {
+export function ReasonForm({ title, label, placeholder, submitLabel, missing, warning, action, onDone }: {
   title: string
   label: string
   placeholder: string
   submitLabel: string
   /** Message si le motif est vide. */
   missing: string
+  /** Ce que l'action a de définitif. */
+  warning: string
   action: { mutateAsync: (reason: string) => Promise<unknown>; isPending: boolean; error: Error | null }
   onDone: () => void
 }) {
@@ -27,6 +29,7 @@ export function ReasonForm({ title, label, placeholder, submitLabel, missing, ac
       inFlight.current = true
       action.mutateAsync(reason).then(onDone, () => undefined).finally(() => { inFlight.current = false })
     }}>
+      <p className="text-sm">{warning}</p>
       <TextField label={label} value={reason} maxLength={300} disabled={action.isPending} placeholder={placeholder}
         onChange={(e) => setReason(e.target.value)} />
       {message && <ErrorText>{message}</ErrorText>}

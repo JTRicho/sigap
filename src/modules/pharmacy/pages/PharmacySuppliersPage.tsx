@@ -30,7 +30,7 @@ function AddKnownSupplier({ onAdded, onCancel }: { onAdded: (supplier: SupplierR
       <SelectField label="Fournisseur connu des achats" value={id} disabled={add.isPending}
         placeholder={known.data?.length === 0 ? '— aucun fournisseur à reprendre —' : '— choisir —'}
         options={(known.data ?? []).map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setId(e.target.value)} />
-      <p className="text-xs text-slate-600">Il passe dans vos fournisseurs « à agréer » : sa fiche s’ouvre pour noter son agrément. C’est ensuite vous qui la tenez.</p>
+      <p className="text-xs text-slate-600">Il passe dans vos fournisseurs « à agréer » : sa fiche s’ouvre pour noter son agrément. C’est ensuite vous qui la tenez : les achats ne pourront plus changer que son délai de paiement.</p>
       {message && <p role="alert" className="text-sm text-red-800">{message}</p>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={add.isPending}>{add.isPending ? 'Enregistrement…' : 'Ajouter à mes fournisseurs'}</Button>

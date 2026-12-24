@@ -3,7 +3,7 @@ import { useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText, PurchasingPage } from '../components/Parts'
-import { parseWhole } from '../components/purchasingChecks'
+import { numberInput, parseWhole } from '../components/purchasingChecks'
 import { formatFcfa } from '../components/purchasingDisplay'
 import { useSaveSettings, useSettings } from '../hooks/usePurchasing'
 import type { PurchasingSettings } from '../types'
@@ -22,8 +22,8 @@ function SettingsForm({ settings, onDone }: { settings: PurchasingSettings; onDo
     const t = parseWhole(threshold)
     const p = parseWhole(tolerance)
     const q = parseWhole(quotes)
-    if (t == null || t > 1_000_000_000) return setError('Le seuil est un montant de 0 à 1 000 000 000 FCFA.')
-    if (p == null || p > 100) return setError('La tolérance est un pourcentage de 0 à 100.')
+    if (t == null || t > 1_000_000_000) return setError('Le seuil est un montant entier de 0 à 1 000 000 000 FCFA.')
+    if (p == null || p > 100) return setError('La tolérance est un pourcentage entier de 0 à 100.')
     if (q == null || q < 1 || q > 10) return setError('Le nombre de devis va de 1 à 10.')
     setError(null)
     inFlight.current = true
@@ -33,10 +33,10 @@ function SettingsForm({ settings, onDone }: { settings: PurchasingSettings; onDo
 
   return (
     <form noValidate aria-label="Régler les achats" className="max-w-xl space-y-3 rounded-sm border border-slate-200 p-4" onSubmit={(e) => { e.preventDefault(); send() }}>
-      <TextField label="Deux accords à partir de (FCFA)" inputMode="numeric" value={threshold} disabled={save.isPending} onChange={(e) => setThreshold(e.target.value.replace(/[^0-9 ]/g, ''))} />
-      <TextField label="Dépassement toléré à la commande (%)" inputMode="numeric" value={tolerance} disabled={save.isPending} onChange={(e) => setTolerance(e.target.value.replace(/\D/g, ''))} />
-      <TextField label="Nombre de devis à comparer" inputMode="numeric" value={quotes} disabled={save.isPending} onChange={(e) => setQuotes(e.target.value.replace(/\D/g, ''))} />
-      <p className="text-xs text-slate-600">Le seuil ne change que pour les demandes envoyées après ce réglage.</p>
+      <TextField label="Deux accords à partir de (FCFA)" inputMode="numeric" value={threshold} disabled={save.isPending} onChange={(e) => setThreshold(numberInput(e.target.value))} />
+      <TextField label="Dépassement toléré à la commande (%)" inputMode="numeric" value={tolerance} disabled={save.isPending} onChange={(e) => setTolerance(numberInput(e.target.value))} />
+      <TextField label="Nombre de devis à comparer" inputMode="numeric" value={quotes} disabled={save.isPending} onChange={(e) => setQuotes(numberInput(e.target.value))} />
+      <p className="text-xs text-slate-600">Le nouveau seuil vaut pour les demandes envoyées ou modifiées après ce réglage. La tolérance et le nombre de devis changent tout de suite, pour toutes les commandes à venir.</p>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>{save.isPending ? 'Enregistrement…' : 'Enregistrer'}</Button>
@@ -61,11 +61,11 @@ export function PurchasingRulesPage() {
             <dl className="space-y-3 text-sm">
               <div>
                 <dt className="font-semibold">Deux accords à partir de {formatFcfa(s.highValueThreshold)}</dt>
-                <dd>En dessous, l’accord du directeur financier ou du directeur suffit. À partir de ce montant, il faut les deux. Personne ne valide sa propre demande.</dd>
+                <dd>En dessous, l’accord du directeur financier ou du directeur suffit. À partir de ce montant, il faut les deux. Personne ne valide sa propre demande : celle du directeur vaut son accord, et le directeur financier doit toujours la valider.</dd>
               </div>
               <div>
                 <dt className="font-semibold">Dépassement toléré : {s.orderTolerancePercent} %</dt>
-                <dd>Si la commande dépasse le montant validé de plus que cela, elle doit être validée à nouveau.</dd>
+                <dd>Si la commande dépasse le montant validé de plus que cela, elle doit être validée à nouveau. La tolérance ne permet jamais d’atteindre le montant qui demande deux accords.</dd>
               </div>
               <div>
                 <dt className="font-semibold">{s.quotesRequired} devis à comparer à partir du même montant</dt>

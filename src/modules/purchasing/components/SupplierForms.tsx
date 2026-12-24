@@ -7,7 +7,7 @@ import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { useSaveSupplier, useSetPaymentDays } from '../hooks/usePurchasing'
 import type { GeneralSupplierInput, SupplierRow } from '../types'
 import { ErrorText } from './Parts'
-import { checkPaymentDays, checkSupplier } from './purchasingChecks'
+import { checkPaymentDays, checkSupplier, numberInput } from './purchasingChecks'
 import { SUPPLIER_TYPE_LABELS } from './purchasingDisplay'
 
 interface FormProps {
@@ -70,7 +70,7 @@ export function GeneralSupplierForm({ supplier, onCancel, onSaved }: FormProps &
         <TextField label="Personne à contacter" value={v.contactName} maxLength={150} disabled={busy} onChange={(e) => set('contactName', e.target.value)} />
         <TextField label="Son téléphone" value={v.contactPhone} maxLength={30} disabled={busy} onChange={(e) => set('contactPhone', e.target.value)} />
         <TextField label={DAYS_LABEL} inputMode="numeric" value={v.paymentDays} disabled={busy} placeholder="ex. 30 ; 0 = comptant"
-          onChange={(e) => set('paymentDays', e.target.value.replace(/\D/g, ''))} />
+          onChange={(e) => set('paymentDays', numberInput(e.target.value))} />
       </div>
       <TextAreaField label="Notes" rows={2} maxLength={500} value={v.notes} disabled={busy} onChange={(e) => set('notes', e.target.value)} />
       <label className="flex items-center gap-2 text-sm">
@@ -111,7 +111,7 @@ export function PaymentDaysForm({ supplier, onCancel, onSaved }: FormProps & { s
         <strong>{supplier.name}</strong> livre des produits de santé : sa fiche et son agrément sont tenus par le pharmacien. Vous réglez ici son délai de paiement.
       </p>
       <TextField label={DAYS_LABEL} inputMode="numeric" value={days} disabled={save.isPending} placeholder="ex. 30 ; 0 = comptant ; vide = non convenu"
-        onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))} />
+        onChange={(e) => setDays(numberInput(e.target.value))} />
       <SaveError error={error} failure={save.error} />
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>{save.isPending ? 'Enregistrement…' : 'Enregistrer'}</Button>

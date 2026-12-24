@@ -8,7 +8,7 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { ErrorText, PurchasingPage } from '../components/Parts'
-import { EDITABLE_STATUSES, checkLines, fold, lineTotal, parseWhole, type LineDraft } from '../components/purchasingChecks'
+import { EDITABLE_STATUSES, checkLines, fold, lineTotal, numberInput, parseWhole, type LineDraft } from '../components/purchasingChecks'
 import { REQUEST_STATUS_LABELS, formatFcfa, formatNumber } from '../components/purchasingDisplay'
 import {
   useHealthProducts, usePurchaseNeeds, useRequest, useServices, useSettings, useSubmitRequest, useUpdateRequest,
@@ -25,13 +25,13 @@ function isBlank(l: LineDraft): boolean {
   return !l.productId && !l.description.trim() && !l.quantity.trim() && !l.price.trim() && !l.notes.trim()
 }
 
-const digits = (text: string) => text.replace(/[^0-9 ]/g, '')
-
-function ArticleLine({ index, kind, line, products, disabled, canRemove, onChange, onRemove }: {
+function ArticleLine({ index, kind, line, products, lastPrice, disabled, canRemove, onChange, onRemove }: {
   index: number
   kind: PurchaseKind
   line: LineDraft
   products: HealthProduct[]
+  /** Dernier prix payé pour ce produit, quand on le connaît. */
+  lastPrice: number | null
   disabled: boolean
   canRemove: boolean
   onChange: (patch: Partial<LineDraft>) => void
@@ -44,6 +44,7 @@ function ArticleLine({ index, kind, line, products, disabled, canRemove, onChang
   const unit = kind === 'HEALTH' ? (product ? (product.purchase_unit ?? product.dispensing_unit) : '') : line.unitLabel.trim()
   const qty = parseWhole(line.quantity)
   const total = lineTotal(line)
+  const price = parseWhole(line.price)
   return (
     <fieldset aria-label={`Article ${index + 1}`} className="space-y-2 rounded-sm border border-slate-200 p-3">
       <legend className="px-1 text-sm font-semibold text-slate-700">Article {index + 1}</legend>
@@ -55,7 +56,11 @@ function ArticleLine({ index, kind, line, products, disabled, canRemove, onChang
             <SelectField label="Produit" className="sm:col-span-5" value={line.productId} disabled={disabled}
               placeholder={options.length === 0 ? '— aucun produit trouvé —' : '— choisir —'}
               options={options.map((p) => ({ value: p.id, label: `${p.name} (${p.code})` }))}
-              onChange={(e) => onChange({ productId: e.target.value })} />
+              onChange={(e) => onChange({
+                productId: e.target.value,
+                // Quantité et prix valaient pour l'unité de l'ancien produit (boîte, comprimé…).
+                ...(line.productId ? { quantity: '', price: '' } : {}),
+              })} />
           </>
         ) : (
           <>
@@ -66,9 +71,9 @@ function ArticleLine({ index, kind, line, products, disabled, canRemove, onChang
           </>
         )}
         <TextField label={`Quantité${kind === 'HEALTH' && unit ? ` (${unit})` : ''}`} className="sm:col-span-2" inputMode="numeric" value={line.quantity}
-          disabled={disabled} onChange={(e) => onChange({ quantity: digits(e.target.value) })} />
+          disabled={disabled} onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         <TextField label={`Prix pour 1 ${unit || 'unité'}`} className="sm:col-span-2" inputMode="numeric" value={line.price} disabled={disabled}
-          placeholder="FCFA estimé" onChange={(e) => onChange({ price: digits(e.target.value) })} />
+          placeholder="FCFA estimé" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
       </div>
       <TextField label="Précision (facultative)" value={line.notes} maxLength={300} disabled={disabled}
         placeholder="modèle, marque, dimensions, référence…" onChange={(e) => onChange({ notes: e.target.value })} />
@@ -77,7 +82,11 @@ function ArticleLine({ index, kind, line, products, disabled, canRemove, onChang
           {product && product.units_per_purchase_unit > 1 && qty != null && (
             <>Soit {formatNumber(qty * product.units_per_purchase_unit)} × {product.dispensing_unit}. </>
           )}
+          {lastPrice != null && <>Dernier prix payé : {formatFcfa(lastPrice)} pour 1 {unit}. </>}
           {total != null && <>Total de la ligne : <strong>{formatFcfa(total)}</strong></>}
+          {lastPrice != null && price != null && price > 3 * lastPrice && (
+            <strong className="block text-amber-900">Ce prix dépasse trois fois le dernier : est-ce bien le prix pour 1 {unit} ?</strong>
+          )}
         </span>
         {canRemove && !disabled && <button type="button" className="text-red-800 underline" onClick={onRemove}>Retirer l’article {index + 1}</button>}
       </div>
@@ -114,7 +123,7 @@ export function PurchaseRequestFormPage() {
   const [params] = useSearchParams()
   const { user } = useAuth()
   const pharmacist = useCan('pharmacy.manage_stock')
-  const existing = useRequest(requestId)
+  const existing = useRequest(requestId, true)
   if (!requestId) {
     const kind: PurchaseKind = params.get('type') === 'sante' ? 'HEALTH' : 'GENERAL'
     if (kind === 'HEALTH' && !pharmacist) {
@@ -122,8 +131,9 @@ export function PurchaseRequestFormPage() {
     }
     return <RequestForm key={kind} kind={kind} existing={null} />
   }
-  // Une fois chargée, la saisie reste à l'écran même si une relecture échoue.
-  if (!existing.data) {
+  // On attend la relecture : partir d'une copie ancienne ferait refuser toute la saisie à l'envoi.
+  // Une fois ouverte, la saisie reste à l'écran même si une relecture échoue.
+  if (!existing.data || !existing.isFetchedAfterMount) {
     return (
       <PurchasingPage title="Achats : modifier une demande">
         {existing.isError ? <ErrorText>{existing.error.message}</ErrorText> : <p className="text-slate-600">Chargement…</p>}
@@ -155,6 +165,7 @@ function RequestForm({ kind, existing }: { kind: PurchaseKind; existing: Request
   const navigate = useNavigate()
   const facilityId = user?.facilityId ?? ''
   const health = kind === 'HEALTH'
+  const isDirector = useCan('purchasing.approve_high')
   const r = existing?.request
   const services = useServices(facilityId)
   const products = useHealthProducts(health)
@@ -254,9 +265,11 @@ function RequestForm({ kind, existing }: { kind: PurchaseKind; existing: Request
           )}
           {health && needs.isError && <p className="text-xs text-slate-600">Les produits sous le stock minimum n’ont pas pu être lus : ajoutez-les à la main.</p>}
 
+          <p className="text-sm">Donnez des prix en FCFA, taxes comprises, même approximatifs.</p>
           <div className="space-y-3">
             {lines.map((l, i) => (
-              <ArticleLine key={l.key} index={i} kind={kind} line={l} products={products.data ?? []} disabled={busy} canRemove={lines.length > 1}
+              <ArticleLine key={l.key} index={i} kind={kind} line={l} products={products.data ?? []}
+                lastPrice={needs.data?.find((n) => n.product_id === l.productId)?.last_unit_cost ?? null} disabled={busy} canRemove={lines.length > 1}
                 onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key ? { ...x, ...patch } : x)))}
                 onRemove={() => { edited(); setLines((all) => all.filter((x) => x.key !== l.key)) }} />
             ))}
@@ -269,7 +282,7 @@ function RequestForm({ kind, existing }: { kind: PurchaseKind; existing: Request
             <p>Total estimé, taxes comprises : <strong>{formatFcfa(total)}</strong></p>
             {threshold != null && total > 0 && (
               <p className="text-xs text-slate-700">
-                {total >= threshold
+                {isDirector ? 'Il faudra l’accord du directeur financier : vous ne validez pas votre propre demande.' : total >= threshold
                   ? `À partir de ${formatFcfa(threshold)}, il faudra l’accord du directeur financier et celui du directeur.`
                   : 'Il faudra l’accord du directeur financier ou celui du directeur.'}
               </p>

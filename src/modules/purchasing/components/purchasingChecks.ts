@@ -8,7 +8,12 @@ export function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
-/** Nombre entier saisi (espaces tolérés), ou null. */
+/** Garde les séparateurs tapés : « 2,5 » doit être refusé, pas devenir 25. */
+export function numberInput(text: string): string {
+  return text.replace(/[^0-9 .,]/g, '')
+}
+
+/** Nombre entier saisi (espaces tolérés, ni virgule ni point), ou null. */
 export function parseWhole(text: string): number | null {
   const t = text.replace(/\s/g, '')
   return /^\d{1,15}$/.test(t) ? Number(t) : null
@@ -56,32 +61,19 @@ export function checkLines(kind: PurchaseKind, lines: LineDraft[], products: Pic
       return `${label} : écrivez ce qu’il faut acheter.`
     }
     const qty = parseWhole(l.quantity)
-    if (qty == null || qty < 1 || qty > 1_000_000) return `${label} : la quantité est un nombre entier de 1 à 1 000 000.`
+    if (qty == null || qty < 1 || qty > 1_000_000) return `${label} : la quantité est un nombre entier de 1 à 1 000 000, sans virgule ni point.`
     const price = parseWhole(l.price)
-    if (price == null || price < 1 || price > 1_000_000_000) return `${label} : donnez un prix estimé, en FCFA, même approximatif.`
+    if (price == null || price < 1 || price > 1_000_000_000) return `${label} : donnez un prix estimé, en FCFA entiers (sans virgule ni point), même approximatif.`
   }
   return null
 }
 
-type Decidable = Pick<PurchaseRequest, 'status' | 'round' | 'estimated_total' | 'approval_threshold' | 'approvals' | 'requested_by' | 'created_by'>
+type Decidable = Pick<PurchaseRequest, 'status' | 'round' | 'estimated_total' | 'approval_threshold' | 'approvals' | 'missing'
+  | 'requested_by' | 'created_by'>
 
+/** Montant à partir duquel les finances ET la direction s'engagent. */
 export function needsBoth(r: Pick<PurchaseRequest, 'estimated_total' | 'approval_threshold'>): boolean {
   return r.estimated_total >= r.approval_threshold
-}
-
-/** Accords donnés à la version actuelle de la demande (une modification les annule). */
-function given(r: Decidable) {
-  return r.approvals.filter((a) => a.purchase_order_id === null && a.round === r.round && a.decision === 'APPROVED')
-}
-
-/**
- * Accords encore attendus. Sous le seuil, un seul des deux suffit ; à partir du seuil, les deux.
- * (La demande du directeur lui-même vaut accord de la direction : la base en tient compte.)
- */
-export function missingCapacities(r: Decidable): Capacity[] {
-  const got = given(r)
-  if (!needsBoth(r)) return got.length > 0 ? [] : ['FINANCE', 'DIRECTION']
-  return (['FINANCE', 'DIRECTION'] as const).filter((c) => !got.some((a) => a.capacity === c))
 }
 
 export interface Decider {
@@ -90,21 +82,33 @@ export interface Decider {
   direction: boolean
 }
 
+/** Qualité au titre de laquelle la personne validerait, parmi les accords attendus. */
+function capacityOf(r: Pick<PurchaseRequest, 'missing'>, me: Decider): Capacity | null {
+  if (me.finance && r.missing.includes('FINANCE')) return 'FINANCE'
+  return me.direction && r.missing.includes('DIRECTION') ? 'DIRECTION' : null
+}
+
 /** La personne peut-elle décider maintenant ? Confort d'affichage : la base refait le contrôle. */
 export function canDecide(r: Decidable, me: Decider): boolean {
   if (r.requested_by === me.userId || r.created_by === me.userId) return false
   if (r.status === 'CHANGES_REQUESTED') return me.finance || me.direction
-  if (r.status !== 'SUBMITTED' || given(r).some((a) => a.decided_by === me.userId)) return false
-  const missing = missingCapacities(r)
-  return (me.finance && missing.includes('FINANCE')) || (me.direction && missing.includes('DIRECTION'))
+  const already = r.approvals.some((a) => a.purchase_order_id === null && a.round === r.round && a.decision === 'APPROVED' && a.decided_by === me.userId)
+  return r.status === 'SUBMITTED' && !already && capacityOf(r, me) !== null
+}
+
+const CAPACITY_TEXT: Record<Capacity, string> = { FINANCE: 'l’accord du directeur financier', DIRECTION: 'l’accord du directeur' }
+
+/** Accord qui resterait à obtenir après celui de cette personne, ou null si le sien suffit. */
+export function stillNeededAfter(r: Pick<PurchaseRequest, 'missing' | 'estimated_total' | 'approval_threshold'>, me: Decider): string | null {
+  if (!needsBoth(r)) return null
+  const left = r.missing.filter((c) => c !== capacityOf(r, me))
+  return left.length > 0 ? CAPACITY_TEXT[left[0]] : null
 }
 
 /** Qui doit encore se prononcer, en une phrase. */
-export function awaitingText(r: Decidable): string {
-  if (!needsBoth(r)) return 'l’accord du directeur financier ou du directeur'
-  const missing = missingCapacities(r)
-  if (missing.length === 2) return 'l’accord du directeur financier et celui du directeur'
-  return missing[0] === 'FINANCE' ? 'l’accord du directeur financier' : 'l’accord du directeur'
+export function awaitingText(r: Pick<PurchaseRequest, 'missing' | 'estimated_total' | 'approval_threshold'>): string {
+  if (r.missing.length === 1) return CAPACITY_TEXT[r.missing[0]]
+  return needsBoth(r) ? 'l’accord du directeur financier et celui du directeur' : 'l’accord du directeur financier ou du directeur'
 }
 
 export function checkSupplier(v: GeneralSupplierInput): string | null {
@@ -118,5 +122,5 @@ export function checkSupplier(v: GeneralSupplierInput): string | null {
 export function checkPaymentDays(text: string): string | null {
   if (!text.trim()) return null
   const days = parseWhole(text)
-  return days == null || days > 365 ? 'Le délai de paiement va de 0 à 365 jours (ou laissez vide).' : null
+  return days == null || days > 365 ? 'Le délai de paiement est un nombre entier de 0 à 365 jours (ou laissez vide).' : null
 }

@@ -21,8 +21,9 @@ const REQUEST_TONES: Record<string, Tone> = {
   SUBMITTED: 'amber', CHANGES_REQUESTED: 'amber', APPROVED: 'green', REFUSED: 'red', CANCELLED: 'slate', CLOSED: 'slate',
 }
 
-export function RequestStatusBadge({ status }: { status: string }) {
-  return <Badge tone={REQUEST_TONES[status] ?? 'slate'}>{REQUEST_STATUS_LABELS[status] ?? status}</Badge>
+export function RequestStatusBadge({ status, mine = false }: { status: string; mine?: boolean }) {
+  const label = mine && status === 'CHANGES_REQUESTED' ? 'À revoir par vous' : REQUEST_STATUS_LABELS[status] ?? status
+  return <Badge tone={REQUEST_TONES[status] ?? 'slate'}>{label}</Badge>
 }
 
 /** Cadre commun des écrans des achats : bandeau et onglets. */

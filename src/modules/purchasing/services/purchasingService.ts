@@ -3,7 +3,7 @@ import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
 import { OPEN_STATUSES, parseWhole } from '../components/purchasingChecks'
 import type {
-  Approval, ApprovalRow, DecideRequestInput, GeneralSupplierInput, HealthProduct, PurchaseNeed, PurchaseRequest, PurchasingSettings,
+  Approval, ApprovalRow, Capacity, DecideRequestInput, GeneralSupplierInput, HealthProduct, PurchaseNeed, PurchaseRequest, PurchasingSettings,
   RequestDetail, RequestItemRow, RequestLineInput, RequestRow, RequestView, ServiceOption, SubmitRequestInput, SupplierRow,
   UpdateRequestInput,
 } from '../types'
@@ -37,14 +37,26 @@ type RequestJoin = RequestRow & {
   approvals: PurchaseRequest['approvals']
 }
 
-function toRequest({ service, requester, ender, items, ...r }: RequestJoin): PurchaseRequest {
+type Missing = Pick<PurchaseRequest, 'missing' | 'requested_by_direction'>
+
+function toRequest({ service, requester, ender, items, ...r }: RequestJoin, missing?: Missing): PurchaseRequest {
   return {
     ...r,
     service_name: service?.name ?? null,
     requested_by_name: requester?.display_name ?? null,
     ended_by_name: ender?.display_name ?? null,
     item_count: items.length,
+    missing: missing?.missing ?? [],
+    requested_by_direction: missing?.requested_by_direction ?? false,
   }
+}
+
+/** Accords encore attendus, par demande : seule la base connaît les droits du demandeur. */
+async function readMissing(ids: string[]): Promise<Map<string, Missing>> {
+  if (ids.length === 0) return new Map()
+  const { data, error } = await getSupabase().rpc('purchase_missing_approvals', { p_request_ids: ids })
+  if (error) throw toServiceError(error)
+  return new Map(data.map((m) => [m.request_id, { missing: m.missing as Capacity[], requested_by_direction: m.requested_by_direction }]))
 }
 
 /** Demandes visibles de l'établissement (la base ne rend que celles que la personne peut lire). */
@@ -52,7 +64,8 @@ export async function listRequests(input: { facilityId: string; view: RequestVie
   let query = getSupabase().from('purchase_requests').select(REQUEST_SELECT).eq('facility_id', input.facilityId)
   if (input.view === 'ENDED') {
     query = query.not('status', 'in', `(${OPEN_STATUSES.join(',')})`)
-      .gte('ended_at', new Date(`${input.since}T00:00:00`).toISOString()).order('ended_at', { ascending: false })
+      // updated_at et non ended_at, vide sur un refus ; une demande terminée ne change plus. Heure du Bénin.
+      .gte('updated_at', `${input.since}T00:00:00+01:00`).order('updated_at', { ascending: false })
   } else {
     // URGENT avant NORMAL (ordre alphabétique inverse), puis les plus anciennes.
     query = query.in('status', input.view === 'TO_DECIDE' ? ['SUBMITTED'] : [...OPEN_STATUSES])
@@ -60,25 +73,32 @@ export async function listRequests(input: { facilityId: string; view: RequestVie
   }
   const { data, error } = await query.limit(REQUESTS_LIMIT)
   if (error) throw toServiceError(error)
-  return (data as unknown as RequestJoin[]).map(toRequest)
+  const rows = data as unknown as RequestJoin[]
+  const missing = await readMissing(rows.filter((r) => r.status === 'SUBMITTED').map((r) => r.id))
+  return rows.map((r) => toRequest(r, missing.get(r.id)))
 }
+
+const NOT_FOUND = 'Cette demande d’achat est introuvable, ou vous n’y avez pas accès.'
 
 /** Demande avec ses articles (et ce qui est déjà commandé) et ses validations. */
 export async function getRequest(id: string): Promise<RequestDetail> {
+  // Adresse abîmée : inutile d'interroger la base, qui répondrait par une erreur technique.
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ServiceError(NOT_FOUND, 'P0002')
   const db = getSupabase()
-  const [request, items, approvals, progress] = await Promise.all([
+  const [request, items, approvals, progress, missing] = await Promise.all([
     db.from('purchase_requests').select(REQUEST_SELECT).eq('id', id).maybeSingle(),
     db.from('purchase_request_items').select('*').eq('purchase_request_id', id).order('line_number'),
     db.from('purchase_approvals').select('*, decider:profiles!purchase_approvals_decided_by_fkey(display_name)')
       .eq('purchase_request_id', id).order('decided_at'),
     db.rpc('purchase_request_progress', { p_request_id: id }),
+    readMissing([id]),
   ])
   if (request.error) throw toServiceError(request.error)
-  if (!request.data) throw new ServiceError('Cette demande d’achat est introuvable, ou vous n’y avez pas accès.', 'P0002')
+  if (!request.data) throw new ServiceError(NOT_FOUND, 'P0002')
   const failed = items.error ?? approvals.error ?? progress.error
   if (failed) throw toServiceError(failed)
   return {
-    request: toRequest(request.data as unknown as RequestJoin),
+    request: toRequest(request.data as unknown as RequestJoin, missing.get(id)),
     items: (items.data as RequestItemRow[]).map((i) => {
       const p = progress.data?.find((x) => x.request_item_id === i.id)
       return { ...i, quantity_ordered: p?.quantity_ordered ?? 0, quantity_left: p?.quantity_left ?? i.quantity }
@@ -90,7 +110,7 @@ export async function getRequest(id: string): Promise<RequestDetail> {
 
 /**
  * Demandes récentes du même service ou du même demandeur (de même nature), pour repérer un achat
- * découpé en plusieurs demandes sous le seuil.
+ * découpé en plusieurs demandes sous le seuil, ou représenté après un refus.
  */
 export async function listRelatedRequests(
   request: Pick<RequestRow, 'id' | 'facility_id' | 'kind' | 'service_id' | 'requested_by' | 'requested_at'>, days: number,
@@ -99,10 +119,10 @@ export async function listRelatedRequests(
   const same = [`requested_by.eq.${request.requested_by}`, ...(request.service_id ? [`service_id.eq.${request.service_id}`] : [])]
   const { data, error } = await getSupabase().from('purchase_requests').select(REQUEST_SELECT)
     .eq('facility_id', request.facility_id).eq('kind', request.kind).neq('id', request.id)
-    .in('status', ['SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'CLOSED']).gte('requested_at', since).or(same.join(','))
+    .in('status', ['SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'CLOSED', 'REFUSED']).gte('requested_at', since).or(same.join(','))
     .order('requested_at', { ascending: false }).limit(50)
   if (error) throw toServiceError(error)
-  return (data as unknown as RequestJoin[]).map(toRequest)
+  return (data as unknown as RequestJoin[]).map((r) => toRequest(r))
 }
 
 function toLines(lines: RequestLineInput[]): Json {

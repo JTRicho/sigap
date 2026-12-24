@@ -6,7 +6,7 @@ import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { useDecideRequest, useRelatedRequests } from '../hooks/usePurchasing'
 import type { Decision, PurchaseRequest } from '../types'
 import { ErrorText, RequestStatusBadge } from './Parts'
-import { needsBoth } from './purchasingChecks'
+import { needsBoth, stillNeededAfter, type Decider } from './purchasingChecks'
 import { formatFcfa } from './purchasingDisplay'
 
 const RELATED_DAYS = 30
@@ -19,7 +19,9 @@ function RelatedRequests({ request }: { request: PurchaseRequest }) {
   if (related.data.length === 0) {
     return <p className="text-sm text-slate-700">Aucune autre demande récente de ce service ou de cette personne ({RELATED_DAYS} jours).</p>
   }
-  const together = related.data.reduce((sum, r) => sum + r.estimated_total, request.estimated_total)
+  // Une demande refusée ne sera pas achetée : on la montre sans la compter.
+  const counted = related.data.filter((r) => r.status !== 'REFUSED')
+  const together = counted.reduce((sum, r) => sum + r.estimated_total, request.estimated_total)
   return (
     <div className="space-y-2 text-sm">
       <h3 className="font-semibold">Autres demandes du même service ou de la même personne, sur {RELATED_DAYS} jours</h3>
@@ -31,7 +33,12 @@ function RelatedRequests({ request }: { request: PurchaseRequest }) {
           </li>
         ))}
       </ul>
-      <p>Avec celle-ci : <strong>{formatFcfa(together)}</strong>.</p>
+      {counted.length > 0 && <p>Avec celle-ci{counted.length < related.data.length && ', sans les refusées'} : <strong>{formatFcfa(together)}</strong>.</p>}
+      {counted.length < related.data.length && (
+        <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-2 text-amber-950">
+          Une demande proche a été refusée récemment. Vérifiez que celle-ci n’est pas la même, représentée.
+        </p>
+      )}
       {!needsBoth(request) && together >= request.approval_threshold && (
         <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-2 text-amber-950">
           Ensemble, ces demandes atteignent le seuil de {formatFcfa(request.approval_threshold)} à partir duquel deux accords sont
@@ -42,24 +49,30 @@ function RelatedRequests({ request }: { request: PurchaseRequest }) {
   )
 }
 
-const CHOICES: { value: Decision; label: string; hint: string }[] = [
-  { value: 'APPROVED', label: 'Valider', hint: 'L’achat peut se faire (après l’autre accord, s’il en faut deux).' },
+const OTHER_CHOICES: { value: Decision; label: string; hint: string }[] = [
   { value: 'CHANGES_REQUESTED', label: 'Renvoyer au demandeur', hint: 'Il corrige puis la renvoie.' },
   { value: 'REFUSED', label: 'Refuser', hint: 'Définitif : il faudrait refaire une demande.' },
 ]
 
 /** Décision du directeur financier ou du directeur. */
-export function DecisionPanel({ request }: { request: PurchaseRequest }) {
+export function DecisionPanel({ request, me }: { request: PurchaseRequest; me: Decider }) {
   const decide = useDecideRequest()
   const [decision, setDecision] = useState<Decision | ''>('')
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   // On décide sur la version qu'on a lue : si elle change à l'écran, il faut le dire et la faire relire.
   const [readVersion, setReadVersion] = useState(request.updated_at)
-  const changed = readVersion !== request.updated_at
+  const changed = readVersion !== request.updated_at && !decide.isPending
   const inFlight = useRef(false)
   const returned = request.status === 'CHANGES_REQUESTED'
-  const choices = returned ? CHOICES.filter((c) => c.value === 'REFUSED') : CHOICES
+  const next = stillNeededAfter(request, me)
+  const choices = returned ? OTHER_CHOICES.filter((c) => c.value === 'REFUSED') : [
+    {
+      value: 'APPROVED' as const, label: 'Valider',
+      hint: `${next ? `Il faudra encore ${next}.` : 'Votre accord suffit : l’achat pourra se faire.'} Vous ne pourrez pas revenir dessus.`,
+    },
+    ...OTHER_CHOICES,
+  ]
   const message = error ?? decide.error?.message
 
   function send() {
@@ -69,7 +82,12 @@ export function DecisionPanel({ request }: { request: PurchaseRequest }) {
     setError(null)
     inFlight.current = true
     decide.mutateAsync({ id: request.id, decision, reason, expectedUpdatedAt: readVersion })
-      .catch(() => undefined).finally(() => { inFlight.current = false })
+      .then((saved) => {
+        // Après son propre renvoi, la même personne garde la possibilité de refuser : écran neuf.
+        setReadVersion(saved.updated_at)
+        setDecision('')
+        setReason('')
+      }, () => undefined).finally(() => { inFlight.current = false })
   }
 
   return (
