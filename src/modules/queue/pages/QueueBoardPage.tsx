@@ -6,6 +6,7 @@ import { ageInYears } from '@/core/format/dates'
 import { moduleColorVar, type ModuleColor } from '@/core/navigation/modules'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { formatTime } from '@/modules/appointments/components/appointmentDisplay'
 import { useEncounterPaidInvoice } from '@/modules/cash/hooks/useCash'
 import { formatWait, ticketPatientName, ticketSexAge } from '../components/queueDisplay'
 import { useCallNext, useNow, useQueueBoard, useQueueList, useTicketAction } from '../hooks/useQueues'
@@ -64,6 +65,16 @@ const QUEUE_COLORS: Record<string, ModuleColor> = {
 
 function UrgentBadge() {
   return <span className="rounded-sm bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white">URGENT</span>
+}
+
+/** Rendez-vous du patient : l'heure prévue et le praticien attendu. */
+function AppointmentLine({ ticket: t }: { ticket: BoardTicket }) {
+  if (!t.appointment_at) return null
+  return (
+    <p className="text-xs font-semibold text-slate-800">
+      Rendez-vous {formatTime(t.appointment_at)}{t.appointment_practitioner_name ? ` · ${t.appointment_practitioner_name}` : ''}
+    </p>
+  )
 }
 
 export interface BoardMessage {
@@ -129,7 +140,13 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
   function handleCallNext() {
     onMessage(null)
     callNext.mutate(queue.id, {
-      onSuccess: (ticket) => !ticket && onMessage({ tone: 'info', text: `Personne n’attend à : ${queue.name}.` }),
+      onSuccess: (ticket) => !ticket && onMessage({
+        tone: 'info',
+        // La base laisse à chaque praticien les patients qui ont rendez-vous avec lui.
+        text: queue.serve_permission === 'consultation.create' && waiting.some((t) => t.appointment_practitioner_id && t.appointment_practitioner_id !== userId)
+          ? 'Les patients qui attendent ont rendez-vous avec un autre praticien. Pour en recevoir un quand même, cliquez sur « Appeler » à côté de son nom.'
+          : `Personne n’attend à : ${queue.name}.`,
+      }),
       onError: (e) => onMessage({ tone: 'error', text: e.message }),
     })
   }
@@ -220,6 +237,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                   {t.status === 'CALLED' ? 'Appelé' : 'En cours'}
                   {t.called_by_name ? ` par ${t.called_by_name}` : ''} · {formatWait(t.status === 'CALLED' ? t.called_at : t.started_at, now)}
                 </p>
+                <AppointmentLine ticket={t} />
                 {/* Un collègue a appelé ce patient puis s'est absenté : on peut le remettre en attente. */}
                 {canServe && t.status === 'CALLED' && t.called_by !== userId && (
                   <button
@@ -255,8 +273,10 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                   </div>
                   <p className="text-slate-600">
                     {ticketSexAge(t)}
-                    {t.reason ? ` · ${t.reason}` : ''}
+                    {/* « Rendez-vous » est déjà dit par la ligne suivante. */}
+                    {t.reason && !(t.appointment_at && t.reason === 'Rendez-vous') ? ` · ${t.reason}` : ''}
                   </p>
+                  <AppointmentLine ticket={t} />
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <span className="text-slate-700" title="Temps depuis l’arrivée dans cette file">{formatWait(t.enqueued_at, now)}</span>

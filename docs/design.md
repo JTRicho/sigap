@@ -45,6 +45,7 @@ bouton principal. On sait où on est d'un coup d'œil.
 | Bloc opératoire | `--color-mod-surgery` | indigo `#4352b0` |
 | Maternité | `--color-mod-maternity` | rose `#c42a78` |
 | Radiologie | `--color-mod-imaging` | olive `#5c6414` |
+| Rendez-vous | `--color-mod-appointment` | brun `#7a4b32` |
 | Hospitalisation | `--color-mod-hospitalization` | prune `#8a3a8f` |
 | Rapports | `--color-mod-report` | ocre `#8f6210` |
 | Administration | `--color-mod-admin` | ardoise `#55606b` |

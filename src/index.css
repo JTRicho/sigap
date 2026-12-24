@@ -31,6 +31,7 @@
  */
 @theme static {
   --color-mod-patients: #3f7a1f;
+  --color-mod-appointment: #7a4b32;
   --color-mod-queue: #1f6fb8;
   --color-mod-vitals: #0b7090;
   --color-mod-consultation: #a94f08;

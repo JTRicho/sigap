@@ -21,6 +21,12 @@ const PATHS = {
       <path d="M16 14.2c2.6.1 4.4 1.6 5 4.3" />
     </>
   ),
+  calendar: (
+    <>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M8 3v4M16 3v4" />
+    </>
+  ),
   queue: (
     <>
       <path d="M9 6h11M9 12h11M9 18h11" />

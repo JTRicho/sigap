@@ -1,0 +1,37 @@
+import type { Database } from '@/core/supabase/database.types'
+
+type Functions = Database['public']['Functions']
+export type AppointmentRow = Database['public']['Tables']['appointments']['Row']
+
+export type AppointmentStatus =
+  | 'SCHEDULED' | 'CONFIRMED' | 'ARRIVED' | 'IN_PROGRESS' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED' | 'RESCHEDULED'
+export type AppointmentType = 'CONSULTATION' | 'FOLLOW_UP' | 'ANTENATAL'
+export type CancelOrigin = 'PATIENT' | 'CLINIC'
+/** Points que la base demande de confirmer avant de donner un rendez-vous. */
+export type ConfirmCode = 'OUTSIDE_HOURS' | 'SLOT_TAKEN' | 'SAME_DAY'
+
+type ListRow = Functions['list_appointments']['Returns'][number]
+type NullableListColumns =
+  | 'notes' | 'phone' | 'confirmed_at' | 'arrived_at' | 'encounter_id' | 'cancel_origin' | 'cancel_reason' | 'cancelled_at'
+  | 'rescheduled_from_id' | 'previous_starts_at' | 'replaced_by_id' | 'replaced_starts_at' | 'seen_by_name' | 'created_by_name'
+/** Un rendez-vous tel que l'agenda le montre (les types générés marquent toutes les colonnes comme remplies). */
+export type Appointment = Omit<ListRow, NullableListColumns | 'status' | 'appointment_type'> & {
+  [K in NullableListColumns]: ListRow[K] | null
+} & { status: AppointmentStatus; appointment_type: AppointmentType }
+
+type PractitionerRow = Functions['bookable_practitioners']['Returns'][number]
+type NullablePractitionerColumns = 'agenda_id' | 'service_id' | 'service_name' | 'slot_minutes' | 'updated_at'
+export interface OpeningHours { weekday: number; start: string; end: string }
+export type Practitioner = Omit<PractitionerRow, NullablePractitionerColumns | 'hours'> & {
+  [K in NullablePractitionerColumns]: PractitionerRow[K] | null
+} & { hours: OpeningHours[] }
+
+export type Slot = Functions['appointment_slots']['Returns'][number]
+
+export interface AppointmentFilter {
+  from?: string
+  to?: string
+  practitionerId?: string
+  patientId?: string
+  appointmentId?: string
+}
