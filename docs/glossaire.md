@@ -240,9 +240,11 @@ le départ ; dossier provisoire pour un patient inconnu.
 | Examen demandé | `imaging_order_items` | `PENDING` → `PERFORMED` → `REPORTED` (brouillon) → `VALIDATED` ; `NOT_DONE` (motif, non facturé, peut être remis à faire) ; côté `LEFT` / `RIGHT` / `BOTH` (les deux : facturé deux fois) |
 | Réalisation | `imaging_performances` | dose, nombre d'images, question de la grossesse, produit de contraste ; côté confirmé ; `REJECTED` = à refaire (motif), l'ancienne reste ; si son compte rendu était validé, il est annulé |
 | Compte rendu | `imaging_reports` | une ligne par version ; brouillon lu par le radiologue seulement ; validé = verrouillé, une correction crée une version avec un motif ; `is_critical` = à signaler tout de suite, avec la personne prévenue |
+| Image ou PDF joint | `imaging_files` | rattaché à une réalisation, visible avec le compte rendu validé ; `ACTIVE`, ou `WITHDRAWN` (retiré avec un motif, plus ouvrable) ; contenu dans l'espace privé `imaging` de Supabase Storage |
 
 Permissions `imaging.` : `view`, `request`, `request_external` (ordonnance extérieure), `perform` (rendez-vous, réalisation), `report` (compte rendu), `manage_catalog`.
-Un examen se réalise une fois payé ou dispensé, sauf demande urgente. Les images ne sont pas enregistrées dans SIGAP.
+Un examen se réalise une fois payé ou dispensé, sauf demande urgente. Le radiologue joint les images utiles au diagnostic (JPEG, PNG ou PDF ; 20 Mo par fichier, 30 fichiers par examen ; un examen refait repart sans image) ; les autres soignants les
+voient avec le compte rendu validé (décision du 24/12/2026).
 
 ## Rendez-vous
 

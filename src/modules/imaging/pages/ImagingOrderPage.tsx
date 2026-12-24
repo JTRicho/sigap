@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useBlocker, useParams, useSearchParams } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
-import { formatDayTime } from '@/core/format/dates'
+import { formatFullDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { safeReturn } from '@/modules/laboratory/components/labPaths'
@@ -54,7 +54,7 @@ export function ImagingOrderPage() {
   const canRequest = useCan('imaging.request')
   const canPerform = useCan('imaging.perform')
   const [cancelling, setCancelling] = useState(false)
-  // Comptes rendus pas encore enregistrés : on prévient avant de quitter la page ou de fermer l'onglet.
+  // Comptes rendus et images pas encore enregistrés : on prévient avant de quitter la page ou de fermer l'onglet.
   const [unsaved, setUnsaved] = useState<string[]>([])
   const onDirty = useCallback((id: string, dirty: boolean) => {
     setUnsaved((ids) => (ids.includes(id) === dirty ? ids : dirty ? [...ids, id] : ids.filter((x) => x !== id)))
@@ -98,10 +98,12 @@ export function ImagingOrderPage() {
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
               <div role="alertdialog" aria-modal="true" aria-labelledby="unsaved-title" className="max-w-md space-y-3 rounded-sm bg-white p-5"
                 onKeyDown={(e) => { if (e.key === 'Escape') blocker.reset() }}>
-                <p id="unsaved-title" className="font-semibold text-slate-900">Le compte rendu n’est pas enregistré. Si vous quittez, votre texte sera perdu.</p>
+                <p id="unsaved-title" className="font-semibold text-slate-900">{unsaved.some((x) => !x.endsWith(':files'))
+                  ? `Le compte rendu n’est pas enregistré${unsaved.some((x) => x.endsWith(':files')) ? ' et des fichiers choisis ne sont pas encore joints' : ''}. Si vous quittez, votre texte sera perdu.`
+                  : 'Les fichiers choisis ne sont pas encore tous joints au dossier. Si vous quittez, l’envoi s’arrête.'}</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="module" autoFocus onClick={() => blocker.reset()}>Rester et enregistrer</Button>
-                  <Button variant="outline" onClick={() => blocker.proceed()}>Quitter sans enregistrer</Button>
+                  <Button variant="module" autoFocus onClick={() => blocker.reset()}>{unsaved.some((x) => !x.endsWith(':files')) ? 'Rester et enregistrer' : 'Rester sur la page'}</Button>
+                  <Button variant="outline" onClick={() => blocker.proceed()}>{unsaved.some((x) => !x.endsWith(':files')) ? 'Quitter sans enregistrer' : 'Quitter sans joindre'}</Button>
                 </div>
               </div>
             </div>
@@ -135,17 +137,17 @@ export function ImagingOrderPage() {
           </div>
           <dl className="grid grid-cols-[12rem_1fr] gap-y-1 text-sm">
             <dt className="text-slate-600">Demandée le</dt>
-            <dd>{formatDayTime(order.requested_at)}{order.prescriber_name ? ` par ${order.prescriber_name}` : ''}</dd>
+            <dd>{formatFullDayTime(order.requested_at)}{order.prescriber_name ? ` par ${order.prescriber_name}` : ''}</dd>
             {order.external_contact && (<><dt className="text-slate-600">Téléphone du prescripteur</dt><dd>{order.external_contact}</dd></>)}
             <dt className="text-slate-600">Motif</dt>
             <dd className="whitespace-pre-line">{order.clinical_info}</dd>
             {order.scheduled_at && !(canPerform && hasPending) && (
               <><dt className="text-slate-600">Rendez-vous</dt>
-                <dd>{formatDayTime(order.scheduled_at)}{order.schedule_note ? ` : ${order.schedule_note}` : ''}</dd></>
+                <dd>{formatFullDayTime(order.scheduled_at)}{order.schedule_note ? ` : ${order.schedule_note}` : ''}</dd></>
             )}
             {order.status === 'CANCELLED' ? (
               <><dt className="text-slate-600">Annulée le</dt>
-                <dd>{order.cancelled_at ? formatDayTime(order.cancelled_at) : ''} : {order.cancel_reason}</dd></>
+                <dd>{order.cancelled_at ? formatFullDayTime(order.cancelled_at) : ''} : {order.cancel_reason}</dd></>
             ) : (
               <><dt className="text-slate-600">Paiement</dt>
                 <dd>

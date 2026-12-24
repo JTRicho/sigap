@@ -28,6 +28,10 @@ export interface ImagingExamChoice {
 
 export type ImagingOrderRow = Tables['imaging_orders']['Row']
 
+/** Image ou PDF joint à une réalisation ; WITHDRAWN : retiré, plus ouvrable, motif gardé. */
+export type ImagingFile = Pick<Tables['imaging_files']['Row'],
+  'id' | 'performance_id' | 'storage_path' | 'file_name' | 'mime_type' | 'size_bytes' | 'status' | 'added_at' | 'withdrawn_at' | 'withdraw_reason'>
+
 export interface ImagingOrderItem {
   id: string
   status: ImagingItemStatus
@@ -40,6 +44,11 @@ export interface ImagingOrderItem {
   preparation: string | null
   /** Compte rendu validé en vigueur signalé « résultat grave ». */
   critical: boolean
+  /** Conclusion du compte rendu validé en vigueur. */
+  conclusion: string | null
+  performance_id: string | null
+  /** Fichiers joints, du plus ancien au plus récent (retirés et anciennes réalisations compris). */
+  files: ImagingFile[]
 }
 
 /** Demande d'imagerie avec ses examens. */
@@ -66,7 +75,6 @@ export type ImagingExam = Tables['imaging_exams']['Row']
 
 export interface ImagingItemDetail extends ImagingOrderItem {
   updated_at: string
-  performance_id: string | null
   exam: Pick<ImagingExam, 'modality' | 'uses_radiation' | 'uses_contrast' | 'report_technique' | 'report_findings' | 'report_conclusion'>
   /** De la plus ancienne à la plus récente. */
   performances: ImagingPerformance[]

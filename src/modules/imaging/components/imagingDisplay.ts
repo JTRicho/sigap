@@ -45,3 +45,6 @@ export const ITEM_STATUS_LABELS: Record<ImagingItemStatus, string> = {
   VALIDATED: 'Compte rendu validé',
   NOT_DONE: 'Non réalisé',
 }
+
+/** Demandes lues pour l'encadré du dossier du patient. */
+export const PATIENT_ORDERS_LIMIT = 50

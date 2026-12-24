@@ -133,6 +133,25 @@ export function useCorrectReport() {
   return useImagingMutation(service.correctReport)
 }
 
+export function useAttachFile() {
+  return useImagingMutation(service.attachFile)
+}
+export function useWithdrawFile() {
+  return useImagingMutation(service.withdrawFile)
+}
+
+/** Fichier ouvert à l'écran : gardé une minute (allers-retours entre images), hors de « imaging » pour ne pas être rechargé. */
+export function useImagingFile(path: string) {
+  return useQuery({
+    queryKey: ['imaging-file', path],
+    queryFn: () => service.downloadFile(path),
+    staleTime: Infinity,
+    gcTime: 60_000,
+    retry: false,
+    networkMode: 'always',
+  })
+}
+
 export function useImagingCatalog() {
   return useQuery({ queryKey: imagingKeys.catalog, queryFn: service.listCatalogExams })
 }

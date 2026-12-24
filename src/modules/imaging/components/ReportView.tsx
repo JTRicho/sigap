@@ -1,4 +1,4 @@
-import { formatDayTime } from '@/core/format/dates'
+import { formatFullDayTime } from '@/core/format/dates'
 import type { ImagingReport } from '../types'
 
 /** Lecture d'un compte rendu validé. */
@@ -15,7 +15,7 @@ export function ReportView({ report, cancelled = false, replaced = false }: { re
       <div><h5 className="font-semibold">Résultats</h5><p className="whitespace-pre-line">{report.findings}</p></div>
       <div><h5 className="font-semibold">Conclusion</h5><p className="whitespace-pre-line font-medium">{report.conclusion}</p></div>
       {report.validated_at && (
-        <p className="text-xs text-slate-600">Validé le {formatDayTime(report.validated_at)}{report.validated_by_name ? ` par ${report.validated_by_name}` : ''}</p>
+        <p className="text-xs text-slate-600">Validé le {formatFullDayTime(report.validated_at)}{report.validated_by_name ? ` par ${report.validated_by_name}` : ''}</p>
       )}
     </div>
   )

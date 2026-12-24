@@ -8,6 +8,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { safeReturn } from '@/modules/laboratory/components/labPaths'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
+import { reportedFiles } from '../components/fileRules'
 import { examLabel } from '../components/imagingDisplay'
 import { imagingOrderPath } from '../components/imagingPaths'
 import { currentReport } from '../components/reportRules'
@@ -21,6 +22,7 @@ function ItemReport({ item }: { item: ImagingItemDetail }) {
   const report = currentReport(item)
   const previous = item.reports.findLast((r) => r.validated_at !== null && r.version < item.version)
   const performance = item.performances.find((p) => p.id === item.performance_id)
+  const files = reportedFiles(item).length
   return (
     <section className="space-y-1.5">
       <h3 className="break-after-avoid border-b border-slate-400 font-semibold">{examLabel(item.exam_name, item.side)}</h3>
@@ -43,6 +45,7 @@ function ItemReport({ item }: { item: ImagingItemDetail }) {
           {report.technique && <div><h4 className="font-semibold">Technique</h4><p className="whitespace-pre-line">{report.technique}</p></div>}
           <div><h4 className="font-semibold">Résultats</h4><p className="whitespace-pre-line">{report.findings}</p></div>
           <div className="break-inside-avoid"><h4 className="font-semibold">Conclusion</h4><p className="whitespace-pre-line font-medium">{report.conclusion}</p></div>
+          {files > 0 && <p className="text-xs text-slate-700">{files === 1 ? '1 image ou document joint' : `${files} images ou documents joints`} au dossier du patient dans SIGAP.</p>}
           <p className="text-xs text-slate-700">
             Validé le {report.validated_at ? formatFullDayTime(report.validated_at) : ''}{report.validated_by_name ? ` par ${report.validated_by_name}` : ''}
           </p>
