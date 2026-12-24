@@ -283,6 +283,16 @@ describe('demandes d’achat', () => {
     await waitFor(() => expect(service.updateRequest.mock.calls[0][0]).toMatchObject({ expectedUpdatedAt: 'v2' }))
   })
 
+  it('relecture impossible : la modification ne part pas d’une copie ancienne', async () => {
+    loginAs(ACCUEIL)
+    renderAt('/achats/demandes/r1')
+    const link = await screen.findByRole('link', { name: 'Modifier la demande' })
+    service.getRequest.mockRejectedValue(new ServiceError('Une erreur est survenue.', '22023'))
+    await userEvent.click(link)
+    expect(await screen.findByRole('alert', {}, { timeout: 8000 })).toHaveTextContent('Une erreur est survenue.')
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+  }, 10000)
+
   it('un autre ne modifie pas la demande', async () => {
     loginAs(DIRECTEUR)
     renderAt('/achats/demandes/r1/modifier')

@@ -124,6 +124,9 @@ export function PurchaseRequestFormPage() {
   const { user } = useAuth()
   const pharmacist = useCan('pharmacy.manage_stock')
   const existing = useRequest(requestId, true)
+  // Ouvre la saisie à la première relecture réussie, et ne la referme plus.
+  const [opened, setOpened] = useState(false)
+  if (!opened && existing.isFetchedAfterMount && existing.isSuccess && !existing.isFetching) setOpened(true)
   if (!requestId) {
     const kind: PurchaseKind = params.get('type') === 'sante' ? 'HEALTH' : 'GENERAL'
     if (kind === 'HEALTH' && !pharmacist) {
@@ -133,7 +136,7 @@ export function PurchaseRequestFormPage() {
   }
   // On attend la relecture : partir d'une copie ancienne ferait refuser toute la saisie à l'envoi.
   // Une fois ouverte, la saisie reste à l'écran même si une relecture échoue.
-  if (!existing.data || !existing.isFetchedAfterMount) {
+  if (!opened || !existing.data) {
     return (
       <PurchasingPage title="Achats : modifier une demande">
         {existing.isError ? <ErrorText>{existing.error.message}</ErrorText> : <p className="text-slate-600">Chargement…</p>}
@@ -220,8 +223,9 @@ function RequestForm({ kind, existing }: { kind: PurchaseKind; existing: Request
     const sent = r
       ? update.mutateAsync({ ...input, id: r.id, expectedUpdatedAt: r.updated_at })
       : submit.mutateAsync({ ...input, facilityId, kind, submissionId })
-    sent.then((saved) => navigate(`/achats/demandes/${saved.id}`, { replace: true }), () => undefined)
-      .finally(() => { inFlight.current = false })
+    sent.then((saved) => navigate(`/achats/demandes/${saved.id}`, { replace: true }),
+      // Seulement après un échec : enregistrée, la demande ne repart pas pendant le changement d'écran.
+      () => { inFlight.current = false })
   }
 
   const title = r ? `Achats : modifier la demande ${r.request_number}`

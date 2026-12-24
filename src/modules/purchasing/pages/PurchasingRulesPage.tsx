@@ -36,7 +36,7 @@ function SettingsForm({ settings, onDone }: { settings: PurchasingSettings; onDo
       <TextField label="Deux accords à partir de (FCFA)" inputMode="numeric" value={threshold} disabled={save.isPending} onChange={(e) => setThreshold(numberInput(e.target.value))} />
       <TextField label="Dépassement toléré à la commande (%)" inputMode="numeric" value={tolerance} disabled={save.isPending} onChange={(e) => setTolerance(numberInput(e.target.value))} />
       <TextField label="Nombre de devis à comparer" inputMode="numeric" value={quotes} disabled={save.isPending} onChange={(e) => setQuotes(numberInput(e.target.value))} />
-      <p className="text-xs text-slate-600">Le nouveau seuil vaut pour les demandes envoyées ou modifiées après ce réglage. La tolérance et le nombre de devis changent tout de suite, pour toutes les commandes à venir.</p>
+      <p className="text-xs text-slate-600">Pour les deux accords, le nouveau seuil vaut pour les demandes envoyées ou modifiées après ce réglage. Pour les devis à comparer et la tolérance, le réglage vaut tout de suite, pour toutes les commandes à venir.</p>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>{save.isPending ? 'Enregistrement…' : 'Enregistrer'}</Button>
