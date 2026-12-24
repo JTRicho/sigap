@@ -1,16 +1,20 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useAlerts, useProposals } from '../hooks/useHr'
+import { useTeam } from '../hooks/useSchedule'
 
 const LINKS = [
   { to: '/personnel/annuaire', label: 'Annuaire', anyOf: ['hr.self'] },
   { to: '/personnel/mon-dossier', label: 'Mon dossier', anyOf: ['hr.self'] },
+  { to: '/personnel/planning', label: 'Planning', anyOf: ['hr.self'] },
+  { to: '/personnel/pointage', label: 'Pointage', anyOf: ['hr.self'] },
+  { to: '/personnel/presences', label: 'Présences', anyOf: ['hr.view'] },
   { to: '/personnel/dossiers', label: 'Dossiers', anyOf: ['hr.view', 'hr.view_salary'] },
   { to: '/personnel/contrats', label: 'Contrats à valider', anyOf: ['hr.view_salary'] },
   { to: '/personnel/alertes', label: 'À faire', anyOf: ['hr.view'] },
-  { to: '/personnel/reglages', label: 'Postes et primes', anyOf: ['hr.view'] },
+  { to: '/personnel/reglages', label: 'Réglages', anyOf: ['hr.view'] },
 ]
 
 function HrNav() {
@@ -19,13 +23,15 @@ function HrNav() {
   const can = (code: string) => user?.permissions.includes(code) ?? false
   // Chacun ne voit compter que ce qui attend sa propre action.
   const proposals = useProposals(facilityId, can('hr.validate'))
+  // Un responsable d'équipe n'a pas de rôle à part : c'est le dossier de ses agents qui le désigne.
+  const team = useTeam(facilityId)
   const alerts = useAlerts(facilityId, can('hr.manage'))
   const notes: Record<string, number> = {
     '/personnel/contrats': proposals.data?.filter((p) => !p.is_mine && p.recorded_by !== user?.userId).length ?? 0, '/personnel/alertes': alerts.data?.length ?? 0,
   }
   return (
     <nav aria-label="Personnel" className="-mt-1 mb-4 flex flex-wrap gap-1 border-b border-slate-200">
-      {LINKS.filter((l) => l.anyOf.some(can)).map((l) => (
+      {LINKS.filter((l) => l.anyOf.some(can) || (l.to === '/personnel/presences' && (team.data?.length ?? 0) > 0)).map((l) => (
         <NavLink key={l.to} to={l.to}
           className={({ isActive }) => `-mb-px border-b-2 px-3 py-1.5 text-sm ${isActive
             ? 'border-(--mod) font-semibold text-(--mod)' : 'border-transparent text-slate-700 hover:text-slate-900'}`}>
@@ -61,3 +67,13 @@ export function Section({ id, title, action, children }: { id: string; title: st
 }
 
 export const FORM = 'max-w-4xl space-y-3 rounded-sm border border-slate-300 p-3'
+
+/** Formulaire ouvert depuis une ligne d'une longue liste : la page remonte jusqu'à lui, le clavier aussi, à chaque nouvel `on`. */
+export function Reveal({ on, children }: { on: unknown; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true })
+    ref.current?.scrollIntoView?.({ block: 'center' })
+  }, [on])
+  return <div ref={ref} tabIndex={-1} className="outline-none">{children}</div>
+}

@@ -7,6 +7,7 @@ import { Hint, Loaded } from '@/modules/accounting/components/Parts'
 import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { CATEGORY_LABELS, options } from '../components/hrDisplay'
 import { FORM, HrPage, Section } from '../components/Parts'
+import { ShiftTypes } from '../components/ShiftTypes'
 import { useSubmit } from '../components/useSubmit'
 import { useAllowanceTypes, usePositions, useSaveAllowanceType, useSavePosition } from '../hooks/useHr'
 import type { AllowanceType, Position, PositionCategory } from '../types'
@@ -67,7 +68,7 @@ function AllowanceForm({ type, onDone }: { type: AllowanceType | null; onDone: (
   )
 }
 
-/** Listes communes à toute l'organisation : postes et primes fixes. */
+/** Listes communes à toute l'organisation : postes, primes fixes et horaires. */
 export function SettingsPage() {
   const canManage = useCan('hr.manage')
   const positions = usePositions()
@@ -75,7 +76,7 @@ export function SettingsPage() {
   const [position, setPosition] = useState<string | null>(null)
   const [allowance, setAllowance] = useState<string | null>(null)
   return (
-    <HrPage title="postes et primes">
+    <HrPage title="réglages">
       <div className="space-y-6">
         <Hint><p>La catégorie suit la convention collective : elle servira pour l’essai, le préavis et la paie. Un poste ou une prime qui ne sert plus se retire de la liste sans rien changer aux dossiers existants.</p></Hint>
         <Section id="postes" title="Postes" action={canManage && position === null && <Button variant="outline" onClick={() => setPosition('new')}>Ajouter un poste</Button>}>
@@ -116,6 +117,7 @@ export function SettingsPage() {
             )}
           </Loaded>
         </Section>
+        <ShiftTypes canManage={canManage} />
       </div>
     </HrPage>
   )

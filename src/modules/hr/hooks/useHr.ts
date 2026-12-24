@@ -46,7 +46,8 @@ export function useContracts(employeeId: string) {
   return useQuery({ queryKey: [root, 'contracts', employeeId], queryFn: () => service.listContracts(employeeId), refetchOnMount: 'always' })
 }
 
-function useAction<I, O>(mutationFn: (input: I) => Promise<O>) {
+/** Action qui rafraîchit tous les écrans du personnel. */
+export function useAction<I, O>(mutationFn: (input: I) => Promise<O>) {
   const client = useQueryClient()
   return useMutation({ mutationFn, onSettled: () => client.invalidateQueries({ queryKey: [root] }) })
 }
