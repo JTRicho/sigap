@@ -1,0 +1,102 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as service from '../services/purchasingService'
+import type { PurchaseRequest, RequestView } from '../types'
+
+export const purchasingKeys = {
+  all: ['purchasing'] as const,
+  requests: (facilityId: string, view: RequestView, since: string) => ['purchasing', 'requests', facilityId, view, since] as const,
+  request: (id: string) => ['purchasing', 'request', id] as const,
+  related: (id: string, updatedAt: string, days: number) => ['purchasing', 'related', id, updatedAt, days] as const,
+  services: (facilityId: string) => ['purchasing', 'services', facilityId] as const,
+  products: ['purchasing', 'products'] as const,
+  needs: (facilityId: string) => ['purchasing', 'needs', facilityId] as const,
+  settings: ['purchasing', 'settings'] as const,
+  suppliers: ['purchasing', 'suppliers'] as const,
+}
+
+export function useRequests(facilityId: string, view: RequestView, since: string) {
+  // La période ne compte que pour les demandes terminées.
+  const from = view === 'ENDED' ? since : ''
+  return useQuery({
+    queryKey: purchasingKeys.requests(facilityId, view, from),
+    queryFn: () => service.listRequests({ facilityId, view, since: from }),
+    enabled: facilityId !== '',
+  })
+}
+
+/** `fresh` : relit toujours à l'ouverture (pour modifier, on ne part pas d'une copie en mémoire). */
+export function useRequest(id: string, fresh = false) {
+  return useQuery({
+    queryKey: purchasingKeys.request(id), queryFn: () => service.getRequest(id), enabled: id !== '',
+    refetchOnMount: fresh ? 'always' : true,
+  })
+}
+
+export function useRelatedRequests(request: PurchaseRequest, days: number) {
+  return useQuery({
+    queryKey: purchasingKeys.related(request.id, request.updated_at, days),
+    queryFn: () => service.listRelatedRequests(request, days),
+  })
+}
+
+export function useServices(facilityId: string) {
+  return useQuery({ queryKey: purchasingKeys.services(facilityId), queryFn: () => service.listServices(facilityId), enabled: facilityId !== '' })
+}
+
+export function useHealthProducts(enabled: boolean) {
+  return useQuery({ queryKey: purchasingKeys.products, queryFn: service.listHealthProducts, enabled })
+}
+
+export function usePurchaseNeeds(facilityId: string, enabled: boolean) {
+  return useQuery({ queryKey: purchasingKeys.needs(facilityId), queryFn: () => service.listPurchaseNeeds(facilityId), enabled: enabled && facilityId !== '' })
+}
+
+export function useSettings() {
+  return useQuery({ queryKey: purchasingKeys.settings, queryFn: service.getSettings })
+}
+
+export function useSuppliers() {
+  return useQuery({ queryKey: purchasingKeys.suppliers, queryFn: service.listSuppliers })
+}
+
+// Rechargé après succès ET après refus : un refus vient souvent de données périmées à l'écran.
+function useInvalidate() {
+  const queryClient = useQueryClient()
+  return () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: purchasingKeys.all }),
+    // Même table de fournisseurs que la pharmacie.
+    queryClient.invalidateQueries({ queryKey: ['pharmacy', 'suppliers'] }),
+  ])
+}
+
+export function useSubmitRequest() {
+  return useMutation({ mutationFn: service.submitRequest, onSettled: useInvalidate() })
+}
+
+export function useUpdateRequest() {
+  return useMutation({ mutationFn: service.updateRequest, onSettled: useInvalidate() })
+}
+
+export function useCancelRequest() {
+  return useMutation({ mutationFn: service.cancelRequest, onSettled: useInvalidate() })
+}
+
+export function useCloseRequest() {
+  return useMutation({ mutationFn: service.closeRequest, onSettled: useInvalidate() })
+}
+
+export function useDecideRequest() {
+  return useMutation({ mutationFn: service.decideRequest, onSettled: useInvalidate() })
+}
+
+export function useSaveSettings() {
+  return useMutation({ mutationFn: service.saveSettings, onSettled: useInvalidate() })
+}
+
+export function useSaveSupplier() {
+  return useMutation({ mutationFn: service.saveSupplier, onSettled: useInvalidate() })
+}
+
+export function useSetPaymentDays() {
+  return useMutation({ mutationFn: service.setPaymentDays, onSettled: useInvalidate() })
+}

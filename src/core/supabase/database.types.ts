@@ -7390,6 +7390,11 @@ isOneToOne: false
               "can_receive": boolean,"description": string,"expected_on": string,"line_number": number,"order_date": string,"order_id": string,"order_item_id": string,"order_number": string,"quantity_left": number,"quantity_ordered": number,"quantity_received": number,"requester_name": string,"supplier_name": string,"unit_label": string
             }[]
                            },
+"purchase_missing_approvals":
+{ Args: { "p_request_ids": (string)[] }; Returns: {
+              "missing": (string)[],"request_id": string,"requested_by_direction": boolean
+            }[]
+                           },
 "purchase_order_progress":
 { Args: { "p_order_id": string }; Returns: {
               "line_number": number,"order_item_id": string,"units_left": number,"units_ordered": number,"units_received": number

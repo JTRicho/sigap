@@ -1,0 +1,41 @@
+import type { ReactNode } from 'react'
+import { ModulePage } from '@/core/ui/ModulePage'
+import { PurchasingNav } from './PurchasingNav'
+import { REQUEST_STATUS_LABELS } from './purchasingDisplay'
+
+type Tone = 'red' | 'amber' | 'slate' | 'green'
+
+const TONES: Record<Tone, string> = {
+  red: 'bg-red-100 text-red-900',
+  amber: 'bg-amber-100 text-amber-900',
+  slate: 'bg-slate-100 text-slate-800',
+  green: 'bg-emerald-100 text-emerald-900',
+}
+
+/** Petite pastille de texte (jamais la couleur seule : le mot dit l'état). */
+export function Badge({ tone, children }: { tone: Tone; children: string }) {
+  return <span className={`inline-block rounded-sm px-1.5 py-0.5 text-xs font-medium ${TONES[tone]}`}>{children}</span>
+}
+
+const REQUEST_TONES: Record<string, Tone> = {
+  SUBMITTED: 'amber', CHANGES_REQUESTED: 'amber', APPROVED: 'green', REFUSED: 'red', CANCELLED: 'slate', CLOSED: 'slate',
+}
+
+export function RequestStatusBadge({ status, mine = false }: { status: string; mine?: boolean }) {
+  const label = mine && status === 'CHANGES_REQUESTED' ? 'À revoir par vous' : REQUEST_STATUS_LABELS[status] ?? status
+  return <Badge tone={REQUEST_TONES[status] ?? 'slate'}>{label}</Badge>
+}
+
+/** Cadre commun des écrans des achats : bandeau et onglets. */
+export function PurchasingPage({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <ModulePage color="purchasing" icon="cart" title={title}>
+      <PurchasingNav />
+      {children}
+    </ModulePage>
+  )
+}
+
+export function ErrorText({ children }: { children: ReactNode }) {
+  return <p role="alert" className="text-sm text-red-800">{children}</p>
+}

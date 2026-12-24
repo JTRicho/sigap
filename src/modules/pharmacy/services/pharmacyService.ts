@@ -135,6 +135,21 @@ export async function listSuppliers(): Promise<SupplierRow[]> {
   return data
 }
 
+/** Fournisseurs tenus par les achats, que la pharmacie peut ajouter aux siens (suspendus exclus). */
+export async function listPurchasingSuppliers(): Promise<Pick<SupplierRow, 'id' | 'name'>[]> {
+  const { data, error } = await getSupabase().from('pharmacy_suppliers').select('id, name')
+    .eq('supplies_health_products', false).neq('status', 'SUSPENDED').order('name')
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Ajoute aux fournisseurs de la pharmacie un fournisseur déjà connu des achats ; il reste à agréer. */
+export async function addHealthSupplier(supplierId: string): Promise<SupplierRow> {
+  const { data, error } = await getSupabase().rpc('add_health_supplier', { p_supplier_id: supplierId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
 export async function saveSupplier(input: SupplierInput): Promise<SupplierRow> {
   const { data, error } = await getSupabase().rpc('save_pharmacy_supplier', {
     p_id: input.id as string,

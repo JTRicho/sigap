@@ -3,29 +3,67 @@ import { useCan } from '@/core/auth/useAuth'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { SelectField } from '@/core/ui/SelectField'
 import { Badge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
 import { SupplierForm } from '../components/SupplierForm'
 import { canDeliver, SUPPLIER_STATUS_LABELS, SUPPLIER_TYPE_LABELS } from '../components/pharmacyDisplay'
-import { useSuppliers } from '../hooks/usePharmacy'
+import { useAddHealthSupplier, usePurchasingSuppliers, useSuppliers } from '../hooks/usePharmacy'
+import type { SupplierRow } from '../types'
 
-/** Peut-il livrer aujourd'hui ? Agréé ET justificatif encore valable. */
+/** Fournisseur déjà connu des achats : on l'ajoute au lieu de le créer une seconde fois. */
+function AddKnownSupplier({ onAdded, onCancel }: { onAdded: (supplier: SupplierRow) => void; onCancel: () => void }) {
+  const known = usePurchasingSuppliers(true)
+  const add = useAddHealthSupplier()
+  const [id, setId] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  if (known.isPending) return <p className="text-slate-600">Chargement…</p>
+  const message = known.error?.message ?? error ?? add.error?.message
+  return (
+    <form noValidate aria-label="Reprendre un fournisseur des achats" className="max-w-xl space-y-3 rounded-sm border border-slate-200 p-4" onSubmit={(e) => {
+      e.preventDefault()
+      if (add.isPending) return
+      if (!id) return setError('Choisissez le fournisseur.')
+      setError(null)
+      add.mutateAsync(id).then(onAdded, () => undefined)
+    }}>
+      <SelectField label="Fournisseur connu des achats" value={id} disabled={add.isPending}
+        placeholder={known.data?.length === 0 ? '— aucun fournisseur à reprendre —' : '— choisir —'}
+        options={(known.data ?? []).map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setId(e.target.value)} />
+      <p className="text-xs text-slate-600">Il passe dans vos fournisseurs « à agréer » : sa fiche s’ouvre pour noter son agrément. C’est ensuite vous qui la tenez : les achats ne pourront plus changer que son délai de paiement.</p>
+      {message && <p role="alert" className="text-sm text-red-800">{message}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" variant="module" disabled={add.isPending}>{add.isPending ? 'Enregistrement…' : 'Ajouter à mes fournisseurs'}</Button>
+        {!add.isPending && <Button variant="outline" onClick={onCancel}>Annuler</Button>}
+      </div>
+    </form>
+  )
+}
+
 /** Fournisseurs de la pharmacie, avec leur agrément ; création et modification par le pharmacien. */
 export function PharmacySuppliersPage() {
   const suppliers = useSuppliers()
   const canEdit = useCan('pharmacy.manage_catalog')
-  const [editing, setEditing] = useState<string | 'new' | null>(null)
+  const [editing, setEditing] = useState<string | 'new' | 'known' | null>(null)
+  // Fiche tout juste reprise des achats : pas encore dans la liste relue.
+  const [added, setAdded] = useState<SupplierRow | null>(null)
   const today = todayIso()
-  const editedSupplier = suppliers.data?.find((s) => s.id === editing) ?? null
+  const editedSupplier = suppliers.data?.find((s) => s.id === editing) ?? (added?.id === editing ? added : null)
 
   return (
     <ModulePage color="pharmacy" icon="pill" title="Pharmacie : fournisseurs">
       <PharmacyNav />
       <div className="space-y-4">
         {canEdit && editing === null && (
-          <Button variant="module" icon="plus" onClick={() => setEditing('new')}>Nouveau fournisseur</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="module" icon="plus" onClick={() => setEditing('new')}>Nouveau fournisseur</Button>
+            <Button variant="outline" onClick={() => setEditing('known')}>Reprendre un fournisseur des achats</Button>
+          </div>
         )}
-        {canEdit && editing !== null && (
+        {canEdit && editing === 'known' && (
+          <AddKnownSupplier onCancel={() => setEditing(null)} onAdded={(s) => { setAdded(s); setEditing(s.id) }} />
+        )}
+        {canEdit && editing !== null && editing !== 'known' && (
           <SupplierForm key={editing} supplier={editing === 'new' ? null : editedSupplier}
             onCancel={() => setEditing(null)} onSaved={() => setEditing(null)} />
         )}

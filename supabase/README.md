@@ -311,6 +311,7 @@ Demande (DA) → validation → devis → commande (BC) → réception. Personne
 | `add_health_supplier(id)` | le pharmacien prend un de ces fournisseurs dans sa liste, à agréer |
 | `submit_` / `update_` / `cancel_purchase_request` | le demandeur (`purchasing.request`) ; produits de santé : le pharmacien seulement |
 | `decide_purchase_request(id, décision, motif, version)` | `APPROVED`, `REFUSED`, `CHANGES_REQUESTED` ; finances ou direction, les deux à partir du seuil |
+| `purchase_missing_approvals(ids)` | lecture : accords encore attendus (finances, direction) par demande, pour les écrans |
 | `record_` / `withdraw_purchase_quote` | devis, dès que la demande est soumise ; un nouveau remplace l'ancien (`purchasing.order`) |
 | `create_purchase_order(...)` | prix hors taxes et taux par ligne, total affiché obligatoire ; `TO_APPROVE` si le montant validé est dépassé de plus que la tolérance |
 | `decide_purchase_order(...)`, `end_` / `reopen_purchase_order(id, motif)` | valider le dépassement ; annuler (rien reçu) ou solder (reçue en partie) ; rouvrir une commande soldée trop tôt |
