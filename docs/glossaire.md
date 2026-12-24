@@ -273,6 +273,22 @@ Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `mana
 
 Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_high` (direction), `order`, `receive` (livraisons à la place du demandeur), `manage_suppliers`, `manage_settings`.
 
+## Comptabilité
+
+| Terme (interface) | Table | Notes |
+| --- | --- | --- |
+| Réglages | `accounting_settings` | date de départ, TVA des fournisseurs récupérable ou non |
+| Compte | `accounting_accounts` | plan SYSCOHADA ; un compte de regroupement ne reçoit pas d'écriture ; `auxiliary_type` : le compte demande un tiers (`PATIENT`, `INSURER`, `SUPPLIER`) |
+| Compte par défaut | `accounting_mappings` | compte utilisé par les écritures automatiques, par usage |
+| Journal | `accounting_journals` | `VE` ventes, `AC` achats, `CA` caisse, `MM` mobile money, `BQ` banque, `OD` opérations diverses, `AN` soldes de départ ; pas de saisie dans `VE` et `AC` |
+| Exercice, mois | `fiscal_years`, `accounting_periods` | mois `OPEN` ou `CLOSED` |
+| Écriture | `accounting_entries` | `origin` `AUTO` ou `MANUAL` ; `TO_VALIDATE` → `POSTED` (seule à compter) ou `REFUSED`, `CANCELLED` ; numéro par journal et par exercice, par exemple VE-2026-000001 |
+| Ligne d'écriture | `accounting_entry_lines` | débit ou crédit, en FCFA entiers |
+| Contre-passation | `reversal_of_entry_id`, `reversed_by_entry_id` | écriture inverse qui annule une écriture validée |
+| Document en échec | `accounting_posting_errors` | raison pour laquelle un document n'a pas pu être comptabilisé |
+
+Permissions `accounting.` : `view` (comptable, directeur financier, directeur, auditeur), `record` et `manage_accounts` (comptable), `validate` et `close` (directeur financier).
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |

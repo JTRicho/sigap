@@ -944,3 +944,11 @@ values
    'APPROVED', '00000000-0000-4000-8000-000000001020', now(), false, 30),
   ('00000000-0000-4000-8000-000000000001', 'Équipement Démo (fictif)', 'OTHER', 'Cotonou (adresse fictive)', '+229 00 00 00 02',
    'APPROVED', '00000000-0000-4000-8000-000000001020', now(), false, null);
+
+-- -----------------------------------------------------------------------------
+-- Comptabilité : démarrée au 1er janvier de cette année, plan SYSCOHADA de départ.
+-- -----------------------------------------------------------------------------
+select app.install_accounting('00000000-0000-4000-8000-000000000001');
+insert into public.accounting_settings (organization_id, start_date)
+values ('00000000-0000-4000-8000-000000000001', date_trunc('year', current_date)::date);
+select app.create_fiscal_year('00000000-0000-4000-8000-000000000001', date_trunc('year', current_date)::date);
