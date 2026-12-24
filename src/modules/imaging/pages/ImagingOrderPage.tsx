@@ -12,7 +12,10 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { paymentDisplay } from '../components/imagingDisplay'
 import { ItemCard } from '../components/ItemCard'
 import { OrderStatusBadge } from '../components/OrderStatusBadge'
+import { imagingOrderPath, imagingReportPath } from '../components/imagingPaths'
 import { ScheduleSection } from '../components/ScheduleSection'
+import { SeenPanel } from '../components/SeenPanel'
+import { itemsToRead } from '../components/seenRules'
 import { useCancelImagingOrder, useImagingBilling, useImagingOrder } from '../hooks/useImaging'
 import type { ImagingOrderStatus, ImagingPriority } from '../types'
 
@@ -46,7 +49,7 @@ function CancelForm({ orderId, onDone }: { orderId: string; onDone: () => void }
 export function ImagingOrderPage() {
   const { orderId = '' } = useParams()
   const [params] = useSearchParams()
-  const { data: order, isPending, isError, error } = useImagingOrder(orderId)
+  const { data: order, isPending, isError, error, isFetching, refetch } = useImagingOrder(orderId)
   const billing = useImagingBilling(orderId, order != null)
   const canRequest = useCan('imaging.request')
   const canPerform = useCan('imaging.perform')
@@ -103,6 +106,12 @@ export function ImagingOrderPage() {
               </div>
             </div>
           )}
+          {isError && (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-sm font-semibold text-red-800">
+              Demande non actualisée, elle a peut-être changé : {error.message}
+              <Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>Réessayer</Button>
+            </p>
+          )}
           {!patient && (patientQuery.isPending
             ? <p className="text-slate-600">Chargement du patient…</p>
             : <p role="alert" className="text-red-800">Impossible d’afficher le nom du patient : rechargez la page avant de continuer.</p>)}
@@ -120,6 +129,9 @@ export function ImagingOrderPage() {
             <OrderStatusBadge status={order.status as ImagingOrderStatus} />
             <PriorityBadge priority={order.priority as ImagingPriority} />
             <Link to={backTo} className="ml-auto text-sm underline">Retour</Link>
+            {order.status !== 'CANCELLED' && itemsToRead(order.items).length > 0 && (
+              <Link to={imagingReportPath(order.id, imagingOrderPath(order.id, backTo))} className="text-sm underline">Imprimer le compte rendu</Link>
+            )}
           </div>
           <dl className="grid grid-cols-[12rem_1fr] gap-y-1 text-sm">
             <dt className="text-slate-600">Demandée le</dt>
@@ -161,6 +173,8 @@ export function ImagingOrderPage() {
               ))}
             </ul>
           </section>
+
+          {patient && <SeenPanel key={order.id} order={order} />}
 
           {hasPending && order.status !== 'CANCELLED' && toPay && (
             <p className="text-sm text-slate-700">

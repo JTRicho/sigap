@@ -12,6 +12,7 @@ export const imagingKeys = {
   detail: (orderId: string) => ['imaging', 'detail', orderId] as const,
   catalog: ['imaging', 'catalog'] as const,
   services: ['imaging', 'services'] as const,
+  toRead: (facilityId: string, prescriberId: string | null) => ['imaging', 'to-read', facilityId, prescriberId] as const,
   worklist: (facilityId: string, since: string) => ['imaging', 'worklist', facilityId, since] as const,
 }
 
@@ -49,7 +50,15 @@ export function usePatientImagingOrders(patientId: string, enabled: boolean) {
 }
 
 export function useImagingOrder(orderId: string) {
-  return useQuery({ queryKey: imagingKeys.detail(orderId), queryFn: () => service.getOrder(orderId), enabled: orderId !== '', staleTime: 0 })
+  return useQuery({
+    queryKey: imagingKeys.detail(orderId),
+    queryFn: () => service.getOrder(orderId),
+    enabled: orderId !== '',
+    staleTime: 0,
+    // Hors ligne : une erreur visible, plutôt qu'une copie ancienne présentée comme à jour.
+    networkMode: 'always',
+    refetchOnReconnect: true,
+  })
 }
 
 /** Où en est le paiement (à payer, payé, dispensé…). */
@@ -132,4 +141,17 @@ export function useImagingServices() {
 }
 export function useSaveExam() {
   return useImagingMutation(service.saveExam)
+}
+
+/** Comptes rendus à voir (prescriberId nul : toute la clinique), relus toutes les minutes. */
+export function useImagingToRead(facilityId: string, prescriberId: string | null) {
+  return useQuery({
+    queryKey: imagingKeys.toRead(facilityId, prescriberId),
+    queryFn: () => service.listToRead(facilityId, prescriberId),
+    enabled: facilityId !== '' && prescriberId !== '',
+    refetchInterval: 60_000,
+  })
+}
+export function useMarkImagingSeen() {
+  return useImagingMutation(service.markSeen)
 }

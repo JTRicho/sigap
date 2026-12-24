@@ -1,9 +1,11 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { ImagingCatalogPage } from './pages/ImagingCatalogPage'
+import { ImagingIndexPage } from './pages/ImagingIndexPage'
 import { ImagingOrderPage } from './pages/ImagingOrderPage'
+import { ImagingReportPage } from './pages/ImagingReportPage'
 import { ImagingRequestPage } from './pages/ImagingRequestPage'
-import { ImagingWorklistPage } from './pages/ImagingWorklistPage'
+import { ImagingResultsPage } from './pages/ImagingResultsPage'
 
 /** Routes du module Radiologie (sous /radiologie). */
 export const imagingRoutes: RouteObject = {
@@ -18,7 +20,15 @@ export const imagingRoutes: RouteObject = {
       index: true,
       element: (
         <RequirePermission anyOf={['imaging.view']} what="l’espace de la radiologie">
-          <ImagingWorklistPage />
+          <ImagingIndexPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'a-voir',
+      element: (
+        <RequirePermission anyOf={['imaging.request']} what="les comptes rendus à voir">
+          <ImagingResultsPage />
         </RequirePermission>
       ),
     },
@@ -51,6 +61,14 @@ export const imagingRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['imaging.view']} what="ces demandes de radiologie">
           <ImagingOrderPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'demandes/:orderId/compte-rendu',
+      element: (
+        <RequirePermission anyOf={['imaging.view']} what="ces comptes rendus de radiologie">
+          <ImagingReportPage />
         </RequirePermission>
       ),
     },

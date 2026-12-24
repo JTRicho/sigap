@@ -7,6 +7,7 @@ import type { ImagingOrder, ImagingOrderStatus, ImagingOrigin, ImagingPriority }
 import { examLabel } from './imagingDisplay'
 import { imagingExternalPath, imagingOrderPath, imagingRequestPath } from './imagingPaths'
 import { OrderStatusBadge } from './OrderStatusBadge'
+import { isRetracted, isToRead } from './seenRules'
 
 function matchesOrigin(o: ImagingOrder, origin: ImagingOrigin): boolean {
   if (origin.consultationId) return o.consultation_id === origin.consultationId
@@ -73,6 +74,15 @@ export function ImagingOrdersCard({ patientId, deceased, origin = {}, filter, ca
                 <Link to={imagingOrderPath(o.id, here)} className="font-mono text-(--mod) underline">{o.order_number}</Link>
                 <span className="text-slate-600">{formatDayTime(o.requested_at)}</span>
                 <PriorityBadge priority={o.priority as ImagingPriority} />
+                {o.items.some((i) => i.critical) && (
+                  <span className="rounded-sm bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">Résultat grave</span>
+                )}
+                {o.items.some(isRetracted) && o.status !== 'CANCELLED' && (
+                  <span className="rounded-sm bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">Compte rendu annulé</span>
+                )}
+                {isToRead(o, o.items) && (
+                  <span className="rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">Compte rendu à voir</span>
+                )}
                 <span className="ml-auto"><OrderStatusBadge status={o.status as ImagingOrderStatus} /></span>
               </div>
               <p className="text-slate-700">{o.items.map((i) => examLabel(i.exam_name, i.side)).join(' ; ')}</p>

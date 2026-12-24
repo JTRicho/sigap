@@ -1,16 +1,19 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
+import { examLabel } from '../components/imagingDisplay'
+import { isRetracted } from '../components/seenRules'
 import { prescriberLabel } from '@/modules/laboratory/services/labService'
 import type {
   ImagingCatalogExam, ImagingExamChoice, ImagingItemDetail, ImagingItemInput, ImagingItemStatus, ImagingModality, ImagingOrder,
   ImagingOrderBilling, ImagingOrderDetail, ImagingOrderRow, ImagingOrigin, ImagingPerformance, ImagingPregnancyAnswer, ImagingPriority,
-  ImagingReport, ImagingServiceChoice, ImagingSide, ImagingWorklistRow, PregnancyCheck,
+  ImagingReport, ImagingServiceChoice, ImagingSide, ImagingToRead, ImagingWorklistRow, PregnancyCheck,
 } from '../types'
 
 const ORDER_SELECT =
   '*, prescriber:profiles!imaging_orders_prescriber_id_fkey(display_name), '
-  + 'imaging_order_items(id, status, side, version, not_done_reason, imaging_exams(id, name, uses_contrast, preparation, display_order))'
+  + 'imaging_order_items(id, status, side, version, not_done_reason, imaging_exams(id, name, uses_contrast, preparation, display_order), '
+  + 'reports:imaging_reports!imaging_reports_item(version, is_critical))'
 
 interface OrderJoin extends ImagingOrderRow {
   prescriber: { display_name: string } | null
@@ -21,7 +24,13 @@ interface OrderJoin extends ImagingOrderRow {
     version: number
     not_done_reason: string | null
     imaging_exams: { id: string; name: string; uses_contrast: boolean; preparation: string | null; display_order: number }
+    reports: { version: number; is_critical: boolean }[]
   }[]
+}
+
+/** Le compte rendu validé en vigueur est-il un résultat grave ? */
+function isCritical(i: { status: string; version: number; reports: { version: number; is_critical: boolean }[] }): boolean {
+  return i.status === 'VALIDATED' && i.reports.some((r) => r.version === i.version && r.is_critical)
 }
 
 function toOrder({ prescriber, imaging_order_items, ...row }: OrderJoin): ImagingOrder {
@@ -41,6 +50,7 @@ function toOrder({ prescriber, imaging_order_items, ...row }: OrderJoin): Imagin
         exam_name: i.imaging_exams.name,
         uses_contrast: i.imaging_exams.uses_contrast,
         preparation: i.imaging_exams.preparation,
+        critical: isCritical(i),
       })),
   }
 }
@@ -150,6 +160,7 @@ export async function listForPatient(patientId: string): Promise<ImagingOrder[]>
 const NAME = (key: string) => `profiles!${key}(display_name)`
 const DETAIL_SELECT =
   '*, prescriber:profiles!imaging_orders_prescriber_id_fkey(display_name), '
+  + `seen_by:${NAME('imaging_orders_results_seen_by_fkey')}, facility:facilities(name, address, phone), `
   + 'imaging_order_items(id, status, side, version, not_done_reason, updated_at, performance_id, '
   + 'imaging_exams(id, name, preparation, display_order, modality, uses_radiation, uses_contrast, report_technique, report_findings, report_conclusion), '
   + `performances:imaging_performances!imaging_performances_item(*, performer:${NAME('imaging_performances_performed_by_fkey')}, `
@@ -158,7 +169,7 @@ const DETAIL_SELECT =
   + `validator:${NAME('imaging_reports_validated_by_fkey')}))`
 
 type Named = { display_name: string } | null
-type DetailItemJoin = OrderJoin['imaging_order_items'][number] & {
+type DetailItemJoin = Omit<OrderJoin['imaging_order_items'][number], 'reports'> & {
   updated_at: string
   performance_id: string | null
   imaging_exams: ImagingItemDetail['exam']
@@ -171,11 +182,13 @@ export async function getOrder(orderId: string): Promise<ImagingOrderDetail | nu
   const { data, error } = await getSupabase().from('imaging_orders').select(DETAIL_SELECT).eq('id', orderId).maybeSingle()
   if (error) throw toServiceError(error)
   if (!data) return null
-  const join = data as unknown as OrderJoin
-  const byId = new Map((join.imaging_order_items as DetailItemJoin[]).map((i) => [i.id, i]))
+  const { seen_by, facility, ...join } = data as unknown as OrderJoin & { seen_by: Named; facility: ImagingOrderDetail['facility'] }
+  const byId = new Map((join.imaging_order_items as unknown as DetailItemJoin[]).map((i) => [i.id, i]))
   const order = toOrder(join)
   return {
     ...order,
+    seen_by_name: seen_by?.display_name ?? null,
+    facility,
     items: order.items.map((item) => {
       const i = byId.get(item.id)!
       return {
@@ -371,4 +384,59 @@ export async function saveExam(input: ExamInput): Promise<{ id: string }> {
     throw toServiceError(error)
   }
   return { id: data.id }
+}
+
+const TO_READ_SELECT =
+  'id, order_number, priority, requested_at, prescriber:profiles!imaging_orders_prescriber_id_fkey(display_name), '
+  + 'patient:patients!imaging_orders_patient_same_org(id, last_name, first_name, patient_number), '
+  // Sert de filtre : au moins un examen à lire.
+  + 'readable:imaging_order_items!inner(id), '
+  + 'imaging_order_items(id, status, side, version, imaging_exams(name, display_order), reports:imaging_reports!imaging_reports_item(version, is_critical))'
+const TO_READ_LIMIT = 200
+
+interface ToReadJoin extends Pick<ImagingToRead, 'id' | 'order_number' | 'priority' | 'requested_at' | 'patient'> {
+  prescriber: Named
+  imaging_order_items: {
+    id: string
+    status: ImagingItemStatus
+    side: ImagingSide | null
+    version: number
+    imaging_exams: { name: string; display_order: number }
+    reports: { version: number; is_critical: boolean }[]
+  }[]
+}
+
+/**
+ * Demandes à lire : celles du médecin, ou toutes celles de l'établissement (prescriberId nul).
+ * Résultats graves, puis comptes rendus annulés ou corrigés, puis urgences, puis les plus récentes.
+ */
+export async function listToRead(facilityId: string, prescriberId: string | null): Promise<{ rows: ImagingToRead[]; truncated: boolean }> {
+  let query = getSupabase().from('imaging_orders').select(TO_READ_SELECT)
+    .eq('facility_id', facilityId).neq('status', 'CANCELLED').is('results_seen_at', null)
+    .or('status.in.(VALIDATED,NOT_DONE),version.gt.1', { referencedTable: 'readable' })
+  // Ordonnances extérieures : aucun médecin de la clinique à prévenir (compte rendu remis au patient).
+  query = prescriberId === null ? query.not('prescriber_id', 'is', null) : query.eq('prescriber_id', prescriberId)
+  const { data, error } = await query.order('updated_at', { ascending: false }).limit(TO_READ_LIMIT + 1)
+  if (error) throw toServiceError(error)
+  const rows = (data as unknown as ToReadJoin[]).slice(0, TO_READ_LIMIT).map((o): ImagingToRead => {
+    const items = [...o.imaging_order_items].sort((a, b) => a.imaging_exams.display_order - b.imaging_exams.display_order)
+    const labels = (test: (i: (typeof items)[number]) => boolean) => items.filter(test).map((i) => examLabel(i.imaging_exams.name, i.side))
+    return {
+      id: o.id, order_number: o.order_number, priority: o.priority, requested_at: o.requested_at, patient: o.patient,
+      prescriber_name: o.prescriber?.display_name ?? null,
+      validated: items.filter((i) => i.status === 'VALIDATED')
+        .map((i) => ({ label: examLabel(i.imaging_exams.name, i.side), critical: isCritical(i), corrected: i.version > 1 })),
+      not_done: labels((i) => i.status === 'NOT_DONE'),
+      retracted: labels(isRetracted),
+      pending_count: items.filter((i) => i.status !== 'VALIDATED' && i.status !== 'NOT_DONE').length,
+    }
+  })
+  const rank = (r: ImagingToRead) => (r.validated.some((v) => v.critical) ? 4 : 0) + (r.retracted.length > 0 || r.validated.some((v) => v.corrected) ? 2 : 0) + (r.priority === 'URGENT' ? 1 : 0)
+  return { rows: rows.sort((a, b) => rank(b) - rank(a)), truncated: data.length > TO_READ_LIMIT }
+}
+
+/** Le médecin renvoie ce qu'il a lu ; refus (40001) si la radiologie a changé quelque chose entre-temps. */
+export async function markSeen(input: { orderId: string; seen: { id: string; status: string; version: number }[] }): Promise<void> {
+  const { error } = await getSupabase().rpc('mark_imaging_results_seen', { p_order_id: input.orderId, p_seen: input.seen })
+  if (error) throw toServiceError(error)
 }
