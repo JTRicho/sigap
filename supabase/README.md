@@ -329,6 +329,48 @@ Demande (DA) → validation → devis → commande (BC) → réception → factu
 | `supplier_invoice_follow_up(ids)` | lecture : accords attendus, droit de décider, écarts (commande, réceptions, prix, AIB de plus de 5 %, commande oubliée, découpage sous le seuil, doublon, refus précédent), correction |
 | `purchase_order_invoicing(id)`, `purchase_orders_to_invoice(site)`, `supplier_balances(site)` | lecture : reçu et déjà facturé, commandes pas encore facturées (`delivered` : livrées), sommes dues par fournisseur |
 
-Le paiement n'est pas encore enregistré : une facture reste « à payer » tant que la comptabilité n'existe pas.
+Le paiement n'est pas encore enregistré : une facture reste « à payer » tant que les paiements aux fournisseurs n'existent pas dans SIGAP.
 
 Mise en service : créer les numérotations `PURCHASE_REQUEST` (DA), `PURCHASE_ORDER` (BC), `PURCHASE_RECEIPT` (BR) et `SUPPLIER_INVOICE` (FF) de chaque établissement dans `numbering_sequences` (la base de démonstration les a déjà).
+
+## Comptabilité
+
+Comptabilité en partie double, selon le SYSCOHADA révisé, exercice du 1er janvier au 31 décembre (les mois commencent à la date de départ). Personne n'écrit dans les tables : tout passe par les fonctions.
+
+| Fonction | Rôle |
+| --- | --- |
+| `start_accounting(date)` | installe le plan comptable et ouvre le premier exercice, un premier du mois (`accounting.close`, toute l'organisation) ; la date se corrige tant qu'il n'y a pas d'écriture |
+| `open_fiscal_year()` | ouvre l'exercice suivant et ses douze mois |
+| `accounting_to_post(site)` | lecture : documents pas encore comptabilisés et pourquoi (prêt, compte à choisir, manque de caisse à décider, solde de départ à corriger, mois non ouvert, erreur) |
+| `post_pending_entries(site)` | comptabilise tout ce qui est prêt (`accounting.record`) ; après ce premier passage, la base le fait aussi seule tous les quarts d'heure (tâche `accounting-posting`) |
+| `post_supplier_invoice(facture, lignes)` | facture d'un fournisseur sans commande de santé, ou avec une remise ou un acompte déduit : le comptable choisit les comptes (charge, immobilisation, acompte versé 4091, charge d'avance 476) |
+| `settle_opening_document(nature, id, événement, motif)`, `unsettle_opening_document(id)` | le directeur financier (`accounting.validate`) : document d'avant le départ déjà compris dans les soldes de départ, il sort de la liste sans écriture ; se défait |
+| `record_manual_entry(...)`, `cancel_manual_entry(id, motif)` | écriture saisie par le comptable, sans effet avant sa validation ; seul son auteur la retire |
+| `decide_manual_entry(id, décision, motif)` | `POSTED` ou `REFUSED` (`accounting.validate`, jamais celui qui a saisi) ; le numéro est attribué à la validation, sans trou |
+| `request_entry_reversal(id, date, motif)` | annule une écriture manuelle validée par une écriture en négatif (AUDCIF, article 20), elle aussi à valider |
+| `close_accounting_period(id)`, `reopen_accounting_period(id, motif)` | clôture d'un mois, dans l'ordre ; seul le dernier mois clos se rouvre (`accounting.close`) |
+| `save_accounting_account(...)`, `set_accounting_mapping(usage, compte)`, `save_accounting_third_party(...)` | plan comptable, comptes utilisés par les écritures automatiques, débiteurs et créditeurs divers (`accounting.manage_accounts`) |
+| `set_accounting_tax_regime(régime, TVA récupérée)` | régime fiscal (`TPS` ou `REAL`, le réel) et TVA des fournisseurs, par le directeur financier (`accounting.close`) ; jamais récupérée avec la TPS |
+| `decide_cash_shortage(session, à la charge du caissier, motif)` | le directeur financier met un manque de caisse à la charge du caissier (423, à son nom) ou de la clinique (65881) |
+| `trial_balance(du, au, site)`, `general_ledger(compte, du, au, site, tiers)`, `auxiliary_balance(nature, date, site)` | lecture : balance, grand livre, soldes par patient, assureur, fournisseur, membre du personnel ou autre tiers (`accounting.view`) |
+
+Ce qui se comptabilise seul :
+
+- La caisse (factures, encaissements, écart de clôture) quand le directeur financier a validé la session. Un manque attend en plus `decide_cash_shortage`.
+- Une dispense est une réduction : la facture se comptabilise au net, sur la part du patient seulement. Accordée après le passage de la facture, elle fait une écriture de réduction à part.
+- Les factures de fournisseurs après le bon à payer. Celles liées à une commande de produits de santé passent seules (sauf remise ou acompte déduit), les autres attendent le choix du comptable.
+- L'annulation d'un document déjà comptabilisé, par une écriture en négatif.
+
+Une écriture validée ne se modifie pas et ne s'efface pas, même par un administrateur de la base. Chaque écriture porte la date de la pièce (`document_date`), la date de saisie (`created_at`, automatique et figée) et la date comptable (`entry_date`) : celle de la pièce ou, si son mois est clos, le premier jour ouvert ensuite. Une pièce d'avant le départ se refuse : elle est dans les soldes de départ. Un document en échec n'arrête pas les autres : sa raison est gardée dans `accounting_posting_errors`.
+
+En attendant les étapes suivantes :
+
+- Une dépense payée avec l'argent de la caisse apparaît comme un manque à la clôture. Le directeur financier la met à la charge de la clinique (65881), puis le comptable la reclasse : débit du compte de charge, crédit de 65881. Il ne crédite pas 5711 une deuxième fois.
+- Un mauvais compte de charge sur une facture de fournisseur se corrige par une écriture de reclassement. Si la facture est ensuite annulée, ce reclassement s'annule aussi à la main.
+- Un solde de départ faux se corrige, une fois le premier mois clos, par une écriture dans le journal `OD`.
+- Avec la TVA récupérable, une remise ou un acompte réduit la TVA dans la même proportion que la facture. Si une partie n'est pas taxée (livraison), le comptable ajuste par une écriture.
+- Le tiers « personnel » (421, 422, 423) est une personne qui a un compte SIGAP. En attendant les fiches du personnel (module RH), un agent sans compte se suit en 4711 ou 4712, au nom d'un tiers créé avec `save_accounting_third_party`.
+- Un avoir de fournisseur se saisit dans le journal `OD`, sur 4011 au nom du fournisseur.
+- La facture finale après un acompte porté en 4091 : une écriture solde 4091 par le compte de charge.
+
+Mise en service : le directeur financier appelle `start_accounting` avec le premier jour du mois de départ, puis le comptable vérifie la liste « à comptabiliser », lance le premier passage (`post_pending_entries`) et saisit les soldes de départ dans le journal `AN`, à cette même date. Après ce passage, la date de départ ne change plus. Les années suivantes, SIGAP reporte les soldes seul. La base de démonstration est déjà démarrée au 1er janvier.

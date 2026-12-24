@@ -95,7 +95,7 @@ export function ReceiptPage() {
             <InsuranceShares insurer={data.insurer} insurerAmount={data.invoice.insurer_amount} patientAmount={data.invoice.patient_amount} />
             {data.waivedAmount > 0 && (
               <>
-                <dt>Dispense de paiement accordée</dt>
+                <dt>Réduction accordée (dispense)</dt>
                 <dd className="text-right font-mono">− {formatFcfa(data.waivedAmount)}</dd>
               </>
             )}
