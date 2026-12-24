@@ -131,12 +131,19 @@ select public.validate_cash_session((pg_temp.session()).id, 'Vu');
 select throws_ok($$select public.post_pending_entries(pg_temp.fac())$$, '42501', null, 'le directeur financier ne comptabilise pas lui-même');
 select pg_temp.login(11);
 select results_eq($$select source_type, count(*)::int from public.accounting_to_post(pg_temp.fac()) where reason = 'READY' group by 1 order by 1$$,
-  $$values ('CASH_SESSION'::text, 1), ('INVOICE', 4), ('PAYMENT', 2), ('WAIVER', 1)$$, 'session validée : tout est prêt');
+  $$values ('INVOICE'::text, 4), ('PAYMENT', 2)$$, 'session validée : factures et paiements sont prêts');
+select is(pg_temp.reason((pg_temp.session()).id), 'DECIDE_SHORTAGE', 'le manque attend une décision');
+select throws_ok($$select public.decide_cash_shortage((pg_temp.session()).id, true, 'x')$$, '42501', null, 'pas celle du comptable');
+select pg_temp.login(9);
+select throws_ok($$select public.decide_cash_shortage((pg_temp.session()).id, true, ' ')$$, '22023', null, 'il faut dire pourquoi');
+select lives_ok($$select public.decide_cash_shortage((pg_temp.session()).id, false, 'Erreur de rendu')$$, 'à la charge de la clinique');
+select is((public.decide_cash_shortage((pg_temp.session()).id, true, 'Faute reconnue')).charged_to_cashier, true, 'la décision change tant que rien n''est écrit');
+select pg_temp.login(11);
 reset role;
 select app.post_all_pending_entries();
 select is_empty($$select 1 from public.accounting_entries$$, 'le passage automatique attend le premier passage du comptable');
 set local role authenticated;
-select is(public.post_pending_entries(pg_temp.fac()), '{"posted": 8, "errors": 0}'::jsonb, 'tout passe');
+select is(public.post_pending_entries(pg_temp.fac()), '{"posted": 7, "errors": 0}'::jsonb, 'tout passe');
 set constraints all immediate;
 set constraints all deferred;
 select pg_temp.login(9);
@@ -147,11 +154,16 @@ select is(pg_temp.entry('INVOICE', (pg_temp.inv('AGOSSOU')).id), '41111 D 6000, 
 select is(pg_temp.entry('INVOICE', (pg_temp.inv('HOUNSOU')).id), '41111 D 1500, 41112 D 6000, 70611 C 6000, 70612 C 1500', 'facture assurée : part du patient et part de l''assureur');
 select is(pg_temp.entry('PAYMENT', (select payment_id from public.payment_allocations where invoice_id = (pg_temp.inv('AGOSSOU')).id)), '5711 D 6000, 41111 C 6000', 'espèces : compte de caisse');
 select is(pg_temp.entry('PAYMENT', (select payment_id from public.payment_allocations where invoice_id = (pg_temp.inv('HOUNSOU')).id)), '552 D 1500, 41111 C 1500', 'mobile money : son compte');
-select is(pg_temp.entry('WAIVER', pg_temp.waiver('DOSSOU')), '65111 D 2000, 41111 C 2000', 'dispense : perte, le patient ne doit plus cette part');
-select is(pg_temp.entry('CASH_SESSION', (pg_temp.session()).id), '65881 D 500, 5711 C 500', 'manque de caisse : charge');
+select is(pg_temp.entry('INVOICE', (pg_temp.inv('DOSSOU')).id), '41111 D 3000, 70611 C 3000', 'dispense : réduction, seul le net est comptabilisé');
+select is(pg_temp.entry('WAIVER', pg_temp.waiver('DOSSOU')), null, 'sans écriture à part');
+select is(pg_temp.entry('CASH_SESSION', (pg_temp.session()).id), '423 D 500, 5711 C 500', 'manque dû par le caissier');
+select results_eq($$select auxiliary_id, balance from public.auxiliary_balance('STAFF', current_date)$$, $$values ('00000000-0000-4000-8000-000000001004'::uuid, 500::bigint)$$, 'suivi à son nom');
+select pg_temp.login(9);
+select throws_ok($$select public.decide_cash_shortage((pg_temp.session()).id, false, 'x')$$, '22023', null, 'une fois comptabilisé, il se corrige par écriture');
+select pg_temp.login(11);
 select results_eq($$select j.code::text, count(*)::int, max(right(e.entry_number, 6)::int) from public.accounting_entries e join public.accounting_journals j on j.id = e.journal_id group by 1 order by 1$$,
-  $$values ('CA'::text, 2, 2), ('MM', 1, 1), ('OD', 1, 1), ('VE', 4, 4)$$, 'numéros sans trou, par journal');
-select is(pg_temp.balance('41111'), 8000::bigint, 'les patients doivent 3 000 et 5 000');
+  $$values ('CA'::text, 2, 2), ('MM', 1, 1), ('VE', 4, 4)$$, 'numéros sans trou, par journal');
+select is(pg_temp.balance('41111'), 8000::bigint, 'les patients doivent 3 000 et 5 000 nets');
 select is(pg_temp.balance('5711'), 5500::bigint, 'la caisse contient ce qui a été compté, hors fond');
 select results_eq($$select auxiliary_name like 'KPADONOU%', balance from public.auxiliary_balance('PATIENT', current_date) order by 2 desc$$,
   $$values (true, 5000::bigint), (false, 3000::bigint)$$, 'balance par patient, soldes nuls omis');
@@ -165,6 +177,20 @@ select is(pg_temp.entry('INVOICE', (pg_temp.inv('KPADONOU')).id, 'CANCEL'), '411
 select ok((select o.reversed_by_entry_id = r.id and r.reversal_of_entry_id = o.id from public.accounting_entries o join public.accounting_entries r on r.source_id = o.source_id and r.source_event = 'CANCEL'
            where o.source_id = (pg_temp.inv('KPADONOU')).id and o.source_event = 'POST'), 'les deux écritures sont reliées');
 select is((public.post_pending_entries(pg_temp.fac()) ->> 'posted')::int, 0, 'une annulation ne passe qu''une fois');
+
+-- Dispense accordée après le passage de la facture : réduction à part, répartie selon la part du patient.
+reset role;
+insert into public.invoice_waivers (organization_id, facility_id, invoice_id, reason_type, request_comment, requested_by, status, amount, decided_by, decided_at)
+values (pg_temp.org(), pg_temp.fac(), (pg_temp.inv('AGOSSOU')).id, 'INDIGENT', 'Essai', '00000000-0000-4000-8000-000000001004', 'GRANTED', 1000,
+        '00000000-0000-4000-8000-000000001012', clock_timestamp());
+select results_eq($$select code, amount from app.waiver_split((pg_temp.inv('AGOSSOU')).id, 1000) where amount <> 0 order by 1$$,
+  $$values ('REVENUE_CONSULTATION'::text, 833::bigint), ('REVENUE_NURSING', 167)$$, 'répartie au franc près');
+select results_eq($$select code, amount from app.waiver_split((pg_temp.inv('HOUNSOU')).id, 1500) where amount <> 0 order by 1$$,
+  $$values ('REVENUE_CONSULTATION'::text, 1200::bigint), ('REVENUE_NURSING', 300)$$, 'jamais plus que la part du patient assuré');
+set local role authenticated;
+select public.post_pending_entries(pg_temp.fac());
+select is(pg_temp.entry('WAIVER', pg_temp.waiver('AGOSSOU')), '70611 D 833, 70612 D 167, 41111 C 1000', 'elle réduit les recettes, pas une charge');
+select is((select count(*)::int from public.accounting_entries where source_type = 'WAIVER'), 1, 'celle déjà dans le net ne repasse pas');
 
 -- Un compte manquant n'arrête que son document.
 reset role;
@@ -201,7 +227,11 @@ select is(pg_temp.entry('SUPPLIER_INVOICE', (pg_temp.ff('EL-1')).id), '6052 D 11
 select throws_ok($$select public.post_supplier_invoice((pg_temp.ff('EL-1')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc('6052'), 'amount', 11800)))$$, '22023', null, 'une seule fois');
 select throws_ok(format($$select public.post_supplier_invoice((pg_temp.ff('EL-1')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc(%L), 'amount', 11800)))$$, n), '22023', null, 'facture refusée sur le compte ' || n)
 from unnest(array['101', '129', '162', '82', '681', '6033', '281']) n;
-select lives_ok($$select public.set_accounting_vat(true)$$, 'la TVA devient récupérable');
+select throws_ok($$select public.set_accounting_tax_regime('REAL', true)$$, '42501', null, 'le comptable ne choisit pas le régime fiscal');
+select pg_temp.login(9);
+select throws_ok($$select public.set_accounting_tax_regime('TPS', true)$$, '22023', null, 'pas de TVA récupérée avec la TPS');
+select lives_ok($$select public.set_accounting_tax_regime('REAL', true)$$, 'au réel, le directeur financier rend la TVA récupérable');
+select pg_temp.login(11);
 -- Remise de 11 800 taxes comprises : la TVA baisse avec elle.
 select pg_temp.bill('REMISE', 100000, 106200, 18, 0, current_date, 11800);
 select public.post_supplier_invoice((pg_temp.ff('REMISE')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc('4091'), 'amount', 90000)));
@@ -282,7 +312,14 @@ select throws_ok($$select pg_temp.od('R-1', 100, current_date, '605')$$, '22023'
 select throws_ok($$select pg_temp.od('R-1', 100, current_date, '4011')$$, '22023', null, 'un compte de tiers nomme le tiers');
 select throws_ok($$select public.record_manual_entry(pg_temp.fac(), 'AN', (pg_temp.month(2)).start_date, 'R-1', 'X', jsonb_build_array(pg_temp.line('41112', 5, 0, pg_temp.pid('DOSSOU')), pg_temp.line('121', 0, 5)))$$, '22023', null, 'un patient n''est pas un assureur');
 select throws_ok($$select public.record_manual_entry(pg_temp.fac(), 'AN', (pg_temp.month(2)).start_date, 'R-1', 'X', jsonb_build_array(pg_temp.line('5211', 5, 0, pg_temp.pid('DOSSOU')), pg_temp.line('121', 0, 5)))$$, '22023', null, 'pas de tiers sur la banque');
-select throws_ok($$select pg_temp.od('R-1', 100, (pg_temp.month(2)).start_date - 1)$$, '22023', null, 'pas avant le premier exercice');
+select throws_ok($$select pg_temp.od('R-1', 100, current_date - 731)$$, '22023', null, 'pas une pièce de plus de deux ans');
+select throws_ok($$select pg_temp.od('T-1', 100, current_date, '4711')$$, '22023', null, 'un débiteur divers se nomme');
+select lives_ok($$select public.save_accounting_third_party(null, 'Bailleur')$$, 'on crée un débiteur ou créditeur');
+select throws_ok($$select public.save_accounting_third_party(null, ' bailleur ')$$, '23505', null, 'une seule fois');
+select lives_ok($$select public.record_manual_entry(pg_temp.fac(), 'OD', current_date, 'T-1', 'Tiers et plusieurs lignes', jsonb_build_array(
+  pg_temp.line('622', 300, 0), pg_temp.line('4711', 200, 0, (select id from public.accounting_third_parties)), pg_temp.line('422', 0, 400, '00000000-0000-4000-8000-000000001004'),
+  pg_temp.line('5211', 0, 100)))$$, 'plusieurs débits, plusieurs crédits, chacun son tiers');
+select public.cancel_manual_entry((pg_temp.manual('T-1')).id, 'Fin de l''essai');
 select throws_ok($$select public.record_manual_entry(pg_temp.fac(), 'AN', current_date, 'S', 'X', jsonb_build_array(pg_temp.line('5211', 5, 0), pg_temp.line('121', 0, 5)))$$, '22023', null, 'les soldes de départ se datent du départ');
 select throws_ok($$select public.record_manual_entry(pg_temp.fac(), 'OD', current_date, 'N', 'X', jsonb_build_array(pg_temp.line('6051', -5, 0), pg_temp.line('5211', 0, -5)))$$, '22023', null, 'pas de montant négatif à la saisie');
 select lives_ok($$select public.record_manual_entry(pg_temp.fac(), 'AN', (pg_temp.month(2)).start_date, 'SOLDES', 'Soldes de départ', jsonb_build_array(
@@ -310,7 +347,7 @@ select lives_ok($$select pg_temp.od('R-2', 250)$$, 'puis ressaisit la même piè
 select pg_temp.login(9);
 select public.decide_manual_entry((pg_temp.manual('R-2')).id, 'REFUSED', 'Sans justificatif');
 select pg_temp.login(11);
-select throws_ok($$select public.request_entry_reversal((select id from public.accounting_entries where source_type = 'WAIVER'), current_date, 'x')$$, '22023', null, 'une écriture automatique suit son document');
+select throws_ok($$select public.request_entry_reversal((select id from public.accounting_entries where source_type = 'PAYMENT' limit 1), current_date, 'x')$$, '22023', null, 'une écriture automatique suit son document');
 select throws_ok($$select public.request_entry_reversal((pg_temp.manual('R-1')).id, current_date, ' ')$$, '22023', null, 'une contre-passation s''explique');
 select lives_ok($$select public.request_entry_reversal((pg_temp.manual('R-1')).id, current_date, 'Compte erroné')$$, 'contre-passation demandée');
 select throws_ok($$select public.request_entry_reversal((select id from public.accounting_entries where document_reference = 'R-1' and status = 'POSTED'), current_date, 'Encore')$$, '22023', null, 'une seule à la fois');
@@ -335,7 +372,7 @@ select results_eq($$select sum(opening_debit - opening_credit)::bigint, sum(debi
                     from public.trial_balance(date_trunc('month', current_date)::date, current_date)$$, $$values (0::bigint, 0::bigint, 0::bigint)$$, 'la balance est équilibrée');
 select is((select balance from public.general_ledger(pg_temp.acc('41111'), date_trunc('month', current_date)::date, current_date) offset (select count(*) - 1 from public.general_ledger(pg_temp.acc('41111'), date_trunc('month', current_date)::date, current_date))),
           pg_temp.balance('41111'), 'le grand livre finit au solde de la balance');
-select is((select count(*)::int from public.general_ledger(pg_temp.acc('41111'), date_trunc('month', current_date)::date, current_date, null, pg_temp.pid('AGOSSOU'))), 3, 'grand livre d''un patient : ouverture, facture, règlement');
+select is((select count(*)::int from public.general_ledger(pg_temp.acc('41111'), date_trunc('month', current_date)::date, current_date, null, pg_temp.pid('AGOSSOU'))), 4, 'grand livre d''un patient : ouverture, facture, règlement, réduction');
 select throws_ok($$select * from public.trial_balance(date_trunc('month', current_date)::date, (date_trunc('year', current_date) + interval '1 year')::date)$$, '22023', null, 'une période tient dans un exercice');
 select pg_temp.login(12);
 select isnt_empty($$select 1 from public.trial_balance(date_trunc('month', current_date)::date, current_date)$$, 'le directeur lit la balance');
@@ -356,7 +393,9 @@ select throws_ok($$select public.close_accounting_period((pg_temp.month(2)).id)$
 select public.decide_manual_entry((pg_temp.manual('M-2')).id, 'POSTED');
 select is((public.close_accounting_period((pg_temp.month(2)).id)).status, 'CLOSED', 'le mois est clos');
 select pg_temp.login(11);
-select throws_ok($$select pg_temp.od('M-3', 700, (pg_temp.month(2)).start_date + 3)$$, '22023', null, 'il ne reçoit plus d''écriture');
+select results_eq($$select e.entry_date, e.document_date from pg_temp.od('M-3', 700, (pg_temp.month(2)).start_date + 3) e$$,
+  $$values ((pg_temp.month(1)).start_date, (pg_temp.month(2)).start_date + 3)$$, 'il ne reçoit plus d''écriture : la pièce va au premier jour ouvert, avec sa vraie date');
+select public.cancel_manual_entry((pg_temp.manual('M-3')).id, 'Fin de l''essai');
 select pg_temp.bill('TARD', 4000, 4000, 0, 0, (pg_temp.month(2)).start_date + 2);
 select public.post_supplier_invoice((pg_temp.ff('TARD')).id, jsonb_build_array(jsonb_build_object('account_id', pg_temp.acc('6052'), 'amount', 4000)));
 select results_eq($$select entry_date, document_date from public.accounting_entries where source_id = (pg_temp.ff('TARD')).id$$,

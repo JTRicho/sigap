@@ -277,8 +277,10 @@ Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_hi
 
 | Terme (interface) | Table | Notes |
 | --- | --- | --- |
-| Réglages | `accounting_settings` | date de départ, TVA des fournisseurs récupérable ou non |
-| Compte | `accounting_accounts` | plan SYSCOHADA ; un compte de regroupement ne reçoit pas d'écriture ; `auxiliary_type` : le compte demande un tiers (`PATIENT`, `INSURER`, `SUPPLIER`) |
+| Réglages | `accounting_settings` | date de départ, régime fiscal (`TPS`, `REAL`), TVA des fournisseurs récupérable ou non |
+| Compte | `accounting_accounts` | plan SYSCOHADA ; un compte de regroupement ne reçoit pas d'écriture ; `auxiliary_type` : le compte demande un tiers (`PATIENT`, `INSURER`, `SUPPLIER`, `STAFF` personnel, `OTHER` autre) |
+| Débiteurs et créditeurs divers | `accounting_third_parties` | tiers `OTHER` : bailleur, associé, administration |
+| Manque de caisse | `accounting_cash_shortages` | à la charge du caissier ou de la clinique, décidé par le directeur financier |
 | Compte par défaut | `accounting_mappings` | compte utilisé par les écritures automatiques, par usage |
 | Journal | `accounting_journals` | `VE` ventes, `AC` achats, `CA` caisse, `MM` mobile money, `BQ` banque, `OD` opérations diverses, `AN` soldes de départ ; pas de saisie dans `VE` et `AC` |
 | Exercice, mois | `fiscal_years`, `accounting_periods` | mois `OPEN` ou `CLOSED` |

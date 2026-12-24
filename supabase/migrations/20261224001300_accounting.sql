@@ -37,14 +37,17 @@ create table public.accounting_settings (
   organization_id uuid        primary key references public.organizations (id),
   -- Les opérations d'avant cette date sont dans les soldes de départ, saisis à la main.
   start_date      date        not null,
-  -- Faux : la TVA des fournisseurs fait partie du coût.
+  -- TPS (taxe professionnelle synthétique) ou REAL (régime du réel : IS ou IBA) ; vide tant que le directeur financier n'a pas choisi.
+  tax_regime      varchar(10) check (tax_regime in ('TPS', 'REAL')),
+  -- Faux : la TVA des fournisseurs fait partie du coût. Même au réel, elle ne se récupère que pour des activités taxées.
   recover_vat     boolean     not null default false,
   created_at      timestamptz not null default now(),
   created_by      uuid        default auth.uid(),
   updated_at      timestamptz not null default now(),
-  updated_by      uuid
+  updated_by      uuid,
+  constraint accounting_settings_vat check (not recover_vat or tax_regime is not distinct from 'REAL')
 );
-comment on table public.accounting_settings is 'Comptabilité démarrée (une ligne par organisation) : date de départ, TVA récupérée ou non.';
+comment on table public.accounting_settings is 'Comptabilité démarrée (une ligne par organisation) : date de départ, régime fiscal, TVA récupérée ou non.';
 
 create table public.accounting_accounts (
   id              uuid primary key default gen_random_uuid(),
@@ -54,8 +57,8 @@ create table public.accounting_accounts (
   account_class   smallint     not null generated always as (left(account_number, 1)::smallint) stored,
   -- Faux : compte de regroupement, on n'y écrit pas.
   allows_posting  boolean      not null default true,
-  -- Compte collectif : chaque ligne nomme le patient, l'assureur ou le fournisseur.
-  auxiliary_type  varchar(10)  check (auxiliary_type in ('PATIENT', 'INSURER', 'SUPPLIER')),
+  -- Compte collectif : chaque ligne nomme son tiers (patient, assureur, fournisseur, membre du personnel, autre).
+  auxiliary_type  varchar(10)  check (auxiliary_type in ('PATIENT', 'INSURER', 'SUPPLIER', 'STAFF', 'OTHER')),
   is_active       boolean      not null default true,
   created_at      timestamptz  not null default now(),
   created_by      uuid         default auth.uid(),
@@ -66,6 +69,20 @@ create table public.accounting_accounts (
   constraint accounting_accounts_auxiliary check (auxiliary_type is null or (allows_posting and left(account_number, 1) = '4'))
 );
 comment on table public.accounting_accounts is 'Plan comptable de l''organisation (SYSCOHADA révisé, à compléter par la clinique).';
+
+-- Débiteurs et créditeurs divers : bailleur, associé, administration… Les autres tiers ont déjà leur table.
+create table public.accounting_third_parties (
+  id              uuid primary key default gen_random_uuid(),
+  organization_id uuid         not null references public.organizations (id),
+  name            varchar(150) not null check (btrim(name) <> ''),
+  is_active       boolean      not null default true,
+  created_at      timestamptz  not null default now(),
+  created_by      uuid         default auth.uid(),
+  updated_at      timestamptz  not null default now(),
+  updated_by      uuid
+);
+comment on table public.accounting_third_parties is 'Débiteurs et créditeurs divers suivis un par un en comptabilité.';
+create unique index accounting_third_parties_name_unique on public.accounting_third_parties (organization_id, (upper(btrim(name))));
 
 create table public.accounting_mappings (
   id              uuid        not null default gen_random_uuid() unique,
@@ -241,7 +258,7 @@ create table public.accounting_entry_lines (
   accounting_entry_id uuid         not null,
   line_number         smallint     not null check (line_number > 0),
   account_id          uuid         not null,
-  auxiliary_type      varchar(10)  check (auxiliary_type in ('PATIENT', 'INSURER', 'SUPPLIER')),
+  auxiliary_type      varchar(10)  check (auxiliary_type in ('PATIENT', 'INSURER', 'SUPPLIER', 'STAFF', 'OTHER')),
   auxiliary_id        uuid,
   description         varchar(200),
   -- Francs entiers. Négatifs seulement pour annuler une écriture : une erreur se corrige par inscription en négatif
@@ -291,6 +308,24 @@ create table public.accounting_opening_documents (
 comment on table public.accounting_opening_documents is
   'Documents d''avant le départ, ou leur annulation, traités dans les soldes de départ : qui l''a dit et pourquoi.';
 create index accounting_opening_documents_facility_idx on public.accounting_opening_documents (facility_id);
+
+-- Un manque de caisse est une perte de la clinique, ou une dette du caissier : le directeur financier décide.
+create table public.accounting_cash_shortages (
+  id                 uuid primary key default gen_random_uuid(),
+  organization_id    uuid         not null references public.organizations (id),
+  facility_id        uuid         not null,
+  cash_session_id    uuid         not null unique references public.cash_sessions (id),
+  charged_to_cashier boolean      not null,
+  reason             varchar(300) not null,
+  created_at         timestamptz  not null default now(),
+  created_by         uuid         default auth.uid(),
+  updated_at         timestamptz  not null default now(),
+  updated_by         uuid,
+  constraint accounting_cash_shortages_facility
+    foreign key (facility_id, organization_id) references public.facilities (id, organization_id)
+);
+comment on table public.accounting_cash_shortages is 'Décision du directeur financier sur un manque de caisse : à la charge du caissier ou de la clinique.';
+create index accounting_cash_shortages_facility_idx on public.accounting_cash_shortages (facility_id);
 
 -- -----------------------------------------------------------------------------
 -- Garde-fous
@@ -364,10 +399,11 @@ begin
   if new.auxiliary_type is distinct from v_account.auxiliary_type then
     raise exception 'Le compte % (%) %.', v_account.account_number, v_account.account_name,
       case v_account.auxiliary_type when 'PATIENT' then 'demande un patient' when 'INSURER' then 'demande un assureur'
-           when 'SUPPLIER' then 'demande un fournisseur' else 'ne prend pas de tiers' end using errcode = '22023';
+           when 'SUPPLIER' then 'demande un fournisseur' when 'STAFF' then 'demande un membre du personnel'
+           when 'OTHER' then 'demande un débiteur ou un créditeur' else 'ne prend pas de tiers' end using errcode = '22023';
   end if;
   if new.auxiliary_id is not null and not app.accounting_auxiliary_exists(new.organization_id, new.auxiliary_type, new.auxiliary_id) then
-    raise exception 'Le patient, l''assureur ou le fournisseur de cette ligne est introuvable.' using errcode = '22023';
+    raise exception 'Le tiers de cette ligne est introuvable.' using errcode = '22023';
   end if;
   return new;
 end;
@@ -383,6 +419,8 @@ as $$
     when 'PATIENT' then exists (select 1 from public.patients x where x.id = p_id and x.organization_id = p_org)
     when 'INSURER' then exists (select 1 from public.insurers x where x.id = p_id and x.organization_id = p_org)
     when 'SUPPLIER' then exists (select 1 from public.pharmacy_suppliers x where x.id = p_id and x.organization_id = p_org)
+    when 'STAFF' then exists (select 1 from public.profiles x where x.id = p_id and x.organization_id = p_org)
+    when 'OTHER' then exists (select 1 from public.accounting_third_parties x where x.id = p_id and x.organization_id = p_org)
     else false end
 $$;
 create trigger guard_change before insert or update or delete on public.accounting_entry_lines
@@ -437,13 +475,15 @@ do $$
 declare
   t text;
 begin
-  execute 'create trigger audit after insert or update or delete on public.accounting_opening_documents
-             for each row execute function app.audit_row(''accounting'')';
-  foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'fiscal_years', 'accounting_periods',
-                           'accounting_opening_documents'] loop
+  foreach t in array array['accounting_opening_documents', 'accounting_cash_shortages'] loop
+    execute format('create trigger audit after insert or update or delete on public.%I for each row execute function app.audit_row(''accounting'')', t);
+  end loop;
+  execute 'create trigger set_updated_at before update on public.accounting_cash_shortages for each row execute function app.set_updated_at()';
+  foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_third_parties', 'accounting_mappings', 'fiscal_years', 'accounting_periods',
+                           'accounting_opening_documents', 'accounting_cash_shortages'] loop
     execute format('create trigger set_created_by before insert on public.%I for each row execute function app.set_created_by()', t);
   end loop;
-  foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'fiscal_years', 'accounting_periods', 'accounting_entries'] loop
+  foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_third_parties', 'accounting_mappings', 'fiscal_years', 'accounting_periods', 'accounting_entries'] loop
     execute format('create trigger set_updated_at before update on public.%I for each row execute function app.set_updated_at()', t);
     -- Les lignes ne changent jamais : elles sont leur propre trace.
     execute format('create trigger audit after insert or update or delete on public.%I for each row execute function app.audit_row(''accounting'')', t);
@@ -460,7 +500,7 @@ declare
 begin
   foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'accounting_journals', 'fiscal_years', 'accounting_periods',
                            'accounting_journal_counters', 'accounting_entries', 'accounting_entry_lines', 'accounting_posting_errors',
-                           'accounting_opening_documents'] loop
+                           'accounting_opening_documents', 'accounting_cash_shortages', 'accounting_third_parties'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     if t not in ('accounting_journal_counters', 'accounting_posting_errors') then
@@ -468,7 +508,8 @@ begin
     end if;
   end loop;
   -- Référentiels communs à l'organisation.
-  foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'accounting_journals', 'fiscal_years', 'accounting_periods'] loop
+  foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_third_parties', 'accounting_mappings', 'accounting_journals', 'fiscal_years',
+                           'accounting_periods'] loop
     execute format('create policy %I on public.%I for select to authenticated
                       using (organization_id = (select app.current_organization_id()) and (select app.has_permission(''accounting.view'')))', t || '_select', t);
   end loop;
@@ -478,6 +519,9 @@ create policy accounting_entries_select on public.accounting_entries
   for select to authenticated
   using (organization_id = (select app.current_organization_id()) and app.has_permission('accounting.view', facility_id));
 create policy accounting_opening_documents_select on public.accounting_opening_documents
+  for select to authenticated
+  using (organization_id = (select app.current_organization_id()) and app.has_permission('accounting.view', facility_id));
+create policy accounting_cash_shortages_select on public.accounting_cash_shortages
   for select to authenticated
   using (organization_id = (select app.current_organization_id()) and app.has_permission('accounting.view', facility_id));
 create policy accounting_entry_lines_select on public.accounting_entry_lines
@@ -510,7 +554,7 @@ as $$
     ('CASH', null, 5, null, false), ('MOBILE_MONEY', null, 5, null, false), ('CARD', null, 5, null, false),
     ('TRANSFER', null, 5, null, false), ('CHEQUE', null, 5, null, false),
     ('REVENUE_OTHER', null, 7, null, false), ('CASH_SURPLUS', null, 7, null, false),
-    ('CASH_SHORTAGE', null, 6, null, false), ('WAIVERS', null, 6, null, false), ('HEALTH_PURCHASES', null, 6, null, false),
+    ('CASH_SHORTAGE', null, 6, null, false), ('CASHIER_SHORTAGE', null, 4, 'STAFF', false), ('HEALTH_PURCHASES', null, 6, null, false),
     ('VAT_COLLECTED', null, 4, null, false), ('VAT_DEDUCTIBLE', null, 4, null, false), ('AIB', null, 4, null, false)
   ) as v (code, fallback, cls, aux, optional) where v.code = p_code
   union all
@@ -634,6 +678,37 @@ as $$
   from public.accounting_entry_lines l where l.accounting_entry_id = p_entry_id
 $$;
 
+-- Dispenses accordées sur une facture jusqu'à un moment donné : celles-là réduisent la facture, les suivantes passent à part.
+create or replace function app.invoice_waived(p_invoice_id uuid, p_until timestamptz)
+returns bigint
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(sum(w.amount), 0)::bigint from public.invoice_waivers w
+  where w.invoice_id = p_invoice_id and w.status = 'GRANTED' and w.decided_at <= p_until
+$$;
+
+-- Répartit une dispense entre les activités (et la TVA) selon la part du patient ; la part de l'assureur ne bouge pas.
+-- Arrondi cumulé : la somme est exacte au franc.
+create or replace function app.waiver_split(p_invoice_id uuid, p_amount bigint)
+returns table (code text, amount bigint)
+language sql
+stable
+set search_path = ''
+as $$
+  with shares as (
+    select 'REVENUE_' || c.category as code, sum(coalesce(l.patient_amount::numeric * l.line_subtotal / nullif(l.line_total, 0), 0)) as share
+    from public.invoice_items l join public.service_catalog c on c.id = l.service_id where l.invoice_id = p_invoice_id group by 1
+    union all
+    select 'VAT_COLLECTED', sum(coalesce(l.patient_amount::numeric * l.tax_amount / nullif(l.line_total, 0), 0))
+    from public.invoice_items l where l.invoice_id = p_invoice_id
+  ), running as (
+    select s.code, s.share, sum(s.share) over (order by s.code) as upto, sum(s.share) over () as total from shares s
+  )
+  select r.code, (round(p_amount * r.upto / r.total) - round(p_amount * (r.upto - r.share) / r.total))::bigint from running r where r.total > 0
+$$;
+
 -- -----------------------------------------------------------------------------
 -- Documents à comptabiliser
 -- -----------------------------------------------------------------------------
@@ -651,21 +726,27 @@ as $$
              where x.organization_id = p_org),
   docs as (
     select i.facility_id, 'INVOICE' as source_type, i.id as source_id, 'POST' as source_event, i.invoice_date as operation_date,
-           i.invoice_number::text as reference, i.total_amount::bigint as amount, false as needs_account, 1 as rank
+           i.invoice_number::text as reference, i.total_amount::bigint - app.invoice_waived(i.id, now()) as amount, false as needs_account, 1 as rank
     from s, public.invoices i join public.cash_sessions c on c.id = i.cash_session_id
-    where i.organization_id = p_org and i.status <> 'CANCELLED' and i.total_amount > 0 and c.status = 'VALIDATED' and i.invoice_date >= s.start_date
+    -- Une dispense est une réduction : seul le net compte. Dispensée en entier, la facture ne donne aucune écriture.
+    where i.organization_id = p_org and i.status <> 'CANCELLED' and i.total_amount > app.invoice_waived(i.id, now()) and c.status = 'VALIDATED' and i.invoice_date >= s.start_date
     union all
     select p.facility_id, 'PAYMENT', p.id, 'POST', (p.paid_at at time zone s.timezone)::date, p.payment_number::text, p.amount::bigint, false, 2
     from s, public.payments p join public.cash_sessions c on c.id = p.cash_session_id
     where p.organization_id = p_org and p.status = 'COMPLETED' and c.status = 'VALIDATED' and (p.paid_at at time zone s.timezone)::date >= s.start_date
     union all
-    -- Une dispense suit sa facture : elle attend la même session.
+    -- Dispense accordée après le passage de sa facture (ou sur une facture d'avant le départ) : réduction à part.
     select w.facility_id, 'WAIVER', w.id, 'POST', (w.decided_at at time zone s.timezone)::date, i.invoice_number::text, w.amount::bigint, false, 3
     from s, public.invoice_waivers w join public.invoices i on i.id = w.invoice_id join public.cash_sessions c on c.id = i.cash_session_id
     where w.organization_id = p_org and w.status = 'GRANTED' and c.status = 'VALIDATED' and (w.decided_at at time zone s.timezone)::date >= s.start_date
+      and (i.invoice_date < s.start_date
+           or exists (select 1 from public.accounting_entries e
+                      where e.source_type = 'INVOICE' and e.source_id = i.id and e.source_event = 'POST' and e.created_at < w.decided_at))
     union all
     select c.facility_id, 'CASH_SESSION', c.id, 'POST', (c.closed_at at time zone s.timezone)::date,
-           'Clôture du ' || to_char(c.closed_at at time zone s.timezone, 'DD/MM/YYYY'), abs(c.cash_difference)::bigint, false, 4
+           'Clôture du ' || to_char(c.closed_at at time zone s.timezone, 'DD/MM/YYYY'), abs(c.cash_difference)::bigint,
+           -- Un manque attend la décision du directeur financier.
+           c.cash_difference < 0 and not exists (select 1 from public.accounting_cash_shortages x where x.cash_session_id = c.id), 4
     from s, public.cash_sessions c
     where c.organization_id = p_org and c.status = 'VALIDATED' and c.cash_difference <> 0 and (c.closed_at at time zone s.timezone)::date >= s.start_date
     union all
@@ -743,6 +824,7 @@ declare
   v_waiver   public.invoice_waivers;
   v_session  public.cash_sessions;
   v_bill     public.supplier_invoices;
+  v_waived   bigint;
 begin
   if v_date is null then
     raise exception 'Aucun mois n''est ouvert pour une opération du %.', to_char(p_operation_date, 'DD/MM/YYYY') using errcode = '22023';
@@ -764,20 +846,22 @@ begin
     if v_invoice.status = 'CANCELLED' then
       raise exception 'La facture % vient d''être annulée.', v_invoice.invoice_number using errcode = '40001';
     end if;
+    v_waived := app.invoice_waived(p_id, now());
     select jsonb_build_array(
-             jsonb_build_object('account_id', app.mapped_account(p_org, 'PATIENTS'), 'auxiliary_id', v_invoice.patient_id, 'debit', v_invoice.patient_amount),
+             jsonb_build_object('account_id', app.mapped_account(p_org, 'PATIENTS'), 'auxiliary_id', v_invoice.patient_id, 'debit', v_invoice.patient_amount - v_waived),
              case when v_invoice.insurer_amount > 0 then
                jsonb_build_object('account_id', app.mapped_account(p_org, 'INSURERS'), 'auxiliary_id', v_invoice.insurer_id, 'debit', v_invoice.insurer_amount)
              else '{}'::jsonb end)
-           || jsonb_agg(jsonb_build_object('account_id', app.mapped_account(p_org, 'REVENUE_' || x.category), 'credit', x.amount) order by x.category)
-           || case when v_invoice.tax_amount > 0
-                   then jsonb_build_array(jsonb_build_object('account_id', app.mapped_account(p_org, 'VAT_COLLECTED'), 'credit', v_invoice.tax_amount))
-                   else '[]'::jsonb end
+           || jsonb_agg(jsonb_build_object('account_id', app.mapped_account(p_org, x.code), 'credit', x.amount - coalesce(w.amount, 0)) order by x.code)
       into v_lines
-    from (select c.category, sum(l.line_subtotal) as amount from public.invoice_items l join public.service_catalog c on c.id = l.service_id
-          where l.invoice_id = p_id group by c.category) x;
+    from (select 'REVENUE_' || c.category as code, sum(l.line_subtotal)::bigint as amount
+          from public.invoice_items l join public.service_catalog c on c.id = l.service_id where l.invoice_id = p_id group by 1
+          union all
+          select 'VAT_COLLECTED', v_invoice.tax_amount::bigint where v_invoice.tax_amount > 0) x
+    left join app.waiver_split(p_id, v_waived) w on w.code = x.code;
     v_entry := app.insert_entry(p_org, v_invoice.facility_id, 'VE', v_date, p_operation_date, v_invoice.invoice_number,
-      'Facture ' || v_invoice.invoice_number, v_lines, 'AUTO', 'POSTED', p_type, p_id, p_event, null, null, null);
+      'Facture ' || v_invoice.invoice_number || case when v_waived > 0 then ', réduction accordée de ' || app.fcfa(v_waived) || ' FCFA' else '' end,
+      v_lines, 'AUTO', 'POSTED', p_type, p_id, p_event, null, null, null);
   when 'PAYMENT' then
     select p.* into v_payment from public.payments p where p.id = p_id for share;
     if v_payment.status <> 'COMPLETED' then
@@ -801,11 +885,12 @@ begin
     if v_waiver.status <> 'GRANTED' then
       raise exception 'Cette dispense vient d''être annulée.' using errcode = '40001';
     end if;
-    v_entry := app.insert_entry(p_org, v_waiver.facility_id, 'OD', v_date, p_operation_date, v_invoice.invoice_number,
-      'Dispense de paiement, facture ' || v_invoice.invoice_number, jsonb_build_array(
-        jsonb_build_object('account_id', app.mapped_account(p_org, 'WAIVERS'), 'debit', v_waiver.amount),
-        jsonb_build_object('account_id', app.mapped_account(p_org, 'PATIENTS'), 'auxiliary_id', v_invoice.patient_id, 'credit', v_waiver.amount)),
-      'AUTO', 'POSTED', p_type, p_id, p_event, null, null, null);
+    select jsonb_agg(jsonb_build_object('account_id', app.mapped_account(p_org, x.code), 'debit', x.amount) order by x.code)
+           || jsonb_build_array(jsonb_build_object('account_id', app.mapped_account(p_org, 'PATIENTS'), 'auxiliary_id', v_invoice.patient_id, 'credit', v_waiver.amount))
+      into v_lines
+    from app.waiver_split(v_invoice.id, v_waiver.amount) x;
+    v_entry := app.insert_entry(p_org, v_waiver.facility_id, 'VE', v_date, p_operation_date, v_invoice.invoice_number,
+      'Réduction accordée après la facture ' || v_invoice.invoice_number, v_lines, 'AUTO', 'POSTED', p_type, p_id, p_event, null, null, null);
   when 'CASH_SESSION' then
     select c.* into v_session from public.cash_sessions c where c.id = p_id;
     -- Le même compte que les encaissements en espèces.
@@ -816,7 +901,9 @@ begin
       'Clôture du ' || to_char(p_operation_date, 'DD/MM/YYYY'),
       case when v_session.cash_difference < 0 then 'Manque à la clôture de caisse' else 'Excédent à la clôture de caisse' end,
       case when v_session.cash_difference < 0 then jsonb_build_array(
-        jsonb_build_object('account_id', app.mapped_account(p_org, 'CASH_SHORTAGE'), 'debit', -v_session.cash_difference),
+        case when (select x.charged_to_cashier from public.accounting_cash_shortages x where x.cash_session_id = p_id) then
+          jsonb_build_object('account_id', app.mapped_account(p_org, 'CASHIER_SHORTAGE'), 'auxiliary_id', v_session.cashier_id, 'debit', -v_session.cash_difference)
+        else jsonb_build_object('account_id', app.mapped_account(p_org, 'CASH_SHORTAGE'), 'debit', -v_session.cash_difference) end,
         jsonb_build_object('account_id', v_treasury, 'credit', -v_session.cash_difference))
       else jsonb_build_array(
         jsonb_build_object('account_id', v_treasury, 'debit', v_session.cash_difference),
@@ -967,7 +1054,8 @@ begin
     ('408', 'Fournisseurs, factures non parvenues', true, null), ('409', 'Fournisseurs débiteurs', false, null), ('4091', 'Fournisseurs, avances et acomptes versés', true, 'SUPPLIER'),
     ('41', 'Clients et comptes rattachés', false, null), ('411', 'Clients', false, null), ('4111', 'Clients', false, null), ('41111', 'Patients', true, 'PATIENT'), ('41112', 'Assureurs', true, 'INSURER'),
     ('416', 'Créances litigieuses ou douteuses', true, null), ('419', 'Clients créditeurs', false, null), ('4191', 'Clients, avances et acomptes reçus', true, 'PATIENT'),
-    ('42', 'Personnel', false, null), ('421', 'Personnel, avances et acomptes', true, null), ('422', 'Personnel, rémunérations dues', true, null),
+    ('42', 'Personnel', false, null), ('421', 'Personnel, avances et acomptes', true, 'STAFF'), ('422', 'Personnel, rémunérations dues', true, 'STAFF'),
+    ('423', 'Personnel, oppositions, saisies-arrêts', true, 'STAFF'),
     ('43', 'Organismes sociaux', false, null), ('431', 'Sécurité sociale (CNSS)', true, null),
     ('44', 'État et collectivités publiques', false, null), ('441', 'État, impôt sur les bénéfices', true, null), ('442', 'État, autres impôts et taxes', true, null),
     ('443', 'État, TVA facturée', false, null), ('4432', 'TVA facturée sur prestations de services', true, null), ('444', 'État, TVA due ou crédit de TVA', true, null),
@@ -975,7 +1063,7 @@ begin
     ('447', 'État, impôts retenus à la source', true, null), ('449', 'État, créances et dettes diverses', false, null), ('4492', 'État, avances et acomptes versés sur impôts (AIB)', true, null),
     ('45', 'Organismes internationaux', false, null),
     ('46', 'Apporteurs, associés et groupe', false, null), ('462', 'Associés, comptes courants', true, null),
-    ('47', 'Débiteurs et créditeurs divers', false, null), ('471', 'Débiteurs et créditeurs divers', true, null), ('476', 'Charges constatées d''avance', true, null), ('477', 'Produits constatés d''avance', true, null),
+    ('47', 'Débiteurs et créditeurs divers', false, null), ('471', 'Débiteurs et créditeurs divers', false, null), ('4711', 'Débiteurs divers', true, 'OTHER'), ('4712', 'Créditeurs divers', true, 'OTHER'), ('476', 'Charges constatées d''avance', true, null), ('477', 'Produits constatés d''avance', true, null),
     ('48', 'Créances et dettes hors activités ordinaires', false, null), ('481', 'Fournisseurs d''investissements', true, null), ('485', 'Créances sur cessions d''immobilisations', true, null),
     ('49', 'Dépréciations et provisions (tiers)', false, null), ('491', 'Dépréciations des comptes clients', true, null),
     ('50', 'Titres de placement', false, null),
@@ -998,7 +1086,7 @@ begin
     ('63', 'Autres services extérieurs', false, null), ('631', 'Frais bancaires', true, null), ('632', 'Rémunérations d''intermédiaires et de conseils (honoraires)', true, null), ('633', 'Frais de formation du personnel', true, null),
     ('634', 'Redevances pour brevets, licences et logiciels', true, null), ('637', 'Rémunérations de personnel extérieur', true, null), ('638', 'Autres charges externes', true, null),
     ('64', 'Impôts et taxes', false, null), ('641', 'Impôts et taxes directs', true, null), ('645', 'Impôts et taxes indirects', true, null), ('646', 'Droits d''enregistrement et timbre', true, null), ('647', 'Pénalités et amendes fiscales', true, null),
-    ('65', 'Autres charges', false, null), ('651', 'Pertes sur créances', false, null), ('6511', 'Pertes sur créances clients', false, null), ('65111', 'Dispenses de paiement accordées', true, null), ('65112', 'Créances irrécouvrables', true, null),
+    ('65', 'Autres charges', false, null), ('651', 'Pertes sur créances', false, null), ('6511', 'Pertes sur créances clients', false, null), ('65111', 'Créances irrécouvrables', true, null),
     ('658', 'Charges diverses', false, null), ('6588', 'Autres charges diverses', false, null), ('65881', 'Manques de caisse', true, null), ('65888', 'Charges diverses', true, null),
     ('659', 'Charges pour dépréciations à court terme', true, null),
     ('66', 'Charges de personnel', false, null), ('661', 'Rémunérations versées au personnel', true, null), ('664', 'Charges sociales', true, null), ('668', 'Autres charges sociales', true, null),
@@ -1026,7 +1114,7 @@ begin
     ('PATIENTS', '41111'), ('INSURERS', '41112'), ('SUPPLIERS', '4011'), ('CASH', '5711'), ('MOBILE_MONEY', '552'), ('CARD', '515'),
     ('TRANSFER', '5211'), ('CHEQUE', '513'), ('REVENUE_CONSULTATION', '70611'), ('REVENUE_NURSING', '70612'), ('REVENUE_PROCEDURE', '70613'),
     ('REVENUE_SURGERY', '70614'), ('REVENUE_MATERNITY', '70615'), ('REVENUE_LABORATORY', '70616'), ('REVENUE_IMAGING', '70617'),
-    ('REVENUE_HOSPITALIZATION', '70618'), ('REVENUE_OTHER', '70619'), ('CASH_SURPLUS', '75881'), ('CASH_SHORTAGE', '65881'), ('WAIVERS', '65111'),
+    ('REVENUE_HOSPITALIZATION', '70618'), ('REVENUE_OTHER', '70619'), ('CASH_SURPLUS', '75881'), ('CASH_SHORTAGE', '65881'), ('CASHIER_SHORTAGE', '423'),
     ('HEALTH_PURCHASES', '60411'), ('VAT_COLLECTED', '4432'), ('VAT_DEDUCTIBLE', '4452'), ('AIB', '4492')
   ) as v (code, number)
   join public.accounting_accounts a on a.organization_id = p_org and a.account_number = v.number
@@ -1066,7 +1154,7 @@ begin
     select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
       and p.proname in ('guard_accounting_entry', 'guard_accounting_line', 'accounting_auxiliary_exists', 'check_entry_balanced', 'lock_accounting',
                         'accounting_mapping_rule', 'mapped_account', 'accounting_open_date', 'insert_entry', 'next_entry_number', 'reversed_lines',
-                        'accounting_sources', 'post_source', 'supplier_invoice_cost', 'supplier_invoice_vat', 'guard_accounting_account', 'run_posting', 'post_all_pending_entries', 'install_accounting',
+                        'accounting_sources', 'post_source', 'supplier_invoice_cost', 'supplier_invoice_vat', 'guard_accounting_account', 'invoice_waived', 'waiver_split', 'run_posting', 'post_all_pending_entries', 'install_accounting',
                         'create_fiscal_year')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
@@ -1272,8 +1360,8 @@ begin
   if v_name is null then
     raise exception 'Donnez un nom au compte.' using errcode = '22023';
   end if;
-  if p_auxiliary_type is not null and (p_auxiliary_type not in ('PATIENT', 'INSURER', 'SUPPLIER') or left(v_number, 1) <> '4' or not coalesce(p_allows_posting, true)) then
-    raise exception 'Seul un compte de tiers (classe 4) qui reçoit des écritures suit les patients, les assureurs ou les fournisseurs.' using errcode = '22023';
+  if p_auxiliary_type is not null and (p_auxiliary_type not in ('PATIENT', 'INSURER', 'SUPPLIER', 'STAFF', 'OTHER') or left(v_number, 1) <> '4' or not coalesce(p_allows_posting, true)) then
+    raise exception 'Seul un compte de tiers (classe 4) qui reçoit des écritures suit des tiers.' using errcode = '22023';
   end if;
   if p_id is null then
     -- Subdivision d'un compte du plan : « 52112 » demande « 521 » ou « 5211 ».
@@ -1327,6 +1415,41 @@ end;
 $$;
 comment on function public.save_accounting_account is 'Ajoute une subdivision au plan comptable, ou renomme, désactive un compte (accounting.manage_accounts).';
 
+create or replace function public.save_accounting_third_party(
+  p_id uuid, p_name text, p_is_active boolean default true, p_expected_updated_at timestamptz default null
+)
+returns public.accounting_third_parties
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org  uuid := app.require_accounting('accounting.manage_accounts');
+  v_name text := app.optional_text(p_name, 150, 'Nom');
+  v_row  public.accounting_third_parties;
+begin
+  if v_name is null then
+    raise exception 'Donnez un nom à ce débiteur ou créditeur.' using errcode = '22023';
+  end if;
+  if p_id is null then
+    insert into public.accounting_third_parties (organization_id, name, is_active) values (v_org, v_name, coalesce(p_is_active, true)) returning * into v_row;
+    return v_row;
+  end if;
+  select x.* into v_row from public.accounting_third_parties x where x.id = p_id and x.organization_id = v_org for update;
+  if v_row.id is null then
+    raise exception 'Ce débiteur ou créditeur est introuvable.' using errcode = 'P0002';
+  end if;
+  if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
+    raise exception 'Cette fiche a changé entre-temps. Relisez-la avant de l''enregistrer.' using errcode = '40001';
+  end if;
+  update public.accounting_third_parties set name = v_name, is_active = coalesce(p_is_active, true) where id = p_id returning * into v_row;
+  return v_row;
+exception when unique_violation then
+  raise exception '« % » existe déjà.', v_name using errcode = '23505';
+end;
+$$;
+comment on function public.save_accounting_third_party is 'Ajoute, renomme ou désactive un débiteur ou créditeur divers (accounting.manage_accounts).';
+
 create or replace function public.set_accounting_mapping(p_code text, p_account_id uuid)
 returns void
 language plpgsql
@@ -1361,24 +1484,28 @@ $$;
 comment on function public.set_accounting_mapping is
   'Choisit le compte d''un usage des écritures automatiques ; sans compte, un usage facultatif revient au compte général (accounting.manage_accounts).';
 
-create or replace function public.set_accounting_vat(p_recover_vat boolean)
+create or replace function public.set_accounting_tax_regime(p_tax_regime text, p_recover_vat boolean)
 returns public.accounting_settings
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_org uuid := app.require_accounting('accounting.manage_accounts');
+  v_org uuid := app.require_accounting('accounting.close');
   v_row public.accounting_settings;
 begin
-  if p_recover_vat is null then
-    raise exception 'Dites si la TVA des fournisseurs est récupérée.' using errcode = '22023';
+  if p_tax_regime is null or p_tax_regime not in ('TPS', 'REAL') or p_recover_vat is null then
+    raise exception 'Choisissez le régime fiscal (TPS ou réel) et dites si la TVA des fournisseurs est récupérée.' using errcode = '22023';
   end if;
-  update public.accounting_settings set recover_vat = p_recover_vat where organization_id = v_org returning * into v_row;
+  if p_tax_regime = 'TPS' and p_recover_vat then
+    raise exception 'Avec la TPS, la TVA des fournisseurs ne se récupère pas : elle fait partie du coût.' using errcode = '22023';
+  end if;
+  update public.accounting_settings set tax_regime = p_tax_regime, recover_vat = p_recover_vat where organization_id = v_org returning * into v_row;
   return v_row;
 end;
 $$;
-comment on function public.set_accounting_vat is 'TVA des fournisseurs récupérée, ou comprise dans le coût (accounting.manage_accounts) ; pour les prochaines écritures.';
+comment on function public.set_accounting_tax_regime is
+  'Régime fiscal et TVA des fournisseurs, récupérée ou comprise dans le coût (accounting.close, directeur financier) ; pour les prochaines écritures.';
 
 -- Droit sur un établissement. Un établissement suspendu ne bloque pas la clôture : ses écritures restent
 -- à traiter par qui a le droit sur toute l'organisation.
@@ -1495,6 +1622,45 @@ $$;
 comment on function public.post_supplier_invoice is
   'Comptabilise une facture de fournisseur sur les comptes choisis par le comptable (accounting.record).';
 
+create or replace function public.decide_cash_shortage(p_cash_session_id uuid, p_charged_to_cashier boolean, p_reason text)
+returns public.accounting_cash_shortages
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org     uuid := app.current_organization_id();
+  v_reason  text := app.optional_text(p_reason, 300, 'Motif');
+  v_session public.cash_sessions;
+  v_row     public.accounting_cash_shortages;
+begin
+  select c.* into v_session from public.cash_sessions c where c.id = p_cash_session_id and c.organization_id = v_org;
+  if v_session.id is null or not app.can_account('accounting.view', v_session.facility_id) then
+    raise exception 'Cette session de caisse est introuvable.' using errcode = 'P0002';
+  end if;
+  if not app.can_account('accounting.validate', v_session.facility_id) or v_session.cashier_id = auth.uid() then
+    raise exception 'Le directeur financier décide qui supporte un manque, jamais le caissier concerné.' using errcode = '42501';
+  end if;
+  perform app.lock_accounting(v_org);
+  if v_session.status <> 'VALIDATED' or v_session.cash_difference >= 0 then
+    raise exception 'Seul le manque d''une session validée se décide.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.accounting_entries e where e.source_type = 'CASH_SESSION' and e.source_id = p_cash_session_id) then
+    raise exception 'Ce manque est déjà en comptabilité : corrigez-le par une écriture d''opérations diverses (OD).' using errcode = '22023';
+  end if;
+  if p_charged_to_cashier is null or v_reason is null then
+    raise exception 'Dites qui supporte ce manque, et pourquoi.' using errcode = '22023';
+  end if;
+  insert into public.accounting_cash_shortages (organization_id, facility_id, cash_session_id, charged_to_cashier, reason)
+  values (v_org, v_session.facility_id, p_cash_session_id, p_charged_to_cashier, v_reason)
+  on conflict (cash_session_id) do update set charged_to_cashier = excluded.charged_to_cashier, reason = excluded.reason
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+comment on function public.decide_cash_shortage is
+  'Met un manque de caisse à la charge du caissier ou de la clinique (accounting.validate) ; se change tant qu''il n''est pas comptabilisé.';
+
 create or replace function public.settle_opening_document(p_source_type text, p_source_id uuid, p_source_event text, p_reason text)
 returns public.accounting_opening_documents
 language plpgsql
@@ -1571,7 +1737,7 @@ comment on function public.unsettle_opening_document is 'Remet dans la liste un 
 -- -----------------------------------------------------------------------------
 -- p_lines = [{account_id, auxiliary_id, description, debit, credit}]
 create or replace function public.record_manual_entry(
-  p_facility_id uuid, p_journal_code text, p_entry_date date, p_reference text, p_description text, p_lines jsonb, p_submission_id uuid default null
+  p_facility_id uuid, p_journal_code text, p_document_date date, p_reference text, p_description text, p_lines jsonb, p_submission_id uuid default null
 )
 returns public.accounting_entries
 language plpgsql
@@ -1583,6 +1749,7 @@ declare
   v_reference   text := app.optional_text(p_reference, 60, 'Numéro de pièce');
   v_description text := app.optional_text(p_description, 200, 'Libellé');
   v_hash        text;
+  v_date        date;
   v_rec         record;
   v_label       text;
   v_account_id  uuid;
@@ -1599,7 +1766,7 @@ begin
   end if;
   perform app.lock_accounting(v_org);
   if p_submission_id is not null then
-    v_hash := md5(jsonb_build_array(p_facility_id, p_journal_code, p_entry_date, p_reference, p_description, p_lines)::text);
+    v_hash := md5(jsonb_build_array(p_facility_id, p_journal_code, p_document_date, p_reference, p_description, p_lines)::text);
     select e.* into v_entry from public.accounting_entries e where e.organization_id = v_org and e.submission_id = p_submission_id;
     if v_entry.id is not null then
       if v_entry.recorded_by <> auth.uid() or v_entry.submission_hash is distinct from v_hash then
@@ -1614,10 +1781,16 @@ begin
   if not exists (select 1 from public.accounting_journals j where j.organization_id = v_org and j.code = p_journal_code and j.accepts_manual) then
     raise exception 'Choisissez un journal ouvert à la saisie. Les ventes et les achats viennent des factures.' using errcode = '22023';
   end if;
-  if p_entry_date is null or p_entry_date > app.org_today(v_org) then
-    raise exception 'La date de l''écriture est au plus tard aujourd''hui.' using errcode = '22023';
+  if p_document_date is null or p_document_date > app.org_today(v_org) or p_document_date < app.org_today(v_org) - 730 then
+    raise exception 'Indiquez la date de la pièce : au plus tard aujourd''hui, au plus tôt il y a deux ans.' using errcode = '22023';
   end if;
-  if p_journal_code = 'AN' and p_entry_date <> (select s.start_date from public.accounting_settings s where s.organization_id = v_org) then
+  -- Trois dates : celle de la pièce, celle de la saisie (created_at, automatique et figée), et celle de la comptabilité,
+  -- qui est la date de la pièce ou, si son mois est clos, le premier jour ouvert ensuite.
+  v_date := app.accounting_open_date(v_org, p_document_date);
+  if v_date is null then
+    raise exception 'Aucun mois n''est ouvert pour une pièce du %.', to_char(p_document_date, 'DD/MM/YYYY') using errcode = '22023';
+  end if;
+  if p_journal_code = 'AN' and (v_date <> p_document_date or p_document_date <> (select s.start_date from public.accounting_settings s where s.organization_id = v_org)) then
     raise exception 'Les soldes de départ se datent du premier jour de la comptabilité. Pour les corriger plus tard, passez une écriture d''opérations diverses (OD).' using errcode = '22023';
   end if;
   if v_reference is null then
@@ -1655,13 +1828,13 @@ begin
   end if;
   -- Un relevé porte plusieurs opérations : seules la même pièce, la même date et la même somme font un doublon.
   if exists (select 1 from public.accounting_entries e join public.accounting_journals j on j.id = e.journal_id
-             where e.organization_id = v_org and e.facility_id = p_facility_id and j.code = p_journal_code and e.entry_date = p_entry_date
+             where e.organization_id = v_org and e.facility_id = p_facility_id and j.code = p_journal_code and e.document_date = p_document_date
                and upper(btrim(e.document_reference)) = upper(v_reference) and e.origin = 'MANUAL' and e.status in ('TO_VALIDATE', 'POSTED')
                and e.reversal_of_entry_id is null and e.reversed_by_entry_id is null
                and (select sum(l.debit) from public.accounting_entry_lines l where l.accounting_entry_id = e.id) = v_debits) then
     raise exception 'La pièce % est déjà saisie dans ce journal, à cette date et pour cette somme.', v_reference using errcode = '23505';
   end if;
-  v_entry := app.insert_entry(v_org, p_facility_id, p_journal_code, p_entry_date, p_entry_date, v_reference, v_description, v_lines,
+  v_entry := app.insert_entry(v_org, p_facility_id, p_journal_code, v_date, p_document_date, v_reference, v_description, v_lines,
                               'MANUAL', 'TO_VALIDATE', null, null, null, null, p_submission_id, v_hash);
   perform app.emit_accounting_event('accounting_entry.recorded', v_entry, '{}'::jsonb);
   return v_entry;
@@ -1834,7 +2007,9 @@ as $$
     when 'PATIENT' then (select case when app.has_permission('patient.view') then x.last_name || ' ' || x.first_name || ' (' || x.patient_number || ')'
                                      else x.patient_number end from public.patients x where x.id = p_id)
     when 'INSURER' then (select x.name from public.insurers x where x.id = p_id)
-    when 'SUPPLIER' then (select x.name from public.pharmacy_suppliers x where x.id = p_id) end
+    when 'SUPPLIER' then (select x.name from public.pharmacy_suppliers x where x.id = p_id)
+    when 'STAFF' then (select x.display_name from public.profiles x where x.id = p_id)
+    when 'OTHER' then (select x.name from public.accounting_third_parties x where x.id = p_id) end
 $$;
 revoke all on function app.auxiliary_name(text, uuid) from public;
 
@@ -1853,7 +2028,8 @@ begin
   select s.source_type, s.source_id, s.source_event, s.operation_date, s.reference,
          f.supplier_name::text, s.amount,
          case when s.source_event = 'POST' then app.supplier_invoice_cost(f, x.recover_vat) end,
-         case when app.accounting_open_date(v_org, s.operation_date) is null then 'NO_OPEN_PERIOD' when s.needs_account and s.source_event = 'CANCEL' then 'OPENING_BALANCE' when s.needs_account then 'CHOOSE_ACCOUNT'
+         case when app.accounting_open_date(v_org, s.operation_date) is null then 'NO_OPEN_PERIOD' when s.needs_account and s.source_event = 'CANCEL' then 'OPENING_BALANCE' when s.needs_account and s.source_type = 'CASH_SESSION' then 'DECIDE_SHORTAGE'
+              when s.needs_account then 'CHOOSE_ACCOUNT'
               when e.message is not null then 'ERROR' else 'READY' end,
          e.message::text,
          -- Dernier compte utilisé pour ce fournisseur.
@@ -1874,7 +2050,7 @@ begin
 end;
 $$;
 comment on function public.accounting_to_post is
-  'Documents pas encore en comptabilité et pourquoi : READY (au prochain passage), CHOOSE_ACCOUNT, OPENING_BALANCE (annulé depuis le départ : corriger le solde, puis settle_opening_document), NO_OPEN_PERIOD, ERROR (accounting.view).';
+  'Documents pas encore en comptabilité et pourquoi : READY (au prochain passage), CHOOSE_ACCOUNT, DECIDE_SHORTAGE (manque de caisse : decide_cash_shortage), OPENING_BALANCE (annulé depuis le départ : corriger le solde, puis settle_opening_document), NO_OPEN_PERIOD, ERROR (accounting.view).';
 
 -- Mouvements validés, avec ce qui compte comme solde d'ouverture : les comptes de bilan (1 à 5) se suivent d'année en
 -- année ; les charges et produits (6 à 8) repartent de zéro à chaque exercice. Les soldes de départ (journal AN) sont
@@ -1999,8 +2175,8 @@ as $$
 declare
   v_org uuid := app.require_accounting_view(p_facility_id);
 begin
-  if p_auxiliary_type is null or p_auxiliary_type not in ('PATIENT', 'INSURER', 'SUPPLIER') or p_date is null then
-    raise exception 'Choisissez les patients, les assureurs ou les fournisseurs, et une date.' using errcode = '22023';
+  if p_auxiliary_type is null or p_auxiliary_type not in ('PATIENT', 'INSURER', 'SUPPLIER', 'STAFF', 'OTHER') or p_date is null then
+    raise exception 'Choisissez une sorte de tiers et une date.' using errcode = '22023';
   end if;
   return query
   select m.auxiliary_id, app.auxiliary_name(p_auxiliary_type, m.auxiliary_id), a.account_number::text,
@@ -2013,7 +2189,7 @@ begin
 end;
 $$;
 comment on function public.auxiliary_balance is
-  'Ce que doivent les patients ou les assureurs, ou ce qui est dû aux fournisseurs, à une date (accounting.view). Soldes à zéro omis.';
+  'Ce que doit ou à quoi a droit chaque patient, assureur, fournisseur, membre du personnel ou autre tiers, à une date (accounting.view). Soldes à zéro omis.';
 
 do $$
 declare
@@ -2023,7 +2199,7 @@ begin
     select p.oid::regprocedure from pg_proc p
     where p.pronamespace = 'public'::regnamespace
       and p.proname in ('start_accounting', 'open_fiscal_year', 'close_accounting_period', 'reopen_accounting_period', 'save_accounting_account',
-                        'set_accounting_mapping', 'set_accounting_vat', 'post_pending_entries', 'post_supplier_invoice', 'settle_opening_document', 'unsettle_opening_document', 'record_manual_entry',
+                        'set_accounting_mapping', 'set_accounting_tax_regime', 'save_accounting_third_party', 'decide_cash_shortage', 'post_pending_entries', 'post_supplier_invoice', 'settle_opening_document', 'unsettle_opening_document', 'record_manual_entry',
                         'decide_manual_entry', 'cancel_manual_entry', 'request_entry_reversal', 'accounting_to_post', 'trial_balance',
                         'general_ledger', 'auxiliary_balance')
   loop

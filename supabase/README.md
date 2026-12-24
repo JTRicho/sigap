@@ -349,20 +349,23 @@ Comptabilité en partie double, selon le SYSCOHADA révisé, exercice du 1er jan
 | `decide_manual_entry(id, décision, motif)` | `POSTED` ou `REFUSED` (`accounting.validate`, jamais celui qui a saisi) ; le numéro est attribué à la validation, sans trou |
 | `request_entry_reversal(id, date, motif)` | annule une écriture manuelle validée par une écriture en négatif (AUDCIF, article 20), elle aussi à valider |
 | `close_accounting_period(id)`, `reopen_accounting_period(id, motif)` | clôture d'un mois, dans l'ordre ; seul le dernier mois clos se rouvre (`accounting.close`) |
-| `save_accounting_account(...)`, `set_accounting_mapping(usage, compte)`, `set_accounting_vat(récupérable)` | plan comptable, comptes utilisés par les écritures automatiques, TVA des fournisseurs (`accounting.manage_accounts`) |
-| `trial_balance(du, au, site)`, `general_ledger(compte, du, au, site, tiers)`, `auxiliary_balance(nature, date, site)` | lecture : balance, grand livre, soldes par patient, assureur ou fournisseur (`accounting.view`) |
+| `save_accounting_account(...)`, `set_accounting_mapping(usage, compte)`, `save_accounting_third_party(...)` | plan comptable, comptes utilisés par les écritures automatiques, débiteurs et créditeurs divers (`accounting.manage_accounts`) |
+| `set_accounting_tax_regime(régime, TVA récupérée)` | régime fiscal (`TPS` ou `REAL`, le réel) et TVA des fournisseurs, par le directeur financier (`accounting.close`) ; jamais récupérée avec la TPS |
+| `decide_cash_shortage(session, à la charge du caissier, motif)` | le directeur financier met un manque de caisse à la charge du caissier (423, à son nom) ou de la clinique (65881) |
+| `trial_balance(du, au, site)`, `general_ledger(compte, du, au, site, tiers)`, `auxiliary_balance(nature, date, site)` | lecture : balance, grand livre, soldes par patient, assureur, fournisseur, membre du personnel ou autre tiers (`accounting.view`) |
 
 Ce qui se comptabilise seul :
 
-- La caisse (factures, encaissements, dispenses accordées, écart de clôture) quand le directeur financier a validé la session.
+- La caisse (factures, encaissements, écart de clôture) quand le directeur financier a validé la session. Un manque attend en plus `decide_cash_shortage`.
+- Une dispense est une réduction : la facture se comptabilise au net, sur la part du patient seulement. Accordée après le passage de la facture, elle fait une écriture de réduction à part.
 - Les factures de fournisseurs après le bon à payer. Celles liées à une commande de produits de santé passent seules (sauf remise ou acompte déduit), les autres attendent le choix du comptable.
 - L'annulation d'un document déjà comptabilisé, par une écriture en négatif.
 
-Une écriture validée ne se modifie pas et ne s'efface pas, même par un administrateur de la base. Un document daté d'un mois clos est inscrit au premier jour ouvert, avec sa vraie date dans `document_date`. Un document en échec n'arrête pas les autres : sa raison est gardée dans `accounting_posting_errors`.
+Une écriture validée ne se modifie pas et ne s'efface pas, même par un administrateur de la base. Chaque écriture porte la date de la pièce (`document_date`), la date de saisie (`created_at`, automatique et figée) et la date comptable (`entry_date`) : celle de la pièce ou, si son mois est clos, le premier jour ouvert ensuite. Un document en échec n'arrête pas les autres : sa raison est gardée dans `accounting_posting_errors`.
 
 En attendant les étapes suivantes :
 
-- Une dépense payée avec l'argent de la caisse apparaît comme un manque (65881) à la clôture. Le comptable la reclasse ensuite par une écriture : débit du compte de charge, crédit de 65881. Il ne crédite pas 5711 une deuxième fois.
+- Une dépense payée avec l'argent de la caisse apparaît comme un manque à la clôture. Le directeur financier la met à la charge de la clinique (65881), puis le comptable la reclasse : débit du compte de charge, crédit de 65881. Il ne crédite pas 5711 une deuxième fois.
 - Un mauvais compte de charge sur une facture de fournisseur se corrige par une écriture de reclassement. Si la facture est ensuite annulée, ce reclassement s'annule aussi à la main.
 - Un solde de départ faux se corrige, une fois le premier mois clos, par une écriture dans le journal `OD`.
 - Avec la TVA récupérable, une remise ou un acompte réduit la TVA dans la même proportion que la facture. Si une partie n'est pas taxée (livraison), le comptable ajuste par une écriture.

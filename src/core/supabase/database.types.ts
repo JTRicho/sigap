@@ -25,6 +25,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"accounting_cash_shortages": {
+                  Row: {
+                    "cash_session_id": string,"charged_to_cashier": boolean,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"reason": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cash_session_id": string,"charged_to_cashier": boolean,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"reason": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "cash_session_id"?: string,"charged_to_cashier"?: boolean,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"reason"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "accounting_cash_shortages_cash_session_id_fkey"
+      columns: ["cash_session_id"]
+isOneToOne: true
+      referencedRelation: "cash_sessions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "accounting_cash_shortages_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "accounting_cash_shortages_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"accounting_entries": {
                   Row: {
                     "accounting_period_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"description": string,"document_date": string,"document_reference": string,"entry_date": string,"entry_number": string | null,"facility_id": string,"fiscal_year_id": string,"id": string,"journal_id": string,"organization_id": string,"origin": string,"posted_at": string | null,"posted_by": string | null,"recorded_by": string | null,"reversal_of_entry_id": string | null,"reversed_by_entry_id": string | null,"source_event": string | null,"source_id": string | null,"source_type": string | null,"status": string,"submission_hash": string | null,"submission_id": string | null,"updated_at": string
@@ -283,20 +315,40 @@ isOneToOne: false
                   ]
                 },"accounting_settings": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"organization_id": string,"recover_vat": boolean,"start_date": string,"updated_at": string,"updated_by": string | null
+                    "created_at": string,"created_by": string | null,"organization_id": string,"recover_vat": boolean,"start_date": string,"tax_regime": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"organization_id": string,"recover_vat"?: boolean,"start_date": string,"updated_at"?: string,"updated_by"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"organization_id": string,"recover_vat"?: boolean,"start_date": string,"tax_regime"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"organization_id"?: string,"recover_vat"?: boolean,"start_date"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"organization_id"?: string,"recover_vat"?: boolean,"start_date"?: string,"tax_regime"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "accounting_settings_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: true
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"accounting_third_parties": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "accounting_third_parties_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
@@ -6896,6 +6948,25 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"decide_cash_shortage":
+{ Args: { "p_cash_session_id": string,"p_charged_to_cashier": boolean,"p_reason": string }; Returns: {
+              "cash_session_id": string,
+"charged_to_cashier": boolean,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"reason": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "accounting_cash_shortages"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "decide_emergency_outcome":
 { Args: { "p_admission_reason"?: string,"p_attending_doctor_id"?: string,"p_destination"?: string,"p_died_at"?: string,"p_expected_updated_at": string,"p_notes"?: string,"p_outcome": string,"p_service_id"?: string,"p_visit_id": string }; Returns: Json
                            },
@@ -8370,7 +8441,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "record_manual_entry":
-{ Args: { "p_description": string,"p_entry_date": string,"p_facility_id": string,"p_journal_code": string,"p_lines": Json,"p_reference": string,"p_submission_id"?: string }; Returns: {
+{ Args: { "p_description": string,"p_document_date": string,"p_facility_id": string,"p_journal_code": string,"p_lines": Json,"p_reference": string,"p_submission_id"?: string }; Returns: {
               "accounting_period_id": string,
 "created_at": string,
 "decided_at": string | null,
@@ -9640,6 +9711,23 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_accounting_third_party":
+{ Args: { "p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "accounting_third_parties"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "save_anesthesia_record":
 { Args: { "p_anesthesia_type": string,"p_blood_loss_ml"?: number,"p_drugs": string,"p_expected_updated_at": string,"p_fluids"?: string,"p_incidents"?: string,"p_monitoring_notes"?: string,"p_surgery_id": string }; Returns: {
               "anesthesia_type": string | null,
@@ -10176,13 +10264,14 @@ isOneToOne: false
 "set_accounting_mapping":
 { Args: { "p_account_id": string,"p_code": string }; Returns: undefined
                            },
-"set_accounting_vat":
-{ Args: { "p_recover_vat": boolean }; Returns: {
+"set_accounting_tax_regime":
+{ Args: { "p_recover_vat": boolean,"p_tax_regime": string }; Returns: {
               "created_at": string,
 "created_by": string | null,
 "organization_id": string,
 "recover_vat": boolean,
 "start_date": string,
+"tax_regime": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -10648,6 +10737,7 @@ isOneToOne: false
 "organization_id": string,
 "recover_vat": boolean,
 "start_date": string,
+"tax_regime": string | null,
 "updated_at": string,
 "updated_by": string | null
             }

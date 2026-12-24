@@ -570,7 +570,7 @@ describe('dispense de paiement à la caisse', () => {
     } as unknown as Receipt)
     renderAt('/caisse/recu/i9')
     expect(await screen.findByText('Facture réglée par dispense')).toBeInTheDocument()
-    expect(screen.getByText('Dispense de paiement accordée').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('− 5 000 FCFA')
+    expect(screen.getByText('Réduction accordée (dispense)').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('− 5 000 FCFA')
   })
 })
 
