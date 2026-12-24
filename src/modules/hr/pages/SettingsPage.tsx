@@ -6,6 +6,7 @@ import { TextField } from '@/core/ui/TextField'
 import { Hint, Loaded } from '@/modules/accounting/components/Parts'
 import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { CATEGORY_LABELS, options } from '../components/hrDisplay'
+import { Holidays, LeaveTypes } from '../components/LeaveSettings'
 import { FORM, HrPage, Section } from '../components/Parts'
 import { ShiftTypes } from '../components/ShiftTypes'
 import { useSubmit } from '../components/useSubmit'
@@ -68,7 +69,7 @@ function AllowanceForm({ type, onDone }: { type: AllowanceType | null; onDone: (
   )
 }
 
-/** Listes communes à toute l'organisation : postes, primes fixes et horaires. */
+/** Listes communes à toute l'organisation : postes, primes fixes, horaires, absences et jours fériés. */
 export function SettingsPage() {
   const canManage = useCan('hr.manage')
   const positions = usePositions()
@@ -118,6 +119,8 @@ export function SettingsPage() {
           </Loaded>
         </Section>
         <ShiftTypes canManage={canManage} />
+        <LeaveTypes canManage={canManage} />
+        <Holidays canManage={canManage} />
       </div>
     </HrPage>
   )

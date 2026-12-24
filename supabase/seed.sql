@@ -968,6 +968,7 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'EMPLOYMENT_CONTRACT', 'CTR');
 select app.install_hr('00000000-0000-4000-8000-000000000001');
 select app.install_schedule('00000000-0000-4000-8000-000000000001');
+select app.install_leave('00000000-0000-4000-8000-000000000001');
 
 create temporary table demo_staff (n int, account int, last_name text, first_name text, sex text, position_name text, service_code text, manager int, birth_year int, hired_years int, salary bigint);
 insert into demo_staff values

@@ -477,6 +477,10 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 | `clock_in(départ_oublié)`, `clock_out(relève)` | l'agent pointe lui-même, à l'heure du serveur ; en arrivant, il peut déclarer qu'il a oublié son dernier départ |
 | `save_attendance(...)`, `cancel_attendance(id, motif)` | heures notées ou corrigées par le responsable direct ou les RH, jamais les siennes |
 | `schedule(site, du, au)`, `own_attendance(du, au)`, `team_attendance(site, du, au)`, `my_team(site)` | planning lu par tous ; ses pointages ; ceux de son équipe (de tous avec `hr.view`) |
+| `request_leave(agent, type, du, au, note)`, `decide_leave(...)`, `cancel_leave(...)`, `shorten_leave(...)` | demander pour soi, ou noter une absence de son équipe ; le responsable donne un premier accord, les RH décident (la direction pour un membre des RH), jamais pour soi |
+| `record_leave_proof(id, date)`, `set_leave_balance(agent, date, jours, motif)`, `save_leave_type(...)`, `save_holiday(...)`, `prepare_holidays(année)` | justificatif reçu, solde relevé et réglages (`hr.manage`) |
+| `leaves(site, du, au, les siens)`, `leave_preview(...)`, `leave_balances_today(...)`, `absences(site, du, au)` | demandes, durée et solde ; `absences` dit seulement qui est absent |
+| `team_overtime(site, lundi)`, `decide_overtime(...)` | heures supplémentaires d'une semaine finie, acceptées ou refusées par le responsable direct ou les RH |
 | `list_employees(site, agent)`, `contract_proposals(site)`, `hr_alerts(site)` | dossiers avec le contrat du jour, propositions en attente, ce qui demande une action |
 
 À savoir :
@@ -490,9 +494,13 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 - Retard, départ avant l'heure, pointage manquant ou départ oublié se calculent à la lecture (`app.attendance_rows`), avec dix minutes de tolérance.
 - Un départ de la clinique retire du planning les jours d'après ; l'annuler ou le repousser les remet, sauf si la place est prise.
 - Une présence qui couvre plusieurs horaires se partage à la lecture au début de chacun (`continued`). Le départ se pointe jusqu'à trente heures après l'arrivée (`app.is_forgotten`) ; il est signalé « à vérifier » bien avant (`app.is_overdue`).
+- Congé annuel : deux jours ouvrables par mois complet (`app.leave_balance`), à partir du dernier solde relevé. Un dossier créé longtemps après l'embauche reste « à relever » tant que les RH n'ont pas noté le solde.
+- Un congé accepté retire les horaires du planning (`shifts.leave_id`) ; l'annuler ou l'écourter les remet.
+- Heures supplémentaires : minute par minute après la quarantième heure de la semaine (`app.overtime_minutes`). Si les pointages changent après la réponse, l'état devient `CHANGED`.
+- Jours fériés : dates fixes et Pâques calculées ; les fêtes musulmanes sont ajoutées par les RH.
 - Le directeur financier lit les contrats et les salaires, pas l'identité ni les coordonnées.
 - Le SMIG (52 000 FCFA par mois pour 40 heures) donne un avertissement, sans bloquer.
 
-Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, planning, pointage, présences, dossiers, contrats à valider, à faire, réglages.
+Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, planning, pointage, présences, heures supplémentaires, congés, dossiers, contrats à valider, à faire, réglages.
 
 Mise en service : créer les numérotations `EMPLOYEE` (MAT) et `EMPLOYMENT_CONTRACT` (CTR) de chaque nouvel établissement, et appeler `app.install_hr(organisation)` puis `app.install_schedule(organisation)` pour une nouvelle organisation. Donner le rôle RH pour toute l'organisation si la personne doit régler les postes et les primes.

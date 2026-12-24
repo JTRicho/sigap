@@ -260,3 +260,98 @@ export interface TeamMember {
   employee_name: string
   has_account: boolean
 }
+
+export type LeaveCategory = 'ANNUAL' | 'MATERNITY' | 'SICK' | 'FAMILY' | 'UNPAID' | 'UNJUSTIFIED' | 'SUSPENSION'
+export type LeaveStatus = 'REQUESTED' | 'MANAGER_OK' | 'APPROVED' | 'REFUSED' | 'CANCELLED'
+/** Jours ouvrables (lundi à samedi, sans les fériés) ou jours du calendrier. */
+export type DayUnit = 'WORKING' | 'CALENDAR'
+
+export interface LeaveType extends Omit<Tables['leave_types']['Row'], 'category' | 'day_unit'> {
+  category: LeaveCategory
+  day_unit: DayUnit
+}
+export type Holiday = Tables['public_holidays']['Row']
+
+/** Une demande de congé ou une absence notée. */
+export interface Leave {
+  id: string
+  employee_id: string
+  employee_name: string
+  service_name: string | null
+  type_name: string
+  category: LeaveCategory
+  day_unit: DayUnit
+  needs_proof: boolean
+  start_date: string
+  end_date: string
+  days: number
+  note: string | null
+  status: LeaveStatus
+  manager_name: string | null
+  manager_by_name: string | null
+  decided_by_name: string | null
+  decision_note: string | null
+  cancel_reason: string | null
+  proof_received_on: string | null
+  created_at: string
+  created_by_name: string | null
+  updated_at: string
+  is_mine: boolean
+  /** La personne connectée peut répondre maintenant. */
+  can_answer: boolean
+  /** Sa réponse est la décision, pas seulement un premier accord. */
+  is_final: boolean
+  /** Solde au premier jour, pour un congé annuel en attente ; vide s'il reste à relever. */
+  balance: number | null
+  manager_is_me: boolean
+}
+
+export interface LeavePreview {
+  days: number
+  balance: number | null
+  back_on: string
+}
+
+export interface LeaveBalance {
+  employee_id: string
+  employee_name: string
+  service_name: string | null
+  hire_date: string
+  /** Vide : à relever par les RH. */
+  balance: number | null
+  as_of: string | null
+  set_by_name: string | null
+  reason: string | null
+  can_set: boolean
+}
+
+export interface Absence {
+  employee_id: string
+  start_date: string
+  end_date: string
+}
+
+export type OvertimeState = 'NONE' | 'RUNNING' | 'TO_DECIDE' | 'CHANGED' | 'APPROVED' | 'REFUSED'
+
+/** Heures supplémentaires d'un agent sur une semaine, en minutes. */
+export interface OvertimeRow {
+  employee_id: string
+  employee_name: string
+  service_name: string | null
+  worked: number
+  minutes_12: number
+  minutes_35: number
+  minutes_50_day: number
+  minutes_50_night: number
+  minutes_100: number
+  total: number
+  /** Un départ manque : à corriger avant de répondre. */
+  unfinished: boolean
+  state: OvertimeState
+  decided_total: number | null
+  decided_by_name: string | null
+  decision_note: string | null
+  year_minutes: number
+  can_decide: boolean
+}
+export type OwnOvertime = Tables['overtime_weeks']['Row']

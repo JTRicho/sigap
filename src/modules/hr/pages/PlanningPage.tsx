@@ -7,12 +7,14 @@ import { Hint, Loaded } from '@/modules/accounting/components/Parts'
 import { addDays, formatShortDay, mondayOf } from '@/modules/appointments/components/appointmentDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
+import { isAbsent } from '../components/leaveDisplay'
 import { FORM, HrPage, Reveal } from '../components/Parts'
 import { durationText, hoursText, legend, weekDays, weeklyMinutes } from '../components/scheduleDisplay'
 import { useSubmit } from '../components/useSubmit'
 import { WeekPicker } from '../components/WeekPicker'
 import { useCopyWeek, usePlanShifts, useRemoveShift, useSchedule, useShiftTypes } from '../hooks/useSchedule'
-import type { PlannedShift, ScheduleRow } from '../types'
+import { useAbsences, useHolidays } from '../hooks/useLeave'
+import type { Absence, Holiday, PlannedShift, ScheduleRow } from '../types'
 
 /** Au-delà de 40 heures, ce sont des heures supplémentaires. */
 const LEGAL_MINUTES = 40 * 60
@@ -84,7 +86,7 @@ function RemoveForm({ row, shift, onDone }: { row: ScheduleRow; shift: PlannedSh
   )
 }
 
-function Week({ rows, monday, onPlan, onRemove }: { rows: ScheduleRow[]; monday: string; onPlan: (employeeId: string, day: string) => void; onRemove: (row: ScheduleRow, shift: PlannedShift) => void }) {
+function Week({ rows, absences, holidays, monday, onPlan, onRemove }: { rows: ScheduleRow[]; absences: Absence[]; holidays: Holiday[]; monday: string; onPlan: (employeeId: string, day: string) => void; onRemove: (row: ScheduleRow, shift: PlannedShift) => void }) {
   const today = todayIso()
   const [now] = useState(() => Date.now())
   return (
@@ -93,7 +95,7 @@ function Week({ rows, monday, onPlan, onRemove }: { rows: ScheduleRow[]; monday:
         <thead>
           <tr className="border-b border-slate-200 text-slate-600">
             <th className="py-2 pr-3 font-medium">Personne</th>
-            {weekDays(monday).map((day) => <th key={day} aria-current={day === today ? 'date' : undefined} className={`px-1 py-2 text-center font-medium whitespace-nowrap ${day === today ? 'text-(--mod)' : ''}`}>{formatShortDay(day)}</th>)}
+            {weekDays(monday).map((day) => <th key={day} aria-current={day === today ? 'date' : undefined} className={`px-1 py-2 text-center font-medium whitespace-nowrap ${day === today ? 'text-(--mod)' : ''}`}>{formatShortDay(day)}{holidays.filter((h) => h.holiday_date === day).map((h) => <span key={h.id} className="block text-xs font-normal whitespace-normal text-amber-900">{h.name}</span>)}</th>)}
             <th className="py-2 text-right font-medium">Total</th>
           </tr>
         </thead>
@@ -105,6 +107,7 @@ function Week({ rows, monday, onPlan, onRemove }: { rows: ScheduleRow[]; monday:
                 <th scope="row" className="py-1.5 pr-3 font-medium">{r.employee_name}<span className="block text-xs font-normal text-slate-600">{[r.position_name, r.service_name].filter(Boolean).join(', ')}</span></th>
                 {weekDays(monday).map((day) => {
                   const shifts = r.shifts.filter((s) => s.date === day)
+                  const absent = isAbsent(absences, r.employee_id, day)
                   return (
                     <td key={day} className="px-1 py-1.5 text-center">
                       {shifts.map((s) => {
@@ -115,7 +118,8 @@ function Week({ rows, monday, onPlan, onRemove }: { rows: ScheduleRow[]; monday:
                           ? <button key={s.id} type="button" title={title} aria-label={`Retirer ${r.employee_name} le ${formatDate(day)} : ${title}`} className={`${style} hover:underline`} onClick={() => onRemove(r, s)}>{s.code}</button>
                           : <abbr key={s.id} title={title} className={`${style} no-underline`}>{s.code}</abbr>
                       })}
-                      {r.can_plan && !(r.is_self && day < today) && <button type="button" aria-label={`Placer ${r.employee_name} le ${formatDate(day)}`} className="ml-0.5 min-w-6 rounded-sm border border-dashed border-slate-300 px-1 text-slate-600 hover:border-(--mod) hover:text-(--mod)" onClick={() => onPlan(r.employee_id, day)}>+</button>}
+                      {absent && <span className="text-xs text-slate-600">Absent</span>}
+                      {r.can_plan && !absent && !(r.is_self && day < today) && <button type="button" aria-label={`Placer ${r.employee_name} le ${formatDate(day)}`} className="ml-0.5 min-w-6 rounded-sm border border-dashed border-slate-300 px-1 text-slate-600 hover:border-(--mod) hover:text-(--mod)" onClick={() => onPlan(r.employee_id, day)}>+</button>}
                     </td>
                   )
                 })}
@@ -139,6 +143,8 @@ export function PlanningPage() {
   const [service, setService] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
   const query = useSchedule(facilityId, { from: monday, to: addDays(monday, 6) })
+  const absences = useAbsences(facilityId, { from: monday, to: addDays(monday, 6) })
+  const holidays = useHolidays({ from: monday, to: addDays(monday, 6) })
   const [confirmCopy, setConfirmCopy] = useState(false)
   const copy = useCopyWeek()
   function showWeek(day: string) {
@@ -177,8 +183,9 @@ export function PlanningPage() {
                 {copy.data && <p role="status" className="text-sm">{copy.data.copied} horaire{copy.data.copied > 1 ? 's' : ''} recopié{copy.data.copied > 1 ? 's' : ''}{copy.data.skipped > 0 && `, ${copy.data.skipped} laissé${copy.data.skipped > 1 ? 's' : ''} de côté (jour passé, place déjà prise ou personne partie)`}.</p>}
                 {open?.kind === 'PLAN' && <Reveal on={open}><PlanForm rows={all} monday={monday} start={open} onDone={() => setOpen(null)} /></Reveal>}
                 {open?.kind === 'REMOVE' && <Reveal on={open}><RemoveForm key={open.shift.id} row={open.row} shift={open.shift} onDone={() => setOpen(null)} /></Reveal>}
+                {(absences.error ?? holidays.error) && <ErrorText>{(absences.error ?? holidays.error)?.message}</ErrorText>}
                 {rows.length === 0 ? <p className="text-slate-600">Personne à afficher.</p>
-                  : <Week rows={rows} monday={monday} onPlan={(employeeId, day) => setOpen({ kind: 'PLAN', employeeId, day })} onRemove={(row, shift) => setOpen({ kind: 'REMOVE', row, shift })} />}
+                  : <Week rows={rows} absences={absences.data ?? []} holidays={(holidays.data ?? []).filter((h) => h.is_active)} monday={monday} onPlan={(employeeId, day) => setOpen({ kind: 'PLAN', employeeId, day })} onRemove={(row, shift) => setOpen({ kind: 'REMOVE', row, shift })} />}
                 <p className="text-sm text-slate-700">{legend(rows.flatMap((r) => r.shifts)).join(' ; ')}</p>
               </>
             )

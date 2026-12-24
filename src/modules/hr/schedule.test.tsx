@@ -8,6 +8,7 @@ import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import { checkAttendance, currentPresence, durationText, gapsText, keepOrParse, legend, nextShift, toLocalInput, toTimestamp } from './components/scheduleDisplay'
 import * as hrService from './services/hrService'
+import * as leaveService from './services/leaveService'
 import * as scheduleService from './services/scheduleService'
 import type { AttendanceRow, Employee, ScheduleRow, ShiftType } from './types'
 
@@ -17,6 +18,10 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 })
 vi.mock('./services/hrService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/hrService')>()
+  return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
+})
+vi.mock('./services/leaveService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/leaveService')>()
   return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
 })
 vi.mock('./services/scheduleService', async (importOriginal) => {
@@ -56,6 +61,12 @@ function renderAs(who: UserContext, path: string) {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  const leave = vi.mocked(leaveService)
+  leave.listLeaves.mockResolvedValue([])
+  leave.listLeaveTypes.mockResolvedValue([])
+  leave.listHolidays.mockResolvedValue([])
+  leave.listAbsences.mockResolvedValue([])
+  leave.listOwnOvertime.mockResolvedValue([])
   hr.listProposals.mockResolvedValue([])
   hr.listAlerts.mockResolvedValue([])
   hr.listPositions.mockResolvedValue([])

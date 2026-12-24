@@ -1,0 +1,206 @@
+-- Ressources humaines : congés, absences, jours fériés, soldes, heures supplémentaires, droits.
+begin;
+create extension if not exists pgtap with schema extensions;
+set search_path = public, extensions;
+set local timezone = 'Africa/Porto-Novo';
+select no_plan();
+
+-- 2 accueil (responsable : RH) · 4 caisse (responsable : DF) · 9 DF · 12 directrice · 21 RH
+create function pg_temp.login(p_n int) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-4000-8000-0000000' || lpad((1000 + p_n)::text, 5, '0'),
+                                                            'role', 'authenticated')::text, true)
+$$;
+create function pg_temp.fac() returns uuid language sql as $$ select '00000000-0000-4000-8000-000000000101'::uuid $$;
+create function pg_temp.org() returns uuid language sql as $$ select '00000000-0000-4000-8000-000000000001'::uuid $$;
+create function pg_temp.emp(p_last text) returns uuid language sql security definer as $$ select e.id from public.employees e where e.last_name = p_last $$;
+create function pg_temp.lt(p_name text) returns uuid language sql security definer as $$ select id from public.leave_types where name = p_name $$;
+create function pg_temp.lv(p_last text) returns public.leave_requests language sql security definer as $$
+  select r.* from public.leave_requests r where r.employee_id = pg_temp.emp(p_last) order by r.created_at desc, r.start_date desc limit 1
+$$;
+create function pg_temp.st(p_code text) returns uuid language sql security definer as $$ select id from public.shift_types where code = p_code $$;
+-- Lundi, trois semaines plus tard.
+create function pg_temp.monday() returns date language sql as $$ select date_trunc('week', current_date)::date + 21 $$;
+create function pg_temp.planned(p_last text) returns int language sql security definer as $$
+  select count(*)::int from public.shifts where employee_id = pg_temp.emp(p_last) and status = 'PLANNED' and work_date between pg_temp.monday() and pg_temp.monday() + 6
+$$;
+alter table public.shifts disable trigger guard_delete;
+delete from public.shifts;
+alter table public.shifts enable trigger guard_delete;
+-- Les jours fériés réels ne doivent pas changer les comptes selon la date du test.
+alter table public.public_holidays disable trigger guard_delete;
+delete from public.public_holidays;
+alter table public.public_holidays enable trigger guard_delete;
+
+-- Prochain mois complet après la période testée : le solde ne bouge pas en cours de route.
+update public.employees set hire_date = (current_date - 1 - interval '5 years')::date where last_name = 'Caisse';
+
+-- Calculs ------------------------------------------------------------------------
+select is(app.easter(2026) || ' ' || app.easter(2027) || ' ' || app.easter(2038), '2026-04-05 2027-03-28 2038-04-25', 'dimanches de Pâques');
+select app.install_holidays(pg_temp.org(), 2027);
+select is((select string_agg(to_char(holiday_date, 'DD/MM'), ' ' order by holiday_date) from public.public_holidays), '01/01 07/01 08/01 29/03 01/05 06/05 17/05 01/08 15/08 01/11 25/12', 'jours fériés de 2027, dont les deux jours du Vodun');
+select is(app.count_leave_days(pg_temp.org(), 'WORKING', '2027-01-04', '2027-01-10'), 4, 'une semaine sans le dimanche ni deux fériés');
+select is(app.count_leave_days(pg_temp.org(), 'CALENDAR', '2027-01-04', '2027-01-10'), 7, 'en jours du calendrier');
+update public.public_holidays set is_active = false;
+
+create function pg_temp.earned(p_hire date, p_birth date, p_to date) returns numeric language plpgsql as $$
+declare e public.employees; begin e.id := gen_random_uuid(); e.hire_date := p_hire; e.birth_date := p_birth; return app.leave_earned(e, p_hire - 1, p_to); end $$;
+select is(pg_temp.earned('2020-01-31', '1980-01-01', '2021-01-30'), 22::numeric, 'onze mois : vingt-deux jours');
+select is(pg_temp.earned('2020-01-31', '1980-01-01', '2021-01-31'), 24::numeric, 'un an : vingt-quatre jours');
+select is(pg_temp.earned('2000-01-01', '1970-01-01', '2020-01-01') - 480, 2::numeric, 'deux jours de plus au vingtième anniversaire');
+select is(pg_temp.earned('2026-01-01', '2009-01-01', '2027-01-01'), 30::numeric, 'avant dix-huit ans : trente jours par an');
+
+grant execute on all functions in schema pg_temp to authenticated;
+set local role authenticated;
+
+-- Réglages -------------------------------------------------------------------------
+select pg_temp.login(21);
+select lives_ok($$select public.save_holiday(null, current_date + 200, 'Tabaski')$$, 'les RH ajoutent une fête');
+select throws_ok($$select public.save_holiday(null, current_date + 200, 'Autre')$$, '22023', null, 'une seule par jour');
+select lives_ok($$select public.save_leave_type(null, 'Déménagement', 1, false)$$, 'et une permission');
+select throws_ok($$select public.save_leave_type(null, 'Déménagement', 1, false)$$, '22023', null, 'pas deux fois');
+select pg_temp.login(9);
+select throws_ok($$select public.save_holiday(null, current_date + 201, 'Pont')$$, '42501', null, 'pas le directeur financier');
+
+-- Solde ----------------------------------------------------------------------------
+select pg_temp.login(21);
+select ok((select balance is null from public.leave_balances_today(pg_temp.fac()) where employee_id = pg_temp.emp('Caisse')), 'agent ancien : solde à relever');
+select lives_ok($$select public.set_leave_balance(pg_temp.emp('Caisse'), current_date, 10, 'Registre papier')$$, 'les RH le relèvent');
+select is((select balance from public.leave_balances_today(pg_temp.fac()) where employee_id = pg_temp.emp('Caisse')), 10::numeric, 'dix jours');
+select throws_ok($$select public.set_leave_balance(pg_temp.emp('Personnel'), current_date, 90, 'Moi')$$, '42501', null, 'jamais le sien');
+select throws_ok($$select public.set_leave_balance(pg_temp.emp('Zinsou'), current_date, 10, 'x')$$, '22023', null, 'pas un prestataire');
+
+-- Demande, accord, décision ---------------------------------------------------------
+select lives_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('J'), array(select pg_temp.monday() + n from generate_series(0, 6) n))$$, 'planning posé');
+select pg_temp.login(4);
+select is((select days || ' ' || balance from public.leave_preview(null, pg_temp.lt('Congé annuel'), pg_temp.monday(), pg_temp.monday() + 6)), '6 10.0', 'six jours ouvrables, solde de dix');
+select is((select back_on from public.leave_preview(null, pg_temp.lt('Congé annuel'), pg_temp.monday(), pg_temp.monday() + 5)), pg_temp.monday() + 7, 'retour le lundi');
+select throws_ok($$select public.request_leave(null, pg_temp.lt('Absence non justifiée'), current_date, current_date)$$, '22023', null, 'pas ce type pour soi');
+select throws_ok($$select public.request_leave(null, pg_temp.lt('Mariage de l''agent'), pg_temp.monday(), pg_temp.monday() + 4)$$, '22023', null, 'trois jours au plus');
+select throws_ok($$select public.request_leave(null, pg_temp.lt('Congé annuel'), pg_temp.monday() + 6, pg_temp.monday() + 6)$$, '22023', null, 'un dimanche seul ne se demande pas');
+select throws_ok($$select public.request_leave(pg_temp.emp('Accueil'), pg_temp.lt('Congé annuel'), pg_temp.monday(), pg_temp.monday())$$, 'P0002', null, 'ni pour un collègue');
+select lives_ok($$select public.request_leave(null, pg_temp.lt('Congé annuel'), pg_temp.monday(), pg_temp.monday() + 5, 'Famille')$$, 'elle demande une semaine');
+select throws_ok($$select public.request_leave(null, pg_temp.lt('Maladie'), pg_temp.monday() + 5, pg_temp.monday() + 8)$$, '22023', null, 'jours déjà demandés');
+select throws_ok($$select public.decide_leave((pg_temp.lv('Caisse')).id, 'ACCEPT', null, (pg_temp.lv('Caisse')).updated_at)$$, '42501', null, 'elle ne se répond pas');
+select is(pg_temp.planned('Caisse'), 7, 'rien ne change avant la décision');
+select pg_temp.login(9);
+select is((select can_answer::text || is_final::text from public.leaves(pg_temp.fac(), current_date, current_date + 60) where employee_id = pg_temp.emp('Caisse')), 'truefalse', 'son responsable répond d''abord');
+select throws_ok($$select public.decide_leave((pg_temp.lv('Caisse')).id, 'REFUSE', '', (pg_temp.lv('Caisse')).updated_at)$$, '22023', 'Indiquez pourquoi vous refusez.', 'refuser demande un motif');
+select throws_ok($$select public.decide_leave((pg_temp.lv('Caisse')).id, 'ACCEPT', null, now() - interval '1 day')$$, '40001', null, 'version périmée');
+select lives_ok($$select public.decide_leave((pg_temp.lv('Caisse')).id, 'ACCEPT', null, (pg_temp.lv('Caisse')).updated_at)$$, 'premier accord');
+select is((pg_temp.lv('Caisse')).status, 'MANAGER_OK', 'pas encore accepté');
+select throws_ok($$select public.decide_leave((pg_temp.lv('Caisse')).id, 'ACCEPT', null, (pg_temp.lv('Caisse')).updated_at)$$, '42501', null, 'il ne décide pas à la place des RH');
+select pg_temp.login(21);
+select lives_ok($$select public.decide_leave((pg_temp.lv('Caisse')).id, 'ACCEPT', null, (pg_temp.lv('Caisse')).updated_at)$$, 'les RH acceptent');
+select is(pg_temp.planned('Caisse'), 1, 'elle quitte le planning ces jours-là');
+select throws_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('M'), array[pg_temp.monday()])$$, '22023', null, 'et ne s''y remet pas');
+select is(app_balance, 4::numeric, 'il lui reste quatre jours') from (select balance as app_balance from public.leave_balances_today(pg_temp.fac()) where employee_id = pg_temp.emp('Caisse')) x;
+select pg_temp.login(2);
+select is((select count(*)::int from public.absences(pg_temp.fac(), pg_temp.monday(), pg_temp.monday() + 6)), 1, 'ses collègues la voient absente');
+select is((select count(*)::int from public.leave_requests), 0, 'sans lire la demande');
+select is((select count(*)::int from public.leaves(pg_temp.fac(), current_date, current_date + 60)), 0, 'ni la liste');
+select pg_temp.login(4);
+select throws_ok($$select public.cancel_leave((pg_temp.lv('Caisse')).id, 'Changé d''avis', (pg_temp.lv('Caisse')).updated_at)$$, '42501', null, 'accepté : elle passe par les RH');
+select pg_temp.login(21);
+select lives_ok($$select public.shorten_leave((pg_temp.lv('Caisse')).id, pg_temp.monday() + 2, 'Rappelée', (pg_temp.lv('Caisse')).updated_at)$$, 'retour plus tôt');
+select is(pg_temp.planned('Caisse'), 4, 'les jours rendus reviennent au planning');
+select throws_ok($$select public.cancel_leave((pg_temp.lv('Caisse')).id, '', (pg_temp.lv('Caisse')).updated_at)$$, '22023', null, 'annuler demande un motif');
+select lives_ok($$select public.cancel_leave((pg_temp.lv('Caisse')).id, 'Reporté', (pg_temp.lv('Caisse')).updated_at)$$, 'annulé');
+select is(pg_temp.planned('Caisse'), 7, 'tout le planning revient');
+
+-- Solde dépassé, retrait
+select pg_temp.login(4);
+select lives_ok($$select public.request_leave(null, pg_temp.lt('Congé annuel'), pg_temp.monday(), pg_temp.monday() + 20)$$, 'trois semaines, plus que le solde');
+select pg_temp.login(21);
+select throws_ok($$select public.decide_leave((pg_temp.lv('Caisse')).id, 'ACCEPT', null, (pg_temp.lv('Caisse')).updated_at)$$, '22023', null, 'les RH sont prévenues');
+select lives_ok($$select public.decide_leave((pg_temp.lv('Caisse')).id, 'ACCEPT', null, (pg_temp.lv('Caisse')).updated_at, true)$$, 'et peuvent confirmer, même sans le responsable');
+select lives_ok($$select public.cancel_leave((pg_temp.lv('Caisse')).id, 'Essai', (pg_temp.lv('Caisse')).updated_at)$$, 'annulé');
+select pg_temp.login(4);
+select lives_ok($$select public.request_leave(null, pg_temp.lt('Congé sans solde'), pg_temp.monday() + 30, pg_temp.monday() + 31)$$, 'nouvelle demande');
+select lives_ok($$select public.cancel_leave((select id from public.leave_requests where status = 'REQUESTED'), null, (select updated_at from public.leave_requests where status = 'REQUESTED'))$$, 'retirée avant la réponse, sans motif');
+
+-- Les RH : la direction décide
+select pg_temp.login(21);
+select lives_ok($$select public.request_leave(null, pg_temp.lt('Congé annuel'), pg_temp.monday(), pg_temp.monday())$$, 'la RH demande un jour');
+select throws_ok($$select public.decide_leave((pg_temp.lv('Personnel')).id, 'ACCEPT', null, (pg_temp.lv('Personnel')).updated_at, true)$$, '42501', null, 'elle ne se l''accorde pas');
+select pg_temp.login(12);
+select lives_ok($$select public.decide_leave((pg_temp.lv('Personnel')).id, 'ACCEPT', null, (pg_temp.lv('Personnel')).updated_at, true)$$, 'la directrice décide');
+
+-- Absence notée par les RH, justificatif
+select pg_temp.login(21);
+select throws_ok($$select public.request_leave(pg_temp.emp('Tossou'), pg_temp.lt('Congé de maternité'), current_date, current_date + 97)$$, '22023', null, 'pas de maternité pour un homme');
+select lives_ok($$select public.request_leave(pg_temp.emp('Tossou'), pg_temp.lt('Maladie'), current_date - 1, current_date + 1)$$, 'un agent sans compte est malade');
+select is((pg_temp.lv('Tossou')).status, 'APPROVED', 'noté par les RH : accepté d''office');
+select lives_ok($$select public.record_leave_proof((pg_temp.lv('Tossou')).id, current_date)$$, 'certificat reçu');
+select throws_ok($$select public.record_leave_proof((pg_temp.lv('Tossou')).id, current_date + 1)$$, '22023', null, 'pas dans le futur');
+select pg_temp.login(9);
+select lives_ok($$select public.request_leave(pg_temp.emp('Caisse'), pg_temp.lt('Absence non justifiée'), current_date - 2, current_date - 2)$$, 'le responsable note une absence');
+select is((pg_temp.lv('Caisse')).status, 'MANAGER_OK', 'les RH la confirment');
+select throws_ok($$select public.record_leave_proof((pg_temp.lv('Caisse')).id, current_date)$$, '42501', null, 'le justificatif, c''est aux RH');
+select throws_ok($$update public.leave_requests set status = 'APPROVED'$$, '42501', null, 'aucune écriture directe');
+
+-- Départ : les congés d'après tombent, puis reviennent
+select pg_temp.login(21);
+select lives_ok($$select public.plan_shifts(pg_temp.emp('Tossou'), pg_temp.st('N'), array[pg_temp.monday(), pg_temp.monday() + 2])$$, 'deux nuits');
+select lives_ok($$select public.request_leave(pg_temp.emp('Tossou'), pg_temp.lt('Congé sans solde'), pg_temp.monday(), pg_temp.monday())$$, 'une absence le lundi');
+select lives_ok($$select public.record_departure(e.id, current_date + 5, 'RESIGNATION', null, e.updated_at) from public.employees e where e.last_name = 'Tossou'$$, 'il part avant');
+select is((pg_temp.lv('Tossou')).status || pg_temp.planned('Tossou'), 'CANCELLED0', 'plus d''absence ni de nuit');
+select lives_ok($$select public.cancel_departure(pg_temp.emp('Tossou'), 'Erreur')$$, 'départ annulé');
+select is((pg_temp.lv('Tossou')).status || pg_temp.planned('Tossou'), 'APPROVED1', 'l''absence revient, et la seule nuit qu''elle ne couvre pas');
+
+-- Heures supplémentaires -----------------------------------------------------------
+reset role;
+create function pg_temp.last_monday() returns date language sql as $$ select date_trunc('week', current_date)::date - 14 $$;
+create function pg_temp.work(p_last text, p_day int, p_from time, p_hours numeric) returns void language sql security definer as $$
+  insert into public.attendances (organization_id, facility_id, employee_id, clocked_in_at, clocked_out_at)
+  select organization_id, facility_id, id, (pg_temp.last_monday() + p_day + p_from) at time zone 'Africa/Porto-Novo', (pg_temp.last_monday() + p_day + p_from) at time zone 'Africa/Porto-Novo' + p_hours * interval '1 hour'
+  from public.employees where last_name = p_last
+$$;
+create function pg_temp.ot(p_last text) returns text language sql security definer as $$
+  select concat_ws(' ', worked, m12, m35, m50_day, m50_night, m100) from app.overtime_minutes(array[pg_temp.emp(p_last)], pg_temp.last_monday())
+$$;
+grant execute on all functions in schema pg_temp to authenticated;
+-- Cinq jours de dix heures : 41e à 48e à 12 %, puis 35 %.
+select pg_temp.work('Caisse', n, '08:00', 10) from generate_series(0, 4) n;
+select is(pg_temp.ot('Caisse'), '3000 480 120 0 0 0', 'cinquante heures de jour');
+select pg_temp.work('Caisse', 6, '08:00', 2);
+select is(pg_temp.ot('Caisse'), '3120 480 120 120 0 0', 'deux heures un dimanche : 50 %');
+-- Quatre nuits de dix heures font quarante heures normales ; la cinquième se majore, minuit compris.
+select pg_temp.work('Accueil', n, '21:00', 10) from generate_series(0, 4) n;
+select is(pg_temp.ot('Accueil'), '3000 0 120 0 480 0', 'la cinquième nuit : huit heures de nuit, puis deux de jour après la 48e');
+select pg_temp.work('Accueil', 6, '21:00', 10);
+select is(pg_temp.ot('Accueil'), '3180 0 120 0 480 180', 'nuit du dimanche : trois heures avant minuit, le reste à la semaine suivante');
+insert into public.public_holidays (organization_id, holiday_date, name) values (pg_temp.org(), pg_temp.last_monday() + 5, 'Fête') on conflict (organization_id, holiday_date) do update set is_active = true;
+select is(pg_temp.ot('Accueil'), '3180 0 0 120 180 480', 'samedi férié : la nuit après minuit à 100 %');
+-- La pause d'un horaire se retire comme dans les présences.
+insert into public.shifts (organization_id, facility_id, employee_id, shift_type_id, work_date, starts_at, ends_at, break_minutes)
+select organization_id, facility_id, id, pg_temp.st('J'), pg_temp.last_monday(), (pg_temp.last_monday() + time '08:00') at time zone 'Africa/Porto-Novo', (pg_temp.last_monday() + time '17:00') at time zone 'Africa/Porto-Novo', 60
+from public.employees where last_name = 'Caisse';
+select app.match_attendances(pg_temp.emp('Caisse'), pg_temp.last_monday()::timestamptz, now());
+select is(pg_temp.ot('Caisse'), '3060 480 60 120 0 0', 'une heure de pause en moins');
+
+set local role authenticated;
+select pg_temp.login(9);
+select is((select state || ' ' || total || ' ' || can_decide from public.team_overtime(pg_temp.fac(), pg_temp.last_monday()) where employee_id = pg_temp.emp('Caisse')), 'TO_DECIDE 660 true', 'le responsable les voit');
+select ok(not exists (select 1 from public.team_overtime(pg_temp.fac(), pg_temp.last_monday()) where employee_id = pg_temp.emp('Accueil')), 'mais pas celles d''une autre équipe');
+select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.last_monday(), 'ACCEPT', null, 600)$$, '40001', null, 'les heures ont changé');
+select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.last_monday(), 'REFUSE', '', 660)$$, '22023', null, 'refuser demande un motif');
+select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), date_trunc('week', current_date)::date, 'ACCEPT', null, 0)$$, '22023', null, 'pas avant la fin de la semaine');
+select lives_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.last_monday(), 'ACCEPT', null, 660)$$, 'acceptées');
+select is((select state || ' ' || year_minutes from public.team_overtime(pg_temp.fac(), pg_temp.last_monday()) where employee_id = pg_temp.emp('Caisse')), 'APPROVED 660', 'et comptées dans l''année');
+select pg_temp.login(4);
+select is((select count(*)::int from public.overtime_weeks), 1, 'elle lit les siennes');
+select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.last_monday(), 'ACCEPT', null, 660)$$, '42501', null, 'sans pouvoir y répondre');
+reset role;
+select pg_temp.work('Caisse', 5, '08:00', 1);
+set local role authenticated;
+select pg_temp.login(9);
+select is((select state from public.team_overtime(pg_temp.fac(), pg_temp.last_monday()) where employee_id = pg_temp.emp('Caisse')), 'CHANGED', 'un pointage corrigé après coup se voit');
+reset role;
+insert into public.attendances (organization_id, facility_id, employee_id, clocked_in_at) select organization_id, facility_id, id, (pg_temp.last_monday() + 6 + time '15:00') at time zone 'Africa/Porto-Novo' from public.employees where last_name = 'Caisse';
+set local role authenticated;
+select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.last_monday(), 'ACCEPT', null, 720)$$, '22023', null, 'un départ manque : à corriger d''abord');
+
+reset role;
+select throws_ok($$delete from public.leave_requests$$, '22023', null, 'une demande ne s''efface pas');
+select * from finish();
+rollback;
