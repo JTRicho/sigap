@@ -254,3 +254,15 @@ Facturation du séjour : chaque soin noté « fait » est facturé une fois, au 
 | `admission_billing(hospitalisation)` | nuits et soins à facturer, reste à payer, nuits et soins facturés à vérifier |
 | `set_room_night_rate(catégorie, acte)` | acte facturé pour une nuit (`billing.manage_prices`) |
 | `set_care_rate(type de soin, acte)` | acte facturé pour un type de soin (`billing.manage_prices`) |
+
+## Rendez-vous
+
+| Fonction | Rôle |
+| --- | --- |
+| `save_practitioner_agenda(...)` | horaires d'un praticien (remplace la semaine) |
+| `add_practitioner_absence(...)` / `cancel_practitioner_absence(id)` | absences ; les rendez-vous déjà donnés restent et sont signalés |
+| `bookable_practitioners(site)` / `appointment_slots(praticien, site, du, au)` | praticiens et créneaux (pris, absent) |
+| `book_appointment(...)` | donne un rendez-vous ; indice `CONFIRM:SLOT_TAKEN,OUTSIDE_HOURS,SAME_DAY` : à renvoyer dans `p_confirmed` |
+| `update_` / `confirm_` / `reschedule_` / `cancel_appointment`, `mark_appointment_no_show` | vie d'un rendez-vous |
+| `check_in_appointment(id, version)` | arrivée : ouvre la venue (ou relie celle du jour) |
+| `list_appointments(...)` / `follow_ups_to_book(site)` | lecture ; contrôles demandés et pas encore programmés |

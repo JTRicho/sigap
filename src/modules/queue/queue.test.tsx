@@ -84,6 +84,7 @@ function ticket(over: Partial<BoardTicket>): BoardTicket {
     encounter_id: 'e1', encounter_number: 'VIS-2026-000001', daily_number: 1, reason: 'Fièvre',
     arrived_at: '', patient_id: 'p1', patient_number: 'PAT-2026-000001', last_name: 'DOSSOU',
     first_name: 'Jean-Marc', gender: 'M', birth_date: '1985-01-01', birth_date_is_estimated: true,
+    appointment_at: null, appointment_practitioner_id: null, appointment_practitioner_name: null,
     ...over,
   }
 }

@@ -4,7 +4,9 @@ export type Queue = Database['public']['Tables']['queues']['Row']
 export type Encounter = Database['public']['Tables']['encounters']['Row']
 export type QueueTicket = Database['public']['Tables']['queue_tickets']['Row']
 type BoardRow = Database['public']['Functions']['queue_board']['Returns'][number]
-type NullableBoardColumns = 'requeued_at' | 'called_at' | 'called_by' | 'called_by_name' | 'started_at' | 'reason'
+type NullableBoardColumns =
+  | 'requeued_at' | 'called_at' | 'called_by' | 'called_by_name' | 'started_at' | 'reason'
+  | 'appointment_at' | 'appointment_practitioner_id' | 'appointment_practitioner_name'
 /**
  * Une ligne du tableau des files (ticket actif + patient + venue).
  * Les types générés pour une fonction marquent toutes les colonnes comme remplies :

@@ -217,6 +217,80 @@ isOneToOne: false
       referencedColumns: ["id","patient_id"]
     }
                   ]
+                },"appointments": {
+                  Row: {
+                    "appointment_number": string,"appointment_type": string,"arrived_at": string | null,"cancel_origin": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"ends_at": string,"facility_id": string,"id": string,"no_show_at": string | null,"no_show_by": string | null,"notes": string | null,"organization_id": string,"patient_id": string,"practitioner_id": string,"reason": string,"request_id": string | null,"rescheduled_from_id": string | null,"service_id": string,"starts_at": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "appointment_number": string,"appointment_type"?: string,"arrived_at"?: string | null,"cancel_origin"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"ends_at": string,"facility_id": string,"id"?: string,"no_show_at"?: string | null,"no_show_by"?: string | null,"notes"?: string | null,"organization_id": string,"patient_id": string,"practitioner_id": string,"reason": string,"request_id"?: string | null,"rescheduled_from_id"?: string | null,"service_id": string,"starts_at": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "appointment_number"?: string,"appointment_type"?: string,"arrived_at"?: string | null,"cancel_origin"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"ends_at"?: string,"facility_id"?: string,"id"?: string,"no_show_at"?: string | null,"no_show_by"?: string | null,"notes"?: string | null,"organization_id"?: string,"patient_id"?: string,"practitioner_id"?: string,"reason"?: string,"request_id"?: string | null,"rescheduled_from_id"?: string | null,"service_id"?: string,"starts_at"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "appointments_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "appointments_confirmed_by_fkey"
+      columns: ["confirmed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "appointments_encounter_coherent"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "appointments_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "appointments_no_show_by_fkey"
+      columns: ["no_show_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "appointments_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "appointments_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "appointments_practitioner_id_fkey"
+      columns: ["practitioner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "appointments_rescheduled_from"
+      columns: ["rescheduled_from_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "appointments"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "appointments_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"audit_logs": {
                   Row: {
                     "action": string,"changed_fields": (string)[] | null,"facility_id": string | null,"id": number,"ip_address": string | null,"module": string | null,"new_values": Json | null,"occurred_at": string,"old_values": Json | null,"organization_id": string | null,"record_id": string | null,"table_name": string | null,"user_agent": string | null,"user_id": string | null
@@ -3253,6 +3327,102 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"practitioner_absences": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"ends_at": string,"facility_id": string,"id": string,"organization_id": string,"practitioner_id": string,"reason": string | null,"starts_at": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"ends_at": string,"facility_id": string,"id"?: string,"organization_id": string,"practitioner_id": string,"reason"?: string | null,"starts_at": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"ends_at"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"practitioner_id"?: string,"reason"?: string | null,"starts_at"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "practitioner_absences_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "practitioner_absences_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "practitioner_absences_practitioner_id_fkey"
+      columns: ["practitioner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"practitioner_agendas": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"facility_id": string,"id": string,"is_active": boolean,"organization_id": string,"practitioner_id": string,"service_id": string,"slot_minutes": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"is_active"?: boolean,"organization_id": string,"practitioner_id": string,"service_id": string,"slot_minutes": number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"is_active"?: boolean,"organization_id"?: string,"practitioner_id"?: string,"service_id"?: string,"slot_minutes"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "practitioner_agendas_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "practitioner_agendas_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "practitioner_agendas_practitioner_id_fkey"
+      columns: ["practitioner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "practitioner_agendas_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"practitioner_hours": {
+                  Row: {
+                    "agenda_id": string,"created_at": string,"created_by": string | null,"end_time": string,"facility_id": string,"id": string,"organization_id": string,"start_time": string,"updated_at": string,"updated_by": string | null,"weekday": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "agenda_id": string,"created_at"?: string,"created_by"?: string | null,"end_time": string,"facility_id": string,"id"?: string,"organization_id": string,"start_time": string,"updated_at"?: string,"updated_by"?: string | null,"weekday": number
+                  }
+                  Update: {
+                    "agenda_id"?: string,"created_at"?: string,"created_by"?: string | null,"end_time"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"start_time"?: string,"updated_at"?: string,"updated_by"?: string | null,"weekday"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "practitioner_hours_agenda"
+      columns: ["agenda_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "practitioner_agendas"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "practitioner_hours_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"pregnancies": {
                   Row: {
                     "created_at": string,"created_by": string | null,"due_date_is_estimated": boolean,"end_reason": string | null,"end_type": string | null,"ended_at": string | null,"ended_by": string | null,"expected_due_date": string | null,"facility_id": string,"gravida": number | null,"hbsag_status": string | null,"hbsag_tested_on": string | null,"hiv_status": string | null,"hiv_tested_on": string | null,"id": string,"lmp_date": string | null,"notes": string | null,"opened_at_admission": boolean,"organization_id": string,"parity": number | null,"patient_id": string,"pregnancy_number": string,"prior_visits_elsewhere": number,"referent_id": string,"registered_by": string,"risk_factors": string | null,"risk_level": string,"status": string,"syphilis_status": string | null,"syphilis_tested_on": string | null,"updated_at": string,"updated_by": string | null
@@ -4101,6 +4271,27 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"add_practitioner_absence":
+{ Args: { "p_ends_at": string,"p_facility_id": string,"p_practitioner_id": string,"p_reason"?: string,"p_starts_at": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"practitioner_id": string,
+"reason": string | null,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "practitioner_absences"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "add_surgery_addendum":
 { Args: { "p_content": string,"p_document": string,"p_surgery_id": string }; Returns: {
               "author_id": string,
@@ -4228,6 +4419,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"appointment_slots":
+{ Args: { "p_facility_id": string,"p_from": string,"p_practitioner_id": string,"p_to": string }; Returns: {
+              "absent": boolean,"ends_at": string,"starts_at": string,"taken": boolean
+            }[]
+                           },
 "bed_board":
 { Args: { "p_facility_id": string }; Returns: {
               "admission_id": string,"admission_number": string,"admission_status": string,"admitted_at": string,"attending_doctor_name": string,"bed_code": string,"bed_id": string,"bed_status": string,"bed_status_reason": string,"bed_type": string,"bed_updated_at": string,"expected_discharge_date": string,"occupancy": string,"occupied_since": string,"patient_birth_date": string,"patient_birth_estimated": boolean,"patient_deceased": boolean,"patient_first_name": string,"patient_gender": string,"patient_id": string,"patient_last_name": string,"patient_middle_name": string,"patient_number": string,"room_code": string,"room_floor": string,"room_id": string,"room_name": string,"room_type": string,"service_id": string,"service_name": string
@@ -4250,6 +4446,49 @@ isOneToOne: false
                            },
 "bill_surgery":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
+                           },
+"book_appointment":
+{ Args: { "p_confirmed"?: (string)[],"p_duration_minutes"?: number,"p_facility_id": string,"p_notes"?: string,"p_patient_id": string,"p_practitioner_id": string,"p_reason": string,"p_request_id"?: string,"p_starts_at": string,"p_type"?: string }; Returns: {
+              "appointment_number": string,
+"appointment_type": string,
+"arrived_at": string | null,
+"cancel_origin": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"no_show_at": string | null,
+"no_show_by": string | null,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"practitioner_id": string,
+"reason": string,
+"request_id": string | null,
+"rescheduled_from_id": string | null,
+"service_id": string,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "appointments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"bookable_practitioners":
+{ Args: { "p_facility_id": string }; Returns: {
+              "agenda_id": string,"can_manage": boolean,"display_name": string,"hours": Json,"is_active": boolean,"practitioner_id": string,"service_id": string,"service_name": string,"slot_minutes": number,"updated_at": string
+            }[]
                            },
 "caesareans_for_delivery":
 { Args: { "p_delivery_id": string }; Returns: {
@@ -4355,6 +4594,44 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "admissions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"cancel_appointment":
+{ Args: { "p_appointment_id": string,"p_expected_updated_at": string,"p_origin": string,"p_reason": string }; Returns: {
+              "appointment_number": string,
+"appointment_type": string,
+"arrived_at": string | null,
+"cancel_origin": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"no_show_at": string | null,
+"no_show_by": string | null,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"practitioner_id": string,
+"reason": string,
+"request_id": string | null,
+"rescheduled_from_id": string | null,
+"service_id": string,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "appointments"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -4723,6 +5000,27 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_practitioner_absence":
+{ Args: { "p_absence_id": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"practitioner_id": string,
+"reason": string | null,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "practitioner_absences"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "cancel_surgery":
 { Args: { "p_reason": string,"p_surgery_id": string }; Returns: {
               "aborted_reason": string | null,
@@ -4777,6 +5075,44 @@ isOneToOne: false
               "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"user_name": string
             }[]
                            },
+"check_in_appointment":
+{ Args: { "p_appointment_id": string,"p_expected_updated_at": string }; Returns: {
+              "appointment_number": string,
+"appointment_type": string,
+"arrived_at": string | null,
+"cancel_origin": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"no_show_at": string | null,
+"no_show_by": string | null,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"practitioner_id": string,
+"reason": string,
+"request_id": string | null,
+"rescheduled_from_id": string | null,
+"service_id": string,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "appointments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "close_cash_session":
 { Args: { "p_counted_cash": number,"p_notes"?: string,"p_session_id": string }; Returns: {
               "cash_difference": number | null,
@@ -4959,6 +5295,44 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "queue_tickets"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"confirm_appointment":
+{ Args: { "p_appointment_id": string,"p_confirmed"?: boolean,"p_expected_updated_at": string }; Returns: {
+              "appointment_number": string,
+"appointment_type": string,
+"arrived_at": string | null,
+"cancel_origin": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"no_show_at": string | null,
+"no_show_by": string | null,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"practitioner_id": string,
+"reason": string,
+"request_id": string | null,
+"rescheduled_from_id": string | null,
+"service_id": string,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "appointments"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -5427,6 +5801,11 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"follow_ups_to_book":
+{ Args: { "p_facility_id": string }; Returns: {
+              "due_date": string,"first_name": string,"last_name": string,"patient_id": string,"patient_number": string,"phone": string,"practitioner_bookable": boolean,"practitioner_id": string,"practitioner_name": string,"requested_on": string
+            }[]
+                           },
 "force_close_cash_session":
 { Args: { "p_counted_cash": number,"p_reason": string,"p_session_id": string }; Returns: {
               "cash_difference": number | null,
@@ -5517,6 +5896,49 @@ isOneToOne: false
               "can_collect": boolean,"collected_count": number,"completed_at": string,"entered_count": number,"lab_order_id": string,"not_done_count": number,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"pending_count": number,"prescriber_name": string,"priority": string,"requested_at": string,"status": string,"validated_count": number
             }[]
                            },
+"list_appointments":
+{ Args: { "p_appointment_id"?: string,"p_facility_id": string,"p_from"?: string,"p_patient_id"?: string,"p_practitioner_id"?: string,"p_to"?: string }; Returns: {
+              "appointment_number": string,"appointment_type": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"can_manage": boolean,"cancel_origin": string,"cancel_reason": string,"cancelled_at": string,"confirmed_at": string,"created_at": string,"created_by_name": string,"encounter_id": string,"ends_at": string,"first_name": string,"gender": string,"id": string,"last_name": string,"notes": string,"patient_id": string,"patient_number": string,"patient_status": string,"phone": string,"practitioner_absent": boolean,"practitioner_id": string,"practitioner_name": string,"previous_starts_at": string,"reason": string,"replaced_by_id": string,"replaced_starts_at": string,"rescheduled_from_id": string,"service_id": string,"service_name": string,"starts_at": string,"status": string,"updated_at": string
+            }[]
+                           },
+"mark_appointment_no_show":
+{ Args: { "p_appointment_id": string,"p_expected_updated_at": string }; Returns: {
+              "appointment_number": string,
+"appointment_type": string,
+"arrived_at": string | null,
+"cancel_origin": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"no_show_at": string | null,
+"no_show_by": string | null,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"practitioner_id": string,
+"reason": string,
+"request_id": string | null,
+"rescheduled_from_id": string | null,
+"service_id": string,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "appointments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "mark_care_error":
 { Args: { "p_expected_updated_at": string,"p_id": string,"p_kind": string,"p_reason": string }; Returns: undefined
                            },
@@ -6046,7 +6468,7 @@ isOneToOne: false
       } },
 "queue_board":
 { Args: { "p_facility_id": string }; Returns: {
-              "arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
+              "appointment_at": string,"appointment_practitioner_id": string,"appointment_practitioner_name": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
             }[]
                            },
 "quote_invoice":
@@ -6986,6 +7408,44 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"reschedule_appointment":
+{ Args: { "p_appointment_id": string,"p_confirmed"?: (string)[],"p_duration_minutes"?: number,"p_expected_updated_at": string,"p_practitioner_id": string,"p_request_id"?: string,"p_starts_at": string }; Returns: {
+              "appointment_number": string,
+"appointment_type": string,
+"arrived_at": string | null,
+"cancel_origin": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"no_show_at": string | null,
+"no_show_by": string | null,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"practitioner_id": string,
+"reason": string,
+"request_id": string | null,
+"rescheduled_from_id": string | null,
+"service_id": string,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "appointments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "reserve_bed":
 { Args: { "p_admission_id": string,"p_bed_id": string,"p_expected_updated_at": string }; Returns: {
               "admission_number": string,
@@ -7484,6 +7944,26 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_practitioner_agenda":
+{ Args: { "p_expected_updated_at"?: string,"p_facility_id": string,"p_hours": Json,"p_is_active"?: boolean,"p_practitioner_id": string,"p_service_id": string,"p_slot_minutes": number }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"is_active": boolean,
+"organization_id": string,
+"practitioner_id": string,
+"service_id": string,
+"slot_minutes": number,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "practitioner_agendas"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -8458,6 +8938,44 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "admissions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"update_appointment":
+{ Args: { "p_appointment_id": string,"p_expected_updated_at": string,"p_notes"?: string,"p_reason": string,"p_type": string }; Returns: {
+              "appointment_number": string,
+"appointment_type": string,
+"arrived_at": string | null,
+"cancel_origin": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"encounter_id": string | null,
+"ends_at": string,
+"facility_id": string,
+"id": string,
+"no_show_at": string | null,
+"no_show_by": string | null,
+"notes": string | null,
+"organization_id": string,
+"patient_id": string,
+"practitioner_id": string,
+"reason": string,
+"request_id": string | null,
+"rescheduled_from_id": string | null,
+"service_id": string,
+"starts_at": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "appointments"
         isOneToOne: true
         isSetofReturn: false
       } },
