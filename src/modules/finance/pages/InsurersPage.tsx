@@ -117,14 +117,14 @@ function Receivables() {
   const [to, setTo] = useState('')
   const reversed = from !== '' && to !== '' && from > to
   const { data, isPending, isError, error } = useInsurerReceivables(from, to, !reversed)
-  const total = (data ?? []).reduce((s, r) => s + Number(r.insurer_amount), 0)
+  const total = (data ?? []).reduce((s, r) => s + Number(r.remaining_amount), 0)
   return (
     <section aria-labelledby="receivables-title" className="space-y-3">
       <h2 id="receivables-title" className="text-base font-semibold text-slate-800">Montants dus par les assureurs</h2>
       <div className="flex flex-wrap items-end gap-3">
         <TextField label="Du" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <TextField label="Au" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-        <p className="pb-2 text-xs text-slate-600">Dates des factures (vide = depuis le début). Factures annulées exclues.</p>
+        <p className="pb-2 text-xs text-slate-600">Dates des factures (vide = depuis le début). Factures annulées exclues. « Déjà réglé » comprend ce que la clinique a abandonné.</p>
       </div>
       {reversed ? (
         <p role="alert" className="text-sm text-red-800">La date « Du » doit précéder la date « Au ».</p>
@@ -142,7 +142,9 @@ function Receivables() {
               <th className="py-1.5 pr-3 text-right font-medium">Factures</th>
               <th className="py-1.5 pr-3 text-right font-medium">Total facturé</th>
               <th className="py-1.5 pr-3 text-right font-medium">Part patients</th>
-              <th className="py-1.5 text-right font-medium">Dû par l’assureur</th>
+              <th className="py-1.5 pr-3 text-right font-medium">Part de l’assureur</th>
+              <th className="py-1.5 pr-3 text-right font-medium">Déjà réglé</th>
+              <th className="py-1.5 text-right font-medium">Reste dû</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -152,13 +154,15 @@ function Receivables() {
                 <td className="py-1.5 pr-3 text-right">{r.invoice_count}</td>
                 <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(Number(r.total_amount))}</td>
                 <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(Number(r.patient_amount))}</td>
-                <td className="py-1.5 text-right font-mono font-semibold">{formatFcfa(Number(r.insurer_amount))}</td>
+                <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(Number(r.insurer_amount))}</td>
+                <td className="py-1.5 pr-3 text-right font-mono">{formatFcfa(Number(r.settled_amount))}</td>
+                <td className="py-1.5 text-right font-mono font-semibold">{formatFcfa(Number(r.remaining_amount))}</td>
               </tr>
             ))}
           </tbody>
           <tfoot className="border-t border-slate-300">
             <tr>
-              <td colSpan={4} className="py-1.5 pr-3 font-semibold">Total dû</td>
+              <td colSpan={6} className="py-1.5 pr-3 font-semibold">Total dû</td>
               <td className="py-1.5 text-right font-mono font-semibold">{formatFcfa(total)}</td>
             </tr>
           </tfoot>

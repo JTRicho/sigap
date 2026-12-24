@@ -12,6 +12,10 @@ import { ROOM_TYPE_LABELS } from '@/modules/hospitalization/components/hospitali
 import * as financeService from './services/financeService'
 import type { Insurer, SessionSummary } from './types'
 
+vi.mock('@/modules/treasury/services/treasuryService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/treasury/services/treasuryService')>()
+  return { ...original, listSessionPayouts: vi.fn(async () => []), listCashPayments: vi.fn(async () => []), payOutCash: vi.fn() }
+})
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
@@ -524,12 +528,12 @@ describe('assureurs', () => {
     service.listInsurers.mockResolvedValue([ASD])
     service.insurerReceivables.mockResolvedValue([
       { insurer_id: 'a1', insurer_code: 'ASD', insurer_name: 'Assurance Santé Démo', invoice_count: 3,
-        total_amount: 15000, insurer_amount: 12000, patient_amount: 3000 },
+        total_amount: 15000, insurer_amount: 12000, patient_amount: 3000, settled_amount: 5000, remaining_amount: 7000 },
     ])
     renderAt('/finances/assureurs')
     const section = (await screen.findByRole('heading', { name: 'Montants dus par les assureurs' })).closest('section')!
     expect(await within(section).findByText('Total dû')).toBeInTheDocument()
-    expect(within(section).getAllByText(/12\u202f?\s?000 FCFA/)).toHaveLength(2)
+    expect(within(section).getAllByText(/^7\s000 FCFA/)).toHaveLength(2)
     await userEvent.type(within(section).getByLabelText('Du'), '2026-12-01')
     await waitFor(() => expect(service.insurerReceivables).toHaveBeenLastCalledWith('2026-12-01', ''))
     await userEvent.type(within(section).getByLabelText('Au'), '2026-11-01')

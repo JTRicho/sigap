@@ -293,6 +293,17 @@ Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_hi
 
 Permissions `accounting.` : `view` (comptable, directeur financier, directeur, auditeur), `record` et `manage_accounts` (comptable), `validate` et `close` (directeur financier).
 
+## Trésorerie
+
+| Terme (interface) | Table | Notes |
+| --- | --- | --- |
+| Paiement d'un fournisseur | `supplier_payments`, `supplier_payment_lines` | numéro PF ; `CASH` espèces, `CHEQUE`, `TRANSFER` virement, `MOBILE_MONEY` ; `TO_SIGN` à signer → `TO_PAY` à payer → `PAID`, ou `REFUSED`, `CANCELLED` ; des espèces commencent à `TO_PAY` |
+| Bon de sortie de caisse | `supplier_payments` en `CASH` | remis par le caissier depuis sa session, signé par celui qui reçoit |
+| Règlement d'un assureur | `insurer_settlements`, `insurer_settlement_lines` | numéro RA ; `TO_CONFIRM` → `CONFIRMED`, ou `REFUSED`, `CANCELLED` ; `loss_amount` : refusé par l'assureur et abandonné par la clinique |
+| Mouvement entre banque et caisse | `funds_transfers` | numéro VF ; mêmes états ; `fees` : frais retenus |
+
+Permissions `treasury.` : `view` (comptable, directeur financier, directeur, auditeur), `record` (comptable), `sign` (directeur financier), `sign_direction` (directeur). `cash.pay_out` (caissier) : remettre des espèces à un fournisseur.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |

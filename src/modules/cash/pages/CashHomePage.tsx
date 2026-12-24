@@ -14,6 +14,9 @@ import { StaysToBill } from '../components/StaysToBill'
 import { EmergenciesToBill } from '../components/EmergenciesToBill'
 import { EmergenciesToCheck, StaysToCheck } from '../components/StaysToCheck'
 import { SurgeriesToBill } from '../components/SurgeriesToBill'
+import { CashPaymentsToMake, SessionPayouts } from '@/modules/treasury/components/CashPayouts'
+import { payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
+import { useSessionPayouts } from '@/modules/treasury/hooks/useTreasury'
 import { useCloseSession, useMyOpenSession, useOpenSession, useRegisters, useSessionPayments } from '../hooks/useCash'
 import type { CashRegister, CashSession } from '../types'
 
@@ -66,6 +69,7 @@ function OpenSessionForm({ registers, notice }: { registers: CashRegister[]; not
 
 function SessionView({ session, registerName, onClosed }: { session: CashSession; registerName: string; onClosed: (text: string) => void }) {
   const payments = useSessionPayments(session.id)
+  const payouts = useSessionPayouts(session.id, 30_000)
   const close = useCloseSession()
   const [closing, setClosing] = useState(false)
   const [countedText, setCountedText] = useState('')
@@ -76,7 +80,8 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
   const completed = list.filter((p) => p.status === 'COMPLETED')
   const cashIn = completed.filter((p) => p.method_type === 'CASH').reduce((s, p) => s + p.amount, 0)
   const otherIn = completed.filter((p) => p.method_type !== 'CASH').reduce((s, p) => s + p.amount, 0)
-  const expected = session.opening_float + cashIn
+  const cashOut = payoutsTotal(payouts.data)
+  const expected = session.opening_float + cashIn - cashOut
   const counted = parseAmount(countedText)
   const difference = counted === null ? null : counted - expected
 
@@ -103,6 +108,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
   const tiles = [
     { label: 'Fond de caisse', value: session.opening_float },
     { label: 'Espèces encaissées', value: cashIn },
+    ...(cashOut > 0 ? [{ label: 'Espèces remises aux fournisseurs', value: cashOut }] : []),
     { label: 'Mobile money et carte', value: otherIn },
     { label: 'Espèces attendues dans le tiroir', value: expected },
   ]
@@ -117,7 +123,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
         </Link>
       </div>
 
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
         {tiles.map((t) => (
           <div key={t.label} className="rounded-sm border border-slate-200 p-3">
             <dt className="text-sm text-slate-600">{t.label}</dt>
@@ -134,6 +140,8 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
       <StaysToBill facilityId={session.facility_id} />
       <SurgeriesToBill facilityId={session.facility_id} />
       <DeliveriesToBill facilityId={session.facility_id} />
+
+      <CashPaymentsToMake facilityId={session.facility_id} sessionId={session.id} />
 
       <section aria-labelledby="encaissements">
         <h2 id="encaissements" className="mb-2 font-semibold text-(--mod)">Encaissements de la session</h2>
@@ -175,6 +183,8 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
         )}
       </section>
 
+      <SessionPayouts sessionId={session.id} payouts={payouts} printable />
+
       <section aria-labelledby="cloture" className="border-t border-slate-200 pt-4">
         <h2 id="cloture" className="mb-2 font-semibold text-(--mod)">Fin de journée</h2>
         {!closing ? (
@@ -204,7 +214,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
             )}
             <p className="text-xs text-slate-600">Après la clôture, vous ne pourrez plus encaisser avec cette session.</p>
             <div className="flex gap-2">
-              <Button type="submit" variant="module" disabled={close.isPending || payments.isPending || payments.isError}>Confirmer la clôture</Button>
+              <Button type="submit" variant="module" disabled={close.isPending || !payments.isSuccess || !payouts.isSuccess}>Confirmer la clôture</Button>
               <Button variant="outline" onClick={() => { setClosing(false); close.reset() }}>Retour</Button>
             </div>
           </form>

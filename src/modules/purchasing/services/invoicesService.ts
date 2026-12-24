@@ -31,8 +31,11 @@ type InvoiceJoin = InvoiceRow & { recorder: Named; finance: Named; direction: Na
 /** Complète les factures par ce que seule la base sait dire (accords attendus, écarts). */
 async function toInvoices(rows: InvoiceJoin[]): Promise<SupplierInvoice[]> {
   if (rows.length === 0) return []
-  const { data, error } = await getSupabase().rpc('supplier_invoice_follow_up', { p_invoice_ids: rows.map((i) => i.id) })
+  const ids = { p_invoice_ids: rows.map((i) => i.id) }
+  const [{ data, error }, payments] = await Promise.all([getSupabase().rpc('supplier_invoice_follow_up', ids), getSupabase().rpc('supplier_invoice_payments', ids)])
   if (error) throw toServiceError(error)
+  if (payments.error) throw toServiceError(payments.error)
+  const paid = new Map(payments.data.map((p) => [p.invoice_id, p]))
   const follow = new Map(data.map((f) => [f.invoice_id, f]))
   return rows.map(({ recorder, finance, direction, ender, order, ...i }) => {
     const f = follow.get(i.id)
@@ -51,15 +54,23 @@ async function toInvoices(rows: InvoiceJoin[]): Promise<SupplierInvoice[]> {
       pharmacy_receipt: f.pharmacy_receipt ?? null,
       replaces: f.replaces ?? null,
       replaced: f.replaced,
+      paid_amount: paid.get(i.id)?.paid_amount ?? 0,
+      in_progress_amount: paid.get(i.id)?.in_progress_amount ?? 0,
     }
   })
 }
 
 export async function listInvoices(input: { facilityId: string; view: InvoiceView; since: string }): Promise<SupplierInvoice[]> {
+  if (input.view === 'DUE') {
+    const { data, error } = await getSupabase().rpc('unpaid_supplier_invoices', { p_facility_id: input.facilityId })
+      .select(INVOICE_SELECT).order('due_date').order('recorded_at').limit(INVOICES_LIMIT)
+    if (error) throw toServiceError(error)
+    return toInvoices(data as unknown as InvoiceJoin[])
+  }
   let query = getSupabase().from('supplier_invoices').select(INVOICE_SELECT).eq('facility_id', input.facilityId)
   if (input.view === 'ALL') query = query.gte('invoice_date', input.since).order('invoice_date', { ascending: false })
   else if (input.view === 'REFUSED') query = query.eq('status', 'REFUSED').gte('ended_at', input.since).order('ended_at', { ascending: false })
-  else query = query.eq('status', input.view === 'DUE' ? 'APPROVED' : 'TO_APPROVE').order('due_date')
+  else query = query.eq('status', 'TO_APPROVE').order('due_date')
   const { data, error } = await query.order('recorded_at').limit(INVOICES_LIMIT)
   if (error) throw toServiceError(error)
   return toInvoices(data as unknown as InvoiceJoin[])

@@ -9,11 +9,16 @@ import { ServiceError } from '@/core/data/serviceError'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import * as queueService from '@/modules/queue/services/queueService'
+import * as treasuryService from '@/modules/treasury/services/treasuryService'
 import { nightsText } from './components/nights'
 import { payableParts } from './components/stayBilling'
 import * as cashService from './services/cashService'
 import type { CashSession, CatalogItem, DeliveryToBill, InvoiceDue, ImagingOrderToBill, LabOrderToBill, PaymentMethod, Receipt, StayToBill, SurgeryToBill, Waiver } from './types'
 
+vi.mock('@/modules/treasury/services/treasuryService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/treasury/services/treasuryService')>()
+  return { ...original, listSessionPayouts: vi.fn(async () => []), listCashPayments: vi.fn(async () => []), payOutCash: vi.fn() }
+})
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
@@ -184,6 +189,44 @@ describe('session de caisse', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer la clôture' }))
     expect(service.closeSession).toHaveBeenCalledWith('s1', 16500, '')
     expect(await screen.findByRole('status')).toHaveTextContent(/il manquait 500/)
+  })
+
+  it('paie un fournisseur en espèces, et les déduit du tiroir', async () => {
+    const treasury = vi.mocked(treasuryService)
+    loginAs({ ...CAISSIER, permissions: [...CAISSIER.permissions, 'cash.pay_out'] })
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listSessionPayments.mockResolvedValue([])
+    treasury.listCashPayments.mockResolvedValueOnce([{ id: 'pf1', payment_number: 'PF-2026-000001', supplier_name: 'Papeterie Démo', beneficiary: 'M. Koffi', amount: 4000, invoices: 'F-88', recorded_by_name: 'Léa', recorded_at: '2026-12-13T08:00:00Z' }])
+    renderAt('/caisse')
+    await userEvent.click(await screen.findByRole('button', { name: 'Payer PF-2026-000001' }))
+    await userEvent.clear(screen.getByLabelText('Personne qui reçoit les espèces'))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la sortie' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Indiquez qui reçoit')
+    await userEvent.type(screen.getByLabelText('Personne qui reçoit les espèces'), 'Mme Koffi')
+    treasury.listSessionPayouts.mockResolvedValueOnce([{ id: 'pf1', payment_number: 'PF-2026-000001', supplier_name: 'Papeterie Démo', beneficiary: 'Mme Koffi', amount: 4000, invoices: 'F-88', paid_at: '2026-12-13T09:00:00Z', paid_by_name: 'Awa', status: 'PAID', end_reason: null }])
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la sortie' }))
+    expect(treasury.payOutCash).toHaveBeenCalledWith({ id: 'pf1', receivedBy: 'Mme Koffi' }, expect.anything())
+    // Le bon a quitté la liste, mais la consigne et son impression restent.
+    expect(await screen.findByText(/Remettez maintenant/)).toHaveTextContent('Mme Koffi')
+    expect(screen.getByRole('link', { name: 'Imprimer le bon PF-2026-000001' })).toHaveAttribute('href', '/caisse/sorties/s1/pf1')
+    expect(await screen.findByRole('link', { name: 'PF-2026-000001' })).toHaveAttribute('href', '/caisse/sorties/s1/pf1')
+    expect(screen.getByText('Espèces attendues dans le tiroir').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('6 000 FCFA')
+  })
+
+  it('bon annulé pendant ce temps : le refus reste affiché, l’argent n’est pas remis', async () => {
+    const treasury = vi.mocked(treasuryService)
+    loginAs({ ...CAISSIER, permissions: [...CAISSIER.permissions, 'cash.pay_out'] })
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listSessionPayments.mockResolvedValue([])
+    treasury.listCashPayments.mockResolvedValueOnce([{ id: 'pf1', payment_number: 'PF-2026-000001', supplier_name: 'Papeterie Démo', beneficiary: 'M. Koffi', amount: 4000, invoices: 'F-88', recorded_by_name: 'Léa', recorded_at: '2026-12-13T08:00:00Z' }])
+    treasury.payOutCash.mockRejectedValueOnce(new Error('Ce bon n’est plus à payer.'))
+    renderAt('/caisse')
+    await userEvent.click(await screen.findByRole('button', { name: 'Payer PF-2026-000001' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la sortie' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('n’est plus à payer')
+    expect(screen.queryByText(/Remettez maintenant/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Revenir' }))
+    expect(screen.queryByText('Fournisseurs à payer en espèces')).not.toBeInTheDocument()
   })
 })
 

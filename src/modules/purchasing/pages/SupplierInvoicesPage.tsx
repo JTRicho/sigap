@@ -29,6 +29,7 @@ const EMPTY: Record<InvoiceView, string> = {
 /** Ce que la clinique doit à chaque fournisseur. */
 function Balances({ facilityId }: { facilityId: string }) {
   const balances = useBalances(facilityId, true)
+  const seesTreasury = useCan('treasury.view')
   if (balances.isPending) return <p className="text-slate-600">Chargement…</p>
   if (balances.isError) return <ErrorText>{balances.error.message}</ErrorText>
   const due = balances.data.filter((b) => b.approved_count > 0)
@@ -40,7 +41,7 @@ function Balances({ facilityId }: { facilityId: string }) {
     <section aria-labelledby="dues" className="max-w-3xl space-y-1">
       <h2 id="dues" className="font-semibold text-(--mod)">Sommes à payer par fournisseur : {formatFcfa(total)}</h2>
       {more}
-      <p className="text-xs text-slate-600">SIGAP n’enregistre pas encore les paiements : une facture déjà payée reste comptée ici jusqu’à l’arrivée des paiements, prochaine étape de la comptabilité.</p>
+      <p className="text-xs text-slate-600">Ce qui est déjà payé est déduit.{seesTreasury && <> Pour payer : <Link className="underline" to="/tresorerie/paiements">Trésorerie</Link>.</>}</p>
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-slate-200 text-slate-600">

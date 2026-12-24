@@ -41,6 +41,7 @@ function useInvalidateAll() {
       queryClient.invalidateQueries({ queryKey: ['cash'] }),
       queryClient.invalidateQueries({ queryKey: ['billing'] }),
       queryClient.invalidateQueries({ queryKey: ['queue'] }),
+      queryClient.invalidateQueries({ queryKey: ['treasury'] }),
     ])
 }
 

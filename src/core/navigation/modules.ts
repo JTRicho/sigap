@@ -16,6 +16,7 @@ export type ModuleColor =
   | 'pharmacy'
   | 'purchasing'
   | 'accounting'
+  | 'treasury'
   | 'hospitalization'
   | 'emergency'
   | 'report'
@@ -215,6 +216,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'book',
     anyOf: ['accounting.view'],
     description: 'Écritures, journaux, grand livre, balance, tiers et clôture des mois.',
+  },
+  {
+    key: 'treasury',
+    label: 'Trésorerie',
+    shortLabel: 'trésorerie',
+    path: '/tresorerie',
+    color: 'treasury',
+    icon: 'bank',
+    anyOf: ['treasury.view'],
+    description: 'Paiements aux fournisseurs, règlements des assureurs, banque et caisse.',
   },
   {
     key: 'report',

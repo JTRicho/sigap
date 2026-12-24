@@ -43,11 +43,22 @@ const SOURCES: Record<string, [string, string]> = {
   WAIVER: ['Dispense de paiement', 'Annulation d’une dispense'],
   CASH_SESSION: ['Écart de caisse', 'Annulation d’un écart de caisse'],
   SUPPLIER_INVOICE: ['Facture de fournisseur', 'Annulation d’une facture de fournisseur'],
+  SUPPLIER_PAYMENT: ['Paiement d’un fournisseur', 'Annulation d’un paiement de fournisseur'],
+  INSURER_SETTLEMENT: ['Règlement d’un assureur', 'Annulation d’un règlement d’assureur'],
+  FUNDS_TRANSFER: ['Mouvement entre banque et caisse', 'Annulation d’un mouvement entre banque et caisse'],
 }
 
 export function sourceLabel(s: { source_type: string | null; source_event: string | null }): string {
   const pair = SOURCES[s.source_type ?? '']
   return pair ? pair[s.source_event === 'CANCEL' ? 1 : 0] : 'Saisie à la main'
+}
+
+/** Écran du document, pour qui a le droit de l'ouvrir. */
+export function sourceLink(s: { source_type: string | null; source_id: string | null }, sees: { invoices: boolean; treasury: boolean }): string | null {
+  if (s.source_type === 'SUPPLIER_INVOICE' && sees.invoices) return `/achats/factures/${s.source_id}`
+  if (!sees.treasury) return null
+  return s.source_type === 'SUPPLIER_PAYMENT' ? `/tresorerie/paiements/${s.source_id}` : s.source_type === 'INSURER_SETTLEMENT' ? '/tresorerie/assureurs'
+    : s.source_type === 'FUNDS_TRANSFER' ? '/tresorerie/mouvements' : null
 }
 
 /** Même document : même clé. */
@@ -71,6 +82,8 @@ const USAGES: Record<string, string> = {
   VAT_COLLECTED: 'TVA facturée aux patients',
   VAT_DEDUCTIBLE: 'TVA récupérable des fournisseurs',
   AIB: 'AIB payé aux fournisseurs',
+  BANK_FEES: 'Frais de banque et de mobile money',
+  INSURER_LOSS: 'Sommes refusées par les assureurs et abandonnées',
 }
 
 export function usageLabel(u: Pick<Usage, 'code' | 'method_name'>): string {
@@ -96,6 +109,9 @@ export function checkText(c: PeriodCheck): string {
     case 'TO_VALIDATE': return many ? `${n} écritures attendent d’être validées${example}.` : 'Une écriture attend d’être validée.'
     case 'SUPPLIER_INVOICES': return many ? `${n} factures de fournisseurs n’ont pas encore leur bon à payer : elles iront dans un mois suivant. Si la dépense est de ce mois, passez-la par une écriture au compte 408 (factures non parvenues), à annuler ensuite.` : `La facture de fournisseur ${c.detail ?? ''} n’a pas encore son bon à payer : elle ira dans un mois suivant. Si la dépense est de ce mois, passez-la par une écriture au compte 408 (factures non parvenues), à annuler ensuite.`
     case 'NEGATIVE_CASH': return `Le compte ${c.detail ?? ''} est au crédit en fin de mois. Une caisse ou un compte mobile money ne peut pas contenir moins que rien : cherchez une sortie en double ou une recette oubliée.`
+    case 'TREASURY_TO_CONFIRM': return many ? `${n} règlements d’assureurs ou mouvements de fonds attendent le directeur financier${example} : sans sa confirmation, ils n’entrent pas en comptabilité.` : `${c.detail ?? 'Un document de trésorerie'} attend la confirmation du directeur financier : sans elle, il n’entre pas en comptabilité.`
+    case 'PAYMENTS_TO_COMPLETE': return many ? `${n} paiements signés ne sont pas notés comme partis${example}. S’ils sont partis ce mois-ci, le comptable note leur date dans « Trésorerie ».` : `Le paiement ${c.detail ?? ''} est signé mais pas noté comme parti. S’il est parti ce mois-ci, le comptable note sa date dans « Trésorerie ».`
+    case 'NEGATIVE_CHEQUES': return `Le compte ${c.detail ?? ''} (chèques à encaisser) est au crédit : les remises en banque dépassent les chèques enregistrés. Cherchez un chèque non saisi, une caisse pas encore validée, une remise saisie deux fois, ou un chèque rejeté dont la remise n’a pas été corrigée.`
     case 'FIRST_POSTING': return 'Le premier passage en comptabilité n’est pas fait : le comptable le lance dans « À comptabiliser », après avoir vérifié la date de départ et les comptes.'
     case 'READY': return many ? `${n} documents ne sont pas encore passés${example} : la clôture les passera d’abord. Si l’un d’eux est en erreur, elle s’arrêtera et vous le dira.` : `Un document n’est pas encore passé${c.detail ? ` (${c.detail})` : ''} : la clôture le passera d’abord. S’il est en erreur, elle s’arrêtera et vous le dira.`
     case 'OPEN_TRANSFERS': return 'Le compte 585 (virements de fonds) n’est pas à zéro : un versement de la caisse à la banque n’a que sa sortie ou que son arrivée.'

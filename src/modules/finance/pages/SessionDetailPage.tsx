@@ -8,6 +8,9 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '@/modules/cash/components/money'
 import { useSessionPayments } from '@/modules/cash/hooks/useCash'
+import { SessionPayouts } from '@/modules/treasury/components/CashPayouts'
+import { payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
+import { useSessionPayouts } from '@/modules/treasury/hooks/useTreasury'
 import type { SessionPayment } from '@/modules/cash/types'
 import { DifferenceText } from '../components/DifferenceText'
 import { Notice } from '../components/Notice'
@@ -291,6 +294,7 @@ function SessionView({ session }: { session: SessionSummary }) {
   const queryClient = useQueryClient()
   // Session ouverte : le caissier encaisse peut-être encore, on suit ses encaissements.
   const payments = useSessionPayments(session.id, session.status === 'OPEN' ? 30_000 : false)
+  const payouts = useSessionPayouts(session.id, session.status === 'OPEN' ? 30_000 : false)
   const [notice, setNoticeState] = useState<NoticeState>(null)
   // Chaque message reçoit un numéro : un même refus deux fois de suite est réannoncé.
   const setNotice = (next: NoticeState) =>
@@ -299,14 +303,16 @@ function SessionView({ session }: { session: SessionSummary }) {
   const completed = (payments.data ?? []).filter((p) => p.status === 'COMPLETED')
   const cashIn = completed.filter((p) => p.method_type === 'CASH').reduce((s, p) => s + p.amount, 0)
   const otherIn = completed.filter((p) => p.method_type !== 'CASH').reduce((s, p) => s + p.amount, 0)
+  const cashOut = payoutsTotal(payouts.data)
   // Session ouverte : espèces attendues calculées à l'écran ; clôturée : chiffre figé par la base.
   const isOpen = session.status === 'OPEN'
-  const expected = isOpen ? (payments.data ? session.opening_float + cashIn : null) : session.expected_cash
+  const expected = isOpen ? (payments.data && payouts.data ? session.opening_float + cashIn - cashOut : null) : session.expected_cash
   const isOwn = session.cashier_id === user?.userId
 
   const tiles = [
     { label: 'Fond de caisse', value: formatFcfa(session.opening_float) },
     { label: isOpen ? 'Espèces attendues (provisoire)' : 'Espèces attendues', value: expected === null ? '…' : formatFcfa(expected) },
+    ...(cashOut > 0 ? [{ label: 'Espèces remises aux fournisseurs', value: formatFcfa(cashOut) }] : []),
     { label: 'Mobile money et carte', value: payments.data ? formatFcfa(otherIn) : '…' },
     { label: 'Espèces comptées', value: session.counted_cash === null ? '—' : formatFcfa(session.counted_cash) },
   ]
@@ -353,6 +359,8 @@ function SessionView({ session }: { session: SessionSummary }) {
         <PaymentsTable session={session} payments={payments} onNotice={(text) => setNotice({ tone: 'info', text })} />
         <MethodTotals list={payments.data ?? []} />
       </section>
+
+      <SessionPayouts sessionId={session.id} payouts={payouts} />
 
       {isOpen && canForceClose && (
         <section aria-labelledby="controle" className="border-t border-slate-200 pt-4">

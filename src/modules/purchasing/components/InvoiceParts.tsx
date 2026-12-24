@@ -1,13 +1,14 @@
 import { Link } from 'react-router'
 import { formatDate, todayIso } from '@/core/format/dates'
 import type { SupplierInvoice } from '../types'
-import { invoiceAwaitingText, isOverdue } from './invoiceChecks'
+import { invoiceAwaitingText, isOverdue, isPaid } from './invoiceChecks'
 import { Badge } from './Parts'
 import { formatFcfa } from './purchasingDisplay'
 
-export function InvoiceStatusBadge({ invoice }: { invoice: Pick<SupplierInvoice, 'status' | 'due_date'> }) {
+export function InvoiceStatusBadge({ invoice }: { invoice: Pick<SupplierInvoice, 'status' | 'due_date' | 'total_amount' | 'paid_amount'> }) {
   if (invoice.status === 'REFUSED') return <Badge tone="red">Refusée</Badge>
   if (invoice.status === 'CANCELLED') return <Badge tone="slate">Annulée</Badge>
+  if (isPaid(invoice)) return <Badge tone="green">Payée</Badge>
   return <>{invoice.status === 'TO_APPROVE' ? <Badge tone="amber">À valider</Badge> : <Badge tone="green">Bon à payer</Badge>}{isOverdue(invoice, todayIso()) && <> <Badge tone="red">Échéance passée</Badge></>}</>
 }
 
@@ -34,7 +35,9 @@ export function InvoicesTable({ invoices, withOrder = true }: { invoices: Suppli
             <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(i.total_amount)}</td>
             <td className="py-1.5">
               <InvoiceStatusBadge invoice={i} />
-              {i.issues.length > 0 && <> <Badge tone="amber">{`${i.issues.length} écart${i.issues.length > 1 ? 's' : ''}`}</Badge></>}
+              {i.status === 'APPROVED' && !isPaid(i) && i.paid_amount > 0 && <div className="text-xs text-slate-600">déjà payé : {formatFcfa(i.paid_amount)}</div>}
+              {i.status === 'APPROVED' && i.in_progress_amount > 0 && <div className="text-xs text-slate-600">paiement en cours : {formatFcfa(i.in_progress_amount)}</div>}
+              {i.issues.length > 0 && !isPaid(i) && <> <Badge tone="amber">{`${i.issues.length} écart${i.issues.length > 1 ? 's' : ''}`}</Badge></>}
               {i.status === 'TO_APPROVE' && <div className="text-xs text-slate-600">attend {invoiceAwaitingText(i.missing)}</div>}
             </td>
           </tr>

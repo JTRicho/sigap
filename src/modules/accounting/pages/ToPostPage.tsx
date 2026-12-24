@@ -8,7 +8,7 @@ import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
-import { sourceLabel, toPostKey } from '../components/accountingDisplay'
+import { sourceLabel, sourceLink, toPostKey } from '../components/accountingDisplay'
 import { accountText, findAccount, invoiceAccounts } from '../components/entryChecks'
 import { AccountInput, AccountOptions, CellInput } from '../components/Fields'
 import { AccountingPage, Hint, Loaded } from '../components/Parts'
@@ -19,11 +19,11 @@ import { TO_POST_LIMIT } from '../services/accountingService'
 import type { AccountRow, ToPost } from '../types'
 
 function DocumentTitle({ d }: { d: ToPost }) {
-  const seesInvoices = useCan('purchasing.view')
+  const link = sourceLink(d, { invoices: useCan('purchasing.view'), treasury: useCan('treasury.view') })
   return (
     <p className="flex flex-wrap items-baseline gap-x-3 text-sm">
-      {d.source_type === 'SUPPLIER_INVOICE' && seesInvoices
-        ? <Link className="font-semibold text-(--mod) underline" to={`/achats/factures/${d.source_id}`}>{d.reference}</Link> : <span className="font-semibold">{d.reference}</span>}
+      {link
+        ? <Link className="font-semibold text-(--mod) underline" to={link}>{d.reference}</Link> : <span className="font-semibold">{d.reference}</span>}
       <span>{sourceLabel(d)}</span>
       <span>{formatDate(d.operation_date)}</span>
       {d.party && <span>{d.party}</span>}
