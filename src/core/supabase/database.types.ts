@@ -4487,7 +4487,7 @@ isOneToOne: false
       } },
 "bookable_practitioners":
 { Args: { "p_facility_id": string }; Returns: {
-              "agenda_id": string,"can_manage": boolean,"display_name": string,"hours": Json,"is_active": boolean,"practitioner_id": string,"service_id": string,"service_name": string,"slot_minutes": number,"updated_at": string
+              "agenda_id": string,"can_manage": boolean,"display_name": string,"hours": Json,"is_active": boolean,"practitioner_id": string,"receives": boolean,"service_id": string,"service_name": string,"slot_minutes": number,"updated_at": string
             }[]
                            },
 "caesareans_for_delivery":
@@ -5898,7 +5898,7 @@ isOneToOne: false
                            },
 "list_appointments":
 { Args: { "p_appointment_id"?: string,"p_facility_id": string,"p_from"?: string,"p_patient_id"?: string,"p_practitioner_id"?: string,"p_to"?: string }; Returns: {
-              "appointment_number": string,"appointment_type": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"can_manage": boolean,"cancel_origin": string,"cancel_reason": string,"cancelled_at": string,"confirmed_at": string,"created_at": string,"created_by_name": string,"encounter_id": string,"ends_at": string,"first_name": string,"gender": string,"id": string,"last_name": string,"notes": string,"patient_id": string,"patient_number": string,"patient_status": string,"phone": string,"practitioner_absent": boolean,"practitioner_id": string,"practitioner_name": string,"previous_starts_at": string,"reason": string,"replaced_by_id": string,"replaced_starts_at": string,"rescheduled_from_id": string,"service_id": string,"service_name": string,"starts_at": string,"status": string,"updated_at": string
+              "appointment_number": string,"appointment_type": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"can_manage": boolean,"cancel_origin": string,"cancel_reason": string,"cancelled_at": string,"confirmed_at": string,"created_at": string,"created_by_name": string,"encounter_id": string,"ends_at": string,"first_name": string,"gender": string,"id": string,"last_name": string,"notes": string,"patient_id": string,"patient_number": string,"patient_status": string,"phone": string,"practitioner_absent": boolean,"practitioner_id": string,"practitioner_name": string,"previous_starts_at": string,"reason": string,"replaced_by_id": string,"replaced_starts_at": string,"rescheduled_from_id": string,"seen_by_name": string,"service_id": string,"service_name": string,"starts_at": string,"status": string,"updated_at": string
             }[]
                            },
 "mark_appointment_no_show":

@@ -16,6 +16,8 @@
 -- « En consultation » (IN_PROGRESS) et « Terminé » (COMPLETED) se DÉDUISENT de la venue
 --   (app.appointment_state) : les autres modules n'ont rien à recopier ici. Une venue annulée
 --   rend le rendez-vous « à venir ».
+-- Confidentialité : le motif et la remarque sont lus par ceux qui voient l'agenda (accueil et
+--   praticiens), jamais par la caisse : la venue ouverte à l'arrivée porte « Rendez-vous ».
 -- Écriture uniquement par les fonctions ci-dessous. Les événements appointment.* ne portent
 -- que des identifiants.
 -- =============================================================================
@@ -112,7 +114,7 @@ create table public.appointments (
                         check (appointment_type in ('CONSULTATION', 'FOLLOW_UP', 'ANTENATAL')),
   starts_at           timestamptz  not null,
   ends_at             timestamptz  not null,
-  -- Lu par l'accueil, et recopié dans la venue (donc lu aussi par la caisse) : pas de diagnostic.
+  -- Lu par l'accueil et les praticiens (jamais recopié dans la venue, que la caisse lit) : pas de diagnostic.
   reason              varchar(200) not null check (btrim(reason) <> ''),
   notes               varchar(500),
   status              varchar(20)  not null default 'SCHEDULED'
@@ -296,6 +298,27 @@ begin
 end;
 $$;
 
+-- user_has_permission (redéfinie depuis 20261218000200) : le compte doit être de la même
+-- organisation que l'établissement ; un rôle valable « partout » ne déborde plus chez une autre.
+create or replace function app.user_has_permission(p_user_id uuid, p_permission text, p_facility_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.user_roles ur
+    join public.roles r on r.id = ur.role_id and r.is_active
+    join public.profiles pr on pr.id = ur.user_id and pr.status = 'ACTIVE'
+    join public.facilities f on f.id = p_facility_id and f.organization_id = pr.organization_id
+    join public.role_permissions rp on rp.role_id = r.id
+    join public.permissions pm on pm.id = rp.permission_id
+    where ur.user_id = p_user_id and pm.code = p_permission and ur.status = 'ACTIVE'
+      and (ur.facility_id is null or ur.facility_id = p_facility_id)
+      and ur.valid_from <= now() and (ur.valid_to is null or ur.valid_to > now()))
+$$;
+
 -- Reçoit sur rendez-vous : il a ce droit ET peut appeler les patients de la file de consultation.
 create or replace function app.is_bookable(p_practitioner_id uuid, p_facility_id uuid)
 returns boolean
@@ -351,6 +374,18 @@ as $$
   select exists (select 1 from public.practitioner_absences a
                  where a.practitioner_id = p_practitioner_id and a.facility_id = p_facility_id
                    and a.status = 'ACTIVE' and a.starts_at < p_to and a.ends_at > p_from)
+$$;
+
+-- Praticiens qui ont réellement vu le patient pendant une venue (consultation signée ou CPN).
+create or replace function app.encounter_seen_by(p_encounter_id uuid)
+returns setof uuid
+language sql
+stable
+set search_path = ''
+as $$
+  select c.doctor_id from public.consultations c where c.encounter_id = p_encounter_id and c.status = 'SIGNED'
+  union
+  select v.author_id from public.antenatal_visits v where v.encounter_id = p_encounter_id
 $$;
 
 -- Trouve, contrôle le droit, PUIS verrouille le rendez-vous et vérifie qu'il n'a pas changé.
@@ -422,10 +457,11 @@ begin
     raise exception 'Type de rendez-vous inconnu.' using errcode = '22023';
   end if;
 
+  -- La durée est bornée à 4 heures : la borne basse sur starts_at évite de relire tout l'historique.
   -- Verrous toujours dans cet ordre : patient, puis agenda (deux réservations simultanées
   -- de la même heure passent l'une après l'autre).
   select p.* into v_patient from public.patients p
-  where p.id = p_patient_id and p.organization_id = v_org for update;
+  where p.id = p_patient_id and p.organization_id = v_org for no key update;
   if not found then
     raise exception 'Ce patient est introuvable.' using errcode = 'P0002';
   end if;
@@ -475,7 +511,8 @@ begin
   if exists (select 1 from public.appointments a
              where a.practitioner_id = p_practitioner_id and a.facility_id = p_facility_id
                and a.status in ('SCHEDULED', 'CONFIRMED', 'ARRIVED') and a.id is distinct from p_replaces
-               and a.starts_at < v_ends_at and a.ends_at > p_starts_at) then
+               and a.starts_at < v_ends_at and a.starts_at > p_starts_at - interval '4 hours'
+               and a.ends_at > p_starts_at) then
     v_codes := v_codes || 'SLOT_TAKEN'::text;
     v_texts := v_texts || 'Le praticien a déjà un rendez-vous à cette heure.'::text;
   end if;
@@ -530,7 +567,7 @@ $$;
 revoke all on function app.can_manage_agenda(uuid, uuid), app.check_agenda_right(uuid, uuid), app.is_bookable(uuid, uuid),
   app.org_local(uuid, timestamptz), app.appointment_state(public.appointments),
   app.practitioner_is_absent(uuid, uuid, timestamptz, timestamptz), app.lock_appointment(uuid, timestamptz),
-  app.appointment_reason(text),
+  app.appointment_reason(text), app.encounter_seen_by(uuid),
   app.insert_appointment(uuid, uuid, uuid, timestamptz, integer, text, text, text, text[], uuid, uuid),
   app.replayed_appointment(uuid, uuid, uuid, timestamptz, uuid) from public;
 
@@ -559,7 +596,11 @@ declare
   v_item   jsonb;
 begin
   perform app.check_agenda_right(p_facility_id, p_practitioner_id);
-  if not app.is_bookable(p_practitioner_id, p_facility_id) then
+  -- Un praticien parti : son agenda peut encore être fermé.
+  if not app.is_bookable(p_practitioner_id, p_facility_id)
+     and not (p_is_active is false and exists (
+       select 1 from public.practitioner_agendas g
+       where g.practitioner_id = p_practitioner_id and g.facility_id = p_facility_id)) then
     raise exception 'Ce compte ne reçoit pas sur rendez-vous.' using errcode = '22023';
   end if;
   if not exists (select 1 from public.services s
@@ -650,7 +691,10 @@ begin
   if p_ends_at <= now() or p_ends_at > now() + interval '3 years' then
     raise exception 'Indiquez une absence en cours ou à venir, dans les trois ans.' using errcode = '22023';
   end if;
-  if app.practitioner_is_absent(p_practitioner_id, p_facility_id, p_starts_at, p_ends_at) then
+  -- Une absence plus longue se note par-dessus l'ancienne (prolongation, sans trou réservable).
+  if exists (select 1 from public.practitioner_absences a
+             where a.practitioner_id = p_practitioner_id and a.facility_id = p_facility_id and a.status = 'ACTIVE'
+               and a.starts_at <= p_starts_at and a.ends_at >= p_ends_at) then
     raise exception 'Une absence est déjà notée sur cette période.' using errcode = '22023';
   end if;
   insert into public.practitioner_absences (organization_id, facility_id, practitioner_id, starts_at, ends_at, reason)
@@ -692,7 +736,7 @@ comment on function public.cancel_practitioner_absence is 'Retire une absence no
 create or replace function public.bookable_practitioners(p_facility_id uuid)
 returns table (
   practitioner_id uuid, display_name text, agenda_id uuid, service_id uuid, service_name text,
-  slot_minutes smallint, is_active boolean, hours jsonb, updated_at timestamptz, can_manage boolean)
+  slot_minutes smallint, is_active boolean, receives boolean, hours jsonb, updated_at timestamptz, can_manage boolean)
 language plpgsql
 stable
 security definer
@@ -705,7 +749,7 @@ begin
   end if;
   return query
   select pr.id, pr.display_name::text, g.id, g.service_id, s.name::text, g.slot_minutes,
-         coalesce(g.is_active, false),
+         coalesce(g.is_active, false), app.is_bookable(pr.id, p_facility_id),
          coalesce((select jsonb_agg(jsonb_build_object('weekday', h.weekday, 'start', to_char(h.start_time, 'HH24:MI'),
                                                        'end', to_char(h.end_time, 'HH24:MI'))
                                     order by h.weekday, h.start_time)
@@ -714,12 +758,13 @@ begin
   from public.profiles pr
   left join public.practitioner_agendas g on g.practitioner_id = pr.id and g.facility_id = p_facility_id
   left join public.services s on s.id = g.service_id
-  where pr.organization_id = app.current_organization_id() and app.is_bookable(pr.id, p_facility_id)
+  where pr.organization_id = app.current_organization_id()
+    and (g.is_active or app.is_bookable(pr.id, p_facility_id))
   order by pr.display_name, pr.id;
 end;
 $$;
 comment on function public.bookable_practitioners is
-  'Praticiens recevant sur rendez-vous et leurs horaires (appointment.view). agenda_id vide : horaires pas encore réglés.';
+  'Praticiens recevant sur rendez-vous et leurs horaires (appointment.view). agenda_id vide : horaires pas encore réglés ; receives faux : parti, agenda à fermer.';
 
 -- Créneaux d'un praticien entre deux jours, avec ceux déjà pris et ceux pendant une absence.
 create or replace function public.appointment_slots(
@@ -737,25 +782,31 @@ begin
      or not app.has_permission('appointment.view', p_facility_id) then
     raise exception 'Vous n''avez pas accès aux rendez-vous.' using errcode = '42501';
   end if;
-  if p_from is null or p_to is null or p_to < p_from or p_to > p_from + 41 then
+  if p_from is null or p_to is null or not isfinite(p_from) or not isfinite(p_to)
+     or p_to < p_from or p_to > p_from + 41 then
     raise exception 'Choisissez une période de six semaines au plus.' using errcode = '22023';
   end if;
+  if not app.is_bookable(p_practitioner_id, p_facility_id) then
+    return;
+  end if;
   return query
+  with s as materialized (
+    select o.day_start + (h.start_time - time '00:00') + make_interval(mins => n * g.slot_minutes) as s_at,
+           o.day_start + (h.start_time - time '00:00') + make_interval(mins => (n + 1) * g.slot_minutes) as e_at
+    from public.practitioner_agendas g
+    join public.practitioner_hours h on h.agenda_id = g.id
+    join generate_series(p_from::timestamp, p_to::timestamp, interval '1 day') d (day) on extract(isodow from d.day) = h.weekday
+    cross join lateral (select app.org_day_start(v_org, d.day::date) as day_start) o
+    cross join lateral generate_series(0, (extract(epoch from h.end_time - h.start_time) / 60)::integer / g.slot_minutes - 1) n
+    where g.practitioner_id = p_practitioner_id and g.facility_id = p_facility_id and g.organization_id = v_org and g.is_active
+  )
   select s.s_at, s.e_at,
          exists (select 1 from public.appointments a
                  where a.practitioner_id = p_practitioner_id and a.facility_id = p_facility_id
                    and a.status in ('SCHEDULED', 'CONFIRMED', 'ARRIVED')
-                   and a.starts_at < s.e_at and a.ends_at > s.s_at),
+                   and a.starts_at < s.e_at and a.starts_at > s.s_at - interval '4 hours' and a.ends_at > s.s_at),
          app.practitioner_is_absent(p_practitioner_id, p_facility_id, s.s_at, s.e_at)
-  from (
-    select app.org_day_start(v_org, d.day::date) + (h.start_time - time '00:00') + make_interval(mins => n * g.slot_minutes) as s_at,
-           app.org_day_start(v_org, d.day::date) + (h.start_time - time '00:00') + make_interval(mins => (n + 1) * g.slot_minutes) as e_at
-    from public.practitioner_agendas g
-    join public.practitioner_hours h on h.agenda_id = g.id
-    join generate_series(p_from::timestamp, p_to::timestamp, interval '1 day') d (day) on extract(isodow from d.day) = h.weekday
-    cross join lateral generate_series(0, (extract(epoch from h.end_time - h.start_time) / 60)::integer / g.slot_minutes - 1) n
-    where g.practitioner_id = p_practitioner_id and g.facility_id = p_facility_id and g.organization_id = v_org and g.is_active
-  ) s
+  from s
   order by s.s_at;
 end;
 $$;
@@ -838,7 +889,10 @@ as $$
 declare
   v_row public.appointments := app.lock_appointment(p_appointment_id, p_expected_updated_at);
 begin
-  if v_row.status <> (case when p_confirmed then 'SCHEDULED' else 'CONFIRMED' end) then
+  if p_confirmed and exists (select 1 from public.patients p where p.id = v_row.patient_id and p.status = 'DECEASED') then
+    raise exception 'Ce patient est enregistré comme décédé : annulez le rendez-vous.' using errcode = '22023';
+  end if;
+  if app.appointment_state(v_row) <> (case when p_confirmed then 'SCHEDULED' else 'CONFIRMED' end) then
     raise exception '%', case when p_confirmed then 'Seul un rendez-vous à venir, pas encore confirmé, peut être confirmé.'
                               else 'Ce rendez-vous n''est pas confirmé.' end using errcode = '22023';
   end if;
@@ -869,8 +923,9 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_old public.appointments;
-  v_new public.appointments;
+  v_old     public.appointments;
+  v_new     public.appointments;
+  v_minutes integer;
 begin
   select a.* into v_old from public.appointments a
   where a.id = p_appointment_id and a.organization_id = app.current_organization_id();
@@ -888,13 +943,16 @@ begin
   if app.appointment_state(v_old) not in ('SCHEDULED', 'CONFIRMED', 'NO_SHOW') then
     raise exception 'Ce rendez-vous ne peut plus être déplacé.' using errcode = '22023';
   end if;
+  -- Sans durée indiquée, le rendez-vous garde la sienne.
+  v_minutes := coalesce(p_duration_minutes, (extract(epoch from v_old.ends_at - v_old.starts_at) / 60)::integer);
   if exists (select 1 from public.appointments a where a.rescheduled_from_id = v_old.id) then
     raise exception 'Un nouveau rendez-vous a déjà été donné à la place de celui-ci.' using errcode = '22023';
   end if;
-  if (v_old.practitioner_id, v_old.starts_at) is not distinct from (p_practitioner_id, p_starts_at) then
-    raise exception 'Choisissez une autre date, une autre heure ou un autre praticien.' using errcode = '22023';
+  if (v_old.practitioner_id, v_old.starts_at) is not distinct from (p_practitioner_id, p_starts_at)
+     and v_minutes = extract(epoch from v_old.ends_at - v_old.starts_at) / 60 then
+    raise exception 'Choisissez une autre date, une autre heure, une autre durée ou un autre praticien.' using errcode = '22023';
   end if;
-  v_new := app.insert_appointment(v_old.facility_id, v_old.patient_id, p_practitioner_id, p_starts_at, p_duration_minutes,
+  v_new := app.insert_appointment(v_old.facility_id, v_old.patient_id, p_practitioner_id, p_starts_at, v_minutes,
                                   v_old.appointment_type, v_old.reason, v_old.notes, p_confirmed, v_old.id, p_request_id);
   -- Un patient absent reste noté absent : son nouveau rendez-vous est relié à l'ancien.
   if v_old.status <> 'NO_SHOW' then
@@ -944,11 +1002,26 @@ as $$
 declare
   v_row public.appointments := app.lock_appointment(p_appointment_id, p_expected_updated_at);
 begin
+  if not app.has_permission('appointment.manage', v_row.facility_id) then
+    raise exception 'C''est l''accueil qui note les patients absents.' using errcode = '42501';
+  end if;
   if app.appointment_state(v_row) not in ('SCHEDULED', 'CONFIRMED') then
     raise exception 'Ce rendez-vous n''attend plus le patient.' using errcode = '22023';
   end if;
   if v_row.starts_at > now() then
     raise exception 'L''heure du rendez-vous n''est pas encore passée.' using errcode = '22023';
+  end if;
+  -- Venu ce jour-là (après la prise du rendez-vous) sans être pointé : il n'est pas absent. Un jour
+  -- passé, seulement si ce praticien l'a vu : l'arrivée peut alors être notée après coup.
+  if exists (select 1 from public.encounters e
+             where e.patient_id = v_row.patient_id and e.facility_id = v_row.facility_id and e.status <> 'CANCELLED'
+               and e.arrival_date = app.org_local(v_row.organization_id, v_row.starts_at)::date
+               and e.arrived_at >= v_row.created_at
+               and (e.arrival_date = app.org_today(v_row.organization_id)
+                    or v_row.practitioner_id in (select app.encounter_seen_by(e.id)))
+               and not exists (select 1 from public.appointments a where a.encounter_id = e.id)) then
+    raise exception 'Ce patient est venu à la clinique ce jour-là : notez son arrivée, ou déplacez le rendez-vous.'
+      using errcode = '22023';
   end if;
   update public.appointments set status = 'NO_SHOW', no_show_at = now(), no_show_by = auth.uid()
   where id = v_row.id returning * into v_row;
@@ -969,6 +1042,8 @@ as $$
 declare
   v_org       uuid := app.current_organization_id();
   v_row       public.appointments;
+  v_day       date;
+  v_seen      public.encounters;
   v_encounter public.encounters;
 begin
   if not exists (select 1 from public.appointments a
@@ -982,31 +1057,55 @@ begin
   if app.appointment_state(v_row) not in ('SCHEDULED', 'CONFIRMED', 'NO_SHOW') then
     raise exception 'L''arrivée de ce patient est déjà notée, ou le rendez-vous n''est plus valable.' using errcode = '22023';
   end if;
-  if app.org_local(v_org, v_row.starts_at)::date <> app.org_today(v_org) then
+  v_day := app.org_local(v_org, v_row.starts_at)::date;
+  -- NO KEY : une consultation ou une facture créée au même moment (clé étrangère) ne bloque pas.
+  perform 1 from public.patients p where p.id = v_row.patient_id for no key update;
+  -- Venue terminée où ce praticien a vu le patient, sans que le rendez-vous soit pointé. Arrivée
+  -- APRÈS la prise du rendez-vous : « revenez cet après-midi » n'est pas le passage du matin.
+  select e.* into v_seen from public.encounters e
+  where e.patient_id = v_row.patient_id and e.facility_id = v_row.facility_id and e.status = 'COMPLETED'
+    and e.arrival_date = v_day and e.arrived_at >= v_row.created_at
+    and v_row.practitioner_id in (select app.encounter_seen_by(e.id))
+    and not exists (select 1 from public.appointments a where a.encounter_id = e.id)
+  order by e.arrived_at desc limit 1;
+  -- Un jour passé : seulement pour régulariser une telle venue.
+  if v_day > app.org_today(v_org) or (v_day < app.org_today(v_org) and v_seen.id is null) then
     raise exception 'Ce rendez-vous n''est pas prévu aujourd''hui : déplacez-le, ou ouvrez une venue sans rendez-vous.'
       using errcode = '22023';
   end if;
-  if exists (select 1 from public.appointments a where a.rescheduled_from_id = v_row.id
-             and a.status not in ('CANCELLED', 'RESCHEDULED')) then
+  -- Toute la suite des déplacements : le remplaçant a pu être déplacé à son tour.
+  if exists (with recursive chain as (
+               select a.id, a.status from public.appointments a where a.rescheduled_from_id = v_row.id
+               union all
+               select a.id, a.status from public.appointments a join chain c on a.rescheduled_from_id = c.id)
+             select 1 from chain c where c.status not in ('CANCELLED', 'RESCHEDULED')) then
     raise exception 'Un nouveau rendez-vous a déjà été donné à la place de celui-ci.' using errcode = '22023';
   end if;
 
-  perform 1 from public.patients p where p.id = v_row.patient_id for update;
   select e.* into v_encounter from public.encounters e
-  where e.patient_id = v_row.patient_id and e.status = 'OPEN' for update;
+  where e.patient_id = v_row.patient_id and e.status = 'OPEN' and v_day = app.org_today(v_org) for update;
   if found then
     -- Déjà envoyé en file aujourd'hui (sans passer par le rendez-vous) : on relie sa venue.
-    if exists (select 1 from public.appointments a where a.encounter_id = v_encounter.id) then
-      raise exception 'Ce patient est déjà en cours de passage pour un autre rendez-vous.' using errcode = '22023';
-    end if;
     if v_encounter.facility_id <> v_row.facility_id or v_encounter.arrival_date <> app.org_today(v_org)
        or not exists (select 1 from public.queue_tickets t
                       where t.encounter_id = v_encounter.id and t.status in ('WAITING', 'CALLED', 'IN_SERVICE')) then
       raise exception 'Ce patient a déjà une venue en cours (urgences, hospitalisation ou venue d''un autre jour) : terminez-la d''abord.'
         using errcode = '22023';
     end if;
+    -- Déjà reçu, ou en train de l'être, pour autre chose : ce passage n'est pas ce rendez-vous.
+    if exists (select 1 from public.appointments a where a.encounter_id = v_encounter.id)
+       or exists (select 1 from public.queue_tickets t join public.queues q on q.id = t.queue_id
+                  where t.encounter_id = v_encounter.id and q.serve_permission = 'consultation.create'
+                    and t.status in ('IN_SERVICE', 'COMPLETED') and t.called_by is distinct from v_row.practitioner_id) then
+      raise exception 'Ce patient est déjà en cours de passage pour une autre consultation : notez cette arrivée quand elle sera terminée.'
+        using errcode = '22023';
+    end if;
   else
-    v_encounter := public.open_encounter(v_row.patient_id, v_row.facility_id, v_row.reason);
+    v_encounter := v_seen;
+    if v_encounter.id is null then
+      -- Libellé neutre : la caisse lit le motif de la venue.
+      v_encounter := public.open_encounter(v_row.patient_id, v_row.facility_id, 'Rendez-vous');
+    end if;
   end if;
   update public.appointments
   set status = 'ARRIVED', arrived_at = now(), encounter_id = v_encounter.id, no_show_at = null, no_show_by = null
@@ -1041,14 +1140,16 @@ returns table (
   confirmed_at timestamptz, arrived_at timestamptz, encounter_id uuid,
   cancel_origin text, cancel_reason text, cancelled_at timestamptz,
   rescheduled_from_id uuid, previous_starts_at timestamptz, replaced_by_id uuid, replaced_starts_at timestamptz,
-  practitioner_absent boolean, can_manage boolean, created_at timestamptz, created_by_name text)
+  practitioner_absent boolean, seen_by_name text, can_manage boolean, created_at timestamptz, created_by_name text)
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
 declare
-  v_org uuid := app.current_organization_id();
+  v_org  uuid := app.current_organization_id();
+  v_from timestamptz := app.org_day_start(v_org, p_from);
+  v_to   timestamptz := app.org_day_start(v_org, p_to + 1);
 begin
   if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
      or not app.has_permission('appointment.view', p_facility_id) then
@@ -1058,7 +1159,32 @@ begin
      and (p_from is null or p_to is null or p_to < p_from or p_to > p_from + 61) then
     raise exception 'Choisissez une période de deux mois au plus.' using errcode = '22023';
   end if;
+  -- Jamais de liste coupée sans le dire.
+  if (select count(*) from (
+        select 1 from public.appointments a
+        where a.facility_id = p_facility_id and a.organization_id = v_org
+          and (p_appointment_id is null or a.id = p_appointment_id)
+          and (p_patient_id is null or a.patient_id = p_patient_id)
+          and (p_practitioner_id is null or a.practitioner_id = p_practitioner_id)
+          and (v_from is null or a.starts_at >= v_from) and (v_to is null or a.starts_at < v_to)
+        limit 2001) x) > 2000 then
+    raise exception 'Trop de rendez-vous sur cette période : choisissez une période plus courte ou un seul praticien.'
+      using errcode = '22023';
+  end if;
   return query
+  with doctors as materialized (
+    -- Une fois par praticien, pas une fois par rendez-vous.
+    select d.pid, app.can_manage_agenda(p_facility_id, d.pid) as manageable,
+           app.is_bookable(d.pid, p_facility_id)
+             and exists (select 1 from public.practitioner_agendas g
+                         where g.practitioner_id = d.pid and g.facility_id = p_facility_id and g.is_active) as receives
+    from (select distinct a.practitioner_id as pid from public.appointments a
+          where a.facility_id = p_facility_id and a.organization_id = v_org
+            and (v_from is null or a.starts_at >= v_from) and (v_to is null or a.starts_at < v_to)
+            and (p_appointment_id is null or a.id = p_appointment_id)
+            and (p_patient_id is null or a.patient_id = p_patient_id)
+            and (p_practitioner_id is null or a.practitioner_id = p_practitioner_id)) d
+  )
   select a.id, a.appointment_number::text, st.state, a.appointment_type::text, a.starts_at, a.ends_at,
          a.reason::text, a.notes::text, a.updated_at,
          a.practitioner_id, pr.display_name::text, a.service_id, s.name::text,
@@ -1067,12 +1193,20 @@ begin
          a.confirmed_at, a.arrived_at, a.encounter_id,
          a.cancel_origin::text, a.cancel_reason::text, a.cancelled_at,
          a.rescheduled_from_id, prev.starts_at, next.id, next.starts_at,
-         st.state in ('SCHEDULED', 'CONFIRMED') and a.ends_at > now()
-           and (app.practitioner_is_absent(a.practitioner_id, a.facility_id, a.starts_at, a.ends_at)
-                or not app.is_bookable(a.practitioner_id, a.facility_id)),
-         app.can_manage_agenda(a.facility_id, a.practitioner_id), a.created_at, cr.display_name::text
+         -- À déplacer, ou (patient arrivé) à confier à un autre praticien.
+         case when st.state in ('SCHEDULED', 'CONFIRMED') and a.ends_at > now()
+                then not doc.receives or app.practitioner_is_absent(a.practitioner_id, a.facility_id, a.starts_at, a.ends_at)
+              when st.state = 'ARRIVED'
+                then not app.is_bookable(a.practitioner_id, a.facility_id)
+                     or app.practitioner_is_absent(a.practitioner_id, a.facility_id, now(), now() + interval '1 second')
+              else false end,
+         case when st.state in ('IN_PROGRESS', 'COMPLETED')
+              then (select string_agg(sp.display_name, ', ' order by sp.display_name)::text
+                    from app.encounter_seen_by(a.encounter_id) sb (uid) join public.profiles sp on sp.id = sb.uid) end,
+         doc.manageable, a.created_at, cr.display_name::text
   from public.appointments a
   cross join lateral (select app.appointment_state(a) as state) st
+  join doctors doc on doc.pid = a.practitioner_id
   join public.patients p on p.id = a.patient_id
   join public.profiles pr on pr.id = a.practitioner_id
   join public.services s on s.id = a.service_id
@@ -1083,14 +1217,12 @@ begin
     and (p_appointment_id is null or a.id = p_appointment_id)
     and (p_patient_id is null or a.patient_id = p_patient_id)
     and (p_practitioner_id is null or a.practitioner_id = p_practitioner_id)
-    and (p_from is null or a.starts_at >= app.org_day_start(v_org, p_from))
-    and (p_to is null or a.starts_at < app.org_day_start(v_org, p_to + 1))
-  order by a.starts_at, pr.display_name, a.appointment_number
-  limit 2000;
+    and (v_from is null or a.starts_at >= v_from) and (v_to is null or a.starts_at < v_to)
+  order by a.starts_at, pr.display_name, a.appointment_number;
 end;
 $$;
 comment on function public.list_appointments is
-  'Rendez-vous d''une période, d''un patient ou un seul (appointment.view). practitioner_absent : à déplacer.';
+  'Rendez-vous d''une période, d''un patient ou un seul (appointment.view). practitioner_absent : à déplacer ou à confier à un autre ; seen_by_name vide sur un rendez-vous terminé : reparti sans être vu.';
 
 -- Contrôles et prochaines visites demandés à la fin d'une consultation ou d'une CPN, sans rendez-vous.
 -- Seule la date est montrée : ni le diagnostic, ni le fait qu'il s'agit d'une grossesse.
@@ -1122,10 +1254,12 @@ begin
     union all
     select v.patient_id, v.author_id, v.next_visit_date, app.org_local(v_org, v.visited_at)::date, v.visited_at
     from public.antenatal_visits v
+    -- Grossesse terminée (accouchement, perte, transfert) : on ne rappelle pas la patiente.
+    join public.pregnancies g on g.id = v.pregnancy_id and g.status = 'ONGOING'
     where v.facility_id = p_facility_id and v.organization_id = v_org
   ), latest as (
-    -- Seul le dernier passage chez ce praticien compte : revu depuis, l'ancienne demande est dépassée.
-    select distinct on (s.pid, s.uid) s.* from source s order by s.pid, s.uid, s.at desc
+    -- La dernière date demandée par ce praticien remplace les précédentes.
+    select distinct on (s.pid, s.uid) s.* from source s where s.due is not null order by s.pid, s.uid, s.at desc
   )
   select p.id, p.patient_number::text, p.last_name::text, p.first_name::text, p.phone::text,
          pr.id, pr.display_name::text,
@@ -1136,12 +1270,24 @@ begin
   from latest l
   join public.patients p on p.id = l.pid and p.status = 'ACTIVE'
   join public.profiles pr on pr.id = l.uid
-  where l.due is not null and l.due >= v_today - 30
+  where l.due >= v_today - 30
     and (v_all or l.uid = auth.uid())
+    -- Revu par ce praticien vers la date prévue (un passage bien plus tôt, pour autre chose, ne compte pas).
+    and not exists (select 1 from source s where s.pid = l.pid and s.uid = l.uid and s.at > l.at
+                      and app.org_local(v_org, s.at)::date >= l.due - 14)
+    -- Programmé chez lui, ou comme contrôle chez un collègue vers la date prévue. Un rendez-vous manqué ne compte pas :
+    -- ce patient est à rappeler.
     and not exists (select 1 from public.appointments a
+                    cross join lateral (select app.appointment_state(a) as state) st
                     where a.patient_id = l.pid and a.facility_id = p_facility_id
-                      and a.status in ('SCHEDULED', 'CONFIRMED', 'ARRIVED', 'NO_SHOW')
-                      and app.org_local(v_org, a.starts_at)::date > l.asked)
+                      and (a.practitioner_id = l.uid
+                           or (a.appointment_type in ('FOLLOW_UP', 'ANTENATAL')
+                               and app.org_local(v_org, a.starts_at)::date between l.due - 14 and l.due + 30))
+                      and app.org_local(v_org, a.starts_at)::date > l.asked
+                      and ((st.state in ('SCHEDULED', 'CONFIRMED') and app.org_local(v_org, a.starts_at)::date >= v_today)
+                           or st.state in ('ARRIVED', 'IN_PROGRESS')
+                           or (st.state = 'COMPLETED' and a.appointment_type in ('FOLLOW_UP', 'ANTENATAL')
+                               and exists (select 1 from app.encounter_seen_by(a.encounter_id)))))
   order by l.due, p.last_name, p.first_name
   limit 500;
 end;
@@ -1265,7 +1411,10 @@ begin
     and (v_queue.serve_permission <> 'consultation.create' or t.priority = 'URGENT'
          or not exists (select 1 from public.appointments a
                         where a.encounter_id = t.encounter_id and a.status = 'ARRIVED'
-                          and a.practitioner_id <> auth.uid()))
+                          and a.practitioner_id <> auth.uid()
+                          -- Praticien absent ou parti : son patient n'est plus réservé, un autre le prend.
+                          and app.is_bookable(a.practitioner_id, a.facility_id)
+                          and not app.practitioner_is_absent(a.practitioner_id, a.facility_id, now(), now() + interval '1 second')))
   order by (t.priority = 'URGENT') desc, coalesce(t.requeued_at, t.enqueued_at), t.enqueued_at
   limit 1
   for update skip locked;

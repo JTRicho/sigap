@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(125);
+select plan(161);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -157,7 +157,7 @@ select is(pg_temp.state('DOSSOU'), 'SCHEDULED', 'le rendez-vous redevient à con
 select lives_ok($$select public.update_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, 'FOLLOW_UP', 'Tension', 'Vient avec sa fille')$$, 'on corrige le type, le motif et la remarque');
 select is((pg_temp.rdv('DOSSOU')).reason::text, 'Tension', 'le motif est corrigé');
 select lives_ok($$select public.confirm_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at)$$, 'de nouveau confirmé');
-select throws_ok($$select public.reschedule_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, pg_temp.uid(5), pg_temp.at('08:00'))$$, '22023', 'Choisissez une autre date, une autre heure ou un autre praticien.', 'déplacer à la même heure n''a pas de sens');
+select throws_ok($$select public.reschedule_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, pg_temp.uid(5), pg_temp.at('08:00'))$$, '22023', 'Choisissez une autre date, une autre heure, une autre durée ou un autre praticien.', 'déplacer à la même heure n''a pas de sens');
 select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, pg_temp.uid(5), pg_temp.at('08:10'), null, array['SLOT_TAKEN'])$$, 'on déplace de dix minutes : l''ancien rendez-vous ne se gêne pas lui-même');
 select is(pg_temp.state('DOSSOU'), 'SCHEDULED', 'le nouveau rendez-vous est à confirmer');
 select is((select a.status::text from public.appointments a where a.id = (pg_temp.rdv('DOSSOU')).rescheduled_from_id), 'RESCHEDULED', 'l''ancien reste, marqué déplacé');
@@ -175,7 +175,7 @@ select lives_ok($$select public.add_practitioner_absence(pg_temp.uid(5), pg_temp
 select throws_ok($$select public.book_appointment(pg_temp.fac(), pg_temp.pid('HOUNKPÈ'), pg_temp.uid(5), pg_temp.at('08:40'), 'Contrôle', p_confirmed => array['SLOT_TAKEN','SAME_DAY','OUTSIDE_HOURS'])$$, '22023', 'Le praticien est absent à cette date. Choisissez un autre moment.', 'une absence ne se contourne pas');
 select is((select array_agg(last_name order by starts_at, last_name) from public.list_appointments(pg_temp.fac(), pg_temp.monday(), pg_temp.monday()) where practitioner_absent), array['AGOSSOU', 'TOSSOU'], 'les rendez-vous déjà donnés sont signalés à déplacer');
 select is((select count(*)::int from public.appointment_slots(pg_temp.uid(5), pg_temp.fac(), pg_temp.monday(), pg_temp.monday()) where absent), 3, 'les créneaux de l''absence sont marqués');
-select throws_ok($$select public.add_practitioner_absence(pg_temp.uid(5), pg_temp.fac(), pg_temp.at('08:30'), pg_temp.at('10:00'))$$, '22023', 'Une absence est déjà notée sur cette période.', 'pas deux absences qui se chevauchent');
+select throws_ok($$select public.add_practitioner_absence(pg_temp.uid(5), pg_temp.fac(), pg_temp.at('08:10'), pg_temp.at('08:50'))$$, '22023', 'Une absence est déjà notée sur cette période.', 'une absence déjà couverte n''est pas notée deux fois');
 -- Le motif d'une absence reste discret ----------------------------------
 select pg_temp.login(6);
 select is((select count(*)::int from public.practitioner_absences), 0, 'un collègue ne lit pas les absences');
@@ -207,7 +207,7 @@ select lives_ok($$select public.mark_appointment_no_show((pg_temp.rdv('DOSSOU'))
 select is(pg_temp.state('DOSSOU'), 'NO_SHOW', 'il est absent');
 select lives_ok($$select public.check_in_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at)$$, 'il arrive finalement le même jour');
 select is(pg_temp.state('DOSSOU'), 'ARRIVED', 'il est arrivé');
-select is((select q.code || '/' || e.reason from public.queue_tickets t join public.queues q on q.id = t.queue_id join public.encounters e on e.id = t.encounter_id where t.patient_id = pg_temp.pid('DOSSOU') and t.status = 'WAITING'), 'VITALS/Essai', 'il attend aux constantes, avec le motif du rendez-vous');
+select is((select q.code || '/' || e.reason from public.queue_tickets t join public.queues q on q.id = t.queue_id join public.encounters e on e.id = t.encounter_id where t.patient_id = pg_temp.pid('DOSSOU') and t.status = 'WAITING'), 'VITALS/Rendez-vous', 'il attend aux constantes ; la caisse ne lit pas le motif du rendez-vous');
 select throws_ok($$select public.check_in_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at)$$, '22023', 'L''arrivée de ce patient est déjà notée, ou le rendez-vous n''est plus valable.', 'on ne note pas deux arrivées');
 select throws_ok($$select public.cancel_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, 'PATIENT', 'x')$$, '22023', 'Seul un rendez-vous à venir peut être annulé.', 'un patient arrivé ne s''annule plus ici');
 select lives_ok($$select public.cancel_encounter((pg_temp.rdv('DOSSOU')).encounter_id, 'Reparti')$$, 'le patient repart : la venue est annulée');
@@ -248,12 +248,78 @@ select is((select count(*)::int from public.follow_ups_to_book(pg_temp.fac())), 
 select pg_temp.login(2);
 select lives_ok($$select public.book_appointment(pg_temp.fac(), pg_temp.pid('DOSSOU'), pg_temp.uid(5), pg_temp.at('09:00'), 'Contrôle')$$, 'on donne le rendez-vous');
 select is((select count(*)::int from public.follow_ups_to_book(pg_temp.fac())), 0, 'le contrôle quitte la liste');
+-- Relecture : ce qui ne doit pas faire disparaître un contrôle, ni bloquer un patient ----
+reset role;
+update public.appointments set status = 'NO_SHOW', no_show_at = now(), no_show_by = pg_temp.uid(2)
+where id = (pg_temp.rdv('DOSSOU')).id;
+set local role authenticated;
+select pg_temp.login(2);
+select is((select count(*)::int from public.follow_ups_to_book(pg_temp.fac())), 1, 'un contrôle manqué revient dans la liste');
+select lives_ok($$select public.book_appointment(pg_temp.fac(), pg_temp.pid('DOSSOU'), pg_temp.uid(6), pg_temp.at('16:00'), 'Hernie')$$, 'un rendez-vous chez le chirurgien, pour autre chose');
+select is((select count(*)::int from public.follow_ups_to_book(pg_temp.fac())), 1, 'ne remplace pas le contrôle du généraliste');
+select lives_ok($$select public.update_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, 'FOLLOW_UP', 'Contrôle')$$, 'sauf si c''est un contrôle, assuré par un collègue');
+select is((select count(*)::int from public.follow_ups_to_book(pg_temp.fac())), 1, 'mais un mois trop tôt : le contrôle reste à programmer');
+select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, pg_temp.uid(6), pg_temp.at('16:00') + interval '28 days')$$, 'à la date prévue');
+select is((select count(*)::int from public.follow_ups_to_book(pg_temp.fac())), 0, 'le contrôle quitte alors la liste');
+select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, pg_temp.uid(6), pg_temp.at('16:00'))$$, 'on le ramène');
+select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, pg_temp.uid(6), pg_temp.at('16:00'), 60)$$, 'on allonge un rendez-vous sans changer l''heure');
+select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at, pg_temp.uid(6), pg_temp.at('17:00'))$$, 'puis on le déplace');
+select is((pg_temp.rdv('DOSSOU')).ends_at, pg_temp.at('18:00'), 'il garde sa durée');
+select throws_ok($$select * from public.appointment_slots(pg_temp.uid(5), pg_temp.fac(), 'infinity', 'infinity')$$, '22023', 'Choisissez une période de six semaines au plus.', 'une période infinie est refusée');
+select is((select seen_by_name from public.list_appointments(pg_temp.fac(), app_day.d, app_day.d) l where l.patient_id = pg_temp.pid('DOSSOU') and l.status = 'COMPLETED'), 'Dr Mensah Généraliste', 'un rendez-vous terminé dit qui a vu le patient')
+from (select (now() at time zone 'Africa/Porto-Novo')::date as d) app_day;
+-- Praticien absent : son patient déjà arrivé n'est plus réservé. Le chirurgien l'avait appelé : on le remet en file.
+select pg_temp.login(6);
+select lives_ok($$select public.requeue_ticket((select t.id from public.queue_tickets t where t.patient_id = pg_temp.pid('AGOSSOU') and t.status = 'CALLED'))$$, 'le chirurgien doit partir, il remet son patient en file');
+select throws_ok($$select public.mark_appointment_no_show((pg_temp.rdv('DOSSOU')).id, (pg_temp.rdv('DOSSOU')).updated_at)$$, '42501', 'C''est l''accueil qui note les patients absents.', 'un praticien ne note pas les absents');
+select lives_ok($$select public.add_practitioner_absence(pg_temp.uid(6), pg_temp.fac(), now() - interval '1 minute', now() + interval '1 hour')$$, 'il note son absence');
+select lives_ok($$select public.add_practitioner_absence(pg_temp.uid(6), pg_temp.fac(), now() - interval '1 minute', now() + interval '3 hours')$$, 'et la prolonge');
+select pg_temp.login(2);
+select is((select l.practitioner_absent from public.list_appointments(pg_temp.fac(), p_appointment_id => (pg_temp.rdv('AGOSSOU')).id) l), true, 'l''accueil voit le patient arrivé à confier à un autre');
+select pg_temp.login(5);
+select is((select patient_id from public.call_next_ticket(pg_temp.qid('CONSULTATION'))), pg_temp.pid('AGOSSOU'), 'le généraliste le reçoit en appelant le suivant');
+select lives_ok($$select public.start_ticket(t.id) from public.queue_tickets t where t.patient_id = pg_temp.pid('AGOSSOU') and t.status = 'CALLED'$$, 'et commence');
+-- Vu sans que le rendez-vous soit pointé --------------------------------
+select lives_ok($$select pg_temp.consult((select t.id from public.queue_tickets t where t.patient_id = pg_temp.pid('AGOSSOU') and t.status = 'IN_SERVICE'), null)$$, 'il signe');
+reset role;
+select pg_temp.today('AGOSSOU', 5);
+set local role authenticated;
+select pg_temp.login(2);
+select lives_ok($$select public.check_in_appointment((pg_temp.rdv('AGOSSOU')).id, (pg_temp.rdv('AGOSSOU')).updated_at)$$, 'un second rendez-vous du jour, première venue terminée');
+select is((select count(*)::int from public.encounters where patient_id = pg_temp.pid('AGOSSOU')), 2, 'ouvre sa propre venue');
 -- Patient absent : nouveau rendez-vous ----------------------------------
 select pg_temp.login(2);
-select lives_ok($$select public.mark_appointment_no_show((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at)$$, 'le patient n''est pas venu');
+select lives_ok($$select public.open_encounter(pg_temp.pid('TOSSOU'), pg_temp.fac(), 'Contrôle')$$, 'le patient passe par la file, sans son rendez-vous');
+select throws_ok($$select public.mark_appointment_no_show((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at)$$, '22023', 'Ce patient est venu à la clinique ce jour-là : notez son arrivée, ou déplacez le rendez-vous.', 'il n''est donc pas absent');
+select pg_temp.to_consultation('TOSSOU');
+select pg_temp.login(5);
+select lives_ok($$select public.start_ticket((public.call_next_ticket(pg_temp.qid('CONSULTATION'))).id)$$, 'son médecin le reçoit');
+select lives_ok($$select pg_temp.consult((select t.id from public.queue_tickets t where t.patient_id = pg_temp.pid('TOSSOU') and t.status = 'IN_SERVICE'), null)$$, 'et signe');
+select pg_temp.login(2);
+select lives_ok($$select public.check_in_appointment((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at)$$, 'l''accueil pointe le rendez-vous après coup');
+select is(pg_temp.state('TOSSOU') || (select count(*)::text from public.encounters where patient_id = pg_temp.pid('TOSSOU')), 'COMPLETED1', 'il est terminé, sans seconde venue');
+reset role;
+update public.encounters set arrived_at = now() - interval '1 minute' where patient_id = pg_temp.pid('TOSSOU');
+select pg_temp.today('TOSSOU', 5);
+set local role authenticated;
+select lives_ok($$select public.check_in_appointment((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at)$$, '« revenez cet après-midi » : le patient revient');
+select is(pg_temp.state('TOSSOU') || (select count(*)::text from public.queue_tickets where patient_id = pg_temp.pid('TOSSOU') and status = 'WAITING'), 'ARRIVED1', 'il attend bien dans la file');
+select lives_ok($$select public.cancel_encounter((pg_temp.rdv('TOSSOU')).encounter_id, 'Reparti')$$, 'il repart sans attendre');
+select lives_ok($$select public.mark_appointment_no_show((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at)$$, 'il ne vient pas à un autre rendez-vous');
 select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at, pg_temp.uid(5), pg_temp.at('10:20'), null, array['SAME_DAY'])$$, 'on lui redonne une date');
 select is((select a.status::text from public.appointments a where a.id = (pg_temp.rdv('TOSSOU')).rescheduled_from_id), 'NO_SHOW', 'l''absence reste notée');
 select throws_ok($$select public.check_in_appointment((pg_temp.rdv('TOSSOU')).rescheduled_from_id, now())$$, '22023', 'Un nouveau rendez-vous a déjà été donné à la place de celui-ci.', 'l''ancien rendez-vous ne sert plus');
+create temp table first_missed as select (pg_temp.rdv('TOSSOU')).rescheduled_from_id as id;
+select lives_ok($$select public.reschedule_appointment((pg_temp.rdv('TOSSOU')).id, (pg_temp.rdv('TOSSOU')).updated_at, pg_temp.uid(5), pg_temp.at('10:40'), null, array['SAME_DAY'])$$, 'son nouveau rendez-vous est déplacé à son tour');
+select throws_ok($$select public.check_in_appointment((select id from first_missed), (select updated_at from public.appointments where id = (select id from first_missed)))$$, '22023', 'Un nouveau rendez-vous a déjà été donné à la place de celui-ci.', 'l''ancien ne sert toujours plus');
+-- Rendez-vous d'hier resté « à venir » -----------------------------------
+reset role;
+insert into public.appointments (organization_id, facility_id, patient_id, practitioner_id, service_id, starts_at, ends_at, reason, created_at)
+select '00000000-0000-4000-8000-000000000001', pg_temp.fac(), pg_temp.pid('HOUNKPÈ'), pg_temp.uid(5), pg_temp.sid('CONS'),
+       now() - interval '1 day', now() - interval '1 day' + interval '20 minutes', 'Hier', now() - interval '3 days';
+set local role authenticated;
+select throws_ok($$select public.check_in_appointment((pg_temp.rdv('HOUNKPÈ')).id, (pg_temp.rdv('HOUNKPÈ')).updated_at)$$, '22023', 'Ce rendez-vous n''est pas prévu aujourd''hui : déplacez-le, ou ouvrez une venue sans rendez-vous.', 'pas d''arrivée le lendemain, même si le patient a une venue ouverte');
+select lives_ok($$select public.mark_appointment_no_show((pg_temp.rdv('HOUNKPÈ')).id, (pg_temp.rdv('HOUNKPÈ')).updated_at)$$, 'mais l''absence d''hier se note');
 -- Verrous en base --------------------------------------------------------------------
 select throws_ok($$insert into public.appointments (reason) values ('x')$$, '42501', null, 'aucune écriture directe');
 select throws_ok($$delete from public.practitioner_hours$$, '42501', null, 'ni suppression');
