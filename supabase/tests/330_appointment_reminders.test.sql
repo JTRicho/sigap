@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(99);
+select plan(104);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -91,6 +91,7 @@ select throws_ok($$select public.set_reminder_consent(pg_temp.pid('DOSSOU'), tru
 select pg_temp.login(2);
 select throws_ok($$select public.set_reminder_consent(gen_random_uuid(), true)$$, 'P0002', null, 'patient inconnu');
 select throws_ok($$select public.set_reminder_consent(pg_temp.pid('DOSSOU'), null)$$, '22023', null, 'accord ou refus obligatoire');
+select throws_ok($$select public.set_reminder_consent(pg_temp.pid('ADJOVI'), true)$$, '22023', 'Notez d''abord un numéro du Bénin dans la fiche du patient : l''accord vaut pour ce numéro.', 'pas d''accord sans numéro');
 select lives_ok($$select public.set_reminder_consent(pg_temp.pid('DOSSOU'), true)$$, 'l''accueil note l''accord');
 select is((select accepts from public.get_reminder_consent(pg_temp.pid('DOSSOU'))), true, 'l''accord se relit sur la fiche');
 select throws_ok($$select * from public.patient_reminder_consents$$, '42501', null, 'la table des accords ne se lit pas directement');
@@ -107,8 +108,8 @@ select is(app.reminder_consent(pg_temp.pid('DOSSOU')), null, 'numéro changé : 
 update public.patient_reminder_consents set phone = '2290197001199' where patient_id = pg_temp.pid('DOSSOU');
 update public.patients set phone = '97 00 11 33' where last_name = 'HOUNSOU';
 update public.patients set phone = '01 97 00 11 99' where last_name = 'ADJOVI';
-insert into public.patient_reminder_consents (organization_id, patient_id, accepts)
-select organization_id, id, true from public.patients where last_name = 'HOUNSOU';
+insert into public.patient_reminder_consents (organization_id, patient_id, accepts, phone)
+select organization_id, id, true, '2290197001133' from public.patients where last_name = 'HOUNSOU';
 select pg_temp.rdv('DOSSOU', '10:00');
 select pg_temp.rdv('HOUNSOU', '08:20');
 select pg_temp.rdv('ADJOVI', '11:00');   -- accord jamais demandé
@@ -177,6 +178,25 @@ select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'WAITING'
 update public.appointment_reminders set next_try_at = pg_temp.eve('17:10');
 select is((select array_agg(at_time) from public.claim_appointment_reminders('WHATSAPP', 1, pg_temp.eve('17:15'))), array['10:00'], 'un message en attente ne bloque pas les autres');
 select is((select array_agg(at_time) from public.claim_appointment_reminders('SMS', 20, pg_temp.eve('17:40'))), array['08:20'], 'à partir de 17 h, une demi-heure suffit pour passer au SMS');
+-- Nouvelles tardives d'un essai refusé, et message cru perdu.
+delete from public.appointment_reminders;
+select public.claim_appointment_reminders('WHATSAPP', 1, pg_temp.eve('12:00'));
+select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'SENT', null, 'w1');
+select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'WAITING', 'x', 'w1');
+update public.appointment_reminders set next_try_at = pg_temp.eve('12:00');
+select public.claim_appointment_reminders('WHATSAPP', 2, pg_temp.eve('12:01'));
+select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'WAITING', 'x', 'w1');
+select is((pg_temp.reminder('HOUNSOU')).status::text, 'SENDING', 'l''échec répété de l''essai précédent est ignoré');
+select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'WAITING', 'y');
+select public.record_reminder_status((pg_temp.reminder('HOUNSOU')).id, 'SENT', null, 'w2');
+select is((pg_temp.reminder('HOUNSOU')).status::text, 'SENT', 'finalement parti : il ne repartira pas');
+-- Même téléphone, même heure : un seul message.
+delete from public.appointment_reminders;
+select pg_temp.rdv('HOUNSOU', '08:20');
+select is((select count(*)::int from public.claim_appointment_reminders('WHATSAPP', 1, pg_temp.eve('12:00'))), 1, 'premier rendez-vous de 8 h 20');
+select is((select array_agg(at_time) from public.claim_appointment_reminders('WHATSAPP', 20, pg_temp.eve('12:01'))), array['10:00'], 'le second, à la même heure, ne double pas le message');
+update public.appointments set status = 'CANCELLED', cancelled_at = now(), cancelled_by = '00000000-0000-4000-8000-000000001002', cancel_origin = 'CLINIC', cancel_reason = 'x'
+where id = (select id from public.appointments where patient_id = pg_temp.pid('HOUNSOU') and status = 'SCHEDULED' order by appointment_number desc limit 1);
 delete from public.appointment_reminders;
 update public.practitioner_agendas set is_active = false where practitioner_id = '00000000-0000-4000-8000-000000001005';
 select is((select count(*)::int from public.claim_appointment_reminders('WHATSAPP', 20, pg_temp.eve('12:00'))), 0, 'agenda fermé : le rendez-vous est à déplacer, aucun rappel');
@@ -218,8 +238,8 @@ select throws_ok($$select * from public.get_reminder_consent(pg_temp.pid('ADJOVI
 select pg_temp.login(2);
 select is((select (working, problem is null)::text from public.get_reminder_settings(pg_temp.fac())), '(f,t)', 'l''accueil sait que l''envoi est en panne, sans le détail');
 select results_eq($$select p.last_name::text, l.plan, l.channel, l.status from public.list_appointment_reminders(pg_temp.fac(), pg_temp.day(), pg_temp.day()) l
-    join public.appointments a on a.id = l.appointment_id join public.patients p on p.id = a.patient_id order by a.starts_at$$,
-  $$values ('HOUNSOU', 'BROKEN', null, null), ('DOSSOU', null, 'WHATSAPP', 'READ'), ('ADJOVI', 'REFUSED', null, null), ('HOUNSOU', 'NONE', null, null)$$, 'état ou raison pour chaque rendez-vous');
+    join public.appointments a on a.id = l.appointment_id join public.patients p on p.id = a.patient_id order by a.starts_at, a.status$$,
+  $$values ('HOUNSOU', 'NONE', null, null), ('HOUNSOU', 'BROKEN', null, null), ('DOSSOU', null, 'WHATSAPP', 'READ'), ('ADJOVI', 'REFUSED', null, null), ('HOUNSOU', 'NONE', null, null)$$, 'état ou raison pour chaque rendez-vous');
 select throws_ok($$select public.set_reminder_consent(pg_temp.pid('ADJOVI'), true)$$, '22023', 'Ce numéro a répondu STOP. Notez l''accord seulement si le patient redemande lui-même les messages.', 'après STOP, l''accord se confirme');
 select lives_ok($$select public.set_reminder_consent(pg_temp.pid('ADJOVI'), true, true)$$, 'le patient redemande les messages');
 select is((select (accepts, stopped_at is null, phone_ok)::text from public.get_reminder_consent(pg_temp.pid('ADJOVI'))), '(t,t,t)', 'accord noté, STOP levé');

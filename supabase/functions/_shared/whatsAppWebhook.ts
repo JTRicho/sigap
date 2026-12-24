@@ -53,11 +53,11 @@ export async function handleWebhook(request: Request, env: Env, rpc: () => Rpc):
   return new Response('OK')
 }
 
-/** « STOP », « Stop merci », « Je veux arrêter » : un message court qui commence ou finit par ce mot. */
+/** « STOP je ne veux plus rien », « Arrête », « Je veux arrêter » : le message commence par ce mot, ou finit par lui s'il est court. */
 export function isStop(text: string): boolean {
   const words = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+/g) ?? []
-  const stop = (word: string | undefined) => /^(stop|arret|arreter|arretez)$/.test(word ?? '')
-  return words.length <= 4 && (stop(words[0]) || stop(words.at(-1)))
+  const stop = (word: string | undefined) => /^(stop|arrete[rsz]?|arret)$/.test(word ?? '')
+  return stop(words[0]) || (words.length <= 5 && stop(words.at(-1))) || /^veuillez arreter/.test(words.join(' '))
 }
 
 async function isSigned(body: string, header: string | null, secret: string): Promise<boolean> {

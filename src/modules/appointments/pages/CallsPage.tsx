@@ -109,7 +109,7 @@ function CallRow({ appointment: a, backTo, now, state }: { appointment: Appointm
   const busy = confirm.isPending || call.isPending
   const target = { id: a.id, updatedAt: a.updated_at }
   const deceased = a.patient_status === 'DECEASED'
-  const reminder = reminderText(state, a.status)
+  const reminder = reminderText(state, a)
   const open = isUpcoming(a)
   const waiting = open && a.status === 'SCHEDULED' && !deceased
   const name = `${a.last_name} ${a.first_name}`

@@ -48,7 +48,7 @@ function AppointmentDetail({ appointmentId }: { appointmentId: string }) {
   const reminders = useReminders(facilityId, day, day)
   const state = reminders.data?.find((r) => r.appointment_id === appointmentId)
   // L'accord et le numéro se lisent déjà à côté.
-  const reminder = a && !['ASK', 'REFUSED', 'BAD_PHONE'].includes(state?.plan ?? '') ? reminderText(state, a.status) : null
+  const reminder = a && !['ASK', 'REFUSED', 'BAD_PHONE'].includes(state?.plan ?? '') ? reminderText(state, a) : null
   const backTo = safeReturn(params.get('retour'), a ? `/rendez-vous?jour=${dayOf(a.starts_at)}` : '/rendez-vous')
   const given = (location.state as { given?: boolean } | null)?.given === true && message === null && a !== undefined && isUpcoming(a)
   const busy = confirm.isPending || noShow.isPending

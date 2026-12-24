@@ -1,16 +1,20 @@
 import { formatFullDayTime } from '@/core/format/dates'
-import type { AppointmentStatus, ReminderState } from '../types'
+import type { Appointment, ReminderState } from '../types'
 
 const CHANNELS = { WHATSAPP: 'WhatsApp', SMS: 'SMS' }
 
 /** Ce que l'accueil doit savoir du rappel automatique ; null s'il n'y a rien à dire. */
-export function reminderText(r: ReminderState | undefined, status: AppointmentStatus): string | null {
+export function reminderText(
+  r: ReminderState | undefined, { status, cancel_origin, starts_at }: Pick<Appointment, 'status' | 'cancel_origin' | 'starts_at'>,
+): string | null {
   if (!r) return null
   const upcoming = status === 'SCHEDULED' || status === 'CONFIRMED'
   if (r.status && r.channel) {
     const at = r.status_at ? ` (${formatFullDayTime(r.status_at)})` : ''
     const by = CHANNELS[r.channel]
-    if (r.status !== 'FAILED' && (status === 'CANCELLED' || status === 'RESCHEDULED')) {
+    if (status === 'CANCELLED' || status === 'RESCHEDULED') {
+      // Le patient qui a lui-même annulé est au courant ; une date passée n'appelle plus rien.
+      if (r.status === 'FAILED' || cancel_origin === 'PATIENT' || Date.parse(starts_at) < Date.now()) return null
       return `Un rappel ${by} était parti pour cette date${at} : vérifiez que le patient sait qu’elle a changé`
     }
     switch (r.status) {

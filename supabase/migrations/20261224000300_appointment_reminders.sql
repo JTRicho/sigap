@@ -42,6 +42,7 @@ create table public.patient_reminder_consents (
   constraint patient_reminder_consents_patient_unique unique (patient_id),
   constraint patient_reminder_consents_patient_same_org
     foreign key (patient_id, organization_id) references public.patients (id, organization_id),
+  constraint patient_reminder_consents_phone check (not accepts or phone is not null),
   constraint patient_reminder_consents_stop check (source = 'RECEPTION' or not accepts)
 );
 comment on table public.patient_reminder_consents is 'Le patient accepte ou refuse les rappels par WhatsApp ou SMS ; l''historique est dans le journal d''audit.';
@@ -66,6 +67,8 @@ create table public.appointment_reminders (
   status               varchar(10)  not null default 'SENDING'
                          check (status in ('SENDING', 'SENT', 'WAITING', 'DELIVERED', 'READ', 'FAILED')),
   provider_message_id  varchar(200),
+  -- Essai précédent, refusé : ses nouvelles tardives ne comptent plus.
+  failed_message_id    varchar(200),
   error                varchar(300),
   -- Premier essai : c'est lui qui fait partir le délai avant le SMS.
   first_claimed_at     timestamptz  not null default now(),
@@ -152,7 +155,7 @@ set search_path = ''
 as $$
   select case
     when exists (select 1 from public.reminder_stopped_phones t where t.phone = app.benin_msisdn(p.phone)) then false
-    when c.accepts and c.phone is distinct from app.benin_msisdn(p.phone) and c.phone is not null then null
+    when c.accepts and c.phone is distinct from app.benin_msisdn(p.phone) then null
     else c.accepts
   end
   from public.patients p left join public.patient_reminder_consents c on c.patient_id = p.id
@@ -204,7 +207,7 @@ begin
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-reminders-secret',
                  (select s.decrypted_secret from vault.decrypted_secrets s where s.name = 'reminders_secret')),
     body := '{}'::jsonb,
-    timeout_milliseconds := 60000);
+    timeout_milliseconds := 120000);
 end;
 $$;
 
@@ -337,6 +340,9 @@ begin
     raise exception 'Ce patient est enregistré comme décédé.' using errcode = '22023';
   end if;
   v_phone := app.benin_msisdn(v_patient.phone);
+  if p_accepts and v_phone is null then
+    raise exception 'Notez d''abord un numéro du Bénin dans la fiche du patient : l''accord vaut pour ce numéro.' using errcode = '22023';
+  end if;
   if p_accepts and exists (select 1 from public.reminder_stopped_phones t where t.phone = v_phone) then
     if p_confirmed is not true then
       raise exception 'Ce numéro a répondu STOP. Notez l''accord seulement si le patient redemande lui-même les messages.'
@@ -381,7 +387,8 @@ begin
               when not app.reminder_consent(a.patient_id) then 'REFUSED'
               when app.benin_msisdn(p.phone) is null then 'BAD_PHONE'
               when a.starts_at < app.org_day_start(v_org, app.org_today(v_org) + 2) and v_time >= time '20:00' then 'LATE'
-              when not v_work then 'BROKEN'
+              when not v_work or exists (select 1 from public.appointment_reminders m where m.appointment_id = a.id and m.status = 'WAITING')
+                then 'BROKEN'
               else 'PLANNED' end,
          r.channel::text, r.status::text, r.status_at
   from public.appointments a
@@ -440,6 +447,12 @@ begin
       and app.benin_msisdn(p.phone) is not null
       and app.reminder_consent(p.id)
       and app.reminder_is_useful(a)
+      -- Deux enfants à la même heure, rendez-vous redonné : le même message n'arrive qu'une fois sur un téléphone.
+      and not exists (
+        select 1 from public.appointment_reminders r join public.appointments o2 on o2.id = r.appointment_id
+        join public.patients p2 on p2.id = o2.patient_id
+        where o2.id <> a.id and o2.facility_id = a.facility_id and o2.starts_at = a.starts_at and r.channel = p_channel
+          and r.status in ('SENDING', 'SENT', 'DELIVERED', 'READ') and app.benin_msisdn(p2.phone) = app.benin_msisdn(p.phone))
       and case p_channel
         when 'WHATSAPP' then m.id is null and (w.id is null or (w.status = 'WAITING' and w.next_try_at <= p_now))
         else (m.id is null or (m.status = 'WAITING' and m.next_try_at <= p_now))
@@ -454,7 +467,8 @@ begin
       (organization_id, facility_id, appointment_id, channel, first_claimed_at, claimed_at, status_at)
     select d.organization_id, d.facility_id, d.id, p_channel, p_now, p_now, p_now from due d
     on conflict on constraint appointment_reminders_once do update
-      set status = 'SENDING', claimed_at = p_now, status_at = p_now, next_try_at = null, error = null, provider_message_id = null
+      set status = 'SENDING', claimed_at = p_now, status_at = p_now, next_try_at = null, error = null,
+          failed_message_id = coalesce(r.provider_message_id, r.failed_message_id), provider_message_id = null
       where r.status = 'WAITING'
     returning r.id, r.appointment_id
   )
@@ -485,9 +499,12 @@ begin
   end if;
   select r.* into v_row from public.appointment_reminders r where r.id = p_reminder_id for update;
   if not found
-     or (v_rank ->> p_status)::integer <= (v_rank ->> v_row.status::text)::integer
+     or ((v_rank ->> p_status)::integer <= (v_rank ->> v_row.status::text)::integer
+         -- Cru perdu, mais Meta annonce qu'il est bien parti.
+         and not coalesce(p_status = 'SENT' and v_row.status = 'WAITING' and v_row.provider_message_id is null and p_provider_message_id <> '', false))
      -- Échec d'un essai précédent, reçu après un nouvel essai.
-     or (p_status in ('WAITING', 'FAILED') and v_row.provider_message_id <> p_provider_message_id) then
+     or (p_status in ('SENT', 'WAITING', 'FAILED')
+         and (v_row.provider_message_id <> p_provider_message_id or v_row.failed_message_id = p_provider_message_id)) then
     return;
   end if;
   update public.appointment_reminders
@@ -510,7 +527,8 @@ as $$
   insert into public.reminder_channel_health as h (channel, last_run_at, problem)
   values (p_channel, now(), nullif(left(btrim(p_problem), 300), ''))
   on conflict (channel) do update set last_run_at = excluded.last_run_at,
-    problem = case when excluded.problem is not null then excluded.problem when p_sent > 0 then null else h.problem end
+    problem = case when excluded.problem is not null then excluded.problem 
+                   when p_sent > 0 or h.problem = 'compte pas encore relié' then null else h.problem end
 $$;
 comment on function public.record_reminder_run is 'Note le passage de l''envoi et la panne éventuelle du compte.';
 

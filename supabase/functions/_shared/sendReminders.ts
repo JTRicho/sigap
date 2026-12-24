@@ -53,21 +53,22 @@ export async function sendReminders(
         problem = null
         await record(rpc, { p_reminder_id, p_status: 'SENT', p_provider_message_id: result.messageId })
       } else if (result.kind === 'refused') {
+        // Un refus propre au patient prouve que le compte marche.
         refused++
         troubles = 0
+        problem = null
         await record(rpc, { p_reminder_id, p_status: 'FAILED', p_error: result.error })
       } else {
+        // Un ennui isolé peut venir de ce seul message : la ligne du rendez-vous le montre, sans annoncer une panne.
         troubles++
-        problem = result.kind === 'blocked' ? result.error : 'pas de réponse du service'
+        if (troubles >= MAX_TROUBLES) problem = result.kind === 'blocked' ? result.error : 'pas de réponse du service'
         if (result.kind === 'blocked') await record(rpc, { p_reminder_id, p_status: 'WAITING', p_error: result.error })
       }
     }
   } catch (error) {
     problem = `envoi interrompu : ${error instanceof Error ? error.message : String(error)}`
   }
-  // Un seul ennui au milieu d'envois réussis n'est pas une panne du compte.
-  if (sent > 0 && troubles < MAX_TROUBLES && !problem?.startsWith('envoi interrompu')) problem = null
-  await rpc('record_reminder_run', { p_channel: channel, p_problem: problem, p_sent: sent })
+  await rpc('record_reminder_run', { p_channel: channel, p_problem: problem, p_sent: sent + refused })
   return { sent, refused, problem }
 }
 
@@ -125,6 +126,8 @@ export function whatsAppSender(env: Env, fetcher: typeof fetch = fetch): Sender 
       return isConnectError(error) ? { kind: 'blocked', error: 'service injoignable' } : { kind: 'unknown' }
     }
     if (response.ok) return { kind: 'sent', messageId: body.messages?.[0]?.id ?? null }
+    // Panne chez Meta : le message a pu être accepté quand même.
+    if (response.status >= 500) return { kind: 'unknown' }
     const code = body.error?.code ?? response.status
     return { kind: isRecipientError(code) ? 'refused' : 'blocked', error: `${code} : ${body.error?.message ?? 'message refusé'}` }
   }

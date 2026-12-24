@@ -581,16 +581,18 @@ describe('rappels automatiques', () => {
   const ADMIN: UserContext = { ...BASE_USER, userId: 'u-admin', displayName: 'Admin', permissions: ['admin.manage_settings'] }
 
   it('dit où en est le rappel', () => {
-    expect(reminderText(undefined, 'SCHEDULED')).toBeNull()
-    expect(reminderText(reminder({ plan: 'OFF' }), 'SCHEDULED')).toBeNull()
-    expect(reminderText(reminder({ plan: 'PLANNED' }), 'CONFIRMED')).toBe('Rappel automatique prévu la veille')
-    expect(reminderText(reminder({ plan: 'PLANNED' }), 'CANCELLED')).toBeNull()
-    expect(reminderText(reminder({ plan: 'LATE' }), 'SCHEDULED')).toContain('trop tard : appelez le patient')
-    expect(reminderText(reminder({ plan: 'BROKEN' }), 'SCHEDULED')).toContain('en panne : appelez le patient')
+    const on = (status: Appointment['status'], cancel_origin: Appointment['cancel_origin'] = null) => ({ status, cancel_origin, starts_at: at(NEXT_WEEK, '08:00') })
+    expect(reminderText(undefined, on('SCHEDULED'))).toBeNull()
+    expect(reminderText(reminder({ plan: 'OFF' }), on('SCHEDULED'))).toBeNull()
+    expect(reminderText(reminder({ plan: 'PLANNED' }), on('CONFIRMED'))).toBe('Rappel automatique prévu la veille')
+    expect(reminderText(reminder({ plan: 'PLANNED' }), on('CANCELLED'))).toBeNull()
+    expect(reminderText(reminder({ plan: 'LATE' }), on('SCHEDULED'))).toContain('trop tard : appelez le patient')
+    expect(reminderText(reminder({ plan: 'BROKEN' }), on('SCHEDULED'))).toContain('en panne : appelez le patient')
     // La consigne d'appeler ne vaut que pour un rendez-vous à venir.
-    expect(reminderText(reminder({ channel: 'SMS', status: 'FAILED' }), 'SCHEDULED')).toBe('Rappel SMS pas arrivé : appelez le patient')
-    expect(reminderText(reminder({ channel: 'SMS', status: 'FAILED' }), 'COMPLETED')).toBe('Rappel SMS pas arrivé')
-    expect(reminderText(reminder({ channel: 'WHATSAPP', status: 'READ' }), 'CANCELLED')).toContain('vérifiez que le patient sait')
+    expect(reminderText(reminder({ channel: 'SMS', status: 'FAILED' }), on('SCHEDULED'))).toBe('Rappel SMS pas arrivé : appelez le patient')
+    expect(reminderText(reminder({ channel: 'SMS', status: 'FAILED' }), on('COMPLETED'))).toBe('Rappel SMS pas arrivé')
+    expect(reminderText(reminder({ channel: 'WHATSAPP', status: 'READ' }), on('CANCELLED'))).toContain('vérifiez que le patient sait')
+    expect(reminderText(reminder({ channel: 'WHATSAPP', status: 'READ' }), on('CANCELLED', 'PATIENT'))).toBeNull()
   })
 
   it('l’accueil note l’accord sur le rendez-vous ; sans droit, on le lit seulement', async () => {

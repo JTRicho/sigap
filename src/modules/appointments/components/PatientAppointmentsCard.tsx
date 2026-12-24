@@ -66,7 +66,7 @@ export function PatientAppointmentsCard({ patientId, deceased }: { patientId: st
           )}
         </ul>
       )}
-      {!deceased && <div className="mt-3 border-t border-slate-100 pt-3"><ReminderConsent patientId={patientId} /></div>}
+      {!deceased && <div className="mt-3 border-t border-slate-100 pt-3"><ReminderConsent key={patientId} patientId={patientId} /></div>}
     </section>
   )
 }

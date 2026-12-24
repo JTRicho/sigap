@@ -52,7 +52,7 @@ export function ReminderConsent({ patientId }: { patientId: string }) {
         <p className="text-slate-800">Rappel la veille par WhatsApp ou SMS : {data.accepts === null ? 'pas encore demandé' : data.accepts ? 'accepté' : 'refusé'}</p>
       )}
       {data.stopped_at && <p className="text-slate-700">Ce numéro a répondu STOP le {formatFullDayTime(data.stopped_at)}.</p>}
-      {data.accepts && !data.phone_ok && <p className="text-amber-900">Aucun message ne partira sans un numéro du Bénin dans la fiche du patient.</p>}
+      {!data.phone_ok && data.accepts !== false && <p className="text-amber-900">Il faut d’abord un numéro du Bénin dans la fiche du patient.</p>}
       {canSet && settings.data?.is_enabled === false && <p className="text-slate-600">Les rappels automatiques sont éteints : la réponse est seulement notée, ne promettez pas de message.</p>}
       {stopped ? (
         <div role="alert" className="space-y-2 rounded-sm border border-amber-300 bg-amber-50 p-3 text-amber-950">

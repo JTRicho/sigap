@@ -219,14 +219,14 @@ isOneToOne: false
                   ]
                 },"appointment_reminders": {
                   Row: {
-                    "appointment_id": string,"channel": string,"claimed_at": string,"error": string | null,"facility_id": string,"first_claimed_at": string,"id": string,"next_try_at": string | null,"organization_id": string,"provider_message_id": string | null,"status": string,"status_at": string
+                    "appointment_id": string,"channel": string,"claimed_at": string,"error": string | null,"facility_id": string,"failed_message_id": string | null,"first_claimed_at": string,"id": string,"next_try_at": string | null,"organization_id": string,"provider_message_id": string | null,"status": string,"status_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "appointment_id": string,"channel": string,"claimed_at"?: string,"error"?: string | null,"facility_id": string,"first_claimed_at"?: string,"id"?: string,"next_try_at"?: string | null,"organization_id": string,"provider_message_id"?: string | null,"status"?: string,"status_at"?: string
+                    "appointment_id": string,"channel": string,"claimed_at"?: string,"error"?: string | null,"facility_id": string,"failed_message_id"?: string | null,"first_claimed_at"?: string,"id"?: string,"next_try_at"?: string | null,"organization_id": string,"provider_message_id"?: string | null,"status"?: string,"status_at"?: string
                   }
                   Update: {
-                    "appointment_id"?: string,"channel"?: string,"claimed_at"?: string,"error"?: string | null,"facility_id"?: string,"first_claimed_at"?: string,"id"?: string,"next_try_at"?: string | null,"organization_id"?: string,"provider_message_id"?: string | null,"status"?: string,"status_at"?: string
+                    "appointment_id"?: string,"channel"?: string,"claimed_at"?: string,"error"?: string | null,"facility_id"?: string,"failed_message_id"?: string | null,"first_claimed_at"?: string,"id"?: string,"next_try_at"?: string | null,"organization_id"?: string,"provider_message_id"?: string | null,"status"?: string,"status_at"?: string
                   }
                   Relationships: [
                     {

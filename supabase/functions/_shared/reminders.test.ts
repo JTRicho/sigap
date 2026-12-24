@@ -37,7 +37,7 @@ describe('envoi des rappels', () => {
       { p_reminder_id: 'r2', p_status: 'FAILED', p_error: '131026 : x' },
       { p_reminder_id: 'r3', p_status: 'SENT', p_provider_message_id: 'wamid.1' },
     ])
-    expect(calls.at(-1)).toEqual(['record_reminder_run', { p_channel: 'WHATSAPP', p_problem: null, p_sent: 1 }])
+    expect(calls.at(-1)).toEqual(['record_reminder_run', { p_channel: 'WHATSAPP', p_problem: null, p_sent: 2 }])
   })
 
   it('compte bloqué : on s’arrête au deuxième refus, les messages attendent, la panne est notée', async () => {
@@ -61,6 +61,11 @@ describe('envoi des rappels', () => {
     expect((await sendReminders(rpc, 'WHATSAPP', send)).problem).toContain('envoi interrompu')
     expect(send).toHaveBeenCalledTimes(1)
     expect(named(calls, 'record_reminder_status')).toHaveLength(2)
+  })
+
+  it('un seul ennui sans autre envoi n’annonce pas une panne du compte', async () => {
+    const { rpc } = fakeRpc([reminder()])
+    expect((await sendReminders(rpc, 'WHATSAPP', async () => ({ kind: 'blocked', error: '100 : x' }))).problem).toBeNull()
   })
 
   it('s’arrête au bout du temps permis', async () => {
@@ -90,7 +95,7 @@ describe('envoi des rappels', () => {
     expect((await answer(json({ error: { code: 190, message: 'expired' } }, 401))).kind).toBe('blocked')
     expect((await answer(json({ error: { code: 131042, message: 'payment' } }, 400))).kind).toBe('blocked')
     expect((await answer(json({ error: { code: 0, message: 'auth' } }, 401))).kind).toBe('blocked')
-    expect((await answer(json({}, 500))).kind).toBe('blocked')
+    expect((await answer(json({ error: { code: 131000, message: 'x' } }, 500))).kind).toBe('unknown')
     expect(await answer(json({ error: { code: 131026, message: 'undeliverable' } }, 400))).toEqual({ kind: 'refused', error: '131026 : undeliverable' })
     expect(await whatsAppSender(ACCOUNT, async () => { throw new Error('réseau') })!(reminder())).toEqual({ kind: 'unknown' })
     expect((await whatsAppSender(ACCOUNT, async () => { throw new TypeError('error trying to connect: dns error') })!(reminder())).kind).toBe('blocked')
@@ -146,7 +151,7 @@ describe('nouvelles reçues de WhatsApp', () => {
   })
 
   it('reconnaît STOP, pas une phrase qui le contient', () => {
-    expect(['STOP', ' stop ! ', 'Arrêt', 'arrêtez', 'Stop merci', 'STOP STOP', 'Je veux arrêter'].every(isStop)).toBe(true)
+    expect(['STOP', ' stop ! ', 'Arrêt', 'arrêtez', 'Stop merci', 'STOP STOP', 'Je veux arrêter', 'STOP je ne veux plus de messages', 'Arrête ça', 'Veuillez arrêter ces messages svp'].every(isStop)).toBe(true)
     expect(['Ne pas stopper', 'Je descends à l’arrêt de bus', '', 'ok'].some(isStop)).toBe(false)
   })
 })
