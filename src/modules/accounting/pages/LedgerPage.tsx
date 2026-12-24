@@ -5,7 +5,7 @@ import { Button } from '@/core/ui/Button'
 import { csvDateOf } from '@/modules/pharmacy/components/reportUtils'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa, formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, AUXILIARY_ONE, periodProblem, periodText, sideText, yearBounds } from '../components/accountingDisplay'
+import { amountText, AUXILIARY_ONE, lastDay, periodProblem, periodText, sideText, yearBounds } from '../components/accountingDisplay'
 import { accountText, findAccount, postingAccounts } from '../components/entryChecks'
 import { AccountInput, AccountOptions, PartyInput } from '../components/Fields'
 import { saveCsv } from '../components/csv'
@@ -19,7 +19,7 @@ import type { AccountRow, AuxiliaryType, Party, PeriodRow } from '../types'
 function Ledger({ accounts, periods }: { accounts: AccountRow[]; periods: PeriodRow[] }) {
   const [params, setParams] = useSearchParams()
   const listId = useId()
-  const today = todayIso()
+  const today = lastDay(periods, todayIso())
   const from = params.get('du') ?? yearBounds(periods, today)?.from ?? today
   const to = params.get('au') ?? today
   const account = findAccount(params.get('compte') ?? '', accounts)

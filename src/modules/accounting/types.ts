@@ -186,6 +186,8 @@ export interface AgingRow {
   up_to_90: number
   over_90: number
   oldest_date: string
+  /** Une part vient des soldes de départ : l'âge réel est plus grand. */
+  from_opening: boolean
 }
 
 export interface JournalLine {

@@ -87,6 +87,9 @@ begin
   if old.locked_at is not null then
     raise exception 'Le mois % est arrêté définitivement : il ne se rouvre plus.', to_char(old.start_date, 'MM/YYYY') using errcode = '22023';
   end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
   if old.status = 'CLOSED' and new.status = 'OPEN' then
     insert into public.accounting_period_reopenings (organization_id, accounting_period_id, closed_at, closed_by, reopened_at, reopened_by, reason)
     values (old.organization_id, old.id, old.closed_at, old.closed_by, new.reopened_at, new.reopened_by, new.reopen_reason);
@@ -94,7 +97,7 @@ begin
   return new;
 end;
 $$;
-create trigger guard_change before update on public.accounting_periods for each row execute function app.guard_accounting_period();
+create trigger guard_change before update or delete on public.accounting_periods for each row execute function app.guard_accounting_period();
 
 create or replace function app.guard_fiscal_year()
 returns trigger
@@ -239,6 +242,24 @@ begin
      and e.source_type is distinct from 'YEAR_RESULT'
      and (p_facility_id is null or e.facility_id = p_facility_id) and (p_auxiliary_id is null or l.auxiliary_id = p_auxiliary_id)
    order by e.entry_date, e.posted_at, e.entry_number, l.line_number);
+end;
+$$;
+
+create or replace function app.accounting_year_start(p_org uuid, p_from date, p_to date)
+returns date
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_start date;
+begin
+  select y.start_date into v_start from public.fiscal_years y
+  where y.organization_id = p_org and p_from between y.start_date and y.end_date and p_to between p_from and y.end_date;
+  if v_start is null then
+    raise exception 'Choisissez des dates d''une même année, déjà ouverte dans « Mois et réglages ».' using errcode = '22023';
+  end if;
+  return v_start;
 end;
 $$;
 
@@ -415,21 +436,22 @@ language sql
 stable
 set search_path = ''
 as $$
-  with moves as (
-    select a.account_number, m.* from app.accounting_movements(p_org, p_facility_id, date_trunc('year', p_date)::date, p_date) m
-    join public.accounting_accounts a on a.id = m.account_id
-    where m.is_opening or not p_opening_only
-  ), balances as (
+  with sums as (
     -- Un solde par compte et par tiers : ce qu'un patient doit ne se compense pas avec l'avance d'un autre.
-    select m.account_number, sum(m.debit - m.credit)::bigint as balance
-    from moves m where m.account_class < 6 group by m.account_number, m.auxiliary_id
+    select m.account_id, m.account_class, m.account_class >= 6 and m.previous_year as is_prior, sum(m.debit - m.credit)::bigint as balance
+    from app.accounting_movements(p_org, p_facility_id, date_trunc('year', p_date)::date, p_date) m
+    where m.is_opening or not p_opening_only
+    group by m.account_id, m.account_class, m.auxiliary_id, m.account_class >= 6 and m.previous_year
+  ), accounts as materialized (
+    -- Le poste se cherche une fois par compte, pas une fois par tiers.
+    select a.id, l.* from public.accounting_accounts a cross join lateral app.statement_line_of(a.account_number) l where a.organization_id = p_org
   ), placed as (
-    select case when p_opening_only and x.code = 'PRIOR' then 'CJ' else x.code end as code, b.balance, s.is_reduction
-    from balances b cross join lateral app.statement_line_of(b.account_number) s
-    cross join lateral (select case when b.balance >= 0 then s.debit_code else s.credit_code end as code) x
+    select case when b.account_class >= 6 then case when b.is_prior then 'PRIOR' else 'CJ' end
+                when p_opening_only and x.code = 'PRIOR' then 'CJ' else x.code end as code,
+           b.balance, a.is_reduction and b.account_class < 6 as is_reduction
+    from sums b join accounts a on a.id = b.account_id
+    cross join lateral (select case when b.balance >= 0 then a.debit_code else a.credit_code end as code) x
     where b.balance <> 0
-    union all
-    select case when m.previous_year then 'PRIOR' else 'CJ' end, m.debit - m.credit, false from moves m where m.account_class >= 6
   )
   select p.code, coalesce(sum(p.balance) filter (where not p.is_reduction), 0)::bigint, coalesce(sum(-p.balance) filter (where p.is_reduction), 0)::bigint
   from placed p group by p.code
@@ -481,11 +503,15 @@ language sql
 stable
 set search_path = ''
 as $$
-  select s.debit_code, sum(m.credit - m.debit)::bigint
-  from app.accounting_movements(p_org, p_facility_id, date_trunc('year', p_from)::date, p_to) m
-  join public.accounting_accounts a on a.id = m.account_id
-  cross join lateral app.statement_line_of(a.account_number) s
-  where m.account_class >= 6 and m.entry_date >= p_from
+  with sums as materialized (
+    select m.account_id, sum(m.credit - m.debit)::bigint as amount
+    from app.accounting_movements(p_org, p_facility_id, date_trunc('year', p_from)::date, p_to) m
+    -- Les charges et produits mis dans les soldes de départ couvrent le début de l'année : ils ne sont pas l'activité d'un mois.
+    where m.account_class >= 6 and m.entry_date >= p_from and (not m.is_opening or p_from = date_trunc('year', p_from)::date)
+    group by m.account_id
+  )
+  select s.debit_code, sum(x.amount)::bigint
+  from sums x join public.accounting_accounts a on a.id = x.account_id cross join lateral app.statement_line_of(a.account_number) s
   group by s.debit_code
 $$;
 
@@ -531,7 +557,7 @@ comment on function public.income_statement is
 -- et son annulation s'effacent. Le total de chaque tiers est son solde comptable, au franc près.
 create or replace function public.auxiliary_aging(p_auxiliary_type text, p_date date, p_facility_id uuid default null)
 returns table (auxiliary_id uuid, auxiliary_name text, account_number text, balance bigint, up_to_30 bigint, up_to_60 bigint, up_to_90 bigint, over_90 bigint,
-               oldest_date date)
+               oldest_date date, from_opening boolean)
 language plpgsql
 stable
 security definer
@@ -543,15 +569,19 @@ begin
   if p_auxiliary_type is null or p_auxiliary_type not in ('PATIENT', 'INSURER', 'SUPPLIER', 'STAFF', 'OTHER') or p_date is null then
     raise exception 'Choisissez une sorte de tiers et une date.' using errcode = '22023';
   end if;
+  if p_date < (select s.start_date from public.accounting_settings s where s.organization_id = v_org) then
+    raise exception 'La comptabilité n''était pas encore tenue dans SIGAP à cette date.' using errcode = '22023';
+  end if;
   return query
   with moves as (
-    select l.auxiliary_id, l.account_id, e.document_date, e.id as entry_id, sum(l.debit - l.credit)::bigint as amount
+    select l.auxiliary_id, l.account_id, e.document_date, e.id as entry_id, j.code = 'AN' as is_opening, sum(l.debit - l.credit)::bigint as amount
     from public.accounting_entry_lines l join public.accounting_entries e on e.id = l.accounting_entry_id
+    join public.accounting_journals j on j.id = e.journal_id
     where l.auxiliary_type = p_auxiliary_type and e.organization_id = v_org and e.status = 'POSTED' and e.entry_date <= p_date
       and (p_facility_id is null or e.facility_id = p_facility_id)
       and not exists (select 1 from public.accounting_entries r where r.id = coalesce(e.reversal_of_entry_id, e.reversed_by_entry_id)
                       and r.status = 'POSTED' and r.entry_date <= p_date)
-    group by l.auxiliary_id, l.account_id, e.document_date, e.id
+    group by l.auxiliary_id, l.account_id, e.document_date, e.id, j.code
   ), totals as (
     select m.*, sum(m.amount) over (partition by m.auxiliary_id, m.account_id)::bigint as total from moves m
   ), newest as (
@@ -560,21 +590,21 @@ begin
                                                   rows between unbounded preceding and 1 preceding), 0) as before
     from totals t where t.total <> 0 and sign(t.amount) = sign(t.total)
   ), kept as (
-    select n.auxiliary_id, n.account_id, n.total, n.document_date, p_date - n.document_date as age,
+    select n.auxiliary_id, n.account_id, n.total, n.is_opening, n.document_date, p_date - n.document_date as age,
            (sign(n.total) * least(abs(n.amount), abs(n.total) - n.before))::bigint as amount
     from newest n where n.before < abs(n.total)
   )
   select k.auxiliary_id, app.auxiliary_name(p_auxiliary_type, k.auxiliary_id), a.account_number::text, k.total,
          coalesce(sum(k.amount) filter (where k.age <= 30), 0)::bigint, coalesce(sum(k.amount) filter (where k.age between 31 and 60), 0)::bigint,
          coalesce(sum(k.amount) filter (where k.age between 61 and 90), 0)::bigint, coalesce(sum(k.amount) filter (where k.age > 90), 0)::bigint,
-         min(k.document_date)
+         min(k.document_date), bool_or(k.is_opening)
   from kept k join public.accounting_accounts a on a.id = k.account_id
   group by k.auxiliary_id, a.account_number, k.total
   order by abs(k.total) desc, 2, 1, 3;
 end;
 $$;
 comment on function public.auxiliary_aging is
-  'Solde de chaque tiers à une date, réparti selon l''âge des pièces (30, 60, 90 jours et plus) ; les règlements soldent d''abord les plus anciennes. Positif : le tiers doit ; négatif : la clinique doit (accounting.view).';
+  'Solde de chaque tiers à une date, réparti selon l''âge des pièces (30, 60, 90 jours et plus) ; les règlements soldent d''abord les plus anciennes. from_opening : une part vient des soldes de départ, dont l''âge réel est plus grand. Positif : le tiers doit ; négatif : la clinique doit (accounting.view).';
 
 -- Livre-journal : chaque ligne dans l'ordre, avec la date comptable et le moment de la validation. Par pages : p_offset, p_limit.
 create or replace function public.journal_lines(p_from date, p_to date, p_journal_id uuid default null, p_facility_id uuid default null,
@@ -654,6 +684,13 @@ begin
     raise exception 'Ce trimestre est introuvable.' using errcode = 'P0002';
   end if;
   v_end := (make_date(v_year.code::int, p_quarter * 3, 1) + interval '1 month - 1 day')::date;
+  -- L'inventaire (amortissements, stocks, impôt) se passe en décembre : l'arrêter à part rendrait l'année fausse pour toujours.
+  if p_quarter = 4 then
+    raise exception 'Le 4e trimestre s''arrête avec la clôture de l''année, une fois l''inventaire passé.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.fiscal_years y where y.organization_id = v_org and y.start_date < v_year.start_date and y.status = 'OPEN') then
+    raise exception 'Clôturez d''abord l''année précédente : arrêter ce trimestre arrêterait aussi son mois de décembre.' using errcode = '22023';
+  end if;
   if not exists (select 1 from public.accounting_periods p where p.fiscal_year_id = v_year.id and p.end_date = v_end) then
     raise exception 'Ce trimestre est introuvable.' using errcode = 'P0002';
   end if;
@@ -672,7 +709,7 @@ begin
 end;
 $$;
 comment on function public.lock_accounting_quarter is
-  'Arrête définitivement un trimestre dont les mois sont clos : ils ne se rouvrent plus (AUDCIF, article 22). Sans retour (accounting.close).';
+  'Arrête définitivement l''un des trois premiers trimestres, ses mois clos et l''année précédente close : ils ne se rouvrent plus (AUDCIF, article 22). Le quatrième s''arrête avec l''année. Sans retour (accounting.close).';
 
 -- -----------------------------------------------------------------------------
 -- Clôture de l'année
@@ -723,7 +760,7 @@ begin
     select 2, 'MONTHS_OPEN', true, count(*), min(p.start_date)::text from public.accounting_periods p where p.fiscal_year_id = v_year.id and p.status = 'OPEN'
     union all
     -- Oublis courants au moment de l'inventaire : ils n'empêchent rien, l'expert-comptable tranche.
-    select 3, 'NO_DEPRECIATION', false, count(*), null from (select 1 where exists (select 1 from balances b where b.number ~ '^2[1-4]' and b.balance > 0)
+    select 3, 'NO_DEPRECIATION', false, count(*), null from (select 1 where exists (select 1 from balances b where b.number ~ '^2[134]' and b.balance > 0)
              and not exists (select 1 from balances b where b.number ~ '^68' and b.balance <> 0)) z
     union all
     select 4, 'NO_STOCK_CHANGE', false, count(*), null from (select 1 where exists (select 1 from balances b where b.number ~ '^60[1-5]' and b.number !~ '^603' and b.balance <> 0)
@@ -735,6 +772,18 @@ begin
     select 6, 'PRIOR_RESULT', false, count(*), min(b.number) from balances b where b.number ~ '^13' and b.balance <> 0
     union all
     select 7, 'OPEN_TRANSFERS', false, count(*), min(b.number) from balances b where b.number ~ '^585' and b.balance <> 0
+    union all
+    -- Pièces de l'année arrivées après la clôture de leur mois : elles comptent l'année suivante, sauf si l'on rouvre décembre.
+    select 8, 'LATE_DOCUMENTS', false, count(*), min(z.reference) from (
+      select e.document_reference::text as reference from public.accounting_entries e
+      where e.organization_id = v_org and e.status in ('POSTED', 'TO_VALIDATE') and e.reversal_of_entry_id is null
+        and e.document_date between v_year.start_date and v_year.end_date and e.entry_date > v_year.end_date
+      union all
+      select s.reference from app.accounting_sources(v_org) s where s.operation_date between v_year.start_date and v_year.end_date
+      union all
+      select r.settlement_number::text from public.insurer_settlements r where r.organization_id = v_org and r.status = 'TO_CONFIRM' and r.received_on between v_year.start_date and v_year.end_date
+      union all
+      select t.transfer_number::text from public.funds_transfers t where t.organization_id = v_org and t.status = 'TO_CONFIRM' and t.operation_date between v_year.start_date and v_year.end_date) z
   ) x where x.items > 0 and v_year.status = 'OPEN' order by x.n;
 end;
 $$;
@@ -794,7 +843,8 @@ begin
   update public.accounting_periods p set locked_at = now(), locked_by = auth.uid()
   where p.organization_id = v_org and p.end_date <= v_year.end_date and p.locked_at is null;
   update public.fiscal_years set status = 'CLOSED', closed_at = now(), closed_by = auth.uid() where id = v_year.id returning * into v_year;
-  perform app.emit_event('fiscal_year.closed', 'fiscal_year', v_year.id, null, jsonb_build_object('result', v_result), v_org);
+  -- Sans le montant : ce registre se lit aussi sans droit sur la comptabilité.
+  perform app.emit_event('fiscal_year.closed', 'fiscal_year', v_year.id, null, '{}'::jsonb, v_org);
   return v_year;
 end;
 $$;
@@ -855,7 +905,7 @@ declare
   f regprocedure;
 begin
   for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-             and p.proname in ('guard_accounting_period', 'guard_fiscal_year', 'guard_accounting_entry', 'guard_accounting_line', 'accounting_movements',
+             and p.proname in ('guard_accounting_period', 'guard_fiscal_year', 'guard_accounting_entry', 'guard_accounting_line', 'accounting_movements', 'accounting_year_start',
                                'statement_lines', 'statement_line_of', 'balance_sheet_at', 'income_at', 'year_balances', 'install_accounting_templates') loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;

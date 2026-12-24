@@ -10,6 +10,9 @@ import type { PeriodCheck, PeriodRow, YearRow } from '../types'
 import { checkText, endedQuarters, yearBounds, type Quarter } from './accountingDisplay'
 import { Loaded } from './Parts'
 
+/** Oublis qui se corrigent par une écriture au 31 décembre. */
+const IN_DECEMBER = ['NO_DEPRECIATION', 'NO_STOCK_CHANGE', 'NO_INCOME_TAX', 'LATE_DOCUMENTS']
+
 /** Ce qui bloque, puis ce qui mérite un regard. */
 export function CheckLists({ rows, clean }: { rows: PeriodCheck[]; clean: string }) {
   const blocking = rows.filter((c) => c.is_blocking)
@@ -18,6 +21,7 @@ export function CheckLists({ rows, clean }: { rows: PeriodCheck[]; clean: string
     <>
       {blocking.length > 0 && <div><p className="font-semibold text-red-800">À régler d’abord :</p><ul className="list-disc pl-5">{blocking.map((c) => <li key={c.code}>{checkText(c)}</li>)}</ul></div>}
       {warnings.length > 0 && <div><p className="font-semibold text-amber-900">À regarder avant de clôturer :</p><ul className="list-disc pl-5">{warnings.map((c) => <li key={c.code}>{checkText(c)}</li>)}</ul></div>}
+      {warnings.some((c) => IN_DECEMBER.includes(c.code)) && <p>Pour passer une de ces écritures dans l’année, elle doit entrer en décembre. S’il est clos, rouvrez-le d’abord dans la liste des mois, après avoir rouvert les mois clos plus récents. Dans l’ordre : amortissements, stocks, autres corrections, puis l’impôt en dernier.</p>}
       {rows.length === 0 && <p className="text-emerald-900">{clean}</p>}
     </>
   )
@@ -64,7 +68,7 @@ function CloseYearPanel({ year, periods, onDone }: { year: YearRow; periods: Per
             {close.isError && <ErrorText>{close.error.message}</ErrorText>}
             <div className="flex gap-2">
               {!rows.some((c) => c.is_blocking) && result !== undefined && (
-                <Button variant="module" disabled={!sure || close.isPending || income.isFetching || checks.isFetching} onClick={() => close.mutate({ yearId: year.id, expectedResult: result }, { onSuccess: onDone })}>
+                <Button variant="module" disabled={!sure || close.isPending || income.isFetching || checks.isFetching} onClick={() => close.mutate({ yearId: year.id, expectedResult: result }, { onSuccess: onDone, onError: () => setSure(false) })}>
                   {close.isPending ? 'Clôture…' : `Clôturer l’année ${year.code}`}
                 </Button>
               )}
@@ -91,12 +95,12 @@ export function YearEnd({ periods }: { periods: PeriodRow[] }) {
           <div className="space-y-4 text-sm">
             <p className="max-w-4xl text-slate-700">La loi comptable demande d’arrêter chaque trimestre définitivement, au plus tard à la fin du trimestre suivant. En fin d’année, on vérifie les comptes avec l’expert-comptable, puis on clôture l’année.</p>
             {started.map((y) => {
-              const quarters = endedQuarters(periods, y.id, today)
+              const quarters = endedQuarters(periods, y.id, today, rows.some((r) => r.start_date < y.start_date && r.status === 'OPEN'))
               const ended = y.end_date < today
               return (
                 <section key={y.id} aria-label={`Année ${y.code}`} className="space-y-2">
-                  <h3 className="font-semibold">Année {y.code} {y.status === 'CLOSED' ? <Badge tone="slate">Close</Badge> : <Badge tone="green">En cours</Badge>}</h3>
-                  {y.closed_at ? <p>Clôturée le {formatFullDayTime(y.closed_at)}. Ses comptes restent lisibles dans « États ».</p> : (
+                  <h3 className="font-semibold">Année {y.code} {y.status === 'CLOSED' ? <Badge tone="slate">Close</Badge> : ended ? <Badge tone="amber">À clôturer</Badge> : <Badge tone="green">En cours</Badge>}</h3>
+                  {y.closed_at ? <p>Clôturée le {formatFullDayTime(y.closed_at)}. Ses comptes restent lisibles dans « États ». Son résultat attend la décision des propriétaires de la clinique : le comptable la passe ensuite avec les modèles « Bénéfice » ou « Perte de l’année passée », après avis de l’expert-comptable (réserve légale, dividendes).</p> : (
                     <>
                       {quarters.length === 0 && <p className="text-slate-600">Aucun trimestre terminé pour l’instant.</p>}
                       <ul className="space-y-1">
@@ -104,7 +108,7 @@ export function YearEnd({ periods }: { periods: PeriodRow[] }) {
                           <li key={q.number} className="flex flex-wrap items-center gap-3">
                             <span className="w-44 font-medium">{q.label}</span>
                             {q.state === 'LOCKED' ? <Badge tone="slate">Arrêté définitivement</Badge>
-                              : <span className={today > q.deadline ? 'font-medium text-red-800' : 'text-slate-700'}>{today > q.deadline ? 'En retard, à arrêter' : 'À arrêter'} au plus tard le {formatDate(q.deadline)}{q.state === 'WAITING' && ' : clôturez d’abord ses mois'}</span>}
+                              : <span className={today > q.deadline ? 'font-medium text-red-800' : 'text-slate-700'}>{today > q.deadline ? 'En retard, à arrêter' : 'À arrêter'} au plus tard le {formatDate(q.deadline)}{q.state === 'WAITING' ? ' : clôturez d’abord ses mois' : q.state === 'PREVIOUS_YEAR' ? ' : clôturez d’abord l’année précédente' : q.state === 'WITH_YEAR' ? ', avec la clôture de l’année : passez d’abord les écritures d’inventaire' : ''}</span>}
                             {canClose && q.state === 'READY' && open !== `${y.id}/${q.number}` && <Button variant="outline" aria-label={`Arrêter le ${q.label}`} onClick={() => setOpen(`${y.id}/${q.number}`)}>Arrêter…</Button>}
                           </li>
                         ))}
@@ -121,5 +125,17 @@ export function YearEnd({ periods }: { periods: PeriodRow[] }) {
         )
       }}
     </Loaded>
+  )
+}
+
+/** En clôturant décembre : ce qui manque souvent à l'inventaire. */
+export function DecemberChecks({ yearId }: { yearId: string }) {
+  const checks = useYearChecks(yearId)
+  const missing = checks.data?.filter((c) => IN_DECEMBER.includes(c.code)) ?? []
+  return missing.length === 0 ? null : (
+    <div>
+      <p className="font-semibold text-amber-900">Décembre reçoit les écritures d’inventaire. À vérifier avec l’expert-comptable :</p>
+      <ul className="list-disc pl-5">{missing.map((c) => <li key={c.code}>{checkText(c)}</li>)}</ul>
+    </div>
   )
 }

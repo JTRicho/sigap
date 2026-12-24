@@ -37,7 +37,7 @@ function AgingTable({ title, rows, sign, link }: { title: string; rows: AgingRow
           <tr key={`${r.auxiliary_id}-${r.account_number}`} className="border-b border-slate-100">
             <td className="py-1.5 pr-3">{r.auxiliary_name ?? 'Nom inconnu'}</td>
             <td className="py-1.5 pr-3"><Link className="text-(--mod) underline" to={link(r)}>{r.account_number}</Link></td>
-            <td className="py-1.5 pr-3 whitespace-nowrap">{formatDate(r.oldest_date)}</td>
+            <td className="py-1.5 pr-3 whitespace-nowrap">{formatDate(r.oldest_date)}{r.from_opening && ' *'}</td>
             {BUCKETS.map((b) => <td key={b.key} className={cell}>{amountText(sign * r[b.key])}</td>)}
             <td className={`${cell} font-medium`}>{formatNumber(sign * r.balance)}</td>
           </tr>
@@ -76,11 +76,12 @@ export function AgingPage() {
               <>
                 <ReportActions onCsv={() => saveCsv(`creances-dettes-${type.toLowerCase()}-${date}`, [
                   ['Nom', (r) => r.auxiliary_name], ['Compte', (r) => r.account_number], ['Sens', (r) => (r.balance > 0 ? 'Doit à la clinique' : 'La clinique doit')],
-                  ['Depuis le', (r) => csvDateOf(r.oldest_date)], ...BUCKETS.map((b): [string, (r: AgingRow) => number] => [b.label, (r) => Math.abs(r[b.key])]), ['Total', (r) => Math.abs(r.balance)],
+                  ['Depuis le', (r) => csvDateOf(r.oldest_date)], ['Solde de départ compris', (r) => (r.from_opening ? 'Oui' : '')], ...BUCKETS.map((b): [string, (r: AgingRow) => number] => [b.label, (r) => Math.abs(r[b.key])]), ['Total', (r) => Math.abs(r.balance)],
                 ], rows)} />
                 <ReportSheet title={`Créances et dettes : ${AUXILIARY_LABELS[type].toLowerCase()}`} period={`Au ${formatDate(date)}`}>
                   <AgingTable title="Ils doivent à la clinique" sign={1} link={link} rows={rows.filter((r) => r.balance > 0)} />
                   <AgingTable title="La clinique leur doit" sign={-1} link={link} rows={rows.filter((r) => r.balance < 0)} />
+                  {rows.some((r) => r.from_opening) && <p>* Une partie vient des soldes de départ, comptés depuis le premier jour de la comptabilité dans SIGAP : leur âge réel est plus grand.</p>}
                 </ReportSheet>
               </>
             )}

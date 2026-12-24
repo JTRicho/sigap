@@ -3,12 +3,12 @@ import { formatDate, todayIso } from '@/core/format/dates'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa, formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, shownRows } from '../components/accountingDisplay'
+import { amountText, lastDay, shownRows } from '../components/accountingDisplay'
 import { saveCsv } from '../components/csv'
 import { Loaded } from '../components/Parts'
 import { ReportActions, ReportSheet, StatementsPage } from '../components/Report'
 import { useBalanceSheet, usePeriods, useYears } from '../hooks/useAccounting'
-import type { SheetRow } from '../types'
+import type { PeriodRow, SheetRow } from '../types'
 
 const amounts = (r: SheetRow) => [r.gross, r.reduction, r.net, r.previous_net]
 /** Le repère officiel d'un poste ; vide pour la ligne ajoutée par SIGAP. */
@@ -65,30 +65,28 @@ function Sheet({ rows, date, all }: { rows: SheetRow[]; date: string; all: boole
   )
 }
 
-/** Bilan à une date. */
-export function BalanceSheetPage() {
+function BalanceSheet({ periods }: { periods: PeriodRow[] }) {
   const today = todayIso()
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState(lastDay(periods, today))
   const [all, setAll] = useState(false)
   const sheet = useBalanceSheet(date)
-  const periods = usePeriods()
   const years = useYears()
   const ended = (years.data ?? []).filter((y) => y.end_date < today)
   return (
-    <StatementsPage title="bilan">
-      <Loaded query={periods}>
-        {(p) => p.length === 0 ? <p>La comptabilité n’est pas encore démarrée.</p> : (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <TextField label="Bilan au" type="date" className="w-44" value={date} onChange={(e) => setDate(e.target.value)} />
-              {ended.map((y) => <button key={y.id} type="button" className="py-2 text-sm text-(--mod) underline" onClick={() => setDate(y.end_date)}>Fin {y.code}</button>)}
-              <label className="flex gap-2 py-2 text-sm"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Montrer aussi les lignes vides</label>
-            </div>
-            <p className="max-w-4xl text-sm text-slate-700">Une photo de la clinique à une date : ce qu’elle possède, et l’argent qui l’a payé. Seules les écritures validées comptent. Avant de l’envoyer à l’administration, faites-le relire par votre expert-comptable.</p>
-            {!date ? <ErrorText>Indiquez une date.</ErrorText> : <Loaded query={sheet}>{(rows) => <Sheet rows={rows} date={date} all={all} />}</Loaded>}
-          </div>
-        )}
-      </Loaded>
-    </StatementsPage>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <TextField label="Bilan au" type="date" className="w-44" value={date} onChange={(e) => setDate(e.target.value)} />
+        {ended.map((y) => <button key={y.id} type="button" className="py-2 text-sm text-(--mod) underline" onClick={() => setDate(y.end_date)}>Fin {y.code}</button>)}
+        <label className="flex gap-2 py-2 text-sm"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Montrer aussi les lignes vides</label>
+      </div>
+      <p className="max-w-4xl text-sm text-slate-700">Une photo de la clinique à une date : ce qu’elle possède, et l’argent qui l’a payé. Seules les écritures validées comptent. Avant de l’envoyer à l’administration, faites-le relire par votre expert-comptable.</p>
+      {!date ? <ErrorText>Indiquez une date.</ErrorText> : <Loaded query={sheet}>{(rows) => <Sheet rows={rows} date={date} all={all} />}</Loaded>}
+    </div>
   )
+}
+
+/** Bilan à une date. */
+export function BalanceSheetPage() {
+  const periods = usePeriods()
+  return <StatementsPage title="bilan"><Loaded query={periods}>{(p) => p.length === 0 ? <p>La comptabilité n’est pas encore démarrée.</p> : <BalanceSheet periods={p} />}</Loaded></StatementsPage>
 }

@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { todayIso } from '@/core/format/dates'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, CLASS_LABELS, periodProblem, periodText, yearBounds } from '../components/accountingDisplay'
+import { amountText, CLASS_LABELS, lastDay, periodProblem, periodText, yearBounds } from '../components/accountingDisplay'
 import { saveCsv } from '../components/csv'
 import { AccountingPage, Loaded } from '../components/Parts'
 import { PeriodFields } from '../components/PeriodFields'
@@ -22,14 +22,14 @@ function Amounts({ values, zero = false }: { values: number[]; zero?: boolean })
 }
 
 function Balance({ periods }: { periods: PeriodRow[] }) {
-  const today = todayIso()
+  const today = lastDay(periods, todayIso())
   const [dates, setDates] = useState({ from: yearBounds(periods, today)?.from ?? today, to: today })
   const problem = periodProblem(dates.from, dates.to)
   const balance = useBalance(dates, problem === null)
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3"><PeriodFields {...dates} onChange={setDates} /></div>
-      <p className="text-sm text-slate-700">Chaque compte sur une ligne : ce qu’il avait au début, ce qui a bougé, ce qu’il a à la fin. Seules les écritures validées comptent.</p>
+      <p className="text-sm text-slate-700">Chaque compte sur une ligne : ce qu’il avait au début, ce qui a bougé, ce qu’il a à la fin. Seules les écritures validées comptent. Une année close se lit avant son écriture de clôture, et les soldes de départ sont au début, pas dans les mouvements : le livre-journal, lui, contient les deux.</p>
       {problem ? <ErrorText>{problem}</ErrorText> : (
         <Loaded query={balance}>
           {(rows) => {

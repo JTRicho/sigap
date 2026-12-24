@@ -349,7 +349,7 @@ Comptabilité en partie double, selon le SYSCOHADA révisé, exercice du 1er jan
 | `decide_manual_entry(id, décision, motif)` | `POSTED` ou `REFUSED` (`accounting.validate`, jamais celui qui a saisi) ; le numéro est attribué à la validation, sans trou |
 | `request_entry_reversal(id, date, motif)` | annule une écriture manuelle validée par une écriture en négatif (AUDCIF, article 20), elle aussi à valider |
 | `close_accounting_period(id)`, `reopen_accounting_period(id, motif)` | clôture d'un mois, dans l'ordre ; seul le dernier mois clos se rouvre, tant qu'il n'est pas arrêté (`accounting.close`) ; chaque réouverture reste dans `accounting_period_reopenings` |
-| `lock_accounting_quarter(exercice, trimestre)` | arrête définitivement un trimestre dont les mois sont clos (AUDCIF, article 22) : il ne se rouvre plus |
+| `lock_accounting_quarter(exercice, trimestre)` | arrête définitivement un trimestre dont les mois sont clos (AUDCIF, article 22) : il ne se rouvre plus ; le quatrième s'arrête avec l'année, après l'inventaire |
 | `fiscal_year_checks(exercice)`, `close_fiscal_year(exercice, résultat affiché)` | clôture de l'année, sans retour : une écriture au 31 décembre par établissement solde les classes 6 à 8 par 131 (bénéfice) ou 139 (perte) et tous les mois s'arrêtent ; `40001` si le résultat a changé depuis l'affichage |
 | `balance_sheet(date, site)`, `income_statement(du, au, site)` | bilan et compte de résultat aux postes du SYSCOHADA révisé, avec l'année précédente ; `app.statement_line_of(compte)` donne le poste d'un compte |
 | `auxiliary_aging(nature, date, site)` | solde de chaque tiers par ancienneté ; les règlements soldent d'abord les pièces les plus anciennes |

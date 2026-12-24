@@ -9,7 +9,7 @@ import { addDays, parseWhole } from '@/modules/purchasing/components/purchasingC
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { monthLabel } from '../components/accountingDisplay'
 import { AccountingPage, Hint, Loaded } from '../components/Parts'
-import { CheckLists, YearEnd } from '../components/YearEnd'
+import { CheckLists, DecemberChecks, YearEnd } from '../components/YearEnd'
 import {
   useClosePeriod, useOpenFiscalYear, usePeriodChecks, usePeriods, useReopenings, useReopenPeriod, useSetEntryRules, useSettings, useSetTaxRegime, useStartAccounting, useStartFixed,
 } from '../hooks/useAccounting'
@@ -59,6 +59,7 @@ function ClosePanel({ period, onDone }: { period: PeriodRow; onDone: () => void 
           return (
             <>
               <CheckLists rows={rows} clean="Tout est en ordre pour ce mois." />
+              {period.period_number === 12 && <DecemberChecks yearId={period.fiscal_year_id} />}
               {close.isError && <ErrorText>{close.error.message}</ErrorText>}
               <div className="flex gap-2">
                 {!blocking && <Button variant="module" disabled={close.isPending || checks.isFetching} onClick={() => close.mutate(period.id, { onSuccess: onDone })}>{close.isPending ? 'Clôture…' : `Clôturer ${name}`}</Button>}

@@ -122,6 +122,7 @@ export function checkText(c: PeriodCheck): string {
     case 'NO_STOCK_CHANGE': return 'Des achats de médicaments ou de fournitures sont enregistrés, mais aucune variation de stock (compte 603). Comptez ce qui reste au 31 décembre.'
     case 'NO_INCOME_TAX': return 'Aucun impôt sur le résultat n’est passé (compte 89).'
     case 'PRIOR_RESULT': return 'Le résultat d’une année précédente n’est pas encore réparti (comptes 131 et 139). Trois modèles d’écriture sont prêts pour cela.'
+    case 'LATE_DOCUMENTS': return many ? `${n} pièces datées de cette année sont arrivées après la clôture de leur mois${example} : elles compteront l’année suivante.` : `La pièce ${c.detail ?? ''} est datée de cette année mais arrivée après la clôture de son mois : elle comptera l’année suivante.`
     default: return c.code
   }
 }
@@ -139,6 +140,12 @@ export function yearBounds(periods: Pick<PeriodRow, 'fiscal_year_id' | 'start_da
   if (!year) return null
   const months = periods.filter((p) => p.fiscal_year_id === year)
   return { from: months.map((p) => p.start_date).sort()[0], to: months.map((p) => p.end_date).sort().at(-1) as string }
+}
+
+/** Aujourd'hui, ou le dernier jour ouvert en comptabilité quand l'exercice d'aujourd'hui n'existe pas encore. */
+export function lastDay(periods: Pick<PeriodRow, 'end_date'>[], today: string): string {
+  const end = periods.map((p) => p.end_date).sort().at(-1)
+  return end && end < today ? end : today
 }
 
 /** Un solde : « 5 000 » et son côté. */
@@ -167,12 +174,12 @@ export interface Quarter {
   end: string
   /** Fin du trimestre suivant : dernier jour pour l'arrêter (AUDCIF, article 22). */
   deadline: string
-  /** LOCKED arrêté ; READY mois clos ; WAITING mois encore ouverts. */
-  state: 'LOCKED' | 'READY' | 'WAITING'
+  /** LOCKED arrêté ; READY à arrêter ; WAITING mois encore ouverts ; PREVIOUS_YEAR année d'avant pas close ; WITH_YEAR s'arrête avec l'année. */
+  state: 'LOCKED' | 'READY' | 'WAITING' | 'PREVIOUS_YEAR' | 'WITH_YEAR'
 }
 
 /** Trimestres terminés d'un exercice, avec ce qui reste à faire. */
-export function endedQuarters(periods: PeriodRow[], yearId: string, today: string): Quarter[] {
+export function endedQuarters(periods: PeriodRow[], yearId: string, today: string, previousYearOpen = false): Quarter[] {
   const months = periods.filter((p) => p.fiscal_year_id === yearId)
   return [1, 2, 3, 4].flatMap((number) => {
     const last = months.find((p) => Number(p.start_date.slice(5, 7)) === number * 3)
@@ -180,7 +187,8 @@ export function endedQuarters(periods: PeriodRow[], yearId: string, today: strin
     const year = Number(last.end_date.slice(0, 4))
     const deadline = ['', `${year}-06-30`, `${year}-09-30`, `${year}-12-31`, `${year + 1}-03-31`][number]
     const open = periods.some((p) => p.end_date <= last.end_date && p.status === 'OPEN')
-    return [{ number, label: `${number === 1 ? '1er' : `${number}e`} trimestre ${year}`, end: last.end_date, deadline, state: last.locked_at ? 'LOCKED' as const : open ? 'WAITING' as const : 'READY' as const }]
+    const state: Quarter['state'] = last.locked_at ? 'LOCKED' : number === 4 ? 'WITH_YEAR' : open ? 'WAITING' : previousYearOpen ? 'PREVIOUS_YEAR' : 'READY'
+    return [{ number, label: `${number === 1 ? '1er' : `${number}e`} trimestre ${year}`, end: last.end_date, deadline, state }]
   })
 }
 

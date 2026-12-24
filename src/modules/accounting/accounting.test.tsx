@@ -416,7 +416,7 @@ describe('états', () => {
   })
 
   it('créances et dettes se séparent, chacune en positif', async () => {
-    const row = { account_number: '4011', up_to_60: 0, up_to_90: 0, oldest_date: '2026-09-01' }
+    const row = { account_number: '4011', up_to_60: 0, up_to_90: 0, oldest_date: '2026-09-01', from_opening: false }
     service.getAging.mockResolvedValue([
       { ...row, auxiliary_id: 's1', auxiliary_name: 'Papeterie Démo', balance: -900, up_to_30: -200, over_90: -700 }, { ...row, auxiliary_id: 's2', auxiliary_name: 'Équipement Démo', balance: 50, up_to_30: 50, over_90: 0 },
     ])
@@ -445,6 +445,9 @@ describe('états', () => {
     const balance = [{ account_id: 'a1', account_number: '5211', account_name: 'Banque', opening_debit: 100, opening_credit: 0 }] as BalanceRow[]
     const rows = buildFullLedger(balance, [line({ journal_code: 'AN', debit: 100 }), line({ credit: 30 }), line({ debit: 5 }), line({ is_closing: true, credit: 75 })], '2026-01-01')
     expect(rows.map((r) => r.balance)).toEqual([100, 70, 75])
+    // Un compte dont la seule écriture est annulée n'est pas dans la balance, mais reste dans le grand livre.
+    const cancelled = buildFullLedger(balance, [line({ account_number: '622', debit: 9 }), line({ account_number: '622', debit: -9 })], '2026-01-01')
+    expect(cancelled.map((r) => [r.account_number, r.balance])).toEqual([['5211', 100], ['622', 0], ['622', 9], ['622', 0]])
   })
 
   it('un poste vide se cache, un total reste', () => {
@@ -457,8 +460,9 @@ describe('trimestres et années', () => {
   it('donne l’état et la date limite de chaque trimestre terminé', () => {
     const locked = PAST.map((p, i) => (i < 3 ? { ...p, locked_at: '2025-05-01T09:00:00Z' } : i > 8 ? { ...p, status: 'OPEN' } : p)) as PeriodRow[]
     expect(endedQuarters(locked, 'y25', '2026-12-24').map((q) => [q.state, q.deadline])).toEqual([
-      ['LOCKED', '2025-06-30'], ['READY', '2025-09-30'], ['READY', '2025-12-31'], ['WAITING', '2026-03-31'],
+      ['LOCKED', '2025-06-30'], ['READY', '2025-09-30'], ['READY', '2025-12-31'], ['WITH_YEAR', '2026-03-31'],
     ])
+    expect(endedQuarters(PAST, 'y25', '2026-12-24', true)[0].state).toBe('PREVIOUS_YEAR')
     expect(endedQuarters(PAST, 'y25', '2025-06-30').map((q) => q.number)).toEqual([1])
   })
 

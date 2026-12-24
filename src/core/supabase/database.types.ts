@@ -5962,7 +5962,7 @@ isOneToOne: false
       } },
 "auxiliary_aging":
 { Args: { "p_auxiliary_type": string,"p_date": string,"p_facility_id"?: string }; Returns: {
-              "account_number": string,"auxiliary_id": string,"auxiliary_name": string,"balance": number,"oldest_date": string,"over_90": number,"up_to_30": number,"up_to_60": number,"up_to_90": number
+              "account_number": string,"auxiliary_id": string,"auxiliary_name": string,"balance": number,"from_opening": boolean,"oldest_date": string,"over_90": number,"up_to_30": number,"up_to_60": number,"up_to_90": number
             }[]
                            },
 "auxiliary_balance":

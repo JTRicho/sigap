@@ -26,7 +26,11 @@ export function buildFullLedger(balance: BalanceRow[], lines: JournalLine[], fro
     if (own) own.push(l)
     else byAccount.set(l.account_number, [l])
   }
-  return balance.flatMap((a) => {
+  // Une écriture annulée dans la période laisse un compte à zéro : la balance l'omet, le grand livre non.
+  const known = new Set(balance.map((a) => a.account_number))
+  const cancelled = [...byAccount].filter(([number]) => !known.has(number)).map(([number, [first]]) => (
+    { account_id: number, account_number: number, account_name: first.account_name, opening_debit: 0, opening_credit: 0 }))
+  return [...balance, ...cancelled].sort((a, b) => a.account_number.localeCompare(b.account_number)).flatMap((a) => {
     let running = a.opening_debit - a.opening_credit
     const account = { account_number: a.account_number, account_name: a.account_name }
     return [

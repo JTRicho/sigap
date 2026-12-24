@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { todayIso } from '@/core/format/dates'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatFcfa, formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, periodProblem, periodText, shownRows, yearBounds } from '../components/accountingDisplay'
+import { amountText, lastDay, monthLabel, periodProblem, periodText, shownRows, yearBounds } from '../components/accountingDisplay'
 import { saveCsv } from '../components/csv'
 import { Loaded } from '../components/Parts'
 import { PeriodFields } from '../components/PeriodFields'
@@ -50,15 +50,15 @@ function Statement({ rows, from, to, all }: { rows: IncomeRow[]; from: string; t
 }
 
 function Income({ periods }: { periods: PeriodRow[] }) {
-  const today = todayIso()
+  const today = lastDay(periods, todayIso())
   const years = useYears()
   const [dates, setDates] = useState({ from: yearBounds(periods, today)?.from ?? today, to: today })
   const [all, setAll] = useState(false)
   const problem = periodProblem(dates.from, dates.to)
   const income = useIncomeStatement(dates, problem === null)
   const shortcuts = [
-    { label: 'Ce mois-ci', from: `${today.slice(0, 7)}-01`, to: today },
-    ...(years.data ?? []).filter((y) => y.end_date < today).map((y) => ({ label: `Année ${y.code}`, from: y.start_date, to: y.end_date })),
+    { label: monthLabel(`${today.slice(0, 7)}-01`), from: `${today.slice(0, 7)}-01`, to: today },
+    ...(years.data ?? []).filter((y) => y.end_date < todayIso()).map((y) => ({ label: `Année ${y.code}`, from: y.start_date, to: y.end_date })),
   ]
   return (
     <div className="space-y-4">

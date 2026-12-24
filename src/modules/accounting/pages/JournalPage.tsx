@@ -5,13 +5,13 @@ import { SelectField } from '@/core/ui/SelectField'
 import { csvDateOf, csvDateTimeOf } from '@/modules/pharmacy/components/reportUtils'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, monthLabel, periodProblem, periodText } from '../components/accountingDisplay'
+import { amountText, lastDay, monthLabel, periodProblem, periodText } from '../components/accountingDisplay'
 import { saveCsv } from '../components/csv'
 import { Loaded } from '../components/Parts'
 import { PeriodFields } from '../components/PeriodFields'
 import { ReportActions, ReportSheet, StatementsPage } from '../components/Report'
-import { useJournalLines, useJournals, useJournalTotals } from '../hooks/useAccounting'
-import type { JournalLine, JournalTotal } from '../types'
+import { useJournalLines, useJournals, useJournalTotals, usePeriods } from '../hooks/useAccounting'
+import type { JournalLine, JournalTotal, PeriodRow } from '../types'
 
 /** Au-delà, l'écran serait trop long à afficher : le fichier contient tout. */
 export const SHOWN_LINES = 2000
@@ -93,9 +93,8 @@ function Lines({ rows }: { rows: JournalLine[] }) {
   )
 }
 
-/** Livre-journal : toutes les écritures validées, dans l'ordre. */
-export function JournalPage() {
-  const today = todayIso()
+function JournalReport({ periods }: { periods: PeriodRow[] }) {
+  const today = lastDay(periods, todayIso())
   const [dates, setDates] = useState({ from: `${today.slice(0, 7)}-01`, to: today })
   const [journalId, setJournalId] = useState('')
   const journals = useJournals()
@@ -104,33 +103,37 @@ export function JournalPage() {
   const totals = useJournalTotals(dates, problem === null)
   const journal = journals.data?.find((j) => j.id === journalId)
   return (
-    <StatementsPage title="livre-journal">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <PeriodFields {...dates} onChange={setDates} />
-          <SelectField label="Journal" className="w-56" placeholder="Tous" value={journalId} onChange={(e) => setJournalId(e.target.value)}
-            options={(journals.data ?? []).map((j) => ({ value: j.id, label: `${j.code} ${j.name}` }))} />
-        </div>
-        <p className="max-w-4xl text-sm text-slate-700">Toutes les écritures validées, dans l’ordre des dates, avec le jour et l’heure de leur validation. La loi demande de garder ce livre dix ans.</p>
-        {problem ? <ErrorText>{problem}</ErrorText> : (
-          <Loaded query={lines}>
-            {(rows) => rows.length === 0 ? <p className="text-slate-600">Aucune écriture validée sur cette période.</p> : (
-              <>
-                <ReportActions onCsv={() => saveCsv(`livre-journal-${journal ? `${journal.code.toLowerCase()}-` : ''}${dates.from}-${dates.to}`, [
-                  ['Date comptable', (r) => csvDateOf(r.entry_date)], ['Validée le', (r) => csvDateTimeOf(r.posted_at)], ['Journal', (r) => r.journal_code], ['Écriture', (r) => r.entry_number],
-                  ['Date de la pièce', (r) => csvDateOf(r.document_date)], ['Pièce', (r) => r.document_reference], ['Compte', (r) => r.account_number], ['Nom du compte', (r) => r.account_name],
-                  ['Tiers', (r) => r.auxiliary_name], ['Libellé', (r) => r.description], ['Débit', (r) => r.debit], ['Crédit', (r) => r.credit],
-                ], rows)} />
-                {rows.length > SHOWN_LINES && <ErrorText>{`Seules les ${formatNumber(SHOWN_LINES)} premières lignes sur ${formatNumber(rows.length)} sont affichées et imprimées. Le fichier pour Excel contient tout ; pour imprimer, choisissez une période plus courte.`}</ErrorText>}
-                <ReportSheet title={journal ? `Livre-journal : ${journal.name.toLowerCase()}` : 'Livre-journal'} period={periodText(dates.from, dates.to)}>
-                  <Lines rows={rows.slice(0, SHOWN_LINES)} />
-                  <Loaded query={totals}>{(t) => <Totals rows={journal ? t.filter((r) => r.journal_code === journal.code) : t} />}</Loaded>
-                </ReportSheet>
-              </>
-            )}
-          </Loaded>
-        )}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <PeriodFields {...dates} onChange={setDates} />
+        <SelectField label="Journal" className="w-56" placeholder="Tous" value={journalId} onChange={(e) => setJournalId(e.target.value)}
+          options={(journals.data ?? []).map((j) => ({ value: j.id, label: `${j.code} ${j.name}` }))} />
       </div>
-    </StatementsPage>
+      <p className="max-w-4xl text-sm text-slate-700">Toutes les écritures validées, dans l’ordre des dates, avec le jour et l’heure de leur validation. Les soldes de départ et la clôture de l’année y figurent, contrairement aux mouvements de la balance. La loi demande de garder ce livre dix ans.</p>
+      {problem ? <ErrorText>{problem}</ErrorText> : (
+        <Loaded query={lines}>
+          {(rows) => rows.length === 0 ? <p className="text-slate-600">Aucune écriture validée sur cette période.</p> : (
+            <>
+              <ReportActions onCsv={() => saveCsv(`livre-journal-${journal ? `${journal.code.toLowerCase()}-` : ''}${dates.from}-${dates.to}`, [
+                ['Date comptable', (r) => csvDateOf(r.entry_date)], ['Validée le', (r) => csvDateTimeOf(r.posted_at)], ['Journal', (r) => r.journal_code], ['Écriture', (r) => r.entry_number],
+                ['Date de la pièce', (r) => csvDateOf(r.document_date)], ['Pièce', (r) => r.document_reference], ['Compte', (r) => r.account_number], ['Nom du compte', (r) => r.account_name],
+                ['Tiers', (r) => r.auxiliary_name], ['Libellé', (r) => r.description], ['Débit', (r) => r.debit], ['Crédit', (r) => r.credit],
+              ], rows)} />
+              <ReportSheet title={journal ? `Livre-journal : ${journal.name.toLowerCase()}` : 'Livre-journal'} period={periodText(dates.from, dates.to)}>
+                {rows.length > SHOWN_LINES && <ErrorText>{`Seules les ${formatNumber(SHOWN_LINES)} premières lignes sur ${formatNumber(rows.length)} sont affichées et imprimées. Le fichier pour Excel contient tout ; pour imprimer, choisissez une période plus courte.`}</ErrorText>}
+                <Lines rows={rows.slice(0, SHOWN_LINES)} />
+                <Loaded query={totals}>{(t) => <Totals rows={journal ? t.filter((r) => r.journal_code === journal.code) : t} />}</Loaded>
+              </ReportSheet>
+            </>
+          )}
+        </Loaded>
+      )}
+    </div>
   )
+}
+
+/** Livre-journal : toutes les écritures validées, dans l'ordre. */
+export function JournalPage() {
+  const periods = usePeriods()
+  return <StatementsPage title="livre-journal"><Loaded query={periods}>{(p) => p.length === 0 ? <p>La comptabilité n’est pas encore démarrée.</p> : <JournalReport periods={p} />}</Loaded></StatementsPage>
 }
