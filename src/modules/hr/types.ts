@@ -197,3 +197,61 @@ export interface QualificationDraft {
   expires_on: string
   is_active: boolean
 }
+
+export type ShiftType = Tables['shift_types']['Row']
+
+export interface PlannedShift {
+  id: string
+  date: string
+  code: string
+  name: string
+  starts_at: string
+  ends_at: string
+  /** Durée sans la pause. */
+  minutes: number
+}
+
+/** Une personne sur le planning affiché. */
+export interface ScheduleRow {
+  employee_id: string
+  employee_name: string
+  position_name: string
+  service_id: string | null
+  service_name: string | null
+  /** La personne connectée peut la placer. */
+  can_plan: boolean
+  shifts: PlannedShift[]
+}
+
+export type AttendanceState = 'UPCOMING' | 'EXPECTED' | 'MISSING' | 'PRESENT' | 'FORGOTTEN' | 'DONE'
+
+/** Un horaire prévu, un pointage, ou les deux ensemble. */
+export interface AttendanceRow {
+  employee_id: string
+  employee_name: string
+  service_name: string | null
+  work_date: string
+  shift_id: string | null
+  shift_name: string | null
+  starts_at: string | null
+  ends_at: string | null
+  attendance_id: string | null
+  clocked_in_at: string | null
+  clocked_out_at: string | null
+  handed_to_name: string | null
+  corrected_by_name: string | null
+  correction_reason: string | null
+  updated_at: string | null
+  state: AttendanceState
+  late_minutes: number
+  early_minutes: number
+  worked_minutes: number | null
+  planned_minutes: number | null
+  can_correct?: boolean
+}
+
+export interface TeamMember {
+  employee_id: string
+  employee_name: string
+  has_account: boolean
+}

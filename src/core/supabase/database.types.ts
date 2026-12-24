@@ -1317,6 +1317,56 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"attendances": {
+                  Row: {
+                    "clocked_in_at": string,"clocked_out_at": string | null,"corrected_at": string | null,"corrected_by": string | null,"correction_reason": string | null,"created_at": string,"created_by": string | null,"employee_id": string,"facility_id": string,"handed_to_id": string | null,"id": string,"organization_id": string,"shift_id": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "clocked_in_at": string,"clocked_out_at"?: string | null,"corrected_at"?: string | null,"corrected_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id": string,"facility_id": string,"handed_to_id"?: string | null,"id"?: string,"organization_id": string,"shift_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "clocked_in_at"?: string,"clocked_out_at"?: string | null,"corrected_at"?: string | null,"corrected_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"facility_id"?: string,"handed_to_id"?: string | null,"id"?: string,"organization_id"?: string,"shift_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attendances_corrected_by_fkey"
+      columns: ["corrected_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "attendances_employee"
+      columns: ["employee_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "attendances_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "attendances_handover"
+      columns: ["handed_to_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "attendances_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "attendances_shift"
+      columns: ["shift_id","employee_id"]
+isOneToOne: false
+      referencedRelation: "shifts"
+      referencedColumns: ["id","employee_id"]
+    }
+                  ]
                 },"audit_logs": {
                   Row: {
                     "action": string,"changed_fields": (string)[] | null,"facility_id": string | null,"id": number,"ip_address": string | null,"module": string | null,"new_values": Json | null,"occurred_at": string,"old_values": Json | null,"organization_id": string | null,"record_id": string | null,"table_name": string | null,"user_agent": string | null,"user_id": string | null
@@ -5865,6 +5915,64 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"shift_types": {
+                  Row: {
+                    "break_minutes": number,"code": string,"created_at": string,"created_by": string | null,"end_time": string,"id": string,"is_active": boolean,"name": string,"organization_id": string,"start_time": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "break_minutes"?: number,"code": string,"created_at"?: string,"created_by"?: string | null,"end_time": string,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"start_time": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "break_minutes"?: number,"code"?: string,"created_at"?: string,"created_by"?: string | null,"end_time"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"start_time"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shift_types_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"shifts": {
+                  Row: {
+                    "break_minutes": number,"cancel_reason": string | null,"created_at": string,"created_by": string | null,"employee_id": string,"ends_at": string,"facility_id": string,"id": string,"organization_id": string,"shift_type_id": string,"starts_at": string,"status": string,"updated_at": string,"updated_by": string | null,"work_date": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "break_minutes"?: number,"cancel_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id": string,"ends_at": string,"facility_id": string,"id"?: string,"organization_id": string,"shift_type_id": string,"starts_at": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"work_date": string
+                  }
+                  Update: {
+                    "break_minutes"?: number,"cancel_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"ends_at"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"shift_type_id"?: string,"starts_at"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"work_date"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shifts_employee"
+      columns: ["employee_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "shifts_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "shifts_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "shifts_type"
+      columns: ["shift_type_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "shift_types"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"supplier_invoice_asset_dues": {
                   Row: {
                     "account_id": string,"amount": number,"id": string,"organization_id": string,"supplier_invoice_id": string,"supplier_payment_id": string | null
@@ -7143,6 +7251,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_attendance":
+{ Args: { "p_id": string,"p_reason": string }; Returns: undefined
+                           },
 "cancel_contract_term":
 { Args: { "p_reason": string,"p_term_id": string }; Returns: undefined
                            },
@@ -7920,6 +8031,56 @@ isOneToOne: false
               "at_time": string,"day": string,"facility_name": string,"facility_phone": string,"phone": string,"reminder_id": string
             }[]
                            },
+"clock_in":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "clocked_in_at": string,
+"clocked_out_at": string | null,
+"corrected_at": string | null,
+"corrected_by": string | null,
+"correction_reason": string | null,
+"created_at": string,
+"created_by": string | null,
+"employee_id": string,
+"facility_id": string,
+"handed_to_id": string | null,
+"id": string,
+"organization_id": string,
+"shift_id": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "attendances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"clock_out":
+{ Args: { "p_handed_to_id"?: string }; Returns: {
+              "clocked_in_at": string,
+"clocked_out_at": string | null,
+"corrected_at": string | null,
+"corrected_by": string | null,
+"correction_reason": string | null,
+"created_at": string,
+"created_by": string | null,
+"employee_id": string,
+"facility_id": string,
+"handed_to_id": string | null,
+"id": string,
+"organization_id": string,
+"shift_id": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "attendances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "close_accounting_period":
 { Args: { "p_period_id": string }; Returns: {
               "closed_at": string | null,
@@ -8317,6 +8478,11 @@ isOneToOne: false
 "contract_proposals":
 { Args: { "p_facility_id": string }; Returns: {
               "allowances": Json,"base_salary": number,"below_minimum": boolean,"contract_id": string,"contract_number": string,"contract_type": string,"effective_date": string,"employee_id": string,"employee_name": string,"employee_number": string,"end_date": string,"is_mine": boolean,"pay_profile": string,"position_name": string,"previous_allowances": number,"previous_salary": number,"previous_type": string,"reason": string,"recorded_at": string,"recorded_by": string,"recorded_by_name": string,"start_date": string,"term_id": string,"term_number": number,"trial_end_date": string,"weekly_hours": number
+            }[]
+                           },
+"copy_schedule_week":
+{ Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
+              "copied": number,"skipped": number
             }[]
                            },
 "correct_admission_time":
@@ -9871,6 +10037,11 @@ isOneToOne: false
 "my_permissions":
 { Args: { "p_facility_id"?: string }; Returns: string[]
                            },
+"my_team":
+{ Args: { "p_facility_id": string }; Returns: {
+              "employee_id": string,"employee_name": string,"has_account": boolean
+            }[]
+                           },
 "open_cash_session":
 { Args: { "p_cash_register_id": string,"p_opening_float": number }; Returns: {
               "cash_difference": number | null,
@@ -10022,6 +10193,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"own_attendance":
+{ Args: { "p_from": string,"p_to": string }; Returns: {
+              "attendance_id": string,"clocked_in_at": string,"clocked_out_at": string,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
+            }[]
+                           },
 "patient_insurance_status":
 { Args: { "p_patient_id": string }; Returns: {
               "card_number": string,"days_left": number,"insurance_type": string,"insurer_code": string,"insurer_id": string,"insurer_name": string,"next_valid_from": string,"patient_insurance_id": string,"state": string,"valid_from": string,"valid_to": string
@@ -10210,6 +10386,9 @@ isOneToOne: false
 { Args: { "p_facility_id": string }; Returns: {
               "above_maximum": boolean,"below_minimum": boolean,"category": string,"code": string,"dispensing_unit": string,"expiring_soon": boolean,"form": string,"has_expired_stock": boolean,"has_quarantine": boolean,"has_recalled": boolean,"inn": string,"maximum_stock": number,"minimum_stock": number,"name": string,"next_expiry": string,"out_of_stock": boolean,"product_id": string,"quantity_available": number,"quantity_blocked": number,"quantity_expired": number,"requires_prescription": boolean,"status": string,"stock_value": number,"strength": string,"usable_batch_count": number
             }[]
+                           },
+"plan_shifts":
+{ Args: { "p_dates": (string)[],"p_employee_id": string,"p_shift_type_id": string }; Returns: number
                            },
 "post_pending_entries":
 { Args: { "p_facility_id": string }; Returns: Json
@@ -11542,6 +11721,9 @@ isOneToOne: false
 "remove_asset_inventory_extra":
 { Args: { "p_id": string }; Returns: undefined
                            },
+"remove_shift":
+{ Args: { "p_id": string,"p_reason"?: string }; Returns: undefined
+                           },
 "reopen_accounting_period":
 { Args: { "p_period_id": string,"p_reason": string }; Returns: {
               "closed_at": string | null,
@@ -12438,6 +12620,31 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_attendance":
+{ Args: { "p_employee_id": string,"p_expected_updated_at"?: string,"p_id": string,"p_in": string,"p_out": string,"p_reason": string }; Returns: {
+              "clocked_in_at": string,
+"clocked_out_at": string | null,
+"corrected_at": string | null,
+"corrected_by": string | null,
+"correction_reason": string | null,
+"created_at": string,
+"created_by": string | null,
+"employee_id": string,
+"facility_id": string,
+"handed_to_id": string | null,
+"id": string,
+"organization_id": string,
+"shift_id": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "attendances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "save_bed":
 { Args: { "p_bed_type": string,"p_code": string,"p_expected_updated_at"?: string,"p_id": string,"p_room_id": string }; Returns: {
               "bed_type": string,
@@ -12849,6 +13056,32 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_shift_type":
+{ Args: { "p_break_minutes": number,"p_code": string,"p_end": string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_start": string }; Returns: {
+              "break_minutes": number,
+"code": string,
+"created_at": string,
+"created_by": string | null,
+"end_time": string,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"start_time": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "shift_types"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"schedule":
+{ Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
+              "can_plan": boolean,"employee_id": string,"employee_name": string,"position_name": string,"service_id": string,"service_name": string,"shifts": Json
+            }[]
+                           },
 "schedule_imaging_order":
 { Args: { "p_expected_updated_at": string,"p_note"?: string,"p_order_id": string,"p_scheduled_at": string }; Returns: {
               "antenatal_visit_id": string | null,
@@ -13966,6 +14199,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"team_attendance":
+{ Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
+              "attendance_id": string,"can_correct": boolean,"clocked_in_at": string,"clocked_out_at": string,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
+            }[]
+                           },
 "transfer_patient":
 { Args: { "p_admission_id": string,"p_at"?: string,"p_bed_id": string,"p_expected_updated_at": string,"p_reason": string }; Returns: {
               "admission_number": string,

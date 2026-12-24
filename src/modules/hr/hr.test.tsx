@@ -9,6 +9,7 @@ import { ServiceError } from '@/core/data/serviceError'
 import { checkContract, checkIdentity, checkTerm, contractValues, effectiveMonths, EMPTY_IDENTITY, isBelowMinimum, isLongTrial, parseHours, termValues } from './components/hrChecks'
 import { alertText, seniorityText } from './components/hrDisplay'
 import * as hrService from './services/hrService'
+import * as scheduleService from './services/scheduleService'
 import type { Contract, Employee, Proposal, StaffRow, Term } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
@@ -17,6 +18,10 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 })
 vi.mock('./services/hrService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/hrService')>()
+  return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
+})
+vi.mock('./services/scheduleService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/scheduleService')>()
   return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
 })
 vi.mock('@/core/format/dates', async (importOriginal) => {
@@ -70,6 +75,8 @@ function renderAs(user: UserContext, path: string) {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(scheduleService.listTeam).mockResolvedValue([])
+  vi.mocked(scheduleService.listShiftTypes).mockResolvedValue([])
   service.listDirectory.mockResolvedValue([
     { employee_id: 'e1', last_name: 'Tossou', first_name: 'Prosper', position_name: 'Gardien', service_name: null, work_phone: '+229 01 02', work_email: null, manager_name: null },
     { employee_id: 'e2', last_name: 'Mensah', first_name: 'Didier', position_name: 'Médecin généraliste', service_name: 'Consultation', work_phone: null, work_email: null, manager_name: null },
@@ -149,7 +156,7 @@ describe('annuaire et dossier personnel', () => {
     await userEvent.type(screen.getByLabelText(/Chercher un nom/), 'medecin')
     expect(within(screen.getByRole('table', { name: 'Annuaire' })).getAllByRole('row')).toHaveLength(2)
     const nav = screen.getByRole('navigation', { name: 'Personnel' })
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Annuaire', 'Mon dossier'])
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Annuaire', 'Mon dossier', 'Planning', 'Pointage'])
   })
 
   it('explique un compte sans dossier', async () => {

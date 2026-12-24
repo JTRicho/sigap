@@ -472,6 +472,11 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 | `record_departure(...)`, `cancel_departure(id, motif)`, `rehire_employee(id, valeurs, date)` | départ passé ou annoncé, annulé, retour d'un ancien agent |
 | `save_position(...)`, `save_allowance_type(...)` | listes communes (`hr.manage`, toute l'organisation) |
 | `staff_directory(site)` | annuaire, pour tous (`hr.self`) : rien de personnel |
+| `save_shift_type(...)` | horaires du planning (`hr.manage`, toute l'organisation) |
+| `plan_shifts(agent, horaire, jours)`, `remove_shift(id, motif)`, `copy_schedule_week(site, de, vers)` | le responsable direct ou les RH remplissent le planning ; un horaire commencé se retire avec un motif, jamais le sien |
+| `clock_in()`, `clock_out(relève)` | l'agent pointe lui-même, à l'heure du serveur |
+| `save_attendance(...)`, `cancel_attendance(id, motif)` | heures notées ou corrigées par le responsable direct ou les RH, jamais les siennes |
+| `schedule(site, du, au)`, `own_attendance(du, au)`, `team_attendance(site, du, au)`, `my_team(site)` | planning lu par tous ; ses pointages ; ceux de son équipe (de tous avec `hr.view`) |
 | `list_employees(site, agent)`, `contract_proposals(site)`, `hr_alerts(site)` | dossiers avec le contrat du jour, propositions en attente, ce qui demande une action |
 
 À savoir :
@@ -481,9 +486,12 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 - Un départ ferme le contrat, mais pas le compte SIGAP : une alerte rappelle de demander sa fermeture à l'administrateur.
 - Celui qui accepte ou annule doit avoir son propre dossier relié à son compte ; un compte détaché garde l'interdiction de décider pour son ancien dossier (`employee_history.profile_id`).
 - Un départ annulé remet les contrats comme avant ; un retour garde l'ancien contrat fermé et fait repartir l'ancienneté.
+- Il n'y a pas de rôle « responsable » : `employees.manager_id` le désigne (`app.is_manager_of`).
+- Retard, départ avant l'heure, pointage manquant ou départ oublié se calculent à la lecture (`app.attendance_rows`), avec dix minutes de tolérance.
+- Un départ de la clinique retire du planning les jours d'après ; l'annuler ne les remet pas.
 - Le directeur financier lit les contrats et les salaires, pas l'identité ni les coordonnées.
 - Le SMIG (52 000 FCFA par mois pour 40 heures) donne un avertissement, sans bloquer.
 
-Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, dossiers, contrats à valider, à faire, postes et primes.
+Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, planning, pointage, présences, dossiers, contrats à valider, à faire, réglages.
 
-Mise en service : créer les numérotations `EMPLOYEE` (MAT) et `EMPLOYMENT_CONTRACT` (CTR) de chaque nouvel établissement, et appeler `app.install_hr(organisation)` pour une nouvelle organisation. Donner le rôle RH pour toute l'organisation si la personne doit régler les postes et les primes.
+Mise en service : créer les numérotations `EMPLOYEE` (MAT) et `EMPLOYMENT_CONTRACT` (CTR) de chaque nouvel établissement, et appeler `app.install_hr(organisation)` puis `app.install_schedule(organisation)` pour une nouvelle organisation. Donner le rôle RH pour toute l'organisation si la personne doit régler les postes et les primes.

@@ -967,6 +967,7 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'EMPLOYEE', 'MAT'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'EMPLOYMENT_CONTRACT', 'CTR');
 select app.install_hr('00000000-0000-4000-8000-000000000001');
+select app.install_schedule('00000000-0000-4000-8000-000000000001');
 
 create temporary table demo_staff (n int, account int, last_name text, first_name text, sex text, position_name text, service_code text, manager int, birth_year int, hired_years int, salary bigint);
 insert into demo_staff values
@@ -1033,3 +1034,16 @@ begin
 end;
 $$;
 drop table demo_staff;
+
+-- Planning de cette semaine et de la suivante, sauf le week-end pour les bureaux ; pas de pointage : chacun essaie le sien.
+insert into public.shifts (organization_id, facility_id, employee_id, shift_type_id, work_date, starts_at, ends_at, break_minutes)
+select e.organization_id, e.facility_id, e.id, t.id, d.day, lower(app.shift_window(t, d.day)), upper(app.shift_window(t, d.day)), t.break_minutes
+from public.employees e
+join public.positions p on p.id = e.position_id
+cross join lateral (select (date_trunc('week', current_date)::date + n) as day, n from generate_series(0, 13) n) d
+join public.shift_types t on t.organization_id = e.organization_id
+  and t.code = case when p.name in ('Infirmier', 'Aide-soignant', 'Sage-femme') then (array['M', 'M', 'S', 'S', null, 'M', null])[1 + d.n % 7]
+                    when p.name = 'Gardien' then case when d.n % 2 = 0 then 'N' end
+                    when e.pay_profile = 'PROVIDER' then case when d.n % 7 in (1, 3) then 'J' end
+                    when d.n % 7 < 5 then 'J' end
+where e.organization_id = '00000000-0000-4000-8000-000000000001';
