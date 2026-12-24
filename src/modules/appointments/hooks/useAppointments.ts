@@ -1,0 +1,76 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as service from '../services/appointmentService'
+import type { AppointmentFilter } from '../types'
+
+export const appointmentKeys = {
+  all: ['appointments'] as const,
+  practitioners: (facilityId: string) => ['appointments', 'practitioners', facilityId] as const,
+  slots: (practitionerId: string, facilityId: string, from: string, to: string) =>
+    ['appointments', 'slots', practitionerId, facilityId, from, to] as const,
+  list: (facilityId: string, filter: AppointmentFilter) => ['appointments', 'list', facilityId, filter] as const,
+}
+
+export function usePractitioners(facilityId: string, enabled = true) {
+  return useQuery({
+    queryKey: appointmentKeys.practitioners(facilityId),
+    queryFn: () => service.listPractitioners(facilityId),
+    enabled: enabled && facilityId !== '',
+  })
+}
+
+/** Créneaux d'une semaine, relus toutes les minutes (un collègue réserve en même temps). */
+export function useSlots(practitionerId: string, facilityId: string, from: string, to: string) {
+  return useQuery({
+    queryKey: appointmentKeys.slots(practitionerId, facilityId, from, to),
+    queryFn: () => service.listSlots(practitionerId, facilityId, from, to),
+    enabled: practitionerId !== '' && facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Rendez-vous d'une période, d'un patient ou un seul ; relus toutes les 30 secondes. */
+export function useAppointments(facilityId: string, filter: AppointmentFilter, enabled = true) {
+  return useQuery({
+    queryKey: appointmentKeys.list(facilityId, filter),
+    queryFn: () => service.listAppointments(facilityId, filter),
+    enabled: enabled && facilityId !== '',
+    refetchInterval: 30_000,
+  })
+}
+
+/** Après un refus aussi, on relit : l'écran montre l'état réel. L'arrivée change aussi la file d'attente. */
+function useAppointmentMutation<T, R>(fn: (input: T) => Promise<R>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    // Hors ligne : échouer tout de suite plutôt que d'envoyer plus tard, à l'insu de l'utilisateur.
+    networkMode: 'always',
+    mutationFn: fn,
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: appointmentKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['queue'] }),
+      ]),
+  })
+}
+
+export function useBookAppointment() {
+  return useAppointmentMutation(service.bookAppointment)
+}
+export function useRescheduleAppointment() {
+  return useAppointmentMutation(service.rescheduleAppointment)
+}
+export function useUpdateAppointment() {
+  return useAppointmentMutation(service.updateAppointment)
+}
+export function useConfirmAppointment() {
+  return useAppointmentMutation(service.confirmAppointment)
+}
+export function useCancelAppointment() {
+  return useAppointmentMutation(service.cancelAppointment)
+}
+export function useMarkNoShow() {
+  return useAppointmentMutation(service.markNoShow)
+}
+export function useCheckIn() {
+  return useAppointmentMutation(service.checkIn)
+}

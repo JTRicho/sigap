@@ -3,6 +3,7 @@ import type { IconName } from '@/core/ui/Icon'
 /** Couleur d'un module : chaque clé correspond à un jeton --color-mod-<clé> de index.css. */
 export type ModuleColor =
   | 'patients'
+  | 'appointment'
   | 'queue'
   | 'vitals'
   | 'consultation'
@@ -50,6 +51,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'users',
     anyOf: ['patient.view'],
     description: 'Recherche, création et dossier administratif des patients.',
+  },
+  {
+    key: 'appointment',
+    label: 'Rendez-vous',
+    shortLabel: 'agenda',
+    path: '/rendez-vous',
+    color: 'appointment',
+    icon: 'calendar',
+    anyOf: ['appointment.view'],
+    description: 'Agenda des praticiens : donner, confirmer, déplacer un rendez-vous et noter les arrivées.',
   },
   {
     key: 'queue',

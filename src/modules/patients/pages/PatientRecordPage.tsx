@@ -5,6 +5,7 @@ import { formatDate, formatTimestampDate } from '@/core/format/dates'
 import { Icon } from '@/core/ui/Icon'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
+import { PatientAppointmentsCard } from '@/modules/appointments/components/PatientAppointmentsCard'
 import { PatientInvoicesCard } from '@/modules/cash/components/PatientInvoicesCard'
 import { PatientConsultationsCard } from '@/modules/consultations/components/PatientConsultationsCard'
 import { PatientEmergencyCard } from '@/modules/emergency/components/PatientEmergencyCard'
@@ -114,6 +115,7 @@ export function PatientRecordPage() {
           <PatientInsuranceCard patient={patient} pending={pendingCard} />
           {patient.status !== 'DECEASED' && <PatientEmergencyCard patientId={patient.id} />}
           {patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
+          <PatientAppointmentsCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
           <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />
           <PatientConsultationsCard patientId={patient.id} />
           <PatientHospitalizationsCard patientId={patient.id} deceased={patient.status === 'DECEASED'} />
