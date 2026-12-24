@@ -204,7 +204,8 @@ begin
     end if;
     select a.* into v_account from public.accounting_accounts a
     where a.id = app.json_uuid(v_rec.line, 'account_id', v_label || ' : compte') and a.organization_id = v_org;
-    if v_account.id is null or not v_account.allows_posting or not v_account.is_active then
+    -- Un modèle qu'on désactive peut garder un compte désactivé lui aussi.
+    if v_account.id is null or v_row.is_active and not (v_account.allows_posting and v_account.is_active) then
       raise exception '% : choisissez un compte actif qui reçoit des écritures.', v_label using errcode = '22023';
     end if;
     if coalesce(v_rec.line ->> 'side', '') not in ('DEBIT', 'CREDIT') then
@@ -249,6 +250,9 @@ begin
       ('Versement de la caisse à la banque : sortie de caisse', 'CA', 'Versement d''espèces à la banque', array['585 D', '5711 C']),
       ('Versement de la caisse à la banque : arrivée en banque', 'BQ', 'Versement d''espèces reçu en banque', array['5211 D', '585 C']),
       ('Salaire dû à un agent', 'OD', 'Salaire du mois', array['661 D', '422 C', '431 C', '447 C']),
+      ('Cotisations sociales de l''employeur', 'OD', 'Part de l''employeur à la CNSS', array['664 D', '431 C']),
+      ('Cotisations CNSS payées par banque', 'BQ', 'Paiement de la CNSS', array['431 D', '5211 C']),
+      ('Impôts retenus sur salaires payés par banque', 'BQ', 'Paiement des impôts retenus', array['447 D', '5211 C']),
       ('Salaire payé par banque', 'BQ', 'Paiement du salaire', array['422 D', '5211 C']),
       ('Avance sur salaire en espèces', 'CA', 'Avance sur salaire', array['421 D', '5711 C']),
       ('Amortissement du matériel', 'OD', 'Dotation aux amortissements du matériel', array['681 D', '284 C'])
@@ -321,29 +325,39 @@ set search_path = ''
 as $$
 declare
   v_org  uuid := app.current_organization_id();
-  v_text text := '%' || replace(replace(replace(lower(btrim(coalesce(p_search, ''))), '\', '\\'), '%', '\%'), '_', '\_') || '%';
+  v_norm text := replace(replace(replace(app.normalize_text(p_search), '\', '\\'), '%', '\%'), '_', '\_');
+  v_text text := '%' || v_norm || '%';
+  v_words text[];
 begin
   if v_org is null or auth.uid() is null or not app.has_permission('accounting.view') then
     raise exception 'Vous n''avez pas le droit de lire la comptabilité.' using errcode = '42501';
   end if;
   if p_auxiliary_type = 'PATIENT' then
     -- Pas de liste ouverte des patients : au moins trois lettres, et le nom seulement avec le droit de voir les patients.
-    if length(btrim(coalesce(p_search, ''))) < 3 then
+    if length(v_norm) < 3 then
       return;
     end if;
-    return query select x.id, app.auxiliary_name('PATIENT', x.id) from public.patients x
-    where x.organization_id = v_org and (lower(x.patient_number) like v_text
-      or app.has_permission('patient.view') and (lower(x.last_name || ' ' || x.first_name) like v_text or lower(x.first_name || ' ' || x.last_name) like v_text))
-    order by 2 limit 20;
+    if not app.has_permission('patient.view') then
+      return query select x.id, x.patient_number::text from public.patients x
+      where x.organization_id = v_org and lower(x.patient_number) like v_text order by x.patient_number limit 20;
+      return;
+    end if;
+    -- Chaque mot, dans n'importe quel ordre ; le plus long d'abord, seul, pour servir l'index de recherche.
+    select array_agg('%' || w || '%' order by length(w) desc) into v_words from regexp_split_to_table(v_norm, ' ') w where w <> '';
+    return query select x.id, app.auxiliary_name('PATIENT', x.id)
+    from (select p.id, p.last_name, p.first_name from public.patients p
+          where p.organization_id = v_org and p.search_text like v_words[1] and p.search_text like all (v_words)
+          order by p.last_name, p.first_name limit 20) x
+    order by x.last_name, x.first_name;
   elsif p_auxiliary_type = 'INSURER' then
-    return query select x.id, x.name::text from public.insurers x where x.organization_id = v_org and lower(x.name) like v_text order by 2 limit 50;
+    return query select x.id, x.name::text from public.insurers x where x.organization_id = v_org and app.normalize_text(x.name) like v_text order by 2 limit 50;
   elsif p_auxiliary_type = 'SUPPLIER' then
-    return query select x.id, x.name::text from public.pharmacy_suppliers x where x.organization_id = v_org and lower(x.name) like v_text order by 2 limit 50;
+    return query select x.id, x.name::text from public.pharmacy_suppliers x where x.organization_id = v_org and app.normalize_text(x.name) like v_text order by 2 limit 50;
   elsif p_auxiliary_type = 'STAFF' then
-    return query select x.id, x.display_name::text from public.profiles x where x.organization_id = v_org and lower(x.display_name) like v_text order by 2 limit 50;
+    return query select x.id, x.display_name::text from public.profiles x where x.organization_id = v_org and app.normalize_text(x.display_name) like v_text order by 2 limit 50;
   elsif p_auxiliary_type = 'OTHER' then
     return query select x.id, x.name::text from public.accounting_third_parties x
-    where x.organization_id = v_org and x.is_active and lower(x.name) like v_text order by 2 limit 50;
+    where x.organization_id = v_org and x.is_active and app.normalize_text(x.name) like v_text order by 2 limit 50;
   else
     raise exception 'Sorte de tiers inconnue.' using errcode = '22023';
   end if;
@@ -405,26 +419,38 @@ begin
   select s.start_date, o.timezone into v_start, v_zone from public.accounting_settings s join public.organizations o on o.id = s.organization_id where s.organization_id = v_org;
   return query
   select x.code, x.is_blocking, x.items, x.detail from (
-    -- Mêmes conditions que close_accounting_period.
+    -- Mêmes conditions que close_accounting_period, qui passe d'abord elle-même ce qui est prêt.
     select 1 as n, 'CASH_SESSIONS' as code, true as is_blocking, count(*) as items, null::text as detail
     from public.cash_sessions c
     where c.organization_id = v_org and c.status <> 'VALIDATED' and (c.opened_at at time zone v_zone)::date <= v_period.end_date
       and (c.closed_at is null or (c.closed_at at time zone v_zone)::date >= v_start)
     union all
-    select 2, 'TO_POST', true, count(*), min(s.reference) from app.accounting_sources(v_org) s where s.operation_date <= v_period.end_date
+    -- Le tout premier passage se vérifie d'abord (date de départ, comptes) : une clôture ne le lance pas à la place du comptable.
+    select case when s.needs_account then 2 else 4 end, case when s.needs_account then 'TO_POST' when g.started then 'READY' else 'FIRST_POSTING' end,
+           s.needs_account or not g.started, count(*), min(s.reference)
+    from app.accounting_sources(v_org) s
+    cross join (select exists (select 1 from public.accounting_entries e where e.organization_id = v_org and e.origin = 'AUTO') as started) g
+    where s.operation_date <= v_period.end_date group by s.needs_account, g.started
     union all
     select 3, 'TO_VALIDATE', true, count(*), min(e.document_reference) from public.accounting_entries e
     where e.accounting_period_id = p_period_id and e.status = 'TO_VALIDATE'
     union all
-    select 4, 'SUPPLIER_INVOICES', false, count(*), min(f.invoice_number) from public.supplier_invoices f
+    select 5, 'SUPPLIER_INVOICES', false, count(*), min(f.invoice_number) from public.supplier_invoices f
     where f.organization_id = v_org and f.status = 'TO_APPROVE' and f.invoice_date <= v_period.end_date
     union all
-    -- Une caisse ne peut pas contenir moins que rien : une sortie est en double, ou une recette manque.
-    select 5, 'NEGATIVE_CASH', false, count(*), min(z.account_number) from (
+    -- Une caisse ou un compte mobile money ne contient pas moins que rien : une sortie est en double, ou une recette manque.
+    select 6, 'NEGATIVE_CASH', false, count(*), min(z.account_number) from (
       select a.account_number::text as account_number from public.accounting_entries e
       join public.accounting_entry_lines l on l.accounting_entry_id = e.id join public.accounting_accounts a on a.id = l.account_id
-      where e.organization_id = v_org and e.status = 'POSTED' and e.entry_date <= v_period.end_date and starts_with(a.account_number, '57')
-      group by a.account_number having sum(l.debit - l.credit) < 0) z
+      where e.organization_id = v_org and e.status = 'POSTED' and e.entry_date <= v_period.end_date and a.account_number ~ '^(55|57)'
+      group by a.account_number, e.facility_id having sum(l.debit - l.credit) < 0) z
+    union all
+    -- Un virement de fonds a une sortie et une arrivée : un reste sur 585 veut dire qu'une des deux manque.
+    select 7, 'OPEN_TRANSFERS', false, count(*), min(z.account_number) from (
+      select a.account_number::text as account_number from public.accounting_entries e
+      join public.accounting_entry_lines l on l.accounting_entry_id = e.id join public.accounting_accounts a on a.id = l.account_id
+      where e.organization_id = v_org and e.status = 'POSTED' and e.entry_date <= v_period.end_date and starts_with(a.account_number, '585')
+      group by a.account_number having sum(l.debit - l.credit) <> 0) z
   ) x where x.items > 0 order by x.n;
 end;
 $$;
@@ -472,7 +498,8 @@ begin
   order by (s.needs_account or e.message is not null) desc, s.operation_date, s.rank, s.reference limit 500;
 end;
 $$;
-comment on function public.accounting_to_post is 'Documents qui ne sont pas encore en comptabilité, et pourquoi (accounting.view).';
+comment on function public.accounting_to_post is 
+  'Documents pas encore comptabilisés (accounting.view). reason : READY, CHOOSE_ACCOUNT, DECIDE_SHORTAGE, OPENING_BALANCE, NO_OPEN_PERIOD ou ERROR ; party : fournisseur ou caissier ; detail : ce que paie la facture.';
 
 do $$
 declare

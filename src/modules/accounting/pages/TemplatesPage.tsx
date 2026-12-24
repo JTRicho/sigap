@@ -18,12 +18,14 @@ interface Line { key: number; account: string; side: 'DEBIT' | 'CREDIT'; amount:
 function TemplateForm({ template, accounts, journals, onDone }: { template: Template | null; accounts: AccountRow[]; journals: Journal[]; onDone: () => void }) {
   const listId = useId()
   const usable = postingAccounts(accounts)
+  // Pour désactiver un modèle, ses comptes désactivés restent lisibles.
+  const known = accounts.filter((a) => usable.includes(a) || template?.lines.some((l) => l.account_id === a.id))
   const [name, setName] = useState(template?.name ?? '')
   const [journal, setJournal] = useState(template?.journal_code ?? '')
   const [description, setDescription] = useState(template?.description ?? '')
   const [active, setActive] = useState(template?.is_active ?? true)
   const [lines, setLines] = useState<Line[]>(() => template ? template.lines.map((l, key) => {
-    const account = usable.find((a) => a.id === l.account_id)
+    const account = known.find((a) => a.id === l.account_id)
     return { key, account: account ? accountText(account) : '', side: l.side, amount: l.amount === null ? '' : String(l.amount), description: l.description ?? '' }
   }) : [{ key: 0, account: '', side: 'DEBIT', amount: '', description: '' }, { key: 1, account: '', side: 'CREDIT', amount: '', description: '' }])
   const nextKey = useRef(lines.length)
@@ -40,7 +42,7 @@ function TemplateForm({ template, accounts, journals, onDone }: { template: Temp
     if (!description.trim()) return setError('Écrivez le libellé proposé.')
     const ready: { accountId: string; side: 'DEBIT' | 'CREDIT'; amount: number | null; description: string }[] = []
     for (const [i, l] of lines.entries()) {
-      const account = findAccount(l.account, usable)
+      const account = findAccount(l.account, active ? usable : known)
       const amount = l.amount.trim() ? parseWhole(l.amount) : null
       if (!account) return setError(`Ligne ${i + 1} : choisissez un compte de la liste.`)
       if (l.amount.trim() && !amount) return setError(`Ligne ${i + 1} : montant en FCFA entiers, ou vide.`)
@@ -57,7 +59,7 @@ function TemplateForm({ template, accounts, journals, onDone }: { template: Temp
     <form noValidate aria-label={template ? `Modifier « ${template.name} »` : 'Nouveau modèle'} className="max-w-5xl space-y-3 rounded-sm border border-slate-300 p-3" onSubmit={(e) => { e.preventDefault(); submit() }}>
       <AccountOptions id={listId} accounts={usable} />
       <div className="grid gap-3 md:grid-cols-3">
-        <TextField label="Nom du modèle" value={name} maxLength={100} placeholder="ex. Internet du mois" onChange={(e) => setName(e.target.value)} />
+        <TextField label="Nom du modèle" autoFocus value={name} maxLength={100} placeholder="ex. Internet du mois" onChange={(e) => setName(e.target.value)} />
         <SelectField label="Journal" value={journal} placeholder="Choisir" onChange={(e) => setJournal(e.target.value)}
           options={journals.filter((j) => j.accepts_manual && j.code !== 'AN').map((j) => ({ value: j.code, label: `${j.code} : ${j.name}` }))} />
         <TextField label="Libellé proposé" value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />

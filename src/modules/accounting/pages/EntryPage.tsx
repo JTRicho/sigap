@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -22,6 +22,7 @@ function ReversalForm({ entry, onDone }: { entry: Entry; onDone: () => void }) {
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const reverse = useReverseEntry()
+  const navigate = useNavigate()
   const inFlight = useRef(false)
   const message = error ?? reverse.error?.message
   return (
@@ -32,9 +33,9 @@ function ReversalForm({ entry, onDone }: { entry: Entry; onDone: () => void }) {
       if (!reason.trim()) return setError('Indiquez pourquoi vous contre-passez cette écriture.')
       setError(null)
       inFlight.current = true
-      reverse.mutateAsync({ id: entry.id, date, reason }).then(onDone, () => undefined).finally(() => { inFlight.current = false })
+      reverse.mutateAsync({ id: entry.id, date, reason }).then((made) => navigate(`/comptabilite/ecritures/${made.id}`), () => undefined).finally(() => { inFlight.current = false })
     }}>
-      <p className="text-sm">Contre-passer, c’est annuler une écriture validée par la même écriture en négatif. Les deux restent dans le journal. Le directeur financier devra la valider.</p>
+      <p className="text-sm">Contre-passer, c’est ici annuler une écriture validée en passant la même en négatif. Les deux restent dans le journal. Le directeur financier devra la valider.</p>
       <TextField label="Date de la contre-passation" type="date" className="w-52" value={date} min={entry.entry_date} max={todayIso()} disabled={opening || reverse.isPending}
         onChange={(e) => setDate(e.target.value)} />
       <TextField label="Pourquoi ?" value={reason} maxLength={150} disabled={reverse.isPending} placeholder="ex. mauvais compte" onChange={(e) => setReason(e.target.value)} />
@@ -56,6 +57,7 @@ function Actions({ entry: e }: { entry: Entry }) {
   const cancel = useCancelEntry()
   const mine = e.recorded_by === user?.userId
   const waiting = e.status === 'TO_VALIDATE'
+  const ended = e.status === 'REFUSED' || e.status === 'CANCELLED'
   const canReverse = canRecord && e.status === 'POSTED' && e.origin === 'MANUAL' && !e.reversed_by_entry_id && !e.reversal_of_entry_id
   const close = () => setForm(null)
   if (form === 'refuse') {
@@ -75,6 +77,7 @@ function Actions({ entry: e }: { entry: Entry }) {
   if (form === 'reverse') return <ReversalForm entry={e} onDone={close} />
   return (
     <div className="space-y-2">
+      {waiting && canValidate && !mine && <p className="text-sm">Demandez à voir la pièce {e.document_reference} avant de valider : SIGAP n’en garde pas encore de copie.</p>}
       <div className="flex flex-wrap items-center gap-3">
         {waiting && canValidate && !mine && (
           <>
@@ -84,9 +87,9 @@ function Actions({ entry: e }: { entry: Entry }) {
         )}
         {waiting && canRecord && mine && <Button variant="outline" onClick={() => setForm('cancel')}>Retirer cette écriture</Button>}
         {canReverse && <Button variant="outline" onClick={() => setForm('reverse')}>Contre-passer (annuler)</Button>}
-        {canRecord && e.origin === 'MANUAL' && !e.reversal_of_entry_id && e.journal_code !== 'AN' && (
+        {canRecord && e.origin === 'MANUAL' && !e.reversal_of_entry_id && (e.journal_code !== 'AN' || ended) && (
           <Link to={`/comptabilite/ecritures/nouvelle?copie=${e.id}`} className="text-sm text-(--mod) underline">
-            {e.status === 'REFUSED' || e.status === 'CANCELLED' ? 'Reprendre et corriger' : 'Copier dans une nouvelle écriture'}
+            {ended ? 'Reprendre et corriger' : 'Copier dans une nouvelle écriture'}
           </Link>
         )}
       </div>
@@ -127,7 +130,9 @@ export function EntryPage() {
               )}
             </dl>
             {e.decision_note && <Hint><p>« {e.decision_note} »</p></Hint>}
-            {e.entry_date !== e.document_date && <p className="text-sm text-slate-700">Le mois de la pièce était clos : l’écriture est datée du premier jour ouvert ensuite.</p>}
+            {e.entry_date !== e.document_date && !e.reversal_of_entry_id && e.source_event !== 'CANCEL' && (
+              <p className="text-sm text-slate-700">Le mois de la pièce était clos, ou d’avant le départ de la comptabilité : l’écriture est datée du premier jour ouvert ensuite.</p>
+            )}
             {e.reversal_of_entry_id && <p className="text-sm">Contre-passe <Link className="text-(--mod) underline" to={`/comptabilite/ecritures/${e.reversal_of_entry_id}`}>{e.reversal_of_number ?? 'l’écriture d’origine'}</Link>.</p>}
             {e.reversed_by_entry_id && <p className="text-sm">Contre-passée par <Link className="text-(--mod) underline" to={`/comptabilite/ecritures/${e.reversed_by_entry_id}`}>{e.reversed_by_number ?? 'une autre écriture'}</Link>.</p>}
             <LinesTable label="Lignes de l’écriture" lines={e.lines} />

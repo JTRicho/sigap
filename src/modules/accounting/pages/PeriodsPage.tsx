@@ -10,7 +10,7 @@ import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { checkText, monthLabel } from '../components/accountingDisplay'
 import { AccountingPage, Hint, Loaded } from '../components/Parts'
 import {
-  useClosePeriod, useHasAutomaticEntries, useOpenFiscalYear, usePeriodChecks, usePeriods, useReopenPeriod, useSetEntryRules, useSettings, useSetTaxRegime, useStartAccounting,
+  useClosePeriod, useOpenFiscalYear, usePeriodChecks, usePeriods, useReopenPeriod, useSetEntryRules, useSettings, useSetTaxRegime, useStartAccounting, useStartFixed,
 } from '../hooks/useAccounting'
 import type { PeriodRow, SettingsRow } from '../types'
 
@@ -19,22 +19,25 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 
 /** Premier du mois possible comme départ : cette année ou l'année dernière. */
-function StartForm({ current }: { current: string | null }) {
+function StartForm({ current, onDone }: { current: string | null; onDone?: () => void }) {
   const today = todayIso()
   const start = useStartAccounting()
   const [month, setMonth] = useState((current ?? `${today.slice(0, 4)}-01-01`).slice(0, 7))
   const [error, setError] = useState<string | null>(null)
   const message = error ?? start.error?.message
+  // De ce mois-ci à janvier de l'année dernière.
+  const year = Number(today.slice(0, 4))
+  const months = Array.from({ length: 12 + Number(today.slice(5, 7)) }, (_, i) => `${year - 1 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`).reverse()
   return (
     <form noValidate aria-label="Départ de la comptabilité" className="max-w-xl space-y-2 rounded-sm border border-slate-300 p-3" onSubmit={(e) => {
       e.preventDefault()
       if (start.isPending) return
       if (!/^\d{4}-\d{2}$/.test(month)) return setError('Choisissez le mois de départ.')
       setError(null)
-      start.mutate(`${month}-01`)
+      start.mutate(`${month}-01`, { onSuccess: onDone })
     }}>
       <p className="text-sm">Choisissez le mois à partir duquel SIGAP tient la comptabilité. Tout ce qui est plus ancien va dans les soldes de départ. Le plus simple est le 1er janvier. Cette date se corrige tant qu’aucune écriture n’existe.</p>
-      <TextField label="Premier mois" type="month" className="w-52" value={month} min={`${Number(today.slice(0, 4)) - 1}-01`} max={today.slice(0, 7)} onChange={(e) => setMonth(e.target.value)} />
+      <SelectField label="Premier mois" className="w-52" value={month} options={months.map((m) => ({ value: m, label: monthLabel(`${m}-01`) }))} onChange={(e) => setMonth(e.target.value)} />
       {message && <ErrorText>{message}</ErrorText>}
       <Button type="submit" variant="module" disabled={start.isPending}>{start.isPending ? 'Envoi…' : current ? 'Changer la date de départ' : 'Démarrer la comptabilité'}</Button>
     </form>
@@ -135,7 +138,7 @@ function TaxForm({ settings }: { settings: SettingsRow }) {
     return <p className="text-sm">{settings.tax_regime === 'TPS' ? 'Taxe professionnelle synthétique (TPS).' : settings.tax_regime === 'REAL' ? `Régime du réel, ${settings.recover_vat ? 'avec' : 'sans'} récupération de la TVA des fournisseurs.` : 'Le directeur financier ne l’a pas encore choisi.'}</p>
   }
   return (
-    <form noValidate aria-label="Régime fiscal" className="max-w-xl space-y-2 text-sm" onSubmit={(e) => {
+    <form noValidate aria-label="Régime fiscal" className="max-w-xl space-y-2 text-sm" onChange={() => save.reset()} onSubmit={(e) => {
       e.preventDefault()
       if (save.isPending) return
       if (!regime) return setError('Choisissez le régime fiscal.')
@@ -144,7 +147,7 @@ function TaxForm({ settings }: { settings: SettingsRow }) {
     }}>
       <label className="flex gap-2"><input type="radio" name="regime" checked={regime === 'TPS'} onChange={() => setRegime('TPS')} /> Taxe professionnelle synthétique (TPS)</label>
       <label className="flex gap-2"><input type="radio" name="regime" checked={regime === 'REAL'} onChange={() => setRegime('REAL')} /> Régime du réel</label>
-      {regime === 'REAL' && <label className="ml-6 flex gap-2"><input type="checkbox" checked={recover} onChange={(e) => setRecover(e.target.checked)} /> La clinique récupère la TVA de ses fournisseurs</label>}
+      {regime === 'REAL' && <label className="ml-6 flex gap-2"><input type="checkbox" checked={recover} onChange={(e) => setRecover(e.target.checked)} /> La clinique récupère la TVA de ses fournisseurs (seulement pour des activités soumises à la TVA)</label>}
       <p className="text-slate-600">À vérifier avec votre expert-comptable. Un changement vaut pour les prochaines factures.</p>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex items-center gap-3"><Button type="submit" disabled={save.isPending}>{save.isPending ? 'Envoi…' : 'Enregistrer le régime fiscal'}</Button>{save.isSuccess && <span role="status" className="text-emerald-900">Enregistré.</span>}</div>
@@ -161,7 +164,7 @@ function RulesForm({ settings }: { settings: SettingsRow }) {
   const save = useSetEntryRules()
   const message = error ?? save.error?.message
   return (
-    <form noValidate aria-label="Règles de saisie" className="max-w-3xl space-y-2" onSubmit={(e) => {
+    <form noValidate aria-label="Règles de saisie" className="max-w-3xl space-y-2" onChange={() => save.reset()} onSubmit={(e) => {
       e.preventDefault()
       if (save.isPending) return
       const r = parseWhole(reference)
@@ -189,7 +192,7 @@ export function PeriodsPage() {
   const canClose = useCan('accounting.close')
   const settings = useSettings()
   const periods = usePeriods()
-  const automatic = useHasAutomaticEntries()
+  const fixed = useStartFixed()
   const [changing, setChanging] = useState(false)
   return (
     <AccountingPage title="mois et réglages">
@@ -203,8 +206,8 @@ export function PeriodsPage() {
           <div className="space-y-6">
             <div className="space-y-2">
               <p className="text-sm">La comptabilité est tenue dans SIGAP depuis le <strong>{formatDate(s.start_date)}</strong>.
-                {canClose && automatic.data === false && !changing && <button type="button" className="ml-2 text-(--mod) underline" onClick={() => setChanging(true)}>Corriger cette date</button>}</p>
-              {changing && <StartForm current={s.start_date} />}
+                {canClose && fixed.data === false && !changing && <button type="button" className="ml-2 text-(--mod) underline" onClick={() => setChanging(true)}>Corriger cette date</button>}</p>
+              {changing && <StartForm current={s.start_date} onDone={() => setChanging(false)} />}
             </div>
             <Loaded query={periods}>{(p) => <Months periods={p} />}</Loaded>
             <Section id="fiscal" title="Régime fiscal"><TaxForm settings={s} /></Section>

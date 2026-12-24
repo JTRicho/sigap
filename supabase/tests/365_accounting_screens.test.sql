@@ -50,9 +50,10 @@ select throws_ok($$select pg_temp.od('EAU-12', 'Eau')$$, '22023', null, 'libell�
 select lives_ok($$select pg_temp.od('EAU-12', 'Eau de décembre')$$, 'une écriture aux bonnes longueurs est acceptée');
 select throws_ok($$update public.accounting_settings set reference_min_length = 1$$, '42501', null, 'pas d''écriture directe');
 
+
 -- ------------------------------------------------------------------ modèles
 select is(pg_temp.lines((pg_temp.tpl('Loyer payé par banque')).id), '622 DEBIT, 5211 CREDIT', 'les modèles de départ sont posés');
-select is((select count(*)::int from public.accounting_entry_templates), 10, 'dix modèles de départ');
+select is((select count(*)::int from public.accounting_entry_templates), 13, 'treize modèles de départ');
 select pg_temp.login(9);
 select throws_ok($$select public.save_accounting_template(null, 'X', 'OD', 'X', jsonb_build_array(pg_temp.l('6051', 'DEBIT'), pg_temp.l('5211', 'CREDIT')))$$, '42501', null, 'le directeur financier ne crée pas de modèle');
 select pg_temp.login(4);
@@ -70,6 +71,9 @@ select throws_ok($$select public.save_accounting_template(null, 'Y', 'OD', 'X', 
 select throws_ok($$select public.save_accounting_template((pg_temp.tpl('Internet')).id, 'Internet', 'BQ', 'X', jsonb_build_array(pg_temp.l('6051', 'DEBIT'), pg_temp.l('5211', 'CREDIT')), true, now() - interval '1 day')$$, '40001', null, 'un modèle changé entre-temps');
 select throws_ok($$select public.save_accounting_template(gen_random_uuid(), 'Z', 'BQ', 'X', jsonb_build_array(pg_temp.l('6051', 'DEBIT'), pg_temp.l('5211', 'CREDIT')), true, now())$$, 'P0002', null, 'un modèle inconnu');
 select lives_ok($$select public.save_accounting_template((pg_temp.tpl('Internet')).id, 'Internet et téléphone', 'BQ', 'Internet', jsonb_build_array(pg_temp.l('622', 'DEBIT'), pg_temp.l('5211', 'CREDIT')), false, (pg_temp.tpl('Internet')).updated_at)$$, 'un modèle se change et se désactive');
+select public.save_accounting_account(a.id, a.account_number, a.account_name, true, null, false, a.updated_at) from public.accounting_accounts a where a.account_number = '6052';
+select throws_ok($$select public.save_accounting_template((pg_temp.tpl('Électricité payée par banque')).id, 'Électricité', 'BQ', 'X', jsonb_build_array(pg_temp.l('6052', 'DEBIT'), pg_temp.l('5211', 'CREDIT')), true, (pg_temp.tpl('Électricité payée par banque')).updated_at)$$, '22023', null, 'un modèle proposé n''a que des comptes actifs');
+select lives_ok($$select public.save_accounting_template((pg_temp.tpl('Électricité payée par banque')).id, 'Électricité', 'BQ', 'X', jsonb_build_array(pg_temp.l('6052', 'DEBIT'), pg_temp.l('5211', 'CREDIT')), false, (pg_temp.tpl('Électricité payée par banque')).updated_at)$$, 'mais il se désactive avec un compte désactivé');
 select is((pg_temp.tpl('Internet et téléphone')).is_active, false, 'il est désactivé');
 select is(pg_temp.lines((pg_temp.tpl('Internet et téléphone')).id), '622 DEBIT, 5211 CREDIT', 'ses lignes sont remplacées');
 
@@ -89,6 +93,7 @@ select isnt_empty($$select 1 from public.search_accounting_parties('SUPPLIER', '
 select is_empty($$select 1 from public.search_accounting_parties('SUPPLIER', '%')$$, 'le signe % n''ouvre pas tout');
 select is_empty($$select 1 from public.search_accounting_parties('PATIENT', 'AG')$$, 'un patient demande trois lettres');
 select isnt_empty($$select 1 from public.search_accounting_parties('PATIENT', 'agoss')$$, 'un patient par son nom');
+select isnt_empty($$select 1 from public.search_accounting_parties('PATIENT', 'rachidatou agossôu')$$, 'sans tenir compte de l''ordre ni des accents');
 select isnt_empty($$select 1 from public.search_accounting_parties('STAFF', '')$$, 'le personnel');
 select throws_ok($$select public.search_accounting_parties('X', '')$$, '22023', null, 'sorte inconnue');
 select isnt_empty($$select 1 from public.accounting_usages() where code = 'CASH' and account_id is not null and not is_optional$$, 'l''usage de la caisse a son compte');
@@ -125,6 +130,29 @@ select pg_temp.login(9);
 select public.decide_supplier_invoice(i.id, 'APPROVED', 'Vu', i.updated_at, (select issues from public.supplier_invoice_follow_up(array[i.id])))
 from public.supplier_invoices i where i.supplier_reference = 'F-365';
 select is((select detail from public.accounting_to_post(pg_temp.fac()) where reason = 'CHOOSE_ACCOUNT'), 'Papier du mois', 'ce que paie la facture est dit au comptable');
+
+select pg_temp.login(4);
+select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 1000);
+select public.close_cash_session((select id from public.cash_sessions where status = 'OPEN'), 1200, 'Il y a 200 de trop');
+select pg_temp.login(9);
+select public.validate_cash_session((select id from public.cash_sessions where status = 'CLOSED'), 'Vu');
+select is(pg_temp.chk('FIRST_POSTING'), '1 bloque', 'une clôture ne lance pas le premier passage');
+select is(pg_temp.chk('READY'), null, 'qui n''est donc pas annoncé comme prêt');
+select pg_temp.login(11);
+select is((public.post_pending_entries(pg_temp.fac()) ->> 'posted')::int, 1, 'le comptable lance le premier passage');
+select pg_temp.login(4);
+select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 1000);
+select public.close_cash_session((select id from public.cash_sessions where status = 'OPEN'), 1300, 'Il y a 300 de trop');
+select pg_temp.login(9);
+select public.validate_cash_session((select id from public.cash_sessions where status = 'CLOSED'), 'Vu');
+select is(pg_temp.chk('READY'), '1 avertit', 'un document prêt n''empêche pas la clôture, qui le passe d''abord');
+select is(pg_temp.chk('TO_POST'), '2 bloque', 'un compte à choisir et un manque à décider la bloquent');
+select is(pg_temp.chk('OPEN_TRANSFERS'), null, 'pas de virement en suspens');
+select pg_temp.login(11);
+select pg_temp.od('VERS-1', 'Versement à la banque', '585', '5711', 100);
+select pg_temp.login(9);
+select public.decide_manual_entry(e.id, 'POSTED', null) from public.accounting_entries e where e.status = 'TO_VALIDATE';
+select is(pg_temp.chk('OPEN_TRANSFERS'), '1 avertit', 'un versement sans son arrivée en banque est signalé');
 
 select * from finish();
 rollback;

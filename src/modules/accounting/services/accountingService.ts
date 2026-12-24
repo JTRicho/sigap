@@ -144,6 +144,17 @@ export async function listToPost(facilityId: string): Promise<ToPost[]> {
   return data as ToPost[]
 }
 
+/** La date de départ ne change plus dès qu'une écriture ou un document des soldes de départ existe. */
+export async function isStartFixed(): Promise<boolean> {
+  const db = getSupabase()
+  const [entries, documents] = await Promise.all([
+    db.from('accounting_entries').select('id').limit(1), db.from('accounting_opening_documents').select('id').limit(1),
+  ])
+  const failed = entries.error ?? documents.error
+  if (failed) throw toServiceError(failed)
+  return (entries.data?.length ?? 0) + (documents.data?.length ?? 0) > 0
+}
+
 /** Une écriture automatique existe-t-elle déjà ? Sinon, c'est le premier passage. */
 export async function hasAutomaticEntries(): Promise<boolean> {
   const { data, error } = await getSupabase().from('accounting_entries').select('id').eq('origin', 'AUTO').limit(1)
@@ -244,8 +255,8 @@ export async function listEntries(input: { view: EntryView; journalId: string; p
   query = input.view === 'ENDED' ? query.in('status', ['REFUSED', 'CANCELLED']) : query.eq('status', input.view)
   if (input.journalId) query = query.eq('journal_id', input.journalId)
   if (input.periodId) query = query.eq('accounting_period_id', input.periodId)
-  // Virgules, guillemets et parenthèses couperaient le filtre ; % et _ y sont des jokers.
-  const q = input.search.replace(/[,()"\\%_*]/g, ' ').trim()
+  // Ces signes couperaient le filtre ou y sont des jokers : chacun devient « un caractère quelconque ».
+  const q = input.search.trim().replace(/[,()"\\%*]/g, '_')
   if (q) query = query.or(['entry_number', 'document_reference', 'description'].map((c) => `${c}.ilike."%${q}%"`).join(','))
   const { data, error } = await (input.view === 'TO_VALIDATE' ? query.order('created_at')
     : input.view === 'POSTED' ? query.order('entry_date', { ascending: false }).order('entry_number', { ascending: false })

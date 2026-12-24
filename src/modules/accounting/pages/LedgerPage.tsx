@@ -96,11 +96,15 @@ function Ledger({ accounts, periods }: { accounts: AccountRow[]; periods: Period
                     <td className="py-2 pr-3" colSpan={5}>Mouvements de la période</td>
                     <td className="py-2 pr-3 text-right whitespace-nowrap">{formatNumber(debit)}</td>
                     <td className="py-2 pr-3 text-right whitespace-nowrap">{formatNumber(credit)}</td>
+                    <td />
+                  </tr>
+                  <tr className="font-semibold">
+                    <td className="py-2 pr-3" colSpan={7}>Solde au {formatDate(to)}</td>
                     <td className="py-2 text-right whitespace-nowrap">{formatNumber(closing)}</td>
                   </tr>
                 </tfoot>
               </table>
-              <p className="text-xs text-slate-600">Un solde négatif est créditeur. Une annulation automatique se lit en négatif, du même côté que l’écriture d’origine.</p>
+              <p className="text-xs text-slate-600">Un solde négatif est créditeur. Une annulation se lit en négatif, du même côté que l’écriture d’origine.</p>
             </section>
           )}
         </Loaded>
@@ -113,9 +117,11 @@ function Ledger({ accounts, periods }: { accounts: AccountRow[]; periods: Period
 export function LedgerPage() {
   const accounts = useAccounts()
   const periods = usePeriods()
+  // Une autre adresse (bouton Précédent) : le formulaire suit.
+  const [params] = useSearchParams()
   return (
     <AccountingPage title="grand livre">
-      <Loaded query={accounts}>{(a) => <Loaded query={periods}>{(p) => <Ledger accounts={a} periods={p} />}</Loaded>}</Loaded>
+      <Loaded query={accounts}>{(a) => <Loaded query={periods}>{(p) => <Ledger key={params.toString()} accounts={a} periods={p} />}</Loaded>}</Loaded>
     </AccountingPage>
   )
 }

@@ -94,8 +94,11 @@ export function checkText(c: PeriodCheck): string {
     case 'CASH_SESSIONS': return many ? `${n} sessions de caisse ne sont pas encore validées par le directeur financier.` : 'Une session de caisse n’est pas encore validée par le directeur financier.'
     case 'TO_POST': return many ? `${n} documents attendent d’être comptabilisés${example}.` : `Un document attend d’être comptabilisé${c.detail ? ` : ${c.detail}` : ''}.`
     case 'TO_VALIDATE': return many ? `${n} écritures attendent d’être validées${example}.` : 'Une écriture attend d’être validée.'
-    case 'SUPPLIER_INVOICES': return many ? `${n} factures de fournisseurs n’ont pas encore leur bon à payer : elles iront dans un mois suivant.` : `La facture de fournisseur ${c.detail ?? ''} n’a pas encore son bon à payer : elle ira dans un mois suivant.`
-    case 'NEGATIVE_CASH': return `Le compte de caisse ${c.detail ?? ''} est au crédit en fin de mois. Une caisse ne peut pas contenir moins que rien : cherchez une sortie en double ou une recette oubliée.`
+    case 'SUPPLIER_INVOICES': return many ? `${n} factures de fournisseurs n’ont pas encore leur bon à payer : elles iront dans un mois suivant. Si la dépense est de ce mois, passez-la par une écriture au compte 408 (factures non parvenues), à annuler ensuite.` : `La facture de fournisseur ${c.detail ?? ''} n’a pas encore son bon à payer : elle ira dans un mois suivant. Si la dépense est de ce mois, passez-la par une écriture au compte 408 (factures non parvenues), à annuler ensuite.`
+    case 'NEGATIVE_CASH': return `Le compte ${c.detail ?? ''} est au crédit en fin de mois. Une caisse ou un compte mobile money ne peut pas contenir moins que rien : cherchez une sortie en double ou une recette oubliée.`
+    case 'FIRST_POSTING': return 'Le premier passage en comptabilité n’est pas fait : le comptable le lance dans « À comptabiliser », après avoir vérifié la date de départ et les comptes.'
+    case 'READY': return many ? `${n} documents ne sont pas encore passés${example} : la clôture les passera d’abord. Si l’un d’eux est en erreur, elle s’arrêtera et vous le dira.` : `Un document n’est pas encore passé${c.detail ? ` (${c.detail})` : ''} : la clôture le passera d’abord. S’il est en erreur, elle s’arrêtera et vous le dira.`
+    case 'OPEN_TRANSFERS': return 'Le compte 585 (virements de fonds) n’est pas à zéro : un versement de la caisse à la banque n’a que sa sortie ou que son arrivée.'
     default: return c.code
   }
 }

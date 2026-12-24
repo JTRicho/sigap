@@ -7,9 +7,9 @@ import { TextField } from '@/core/ui/TextField'
 import { Badge, ErrorText, ViewSwitch } from '@/modules/purchasing/components/Parts'
 import { fold } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa, formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
-import { amountText, AUXILIARY_LABELS } from '../components/accountingDisplay'
+import { amountText, AUXILIARY_LABELS, yearBounds } from '../components/accountingDisplay'
 import { AccountingPage, Loaded } from '../components/Parts'
-import { usePartyBalances, useSaveThirdParty, useThirdParties } from '../hooks/useAccounting'
+import { usePartyBalances, usePeriods, useSaveThirdParty, useThirdParties } from '../hooks/useAccounting'
 import type { AuxiliaryType, ThirdPartyRow } from '../types'
 
 function ThirdPartyForm({ party, onDone }: { party: ThirdPartyRow | null; onDone: () => void }) {
@@ -75,6 +75,9 @@ export function PartiesPage() {
   const [date, setDate] = useState(todayIso())
   const [search, setSearch] = useState('')
   const balances = usePartyBalances({ type, date })
+  const periods = usePeriods()
+  const year = yearBounds(periods.data ?? [], date)
+  const dates = year ? `&du=${year.from}&au=${date}` : ''
   const q = fold(search.trim())
   return (
     <AccountingPage title="tiers">
@@ -101,15 +104,15 @@ export function PartiesPage() {
                         <th className="py-2 pr-3 font-medium">Compte</th>
                         <th className="py-2 pr-3 text-right font-medium">Débit</th>
                         <th className="py-2 pr-3 text-right font-medium">Crédit</th>
-                        <th className="py-2 pr-3 text-right font-medium">Il nous doit</th>
-                        <th className="py-2 text-right font-medium">Nous lui devons</th>
+                        <th className="py-2 pr-3 text-right font-medium">Solde débiteur (nous doit)</th>
+                        <th className="py-2 text-right font-medium">Solde créditeur (nous devons)</th>
                       </tr>
                     </thead>
                     <tbody>
                       {rows.map((r) => (
                         <tr key={`${r.auxiliary_id}-${r.account_number}`} className="border-b border-slate-100">
                           <td className="py-1.5 pr-3">{r.auxiliary_name ?? 'Nom inconnu'}</td>
-                          <td className="py-1.5 pr-3"><Link className="text-(--mod) underline" to={`/comptabilite/grand-livre?compte=${r.account_number}&tiers=${r.auxiliary_id}`}>{r.account_number}</Link></td>
+                          <td className="py-1.5 pr-3"><Link className="text-(--mod) underline" to={`/comptabilite/grand-livre?compte=${r.account_number}&tiers=${r.auxiliary_id}${dates}`}>{r.account_number}</Link></td>
                           <td className="py-1.5 pr-3 text-right whitespace-nowrap">{amountText(r.debit)}</td>
                           <td className="py-1.5 pr-3 text-right whitespace-nowrap">{amountText(r.credit)}</td>
                           <td className="py-1.5 pr-3 text-right font-medium whitespace-nowrap">{r.balance > 0 && formatNumber(r.balance)}</td>

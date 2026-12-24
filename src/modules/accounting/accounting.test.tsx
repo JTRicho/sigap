@@ -153,6 +153,14 @@ describe('mois et textes', () => {
 })
 
 describe('à comptabiliser', () => {
+  it('laisse réessayer quand tout est en erreur', async () => {
+    service.hasAutomaticEntries.mockResolvedValue(false)
+    service.listToPost.mockResolvedValue([toPost({ reason: 'ERROR', message: 'Compte désactivé.' })])
+    loginAs(COMPTABLE)
+    renderAt('/comptabilite/a-comptabiliser')
+    expect(await screen.findByRole('button', { name: 'Réessayer les documents en erreur' })).toBeInTheDocument()
+  })
+
   it('explique le premier passage, puis dit ce qui est passé', async () => {
     service.hasAutomaticEntries.mockResolvedValue(false)
     service.listToPost.mockResolvedValue([toPost({ reason: 'READY', source_type: 'INVOICE', reference: 'FAC-1' })])
@@ -207,6 +215,30 @@ describe('à comptabiliser', () => {
 })
 
 describe('écritures', () => {
+  it('ne perd pas les montants tapés en choisissant un modèle', async () => {
+    loginAs(COMPTABLE)
+    renderAt('/comptabilite/ecritures/nouvelle')
+    await userEvent.type(await screen.findByLabelText('Débit, ligne 1'), '500')
+    await userEvent.selectOptions(screen.getByLabelText('Partir d’un modèle'), 'Loyer')
+    expect(screen.getByRole('alert')).toHaveTextContent(/déjà saisi des montants/)
+    expect(screen.getByLabelText('Débit, ligne 1')).toHaveValue('500')
+  })
+
+  it('après une contre-passation, montre l’écriture qui attend la validation', async () => {
+    const other = '00000000-0000-4000-8000-00000000000b'
+    service.getEntry.mockImplementation(async (id) => (id === other
+      ? entry({ id: other, reversal_of_entry_id: entry().id, entry_date: '2026-12-24' }) : entry({ status: 'POSTED', entry_number: 'BQ-1', posted_at: '2026-12-21T10:00:00Z' })))
+    service.reverseEntry.mockResolvedValue(entry({ id: other }))
+    loginAs(COMPTABLE)
+    const router = renderAt(`/comptabilite/ecritures/${entry().id}`)
+    await userEvent.click(await screen.findByRole('button', { name: /Contre-passer/ }))
+    await userEvent.type(screen.getByLabelText('Pourquoi ?'), 'Doublon')
+    await userEvent.click(screen.getByRole('button', { name: 'Contre-passer' }))
+    await waitFor(() => expect(router.state.location.pathname).toContain(other))
+    expect(await screen.findByText(/^Contre-passe/)).toBeInTheDocument()
+    expect(screen.queryByText(/était clos/)).not.toBeInTheDocument()
+  })
+
   it('remplit depuis un modèle, équilibre et envoie', async () => {
     service.recordEntry.mockResolvedValue(entry())
     service.getEntry.mockResolvedValue(entry())
@@ -242,7 +274,7 @@ describe('écritures', () => {
     await userEvent.type(await screen.findByLabelText('Numéro de pièce'), 'R-12')
     await userEvent.click(screen.getByRole('button', { name: 'Équilibrer' }))
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la validation' }))
-    expect(await screen.findByText(/déjà saisie/)).toBeInTheDocument()
+    expect(await screen.findByText(/R-12 est déjà saisie/)).toBeInTheDocument()
     expect(screen.getByLabelText('Numéro de pièce')).toHaveValue('R-12')
   })
 
@@ -313,8 +345,9 @@ describe('mois', () => {
     service.startAccounting.mockResolvedValue()
     loginAs(FINANCES)
     renderAt('/comptabilite/mois')
-    await userEvent.click(await screen.findByRole('button', { name: 'Démarrer la comptabilité' }))
-    expect(service.startAccounting.mock.calls[0][0]).toBe('2026-01-01')
+    await userEvent.selectOptions(await screen.findByLabelText('Premier mois'), 'octobre 2026')
+    await userEvent.click(screen.getByRole('button', { name: 'Démarrer la comptabilité' }))
+    expect(service.startAccounting.mock.calls[0][0]).toBe('2026-10-01')
   })
 })
 
@@ -327,7 +360,7 @@ describe('balance', () => {
     ])
     loginAs(AUDITEUR)
     renderAt('/comptabilite/balance')
-    expect(await screen.findByText(/La balance est juste/)).toBeInTheDocument()
+    expect(await screen.findByText(/La balance est équilibrée/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '622' })).toHaveAttribute('href', '/comptabilite/grand-livre?compte=622&du=2026-10-01&au=2026-12-24')
   })
 })

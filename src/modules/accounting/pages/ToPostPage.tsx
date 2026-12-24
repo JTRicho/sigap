@@ -90,7 +90,8 @@ function ChooseAccounts({ d, accounts, startDate }: { d: ToPost; accounts: Accou
           {lines.length > 1 && <button type="button" aria-label={`Enlever la ligne ${i + 1}`} className="text-xs underline" onClick={() => setLines(lines.filter((x) => x.key !== l.key))}>Enlever</button>}
         </div>
       ))}
-      {suggested && <p className="text-xs text-slate-600">Compte proposé : le dernier utilisé pour ce fournisseur.</p>}
+      {suggested && total !== 0 && (lines[0].account.trim() ? <p className="text-xs text-slate-600">Dernier compte utilisé pour ce fournisseur : {accountText(suggested)}.</p>
+        : <button type="button" className="text-xs text-(--mod) underline" onClick={() => change(lines[0].key, { account: accountText(suggested) })}>Utiliser {accountText(suggested)}, comme la dernière fois</button>)}
       {total !== d.amount && total !== 0 && <p className="text-xs text-slate-600">À répartir : {formatFcfa(total)}. Le reste de la facture (TVA récupérée, AIB) va seul dans ses comptes.</p>}
       {(d.cost_amount ?? 0) < 0 && <p className="text-xs text-slate-600">Les déductions dépassent la facture : ce montant viendra en moins des charges.</p>}
       {message && <ErrorText>{message}</ErrorText>}
@@ -145,7 +146,7 @@ function Section({ id, title, text, children }: { id: string; title: string; tex
 }
 
 /** Bouton qui passe en comptabilité tout ce qui est prêt. */
-function PostReady({ facilityId, ready }: { facilityId: string; ready: number }) {
+function PostReady({ facilityId, ready, errors }: { facilityId: string; ready: number; errors: number }) {
   const canRecord = useCan('accounting.record')
   const automatic = useHasAutomaticEntries()
   const post = usePostPending()
@@ -161,9 +162,9 @@ function PostReady({ facilityId, ready }: { facilityId: string; ready: number })
           <p>Ensuite, tout passe seul, toutes les quinze minutes.</p>
         </Hint>
       )}
-      {ready > 0 && (
+      {ready + errors > 0 && (
         <Button variant="module" disabled={post.isPending} onClick={() => post.mutate(facilityId)}>
-          {post.isPending ? 'Passage en cours…' : first ? 'Lancer le premier passage' : 'Comptabiliser maintenant'}
+          {post.isPending ? 'Passage en cours…' : ready === 0 ? 'Réessayer les documents en erreur' : first ? 'Lancer le premier passage' : 'Comptabiliser maintenant'}
         </Button>
       )}
       {post.isError && <ErrorText>{post.error.message}</ErrorText>}
@@ -231,7 +232,7 @@ export function ToPostPage() {
           return (
             <div className="space-y-6">
               <p className="max-w-4xl text-sm text-slate-700">Les factures, les encaissements et les dispenses deviennent des écritures sans ressaisie. Cet écran montre ce qui n’y est pas encore, et pourquoi.</p>
-              <PostReady facilityId={facilityId} ready={ready.length} />
+              <PostReady facilityId={facilityId} ready={ready.length} errors={errors.length} />
               {all.list.length === 0 && <p className="text-emerald-900">Tout est en comptabilité. Rien n’attend.</p>}
               {shortages.length > 0 && (
                 <Section id="manques" title="Manques de caisse à décider" text="Il manquait de l’argent à la clôture de ces caisses. Le directeur financier dit qui supporte ce manque.">
@@ -257,7 +258,7 @@ export function ToPostPage() {
                 </Section>
               )}
               {errors.length > 0 && (
-                <Section id="erreurs" title="En erreur" text="Corrigez la cause indiquée : SIGAP réessaie ensuite tout seul.">
+                <Section id="erreurs" title="En erreur" text="Corrigez la cause indiquée, puis cliquez sur le bouton en haut de l’écran pour réessayer.">
                   <ul className="space-y-2">{errors.map((d) => <li key={toPostKey(d)}><DocumentTitle d={d} /><ErrorText>{d.message}</ErrorText></li>)}</ul>
                 </Section>
               )}

@@ -35,6 +35,8 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
   const [submissionId] = useState(() => crypto.randomUUID())
   const record = useRecordEntry()
   const inFlight = useRef(false)
+  // Lignes posées par un modèle et pas encore touchées : un autre modèle peut les remplacer.
+  const [untouched, setUntouched] = useState(initialTemplate ? initial.lines : null)
   const usable = postingAccounts(accounts)
   const set = (over: Partial<EntryDraft>) => setDraft((d) => ({ ...d, ...over }))
   const setLine = (key: string, over: Partial<LineDraft>) => setDraft((d) => ({ ...d, lines: d.lines.map((l) => (l.key === key ? { ...l, ...over } : l)) }))
@@ -44,9 +46,15 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
   const message = error ?? record.error?.message
 
   function chooseTemplate(id: string) {
+    // Un modèle remplace les lignes : on ne perd pas des montants déjà tapés.
+    if (id && draft.lines !== untouched && draft.lines.some((l) => l.debit.trim() || l.credit.trim())) return setError('Vous avez déjà saisi des montants : effacez-les avant de choisir un autre modèle.')
+    setError(null)
     setTemplateId(id)
     const t = templates.find((x) => x.id === id)
-    if (t) set({ journalCode: t.journal_code, description: t.description, lines: linesFromTemplate(t, accounts) })
+    if (!t) return
+    const lines = linesFromTemplate(t, accounts)
+    setUntouched(lines)
+    set({ journalCode: t.journal_code, description: t.description, lines })
   }
 
   /** Met la différence sur la dernière ligne sans montant, ou sur une nouvelle ligne. */
@@ -60,6 +68,9 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
 
   async function submit() {
     if (inFlight.current) return
+    // Les lignes vides disparaissent : le numéro d'une ligne en erreur est alors celui de l'écran.
+    const filled = draft.lines.filter((l) => !isEmpty(l))
+    if (filled.length >= 2) set({ lines: filled })
     const problem = checkEntry(draft, accounts, settings, todayIso())
     setError(problem)
     if (problem) return
@@ -97,6 +108,12 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
       </div>
       {draft.journalCode === 'AN' && <Hint><p>Les soldes de départ se datent du premier jour de la comptabilité : le {formatDate(settings.start_date)}.</p></Hint>}
       {date && date !== draft.documentDate && <p className="text-sm text-amber-900">Le mois de cette pièce est clos : l’écriture sera datée du {formatDate(date)}.</p>}
+      {(draft.journalCode === 'BQ' || draft.journalCode === 'CA') && (
+        <Hint>
+          <p>Une facture déjà saisie dans « Achats » est déjà comptée comme dépense : ne la ressaisissez pas ici.</p>
+          {draft.journalCode === 'CA' && <p>Si l’argent a été pris dans une caisse ouverte, il apparaîtra comme un manque à sa clôture. Prévenez le directeur financier, pour que la sortie ne soit pas comptée deux fois.</p>}
+        </Hint>
+      )}
       <table aria-label="Lignes à saisir" className="w-full max-w-6xl text-left text-sm">
         <thead>
           <tr className="text-slate-600">

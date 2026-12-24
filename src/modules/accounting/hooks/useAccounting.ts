@@ -31,6 +31,9 @@ export function useToPost(facilityId: string, enabled = true) {
 export function useHasAutomaticEntries() {
   return useQuery({ queryKey: [root, 'has-automatic'], queryFn: service.hasAutomaticEntries })
 }
+export function useStartFixed() {
+  return useQuery({ queryKey: [root, 'start-fixed'], queryFn: service.isStartFixed })
+}
 export function useOpeningDocuments(facilityId: string) {
   return useQuery({ queryKey: [root, 'opening-documents', facilityId], queryFn: () => service.listOpeningDocuments(facilityId), enabled: facilityId !== '' })
 }

@@ -71,8 +71,9 @@ export function checkEntry(
   if (draft.reference.trim().length < rules.reference_min_length) return `Le numéro de pièce a au moins ${rules.reference_min_length} caractères.`
   if (!draft.description.trim()) return 'Écrivez le libellé : ce que dit cette écriture.'
   if (draft.description.trim().length < rules.description_min_length) return `Le libellé a au moins ${rules.description_min_length} caractères.`
-  for (const [i, l] of draft.lines.entries()) {
-    if (isEmpty(l)) continue
+  if (draft.lines.filter((l) => !isEmpty(l)).length < 2) return 'Une écriture a au moins deux lignes.'
+  // Les lignes vides partent avant l'envoi : on compte comme la base, qui nomme elle aussi une ligne par son rang.
+  for (const [i, l] of draft.lines.filter((x) => !isEmpty(x)).entries()) {
     const label = `Ligne ${i + 1}`
     const account = findAccount(l.account, accounts)
     if (!account) return `${label} : choisissez un compte de la liste.`
@@ -83,7 +84,6 @@ export function checkEntry(
     if (debit === null || credit === null) return `${label} : les montants sont en FCFA entiers, sans virgule ni point.`
     if ((debit > 0) === (credit > 0)) return `${label} : un débit ou un crédit, pas les deux.`
   }
-  if (draft.lines.filter((l) => !isEmpty(l)).length < 2) return 'Une écriture a au moins deux lignes.'
   const t = totals(draft.lines)
   if (t.debit !== t.credit) return `L’écriture n’est pas équilibrée : débit ${formatFcfa(t.debit)}, crédit ${formatFcfa(t.credit)}.`
   return null

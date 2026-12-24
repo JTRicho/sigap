@@ -39,8 +39,8 @@ function AccountForm({ account, onDone }: { account: AccountRow | null; onDone: 
         .then(onDone, () => undefined).finally(() => { inFlight.current = false })
     }}>
       <div className="grid gap-3 md:grid-cols-[10rem_1fr]">
-        <TextField label="Numéro" value={number} maxLength={10} inputMode="numeric" disabled={account !== null} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} />
-        <TextField label="Nom du compte" value={name} maxLength={150} onChange={(e) => setName(e.target.value)} />
+        <TextField label="Numéro" autoFocus={account === null} value={number} maxLength={10} inputMode="numeric" disabled={account !== null} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} />
+        <TextField label="Nom du compte" autoFocus={account !== null} value={name} maxLength={150} onChange={(e) => setName(e.target.value)} />
       </div>
       {!account && <p className="text-xs text-slate-600">Un nouveau compte prolonge un compte qui existe : 6221 prolonge 622.{length ? ` Il a ${length} chiffres.` : ''}</p>}
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={posting} onChange={(e) => setPosting(e.target.checked)} /> On y passe des écritures (sinon, il regroupe seulement d’autres comptes)</label>

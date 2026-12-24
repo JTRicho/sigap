@@ -67,7 +67,7 @@ function Balance({ periods }: { periods: PeriodRow[] }) {
                   })}
                   <tfoot><tr className="font-semibold"><td className="py-2 pr-3">Total</td><Amounts values={total} zero /></tr></tfoot>
                 </table>
-                {balanced ? <p className="text-sm text-emerald-900">La balance est juste : le débit et le crédit sont égaux.</p>
+                {balanced ? <p className="text-sm text-emerald-900">La balance est équilibrée : le débit et le crédit sont égaux. Cela ne prouve pas que chaque compte est le bon.</p>
                   : <ErrorText>Le débit et le crédit ne sont pas égaux. Prévenez l’administrateur.</ErrorText>}
               </>
             )
@@ -81,5 +81,5 @@ function Balance({ periods }: { periods: PeriodRow[] }) {
 /** Balance générale. */
 export function BalancePage() {
   const periods = usePeriods()
-  return <AccountingPage title="balance"><Loaded query={periods}>{(p) => <Balance periods={p} />}</Loaded></AccountingPage>
+  return <AccountingPage title="balance"><Loaded query={periods}>{(p) => p.length === 0 ? <p>La comptabilité n’est pas encore démarrée.</p> : <Balance periods={p} />}</Loaded></AccountingPage>
 }
