@@ -1020,11 +1020,11 @@ begin
   insert into public.employee_history (organization_id, facility_id, employee_id, event, event_date, position_id, service_id, manager_id)
   select e.organization_id, e.facility_id, e.id, 'HIRED', e.hire_date, e.position_id, e.service_id, e.manager_id from public.employees e;
   -- Numéros inventés ; quelques dossiers restent incomplets, pour montrer l'écran « À faire ».
-  update public.employees e set cnss_number = 'DEMO-' || d.n from demo_staff d where e.last_name = d.last_name and e.first_name = d.first_name and d.n <= 21;
+  update public.employees e set cnss_number = 'DEMO-' || a.n from demo_staff a where e.last_name = a.last_name and e.first_name = a.first_name and a.n <= 21;
   insert into public.employee_qualifications (organization_id, facility_id, employee_id, kind, title, reference)
-  select e.organization_id, e.facility_id, e.id, 'LICENSE', 'Inscription à l''ordre (démonstration)', 'DEMO-' || d.n
-  from demo_staff d join public.employees e on e.last_name = d.last_name and e.first_name = d.first_name join public.positions p on p.id = e.position_id
-  where p.requires_license and d.n not in (13, 19);
+  select e.organization_id, e.facility_id, e.id, 'LICENSE', 'Inscription à l''ordre (démonstration)', 'DEMO-' || a.n
+  from demo_staff a join public.employees e on e.last_name = a.last_name and e.first_name = a.first_name join public.positions p on p.id = e.position_id
+  where p.requires_license and a.n not in (13, 19);
 end;
 $$;
 drop table demo_staff;
