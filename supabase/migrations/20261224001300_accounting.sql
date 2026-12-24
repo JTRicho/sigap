@@ -5,9 +5,9 @@
 --     l'organisation ; chaque écriture porte son établissement.
 --   * Les documents (factures, encaissements, dispenses, écarts de caisse, factures des fournisseurs) passent en
 --     comptabilité tout seuls, APRÈS coup : rien ici ne s'exécute pendant l'encaissement, donc une erreur
---     comptable ne bloque jamais la caisse. L'opération attend dans « à comptabiliser », avec la raison.
+--     comptable n'empêche jamais d'encaisser. L'opération attend dans « à comptabiliser », avec la raison.
 --   * La caisse passe en comptabilité quand le directeur financier a validé la clôture de la session.
---   * Une écriture est équilibrée ou n'existe pas. Validée, elle ne change plus : elle se contre-passe.
+--   * Une écriture est équilibrée ou n'existe pas. Validée, elle ne change plus : elle s'annule en négatif.
 --   * Un mois clos ne reçoit plus rien ; un document en retard s'inscrit au premier jour ouvert suivant.
 --   * Le comptable saisit les écritures manuelles, le directeur financier les valide (jamais les siennes).
 -- Toute écriture en base passe par les fonctions ci-dessous ; elles prennent d'abord app.lock_accounting().
@@ -68,6 +68,7 @@ create table public.accounting_accounts (
 comment on table public.accounting_accounts is 'Plan comptable de l''organisation (SYSCOHADA révisé, à compléter par la clinique).';
 
 create table public.accounting_mappings (
+  id              uuid        not null default gen_random_uuid() unique,
   organization_id uuid        not null references public.organizations (id),
   code            varchar(50) not null check (code ~ '^[A-Z][A-Z0-9_]*$'),
   account_id      uuid        not null,
@@ -112,8 +113,8 @@ create table public.fiscal_years (
   updated_by      uuid,
   constraint fiscal_years_code_unique unique (organization_id, code),
   constraint fiscal_years_same_org unique (id, organization_id),
-  -- Le premier exercice peut commencer en cours d'année ; tous finissent le 31 décembre.
-  constraint fiscal_years_calendar check (extract(year from start_date)::text = code and end_date = make_date(code::int, 12, 31))
+  -- L'exercice est l'année civile, même quand la tenue dans SIGAP démarre en cours d'année (ses mois commencent alors au départ).
+  constraint fiscal_years_calendar check (start_date = make_date(code::int, 1, 1) and end_date = make_date(code::int, 12, 31))
 );
 comment on table public.fiscal_years is 'Exercices comptables (année civile).';
 
@@ -230,10 +231,6 @@ create unique index accounting_entries_source_unique on public.accounting_entrie
 -- Une écriture n'est contre-passée qu'une fois.
 create unique index accounting_entries_one_reversal on public.accounting_entries (reversal_of_entry_id)
   where reversal_of_entry_id is not null and status in ('TO_VALIDATE', 'POSTED');
--- La même pièce ne se saisit pas deux fois dans un journal, la même année.
-create unique index accounting_entries_one_document on public.accounting_entries
-  (organization_id, facility_id, journal_id, fiscal_year_id, (upper(btrim(document_reference))))
-  where origin = 'MANUAL' and reversal_of_entry_id is null and reversed_by_entry_id is null and status in ('TO_VALIDATE', 'POSTED');
 create index accounting_entries_date_idx on public.accounting_entries (organization_id, entry_date, entry_number);
 create index accounting_entries_period_idx on public.accounting_entries (accounting_period_id, status);
 create index accounting_entries_facility_idx on public.accounting_entries (facility_id, status);
@@ -247,16 +244,17 @@ create table public.accounting_entry_lines (
   auxiliary_type      varchar(10)  check (auxiliary_type in ('PATIENT', 'INSURER', 'SUPPLIER')),
   auxiliary_id        uuid,
   description         varchar(200),
-  -- Francs entiers.
-  debit               bigint       not null default 0 check (debit >= 0),
-  credit              bigint       not null default 0 check (credit >= 0),
+  -- Francs entiers. Négatifs seulement pour annuler une écriture : une erreur se corrige par inscription en négatif
+  -- (AUDCIF, article 20), sans gonfler les mouvements du compte.
+  debit               bigint       not null default 0,
+  credit              bigint       not null default 0,
   created_at          timestamptz  not null default now(),
   constraint accounting_entry_lines_number_unique unique (accounting_entry_id, line_number),
   constraint accounting_entry_lines_entry
     foreign key (accounting_entry_id, organization_id) references public.accounting_entries (id, organization_id),
   constraint accounting_entry_lines_account
     foreign key (account_id, organization_id) references public.accounting_accounts (id, organization_id),
-  constraint accounting_entry_lines_one_side check ((debit > 0) <> (credit > 0)),
+  constraint accounting_entry_lines_one_side check ((debit <> 0) <> (credit <> 0)),
   constraint accounting_entry_lines_auxiliary check (num_nonnulls(auxiliary_type, auxiliary_id) in (0, 2))
 );
 comment on table public.accounting_entry_lines is 'Lignes d''écriture : un compte, un débit OU un crédit, et le tiers pour un compte collectif.';
@@ -274,6 +272,25 @@ create table public.accounting_posting_errors (
   primary key (source_type, source_id, source_event)
 );
 comment on table public.accounting_posting_errors is 'Pourquoi un document n''a pas pu passer en comptabilité (lu par accounting_to_post).';
+
+-- Document d'avant le départ que le comptable a rattaché aux soldes de départ : il ne passe pas en comptabilité.
+create table public.accounting_opening_documents (
+  id              uuid primary key default gen_random_uuid(),
+  organization_id uuid         not null references public.organizations (id),
+  facility_id     uuid         not null,
+  source_type     varchar(20)  not null check (source_type in ('INVOICE', 'SUPPLIER_INVOICE')),
+  source_id       uuid         not null,
+  source_event    varchar(10)  not null check (source_event in ('POST', 'CANCEL')),
+  reason          varchar(300) not null,
+  created_at      timestamptz  not null default now(),
+  created_by      uuid         default auth.uid(),
+  constraint accounting_opening_documents_unique unique (source_type, source_id, source_event),
+  constraint accounting_opening_documents_facility
+    foreign key (facility_id, organization_id) references public.facilities (id, organization_id)
+);
+comment on table public.accounting_opening_documents is
+  'Documents d''avant le départ, ou leur annulation, traités dans les soldes de départ : qui l''a dit et pourquoi.';
+create index accounting_opening_documents_facility_idx on public.accounting_opening_documents (facility_id);
 
 -- -----------------------------------------------------------------------------
 -- Garde-fous
@@ -325,18 +342,23 @@ language plpgsql
 set search_path = ''
 as $$
 declare
-  v_account public.accounting_accounts;
+  v_account  public.accounting_accounts;
+  v_reversal boolean;
 begin
   if tg_op <> 'INSERT' then
     raise exception 'Une ligne d''écriture ne se modifie pas et ne s''efface pas : contre-passez l''écriture.' using errcode = '22023';
   end if;
-  if not exists (select 1 from public.accounting_entries e where e.id = new.accounting_entry_id and e.created_at = now()) then
+  select e.reversal_of_entry_id is not null into v_reversal from public.accounting_entries e
+  where e.id = new.accounting_entry_id and e.created_at = now();
+  if not found then
     raise exception 'On n''ajoute pas de ligne à une écriture déjà enregistrée.' using errcode = '22023';
+  end if;
+  if (new.debit < 0 or new.credit < 0) <> v_reversal then
+    raise exception 'Un montant négatif ne sert qu''à annuler une écriture.' using errcode = '22023';
   end if;
   select a.* into v_account from public.accounting_accounts a where a.id = new.account_id for share;
   -- Une contre-passation reprend les comptes d'origine, même désactivés depuis.
-  if not (v_account.allows_posting and v_account.is_active)
-     and not exists (select 1 from public.accounting_entries e where e.id = new.accounting_entry_id and e.reversal_of_entry_id is not null) then
+  if not (v_account.allows_posting and v_account.is_active) and not v_reversal then
     raise exception 'Le compte % (%) ne reçoit pas d''écriture.', v_account.account_number, v_account.account_name using errcode = '22023';
   end if;
   if new.auxiliary_type is distinct from v_account.auxiliary_type then
@@ -368,10 +390,31 @@ create trigger guard_change before insert or update or delete on public.accounti
 create trigger guard_truncate before truncate on public.accounting_entry_lines
   for each statement execute function app.guard_accounting_line();
 
--- Débit = crédit, vérifié à la fin de la transaction, d'où que vienne l'écriture.
+-- Un compte qui a des écritures garde son numéro et sa nature : ils donnent leur sens aux écritures passées.
+create or replace function app.guard_accounting_account()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (new.organization_id, new.account_number, new.allows_posting) is distinct from (old.organization_id, old.account_number, old.allows_posting)
+     or new.auxiliary_type is distinct from old.auxiliary_type then
+    if exists (select 1 from public.accounting_entry_lines l where l.account_id = old.id) then
+      raise exception 'Ce compte a déjà des écritures : seuls son nom et son activité changent.' using errcode = '22023';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+create trigger guard_change before update on public.accounting_accounts
+  for each row execute function app.guard_accounting_account();
+
+-- Débit = crédit, vérifié à la fin de la transaction, d'où que vienne l'écriture. Security definer : à ce moment-là,
+-- le contrôle ne doit pas dépendre de ce que la personne connectée a le droit de lire.
 create or replace function app.check_entry_balanced()
 returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
@@ -394,7 +437,10 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'fiscal_years', 'accounting_periods'] loop
+  execute 'create trigger audit after insert or update or delete on public.accounting_opening_documents
+             for each row execute function app.audit_row(''accounting'')';
+  foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'fiscal_years', 'accounting_periods',
+                           'accounting_opening_documents'] loop
     execute format('create trigger set_created_by before insert on public.%I for each row execute function app.set_created_by()', t);
   end loop;
   foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'fiscal_years', 'accounting_periods', 'accounting_entries'] loop
@@ -413,7 +459,8 @@ declare
   t text;
 begin
   foreach t in array array['accounting_settings', 'accounting_accounts', 'accounting_mappings', 'accounting_journals', 'fiscal_years', 'accounting_periods',
-                           'accounting_journal_counters', 'accounting_entries', 'accounting_entry_lines', 'accounting_posting_errors'] loop
+                           'accounting_journal_counters', 'accounting_entries', 'accounting_entry_lines', 'accounting_posting_errors',
+                           'accounting_opening_documents'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     if t not in ('accounting_journal_counters', 'accounting_posting_errors') then
@@ -428,6 +475,9 @@ begin
 end;
 $$;
 create policy accounting_entries_select on public.accounting_entries
+  for select to authenticated
+  using (organization_id = (select app.current_organization_id()) and app.has_permission('accounting.view', facility_id));
+create policy accounting_opening_documents_select on public.accounting_opening_documents
   for select to authenticated
   using (organization_id = (select app.current_organization_id()) and app.has_permission('accounting.view', facility_id));
 create policy accounting_entry_lines_select on public.accounting_entry_lines
@@ -547,6 +597,10 @@ begin
   join public.accounting_accounts a on a.id = (l.value ->> 'account_id')::uuid and a.organization_id = p_org
   -- Les lignes automatiques à zéro (pas de part assureur, pas de TVA) disparaissent.
   where coalesce((l.value ->> 'debit')::bigint, 0) <> 0 or coalesce((l.value ->> 'credit')::bigint, 0) <> 0;
+  -- Contrôlé ici aussi : un document déséquilibré échoue seul, sans annuler tout le passage au moment du commit.
+  if (select count(*) < 2 or sum(l.debit) <> sum(l.credit) from public.accounting_entry_lines l where l.accounting_entry_id = v_entry.id) then
+    raise exception 'Écriture déséquilibrée pour % : elle n''est pas enregistrée.', p_reference using errcode = '23514';
+  end if;
   return v_entry;
 end;
 $$;
@@ -568,7 +622,7 @@ begin
 end;
 $$;
 
--- Lignes d'une écriture, débit et crédit échangés.
+-- Lignes d'une écriture, en négatif : même compte, même côté, montant opposé.
 create or replace function app.reversed_lines(p_entry_id uuid)
 returns jsonb
 language sql
@@ -576,14 +630,15 @@ stable
 set search_path = ''
 as $$
   select jsonb_agg(jsonb_build_object('account_id', l.account_id, 'auxiliary_id', l.auxiliary_id, 'description', l.description,
-                                      'debit', l.credit, 'credit', l.debit) order by l.line_number)
+                                      'debit', -l.debit, 'credit', -l.credit) order by l.line_number)
   from public.accounting_entry_lines l where l.accounting_entry_id = p_entry_id
 $$;
 
 -- -----------------------------------------------------------------------------
 -- Documents à comptabiliser
 -- -----------------------------------------------------------------------------
--- Tout document prêt et pas encore passé. needs_account : le comptable choisit d'abord la charge.
+-- Tout document prêt et pas encore passé. needs_account : le comptable choisit d'abord la charge, ou rattache le document
+-- aux soldes de départ.
 -- La caisse (factures, encaissements, dispenses, écart) attend la validation de sa session.
 create or replace function app.accounting_sources(p_org uuid)
 returns table (facility_id uuid, source_type text, source_id uuid, source_event text, operation_date date, reference text, amount bigint,
@@ -616,7 +671,7 @@ as $$
     union all
     -- Datée d'avant le départ mais acceptée après : elle n'est peut-être pas dans les soldes de départ, le comptable décide.
     select f.facility_id, 'SUPPLIER_INVOICE', f.id, 'POST', greatest(f.invoice_date, s.start_date), f.invoice_number::text, f.total_amount::bigint,
-           f.invoice_date < s.start_date or o.id is null or o.kind <> 'HEALTH'
+           f.invoice_date < s.start_date or f.deduction > 0 or o.id is null or o.kind <> 'HEALTH'
              or exists (select 1 from public.supplier_invoice_items l where l.supplier_invoice_id = f.id and l.purchase_order_item_id is null), 5
     from s, public.supplier_invoices f left join public.purchase_orders o on o.id = f.purchase_order_id
     where f.organization_id = p_org and f.status = 'APPROVED'
@@ -640,12 +695,32 @@ as $$
       where e.source_type = 'SUPPLIER_INVOICE' and f.id = e.source_id and f.status = 'CANCELLED'
     ) d on true
     where e.organization_id = p_org and e.source_event = 'POST' and e.reversed_by_entry_id is null
+  ), opening_cancelled as (
+    -- Document compris dans les soldes de départ et annulé depuis : rien ne peut passer seul, le comptable corrige le solde.
+    select i.facility_id, 'INVOICE', i.id, 'CANCEL', (i.cancelled_at at time zone s.timezone)::date, i.invoice_number::text, i.total_amount::bigint, true, 6
+    from s, public.invoices i
+    where i.organization_id = p_org and i.status = 'CANCELLED' and i.invoice_date < s.start_date and i.total_amount > 0
+      and (i.cancelled_at at time zone s.timezone)::date >= s.start_date
+    union all
+    select f.facility_id, 'SUPPLIER_INVOICE', f.id, 'CANCEL', (f.ended_at at time zone s.timezone)::date, f.invoice_number::text, f.total_amount::bigint, true, 6
+    from s, public.supplier_invoices f
+    where f.organization_id = p_org and f.status = 'CANCELLED' and f.invoice_date < s.start_date and f.approved_at is not null
+      and (f.ended_at at time zone s.timezone)::date >= s.start_date
+      and ((f.approved_at at time zone s.timezone)::date < s.start_date
+           or exists (select 1 from public.accounting_opening_documents x
+                      where x.source_type = 'SUPPLIER_INVOICE' and x.source_id = f.id and x.source_event = 'POST'))
+  ), pending as (
+    select d.* from docs d
+    where not exists (select 1 from public.accounting_entries e
+                      where e.source_type = d.source_type and e.source_id = d.source_id and e.source_event = 'POST')
+    union all
+    select * from cancelled
+    union all
+    select * from opening_cancelled
   )
-  select d.* from docs d
-  where not exists (select 1 from public.accounting_entries e
-                    where e.source_type = d.source_type and e.source_id = d.source_id and e.source_event = 'POST')
-  union all
-  select * from cancelled
+  select p.* from pending p
+  where not exists (select 1 from public.accounting_opening_documents x
+                    where x.source_type = p.source_type and x.source_id = p.source_id and x.source_event = p.source_event)
 $$;
 
 -- Passe UN document. p_charges = [{account_id, amount, description}] : répartition choisie par le comptable (fournisseur).
@@ -719,11 +794,13 @@ begin
         jsonb_build_object('account_id', app.mapped_account(p_org, 'PATIENTS'), 'auxiliary_id', v_payment.patient_id, 'credit', v_payment.amount)),
       'AUTO', 'POSTED', p_type, p_id, p_event, null, null, null);
   when 'WAIVER' then
+    -- La facture d'abord, comme à la caisse : pas d'interblocage avec son annulation.
+    select i.* into v_invoice from public.invoices i
+    where i.id = (select w.invoice_id from public.invoice_waivers w where w.id = p_id) for share;
     select w.* into v_waiver from public.invoice_waivers w where w.id = p_id for share;
     if v_waiver.status <> 'GRANTED' then
       raise exception 'Cette dispense vient d''être annulée.' using errcode = '40001';
     end if;
-    select i.* into v_invoice from public.invoices i where i.id = v_waiver.invoice_id;
     v_entry := app.insert_entry(p_org, v_waiver.facility_id, 'OD', v_date, p_operation_date, v_invoice.invoice_number,
       'Dispense de paiement, facture ' || v_invoice.invoice_number, jsonb_build_array(
         jsonb_build_object('account_id', app.mapped_account(p_org, 'WAIVERS'), 'debit', v_waiver.amount),
@@ -731,7 +808,10 @@ begin
       'AUTO', 'POSTED', p_type, p_id, p_event, null, null, null);
   when 'CASH_SESSION' then
     select c.* into v_session from public.cash_sessions c where c.id = p_id;
-    v_treasury := app.mapped_account(p_org, 'CASH');
+    -- Le même compte que les encaissements en espèces.
+    select 'PAYMENT_' || m.code into v_code from public.payment_methods m
+    where m.organization_id = p_org and m.method_type = 'CASH' order by m.is_active desc, m.code limit 1;
+    v_treasury := app.mapped_account(p_org, coalesce(v_code, 'CASH'));
     v_entry := app.insert_entry(p_org, v_session.facility_id, 'CA', v_date, p_operation_date,
       'Clôture du ' || to_char(p_operation_date, 'DD/MM/YYYY'),
       case when v_session.cash_difference < 0 then 'Manque à la clôture de caisse' else 'Excédent à la clôture de caisse' end,
@@ -750,8 +830,8 @@ begin
     select x.recover_vat into v_vat from public.accounting_settings x where x.organization_id = p_org;
     v_lines := coalesce(p_charges, jsonb_build_array(jsonb_build_object('account_id', app.mapped_account(p_org, 'HEALTH_PURCHASES'),
                                                                         'debit', app.supplier_invoice_cost(v_bill, v_vat))));
-    if v_vat and v_bill.tax_amount > 0 then
-      v_lines := v_lines || jsonb_build_array(jsonb_build_object('account_id', app.mapped_account(p_org, 'VAT_DEDUCTIBLE'), 'debit', v_bill.tax_amount::bigint));
+    if app.supplier_invoice_vat(v_bill, v_vat) > 0 then
+      v_lines := v_lines || jsonb_build_array(jsonb_build_object('account_id', app.mapped_account(p_org, 'VAT_DEDUCTIBLE'), 'debit', app.supplier_invoice_vat(v_bill, v_vat)));
     end if;
     if v_bill.aib_amount > 0 then
       v_lines := v_lines || jsonb_build_array(jsonb_build_object('account_id', app.mapped_account(p_org, 'AIB'), 'debit', v_bill.aib_amount::bigint));
@@ -765,6 +845,19 @@ begin
 end;
 $$;
 
+-- TVA récupérée d'une facture. Une remise ou un acompte se déduit taxes comprises : la TVA baisse dans la même proportion.
+create or replace function app.supplier_invoice_vat(p_invoice public.supplier_invoices, p_recover_vat boolean)
+returns bigint
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when not p_recover_vat then 0
+              when p_invoice.deduction = 0 then p_invoice.tax_amount
+              else least(p_invoice.tax_amount, round(p_invoice.tax_amount * (p_invoice.total_amount - p_invoice.aib_amount)
+                                                     / (p_invoice.total_amount - p_invoice.aib_amount + p_invoice.deduction))) end::bigint
+$$;
+
 -- Part d'une facture de fournisseur qui est une charge : tout, sauf l'AIB (avance d'impôt) et la TVA récupérée.
 create or replace function app.supplier_invoice_cost(p_invoice public.supplier_invoices, p_recover_vat boolean)
 returns bigint
@@ -772,7 +865,7 @@ language sql
 immutable
 set search_path = ''
 as $$
-  select (p_invoice.total_amount - p_invoice.aib_amount - case when p_recover_vat then p_invoice.tax_amount else 0 end)::bigint
+  select (p_invoice.total_amount - p_invoice.aib_amount)::bigint - app.supplier_invoice_vat(p_invoice, p_recover_vat)
 $$;
 
 -- Passe tout ce qui est prêt. Un document en échec n'arrête pas les autres : sa raison est gardée.
@@ -789,10 +882,10 @@ begin
   perform app.lock_accounting(p_org);
   for v_rec in
     select s.* from app.accounting_sources(p_org) s
+    left join public.accounting_posting_errors x on x.source_type = s.source_type and x.source_id = s.source_id and x.source_event = s.source_event
     where not s.needs_account and (p_facility_id is null or s.facility_id = p_facility_id)
-    -- Dans l'ordre des dates ; les échecs connus après les autres, pour ne pas les bloquer.
-    order by exists (select 1 from public.accounting_posting_errors x where x.source_type = s.source_type and x.source_id = s.source_id
-                       and x.source_event = s.source_event), s.operation_date, s.rank, s.reference
+    -- Dans l'ordre des dates ; les échecs connus après les autres, le plus ancien essai d'abord, pour que chacun ait son tour.
+    order by x.attempted_at nulls first, s.operation_date, s.rank, s.reference
     limit p_limit
   loop
     begin
@@ -822,7 +915,12 @@ declare
   v_org uuid;
 begin
   for v_org in select s.organization_id from public.accounting_settings s join public.organizations o on o.id = s.organization_id and o.status = 'ACTIVE' loop
-    perform app.run_posting(v_org, null, 500);
+    begin
+      perform app.run_posting(v_org, null, 500);
+    exception when others then
+      -- Une organisation en échec n'arrête pas les autres.
+      raise warning 'Passage comptable impossible pour l''organisation % (%)', v_org, sqlstate;
+    end;
   end loop;
 end;
 $$;
@@ -845,7 +943,9 @@ begin
     ('12', 'Report à nouveau', false, null), ('121', 'Report à nouveau créditeur', true, null), ('129', 'Report à nouveau débiteur', true, null),
     ('13', 'Résultat net de l''exercice', false, null), ('131', 'Résultat net : bénéfice', true, null), ('139', 'Résultat net : perte', true, null),
     ('14', 'Subventions d''investissement', true, null),
+    ('15', 'Provisions réglementées et fonds assimilés', false, null),
     ('16', 'Emprunts et dettes assimilées', false, null), ('162', 'Emprunts auprès des établissements de crédit', true, null), ('168', 'Autres emprunts et dettes assimilées', true, null),
+    ('17', 'Dettes de location-acquisition', false, null), ('18', 'Dettes liées à des participations et comptes de liaison des établissements', false, null),
     ('19', 'Provisions pour risques et charges', true, null),
     ('21', 'Immobilisations incorporelles', false, null), ('213', 'Logiciels et sites internet', true, null),
     ('22', 'Terrains', true, null),
@@ -853,9 +953,14 @@ begin
     ('24', 'Matériel, mobilier et actifs biologiques', false, null), ('241', 'Matériel et outillage', false, null), ('2411', 'Matériel médical', true, null),
     ('244', 'Matériel et mobilier', false, null), ('2441', 'Matériel de bureau', true, null), ('2442', 'Matériel informatique', true, null), ('2444', 'Mobilier de bureau', true, null),
     ('245', 'Matériel de transport', true, null),
+    ('25', 'Avances et acomptes versés sur immobilisations', false, null), ('26', 'Titres de participation', false, null),
     ('27', 'Autres immobilisations financières', false, null), ('275', 'Dépôts et cautionnements versés', true, null),
     ('28', 'Amortissements', false, null), ('281', 'Amortissements des immobilisations incorporelles', true, null), ('283', 'Amortissements des bâtiments et installations', true, null), ('284', 'Amortissements du matériel', true, null),
+    ('29', 'Dépréciations des immobilisations', false, null),
+    ('31', 'Marchandises', false, null), ('32', 'Matières premières et fournitures liées', false, null),
     ('33', 'Autres approvisionnements', false, null), ('331', 'Matières consommables', false, null), ('3311', 'Stock de médicaments et consommables médicaux', true, null), ('334', 'Stock de fournitures de bureau', true, null),
+    ('34', 'Produits en cours', false, null), ('35', 'Services en cours', false, null), ('36', 'Produits finis', false, null), ('37', 'Produits intermédiaires et résiduels', false, null),
+    ('38', 'Stocks en cours de route, en consignation ou en dépôt', false, null), ('39', 'Dépréciations des stocks', false, null),
     ('40', 'Fournisseurs et comptes rattachés', false, null), ('401', 'Fournisseurs, dettes en compte', false, null), ('4011', 'Fournisseurs', true, 'SUPPLIER'),
     ('408', 'Fournisseurs, factures non parvenues', true, null), ('409', 'Fournisseurs débiteurs', false, null), ('4091', 'Fournisseurs, avances et acomptes versés', true, 'SUPPLIER'),
     ('41', 'Clients et comptes rattachés', false, null), ('411', 'Clients', false, null), ('4111', 'Clients', false, null), ('41111', 'Patients', true, 'PATIENT'), ('41112', 'Assureurs', true, 'INSURER'),
@@ -866,24 +971,29 @@ begin
     ('443', 'État, TVA facturée', false, null), ('4432', 'TVA facturée sur prestations de services', true, null), ('444', 'État, TVA due ou crédit de TVA', true, null),
     ('445', 'État, TVA récupérable', false, null), ('4452', 'TVA récupérable sur achats', true, null),
     ('447', 'État, impôts retenus à la source', true, null), ('449', 'État, créances et dettes diverses', false, null), ('4492', 'État, avances et acomptes versés sur impôts (AIB)', true, null),
+    ('45', 'Organismes internationaux', false, null),
     ('46', 'Apporteurs, associés et groupe', false, null), ('462', 'Associés, comptes courants', true, null),
     ('47', 'Débiteurs et créditeurs divers', false, null), ('471', 'Débiteurs et créditeurs divers', true, null), ('476', 'Charges constatées d''avance', true, null), ('477', 'Produits constatés d''avance', true, null),
     ('48', 'Créances et dettes hors activités ordinaires', false, null), ('481', 'Fournisseurs d''investissements', true, null), ('485', 'Créances sur cessions d''immobilisations', true, null),
     ('49', 'Dépréciations et provisions (tiers)', false, null), ('491', 'Dépréciations des comptes clients', true, null),
+    ('50', 'Titres de placement', false, null),
     ('51', 'Valeurs à encaisser', false, null), ('513', 'Chèques à encaisser', true, null), ('515', 'Cartes de crédit à encaisser', true, null),
     ('52', 'Banques', false, null), ('521', 'Banques locales', false, null), ('5211', 'Banque principale', true, null),
+    ('53', 'Établissements financiers et assimilés', false, null), ('54', 'Instruments de trésorerie', false, null),
     ('55', 'Instruments de monnaie électronique', false, null), ('552', 'Monnaie électronique, téléphone portable', true, null),
+    ('56', 'Banques, crédits de trésorerie et d''escompte', false, null),
     ('57', 'Caisse', false, null), ('571', 'Caisse siège social', false, null), ('5711', 'Caisse en francs CFA', true, null),
     ('58', 'Régies d''avances et virements internes', false, null), ('585', 'Virements de fonds', true, null),
+    ('59', 'Dépréciations et provisions pour risques à court terme', false, null),
     ('60', 'Achats et variations de stocks', false, null), ('603', 'Variations des stocks de biens achetés', false, null), ('6033', 'Variations des stocks d''autres approvisionnements', true, null),
     ('604', 'Achats stockés de matières et fournitures consommables', false, null), ('6041', 'Matières consommables', false, null), ('60411', 'Médicaments et consommables médicaux', true, null),
     ('6043', 'Produits d''entretien', true, null), ('6047', 'Fournitures de bureau', true, null),
     ('605', 'Autres achats', false, null), ('6051', 'Eau', true, null), ('6052', 'Électricité', true, null), ('6053', 'Autres énergies (carburant, gaz)', true, null), ('6056', 'Petit matériel et outillage', true, null),
     ('6057', 'Études et prestations de services', true, null), ('6058', 'Travaux, matériels et équipements', true, null),
     ('61', 'Transports', false, null), ('618', 'Autres frais de transport', true, null),
-    ('62', 'Services extérieurs', false, null), ('622', 'Locations et charges locatives', true, null), ('624', 'Entretien, réparations et maintenance', true, null), ('625', 'Primes d''assurance', true, null),
+    ('62', 'Services extérieurs', false, null), ('621', 'Sous-traitance générale', true, null), ('622', 'Locations et charges locatives', true, null), ('624', 'Entretien, réparations et maintenance', true, null), ('625', 'Primes d''assurance', true, null),
     ('626', 'Études, recherches et documentation', true, null), ('627', 'Publicité, publications, relations publiques', true, null), ('628', 'Frais de télécommunications', true, null),
-    ('63', 'Autres services extérieurs', false, null), ('631', 'Frais bancaires', true, null), ('632', 'Honoraires et rémunérations d''intermédiaires', true, null), ('633', 'Frais de formation du personnel', true, null),
+    ('63', 'Autres services extérieurs', false, null), ('631', 'Frais bancaires', true, null), ('632', 'Rémunérations d''intermédiaires et de conseils (honoraires)', true, null), ('633', 'Frais de formation du personnel', true, null),
     ('634', 'Redevances pour brevets, licences et logiciels', true, null), ('637', 'Rémunérations de personnel extérieur', true, null), ('638', 'Autres charges externes', true, null),
     ('64', 'Impôts et taxes', false, null), ('641', 'Impôts et taxes directs', true, null), ('645', 'Impôts et taxes indirects', true, null), ('646', 'Droits d''enregistrement et timbre', true, null), ('647', 'Pénalités et amendes fiscales', true, null),
     ('65', 'Autres charges', false, null), ('651', 'Pertes sur créances', false, null), ('6511', 'Pertes sur créances clients', false, null), ('65111', 'Dispenses de paiement accordées', true, null), ('65112', 'Créances irrécouvrables', true, null),
@@ -898,11 +1008,13 @@ begin
     ('70616', 'Laboratoire', true, null), ('70617', 'Imagerie', true, null), ('70618', 'Hospitalisation', true, null), ('70619', 'Autres prestations', true, null),
     ('707', 'Produits accessoires', true, null),
     ('71', 'Subventions d''exploitation', true, null),
+    ('72', 'Production immobilisée', false, null), ('73', 'Variations des stocks de biens et de services produits', false, null),
     ('75', 'Autres produits', false, null), ('758', 'Produits divers', false, null), ('7588', 'Autres produits divers', false, null), ('75881', 'Excédents de caisse', true, null), ('75888', 'Produits divers', true, null),
     ('759', 'Reprises de dépréciations à court terme', true, null),
     ('77', 'Revenus financiers et produits assimilés', true, null), ('78', 'Transferts de charges', true, null), ('79', 'Reprises de provisions et de dépréciations', true, null),
     ('81', 'Valeurs comptables des cessions d''immobilisations', true, null), ('82', 'Produits des cessions d''immobilisations', true, null), ('83', 'Charges hors activités ordinaires', true, null),
-    ('84', 'Produits hors activités ordinaires', true, null), ('87', 'Participation des travailleurs', true, null), ('89', 'Impôts sur le résultat', true, null)
+    ('84', 'Produits hors activités ordinaires', true, null), ('85', 'Dotations hors activités ordinaires', false, null), ('86', 'Reprises hors activités ordinaires', false, null),
+    ('87', 'Participation des travailleurs', true, null), ('88', 'Subventions d''équilibre', false, null), ('89', 'Impôts sur le résultat', true, null)
   ) as v (number, name, posting, aux)
   on conflict (organization_id, account_number) do nothing;
 
@@ -925,6 +1037,7 @@ begin
 end;
 $$;
 
+-- L'exercice couvre l'année ; ses mois commencent à p_start.
 create or replace function app.create_fiscal_year(p_org uuid, p_start date)
 returns public.fiscal_years
 language plpgsql
@@ -934,7 +1047,7 @@ declare
   v_year public.fiscal_years;
 begin
   insert into public.fiscal_years (organization_id, code, start_date, end_date)
-  values (p_org, extract(year from p_start)::text, p_start, make_date(extract(year from p_start)::int, 12, 31))
+  values (p_org, extract(year from p_start)::text, make_date(extract(year from p_start)::int, 1, 1), make_date(extract(year from p_start)::int, 12, 31))
   returning * into v_year;
   insert into public.accounting_periods (organization_id, fiscal_year_id, period_number, start_date, end_date)
   select p_org, v_year.id, m, greatest(p_start, make_date(v_year.code::int, m, 1)), (make_date(v_year.code::int, m, 1) + interval '1 month - 1 day')::date
@@ -951,7 +1064,7 @@ begin
     select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
       and p.proname in ('guard_accounting_entry', 'guard_accounting_line', 'accounting_auxiliary_exists', 'check_entry_balanced', 'lock_accounting',
                         'accounting_mapping_rule', 'mapped_account', 'accounting_open_date', 'insert_entry', 'next_entry_number', 'reversed_lines',
-                        'accounting_sources', 'post_source', 'supplier_invoice_cost', 'run_posting', 'post_all_pending_entries', 'install_accounting',
+                        'accounting_sources', 'post_source', 'supplier_invoice_cost', 'supplier_invoice_vat', 'guard_accounting_account', 'run_posting', 'post_all_pending_entries', 'install_accounting',
                         'create_fiscal_year')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
@@ -998,8 +1111,10 @@ begin
     raise exception 'Vous n''avez pas le droit de démarrer la comptabilité.' using errcode = '42501';
   end if;
   perform app.lock_accounting(v_org);
-  if exists (select 1 from public.accounting_settings s where s.organization_id = v_org) then
-    raise exception 'La comptabilité est déjà démarrée.' using errcode = '22023';
+  -- Une date de départ erronée se corrige tant que rien n'est enregistré.
+  if exists (select 1 from public.accounting_entries e where e.organization_id = v_org)
+     or exists (select 1 from public.accounting_opening_documents x where x.organization_id = v_org) then
+    raise exception 'La comptabilité a déjà des écritures : sa date de départ ne change plus.' using errcode = '22023';
   end if;
   v_today := app.org_today(v_org);
   if p_start_date is null or p_start_date > v_today or p_start_date < make_date(extract(year from v_today)::int - 1, 1, 1)
@@ -1007,7 +1122,12 @@ begin
     raise exception 'La comptabilité démarre le premier jour d''un mois, cette année ou l''année dernière.' using errcode = '22023';
   end if;
   perform app.install_accounting(v_org);
-  insert into public.accounting_settings (organization_id, start_date) values (v_org, p_start_date) returning * into v_row;
+  delete from public.accounting_periods p where p.organization_id = v_org;
+  delete from public.fiscal_years y where y.organization_id = v_org;
+  delete from public.accounting_posting_errors x where x.organization_id = v_org;
+  insert into public.accounting_settings (organization_id, start_date) values (v_org, p_start_date)
+  on conflict (organization_id) do update set start_date = excluded.start_date
+  returning * into v_row;
   perform app.create_fiscal_year(v_org, p_start_date);
   if extract(year from p_start_date) < extract(year from v_today) then
     perform app.create_fiscal_year(v_org, make_date(extract(year from v_today)::int, 1, 1));
@@ -1017,7 +1137,7 @@ begin
 end;
 $$;
 comment on function public.start_accounting is
-  'Installe le plan comptable et ouvre le premier exercice (accounting.close, toute l''organisation). Les opérations d''avant cette date restent dans les soldes de départ.';
+  'Installe le plan comptable et ouvre le premier exercice (accounting.close, toute l''organisation). Les opérations d''avant cette date restent dans les soldes de départ. La date se corrige tant qu''il n''y a pas d''écriture.';
 
 create or replace function public.open_fiscal_year()
 returns public.fiscal_years
@@ -1067,11 +1187,14 @@ begin
     raise exception 'Clôturez d''abord les mois précédents.' using errcode = '22023';
   end if;
   select count(*) into v_count from public.cash_sessions c join public.organizations o on o.id = c.organization_id
-  where c.organization_id = v_org and c.status <> 'VALIDATED' and (c.opened_at at time zone o.timezone)::date <= v_row.end_date;
+  where c.organization_id = v_org and c.status <> 'VALIDATED' and (c.opened_at at time zone o.timezone)::date <= v_row.end_date
+    -- Close avant le départ : elle appartient aux soldes de départ.
+    and (c.closed_at is null or (c.closed_at at time zone o.timezone)::date
+                                >= (select x.start_date from public.accounting_settings x where x.organization_id = v_org));
   if v_count > 0 then
     raise exception 'Des sessions de caisse de ce mois ne sont pas encore validées (%).', v_count using errcode = '22023';
   end if;
-  perform app.run_posting(v_org, null, 5000);
+  perform app.run_posting(v_org, null, 1000);
   select count(*), min(s.reference) into v_count, v_example from app.accounting_sources(v_org) s where s.operation_date <= v_row.end_date;
   if v_count > 0 then
     raise exception 'Des documents de ce mois attendent encore d''être comptabilisés (%, dont %).', v_count, v_example using errcode = '22023';
@@ -1139,6 +1262,7 @@ declare
   v_number text := app.clean_text(p_account_number);
   v_name   text := app.optional_text(p_account_name, 150, 'Nom du compte');
   v_row    public.accounting_accounts;
+  v_other  text;
 begin
   if v_number is null or v_number !~ '^[1-8][0-9]{1,9}$' then
     raise exception 'Un numéro de compte a de 2 à 10 chiffres et commence par 1 à 8.' using errcode = '22023';
@@ -1155,12 +1279,22 @@ begin
                      and starts_with(v_number, a.account_number)) then
       raise exception 'Le compte % ne prolonge aucun compte du plan.', v_number using errcode = '22023';
     end if;
+    select a.account_number into v_other from public.accounting_accounts a
+    where a.organization_id = v_org and a.allows_posting and a.account_number <> v_number and starts_with(v_number, a.account_number) limit 1;
+    if v_other is not null then
+      raise exception 'Le compte % reçoit des écritures : il ne se subdivise pas. Faites-en d''abord un compte de regroupement, ou créez un compte à côté.', v_other
+        using errcode = '22023';
+    end if;
     begin
       insert into public.accounting_accounts (organization_id, account_number, account_name, allows_posting, auxiliary_type, is_active)
       values (v_org, v_number, v_name, coalesce(p_allows_posting, true), p_auxiliary_type, coalesce(p_is_active, true)) returning * into v_row;
     exception when unique_violation then
       raise exception 'Le compte % existe déjà.', v_number using errcode = '23505';
     end;
+    if v_row.allows_posting and exists (select 1 from public.accounting_accounts a where a.organization_id = v_org and a.account_number <> v_number
+                                          and starts_with(a.account_number, v_number)) then
+      raise exception 'Le compte % a des subdivisions : il ne reçoit pas d''écriture.', v_number using errcode = '22023';
+    end if;
     return v_row;
   end if;
   select a.* into v_row from public.accounting_accounts a where a.id = p_id and a.organization_id = v_org for update;
@@ -1173,9 +1307,10 @@ begin
   if v_row.account_number <> v_number then
     raise exception 'Le numéro d''un compte ne change pas : créez-en un autre.' using errcode = '22023';
   end if;
-  if (v_row.auxiliary_type is distinct from p_auxiliary_type or v_row.allows_posting <> coalesce(p_allows_posting, true))
-     and exists (select 1 from public.accounting_entry_lines l where l.account_id = p_id) then
-    raise exception 'Ce compte a déjà des écritures : seuls son nom et son activité changent.' using errcode = '22023';
+  if coalesce(p_allows_posting, true) and not v_row.allows_posting
+     and exists (select 1 from public.accounting_accounts a where a.organization_id = v_org and a.account_number <> v_number
+                   and starts_with(a.account_number, v_number)) then
+    raise exception 'Le compte % a des subdivisions : il ne reçoit pas d''écriture.', v_number using errcode = '22023';
   end if;
   if not (coalesce(p_is_active, true) and coalesce(p_allows_posting, true)) or v_row.auxiliary_type is distinct from p_auxiliary_type then
     if exists (select 1 from public.accounting_mappings m where m.account_id = p_id) then
@@ -1243,6 +1378,32 @@ end;
 $$;
 comment on function public.set_accounting_vat is 'TVA des fournisseurs récupérée, ou comprise dans le coût (accounting.manage_accounts) ; pour les prochaines écritures.';
 
+-- Droit sur un établissement. Un établissement suspendu ne bloque pas la clôture : ses écritures restent
+-- à traiter par qui a le droit sur toute l'organisation.
+create or replace function app.can_account(p_permission text, p_facility_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select auth.uid() is not null and case when p_facility_id in (select app.current_facility_ids()) then app.has_permission(p_permission, p_facility_id)
+              else app.has_org_permission(p_permission) end
+$$;
+revoke all on function app.can_account(text, uuid) from public;
+
+create or replace function app.emit_accounting_event(p_type text, p_entry public.accounting_entries, p_payload jsonb)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_facility uuid := case when p_entry.facility_id in (select app.current_facility_ids()) then p_entry.facility_id end;
+begin
+  perform app.emit_event(p_type, 'accounting_entry', p_entry.id, v_facility, p_payload, p_entry.organization_id);
+end;
+$$;
+revoke all on function app.emit_accounting_event(text, public.accounting_entries, jsonb) from public;
+
 -- -----------------------------------------------------------------------------
 -- Comptabiliser
 -- -----------------------------------------------------------------------------
@@ -1284,8 +1445,7 @@ declare
   v_entry   public.accounting_entries;
 begin
   select f.* into v_invoice from public.supplier_invoices f where f.id = p_invoice_id and f.organization_id = v_org;
-  if v_invoice.id is null or auth.uid() is null or v_invoice.facility_id not in (select app.current_facility_ids())
-     or not app.has_permission('accounting.record', v_invoice.facility_id) then
+  if v_invoice.id is null or not app.can_account('accounting.record', v_invoice.facility_id) then
     raise exception 'Cette facture est introuvable.' using errcode = 'P0002';
   end if;
   perform app.lock_accounting(v_org);
@@ -1305,9 +1465,11 @@ begin
     end if;
     select a.* into v_account from public.accounting_accounts a
     where a.id = app.json_uuid(v_rec.line, 'account_id', v_label || ' : compte') and a.organization_id = v_org;
-    -- Charge, immobilisation, ou report à nouveau pour une dépense d'avant le départ de la comptabilité.
-    if v_account.id is null or v_account.account_class not in (1, 2, 6, 8) then
-      raise exception '% : choisissez un compte de charge ou d''immobilisation.', v_label using errcode = '22023';
+    -- Charge (sauf variations de stocks et dotations), immobilisation, acompte, charge d'avance ; report à nouveau
+    -- seulement pour une dépense d'avant le départ de la comptabilité.
+    if v_account.id is null or not (v_account.account_number ~ '^(6|2|83|4091|476)' and v_account.account_number !~ '^(603|68|69|28|29)'
+         or v_account.account_number ~ '^12' and v_invoice.invoice_date < (select x.start_date from public.accounting_settings x where x.organization_id = v_org)) then
+      raise exception '% : choisissez un compte de charge, d''immobilisation, d''acompte versé (4091) ou de charge constatée d''avance (476).', v_label using errcode = '22023';
     end if;
     v_amount := app.jsonb_int(v_rec.line -> 'amount');
     if v_amount is null or v_amount < 1 then
@@ -1315,6 +1477,7 @@ begin
     end if;
     v_sum := v_sum + v_amount;
     v_lines := v_lines || jsonb_build_array(jsonb_build_object('account_id', v_account.id, 'debit', v_amount,
+      'auxiliary_id', case when v_account.auxiliary_type = 'SUPPLIER' then v_invoice.supplier_id end,
       'description', app.json_text(v_rec.line, 'description', 200, v_label || ' : libellé')));
   end loop;
   if v_sum <> v_cost then
@@ -1327,6 +1490,40 @@ end;
 $$;
 comment on function public.post_supplier_invoice is
   'Comptabilise une facture de fournisseur sur les comptes choisis par le comptable (accounting.record).';
+
+create or replace function public.settle_opening_document(p_source_type text, p_source_id uuid, p_source_event text, p_reason text)
+returns public.accounting_opening_documents
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org    uuid := app.current_organization_id();
+  v_reason text := app.optional_text(p_reason, 300, 'Motif');
+  v_source record;
+  v_row    public.accounting_opening_documents;
+begin
+  perform app.lock_accounting(v_org);
+  select s.* into v_source from app.accounting_sources(v_org) s
+  where s.source_type = p_source_type and s.source_id = p_source_id and s.source_event = p_source_event;
+  if not found or not app.can_account('accounting.record', v_source.facility_id) then
+    raise exception 'Ce document est introuvable parmi ceux à comptabiliser.' using errcode = 'P0002';
+  end if;
+  if not v_source.needs_account
+     or (p_source_event = 'POST' and not exists (select 1 from public.supplier_invoices f join public.accounting_settings x on x.organization_id = f.organization_id
+                                                 where f.id = p_source_id and f.invoice_date < x.start_date)) then
+    raise exception 'Seul un document d''avant le départ de la comptabilité peut être dans les soldes de départ.' using errcode = '22023';
+  end if;
+  if v_reason is null then
+    raise exception 'Indiquez comment ce document est traité (soldes de départ, écriture passée).' using errcode = '22023';
+  end if;
+  insert into public.accounting_opening_documents (organization_id, facility_id, source_type, source_id, source_event, reason)
+  values (v_org, v_source.facility_id, p_source_type, p_source_id, p_source_event, v_reason) returning * into v_row;
+  return v_row;
+end;
+$$;
+comment on function public.settle_opening_document is
+  'Retire de la liste un document d''avant le départ déjà compris dans les soldes de départ, ou son annulation une fois le solde corrigé (accounting.record).';
 
 -- -----------------------------------------------------------------------------
 -- Écritures manuelles
@@ -1354,7 +1551,6 @@ declare
   v_credits     numeric := 0;
   v_lines       jsonb := '[]'::jsonb;
   v_entry       public.accounting_entries;
-  v_constraint  text;
 begin
   if v_org is null or auth.uid() is null or p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
      or not app.has_permission('accounting.record', p_facility_id) then
@@ -1379,6 +1575,9 @@ begin
   end if;
   if p_entry_date is null or p_entry_date > app.org_today(v_org) then
     raise exception 'La date de l''écriture est au plus tard aujourd''hui.' using errcode = '22023';
+  end if;
+  if p_journal_code = 'AN' and p_entry_date <> (select s.start_date from public.accounting_settings s where s.organization_id = v_org) then
+    raise exception 'Les soldes de départ se datent du premier jour de la comptabilité ; ensuite, SIGAP les reporte seul d''une année à l''autre.' using errcode = '22023';
   end if;
   if v_reference is null then
     raise exception 'Indiquez le numéro de la pièce (relevé, bordereau, décision…).' using errcode = '22023';
@@ -1413,17 +1612,17 @@ begin
   if v_debits <> v_credits then
     raise exception 'Écriture déséquilibrée : débit % FCFA, crédit % FCFA.', app.fcfa(v_debits), app.fcfa(v_credits) using errcode = '22023';
   end if;
-  begin
-    v_entry := app.insert_entry(v_org, p_facility_id, p_journal_code, p_entry_date, p_entry_date, v_reference, v_description, v_lines,
-                                'MANUAL', 'TO_VALIDATE', null, null, null, null, p_submission_id, v_hash);
-  exception when unique_violation then
-    get stacked diagnostics v_constraint = constraint_name;
-    if v_constraint <> 'accounting_entries_one_document' then
-      raise;
-    end if;
-    raise exception 'La pièce % est déjà saisie dans ce journal cette année.', v_reference using errcode = '23505';
-  end;
-  perform app.emit_event('accounting_entry.recorded', 'accounting_entry', v_entry.id, p_facility_id, '{}'::jsonb);
+  -- Un relevé porte plusieurs opérations : seules la même pièce, la même date et la même somme font un doublon.
+  if exists (select 1 from public.accounting_entries e join public.accounting_journals j on j.id = e.journal_id
+             where e.organization_id = v_org and e.facility_id = p_facility_id and j.code = p_journal_code and e.entry_date = p_entry_date
+               and upper(btrim(e.document_reference)) = upper(v_reference) and e.origin = 'MANUAL' and e.status in ('TO_VALIDATE', 'POSTED')
+               and e.reversal_of_entry_id is null and e.reversed_by_entry_id is null
+               and (select sum(l.debit) from public.accounting_entry_lines l where l.accounting_entry_id = e.id) = v_debits) then
+    raise exception 'La pièce % est déjà saisie dans ce journal, à cette date et pour cette somme.', v_reference using errcode = '23505';
+  end if;
+  v_entry := app.insert_entry(v_org, p_facility_id, p_journal_code, p_entry_date, p_entry_date, v_reference, v_description, v_lines,
+                              'MANUAL', 'TO_VALIDATE', null, null, null, null, p_submission_id, v_hash);
+  perform app.emit_accounting_event('accounting_entry.recorded', v_entry, '{}'::jsonb);
   return v_entry;
 end;
 $$;
@@ -1440,11 +1639,10 @@ declare
   v_row public.accounting_entries;
 begin
   select e.* into v_row from public.accounting_entries e where e.id = p_id and e.organization_id = app.current_organization_id();
-  if v_row.id is null or auth.uid() is null or v_row.facility_id not in (select app.current_facility_ids())
-     or not app.has_permission('accounting.view', v_row.facility_id) then
+  if v_row.id is null or not app.can_account('accounting.view', v_row.facility_id) then
     raise exception 'Cette écriture est introuvable.' using errcode = 'P0002';
   end if;
-  if not app.has_permission(p_permission, v_row.facility_id) then
+  if not app.can_account(p_permission, v_row.facility_id) then
     raise exception 'Vous n''avez pas ce droit sur cette écriture.' using errcode = '42501';
   end if;
   perform app.lock_accounting(v_row.organization_id);
@@ -1487,7 +1685,7 @@ begin
   else
     raise exception 'Décision inconnue.' using errcode = '22023';
   end if;
-  perform app.emit_event('accounting_entry.decided', 'accounting_entry', p_id, v_row.facility_id, jsonb_build_object('status', v_row.status));
+  perform app.emit_accounting_event('accounting_entry.decided', v_row, jsonb_build_object('status', v_row.status));
   return v_row;
 end;
 $$;
@@ -1506,16 +1704,19 @@ begin
   if v_row.status <> 'TO_VALIDATE' then
     raise exception 'Seule une écriture qui attend sa validation se retire. Une écriture validée se contre-passe.' using errcode = '22023';
   end if;
+  if v_row.recorded_by <> auth.uid() then
+    raise exception 'Seule la personne qui a saisi cette écriture la retire ; le directeur financier peut la refuser.' using errcode = '42501';
+  end if;
   if v_reason is null then
     raise exception 'Indiquez pourquoi vous retirez cette écriture.' using errcode = '22023';
   end if;
   update public.accounting_entries set status = 'CANCELLED', decided_by = auth.uid(), decided_at = now(), decision_note = v_reason
   where id = p_id returning * into v_row;
-  perform app.emit_event('accounting_entry.decided', 'accounting_entry', p_id, v_row.facility_id, jsonb_build_object('status', v_row.status));
+  perform app.emit_accounting_event('accounting_entry.decided', v_row, jsonb_build_object('status', v_row.status));
   return v_row;
 end;
 $$;
-comment on function public.cancel_manual_entry is 'Retire une écriture manuelle pas encore validée (accounting.record).';
+comment on function public.cancel_manual_entry is 'Retire sa propre écriture pas encore validée (accounting.record).';
 
 create or replace function public.request_entry_reversal(p_id uuid, p_entry_date date, p_reason text)
 returns public.accounting_entries
@@ -1540,18 +1741,21 @@ begin
   if p_entry_date is null or p_entry_date < v_row.entry_date or p_entry_date > app.org_today(v_row.organization_id) then
     raise exception 'La contre-passation est datée entre l''écriture d''origine et aujourd''hui.' using errcode = '22023';
   end if;
+  if p_entry_date <> v_row.entry_date and exists (select 1 from public.accounting_journals j where j.id = v_row.journal_id and j.code = 'AN') then
+    raise exception 'Un solde de départ se corrige à la date du départ (%).', to_char(v_row.entry_date, 'DD/MM/YYYY') using errcode = '22023';
+  end if;
   if v_reason is null then
     raise exception 'Indiquez pourquoi vous contre-passez cette écriture.' using errcode = '22023';
   end if;
   v_entry := app.insert_entry(v_row.organization_id, v_row.facility_id, (select j.code from public.accounting_journals j where j.id = v_row.journal_id),
     p_entry_date, v_row.document_date, v_row.document_reference, 'Contre-passation de ' || v_row.entry_number || ' : ' || v_reason,
     app.reversed_lines(p_id), 'MANUAL', 'TO_VALIDATE', null, null, null, p_id, null, null);
-  perform app.emit_event('accounting_entry.recorded', 'accounting_entry', v_entry.id, v_row.facility_id, '{}'::jsonb);
+  perform app.emit_accounting_event('accounting_entry.recorded', v_entry, '{}'::jsonb);
   return v_entry;
 end;
 $$;
 comment on function public.request_entry_reversal is
-  'Prépare l''écriture inverse d''une écriture manuelle validée (accounting.record) ; elle attend la validation du directeur financier.';
+  'Prépare l''annulation, en négatif, d''une écriture manuelle validée (accounting.record) ; elle attend la validation du directeur financier.';
 
 -- -----------------------------------------------------------------------------
 -- Lectures
@@ -1605,40 +1809,43 @@ begin
   select s.source_type, s.source_id, s.source_event, s.operation_date, s.reference,
          f.supplier_name::text, s.amount,
          case when s.source_event = 'POST' then app.supplier_invoice_cost(f, x.recover_vat) end,
-         case when app.accounting_open_date(v_org, s.operation_date) is null then 'NO_OPEN_PERIOD' when s.needs_account then 'CHOOSE_ACCOUNT'
+         case when app.accounting_open_date(v_org, s.operation_date) is null then 'NO_OPEN_PERIOD' when s.needs_account and s.source_event = 'CANCEL' then 'OPENING_BALANCE' when s.needs_account then 'CHOOSE_ACCOUNT'
               when e.message is not null then 'ERROR' else 'READY' end,
          e.message::text,
          -- Dernier compte utilisé pour ce fournisseur.
-         case when s.needs_account then (
+         case when s.needs_account and s.source_event = 'POST' then (
            select l.account_id from public.accounting_entries n
            join public.accounting_entry_lines l on l.accounting_entry_id = n.id and l.debit > 0
            join public.accounting_accounts a on a.id = l.account_id and a.account_class in (2, 6) and a.is_active and a.allows_posting
            join public.supplier_invoices z on z.id = n.source_id and z.supplier_id = f.supplier_id
-           where n.organization_id = v_org and n.source_type = 'SUPPLIER_INVOICE' and n.source_event = 'POST'
+           where n.organization_id = v_org and n.facility_id = s.facility_id and n.source_type = 'SUPPLIER_INVOICE' and n.source_event = 'POST'
            order by n.created_at desc, l.debit desc limit 1) end
   from app.accounting_sources(v_org) s
   join public.accounting_settings x on x.organization_id = v_org
   left join public.supplier_invoices f on s.source_type = 'SUPPLIER_INVOICE' and f.id = s.source_id
   left join public.accounting_posting_errors e on e.source_type = s.source_type and e.source_id = s.source_id and e.source_event = s.source_event
   where p_facility_id is null or s.facility_id = p_facility_id
-  order by s.operation_date, s.rank, s.reference limit 500;
+  -- D'abord ce qui demande une action.
+  order by (s.needs_account or e.message is not null) desc, s.operation_date, s.rank, s.reference limit 500;
 end;
 $$;
 comment on function public.accounting_to_post is
-  'Documents pas encore en comptabilité et pourquoi : READY (au prochain passage), CHOOSE_ACCOUNT, NO_OPEN_PERIOD, ERROR (accounting.view).';
+  'Documents pas encore en comptabilité et pourquoi : READY (au prochain passage), CHOOSE_ACCOUNT, OPENING_BALANCE (annulé depuis le départ : corriger le solde, puis settle_opening_document), NO_OPEN_PERIOD, ERROR (accounting.view).';
 
 -- Mouvements validés, avec ce qui compte comme solde d'ouverture : les comptes de bilan (1 à 5) se suivent d'année en
--- année ; les charges et produits (6 à 8) repartent de zéro à chaque exercice.
+-- année ; les charges et produits (6 à 8) repartent de zéro à chaque exercice. Les soldes de départ (journal AN) sont
+-- toujours une ouverture, jamais un mouvement.
 create or replace function app.accounting_movements(p_org uuid, p_facility_id uuid, p_year_start date, p_to date)
-returns table (account_id uuid, account_class smallint, auxiliary_type text, auxiliary_id uuid, entry_date date, previous_year boolean, debit bigint, credit bigint)
+returns table (account_id uuid, account_class smallint, auxiliary_type text, auxiliary_id uuid, entry_date date, is_opening boolean, previous_year boolean, debit bigint, credit bigint)
 language sql
 stable
 set search_path = ''
 as $$
-  select l.account_id, a.account_class, l.auxiliary_type::text, l.auxiliary_id, e.entry_date, e.entry_date < p_year_start, l.debit, l.credit
+  select l.account_id, a.account_class, l.auxiliary_type::text, l.auxiliary_id, e.entry_date, j.code = 'AN', e.entry_date < p_year_start, l.debit, l.credit
   from public.accounting_entries e
   join public.accounting_entry_lines l on l.accounting_entry_id = e.id
   join public.accounting_accounts a on a.id = l.account_id
+  join public.accounting_journals j on j.id = e.journal_id
   where e.organization_id = p_org and e.status = 'POSTED' and e.entry_date <= p_to and (p_facility_id is null or e.facility_id = p_facility_id)
 $$;
 revoke all on function app.accounting_movements(uuid, uuid, date, date) from public;
@@ -1679,8 +1886,8 @@ begin
   with moves as (
     -- Résultat des exercices passés pas encore clos : une ligne à part, sans compte, pour que la balance reste juste.
     select case when m.previous_year and m.account_class >= 6 then null else m.account_id end as account_id,
-           sum(m.debit - m.credit) filter (where m.entry_date < p_from) as opening,
-           sum(m.debit) filter (where m.entry_date >= p_from) as debit, sum(m.credit) filter (where m.entry_date >= p_from) as credit
+           sum(m.debit - m.credit) filter (where m.entry_date < p_from or m.is_opening) as opening,
+           sum(m.debit) filter (where m.entry_date >= p_from and not m.is_opening) as debit, sum(m.credit) filter (where m.entry_date >= p_from and not m.is_opening) as credit
     from app.accounting_movements(v_org, p_facility_id, v_year, p_to) m
     group by 1
   ), totals as (
@@ -1719,8 +1926,8 @@ begin
     raise exception 'Ce compte est introuvable.' using errcode = 'P0002';
   end if;
   select coalesce(sum(m.debit - m.credit), 0) into v_opening
-  from app.accounting_movements(v_org, p_facility_id, v_year, p_from - 1) m
-  where m.account_id = p_account_id and (v_class < 6 or not m.previous_year) and (p_auxiliary_id is null or m.auxiliary_id = p_auxiliary_id);
+  from app.accounting_movements(v_org, p_facility_id, v_year, p_to) m
+  where m.account_id = p_account_id and (m.entry_date < p_from or m.is_opening) and (v_class < 6 or not m.previous_year) and (p_auxiliary_id is null or m.auxiliary_id = p_auxiliary_id);
   return query
   select null::uuid, null::text, p_from, null::text, null::text, 'Solde d''ouverture'::text, null::text,
          greatest(v_opening, 0), greatest(-v_opening, 0), v_opening
@@ -1731,7 +1938,7 @@ begin
    from public.accounting_entries e
    join public.accounting_entry_lines l on l.accounting_entry_id = e.id
    join public.accounting_journals j on j.id = e.journal_id
-   where e.organization_id = v_org and e.status = 'POSTED' and l.account_id = p_account_id and e.entry_date between p_from and p_to
+   where e.organization_id = v_org and e.status = 'POSTED' and l.account_id = p_account_id and e.entry_date between p_from and p_to and j.code <> 'AN'
      and (p_facility_id is null or e.facility_id = p_facility_id) and (p_auxiliary_id is null or l.auxiliary_id = p_auxiliary_id)
    order by e.entry_date, e.posted_at, e.entry_number, l.line_number);
 end;
@@ -1772,7 +1979,7 @@ begin
     select p.oid::regprocedure from pg_proc p
     where p.pronamespace = 'public'::regnamespace
       and p.proname in ('start_accounting', 'open_fiscal_year', 'close_accounting_period', 'reopen_accounting_period', 'save_accounting_account',
-                        'set_accounting_mapping', 'set_accounting_vat', 'post_pending_entries', 'post_supplier_invoice', 'record_manual_entry',
+                        'set_accounting_mapping', 'set_accounting_vat', 'post_pending_entries', 'post_supplier_invoice', 'settle_opening_document', 'record_manual_entry',
                         'decide_manual_entry', 'cancel_manual_entry', 'request_entry_reversal', 'accounting_to_post', 'trial_balance',
                         'general_ledger', 'auxiliary_balance')
   loop

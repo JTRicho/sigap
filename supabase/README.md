@@ -335,18 +335,19 @@ Mise en service : créer les numérotations `PURCHASE_REQUEST` (DA), `PURCHASE_O
 
 ## Comptabilité
 
-Comptabilité en partie double, selon le SYSCOHADA révisé, exercice du 1er janvier au 31 décembre. Personne n'écrit dans les tables : tout passe par les fonctions.
+Comptabilité en partie double, selon le SYSCOHADA révisé, exercice du 1er janvier au 31 décembre (les mois commencent à la date de départ). Personne n'écrit dans les tables : tout passe par les fonctions.
 
 | Fonction | Rôle |
 | --- | --- |
-| `start_accounting(date)` | installe le plan comptable et ouvre le premier exercice, un premier du mois (`accounting.close`, toute l'organisation) |
+| `start_accounting(date)` | installe le plan comptable et ouvre le premier exercice, un premier du mois (`accounting.close`, toute l'organisation) ; la date se corrige tant qu'il n'y a pas d'écriture |
 | `open_fiscal_year()` | ouvre l'exercice suivant et ses douze mois |
-| `accounting_to_post(site)` | lecture : documents pas encore comptabilisés et pourquoi (prêt, compte à choisir, erreur) |
+| `accounting_to_post(site)` | lecture : documents pas encore comptabilisés et pourquoi (prêt, compte à choisir, solde de départ à corriger, mois non ouvert, erreur) |
 | `post_pending_entries(site)` | comptabilise tout ce qui est prêt (`accounting.record`) ; la base le fait aussi seule tous les quarts d'heure (tâche `accounting-posting`) |
-| `post_supplier_invoice(facture, lignes)` | facture d'un fournisseur sans commande de santé : le comptable choisit les comptes de charge |
-| `record_manual_entry(...)`, `cancel_manual_entry(id, motif)` | écriture saisie par le comptable, sans effet avant sa validation |
+| `post_supplier_invoice(facture, lignes)` | facture d'un fournisseur sans commande de santé, ou avec une remise ou un acompte déduit : le comptable choisit les comptes (charge, immobilisation, acompte versé 4091, charge d'avance 476) |
+| `settle_opening_document(nature, id, événement, motif)` | document d'avant le départ déjà compris dans les soldes de départ : il sort de la liste sans écriture |
+| `record_manual_entry(...)`, `cancel_manual_entry(id, motif)` | écriture saisie par le comptable, sans effet avant sa validation ; seul son auteur la retire |
 | `decide_manual_entry(id, décision, motif)` | `POSTED` ou `REFUSED` (`accounting.validate`, jamais celui qui a saisi) ; le numéro est attribué à la validation, sans trou |
-| `request_entry_reversal(id, date, motif)` | corrige une écriture manuelle validée par l'écriture inverse, elle aussi à valider |
+| `request_entry_reversal(id, date, motif)` | annule une écriture manuelle validée par une écriture en négatif (AUDCIF, article 20), elle aussi à valider |
 | `close_accounting_period(id)`, `reopen_accounting_period(id, motif)` | clôture d'un mois, dans l'ordre ; seul le dernier mois clos se rouvre (`accounting.close`) |
 | `save_accounting_account(...)`, `set_accounting_mapping(usage, compte)`, `set_accounting_vat(récupérable)` | plan comptable, comptes utilisés par les écritures automatiques, TVA des fournisseurs (`accounting.manage_accounts`) |
 | `trial_balance(du, au, site)`, `general_ledger(compte, du, au, site, tiers)`, `auxiliary_balance(nature, date, site)` | lecture : balance, grand livre, soldes par patient, assureur ou fournisseur (`accounting.view`) |
@@ -354,9 +355,16 @@ Comptabilité en partie double, selon le SYSCOHADA révisé, exercice du 1er jan
 Ce qui se comptabilise seul :
 
 - La caisse (factures, encaissements, dispenses accordées, écart de clôture) quand le directeur financier a validé la session.
-- Les factures de fournisseurs après le bon à payer. Celles liées à une commande de produits de santé passent seules, les autres attendent le choix du comptable.
-- L'annulation d'un document déjà comptabilisé, par l'écriture inverse.
+- Les factures de fournisseurs après le bon à payer. Celles liées à une commande de produits de santé passent seules (sauf remise ou acompte déduit), les autres attendent le choix du comptable.
+- L'annulation d'un document déjà comptabilisé, par une écriture en négatif.
 
 Une écriture validée ne se modifie pas et ne s'efface pas, même par un administrateur de la base. Un document daté d'un mois clos est inscrit au premier jour ouvert, avec sa vraie date dans `document_date`. Un document en échec n'arrête pas les autres : sa raison est gardée dans `accounting_posting_errors`.
 
-Mise en service : le directeur financier appelle `start_accounting` avec le premier jour du mois de départ, puis le comptable saisit les soldes de départ dans le journal `AN`. La base de démonstration est déjà démarrée au 1er janvier.
+En attendant les étapes suivantes :
+
+- Une dépense payée avec l'argent de la caisse apparaît comme un manque (65881) à la clôture. Le comptable la reclasse ensuite par une écriture : débit du compte de charge, crédit de 65881. Il ne crédite pas 5711 une deuxième fois.
+- Un mauvais compte de charge sur une facture de fournisseur se corrige par une écriture de reclassement. Si la facture est ensuite annulée, ce reclassement s'annule aussi à la main.
+- Un avoir de fournisseur se saisit dans le journal `OD`, sur 4011 au nom du fournisseur.
+- La facture finale après un acompte porté en 4091 : une écriture solde 4091 par le compte de charge.
+
+Mise en service : le directeur financier appelle `start_accounting` avec le premier jour du mois de départ, puis le comptable saisit les soldes de départ dans le journal `AN`, à cette même date. Les années suivantes, SIGAP reporte les soldes seul. La base de démonstration est déjà démarrée au 1er janvier.

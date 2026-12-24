@@ -173,14 +173,14 @@ isOneToOne: false
                   ]
                 },"accounting_mappings": {
                   Row: {
-                    "account_id": string,"code": string,"created_at": string,"created_by": string | null,"organization_id": string,"updated_at": string,"updated_by": string | null
+                    "account_id": string,"code": string,"created_at": string,"created_by": string | null,"id": string,"organization_id": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"code": string,"created_at"?: string,"created_by"?: string | null,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                    "account_id": string,"code": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "account_id"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "account_id"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -191,6 +191,32 @@ isOneToOne: false
       referencedColumns: ["id","organization_id"]
     },{
       foreignKeyName: "accounting_mappings_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"accounting_opening_documents": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"reason": string,"source_event": string,"source_id": string,"source_type": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"reason": string,"source_event": string,"source_id": string,"source_type": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"reason"?: string,"source_event"?: string,"source_id"?: string,"source_type"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "accounting_opening_documents_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "accounting_opening_documents_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
@@ -10511,6 +10537,24 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"settle_opening_document":
+{ Args: { "p_reason": string,"p_source_event": string,"p_source_id": string,"p_source_type": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"reason": string,
+"source_event": string,
+"source_id": string,
+"source_type": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "accounting_opening_documents"
         isOneToOne: true
         isSetofReturn: false
       } },
