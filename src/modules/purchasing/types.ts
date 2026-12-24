@@ -181,6 +181,8 @@ export interface PurchaseOrder extends OrderRow {
 }
 
 export interface OrderItem extends OrderItemRow {
+  /** Modèle, marque, dimensions… écrits par le demandeur. */
+  asked_notes: string | null
   /** Prix estimé dans la demande, taxes comprises, pour une unité d'achat. */
   estimated_unit_price: number
   /** En unités de stock (unités d'achat × units_per_unit). */
@@ -197,10 +199,23 @@ export interface OrderReceipt {
   created_at: string
   cancelled_at: string | null
   cancel_reason: string | null
+  lines: ReceiptContent[]
+}
+
+/** Ce qu'une réception contient (achats hors pharmacie ; la pharmacie tient ses lots). */
+export interface ReceiptContent {
+  description: string
+  unit_label: string
+  quantity_received: number
+  quantity_rejected: number
+  reject_reason: string | null
 }
 
 export interface FacilityContact {
   name: string
+  legal_name: string | null
+  tax_id: string | null
+  registration_number: string | null
   address: string | null
   phone: string | null
   email: string | null
@@ -214,6 +229,8 @@ export interface OrderDetail {
   /** Lu seulement par les achats. */
   supplier: SupplierRow | null
   facility: FacilityContact | null
+  /** Devis retenu, lu seulement par les achats. */
+  quote: Pick<QuoteRow, 'quote_reference' | 'quoted_on'> | null
 }
 
 /** Quelles commandes afficher : à valider par moi, en cours, toutes sur une période. */
@@ -276,7 +293,7 @@ export interface RecentReceipt {
   cancelled_at: string | null
   cancel_reason: string | null
   can_cancel: boolean
-  lines: { description: string; unit_label: string; quantity_received: number; quantity_rejected: number; reject_reason: string | null }[]
+  lines: ReceiptContent[]
 }
 
 export interface ReceiveOrderInput {

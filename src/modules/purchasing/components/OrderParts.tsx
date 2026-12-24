@@ -14,7 +14,7 @@ export function OrderStatusBadge({ order }: { order: State }) {
   if (order.status === 'REFUSED') return <Badge tone="red">Refusée</Badge>
   if (order.status === 'CANCELLED') return <Badge tone="slate">Annulée</Badge>
   if (order.delivery === 'COMPLETE') return <Badge tone="green">Reçue</Badge>
-  if (order.status === 'CLOSED') return <Badge tone={order.correctable ? 'amber' : 'slate'}>{order.correctable ? 'Soldée, réception à ressaisir' : 'Soldée'}</Badge>
+  if (order.status === 'CLOSED') return <Badge tone={order.correctable ? 'amber' : 'slate'}>{order.correctable ? 'Arrêtée, réception à ressaisir' : 'Arrêtée, reste annulé'}</Badge>
   return (
     <>
       <Badge tone="green">{order.delivery === 'PARTIAL' ? 'Reçue en partie' : 'Commandée'}</Badge>

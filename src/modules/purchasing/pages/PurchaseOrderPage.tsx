@@ -3,25 +3,18 @@ import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
-import { awaitsDelivery } from '../components/orderChecks'
+import { awaitsDelivery, inPurchaseUnits, isPrintable } from '../components/orderChecks'
 import { OrderDecisionPanel } from '../components/OrderDecisionPanel'
-import { OrderStatusBadge } from '../components/OrderParts'
+import { OrderStatusBadge, OrdersTable } from '../components/OrderParts'
 import { Badge, ErrorText, PurchasingPage } from '../components/Parts'
 import { orderAwaitingText } from '../components/purchasingChecks'
 import { CAPACITY_LABELS, DECISION_LABELS, formatFcfa, formatNumber, paymentDaysLabel } from '../components/purchasingDisplay'
 import { QuotesSection } from '../components/QuotesSection'
 import { ReasonForm } from '../components/ReasonForm'
-import { useEndOrder, useOrder, useReopenOrder } from '../hooks/useOrders'
-import type { OrderDetail, OrderItem, PurchaseKind } from '../types'
+import { useEndOrder, useOrder, useReopenOrder, useRequestOrders } from '../hooks/useOrders'
+import type { OrderDetail, OrderItem, PurchaseKind, PurchaseOrder } from '../types'
 
 const LINK_BUTTON = 'inline-flex min-h-9 items-center rounded-sm px-3 py-2 text-sm font-medium'
-
-/** « 3 » ou « 3 et 20 unités » : la pharmacie reçoit parfois des boîtes entamées. */
-function inPurchaseUnits(units: number, perUnit: number): string {
-  const whole = Math.floor(units / perUnit)
-  const rest = units % perUnit
-  return rest === 0 ? formatNumber(whole) : `${formatNumber(whole)} et ${formatNumber(rest)} unités`
-}
 
 /** Écart entre le prix commandé et le prix estimé, taxes comprises. */
 function PriceGap({ item }: { item: OrderItem }) {
@@ -53,7 +46,7 @@ function Items({ detail }: { detail: OrderDetail }) {
       <tbody>
         {items.map((i) => (
           <tr key={i.id} className="border-b border-slate-100 align-top">
-            <td className="py-1.5 pr-3">{i.description}</td>
+            <td className="py-1.5 pr-3">{i.description}{i.asked_notes && <div className="text-xs text-slate-600">{i.asked_notes}</div>}</td>
             <td className="py-1.5 pr-3 text-right">{formatNumber(i.quantity)} × {i.unit_label}</td>
             {showReceived && (
               <td className="py-1.5 pr-3 text-right">
@@ -76,6 +69,7 @@ function Items({ detail }: { detail: OrderDetail }) {
 
 function Receipts({ detail }: { detail: OrderDetail }) {
   const canOpen = useCan('pharmacy.view')
+  const rejected = detail.receipts.some((r) => !r.cancelled_at && r.lines.some((l) => l.quantity_rejected > 0))
   if (detail.receipts.length === 0) return null
   return (
     <section aria-labelledby="receptions" className="space-y-1 text-sm">
@@ -87,9 +81,36 @@ function Receipts({ detail }: { detail: OrderDetail }) {
               ? <Link className="text-(--mod) underline" to={`/pharmacie/receptions/${r.id}`}>{r.number}</Link> : r.number}
             {' '}: reçue le {formatDate(r.received_on)}, notée par {r.received_by_name ?? '—'}
             {r.cancelled_at && <> <Badge tone="red">Annulée</Badge> {r.cancel_reason}</>}
+            {!r.cancelled_at && r.lines.length > 0 && (
+              <ul className="list-disc pl-5">
+                {r.lines.map((l, n) => (
+                  <li key={n}>
+                    {l.description} : {formatNumber(l.quantity_received)} × {l.unit_label}
+                    {l.quantity_rejected > 0 && <strong>, {formatNumber(l.quantity_rejected)} refusé{l.quantity_rejected > 1 ? 's' : ''} ({l.reject_reason})</strong>}
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
+      {rejected && awaitsDelivery(detail.order) && (
+        <p>Des articles ont été refusés : le fournisseur doit les remplacer. S’il ne le fait pas, le responsable des achats arrête la commande.</p>
+      )}
+    </section>
+  )
+}
+
+/** Autres commandes déjà passées pour la même demande : elles comptent dans le montant à valider. */
+function SiblingOrders({ order }: { order: PurchaseOrder }) {
+  const siblings = useRequestOrders(order.purchase_request_id)
+  if (siblings.isError) return <ErrorText>Autres commandes de la demande : {siblings.error.message}</ErrorText>
+  const others = siblings.data?.filter((o) => o.id !== order.id && !['REFUSED', 'CANCELLED'].includes(o.status)) ?? []
+  if (others.length === 0) return null
+  return (
+    <section aria-labelledby="autres" className="space-y-1">
+      <h2 id="autres" className="font-semibold text-(--mod)">Autres commandes de la même demande</h2>
+      <OrdersTable orders={others} withRequest={false} />
     </section>
   )
 }
@@ -124,7 +145,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
   const orderedByMe = o.ordered_by === user?.userId
   const mayReceive = kind === 'HEALTH' ? pharmacyReceive : canReceive || (canRequest && o.requested_by === user?.userId)
   const receivable = awaitsDelivery(o) && !orderedByMe && mayReceive
-  const printable = canView && ['ISSUED', 'CLOSED'].includes(o.status)
+  const printable = canView && isPrintable(o)
   const canEnd = canOrder && (o.status === 'TO_APPROVE' || (o.status === 'ISSUED' && o.delivery !== 'COMPLETE'))
   const canReopen = canOrder && o.status === 'CLOSED'
   const nothingReceived = o.delivery === 'NONE'
@@ -156,7 +177,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
           {o.notes && <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Message au fournisseur</dt><dd>{o.notes}</dd></div>}
           {o.ended_at && (
             <div className="sm:col-span-4">
-              <dt className="text-xs text-slate-600">{{ REFUSED: 'Refusée', CANCELLED: 'Annulée', CLOSED: 'Soldée' }[o.status] ?? 'Terminée'} par {o.ended_by_name ?? '—'}, {formatDayTime(o.ended_at)}</dt>
+              <dt className="text-xs text-slate-600">{{ REFUSED: 'Refusée', CANCELLED: 'Annulée', CLOSED: 'Arrêtée (soldée)' }[o.status] ?? 'Terminée'} par {o.ended_by_name ?? '—'}, {formatDayTime(o.ended_at)}</dt>
               <dd>{o.end_reason}</dd>
             </div>
           )}
@@ -164,7 +185,12 @@ function OrderScreen({ orderId }: { orderId: string }) {
         </dl>
 
         <Items detail={detail.data} />
-        {o.status === 'TO_APPROVE' && canView && <QuotesSection requestId={o.purchase_request_id} kind={kind} open={false} ordered />}
+        {o.status === 'TO_APPROVE' && canView && (
+          <>
+            <SiblingOrders order={o} />
+            <QuotesSection requestId={o.purchase_request_id} kind={kind} open={false} ordered showEmpty />
+          </>
+        )}
         {detail.data.approvals.length > 0 && (
           <section aria-labelledby="decisions" className="space-y-1 text-sm">
             <h2 id="decisions" className="font-semibold text-(--mod)">Décisions sur ce dépassement</h2>
@@ -183,24 +209,31 @@ function OrderScreen({ orderId }: { orderId: string }) {
         {o.can_decide && <OrderDecisionPanel order={o} />}
         {awaitsDelivery(o) && orderedByMe && <p className="text-sm text-slate-700">Vous avez passé cette commande : une autre personne notera la livraison.</p>}
 
+        {o.status === 'ISSUED' && nothingReceived && canOrder && <p className="text-sm font-medium">Imprimez le bon et remettez-le au fournisseur : SIGAP ne le lui envoie pas.</p>}
+        {o.status === 'CANCELLED' && o.issued_at && canOrder && <p className="text-sm font-medium">Si le fournisseur a déjà le bon, imprimez l’avis d’annulation et remettez-le-lui.</p>}
         {action === null && (
           <div className="flex flex-wrap items-center gap-2">
-            {printable && <Link to={`/achats/commandes/${o.id}/bon`} className={`${LINK_BUTTON} bg-(--mod) text-white`}>Bon de commande à imprimer</Link>}
+            {printable && <Link to={`/achats/commandes/${o.id}/bon`} className={`${LINK_BUTTON} bg-(--mod) text-white`}>{o.status === 'CANCELLED' ? 'Avis d’annulation à imprimer' : 'Bon de commande à imprimer'}</Link>}
             {receivable && (
               <Link to={kind === 'HEALTH' ? `/pharmacie/receptions/nouvelle?commande=${o.id}` : `/achats/livraisons/${o.id}`}
                 className={`${LINK_BUTTON} bg-(--mod) text-white`}>Noter la livraison</Link>
             )}
-            {canEnd && <Button variant="outline" onClick={() => { end.reset(); setAction('end') }}>{nothingReceived ? 'Annuler la commande…' : 'Solder la commande…'}</Button>}
+            {canEnd && <Button variant="outline" onClick={() => { end.reset(); setAction('end') }}>{nothingReceived ? 'Annuler la commande…' : 'Arrêter la commande…'}</Button>}
+            {canEnd && (
+              <span className="text-xs text-slate-600">
+                Prix ou quantité changé ? Une commande ne se modifie pas : {nothingReceived ? 'annulez-la' : 'arrêtez-la'}, puis refaites-en une depuis la demande.
+              </span>
+            )}
             {canReopen && <Button variant="outline" onClick={() => { reopen.reset(); setAction('reopen') }}>Rouvrir la commande…</Button>}
           </div>
         )}
         {action === 'end' && (
-          <ReasonForm title={nothingReceived ? 'Annuler la commande' : 'Solder la commande'} label="Motif"
+          <ReasonForm title={nothingReceived ? 'Annuler la commande' : 'Arrêter la commande'} label="Motif"
             placeholder={nothingReceived ? 'ex. le fournisseur n’a plus l’article' : 'ex. le fournisseur ne livrera pas le reste'}
-            submitLabel={nothingReceived ? 'Annuler la commande' : 'Solder la commande'} missing="Indiquez le motif."
+            submitLabel={nothingReceived ? 'Annuler la commande' : 'Arrêter la commande'} missing="Indiquez le motif."
             warning={nothingReceived
               ? 'C’est définitif. Prévenez aussi le fournisseur. Les articles pourront être commandés de nouveau depuis la demande.'
-              : 'Le reste ne sera plus attendu et pourra être commandé ailleurs. Prévenez aussi le fournisseur.'}
+              : 'Ce qui est reçu est gardé. Le reste ne sera plus attendu (commande soldée) et pourra être commandé ailleurs. Prévenez aussi le fournisseur.'}
             action={{ mutateAsync: (reason) => end.mutateAsync({ id: o.id, reason }), isPending: end.isPending, error: end.error }}
             onDone={() => setAction(null)} />
         )}

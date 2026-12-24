@@ -120,7 +120,8 @@ function RequestScreen({ requestId }: { requestId: string }) {
   const canCancel = OPEN_STATUSES.includes(r.status) && (mine || team) && items.every((i) => i.quantity_ordered === 0)
   const canClose = canOrder && r.status === 'APPROVED'
   const allOrdered = items.length > 0 && items.every((i) => i.quantity_left === 0)
-  const approvedByMe = r.approvals.some((a) => a.purchase_order_id === null && a.decision === 'APPROVED' && a.decided_by === user?.userId)
+  // Même la validation d'un dépassement compte.
+  const approvedByMe = r.approvals.some((a) => a.decision === 'APPROVED' && a.decided_by === user?.userId)
   const me = { userId: user?.userId ?? '', finance, direction }
   const decides = canDecide(r, me)
   const lastReturn = r.status === 'CHANGES_REQUESTED' ? detail.data?.approvals.filter((a) => a.decision === 'CHANGES_REQUESTED').at(-1) : undefined

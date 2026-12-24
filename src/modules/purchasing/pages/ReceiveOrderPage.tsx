@@ -21,7 +21,7 @@ export function ReceiveOrderPage() {
   const list = useDeliveries(user?.facilityId ?? '')
   // La saisie part d'une relecture, et reste à l'écran ensuite.
   const [opened, setOpened] = useState<Delivery | null>(null)
-  const found = list.isFetchedAfterMount && !list.isFetching ? list.data?.find((d) => d.order_id === orderId) : undefined
+  const found = list.isFetchedAfterMount && list.isSuccess && !list.isFetching ? list.data?.find((d) => d.order_id === orderId) : undefined
   if (!opened && found) setOpened(found)
   if (opened?.can_receive) return <ReceiveForm delivery={opened} />
   const loading = list.isFetching && !opened
@@ -49,6 +49,7 @@ function ReceiveForm({ delivery }: { delivery: Delivery }) {
   const busy = receive.isPending
   const items = delivery.lines.filter((l) => l.quantity_left > 0)
   const message = error ?? receive.error?.message
+  const unsure = !error && receive.error instanceof ServiceError && receive.error.code === null
 
   function edited() {
     setError(null)
@@ -107,7 +108,7 @@ function ReceiveForm({ delivery }: { delivery: Delivery }) {
           })}
         </div>
         <TextField label="Remarques (facultatif)" value={notes} maxLength={500} disabled={busy} onChange={(e) => setNotes(e.target.value)} />
-        {message && <ErrorText>{message}</ErrorText>}
+        {message && <ErrorText>{message}{unsure && ' L’envoi est peut-être passé : réessayez sans rien changer, ou regardez d’abord les livraisons déjà notées.'}</ErrorText>}
         <div className="flex gap-2">
           <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : 'Enregistrer la livraison'}</Button>
           {!busy && <Link to="/achats/livraisons" className="inline-flex items-center px-3 text-sm underline">Annuler</Link>}

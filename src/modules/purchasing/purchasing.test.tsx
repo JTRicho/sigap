@@ -27,7 +27,7 @@ vi.mock('./services/purchasingService', async (importOriginal) => {
 })
 vi.mock('./services/ordersService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/ordersService')>()
-  return { ...original, listQuotes: vi.fn(), listRequestOrders: vi.fn() }
+  return { ...original, listQuotes: vi.fn(), listOrders: vi.fn(), listRequestOrders: vi.fn() }
 })
 vi.mock('@/modules/pharmacy/services/pharmacyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/pharmacy/services/pharmacyService')>()
@@ -127,6 +127,7 @@ beforeEach(() => {
   ])
   service.listPurchaseNeeds.mockResolvedValue([])
   service.getSettings.mockResolvedValue({ highValueThreshold: 500000, orderTolerancePercent: 10, quotesRequired: 3 })
+  vi.mocked(ordersService.listOrders).mockResolvedValue([])
   vi.mocked(ordersService.listQuotes).mockResolvedValue([])
   vi.mocked(ordersService.listRequestOrders).mockResolvedValue([])
   service.listSuppliers.mockResolvedValue([supplier({}), supplier({ id: 's-gro', name: 'Grossiste Démo', supplies_health_products: true, payment_days: null })])

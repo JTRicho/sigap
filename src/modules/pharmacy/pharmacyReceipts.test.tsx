@@ -130,7 +130,7 @@ const ORDER = {
     { id: 'oi1', product_id: 'p-amox', description: 'Amoxicilline 500 mg', unit_label: 'boîte', units_per_unit: 100, quantity: 10, line_subtotal: 45000, line_tax: 0, units_received: 200, units_left: 800 },
     { id: 'oi2', product_id: 'p-cef', description: 'Ceftriaxone 1 g', unit_label: 'flacon', units_per_unit: 1, quantity: 20, line_subtotal: 20000, line_tax: 0, units_received: 20, units_left: 0 },
   ] as OrderItem[],
-  approvals: [], receipts: [], supplier: null, facility: null,
+  approvals: [], receipts: [], supplier: null, facility: null, quote: null,
 } as OrderDetail
 
 const DRAFT: ReceiptLineDraft = {
@@ -324,7 +324,21 @@ describe('réception d’une commande des achats', () => {
     const l1 = await screen.findByRole('group', { name: 'Ligne 1' })
     expect(l1).toHaveTextContent('Le conditionnement a changé')
     expect(within(l1).queryByLabelText('Compté en')).not.toBeInTheDocument()
-    expect(within(l1).getByLabelText('Quantité (gélule)')).toBeInTheDocument()
+    await userEvent.type(within(l1).getByLabelText('Quantité (gélule)'), '150')
+    expect(l1).toHaveTextContent('Entre en stock : 150 gélules')
+  })
+
+  it('un second lot du même produit se compte aussi en boîtes', async () => {
+    loginAs(PHARMACIEN)
+    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
+    await userEvent.click(await screen.findByRole('button', { name: /^Ajouter un autre lot/ }))
+    const l2 = screen.getByRole('group', { name: 'Ligne 2' })
+    expect(within(l2).getByLabelText('Produit')).toHaveValue('p-amox')
+    expect(within(l2).getByLabelText('Compté en')).toHaveValue('packs')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
+    const l3 = screen.getByRole('group', { name: 'Ligne 3' })
+    await userEvent.selectOptions(within(l3).getByLabelText('Produit'), 'p-amox')
+    expect(within(l3).getByLabelText('Compté en')).toHaveValue('packs')
   })
 
   it('celui qui a commandé ne reçoit pas', async () => {

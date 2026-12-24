@@ -61,7 +61,7 @@ function checkAgainstOrder(lines: ReceiptLineDraft[], items: OrderItem[], produc
   return null
 }
 
-function LineEditor({ index, line, ordered, products, batches, disabled, canRemove, onChange, onRemove }: {
+function LineEditor({ index, line, ordered, products, batches, disabled, canRemove, onChange, onRemove, onAddBatch }: {
   index: number
   line: ReceiptLineDraft
   /** Ligne du bon de commande livré, s'il y en a un. */
@@ -72,6 +72,8 @@ function LineEditor({ index, line, ordered, products, batches, disabled, canRemo
   canRemove: boolean
   onChange: (patch: Partial<ReceiptLineDraft>) => void
   onRemove: () => void
+  /** Livraison d'une commande : le même produit arrive en plusieurs lots. */
+  onAddBatch?: () => void
 }) {
   const [search, setSearch] = useState('')
   const product = products.find((p) => p.id === line.productId)
@@ -154,8 +156,11 @@ function LineEditor({ index, line, ordered, products, batches, disabled, canRemo
           {total != null && <> · {formatFcfa(total)}</>}
           {line.quarantine && <> · mis de côté jusqu’au contrôle</>}
         </span>
-        {canRemove && !disabled && (
-          <button type="button" className="text-red-800 underline" onClick={onRemove}>Retirer la ligne {index + 1}</button>
+        {!disabled && (
+          <span className="flex gap-4">
+            {onAddBatch && <button type="button" className="text-(--mod) underline" onClick={onAddBatch}>Ajouter un autre lot<span className="sr-only"> à la ligne {index + 1}</span></button>}
+            {canRemove && <button type="button" className="text-red-800 underline" onClick={onRemove}>Retirer la ligne {index + 1}</button>}
+          </span>
         )}
       </div>
     </fieldset>
@@ -225,9 +230,12 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
   const lineOf = (l: ReceiptLineDraft) => {
     const item = awaited.find((i) => i.product_id === l.productId)
     const product = activeProducts.find((p) => p.id === l.productId)
-    return item && product && item.units_per_unit !== product.units_per_purchase_unit ? { ...l, inPacks: false } : l
+    return item && product && item.units_per_unit !== product.units_per_purchase_unit && l.inPacks
+      // Un nombre de boîtes ne devient pas un nombre d'unités : il se retape.
+      ? { ...l, inPacks: false, quantity: '', cost: '' } : l
   }
   const lines = drafts.map(lineOf)
+  const blocked = products.isSuccess ? awaited.filter((i) => !activeProducts.some((p) => p.id === i.product_id)) : []
   const sameSupplier = detail ? [] : (openOrders.data ?? []).filter((o) => o.supplier_id === supplierId && awaitsDelivery(o))
   const deliverable = (suppliers.data ?? []).filter((s) => canDeliver(s, today))
   const busy = record.isPending
@@ -282,11 +290,14 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
           {order && (
             <p className="text-sm">
               Livraison de la commande <strong>{order.order_number}</strong> du {frDate(order.order_date)}, chez <strong>{order.supplier_name}</strong>.
-              Retirez les lignes qui ne sont pas livrées ; ajoutez une ligne si un produit arrive en plusieurs lots.
+              Retirez les lignes qui ne sont pas livrées. Si un produit arrive en plusieurs lots, utilisez « Ajouter un autre lot ».
             </p>
           )}
-          {order && awaited.some((i) => !activeProducts.some((p) => p.id === i.product_id)) && (
-            <p role="alert" className="text-sm text-red-800">Un produit commandé est suspendu ou retiré du catalogue : il ne peut pas être reçu.</p>
+          {blocked.length > 0 && (
+            <p role="alert" className="text-sm text-red-800">
+              {blocked.map((i) => i.description).join(', ')} : suspendu ou retiré du catalogue, donc pas de réception possible. Mettez
+              {' '}ces articles de côté et prévenez le pharmacien responsable ; retirez leur ligne pour recevoir le reste.
+            </p>
           )}
           {!order && deliverable.length === 0 && (
             <p role="alert" className="text-sm text-red-800">
@@ -314,7 +325,7 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
                   <li key={o.id}><Link className="font-medium underline" to={`/pharmacie/receptions/nouvelle?commande=${o.id}`}>Recevoir la commande {o.order_number}</Link> du {frDate(o.order_date)}</li>
                 ))}
               </ul>
-              <p>Continuez ici seulement pour ce qui n’est pas commandé, comme des unités gratuites.</p>
+              <p>Continuez ici seulement pour ce qui n’est pas commandé, comme des unités gratuites (notez-les avec un coût de 0).</p>
             </div>
           )}
           <p className="text-xs text-slate-600">
@@ -324,7 +335,13 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
           <div className="space-y-3">
             {lines.map((l, i) => (
               <LineEditor key={l.key} index={i} line={l} ordered={awaited.find((x) => x.product_id === l.productId)} products={activeProducts} batches={batches.data ?? []} disabled={locked} canRemove={lines.length > 1}
-                onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key ? { ...x, ...patch } : x)))}
+                onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key
+                  // Produit d'une commande : compté comme il a été commandé.
+                  ? { ...l, ...patch, ...(detail && patch.productId ? { inPacks: awaited.some((a) => a.product_id === patch.productId && a.units_per_unit > 1) } : {}) } : x)))}
+                onAddBatch={detail && l.productId ? () => setLines((all) => {
+                  const at = all.findIndex((x) => x.key === l.key) + 1
+                  return [...all.slice(0, at), emptyLine({ productId: l.productId, inPacks: l.inPacks }), ...all.slice(at)]
+                }) : undefined}
                 onRemove={() => setLines((all) => all.filter((x) => x.key !== l.key))} />
             ))}
             {!locked && lines.length < 100 && (

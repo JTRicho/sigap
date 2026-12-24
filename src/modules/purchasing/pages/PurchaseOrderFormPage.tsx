@@ -11,7 +11,7 @@ import {
   checkOrderLines, isOrdered, isValidQuote, orderTotals, parseRate, taxOf, usableSupplier, whyReasonNeeded, type OrderLineDraft,
 } from '../components/orderChecks'
 import { ErrorText, PurchasingPage } from '../components/Parts'
-import { numberInput, parseWhole } from '../components/purchasingChecks'
+import { addDays, numberInput, parseWhole } from '../components/purchasingChecks'
 import { formatFcfa, formatNumber, paymentDaysLabel } from '../components/purchasingDisplay'
 import { useBudget, useCreateOrder, useQuotes } from '../hooks/useOrders'
 import { useRequest, useSettings, useSuppliers } from '../hooks/usePurchasing'
@@ -45,7 +45,7 @@ function OrderLine({ line, item, disabled, onChange }: {
           onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         <TextField label={`Prix hors taxes pour 1 ${line.unitLabel}`} className="sm:col-span-2" inputMode="numeric" value={line.price} disabled={disabled}
           placeholder="FCFA" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
-        <TextField label="Taxe (%)" inputMode="decimal" value={line.rate} maxLength={6} disabled={disabled} placeholder="18, ou 0"
+        <TextField label="TVA (%)" inputMode="decimal" value={line.rate} maxLength={6} disabled={disabled} placeholder="18, ou 0"
           onChange={(e) => onChange({ rate: numberInput(e.target.value) })} />
       </div>
       <p className="text-xs text-slate-600">
@@ -80,7 +80,7 @@ export function PurchaseOrderFormPage() {
   }
   const r = opened.request
   const problem = r.status !== 'APPROVED' ? 'Seule une demande validée se commande.'
-    : opened.approvals.some((a) => a.purchase_order_id === null && a.decision === 'APPROVED' && a.decided_by === user?.userId)
+    : opened.approvals.some((a) => a.decision === 'APPROVED' && a.decided_by === user?.userId)
       ? 'Vous avez validé cette demande : une autre personne doit passer la commande.'
       : opened.items.every((i) => i.quantity_left === 0) ? 'Tout a déjà été commandé.' : null
   if (problem) {
@@ -107,7 +107,8 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
   const today = todayIso()
   const [submissionId, setSubmissionId] = useState(() => crypto.randomUUID())
   const [supplierId, setSupplierId] = useState('')
-  const [expectedOn, setExpectedOn] = useState('')
+  // Vide tant que la personne n'a pas touché à la date : on propose alors celle du devis, sinon celle de la demande.
+  const [typedDate, setTypedDate] = useState<string | null>(null)
   const [deliveryFee, setDeliveryFee] = useState('')
   const [selectionReason, setSelectionReason] = useState('')
   const [notes, setNotes] = useState('')
@@ -115,12 +116,16 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
   const [error, setError] = useState<string | null>(null)
   const busy = create.isPending
   const loading = quotes.isPending || budget.isPending || suppliers.isPending || settings.isPending
-  const loadError = quotes.error ?? budget.error ?? suppliers.error ?? settings.error
+  // Seulement si rien n'a été lu : une relecture qui échoue ne doit pas effacer la saisie.
+  const loadError = [quotes, budget, suppliers, settings].find((q) => q.data === undefined)?.error ?? null
   const { subtotal, tax, total } = orderTotals(lines, deliveryFee)
   const fee = parseWhole(deliveryFee) ?? 0
   const usable = (suppliers.data ?? []).filter((s) => usableSupplier(s, kind, today))
   const supplier = usable.find((s) => s.id === supplierId)
   const valid = (quotes.data ?? []).filter((q) => isValidQuote(q, today))
+  const days = valid.find((q) => q.supplier_id === supplierId)?.delivery_days
+  const proposed = days != null ? addDays(today, days) : r.needed_by && r.needed_by >= today ? r.needed_by : ''
+  const expectedOn = typedDate ?? (supplierId ? proposed : '')
   const committed = budget.data?.committed ?? 0
   const over = total > 0 && budget.data !== undefined && committed + total > budget.data.authorized
   const why = supplierId && total > 0 && settings.data ? whyReasonNeeded({
@@ -157,6 +162,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
   }
 
   const message = error ?? create.error?.message
+  const unsure = !error && create.error instanceof ServiceError && create.error.code === null
   return (
     <PurchasingPage title={`Achats : commander la demande ${r.request_number}`}>
       {loading ? <p className="text-slate-600">Chargement…</p> : loadError ? <ErrorText>{loadError.message}</ErrorText> : (
@@ -168,8 +174,9 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
                 const quote = valid.find((q) => q.supplier_id === s.id)
                 return { value: s.id, label: quote ? `${s.name}, devis de ${formatFcfa(quote.total_amount)}` : s.name }
               })} onChange={(e) => setSupplierId(e.target.value)} />
-            <TextField label="Livraison prévue le (facultatif)" type="date" min={today} value={expectedOn} disabled={busy} onChange={(e) => setExpectedOn(e.target.value)} />
+            <TextField label="Livraison prévue le" type="date" min={today} value={expectedOn} disabled={busy} onChange={(e) => setTypedDate(e.target.value)} />
           </div>
+          {supplier && !expectedOn && <p className="text-xs text-slate-700">Sans date prévue, SIGAP ne pourra pas signaler un retard.</p>}
           {supplier && <p className="text-xs text-slate-600">Délai de paiement convenu : {paymentDaysLabel(supplier.payment_days).toLowerCase()}.</p>}
           {usable.length === 0 && (
             <p className="text-sm">
@@ -189,7 +196,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
           </div>
           <dl className="grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1 rounded-sm bg-slate-50 p-3 text-sm">
             <dt>Total hors taxes</dt><dd className="text-right">{formatFcfa(subtotal)}</dd>
-            <dt>Taxes</dt><dd className="text-right">{formatFcfa(tax)}</dd>
+            <dt>TVA</dt><dd className="text-right">{formatFcfa(tax)}</dd>
             <dt>Livraison</dt><dd className="text-right">{formatFcfa(fee)}</dd>
             <dt className="font-semibold">Total à payer</dt><dd className="text-right font-semibold">{formatFcfa(total)}</dd>
           </dl>
@@ -204,7 +211,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
             value={selectionReason} disabled={busy} onChange={(e) => setSelectionReason(e.target.value)} />
           <TextAreaField label="Message au fournisseur, imprimé sur le bon (facultatif)" rows={2} maxLength={500} className="max-w-2xl"
             value={notes} disabled={busy} onChange={(e) => setNotes(e.target.value)} />
-          {message && <ErrorText>{message}</ErrorText>}
+          {message && <ErrorText>{message}{unsure && ' L’envoi est peut-être passé : réessayez sans rien changer, ou regardez d’abord les commandes de la demande.'}</ErrorText>}
           <div className="flex gap-2">
             <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : over ? 'Envoyer la commande à valider' : 'Passer la commande'}</Button>
             {!busy && <Link to={`/achats/demandes/${r.id}`} className="inline-flex items-center px-3 text-sm underline">Annuler</Link>}

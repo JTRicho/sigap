@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(43);
+select plan(46);
 
 -- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -151,7 +151,7 @@ select pg_temp.login(20);
 select pg_temp.buy('lampes', 'BC-L', 5, 1000);
 select pg_temp.login(2);
 select isnt((pg_temp.get('BC-L', 3, 1, 'Cassée')).id, null, 'l''accueil reçoit pour l''infirmier');
-select is((select description || ' ' || quantity_received || '/' || quantity_rejected || ' ' || reject_reason || ' ' || can_cancel || ' ' || supplier_name
+select is((select (lines -> 0 ->> 'description') || ' ' || (lines -> 0 ->> 'quantity_received') || '/' || (lines -> 0 ->> 'quantity_rejected') || ' ' || (lines -> 0 ->> 'reject_reason') || ' ' || can_cancel || ' ' || supplier_name
            from purchase_recent_receipts(pg_temp.fac(), null)), 'Article lampes 3/1 Cassée true Papeterie Démo (fictive)',
           'l''accueil relit ce qu''il a noté, sans prix');
 select pg_temp.login(16);
@@ -162,6 +162,13 @@ select is((select count(*)::int from purchase_recent_receipts(pg_temp.fac(), nul
 select pg_temp.login(20);
 select is((select count(*)::int from purchase_recent_receipts(pg_temp.fac(), null) where not can_cancel), 1, 'l''acheteur lit sans pouvoir annuler');
 select is((select count(*)::int from purchase_recent_receipts(pg_temp.fac(), current_date + 1)), 0, 'date de début respectée');
+select ok((select not (lines::text ~ 'price|cost|amount') from purchase_recent_receipts(pg_temp.fac(), null)), 'aucun prix dans les lignes');
+reset role;
+set local session_replication_role = replica;
+update public.purchase_receipts set received_on = current_date - 40;
+set local session_replication_role = origin;
+set local role authenticated;
+select is((select count(*)::int from purchase_recent_receipts(pg_temp.fac(), current_date - 1)), 1, 'une livraison antidatée mais notée récemment reste visible');
 select pg_temp.login(4);
 select throws_ok($$select * from purchase_recent_receipts(pg_temp.fac(), null)$$, '42501', null, 'un caissier n''y a pas accès');
 select pg_temp.login(2);
@@ -188,6 +195,8 @@ select is((select count(*)::int from purchase_open_orders(pg_temp.fac())), 0, 'e
 select is(pg_temp.follow('BC-L'), '|false|COMPLETE|false', 'reçue');
 select pg_temp.login(4);
 select is((select count(*)::int from purchase_open_orders(pg_temp.fac())), 0, 'un caissier ne voit rien');
+select pg_temp.login(20);
+select is((select count(*)::int from purchase_open_orders(gen_random_uuid())), 0, 'ni personne sur un autre établissement');
 
 -- ---------------------------------------------------------------- limites
 select throws_ok($$select * from purchase_order_follow_up(array_fill(gen_random_uuid(), array[501]))$$, '22023', null, '500 commandes au plus');

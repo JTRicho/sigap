@@ -7410,7 +7410,7 @@ isOneToOne: false
                            },
 "purchase_recent_receipts":
 { Args: { "p_facility_id": string,"p_since": string }; Returns: {
-              "can_cancel": boolean,"cancel_reason": string,"cancelled_at": string,"created_at": string,"delivery_note_number": string,"description": string,"line_number": number,"notes": string,"order_id": string,"order_number": string,"quantity_received": number,"quantity_rejected": number,"receipt_id": string,"receipt_number": string,"received_by_name": string,"received_on": string,"reject_reason": string,"supplier_name": string,"unit_label": string
+              "can_cancel": boolean,"cancel_reason": string,"cancelled_at": string,"created_at": string,"delivery_note_number": string,"lines": Json,"notes": string,"order_id": string,"order_number": string,"receipt_id": string,"receipt_number": string,"received_by_name": string,"received_on": string,"supplier_name": string
             }[]
                            },
 "purchase_request_budget":

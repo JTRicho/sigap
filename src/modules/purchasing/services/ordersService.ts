@@ -1,12 +1,13 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  Approval, ApprovalRow, Capacity, CreateOrderInput, Delivery, DeliveryState, OrderDetail, OrderItem, OrderItemRow, OrderReceipt, OrderRow,
-  OrderView, PurchaseKind, PurchaseOrder, Quote, QuoteInput, QuoteRow, ReceiveOrderInput, RecentReceipt, RequestBudget, SupplierRow,
+  Approval, ApprovalRow, Capacity, CreateOrderInput, Delivery, DeliveryState, FacilityContact, OrderDetail, OrderItem, OrderItemRow, OrderReceipt, OrderRow,
+  OrderView, PurchaseKind, PurchaseOrder, Quote, QuoteInput, QuoteRow, ReceiptContent, ReceiveOrderInput, RecentReceipt, RequestBudget, SupplierRow,
 } from '../types'
 
 /** Nombre de commandes lues au plus dans une liste (même limite que purchase_open_orders). */
 export const ORDERS_LIMIT = 200
+const CHUNK = 100
 
 const UUID = /^[0-9a-f-]{36}$/i
 const NOT_FOUND = 'Cette commande est introuvable, ou vous n’y avez pas accès.'
@@ -99,9 +100,12 @@ export async function listOpenOrders(facilityId: string, kind?: PurchaseKind): P
   if (open.error) throw toServiceError(open.error)
   if (open.data.length === 0) return []
   const rank = new Map(open.data.map((id, i) => [id, i]))
-  const { data, error } = await db.from('purchase_orders').select(ORDER_SELECT).in('id', open.data)
-  if (error) throw toServiceError(error)
-  const orders = await toOrders(data as unknown as OrderJoin[])
+  // Par paquets : l'adresse d'une lecture est limitée en longueur.
+  const chunks = Array.from({ length: Math.ceil(open.data.length / CHUNK) }, (_, i) => open.data.slice(i * CHUNK, (i + 1) * CHUNK))
+  const reads = await Promise.all(chunks.map((ids) => db.from('purchase_orders').select(ORDER_SELECT).in('id', ids)))
+  const failed = reads.find((r) => r.error)?.error
+  if (failed) throw toServiceError(failed)
+  const orders = await toOrders(reads.flatMap((r) => r.data as unknown as OrderJoin[]))
   return orders.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
 }
 
@@ -124,10 +128,28 @@ export async function listRequestOrders(requestId: string): Promise<PurchaseOrde
   return toOrders(data as unknown as OrderJoin[])
 }
 
-type ReceiptJoin = Omit<OrderReceipt, 'number' | 'received_by_name'> & { receipt_number: string; receiver: Named }
+type ReceiptJoin = Omit<OrderReceipt, 'number' | 'received_by_name' | 'lines'> & {
+  receipt_number: string
+  receiver: Named
+  content?: (Omit<ReceiptContent, 'description' | 'unit_label'> & { item: { description: string; unit_label: string } | null })[]
+}
 
-function toReceipt({ receipt_number, receiver, ...r }: ReceiptJoin): OrderReceipt {
-  return { ...r, number: receipt_number, received_by_name: receiver?.display_name ?? null }
+function toReceipt({ receipt_number, receiver, content, ...r }: ReceiptJoin): OrderReceipt {
+  return {
+    ...r, number: receipt_number, received_by_name: receiver?.display_name ?? null,
+    lines: (content ?? []).map(({ item, ...l }) => ({ ...l, description: item?.description ?? '—', unit_label: item?.unit_label ?? '' })),
+  }
+}
+
+type FacilityJoin = Pick<FacilityContact, 'name' | 'address' | 'phone' | 'email'> & {
+  organization: Pick<FacilityContact, 'legal_name' | 'tax_id' | 'registration_number'> | null
+}
+
+function toFacility({ organization, ...f }: FacilityJoin): FacilityContact {
+  return {
+    ...f, legal_name: organization?.legal_name ?? null, tax_id: organization?.tax_id ?? null,
+    registration_number: organization?.registration_number ?? null,
+  }
 }
 
 const RECEIPT_FIELDS = 'id, receipt_number, received_on, created_at, cancelled_at, cancel_reason'
@@ -140,29 +162,33 @@ export async function getOrder(id: string): Promise<OrderDetail> {
   if (found.error) throw toServiceError(found.error)
   if (!found.data) throw new ServiceError(NOT_FOUND, 'P0002')
   const row = found.data as unknown as OrderJoin
-  const [orders, items, progress, approvals, general, pharmacy, supplier, facility] = await Promise.all([
+  const [orders, items, progress, approvals, general, pharmacy, supplier, facility, quote] = await Promise.all([
     toOrders([row]),
-    db.from('purchase_order_items').select('*, asked:purchase_request_items!purchase_order_items_request_item(estimated_unit_price)')
+    db.from('purchase_order_items').select('*, asked:purchase_request_items!purchase_order_items_request_item(estimated_unit_price, notes)')
       .eq('purchase_order_id', id).order('line_number'),
     db.rpc('purchase_order_progress', { p_order_id: id }),
     db.from('purchase_approvals').select('*, decider:profiles!purchase_approvals_decided_by_fkey(display_name)')
       .eq('purchase_order_id', id).order('decided_at'),
-    db.from('purchase_receipts').select(`${RECEIPT_FIELDS}, receiver:profiles!purchase_receipts_received_by_fkey(display_name)`)
+    db.from('purchase_receipts').select(`${RECEIPT_FIELDS}, receiver:profiles!purchase_receipts_received_by_fkey(display_name), `
+      + 'content:purchase_receipt_items!purchase_receipt_items_receipt(quantity_received, quantity_rejected, reject_reason, '
+      + 'item:purchase_order_items!purchase_receipt_items_order_item(description, unit_label))')
       .eq('purchase_order_id', id).order('created_at'),
     db.from('purchase_order_pharmacy_receipts')
       .select(`receipt:pharmacy_receipts!purchase_order_pharmacy_receipts_receipt(${RECEIPT_FIELDS}, receiver:profiles!pharmacy_receipts_received_by_fkey(display_name))`)
       .eq('purchase_order_id', id).order('created_at'),
     db.from('pharmacy_suppliers').select('*').eq('id', row.supplier_id).maybeSingle(),
-    db.from('facilities').select('name, address, phone, email').eq('id', row.facility_id).maybeSingle(),
+    db.from('facilities').select('name, address, phone, email, organization:organizations!facilities_organization_id_fkey(legal_name, tax_id, registration_number)')
+      .eq('id', row.facility_id).maybeSingle(),
+    row.quote_id ? db.from('purchase_quotes').select('quote_reference, quoted_on').eq('id', row.quote_id).maybeSingle() : null,
   ])
-  const failed = items.error ?? progress.error ?? approvals.error ?? general.error ?? pharmacy.error ?? supplier.error ?? facility.error
+  const failed = items.error ?? progress.error ?? approvals.error ?? general.error ?? pharmacy.error ?? supplier.error ?? facility.error ?? quote?.error
   if (failed) throw toServiceError(failed)
   return {
     order: orders[0],
-    items: (items.data as unknown as (OrderItemRow & { asked: { estimated_unit_price: number } | null })[]).map(({ asked, ...i }): OrderItem => {
+    items: (items.data as unknown as (OrderItemRow & { asked: { estimated_unit_price: number; notes: string | null } | null })[]).map(({ asked, ...i }): OrderItem => {
       const p = progress.data?.find((x) => x.order_item_id === i.id)
       return {
-        ...i, estimated_unit_price: asked?.estimated_unit_price ?? 0,
+        ...i, asked_notes: asked?.notes ?? null, estimated_unit_price: asked?.estimated_unit_price ?? 0,
         units_received: p?.units_received ?? 0, units_left: p?.units_left ?? i.quantity * i.units_per_unit,
       }
     }),
@@ -174,7 +200,8 @@ export async function getOrder(id: string): Promise<OrderDetail> {
       ...(pharmacy.data as unknown as { receipt: ReceiptJoin | null }[]).flatMap((l) => (l.receipt ? [toReceipt(l.receipt)] : [])),
     ],
     supplier: supplier.data as SupplierRow | null,
-    facility: facility.data,
+    facility: facility.data && toFacility(facility.data as unknown as FacilityJoin),
+    quote: quote?.data ?? null,
   }
 }
 
@@ -220,46 +247,31 @@ export async function reopenOrder(input: { id: string; reason: string }): Promis
 
 // ------------------------------------------------------------- livraisons
 
-/** Regroupe des lignes consécutives qui portent le même identifiant. */
-function groupBy<R, G>(rows: R[], key: (row: R) => string, start: (row: R) => G, add: (group: G, row: R) => void): G[] {
-  const groups = new Map<string, G>()
-  for (const row of rows) {
-    let group = groups.get(key(row))
-    if (!group) {
-      group = start(row)
-      groups.set(key(row), group)
-    }
-    add(group, row)
-  }
-  return [...groups.values()]
-}
-
 /** Livraisons hors pharmacie attendues, sans les prix. */
 export async function listDeliveries(facilityId: string): Promise<Delivery[]> {
   const { data, error } = await getSupabase().rpc('purchase_deliveries', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
-  return groupBy(data, (r) => r.order_id, (r): Delivery => ({
-    order_id: r.order_id, order_number: r.order_number, supplier_name: r.supplier_name, order_date: r.order_date,
-    expected_on: r.expected_on, requester_name: r.requester_name, can_receive: r.can_receive, lines: [],
-  }), (d, r) => d.lines.push({
-    order_item_id: r.order_item_id, description: r.description, unit_label: r.unit_label,
-    quantity_ordered: r.quantity_ordered, quantity_received: r.quantity_received, quantity_left: r.quantity_left,
-  }))
+  // Une ligne lue par article : on les regroupe par commande.
+  const orders = new Map<string, Delivery>()
+  for (const r of data) {
+    const order = orders.get(r.order_id) ?? {
+      order_id: r.order_id, order_number: r.order_number, supplier_name: r.supplier_name, order_date: r.order_date,
+      expected_on: r.expected_on, requester_name: r.requester_name, can_receive: r.can_receive, lines: [],
+    }
+    order.lines.push({
+      order_item_id: r.order_item_id, description: r.description, unit_label: r.unit_label,
+      quantity_ordered: r.quantity_ordered, quantity_received: r.quantity_received, quantity_left: r.quantity_left,
+    })
+    orders.set(r.order_id, order)
+  }
+  return [...orders.values()]
 }
 
 /** Livraisons hors pharmacie déjà notées, les plus récentes d'abord. */
 export async function listRecentReceipts(facilityId: string, since: string): Promise<RecentReceipt[]> {
   const { data, error } = await getSupabase().rpc('purchase_recent_receipts', { p_facility_id: facilityId, p_since: since })
   if (error) throw toServiceError(error)
-  return groupBy(data, (r) => r.receipt_id, (r): RecentReceipt => ({
-    receipt_id: r.receipt_id, receipt_number: r.receipt_number, order_id: r.order_id, order_number: r.order_number,
-    supplier_name: r.supplier_name, received_on: r.received_on, delivery_note_number: r.delivery_note_number, notes: r.notes,
-    received_by_name: r.received_by_name, created_at: r.created_at, cancelled_at: r.cancelled_at, cancel_reason: r.cancel_reason,
-    can_cancel: r.can_cancel, lines: [],
-  }), (g, r) => g.lines.push({
-    description: r.description, unit_label: r.unit_label, quantity_received: r.quantity_received,
-    quantity_rejected: r.quantity_rejected, reject_reason: r.reject_reason,
-  }))
+  return data.map((r) => ({ ...r, lines: r.lines as unknown as ReceiptContent[] }))
 }
 
 export async function receiveOrder(input: ReceiveOrderInput): Promise<void> {

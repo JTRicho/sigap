@@ -30,7 +30,7 @@ function Expected({ delivery: d, today }: { delivery: Delivery; today: string })
       <ul className="list-disc pl-5">
         {d.lines.filter((l) => l.quantity_left > 0).map((l) => (
           <li key={l.order_item_id}>
-            {l.description} : {formatNumber(l.quantity_left)} × {l.unit_label}{l.quantity_received > 0 && ` encore attendus sur ${formatNumber(l.quantity_ordered)}`}
+            {l.description} : {l.quantity_received > 0 && 'reste '}{formatNumber(l.quantity_left)} × {l.unit_label}{l.quantity_received > 0 && ` sur ${formatNumber(l.quantity_ordered)}`}
           </li>
         ))}
       </ul>

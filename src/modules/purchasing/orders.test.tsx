@@ -6,6 +6,7 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
+import { todayIso } from '@/core/format/dates'
 import {
   awaitsDelivery, checkOrderLines, checkReceivedLines, isLate, orderTotals, parseRate, taxOf, usableSupplier, whyReasonNeeded, type OrderLineDraft,
 } from './components/orderChecks'
@@ -62,7 +63,7 @@ function order(over: Partial<PurchaseOrder> = {}): PurchaseOrder {
     id: 'o1', order_number: 'BC-2026-000001', facility_id: 'f1', purchase_request_id: 'r1', kind: 'GENERAL', requested_by: 'u-acc', supplier_id: 's1',
     supplier_name: 'Papeterie Démo', quote_id: null, selection_reason: null, order_date: '2026-12-20', expected_on: null, payment_days: 30, notes: null,
     subtotal: 200000, tax_amount: 36000, delivery_fee: 0, total_amount: 236000, status: 'ISSUED', approval_amount: null, ordered_by: 'u-ach',
-    ordered_at: '2026-12-20T09:00:00Z', ended_at: null, end_reason: null, reopened_at: null, reopen_reason: null, updated_at: 'v1',
+    ordered_at: '2026-12-20T09:00:00Z', issued_at: '2026-12-20T09:00:00Z', ended_at: null, end_reason: null, reopened_at: null, reopen_reason: null, updated_at: 'v1',
     ordered_by_name: 'Nadège', requested_by_name: 'Awa', ended_by_name: null, reopened_by_name: null, request_number: 'DA-2026-000001',
     request_reason: 'Imprimante en panne', request_total: 236000, approval_threshold: 500000, missing: [], can_decide: false, delivery: 'NONE',
     correctable: false, ...over,
@@ -72,14 +73,15 @@ function order(over: Partial<PurchaseOrder> = {}): PurchaseOrder {
 function orderItem(over: Partial<OrderItem> = {}): OrderItem {
   return {
     id: 'oi1', description: 'Imprimante laser', unit_label: 'pièce', units_per_unit: 1, quantity: 1, unit_price: 200000, tax_rate: 18,
-    line_subtotal: 200000, line_tax: 36000, estimated_unit_price: 200000, units_received: 0, units_left: 1, product_id: null, ...over,
+    line_subtotal: 200000, line_tax: 36000, estimated_unit_price: 200000, units_received: 0, units_left: 1, product_id: null, asked_notes: null, ...over,
   } as OrderItem
 }
 
 function orderDetail(over: Partial<PurchaseOrder> = {}, rest: Partial<OrderDetail> = {}): OrderDetail {
   return {
     order: order(over), items: [orderItem()], approvals: [], receipts: [], supplier: supplier('s1', 'Papeterie Démo', { phone: '01 02 03', tax_id: '3201' }),
-    facility: { name: 'Clinique Sainte Léonie', address: 'Cotonou', phone: null, email: null }, ...rest,
+    facility: { name: 'Clinique Sainte Léonie', address: 'Cotonou', phone: null, email: null, legal_name: 'Sainte Léonie SARL', tax_id: '3202', registration_number: 'RB/COT/1' },
+    quote: null, ...rest,
   }
 }
 
@@ -175,7 +177,7 @@ describe('calculs et contrôles des commandes', () => {
     expect(checkOrderLines([{ ...line, quantity: '6' }], '')).toMatch(/il reste 5 × carton/)
     expect(checkOrderLines([{ ...line, quantity: '2,5' }], '')).toMatch(/nombre entier/)
     expect(checkOrderLines([{ ...line, price: '' }], '')).toMatch(/prix hors taxes/)
-    expect(checkOrderLines([{ ...line, rate: '' }], '')).toMatch(/indiquez la taxe/)
+    expect(checkOrderLines([{ ...line, rate: '' }], '')).toMatch(/indiquez la TVA/)
     expect(checkOrderLines([line], '12,5')).toMatch(/frais de livraison/)
   })
   it('dit quand une raison est nécessaire', () => {
@@ -262,8 +264,8 @@ describe('passer une commande', () => {
     const router = renderAt('/achats/demandes/r1/commander')
     const line = await fill('200000')
     await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('indiquez la taxe')
-    await userEvent.type(within(line).getByLabelText('Taxe (%)'), '18')
+    expect(screen.getByRole('alert')).toHaveTextContent('indiquez la TVA')
+    await userEvent.type(within(line).getByLabelText('TVA (%)'), '18')
     await userEvent.type(screen.getByLabelText(/^Frais de livraison/), '5000')
     await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
     await waitFor(() => expect(service.createOrder.mock.calls[0][0]).toMatchObject({
@@ -277,7 +279,7 @@ describe('passer une commande', () => {
     loginAs(ACHETEUR)
     renderAt('/achats/demandes/r1/commander')
     const line = await fill('600000')
-    await userEvent.type(within(line).getByLabelText('Taxe (%)'), '0')
+    await userEvent.type(within(line).getByLabelText('TVA (%)'), '0')
     expect(screen.getByText(/devra être validée avant de partir/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer la commande à valider' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Écrivez pourquoi vous choisissez ce fournisseur')
@@ -291,10 +293,10 @@ describe('passer une commande', () => {
     service.createOrder.mockRejectedValueOnce(new ServiceError('Panne')).mockRejectedValueOnce(new ServiceError('Refus', '22023'))
     renderAt('/achats/demandes/r1/commander')
     const line = await fill('200000')
-    await userEvent.type(within(line).getByLabelText('Taxe (%)'), '0')
+    await userEvent.type(within(line).getByLabelText('TVA (%)'), '0')
     const button = screen.getByRole('button', { name: 'Passer la commande' })
     await userEvent.click(button)
-    await screen.findByText('Panne')
+    await screen.findByText(/^Panne/)
     await userEvent.click(button)
     await screen.findByText('Refus')
     await userEvent.type(screen.getByLabelText(/^Message au fournisseur/), 'Merci')
@@ -345,19 +347,19 @@ describe('commandes', () => {
     await waitFor(() => expect(service.decideOrder.mock.calls[0][0]).toEqual({ id: 'o1', decision: 'REFUSED', reason: 'Trop cher', expectedUpdatedAt: 'v1' }))
   })
 
-  it('l’acheteur solde une commande reçue en partie, sans pouvoir la recevoir', async () => {
+  it('l’acheteur arrête une commande reçue en partie, sans pouvoir la recevoir', async () => {
     loginAs(ACHETEUR)
     service.getOrder.mockResolvedValue(orderDetail({ delivery: 'PARTIAL' }, { items: [orderItem({ quantity: 3, units_received: 1, units_left: 2 })] }))
     renderAt('/achats/commandes/o1')
     expect(await screen.findByText(/une autre personne notera la livraison/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Noter la livraison' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Solder la commande…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Arrêter la commande…' }))
     await userEvent.type(screen.getByLabelText('Motif'), 'Rupture')
-    await userEvent.click(screen.getByRole('button', { name: 'Solder la commande' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Arrêter la commande' }))
     await waitFor(() => expect(service.endOrder.mock.calls[0][0]).toEqual({ id: 'o1', reason: 'Rupture' }))
   })
 
-  it('une commande soldée se rouvre ; une commande entièrement reçue ne se solde pas', async () => {
+  it('une commande arrêtée se rouvre ; une commande entièrement reçue ne s’arrête pas', async () => {
     loginAs(ACHETEUR)
     service.getOrder.mockResolvedValue(orderDetail({ status: 'CLOSED', delivery: 'PARTIAL', ended_at: '2026-12-22T09:00:00Z', end_reason: 'Rupture' }))
     renderAt('/achats/commandes/o1')
@@ -367,7 +369,7 @@ describe('commandes', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Rouvrir la commande' }))
     await waitFor(() => expect(service.reopenOrder.mock.calls[0][0]).toEqual({ id: 'o1', reason: 'Livré' }))
     expect(await screen.findByText('Reçue')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Solder|Annuler la commande/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Arrêter|Annuler la commande/ })).not.toBeInTheDocument()
   })
 
   it('le bon imprimé porte le fournisseur, les prix et le numéro', async () => {
@@ -375,20 +377,89 @@ describe('commandes', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
     renderAt('/achats/commandes/o1/bon')
     expect(await screen.findByText('IFU : 3201')).toBeInTheDocument()
+    expect(screen.getByText('IFU : 3202 · RCCM : RB/COT/1')).toBeInTheDocument()
+    expect(screen.getByText('Accueil, Cotonou')).toBeInTheDocument()
     expect(screen.getByText(/écrire le numéro BC-2026-000001/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Imprimer' }))
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   })
 
-  it('une commande annulée entre-temps ne s’imprime pas', async () => {
+  it('une commande arrêtée ou annulée après remise du bon s’imprime comme telle', async () => {
+    loginAs(ACHETEUR)
+    service.getOrder.mockResolvedValue(orderDetail({ status: 'CANCELLED', ended_at: '2026-12-22T09:00:00Z', end_reason: 'Rupture' }))
+    renderAt('/achats/commandes/o1/bon')
+    expect(await screen.findByText('Annulation du bon de commande')).toBeInTheDocument()
+    expect(screen.getByText(/Commande annulée le 22\/12\/2026 : ne livrez rien/)).toBeInTheDocument()
+    expect(screen.queryByText('Total à payer')).not.toBeInTheDocument()
+  })
+
+  it('une commande qui n’est jamais partie ne s’imprime pas', async () => {
     loginAs(ACHETEUR)
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
     renderAt('/achats/commandes/o1/bon')
     await screen.findByText('IFU : 3201')
-    service.getOrder.mockResolvedValue(orderDetail({ status: 'CANCELLED' }))
+    service.getOrder.mockResolvedValue(orderDetail({ status: 'CANCELLED', issued_at: null }))
     await userEvent.click(screen.getByRole('button', { name: 'Imprimer' }))
     expect(await screen.findByText(/rien à imprimer/)).toBeInTheDocument()
     expect(print).not.toHaveBeenCalled()
+  })
+})
+
+describe('après les relectures', () => {
+  it('la date de livraison suit le délai du devis, tant qu’on n’y touche pas', async () => {
+    loginAs(ACHETEUR)
+    service.listQuotes.mockResolvedValue([quote({ delivery_days: 0 })])
+    renderAt('/achats/demandes/r1/commander')
+    const date = await screen.findByLabelText('Livraison prévue le')
+    expect(date).toHaveValue('')
+    await userEvent.selectOptions(screen.getByLabelText('Fournisseur'), 's1')
+    expect(date).toHaveValue(todayIso())
+    await userEvent.selectOptions(screen.getByLabelText('Fournisseur'), 's2')
+    expect(date).toHaveValue('')
+  })
+
+  it('une panne pendant l’envoi garde la saisie, même si les relectures échouent', async () => {
+    loginAs(ACHETEUR)
+    renderAt('/achats/demandes/r1/commander')
+    await userEvent.selectOptions(await screen.findByLabelText('Fournisseur'), 's1')
+    await userEvent.type(screen.getByLabelText(/^Prix hors taxes/), '200000')
+    await userEvent.type(screen.getByLabelText('TVA (%)'), '0')
+    const down = new ServiceError('Panne')
+    service.createOrder.mockRejectedValue(down)
+    service.listQuotes.mockRejectedValue(down)
+    service.getBudget.mockRejectedValue(down)
+    requests.listSuppliers.mockRejectedValue(down)
+    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    expect(await screen.findByText(/L’envoi est peut-être passé/)).toBeInTheDocument()
+    await waitFor(() => expect(service.listQuotes.mock.calls.length).toBeGreaterThan(1))
+    expect(screen.getByLabelText(/^Prix hors taxes/)).toHaveValue('200000')
+  })
+
+  it('l’onglet signale les commandes à valider, et l’écran dit qu’il n’y a pas de devis', async () => {
+    loginAs(FINANCES)
+    const o = { status: 'TO_APPROVE', approval_amount: 600000, missing: ['FINANCE', 'DIRECTION'] as const, can_decide: true }
+    service.listOrders.mockResolvedValue([order({ ...o, missing: [...o.missing] })])
+    service.getOrder.mockResolvedValue(orderDetail({ ...o, missing: [...o.missing] }))
+    service.listRequestOrders.mockResolvedValue([order(), order({ id: 'o9', order_number: 'BC-2026-000009' })])
+    renderAt('/achats/commandes/o1')
+    expect(await screen.findByText('1 à valider')).toBeInTheDocument()
+    expect(await screen.findByText('Aucun devis en cours.')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'BC-2026-000009' })).toBeInTheDocument()
+  })
+
+  it('les articles refusés et leurs précisions se voient sur la commande', async () => {
+    loginAs(ACHETEUR)
+    service.getOrder.mockResolvedValue(orderDetail({}, {
+      items: [orderItem({ asked_notes: 'Recto verso' })],
+      receipts: [{
+        id: 'br1', number: 'BR-1', received_on: '2026-12-22', received_by_name: 'Awa', created_at: '', cancelled_at: null, cancel_reason: null,
+        lines: [{ description: 'Imprimante laser', unit_label: 'pièce', quantity_received: 0, quantity_rejected: 1, reject_reason: 'cassée' }],
+      }],
+    }))
+    renderAt('/achats/commandes/o1')
+    expect(await screen.findByText('Recto verso')).toBeInTheDocument()
+    expect(screen.getByText(/1 refusé \(cassée\)/)).toBeInTheDocument()
+    expect(screen.getByText(/le fournisseur doit les remplacer/)).toBeInTheDocument()
   })
 })
 
@@ -397,7 +468,7 @@ describe('livraisons', () => {
     loginAs(ACCUEIL)
     const router = renderAt('/achats/livraisons')
     const link = await screen.findByRole('link', { name: 'Noter la livraison de BC-2026-000001' })
-    expect(screen.getByText(/Ramette : 3 × carton encore attendus sur 5/)).toBeInTheDocument()
+    expect(screen.getByText(/Ramette : reste 3 × carton sur 5/)).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/FCFA/)
     await userEvent.click(link)
     const line = await screen.findByRole('group', { name: 'Ramette' })

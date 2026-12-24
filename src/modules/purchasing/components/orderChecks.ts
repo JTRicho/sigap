@@ -1,5 +1,5 @@
-import type { DeliveryLine, OrderReceipt, PurchaseKind, PurchaseOrder, Quote, SupplierRow } from '../types'
-import { formatFcfa } from './purchasingDisplay'
+import type { DeliveryLine, PurchaseKind, PurchaseOrder, Quote, SupplierRow } from '../types'
+import { formatFcfa, formatNumber } from './purchasingDisplay'
 import { parseWhole } from './purchasingChecks'
 
 /** Fournisseur utilisable pour cette nature d'achat (mêmes règles que la base). */
@@ -73,8 +73,8 @@ export function checkOrderLines(lines: OrderLineDraft[], deliveryFee: string): s
     if (qty > l.left) return `${l.description} : il reste ${l.left} × ${l.unitLabel} à commander, pas plus.`
     const price = parseWhole(l.price)
     if (price == null || price < 1 || price > 1_000_000_000) return `${l.description} : donnez le prix hors taxes, en FCFA entiers (sans virgule ni point).`
-    if (!l.rate.trim()) return `${l.description} : indiquez la taxe (0 s’il n’y en a pas).`
-    if (parseRate(l.rate) == null) return `${l.description} : la taxe est un pourcentage de 0 à 100.`
+    if (!l.rate.trim()) return `${l.description} : indiquez la TVA (0 s’il n’y en a pas).`
+    if (parseRate(l.rate) == null) return `${l.description} : la TVA est un pourcentage de 0 à 100.`
   }
   const fee = parseWhole(deliveryFee)
   if (deliveryFee.trim() && (fee == null || fee > 1_000_000_000)) return 'Les frais de livraison sont un nombre entier de FCFA (ou laissez vide).'
@@ -105,6 +105,11 @@ export function whyReasonNeeded(input: {
   if (quote && valid.some((q) => q.total_amount < quote.total_amount)) return 'Ce fournisseur n’a pas fait l’offre la moins chère.'
   if (quote && input.total > quote.total_amount) return `La commande dépasse son devis de ${formatFcfa(quote.total_amount)}.`
   return null
+}
+
+/** Un bon a été (ou a pu être) remis au fournisseur : il s'imprime, ou son annulation. */
+export function isPrintable(o: Pick<PurchaseOrder, 'status' | 'issued_at'>): boolean {
+  return ['ISSUED', 'CLOSED'].includes(o.status) || (o.status === 'CANCELLED' && o.issued_at !== null)
 }
 
 /** La commande attend-elle encore des articles ? */
@@ -140,6 +145,9 @@ export function checkReceivedLines(items: DeliveryLine[], drafts: Record<string,
   return any ? null : 'Indiquez ce qui a été livré.'
 }
 
-export function activeReceipts(receipts: OrderReceipt[]): OrderReceipt[] {
-  return receipts.filter((r) => r.cancelled_at === null)
+/** « 3 » ou « 3 et 20 unités » : la pharmacie reçoit parfois des boîtes entamées. */
+export function inPurchaseUnits(units: number, perUnit: number): string {
+  const whole = Math.floor(units / perUnit)
+  const rest = units % perUnit
+  return rest === 0 ? formatNumber(whole) : `${formatNumber(whole)} et ${formatNumber(rest)} unités`
 }

@@ -42,7 +42,7 @@ begin
     and app.can_read_purchase(o.facility_id, o.requested_by, o.kind);
 end;
 $$;
-revoke all on function public.purchase_order_follow_up(uuid[]) from public, anon;
+revoke all on function public.purchase_order_follow_up(uuid[]) from public, anon, service_role;
 grant execute on function public.purchase_order_follow_up(uuid[]) to authenticated;
 comment on function public.purchase_order_follow_up is
   'Par commande lisible : accords attendus, droit de décider, livraison (NONE, PARTIAL, COMPLETE), réception à ressaisir.';
@@ -67,7 +67,7 @@ begin
   return query select app.purchase_committed_amount(v_req.id), app.purchase_authorized_amount(v_req);
 end;
 $$;
-revoke all on function public.purchase_request_budget(uuid) from public, anon;
+revoke all on function public.purchase_request_budget(uuid) from public, anon, service_role;
 grant execute on function public.purchase_request_budget(uuid) to authenticated;
 comment on function public.purchase_request_budget is
   'Montant déjà commandé d''une demande et montant autorisé sans nouvelle validation (purchasing.view).';
@@ -77,8 +77,7 @@ create or replace function public.purchase_recent_receipts(p_facility_id uuid, p
 returns table (
   receipt_id uuid, receipt_number varchar, order_id uuid, order_number varchar, supplier_name varchar, received_on date,
   delivery_note_number varchar, notes varchar, received_by_name varchar, created_at timestamptz,
-  cancelled_at timestamptz, cancel_reason varchar, can_cancel boolean, line_number integer, description varchar, unit_label varchar,
-  quantity_received integer, quantity_rejected integer, reject_reason varchar
+  cancelled_at timestamptz, cancel_reason varchar, can_cancel boolean, lines jsonb
 )
 language plpgsql
 stable
@@ -107,22 +106,27 @@ begin
          -- Mêmes règles que cancel_purchase_receipt, qui refait le contrôle.
          x.cancelled_at is null and x.created_at >= now() - interval '7 days' and x.ordered_by <> v_me
            and (v_receive or (v_request and x.requested_by = v_me)),
-         i.line_number, i.description, i.unit_label, ri.quantity_received, ri.quantity_rejected, ri.reject_reason
+         (select coalesce(jsonb_agg(jsonb_build_object('description', i.description, 'unit_label', i.unit_label,
+                   'quantity_received', ri.quantity_received, 'quantity_rejected', ri.quantity_rejected,
+                   'reject_reason', ri.reject_reason) order by i.line_number), '[]'::jsonb)
+          from public.purchase_receipt_items ri join public.purchase_order_items i on i.id = ri.purchase_order_item_id
+          where ri.purchase_receipt_id = x.id)
   from (select r.*, o.id as order_id, o.order_number, o.supplier_name, o.ordered_by, o.requested_by
         from public.purchase_receipts r join public.purchase_orders o on o.id = r.purchase_order_id
-        where r.facility_id = p_facility_id and r.received_on >= coalesce(p_since, app.org_today(r.organization_id) - 30)
+        where r.facility_id = p_facility_id
+          -- Une livraison ancienne notée aujourd'hui doit pouvoir se relire et s'annuler.
+          and (r.received_on >= coalesce(p_since, app.org_today(r.organization_id) - 30)
+               or r.created_at >= coalesce(p_since, app.org_today(r.organization_id) - 30))
           and (v_receive or v_view or o.requested_by = v_me)
         order by r.created_at desc limit 100) x
   join public.profiles pr on pr.id = x.received_by
-  join public.purchase_receipt_items ri on ri.purchase_receipt_id = x.id
-  join public.purchase_order_items i on i.id = ri.purchase_order_item_id
-  order by x.created_at desc, x.id, i.line_number;
+  order by x.created_at desc, x.id;
 end;
 $$;
-revoke all on function public.purchase_recent_receipts(uuid, date) from public, anon;
+revoke all on function public.purchase_recent_receipts(uuid, date) from public, anon, service_role;
 grant execute on function public.purchase_recent_receipts(uuid, date) to authenticated;
 comment on function public.purchase_recent_receipts is
-  'Les 100 dernières livraisons hors pharmacie notées depuis une date, sans les prix (demandeur, accueil ou purchasing.view).';
+  'Les 100 dernières livraisons hors pharmacie reçues ou notées depuis une date, sans les prix (demandeur, accueil ou purchasing.view).';
 
 -- Commandes qui demandent encore quelque chose : à valider, à livrer (même en partie), ou soldées avec une
 -- réception annulée à ressaisir. Une commande entièrement reçue reste « passée » mais n'en fait plus partie.
@@ -133,24 +137,48 @@ stable
 security definer
 set search_path = ''
 as $$
+declare
+  v_me      uuid := auth.uid();
+  v_view    boolean;
+  v_request boolean;
+  v_pharma  boolean;
 begin
-  if auth.uid() is null then
+  if v_me is null then
     raise exception 'Connectez-vous pour lire les commandes.' using errcode = '42501';
+  end if;
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids()) then
+    return;
+  end if;
+  -- Mêmes droits que app.can_read_purchase, lus une seule fois pour l'établissement.
+  v_view := app.has_permission('purchasing.view', p_facility_id);
+  v_request := app.has_permission('purchasing.request', p_facility_id);
+  v_pharma := app.has_permission('pharmacy.receive', p_facility_id);
+  if not (v_view or v_request or v_pharma) then
+    return;
   end if;
   return query
   select o.id from public.purchase_orders o
   where o.facility_id = p_facility_id and o.organization_id = app.current_organization_id()
+    and o.status in ('TO_APPROVE', 'ISSUED', 'CLOSED')
     and (p_kind is null or o.kind = p_kind)
-    and app.can_read_purchase(o.facility_id, o.requested_by, o.kind)
-    and (o.status = 'TO_APPROVE'
-         or (o.status = 'ISSUED' or (o.status = 'CLOSED' and app.purchase_order_correctable(o.id)))
-            and exists (select 1 from public.purchase_order_items i where i.purchase_order_id = o.id
-                        and app.purchase_item_received(i.id) < i.quantity::bigint * i.units_per_unit))
+    and (v_view or (v_request and o.requested_by = v_me) or (v_pharma and o.kind = 'HEALTH'))
+    and case o.status
+          when 'TO_APPROVE' then true
+          -- Le calcul complet seulement pour les rares commandes soldées dont une réception a été annulée.
+          when 'CLOSED' then
+            (exists (select 1 from public.purchase_receipts r where r.purchase_order_id = o.id and r.cancelled_at >= o.ended_at)
+             or exists (select 1 from public.purchase_order_pharmacy_receipts l join public.pharmacy_receipts pr on pr.id = l.pharmacy_receipt_id
+                        where l.purchase_order_id = o.id and pr.cancelled_at >= o.ended_at))
+            and app.purchase_order_correctable(o.id)
+          else true end
+    and (o.status = 'TO_APPROVE' or exists (
+           select 1 from public.purchase_order_items i where i.purchase_order_id = o.id
+           and app.purchase_item_received(i.id) < i.quantity::bigint * i.units_per_unit))
   order by o.expected_on nulls last, o.ordered_at
   limit 200;
 end;
 $$;
-revoke all on function public.purchase_open_orders(uuid, text) from public, anon;
+revoke all on function public.purchase_open_orders(uuid, text) from public, anon, service_role;
 grant execute on function public.purchase_open_orders(uuid, text) to authenticated;
 comment on function public.purchase_open_orders is
   'Commandes lisibles encore à valider, à livrer ou à ressaisir (200 au plus), les plus attendues d''abord.';

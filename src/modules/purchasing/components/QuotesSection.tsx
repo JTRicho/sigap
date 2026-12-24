@@ -118,8 +118,17 @@ function QuotesTable({ quotes, today, onWithdraw }: { quotes: Quote[]; today: st
   )
 }
 
-/** Devis reçus pour une demande. `open` : la demande accepte encore des devis ; `ordered` : une commande s'appuie déjà dessus. */
-export function QuotesSection({ requestId, kind, open, ordered }: { requestId: string; kind: PurchaseKind; open: boolean; ordered: boolean }) {
+/**
+ * Devis reçus pour une demande. `open` : la demande accepte encore des devis ; `ordered` : une commande s'appuie déjà dessus ;
+ * `showEmpty` : dire aussi qu'il n'y en a aucun (pour décider).
+ */
+export function QuotesSection({ requestId, kind, open, ordered, showEmpty = false }: {
+  requestId: string
+  kind: PurchaseKind
+  open: boolean
+  ordered: boolean
+  showEmpty?: boolean
+}) {
   const quotes = useQuotes(requestId)
   const settings = useSettings()
   const canOrder = useCan('purchasing.order')
@@ -130,11 +139,11 @@ export function QuotesSection({ requestId, kind, open, ordered }: { requestId: s
   const editable = open && canOrder
   const current = quotes.data?.filter((q) => q.status === 'ACTIVE') ?? []
   const past = quotes.data?.filter((q) => q.status !== 'ACTIVE') ?? []
-  if (!editable && quotes.data?.length === 0) return null
+  if (!editable && !showEmpty && quotes.data?.length === 0) return null
   return (
     <section aria-labelledby="devis" className="space-y-2">
       <h2 id="devis" className="font-semibold text-(--mod)">Devis</h2>
-      {editable && settings.data && (
+      {(editable || showEmpty) && settings.data && (
         <p className="text-xs text-slate-600">
           À partir de {formatFcfa(settings.data.highValueThreshold)}, il faut {settings.data.quotesRequired} devis de fournisseurs différents, ou une raison écrite.
         </p>
