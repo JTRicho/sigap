@@ -85,7 +85,7 @@ $$;
 -- ---------------------------------------------------------------- droits
 select is((select array_agg(p.code::text order by p.code) from role_permissions rp join roles r on r.id = rp.role_id
            join permissions p on p.id = rp.permission_id where r.code = 'ACHETEUR'),
-          array['purchasing.manage_suppliers', 'purchasing.order', 'purchasing.view'], 'droits du responsable des achats');
+          array['hr.self', 'purchasing.manage_suppliers', 'purchasing.order', 'purchasing.view'], 'droits du responsable des achats');
 select is((select array_agg(r.code::text order by r.code) from role_permissions rp join roles r on r.id = rp.role_id
            join permissions p on p.id = rp.permission_id where p.code = 'purchasing.approve'),
           array['DIRECTEUR_FINANCIER'], 'validation finances : directeur financier');

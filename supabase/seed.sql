@@ -40,7 +40,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif (20 comptes ; le médecin-chef est un médecin avec un rôle en plus).
+-- Comptes de démonstration : un par rôle actif (21 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -65,7 +65,8 @@ with demo (n, username, display_name, role_code) as (
     (17, 'urgentiste',  'Dr Bio Urgentiste',     'URGENTISTE'),
     (18, 'radiologue',  'Dr Zinsou Radiologue',  'RADIOLOGUE'),
     (19, 'manipulateur', 'Luc Manipulateur',     'MANIPULATEUR_RADIO'),
-    (20, 'acheteur',    'Nadège Achats',         'ACHETEUR')
+    (20, 'acheteur',    'Nadège Achats',         'ACHETEUR'),
+    (21, 'rh',          'Solange Personnel',     'RH')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -101,8 +102,8 @@ p as (
 insert into public.user_roles (user_id, role_id, facility_id)
 select ids.id, r.id,
        -- Rôles d'organisation : l'administrateur, et ceux qui gèrent le catalogue des prix et les assureurs,
-       -- communs à toute l'organisation (directeur financier, directeur, comptable).
-       case when ids.role_code in ('ADMIN_SYSTEME', 'DIRECTEUR_FINANCIER', 'DIRECTEUR', 'COMPTABLE') then null
+       -- communs à toute l'organisation (directeur financier, directeur, comptable) ; les RH, pour les postes et les primes.
+       case when ids.role_code in ('ADMIN_SYSTEME', 'DIRECTEUR_FINANCIER', 'DIRECTEUR', 'COMPTABLE', 'RH') then null
             else '00000000-0000-4000-8000-000000000101'::uuid end
 from ids
 join p on p.id = ids.id
@@ -958,3 +959,77 @@ select app.install_accounting('00000000-0000-4000-8000-000000000001');
 insert into public.accounting_settings (organization_id, start_date)
 values ('00000000-0000-4000-8000-000000000001', date_trunc('year', current_date)::date);
 select app.create_fiscal_year('00000000-0000-4000-8000-000000000001', date_trunc('year', current_date)::date);
+
+-- -----------------------------------------------------------------------------
+-- Personnel FICTIF : un dossier par compte de démonstration, et deux agents sans compte. Salaires inventés.
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'EMPLOYEE', 'MAT'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'EMPLOYMENT_CONTRACT', 'CTR');
+select app.install_hr('00000000-0000-4000-8000-000000000001');
+
+create temporary table demo_staff (n int, account int, last_name text, first_name text, sex text, position_name text, service_code text, manager int, birth_year int, hired_years int, salary bigint);
+insert into demo_staff values
+  (1, 12, 'Ahouandjinou', 'Clarisse',  'F', 'Directeur', null, null, 1972, 9, 900000),
+  (2, 9,  'Finances',     'Paul',      'M', 'Directeur financier', 'CAISSE', 1, 1978, 7, 700000),
+  (3, 21, 'Personnel',    'Solange',   'F', 'Responsable des ressources humaines', null, 1, 1984, 4, 420000),
+  (4, 13, 'Kpadonou',     'Bernard',   'M', 'Médecin généraliste', 'CONS', 1, 1970, 9, 800000),
+  (5, 1,  'Système',      'Achille',   'M', 'Informaticien', null, 1, 1990, 3, 300000),
+  (6, 2,  'Accueil',      'Awa',       'F', 'Agent d''accueil', 'ACC', 3, 1996, 2, 90000),
+  (7, 3,  'Aide-soignant','Koffi',     'M', 'Aide-soignant', 'CONST', 16, 1993, 5, 95000),
+  (8, 4,  'Caisse',       'Bella',     'F', 'Caissier', 'CAISSE', 2, 1994, 3, 110000),
+  (9, 5,  'Mensah',       'Didier',    'M', 'Médecin généraliste', 'CONS', 4, 1982, 6, 600000),
+  (10, 6, 'Adjovi',       'Serge',     'M', 'Chirurgien', 'BLOC', 4, 1975, 8, 950000),
+  (11, 7, 'Houngbo',      'Irène',     'F', 'Anesthésiste', 'BLOC', 4, 1980, 5, 850000),
+  (12, 8, 'Sage-femme',   'Rita',      'F', 'Sage-femme', 'MATER', 13, 1988, 6, 230000),
+  (13, 10, 'Dossou',      'Léon',      'M', 'Médecin spécialiste', 'MATER', 4, 1976, 4, 850000),
+  (14, 11, 'Comptable',   'Marc',      'M', 'Comptable', 'CAISSE', 2, 1987, 5, 250000),
+  (15, 14, 'Laboratoire', 'Inès',      'F', 'Technicien de laboratoire', null, 4, 1991, 4, 200000),
+  (16, 16, 'Infirmière',  'Estelle',   'F', 'Infirmier', 'HMED', 4, 1986, 7, 210000),
+  (17, 15, 'Agossou',     'Brice',     'M', 'Pharmacien', null, 1, 1983, 3, 500000),
+  (18, 17, 'Bio',         'Moussa',    'M', 'Médecin généraliste', 'URG', 4, 1985, 2, 620000),
+  (19, 18, 'Zinsou',      'Aurélie',   'F', 'Médecin spécialiste', null, 4, 1979, 3, 40000),
+  (20, 19, 'Manipulateur','Luc',       'M', 'Manipulateur en radiologie', null, 19, 1992, 2, 190000),
+  (21, 20, 'Achats',      'Nadège',    'F', 'Acheteur', 'CAISSE', 2, 1989, 2, 240000),
+  (22, null, 'Tossou',    'Prosper',   'M', 'Gardien', null, 3, 1981, 6, 65000),
+  (23, null, 'Hounsa',    'Victoire',  'F', 'Agent d''entretien', null, 3, 1990, 1, 60000);
+do $$
+declare
+  d      record;
+  v_hire date;
+  v_id   uuid;
+  v_c    uuid;
+begin
+  for d in select * from demo_staff order by n loop
+    v_hire := (date_trunc('year', current_date) - make_interval(years => d.hired_years))::date;
+    insert into public.employees (organization_id, facility_id, employee_number, last_name, first_name, sex, birth_date, nationality, work_phone, position_id, service_id, profile_id, hire_date)
+    select '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', null, d.last_name, d.first_name, d.sex, make_date(d.birth_year, 1 + d.n % 12, 1 + d.n),
+           'Béninoise', '+229 00 00 01 ' || lpad(d.n::text, 2, '0'), p.id,
+           (select s.id from public.services s where s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = d.service_code),
+           (select x.id from public.profiles x where x.id = ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.account)::text, 5, '0'))::uuid), v_hire
+    from public.positions p where p.organization_id = '00000000-0000-4000-8000-000000000001' and p.name = d.position_name
+    returning id into v_id;
+    insert into public.employment_contracts (organization_id, facility_id, employee_id, contract_number, contract_type, pay_profile, start_date, status)
+    values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', v_id, null, case d.n when 19 then 'SESSIONAL' else 'PERMANENT' end,
+            case d.n when 19 then 'PROVIDER' else 'EMPLOYEE' end, v_hire, 'ACTIVE') returning id into v_c;
+    insert into public.contract_terms (organization_id, facility_id, contract_id, term_number, effective_date, base_salary, weekly_hours, status)
+    values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', v_c, 1, v_hire, d.salary, case when d.n <> 19 then 40 end, 'ACTIVE');
+  end loop;
+  update public.employees e set manager_id = m.id
+  from demo_staff a join demo_staff b on b.n = a.manager join public.employees m on m.last_name = b.last_name and m.first_name = b.first_name
+  where e.last_name = a.last_name and e.first_name = a.first_name;
+  insert into public.employee_history (organization_id, facility_id, employee_id, event, event_date, position_id, service_id, manager_id)
+  select e.organization_id, e.facility_id, e.id, 'HIRED', e.hire_date, e.position_id, e.service_id, e.manager_id from public.employees e;
+  insert into public.employee_history (organization_id, facility_id, employee_id, event, event_date, profile_id)
+  select e.organization_id, e.facility_id, e.id, 'ACCOUNT_LINKED', current_date, e.profile_id from public.employees e where e.profile_id is not null;
+  -- La radiologue vient à la vacation et présente ses factures.
+  update public.employees e set pay_profile = 'PROVIDER' where e.last_name = 'Zinsou';
+  -- Numéros inventés ; quelques dossiers restent incomplets, pour montrer l'écran « À faire ».
+  update public.employees e set cnss_number = 'DEMO-' || a.n from demo_staff a where e.last_name = a.last_name and e.first_name = a.first_name and a.n <= 21 and a.n <> 19;
+  insert into public.employee_qualifications (organization_id, facility_id, employee_id, kind, title, reference)
+  select e.organization_id, e.facility_id, e.id, 'LICENSE', 'Inscription à l''ordre (démonstration)', 'DEMO-' || a.n
+  from demo_staff a join public.employees e on e.last_name = a.last_name and e.first_name = a.first_name join public.positions p on p.id = e.position_id
+  where p.requires_license and a.n not in (13, 19);
+end;
+$$;
+drop table demo_staff;

@@ -573,6 +573,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"allowance_types": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "allowance_types_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"anesthesia_assessments": {
                   Row: {
                     "airway_notes": string | null,"allergies": string | null,"anesthetist_id": string,"asa_class": number,"assessed_at": string,"created_at": string,"created_by": string | null,"current_treatments": string | null,"decision": string,"decision_notes": string | null,"facility_id": string,"fasting_confirmed": boolean,"id": string,"mallampati": number | null,"medical_history": string | null,"organization_id": string,"surgery_id": string,"updated_at": string,"updated_by": string | null
@@ -1711,6 +1731,94 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"contract_allowances": {
+                  Row: {
+                    "allowance_type_id": string,"amount": number,"facility_id": string,"organization_id": string,"term_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "allowance_type_id": string,"amount": number,"facility_id": string,"organization_id": string,"term_id": string
+                  }
+                  Update: {
+                    "allowance_type_id"?: string,"amount"?: number,"facility_id"?: string,"organization_id"?: string,"term_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "contract_allowances_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "contract_allowances_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "contract_allowances_term"
+      columns: ["term_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "contract_terms"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "contract_allowances_type"
+      columns: ["allowance_type_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "allowance_types"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"contract_terms": {
+                  Row: {
+                    "base_salary": number,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"contract_id": string,"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"effective_date": string,"facility_id": string,"id": string,"organization_id": string,"reason": string | null,"recorded_by": string | null,"status": string,"term_number": number,"updated_at": string,"updated_by": string | null,"weekly_hours": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_salary": number,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"contract_id": string,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"effective_date": string,"facility_id": string,"id"?: string,"organization_id": string,"reason"?: string | null,"recorded_by"?: string | null,"status"?: string,"term_number": number,"updated_at"?: string,"updated_by"?: string | null,"weekly_hours"?: number | null
+                  }
+                  Update: {
+                    "base_salary"?: number,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"contract_id"?: string,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"effective_date"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"reason"?: string | null,"recorded_by"?: string | null,"status"?: string,"term_number"?: number,"updated_at"?: string,"updated_by"?: string | null,"weekly_hours"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "contract_terms_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "contract_terms_contract"
+      columns: ["contract_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "employment_contracts"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "contract_terms_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "contract_terms_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "contract_terms_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "contract_terms_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"deliveries": {
                   Row: {
                     "admission_notes": string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml": number | null,"cancel_reason": string | null,"cancel_type": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"complications": string | null,"created_at": string,"created_by": string | null,"delivered_at": string | null,"delivered_by": string | null,"delivery_mode": string | null,"delivery_notes": string | null,"delivery_number": string,"delivery_room_id": string | null,"discharge_destination": string | null,"discharge_notes": string | null,"discharged_at": string | null,"discharged_by": string | null,"facility_id": string,"gestational_age_weeks": number | null,"id": string,"labor_started_at": string | null,"organization_id": string,"oxytocin_given": boolean | null,"patient_id": string,"perineum": string | null,"place_of_birth": string | null,"placenta_complete": boolean | null,"pregnancy_id": string,"recorded_at": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
@@ -2230,6 +2338,182 @@ isOneToOne: false
       columns: ["withdrawn_ticket_id"]
 isOneToOne: false
       referencedRelation: "queue_tickets"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"employee_history": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"employee_id": string,"event": string,"event_date": string,"facility_id": string,"id": string,"manager_id": string | null,"note": string | null,"organization_id": string,"position_id": string | null,"profile_id": string | null,"service_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"employee_id": string,"event": string,"event_date": string,"facility_id": string,"id"?: string,"manager_id"?: string | null,"note"?: string | null,"organization_id": string,"position_id"?: string | null,"profile_id"?: string | null,"service_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"event"?: string,"event_date"?: string,"facility_id"?: string,"id"?: string,"manager_id"?: string | null,"note"?: string | null,"organization_id"?: string,"position_id"?: string | null,"profile_id"?: string | null,"service_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "employee_history_employee"
+      columns: ["employee_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "employee_history_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "employee_history_manager_id_fkey"
+      columns: ["manager_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "employee_history_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "employee_history_position_id_fkey"
+      columns: ["position_id"]
+isOneToOne: false
+      referencedRelation: "positions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "employee_history_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "employee_history_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"employee_qualifications": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"employee_id": string,"expires_on": string | null,"facility_id": string,"id": string,"is_active": boolean,"issued_on": string | null,"issuer": string | null,"kind": string,"organization_id": string,"reference": string | null,"title": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"employee_id": string,"expires_on"?: string | null,"facility_id": string,"id"?: string,"is_active"?: boolean,"issued_on"?: string | null,"issuer"?: string | null,"kind": string,"organization_id": string,"reference"?: string | null,"title": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"expires_on"?: string | null,"facility_id"?: string,"id"?: string,"is_active"?: boolean,"issued_on"?: string | null,"issuer"?: string | null,"kind"?: string,"organization_id"?: string,"reference"?: string | null,"title"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "employee_qualifications_employee"
+      columns: ["employee_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "employee_qualifications_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "employee_qualifications_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"employees": {
+                  Row: {
+                    "address": string | null,"birth_date": string,"birth_place": string | null,"cnss_number": string | null,"created_at": string,"created_by": string | null,"departure_date": string | null,"departure_reason": string | null,"dependent_children": number,"emergency_contact_name": string | null,"emergency_contact_phone": string | null,"emergency_contact_relation": string | null,"employee_number": string,"facility_id": string,"first_name": string,"hire_date": string,"id": string,"last_name": string,"manager_id": string | null,"marital_status": string | null,"national_id": string | null,"nationality": string | null,"organization_id": string,"pay_profile": string,"personal_email": string | null,"personal_phone": string | null,"position_id": string,"profile_id": string | null,"service_id": string | null,"sex": string,"submission_id": string | null,"tax_id": string | null,"updated_at": string,"updated_by": string | null,"work_email": string | null,"work_phone": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"birth_date": string,"birth_place"?: string | null,"cnss_number"?: string | null,"created_at"?: string,"created_by"?: string | null,"departure_date"?: string | null,"departure_reason"?: string | null,"dependent_children"?: number,"emergency_contact_name"?: string | null,"emergency_contact_phone"?: string | null,"emergency_contact_relation"?: string | null,"employee_number": string,"facility_id": string,"first_name": string,"hire_date": string,"id"?: string,"last_name": string,"manager_id"?: string | null,"marital_status"?: string | null,"national_id"?: string | null,"nationality"?: string | null,"organization_id": string,"pay_profile"?: string,"personal_email"?: string | null,"personal_phone"?: string | null,"position_id": string,"profile_id"?: string | null,"service_id"?: string | null,"sex": string,"submission_id"?: string | null,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"work_email"?: string | null,"work_phone"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"birth_date"?: string,"birth_place"?: string | null,"cnss_number"?: string | null,"created_at"?: string,"created_by"?: string | null,"departure_date"?: string | null,"departure_reason"?: string | null,"dependent_children"?: number,"emergency_contact_name"?: string | null,"emergency_contact_phone"?: string | null,"emergency_contact_relation"?: string | null,"employee_number"?: string,"facility_id"?: string,"first_name"?: string,"hire_date"?: string,"id"?: string,"last_name"?: string,"manager_id"?: string | null,"marital_status"?: string | null,"national_id"?: string | null,"nationality"?: string | null,"organization_id"?: string,"pay_profile"?: string,"personal_email"?: string | null,"personal_phone"?: string | null,"position_id"?: string,"profile_id"?: string | null,"service_id"?: string | null,"sex"?: string,"submission_id"?: string | null,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"work_email"?: string | null,"work_phone"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "employees_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "employees_manager"
+      columns: ["manager_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "employees_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "employees_position"
+      columns: ["position_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "positions"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "employees_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: true
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "employees_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"employment_contracts": {
+                  Row: {
+                    "before_departure": Json | null,"contract_number": string,"contract_type": string,"created_at": string,"created_by": string | null,"employee_id": string,"end_date": string | null,"end_reason": string | null,"ended_on": string | null,"facility_id": string,"id": string,"organization_id": string,"pay_profile": string,"replaced_by": string | null,"start_date": string,"status": string,"submission_id": string | null,"trial_end_date": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "before_departure"?: Json | null,"contract_number": string,"contract_type": string,"created_at"?: string,"created_by"?: string | null,"employee_id": string,"end_date"?: string | null,"end_reason"?: string | null,"ended_on"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"pay_profile"?: string,"replaced_by"?: string | null,"start_date": string,"status"?: string,"submission_id"?: string | null,"trial_end_date"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "before_departure"?: Json | null,"contract_number"?: string,"contract_type"?: string,"created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"end_date"?: string | null,"end_reason"?: string | null,"ended_on"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"pay_profile"?: string,"replaced_by"?: string | null,"start_date"?: string,"status"?: string,"submission_id"?: string | null,"trial_end_date"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "employment_contracts_employee"
+      columns: ["employee_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "employment_contracts_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "employment_contracts_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "employment_contracts_replaced_by_fkey"
+      columns: ["replaced_by"]
+isOneToOne: false
+      referencedRelation: "employment_contracts"
       referencedColumns: ["id"]
     }
                   ]
@@ -4611,6 +4895,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"positions": {
+                  Row: {
+                    "category": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"requires_license": boolean,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "category": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"requires_license"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "category"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"requires_license"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "positions_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"practitioner_absences": {
                   Row: {
                     "created_at": string,"created_by": string | null,"ends_at": string,"facility_id": string,"id": string,"organization_id": string,"practitioner_id": string,"reason": string | null,"starts_at": string,"status": string,"updated_at": string,"updated_by": string | null
@@ -6839,6 +7143,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_contract_term":
+{ Args: { "p_reason": string,"p_term_id": string }; Returns: undefined
+                           },
 "cancel_delivery_admission":
 { Args: { "p_delivery_id": string,"p_reason": string,"p_type": string }; Returns: {
               "admission_notes": string | null,
@@ -6882,6 +7189,51 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "deliveries"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"cancel_departure":
+{ Args: { "p_id": string,"p_reason": string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_place": string | null,
+"cnss_number": string | null,
+"created_at": string,
+"created_by": string | null,
+"departure_date": string | null,
+"departure_reason": string | null,
+"dependent_children": number,
+"emergency_contact_name": string | null,
+"emergency_contact_phone": string | null,
+"emergency_contact_relation": string | null,
+"employee_number": string,
+"facility_id": string,
+"first_name": string,
+"hire_date": string,
+"id": string,
+"last_name": string,
+"manager_id": string | null,
+"marital_status": string | null,
+"national_id": string | null,
+"nationality": string | null,
+"organization_id": string,
+"pay_profile": string,
+"personal_email": string | null,
+"personal_phone": string | null,
+"position_id": string,
+"profile_id": string | null,
+"service_id": string | null,
+"sex": string,
+"submission_id": string | null,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"work_email": string | null,
+"work_phone": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employees"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -7478,6 +7830,51 @@ isOneToOne: false
               "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"user_name": string
             }[]
                            },
+"change_employee_assignment":
+{ Args: { "p_date": string,"p_expected_updated_at": string,"p_id": string,"p_note": string,"p_values": Json }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_place": string | null,
+"cnss_number": string | null,
+"created_at": string,
+"created_by": string | null,
+"departure_date": string | null,
+"departure_reason": string | null,
+"dependent_children": number,
+"emergency_contact_name": string | null,
+"emergency_contact_phone": string | null,
+"emergency_contact_relation": string | null,
+"employee_number": string,
+"facility_id": string,
+"first_name": string,
+"hire_date": string,
+"id": string,
+"last_name": string,
+"manager_id": string | null,
+"marital_status": string | null,
+"national_id": string | null,
+"nationality": string | null,
+"organization_id": string,
+"pay_profile": string,
+"personal_email": string | null,
+"personal_phone": string | null,
+"position_id": string,
+"profile_id": string | null,
+"service_id": string | null,
+"sex": string,
+"submission_id": string | null,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"work_email": string | null,
+"work_phone": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employees"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "check_in_appointment":
 { Args: { "p_appointment_id": string,"p_expected_updated_at": string }; Returns: {
               "appointment_number": string,
@@ -7917,6 +8314,11 @@ isOneToOne: false
 "confirm_emergency_departure":
 { Args: { "p_departed_at"?: string,"p_expected_updated_at": string,"p_visit_id": string }; Returns: Json
                            },
+"contract_proposals":
+{ Args: { "p_facility_id": string }; Returns: {
+              "allowances": Json,"base_salary": number,"below_minimum": boolean,"contract_id": string,"contract_number": string,"contract_type": string,"effective_date": string,"employee_id": string,"employee_name": string,"employee_number": string,"end_date": string,"is_mine": boolean,"pay_profile": string,"position_name": string,"previous_allowances": number,"previous_salary": number,"previous_type": string,"reason": string,"recorded_at": string,"recorded_by": string,"recorded_by_name": string,"start_date": string,"term_id": string,"term_number": number,"trial_end_date": string,"weekly_hours": number
+            }[]
+                           },
 "correct_admission_time":
 { Args: { "p_admission_id": string,"p_admitted_at": string,"p_expected_updated_at": string,"p_reason": string }; Returns: {
               "admission_number": string,
@@ -7956,6 +8358,51 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "admissions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"correct_hire_date":
+{ Args: { "p_date": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_place": string | null,
+"cnss_number": string | null,
+"created_at": string,
+"created_by": string | null,
+"departure_date": string | null,
+"departure_reason": string | null,
+"dependent_children": number,
+"emergency_contact_name": string | null,
+"emergency_contact_phone": string | null,
+"emergency_contact_relation": string | null,
+"employee_number": string,
+"facility_id": string,
+"first_name": string,
+"hire_date": string,
+"id": string,
+"last_name": string,
+"manager_id": string | null,
+"marital_status": string | null,
+"national_id": string | null,
+"nationality": string | null,
+"organization_id": string,
+"pay_profile": string,
+"personal_email": string | null,
+"personal_phone": string | null,
+"position_id": string,
+"profile_id": string | null,
+"service_id": string | null,
+"sex": string,
+"submission_id": string | null,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"work_email": string | null,
+"work_phone": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employees"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -8327,6 +8774,36 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "accounting_cash_shortages"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"decide_contract_term":
+{ Args: { "p_decision": string,"p_reason"?: string,"p_term_id": string }; Returns: {
+              "base_salary": number,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"contract_id": string,
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"effective_date": string,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"reason": string | null,
+"recorded_by": string | null,
+"status": string,
+"term_number": number,
+"updated_at": string,
+"updated_by": string | null,
+"weekly_hours": number | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "contract_terms"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -8904,6 +9381,11 @@ isOneToOne: false
               "display_name": string,"user_id": string
             }[]
                            },
+"hr_alerts":
+{ Args: { "p_facility_id": string }; Returns: {
+              "code": string,"detail": string,"due_date": string,"employee_id": string,"employee_name": string,"employee_number": string
+            }[]
+                           },
 "identify_emergency_patient":
 { Args: { "p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_expected_updated_at": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_phone"?: string,"p_visit_id": string }; Returns: Json
                            },
@@ -8979,6 +9461,56 @@ isOneToOne: false
               "can_collect": boolean,"collected_count": number,"completed_at": string,"entered_count": number,"lab_order_id": string,"not_done_count": number,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"pending_count": number,"prescriber_name": string,"priority": string,"requested_at": string,"status": string,"validated_count": number
             }[]
                            },
+"link_employee_account":
+{ Args: { "p_id": string,"p_profile_id": string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_place": string | null,
+"cnss_number": string | null,
+"created_at": string,
+"created_by": string | null,
+"departure_date": string | null,
+"departure_reason": string | null,
+"dependent_children": number,
+"emergency_contact_name": string | null,
+"emergency_contact_phone": string | null,
+"emergency_contact_relation": string | null,
+"employee_number": string,
+"facility_id": string,
+"first_name": string,
+"hire_date": string,
+"id": string,
+"last_name": string,
+"manager_id": string | null,
+"marital_status": string | null,
+"national_id": string | null,
+"nationality": string | null,
+"organization_id": string,
+"pay_profile": string,
+"personal_email": string | null,
+"personal_phone": string | null,
+"position_id": string,
+"profile_id": string | null,
+"service_id": string | null,
+"sex": string,
+"submission_id": string | null,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"work_email": string | null,
+"work_phone": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employees"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"linkable_accounts":
+{ Args: { "p_facility_id": string }; Returns: {
+              "display_name": string,"profile_id": string,"username": string
+            }[]
+                           },
 "list_appointment_reminders":
 { Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: {
               "appointment_id": string,"channel": string,"plan": string,"status": string,"status_at": string
@@ -8997,6 +9529,11 @@ isOneToOne: false
 "list_assets":
 { Args: { "p_asset_id"?: string,"p_facility_id": string,"p_status"?: string }; Returns: {
               "account_number": string,"accumulated": number,"acquisition_date": string,"asset_id": string,"asset_number": string,"booked_to": string,"category_name": string,"condition": string,"cost": number,"decided_by_name": string,"has_pending_disposal": boolean,"has_pending_plan": boolean,"in_service_date": string,"life_months": number,"location": string,"method": string,"name": string,"net_value": number,"parent_asset_number": string,"recorded_by_name": string,"service_name": string,"status": string,"supplier_name": string,"tag": string,"updated_at": string
+            }[]
+                           },
+"list_employees":
+{ Args: { "p_employee_id"?: string,"p_facility_id": string }; Returns: {
+              "base_salary": number,"category": string,"contract_end_date": string,"contract_id": string,"contract_type": string,"departure_date": string,"employee_id": string,"employee_number": string,"first_name": string,"has_account": boolean,"has_pending_term": boolean,"hire_date": string,"is_gone": boolean,"last_name": string,"manager_name": string,"pay_profile": string,"position_name": string,"service_name": string
             }[]
                            },
 "list_funds_transfers":
@@ -9752,6 +10289,65 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"propose_contract":
+{ Args: { "p_employee_id": string,"p_submission_id": string,"p_values": Json }; Returns: {
+              "before_departure": Json | null,
+"contract_number": string,
+"contract_type": string,
+"created_at": string,
+"created_by": string | null,
+"employee_id": string,
+"end_date": string | null,
+"end_reason": string | null,
+"ended_on": string | null,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"pay_profile": string,
+"replaced_by": string | null,
+"start_date": string,
+"status": string,
+"submission_id": string | null,
+"trial_end_date": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employment_contracts"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"propose_contract_change":
+{ Args: { "p_contract_id": string,"p_effective_date": string,"p_reason": string,"p_values": Json }; Returns: {
+              "base_salary": number,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"contract_id": string,
+"created_at": string,
+"created_by": string | null,
+"decided_at": string | null,
+"decided_by": string | null,
+"decision_note": string | null,
+"effective_date": string,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"reason": string | null,
+"recorded_by": string | null,
+"status": string,
+"term_number": number,
+"updated_at": string,
+"updated_by": string | null,
+"weekly_hours": number | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "contract_terms"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "purchase_deliveries":
 { Args: { "p_facility_id": string }; Returns: {
               "can_receive": boolean,"description": string,"expected_on": string,"line_number": number,"order_date": string,"order_id": string,"order_item_id": string,"order_number": string,"quantity_left": number,"quantity_ordered": number,"quantity_received": number,"requester_name": string,"supplier_name": string,"unit_label": string
@@ -9963,6 +10559,51 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "deliveries"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"record_departure":
+{ Args: { "p_date": string,"p_expected_updated_at": string,"p_id": string,"p_note": string,"p_reason": string }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_place": string | null,
+"cnss_number": string | null,
+"created_at": string,
+"created_by": string | null,
+"departure_date": string | null,
+"departure_reason": string | null,
+"dependent_children": number,
+"emergency_contact_name": string | null,
+"emergency_contact_phone": string | null,
+"emergency_contact_relation": string | null,
+"employee_number": string,
+"facility_id": string,
+"first_name": string,
+"hire_date": string,
+"id": string,
+"last_name": string,
+"manager_id": string | null,
+"marital_status": string | null,
+"national_id": string | null,
+"nationality": string | null,
+"organization_id": string,
+"pay_profile": string,
+"personal_email": string | null,
+"personal_phone": string | null,
+"position_id": string,
+"profile_id": string | null,
+"service_id": string | null,
+"sex": string,
+"submission_id": string | null,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"work_email": string | null,
+"work_phone": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employees"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -10739,6 +11380,51 @@ isOneToOne: false
 "register_emergency_arrival":
 { Args: { "p_accompanied_by"?: string,"p_allergies"?: string,"p_arrival_mode": string,"p_arrived_at"?: string,"p_facility_id": string,"p_patient_id": string,"p_reason": string,"p_request_id"?: string }; Returns: Json
                            },
+"register_employee":
+{ Args: { "p_confirm_duplicate"?: boolean,"p_facility_id": string,"p_submission_id": string,"p_values": Json }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_place": string | null,
+"cnss_number": string | null,
+"created_at": string,
+"created_by": string | null,
+"departure_date": string | null,
+"departure_reason": string | null,
+"dependent_children": number,
+"emergency_contact_name": string | null,
+"emergency_contact_phone": string | null,
+"emergency_contact_relation": string | null,
+"employee_number": string,
+"facility_id": string,
+"first_name": string,
+"hire_date": string,
+"id": string,
+"last_name": string,
+"manager_id": string | null,
+"marital_status": string | null,
+"national_id": string | null,
+"nationality": string | null,
+"organization_id": string,
+"pay_profile": string,
+"personal_email": string | null,
+"personal_phone": string | null,
+"position_id": string,
+"profile_id": string | null,
+"service_id": string | null,
+"sex": string,
+"submission_id": string | null,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"work_email": string | null,
+"work_phone": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employees"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "register_pregnancy":
 { Args: { "p_estimated_weeks"?: number,"p_expected_due_date": string,"p_facility_id": string,"p_gravida": number,"p_lmp_date": string,"p_notes"?: string,"p_parity": number,"p_patient_id": string,"p_prior_visits_elsewhere"?: number,"p_referent_id"?: string,"p_risk_factors"?: string,"p_risk_level"?: string }; Returns: {
               "created_at": string,
@@ -10783,6 +11469,51 @@ isOneToOne: false
 "register_unknown_emergency":
 { Args: { "p_accompanied_by"?: string,"p_arrival_mode": string,"p_arrived_at"?: string,"p_estimated_age": number,"p_estimated_age_months"?: number,"p_facility_id": string,"p_gender": string,"p_reason": string,"p_request_id"?: string }; Returns: Json
                            },
+"rehire_employee":
+{ Args: { "p_date": string,"p_id": string,"p_values": Json }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_place": string | null,
+"cnss_number": string | null,
+"created_at": string,
+"created_by": string | null,
+"departure_date": string | null,
+"departure_reason": string | null,
+"dependent_children": number,
+"emergency_contact_name": string | null,
+"emergency_contact_phone": string | null,
+"emergency_contact_relation": string | null,
+"employee_number": string,
+"facility_id": string,
+"first_name": string,
+"hire_date": string,
+"id": string,
+"last_name": string,
+"manager_id": string | null,
+"marital_status": string | null,
+"national_id": string | null,
+"nationality": string | null,
+"organization_id": string,
+"pay_profile": string,
+"personal_email": string | null,
+"personal_phone": string | null,
+"position_id": string,
+"profile_id": string | null,
+"service_id": string | null,
+"sex": string,
+"submission_id": string | null,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"work_email": string | null,
+"work_phone": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employees"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "reject_lab_sample":
 { Args: { "p_reason": string,"p_sample_id": string }; Returns: {
               "collected_at": string,
@@ -11641,6 +12372,23 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_allowance_type":
+{ Args: { "p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "allowance_types"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "save_anesthesia_record":
 { Args: { "p_anesthesia_type": string,"p_blood_loss_ml"?: number,"p_drugs": string,"p_expected_updated_at": string,"p_fluids"?: string,"p_incidents"?: string,"p_monitoring_notes"?: string,"p_surgery_id": string }; Returns: {
               "anesthesia_type": string | null,
@@ -11761,6 +12509,30 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "consultations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_employee_qualification":
+{ Args: { "p_employee_id": string,"p_expected_updated_at"?: string,"p_id": string,"p_values": Json }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"employee_id": string,
+"expires_on": string | null,
+"facility_id": string,
+"id": string,
+"is_active": boolean,
+"issued_on": string | null,
+"issuer": string | null,
+"kind": string,
+"organization_id": string,
+"reference": string | null,
+"title": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employee_qualifications"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -12010,6 +12782,25 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_position":
+{ Args: { "p_category": string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_requires_license": boolean }; Returns: {
+              "category": string,
+"created_at": string,
+"created_by": string | null,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"requires_license": boolean,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "positions"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -12736,6 +13527,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"staff_directory":
+{ Args: { "p_facility_id": string }; Returns: {
+              "employee_id": string,"first_name": string,"last_name": string,"manager_name": string,"position_name": string,"service_name": string,"work_email": string,"work_phone": string
+            }[]
+                           },
 "start_accounting":
 { Args: { "p_start_date": string }; Returns: {
               "account_number_length": number | null,
@@ -13468,6 +14264,51 @@ isOneToOne: false
 "update_emergency_visit":
 { Args: { "p_allergies": string,"p_expected_updated_at": string,"p_in_observation": boolean,"p_location": string,"p_visit_id": string }; Returns: Json
                            },
+"update_employee":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_values": Json }; Returns: {
+              "address": string | null,
+"birth_date": string,
+"birth_place": string | null,
+"cnss_number": string | null,
+"created_at": string,
+"created_by": string | null,
+"departure_date": string | null,
+"departure_reason": string | null,
+"dependent_children": number,
+"emergency_contact_name": string | null,
+"emergency_contact_phone": string | null,
+"emergency_contact_relation": string | null,
+"employee_number": string,
+"facility_id": string,
+"first_name": string,
+"hire_date": string,
+"id": string,
+"last_name": string,
+"manager_id": string | null,
+"marital_status": string | null,
+"national_id": string | null,
+"nationality": string | null,
+"organization_id": string,
+"pay_profile": string,
+"personal_email": string | null,
+"personal_phone": string | null,
+"position_id": string,
+"profile_id": string | null,
+"service_id": string | null,
+"sex": string,
+"submission_id": string | null,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null,
+"work_email": string | null,
+"work_phone": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "employees"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "update_labor":
 { Args: { "p_delivery_id": string,"p_expected_updated_at": string,"p_labor_started_at": string,"p_notes": string,"p_room_id": string }; Returns: {
               "admission_notes": string | null,
@@ -13770,6 +14611,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"withdraw_contract_term":
+{ Args: { "p_term_id": string }; Returns: undefined
+                           },
 "withdraw_imaging_file":
 { Args: { "p_file_id": string,"p_reason": string }; Returns: {
               "added_at": string,

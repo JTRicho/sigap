@@ -1,0 +1,29 @@
+import { Navigate, Outlet, type RouteObject } from 'react-router'
+import { RequirePermission } from '@/core/auth/RequirePermission'
+import { AlertsPage } from './pages/AlertsPage'
+import { DirectoryPage } from './pages/DirectoryPage'
+import { EmployeePage } from './pages/EmployeePage'
+import { HirePage } from './pages/HirePage'
+import { OwnPage } from './pages/OwnPage'
+import { ProposalsPage } from './pages/ProposalsPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { StaffPage } from './pages/StaffPage'
+
+const RECORDS = 'les dossiers du personnel'
+
+/** Routes du module Personnel (sous /personnel). */
+export const hrRoutes: RouteObject = {
+  path: 'personnel',
+  element: <RequirePermission anyOf={['hr.self']} what="le personnel"><Outlet /></RequirePermission>,
+  children: [
+    { index: true, element: <Navigate to="/personnel/annuaire" replace /> },
+    { path: 'annuaire', element: <DirectoryPage /> },
+    { path: 'mon-dossier', element: <OwnPage /> },
+    { path: 'dossiers', element: <RequirePermission anyOf={['hr.view', 'hr.view_salary']} what={RECORDS}><StaffPage /></RequirePermission> },
+    { path: 'dossiers/nouveau', element: <RequirePermission anyOf={['hr.manage']} what="la création des dossiers"><HirePage /></RequirePermission> },
+    { path: 'dossiers/:employeeId', element: <RequirePermission anyOf={['hr.view', 'hr.view_salary']} what={RECORDS}><EmployeePage /></RequirePermission> },
+    { path: 'contrats', element: <RequirePermission anyOf={['hr.view_salary']} what="les contrats"><ProposalsPage /></RequirePermission> },
+    { path: 'alertes', element: <RequirePermission anyOf={['hr.view']} what={RECORDS}><AlertsPage /></RequirePermission> },
+    { path: 'reglages', element: <RequirePermission anyOf={['hr.view']} what="les postes et les primes"><SettingsPage /></RequirePermission> },
+  ],
+}

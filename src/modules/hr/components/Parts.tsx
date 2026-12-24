@@ -1,0 +1,63 @@
+import type { ReactNode } from 'react'
+import { NavLink } from 'react-router'
+import { useAuth } from '@/core/auth/useAuth'
+import { ModulePage } from '@/core/ui/ModulePage'
+import { useAlerts, useProposals } from '../hooks/useHr'
+
+const LINKS = [
+  { to: '/personnel/annuaire', label: 'Annuaire', anyOf: ['hr.self'] },
+  { to: '/personnel/mon-dossier', label: 'Mon dossier', anyOf: ['hr.self'] },
+  { to: '/personnel/dossiers', label: 'Dossiers', anyOf: ['hr.view', 'hr.view_salary'] },
+  { to: '/personnel/contrats', label: 'Contrats à valider', anyOf: ['hr.view_salary'] },
+  { to: '/personnel/alertes', label: 'À faire', anyOf: ['hr.view'] },
+  { to: '/personnel/reglages', label: 'Postes et primes', anyOf: ['hr.view'] },
+]
+
+function HrNav() {
+  const { user } = useAuth()
+  const facilityId = user?.facilityId ?? ''
+  const can = (code: string) => user?.permissions.includes(code) ?? false
+  // Chacun ne voit compter que ce qui attend sa propre action.
+  const proposals = useProposals(facilityId, can('hr.validate'))
+  const alerts = useAlerts(facilityId, can('hr.manage'))
+  const notes: Record<string, number> = {
+    '/personnel/contrats': proposals.data?.filter((p) => !p.is_mine && p.recorded_by !== user?.userId).length ?? 0, '/personnel/alertes': alerts.data?.length ?? 0,
+  }
+  return (
+    <nav aria-label="Personnel" className="-mt-1 mb-4 flex flex-wrap gap-1 border-b border-slate-200">
+      {LINKS.filter((l) => l.anyOf.some(can)).map((l) => (
+        <NavLink key={l.to} to={l.to}
+          className={({ isActive }) => `-mb-px border-b-2 px-3 py-1.5 text-sm ${isActive
+            ? 'border-(--mod) font-semibold text-(--mod)' : 'border-transparent text-slate-700 hover:text-slate-900'}`}>
+          {l.label}
+          {notes[l.to] > 0 && <span className="ml-1.5 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900">{notes[l.to]}</span>}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+/** Cadre commun des écrans du personnel : bandeau et onglets. */
+export function HrPage({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <ModulePage color="hr" icon="id-card" title={`Personnel : ${title}`}>
+      <HrNav />
+      {children}
+    </ModulePage>
+  )
+}
+
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <div><dt className="text-xs text-slate-600">{label}</dt><dd className="font-medium">{children || '—'}</dd></div>
+}
+
+export function Section({ id, title, action, children }: { id: string; title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="space-y-2">
+      <div className="flex flex-wrap items-center gap-3"><h2 id={id} className="font-semibold text-(--mod)">{title}</h2>{action}</div>
+      {children}
+    </section>
+  )
+}
+
+export const FORM = 'max-w-4xl space-y-3 rounded-sm border border-slate-300 p-3'

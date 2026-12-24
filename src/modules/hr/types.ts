@@ -1,0 +1,199 @@
+import type { Database } from '@/core/supabase/database.types'
+
+type Tables = Database['public']['Tables']
+
+export type PositionCategory = 'WORKER' | 'SUPERVISOR' | 'EXECUTIVE'
+export type ContractType = 'PERMANENT' | 'FIXED_TERM' | 'INTERNSHIP' | 'SESSIONAL'
+/** Salarié : bulletin de paie. Prestataire : facture en fin de mois. */
+export type PayProfile = 'EMPLOYEE' | 'PROVIDER'
+export type ContractStatus = 'TO_VALIDATE' | 'ACTIVE' | 'ENDED' | 'REFUSED' | 'CANCELLED'
+export type TermStatus = 'TO_VALIDATE' | 'ACTIVE' | 'REFUSED' | 'CANCELLED'
+export type DepartureReason = 'RESIGNATION' | 'DISMISSAL' | 'END_OF_CONTRACT' | 'RETIREMENT' | 'MUTUAL' | 'DEATH' | 'NO_SHOW' | 'OTHER'
+export type MaritalStatus = 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED'
+export type QualificationKind = 'DIPLOMA' | 'LICENSE' | 'CERTIFICATE'
+export type HistoryEvent = 'HIRED' | 'HIRE_DATE' | 'ASSIGNMENT' | 'DEPARTURE' | 'DEPARTURE_CANCELLED' | 'RETURN' | 'ACCOUNT_LINKED' | 'ACCOUNT_UNLINKED'
+export type AlertCode =
+  | 'CONTRACT_EXPIRED' | 'CONTRACT_ENDING' | 'TRIAL_ENDING' | 'NO_CONTRACT' | 'CONTRACT_PENDING' | 'PROPOSAL_REFUSED' | 'QUALIFICATION_EXPIRED' | 'QUALIFICATION_ENDING'
+  | 'LICENSE_MISSING' | 'CNSS_MISSING' | 'TAX_ID_MISSING' | 'BELOW_MINIMUM_WAGE' | 'MANAGER_LEFT' | 'ACCOUNT_OPEN'
+
+export interface Position extends Omit<Tables['positions']['Row'], 'category'> {
+  category: PositionCategory
+}
+export type AllowanceType = Tables['allowance_types']['Row']
+
+/** Une ligne de l'annuaire : rien de personnel. */
+export interface DirectoryRow {
+  employee_id: string
+  last_name: string
+  first_name: string
+  position_name: string
+  service_name: string | null
+  work_phone: string | null
+  work_email: string | null
+  manager_name: string | null
+}
+
+/** Une ligne de la liste du personnel ; le salaire n'arrive qu'à qui peut le lire. */
+export interface StaffRow {
+  employee_id: string
+  employee_number: string
+  pay_profile: PayProfile
+  last_name: string
+  first_name: string
+  position_name: string
+  category: PositionCategory
+  service_name: string | null
+  manager_name: string | null
+  has_account: boolean
+  hire_date: string
+  departure_date: string | null
+  is_gone: boolean
+  contract_id: string | null
+  contract_type: ContractType | null
+  contract_end_date: string | null
+  base_salary: number | null
+  has_pending_term: boolean
+}
+
+export interface Employee extends Omit<Tables['employees']['Row'], 'sex' | 'pay_profile' | 'marital_status' | 'departure_reason'> {
+  pay_profile: PayProfile
+  sex: 'M' | 'F'
+  marital_status: MaritalStatus | null
+  departure_reason: DepartureReason | null
+  account_name: string | null
+}
+
+export interface HistoryRow extends Omit<Tables['employee_history']['Row'], 'event'> {
+  event: HistoryEvent
+  position_name: string | null
+  service_name: string | null
+  manager_name: string | null
+  /** Compte relié ou détaché. */
+  account_name: string | null
+  created_by_name: string | null
+}
+
+export interface Qualification extends Omit<Tables['employee_qualifications']['Row'], 'kind'> {
+  kind: QualificationKind
+}
+
+export interface Allowance {
+  allowance_type_id: string
+  name: string
+  amount: number
+}
+
+export interface Term extends Omit<Tables['contract_terms']['Row'], 'status'> {
+  status: TermStatus
+  allowances: Allowance[]
+  recorded_by_name: string | null
+  decided_by_name: string | null
+  cancelled_by_name: string | null
+}
+
+export interface Contract extends Omit<Tables['employment_contracts']['Row'], 'contract_type' | 'pay_profile' | 'status'> {
+  contract_type: ContractType
+  pay_profile: PayProfile
+  status: ContractStatus
+  /** De la plus ancienne à la plus récente. */
+  terms: Term[]
+}
+
+/** Contrat ou changement de salaire qui attend une réponse. */
+export interface Proposal {
+  term_id: string
+  contract_id: string
+  contract_number: string
+  employee_id: string
+  employee_number: string
+  employee_name: string
+  position_name: string
+  contract_type: ContractType
+  pay_profile: PayProfile
+  start_date: string
+  end_date: string | null
+  trial_end_date: string | null
+  term_number: number
+  effective_date: string
+  base_salary: number
+  weekly_hours: number | null
+  allowances: { name: string; amount: number }[]
+  reason: string | null
+  previous_type: ContractType | null
+  previous_salary: number | null
+  previous_allowances: number | null
+  recorded_by: string | null
+  recorded_by_name: string | null
+  recorded_at: string
+  /** Le contrat de la personne connectée : elle n'en décide pas. */
+  is_mine: boolean
+  below_minimum: boolean
+}
+
+export interface Alert {
+  code: AlertCode
+  employee_id: string
+  employee_number: string
+  employee_name: string
+  due_date: string | null
+  detail: string | null
+}
+
+export interface Account {
+  profile_id: string
+  display_name: string
+  username: string
+}
+
+/** Champs d'un dossier tels que tapés à l'écran. */
+export interface IdentityDraft {
+  pay_profile: string
+  last_name: string
+  first_name: string
+  sex: string
+  birth_date: string
+  birth_place: string
+  nationality: string
+  marital_status: string
+  dependent_children: string
+  work_phone: string
+  work_email: string
+  personal_phone: string
+  personal_email: string
+  address: string
+  national_id: string
+  cnss_number: string
+  tax_id: string
+  emergency_contact_name: string
+  emergency_contact_phone: string
+  emergency_contact_relation: string
+}
+
+export interface AssignmentDraft {
+  position_id: string
+  service_id: string
+  manager_id: string
+}
+
+export interface TermDraft {
+  base_salary: string
+  weekly_hours: string
+  allowances: { allowance_type_id: string; amount: string }[]
+}
+
+export interface ContractDraft extends TermDraft {
+  contract_type: string
+  start_date: string
+  end_date: string
+  trial_end_date: string
+}
+
+export interface QualificationDraft {
+  kind: string
+  title: string
+  reference: string
+  issuer: string
+  issued_on: string
+  expires_on: string
+  is_active: boolean
+}

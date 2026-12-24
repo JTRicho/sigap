@@ -64,7 +64,7 @@ select ok((select is_active from public.roles where code = 'PHARMACIEN'), 'le r�
 select is((select array_agg(p.code::text order by p.code) from public.role_permissions rp
            join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
            where r.code = 'PHARMACIEN'),
-          array['patient.view', 'pharmacy.dispense', 'pharmacy.inventory', 'pharmacy.manage_catalog',
+          array['hr.self', 'patient.view', 'pharmacy.dispense', 'pharmacy.inventory', 'pharmacy.manage_catalog',
                 'pharmacy.manage_stock', 'pharmacy.patient_reports', 'pharmacy.receive', 'pharmacy.reports', 'pharmacy.view', 'purchasing.request'],
           'droits du pharmacien (rien sur la caisse ; patient.view pour les demandes individualisées)');
 select ok(not ('PHARMACY' = any (app.service_categories())), 'pas de catégorie Pharmacie au catalogue des prix');
