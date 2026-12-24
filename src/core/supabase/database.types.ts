@@ -333,21 +333,65 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"accounting_periods": {
+                },"accounting_period_reopenings": {
                   Row: {
-                    "closed_at": string | null,"closed_by": string | null,"created_at": string,"created_by": string | null,"end_date": string,"fiscal_year_id": string,"id": string,"organization_id": string,"period_number": number,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"start_date": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "accounting_period_id": string,"closed_at": string | null,"closed_by": string | null,"id": string,"organization_id": string,"reason": string,"reopened_at": string,"reopened_by": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_date": string,"fiscal_year_id": string,"id"?: string,"organization_id": string,"period_number": number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"start_date": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "accounting_period_id": string,"closed_at"?: string | null,"closed_by"?: string | null,"id"?: string,"organization_id": string,"reason": string,"reopened_at": string,"reopened_by": string
                   }
                   Update: {
-                    "closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_date"?: string,"fiscal_year_id"?: string,"id"?: string,"organization_id"?: string,"period_number"?: number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"start_date"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "accounting_period_id"?: string,"closed_at"?: string | null,"closed_by"?: string | null,"id"?: string,"organization_id"?: string,"reason"?: string,"reopened_at"?: string,"reopened_by"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "accounting_period_reopenings_accounting_period_id_fkey"
+      columns: ["accounting_period_id"]
+isOneToOne: false
+      referencedRelation: "accounting_periods"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "accounting_period_reopenings_closed_by_fkey"
+      columns: ["closed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "accounting_period_reopenings_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "accounting_period_reopenings_reopened_by_fkey"
+      columns: ["reopened_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"accounting_periods": {
+                  Row: {
+                    "closed_at": string | null,"closed_by": string | null,"created_at": string,"created_by": string | null,"end_date": string,"fiscal_year_id": string,"id": string,"locked_at": string | null,"locked_by": string | null,"organization_id": string,"period_number": number,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"start_date": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_date": string,"fiscal_year_id": string,"id"?: string,"locked_at"?: string | null,"locked_by"?: string | null,"organization_id": string,"period_number": number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"start_date": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_date"?: string,"fiscal_year_id"?: string,"id"?: string,"locked_at"?: string | null,"locked_by"?: string | null,"organization_id"?: string,"period_number"?: number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"start_date"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "accounting_periods_closed_by_fkey"
       columns: ["closed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "accounting_periods_locked_by_fkey"
+      columns: ["locked_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -1737,19 +1781,57 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"fiscal_years": {
+                },"fiscal_year_results": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"end_date": string,"id": string,"organization_id": string,"start_date": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "amount": number,"created_at": string,"facility_id": string,"fiscal_year_id": string,"id": string,"organization_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"end_date": string,"id"?: string,"organization_id": string,"start_date": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "amount": number,"created_at"?: string,"facility_id": string,"fiscal_year_id": string,"id"?: string,"organization_id": string
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"end_date"?: string,"id"?: string,"organization_id"?: string,"start_date"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "amount"?: number,"created_at"?: string,"facility_id"?: string,"fiscal_year_id"?: string,"id"?: string,"organization_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "fiscal_year_results_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "fiscal_year_results_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fiscal_year_results_year"
+      columns: ["fiscal_year_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "fiscal_years"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"fiscal_years": {
+                  Row: {
+                    "closed_at": string | null,"closed_by": string | null,"code": string,"created_at": string,"created_by": string | null,"end_date": string,"id": string,"organization_id": string,"start_date": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "closed_at"?: string | null,"closed_by"?: string | null,"code": string,"created_at"?: string,"created_by"?: string | null,"end_date": string,"id"?: string,"organization_id": string,"start_date": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "closed_at"?: string | null,"closed_by"?: string | null,"code"?: string,"created_at"?: string,"created_by"?: string | null,"end_date"?: string,"id"?: string,"organization_id"?: string,"start_date"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fiscal_years_closed_by_fkey"
+      columns: ["closed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "fiscal_years_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -5878,9 +5960,19 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"auxiliary_aging":
+{ Args: { "p_auxiliary_type": string,"p_date": string,"p_facility_id"?: string }; Returns: {
+              "account_number": string,"auxiliary_id": string,"auxiliary_name": string,"balance": number,"oldest_date": string,"over_90": number,"up_to_30": number,"up_to_60": number,"up_to_90": number
+            }[]
+                           },
 "auxiliary_balance":
 { Args: { "p_auxiliary_type": string,"p_date": string,"p_facility_id"?: string }; Returns: {
               "account_number": string,"auxiliary_id": string,"auxiliary_name": string,"balance": number,"credit": number,"debit": number
+            }[]
+                           },
+"balance_sheet":
+{ Args: { "p_date": string,"p_facility_id"?: string }; Returns: {
+              "code": string,"gross": number,"is_total": boolean,"label": string,"net": number,"previous_net": number,"reduction": number,"side": string
             }[]
                            },
 "bed_board":
@@ -6791,6 +6883,8 @@ isOneToOne: false
 "end_date": string,
 "fiscal_year_id": string,
 "id": string,
+"locked_at": string | null,
+"locked_by": string | null,
 "organization_id": string,
 "period_number": number,
 "reopen_reason": string | null,
@@ -6834,6 +6928,27 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "cash_sessions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"close_fiscal_year":
+{ Args: { "p_expected_result": number,"p_fiscal_year_id": string }; Returns: {
+              "closed_at": string | null,
+"closed_by": string | null,
+"code": string,
+"created_at": string,
+"created_by": string | null,
+"end_date": string,
+"id": string,
+"organization_id": string,
+"start_date": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "fiscal_years"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -7920,6 +8035,11 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"fiscal_year_checks":
+{ Args: { "p_fiscal_year_id": string }; Returns: {
+              "code": string,"detail": string,"is_blocking": boolean,"items": number
+            }[]
+                           },
 "follow_ups_to_book":
 { Args: { "p_facility_id": string }; Returns: {
               "due_date": string,"first_name": string,"last_name": string,"patient_id": string,"patient_number": string,"phone": string,"practitioner_bookable": boolean,"practitioner_id": string,"practitioner_name": string,"requested_on": string
@@ -8002,6 +8122,11 @@ isOneToOne: false
               "can_perform": boolean,"completed_at": string,"imaging_order_id": string,"items": Json,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"prescriber_name": string,"priority": string,"requested_at": string,"scheduled_at": string,"status": string
             }[]
                            },
+"income_statement":
+{ Args: { "p_facility_id"?: string,"p_from": string,"p_to": string }; Returns: {
+              "amount": number,"code": string,"is_total": boolean,"label": string,"previous_amount": number
+            }[]
+                           },
 "insurer_history":
 { Args: { "p_insurer_id": string }; Returns: {
               "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"table_name": string,"user_name": string
@@ -8015,6 +8140,16 @@ isOneToOne: false
 "insurer_receivables":
 { Args: { "p_from"?: string,"p_to"?: string }; Returns: {
               "insurer_amount": number,"insurer_code": string,"insurer_id": string,"insurer_name": string,"invoice_count": number,"patient_amount": number,"remaining_amount": number,"settled_amount": number,"total_amount": number
+            }[]
+                           },
+"journal_lines":
+{ Args: { "p_facility_id"?: string,"p_from": string,"p_journal_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_to": string }; Returns: {
+              "account_name": string,"account_number": string,"auxiliary_name": string,"credit": number,"debit": number,"description": string,"document_date": string,"document_reference": string,"entry_date": string,"entry_id": string,"entry_number": string,"is_closing": boolean,"journal_code": string,"line_number": number,"posted_at": string
+            }[]
+                           },
+"journal_totals":
+{ Args: { "p_facility_id"?: string,"p_from": string,"p_to": string }; Returns: {
+              "credit": number,"debit": number,"entries": number,"journal_code": string,"journal_name": string,"month": string
             }[]
                            },
 "lab_order_billing":
@@ -8059,6 +8194,9 @@ isOneToOne: false
 { Args: { "p_facility_id": string,"p_invoice_id"?: string,"p_payment_id"?: string,"p_view"?: string }; Returns: {
               "account_name": string,"amount": number,"beneficiary": string,"can_sign": boolean,"direction_at": string,"direction_by_name": string,"direction_required": boolean,"end_reason": string,"ended_at": string,"ended_by_name": string,"fees": number,"finance_at": string,"finance_by_name": string,"id": string,"lines": Json,"method": string,"notes": string,"paid_by_name": string,"paid_on": string,"payment_number": string,"recorded_at": string,"recorded_by": string,"recorded_by_name": string,"reference": string,"session_open": boolean,"status": string,"supplier_id": string,"supplier_name": string
             }[]
+                           },
+"lock_accounting_quarter":
+{ Args: { "p_fiscal_year_id": string,"p_quarter": number }; Returns: number
                            },
 "mark_appointment_no_show":
 { Args: { "p_appointment_id": string,"p_expected_updated_at": string }; Returns: {
@@ -8376,7 +8514,9 @@ isOneToOne: false
       } },
 "open_fiscal_year":
 { Args: Record<PropertyKey, never>; Returns: {
-              "code": string,
+              "closed_at": string | null,
+"closed_by": string | null,
+"code": string,
 "created_at": string,
 "created_by": string | null,
 "end_date": string,
@@ -9743,6 +9883,8 @@ isOneToOne: false
 "end_date": string,
 "fiscal_year_id": string,
 "id": string,
+"locked_at": string | null,
+"locked_by": string | null,
 "organization_id": string,
 "period_number": number,
 "reopen_reason": string | null,
