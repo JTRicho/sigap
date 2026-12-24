@@ -131,6 +131,12 @@ const PATHS = {
       <circle cx="16.5" cy="19" r="1.5" />
     </>
   ),
+  book: (
+    <>
+      <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v18H7.5A2.5 2.5 0 0 1 5 18.5z" />
+      <path d="M5 18.5A2.5 2.5 0 0 1 7.5 16H19M9 7.5h6M9 11h6" />
+    </>
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   search: (

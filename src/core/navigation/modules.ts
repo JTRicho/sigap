@@ -15,6 +15,7 @@ export type ModuleColor =
   | 'imaging'
   | 'pharmacy'
   | 'purchasing'
+  | 'accounting'
   | 'hospitalization'
   | 'emergency'
   | 'report'
@@ -204,6 +205,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'cart',
     anyOf: ['purchasing.view', 'purchasing.request', 'purchasing.receive'],
     description: 'Demandes d’achat, validations et fournisseurs.',
+  },
+  {
+    key: 'accounting',
+    label: 'Comptabilité',
+    shortLabel: 'compta',
+    path: '/comptabilite',
+    color: 'accounting',
+    icon: 'book',
+    anyOf: ['accounting.view'],
+    description: 'Écritures, journaux, grand livre, balance, tiers et clôture des mois.',
   },
   {
     key: 'report',
