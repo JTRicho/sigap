@@ -78,6 +78,7 @@ $$;
 grant execute on all functions in schema pg_temp to authenticated;
 
 -- La démonstration est déjà démarrée : on repart de rien, il y a deux mois.
+delete from public.accounting_entry_template_lines; delete from public.accounting_entry_templates;
 delete from public.accounting_periods; delete from public.fiscal_years; delete from public.accounting_settings;
 delete from public.accounting_mappings; delete from public.accounting_accounts; delete from public.accounting_journals;
 

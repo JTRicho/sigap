@@ -40,7 +40,7 @@ function Balances({ facilityId }: { facilityId: string }) {
     <section aria-labelledby="dues" className="max-w-3xl space-y-1">
       <h2 id="dues" className="font-semibold text-(--mod)">Sommes à payer par fournisseur : {formatFcfa(total)}</h2>
       {more}
-      <p className="text-xs text-slate-600">SIGAP n’enregistre pas encore les paiements : une facture déjà payée reste comptée ici jusqu’à l’arrivée de la comptabilité.</p>
+      <p className="text-xs text-slate-600">SIGAP n’enregistre pas encore les paiements : une facture déjà payée reste comptée ici jusqu’à l’arrivée des paiements, prochaine étape de la comptabilité.</p>
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-slate-200 text-slate-600">

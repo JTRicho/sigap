@@ -1,0 +1,136 @@
+import { formatDate } from '@/core/format/dates'
+import { formatNumber } from '@/modules/purchasing/components/purchasingDisplay'
+import { categoryLabel } from '@/modules/finance/types'
+import type { AuxiliaryType, PeriodCheck, PeriodRow, ToPost, Usage } from '../types'
+
+export const AUXILIARY_LABELS: Record<AuxiliaryType, string> = {
+  PATIENT: 'Patients',
+  INSURER: 'Assureurs',
+  SUPPLIER: 'Fournisseurs',
+  STAFF: 'Personnel',
+  OTHER: 'Débiteurs et créditeurs divers',
+}
+
+export const AUXILIARY_ONE: Record<AuxiliaryType, string> = {
+  PATIENT: 'Patient',
+  INSURER: 'Assureur',
+  SUPPLIER: 'Fournisseur',
+  STAFF: 'Membre du personnel',
+  OTHER: 'Débiteur ou créditeur',
+}
+
+export const ENTRY_STATUS_LABELS: Record<string, string> = {
+  TO_VALIDATE: 'À valider',
+  POSTED: 'Validée',
+  REFUSED: 'Refusée',
+  CANCELLED: 'Retirée',
+}
+
+export const CLASS_LABELS: Record<number, string> = {
+  1: 'Classe 1 : ressources durables',
+  2: 'Classe 2 : immobilisations',
+  3: 'Classe 3 : stocks',
+  4: 'Classe 4 : tiers',
+  5: 'Classe 5 : trésorerie',
+  6: 'Classe 6 : charges',
+  7: 'Classe 7 : produits',
+  8: 'Classe 8 : autres charges et produits',
+}
+
+const SOURCES: Record<string, [string, string]> = {
+  INVOICE: ['Facture de patient', 'Annulation d’une facture de patient'],
+  PAYMENT: ['Encaissement', 'Annulation d’un encaissement'],
+  WAIVER: ['Dispense de paiement', 'Annulation d’une dispense'],
+  CASH_SESSION: ['Écart de caisse', 'Annulation d’un écart de caisse'],
+  SUPPLIER_INVOICE: ['Facture de fournisseur', 'Annulation d’une facture de fournisseur'],
+}
+
+export function sourceLabel(s: { source_type: string | null; source_event: string | null }): string {
+  const pair = SOURCES[s.source_type ?? '']
+  return pair ? pair[s.source_event === 'CANCEL' ? 1 : 0] : 'Saisie à la main'
+}
+
+/** Même document : même clé. */
+export function toPostKey(d: Pick<ToPost, 'source_type' | 'source_id' | 'source_event'>): string {
+  return `${d.source_type}/${d.source_id}/${d.source_event}`
+}
+
+const USAGES: Record<string, string> = {
+  PATIENTS: 'Ce que doivent les patients',
+  INSURERS: 'Ce que doivent les assureurs',
+  SUPPLIERS: 'Ce que la clinique doit aux fournisseurs',
+  CASH: 'Espèces en caisse',
+  MOBILE_MONEY: 'Mobile money',
+  CARD: 'Paiements par carte',
+  TRANSFER: 'Virements reçus',
+  CHEQUE: 'Chèques reçus',
+  CASH_SURPLUS: 'Excédent de caisse',
+  CASH_SHORTAGE: 'Manque de caisse supporté par la clinique',
+  CASHIER_SHORTAGE: 'Manque de caisse dû par le caissier',
+  HEALTH_PURCHASES: 'Achats de produits de santé',
+  VAT_COLLECTED: 'TVA facturée aux patients',
+  VAT_DEDUCTIBLE: 'TVA récupérable des fournisseurs',
+  AIB: 'AIB payé aux fournisseurs',
+}
+
+export function usageLabel(u: Pick<Usage, 'code' | 'method_name'>): string {
+  if (u.method_name) return `Encaissements par ${u.method_name}`
+  if (u.code.startsWith('REVENUE_')) {
+    return `Recettes : ${categoryLabel(u.code.slice('REVENUE_'.length)).toLowerCase()}`
+  }
+  return USAGES[u.code] ?? u.code
+}
+
+/** « décembre 2026 ». */
+export function monthLabel(startDate: string): string {
+  return new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${startDate}T00:00:00Z`))
+}
+
+export function checkText(c: PeriodCheck): string {
+  const n = c.items
+  const many = n > 1
+  const example = c.detail ? `, dont ${c.detail}` : ''
+  switch (c.code) {
+    case 'CASH_SESSIONS': return many ? `${n} sessions de caisse ne sont pas encore validées par le directeur financier.` : 'Une session de caisse n’est pas encore validée par le directeur financier.'
+    case 'TO_POST': return many ? `${n} documents attendent d’être comptabilisés${example}.` : `Un document attend d’être comptabilisé${c.detail ? ` : ${c.detail}` : ''}.`
+    case 'TO_VALIDATE': return many ? `${n} écritures attendent d’être validées${example}.` : 'Une écriture attend d’être validée.'
+    case 'SUPPLIER_INVOICES': return many ? `${n} factures de fournisseurs n’ont pas encore leur bon à payer : elles iront dans un mois suivant.` : `La facture de fournisseur ${c.detail ?? ''} n’a pas encore son bon à payer : elle ira dans un mois suivant.`
+    case 'NEGATIVE_CASH': return `Le compte de caisse ${c.detail ?? ''} est au crédit en fin de mois. Une caisse ne peut pas contenir moins que rien : cherchez une sortie en double ou une recette oubliée.`
+    default: return c.code
+  }
+}
+
+/** Mois dans lequel une pièce entrerait : le sien, ou le premier jour ouvert ensuite s'il est clos. Null : aucun mois ouvert. */
+export function openDate(periods: Pick<PeriodRow, 'start_date' | 'end_date' | 'status'>[], date: string): string | null {
+  const open = periods.filter((p) => p.status === 'OPEN' && p.end_date >= date).sort((a, b) => a.start_date.localeCompare(b.start_date))[0]
+  if (!open) return null
+  return open.start_date > date ? open.start_date : date
+}
+
+/** Exercice (dates de début et de fin) qui contient cette date. */
+export function yearBounds(periods: Pick<PeriodRow, 'fiscal_year_id' | 'start_date' | 'end_date'>[], date: string): { from: string; to: string } | null {
+  const year = periods.find((p) => p.start_date <= date && date <= p.end_date)?.fiscal_year_id
+  if (!year) return null
+  const months = periods.filter((p) => p.fiscal_year_id === year)
+  return { from: months.map((p) => p.start_date).sort()[0], to: months.map((p) => p.end_date).sort().at(-1) as string }
+}
+
+/** Un solde : « 5 000 » et son côté. */
+export function sideText(balance: number): string {
+  return balance > 0 ? 'débiteur' : balance < 0 ? 'créditeur' : 'soldé'
+}
+
+export function periodText(from: string, to: string): string {
+  return `du ${formatDate(from)} au ${formatDate(to)}`
+}
+
+/** Montant d'une colonne débit ou crédit : rien pour zéro, le signe moins pour une annulation. */
+export function amountText(value: number): string {
+  return value === 0 ? '' : formatNumber(value)
+}
+
+/** Ce qui empêche de lire cette période, ou null. */
+export function periodProblem(from: string, to: string): string | null {
+  if (!from || !to) return 'Indiquez les deux dates.'
+  return from > to ? 'La première date doit précéder la seconde.' : null
+}

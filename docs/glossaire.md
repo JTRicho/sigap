@@ -277,11 +277,12 @@ Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_hi
 
 | Terme (interface) | Table | Notes |
 | --- | --- | --- |
-| Réglages | `accounting_settings` | date de départ, régime fiscal (`TPS`, `REAL`), TVA des fournisseurs récupérable ou non |
+| Réglages | `accounting_settings` | date de départ, régime fiscal (`TPS`, `REAL`), TVA des fournisseurs récupérable ou non, longueurs des comptes, des pièces et des libellés |
 | Compte | `accounting_accounts` | plan SYSCOHADA ; un compte de regroupement ne reçoit pas d'écriture ; `auxiliary_type` : le compte demande un tiers (`PATIENT`, `INSURER`, `SUPPLIER`, `STAFF` personnel, `OTHER` autre) |
 | Débiteurs et créditeurs divers | `accounting_third_parties` | tiers `OTHER` : bailleur, associé, administration |
 | Manque de caisse | `accounting_cash_shortages` | à la charge du caissier ou de la clinique, décidé par le directeur financier |
 | Compte par défaut | `accounting_mappings` | compte utilisé par les écritures automatiques, par usage |
+| Modèle d'écriture | `accounting_entry_templates`, `accounting_entry_template_lines` | par type d'opération (loyer, salaire, frais bancaires) : `side` `DEBIT` ou `CREDIT`, montant habituel facultatif |
 | Journal | `accounting_journals` | `VE` ventes, `AC` achats, `CA` caisse, `MM` mobile money, `BQ` banque, `OD` opérations diverses, `AN` soldes de départ ; pas de saisie dans `VE` et `AC` |
 | Exercice, mois | `fiscal_years`, `accounting_periods` | mois `OPEN` ou `CLOSED` |
 | Écriture | `accounting_entries` | `origin` `AUTO` ou `MANUAL` ; `TO_VALIDATE` → `POSTED` (seule à compter) ou `REFUSED`, `CANCELLED` ; numéro par journal et par exercice, par exemple VE-2026-000001 |

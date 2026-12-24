@@ -47,6 +47,7 @@ bouton principal. On sait où on est d'un coup d'œil.
 | Radiologie | `--color-mod-imaging` | olive `#5c6414` |
 | Rendez-vous | `--color-mod-appointment` | brun `#7a4b32` |
 | Hospitalisation | `--color-mod-hospitalization` | prune `#8a3a8f` |
+| Comptabilité | `--color-mod-accounting` | bleu nuit `#2b4a8b` |
 | Rapports | `--color-mod-report` | ocre `#8f6210` |
 | Administration | `--color-mod-admin` | ardoise `#55606b` |
 
