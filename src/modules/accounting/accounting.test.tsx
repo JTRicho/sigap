@@ -6,6 +6,7 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
+import * as assetService from '@/modules/assets/services/assetService'
 import { checkText, endedQuarters, openDate, shownRows, usageLabel, yearBounds } from './components/accountingDisplay'
 import { checkEntry, emptyLine, findAccount, invoiceAccounts, linesFromTemplate, missing } from './components/entryChecks'
 import { buildFullLedger } from './services/fullLedger'
@@ -18,6 +19,10 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 })
 vi.mock('./services/accountingService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/accountingService')>()
+  return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
+})
+vi.mock('@/modules/assets/services/assetService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/assets/services/assetService')>()
   return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
 })
 vi.mock('@/core/format/dates', async (importOriginal) => {
@@ -173,6 +178,15 @@ describe('à comptabiliser', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Lancer le premier passage' }))
     expect(service.postPending).toHaveBeenCalledWith('f1', expect.anything())
     expect(await screen.findByRole('status')).toHaveTextContent('4 écritures passées. 1 en erreur')
+  })
+
+  it('propose le premier passage quand seuls des amortissements sont à passer', async () => {
+    service.hasAutomaticEntries.mockResolvedValue(false)
+    vi.mocked(assetService).listRegister.mockResolvedValue([{ status: 'ACTIVE', method: 'LINEAR', in_service_date: '2026-03-15', net_value: 100 }] as never)
+    loginAs({ ...COMPTABLE, permissions: [...COMPTABLE.permissions, 'asset.view'] })
+    renderAt('/comptabilite/a-comptabiliser')
+    expect(await screen.findByRole('button', { name: 'Lancer le premier passage' })).toBeInTheDocument()
+    expect(screen.queryByText(/Rien n’attend/)).not.toBeInTheDocument()
   })
 
   it('partage une facture entre deux comptes et refuse un reste', async () => {

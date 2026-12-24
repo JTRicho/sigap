@@ -48,6 +48,10 @@ describe('visibleModules', () => {
     expect(keys(['treasury.view'])).toEqual(['treasury'])
   })
 
+  it('montre les immobilisations à qui lit le registre', () => {
+    expect(keys(['asset.view'])).toEqual(['assets'])
+  })
+
   it("garde l'ordre du menu quel que soit l'ordre des permissions", () => {
     expect(keys(['maternity.view', 'patient.view', 'surgery.view'])).toEqual(['patients', 'surgery', 'maternity'])
   })

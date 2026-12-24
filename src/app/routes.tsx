@@ -4,6 +4,7 @@ import { RequireAuth } from '@/core/auth/RequireAuth'
 import { AppShell } from '@/core/layout/AppShell'
 import { APP_MODULES } from '@/core/navigation/modules'
 import { accountingRoutes } from '@/modules/accounting/routes'
+import { assetRoutes } from '@/modules/assets/routes'
 import { treasuryRoutes } from '@/modules/treasury/routes'
 import { appointmentRoutes } from '@/modules/appointments/routes'
 import { cashRoutes } from '@/modules/cash/routes'
@@ -27,7 +28,7 @@ import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
 /** Modules qui ont déjà leurs propres routes. */
-const BUILT_MODULES = new Set(['patients', 'appointment', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'waivers', 'surgery', 'maternity', 'lab', 'imaging', 'pharmacy', 'purchasing', 'accounting', 'treasury', 'hospitalization', 'emergency'])
+const BUILT_MODULES = new Set(['patients', 'appointment', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'waivers', 'surgery', 'maternity', 'lab', 'imaging', 'pharmacy', 'purchasing', 'accounting', 'treasury', 'assets', 'hospitalization', 'emergency'])
 
 /** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [
@@ -63,6 +64,7 @@ export const routes: RouteObject[] = [
           purchasingRoutes,
           accountingRoutes,
           treasuryRoutes,
+          assetRoutes,
           hospitalizationRoutes,
           emergencyRoutes,
           // Modules pas encore construits : écran provisoire.

@@ -49,6 +49,7 @@ bouton principal. On sait où on est d'un coup d'œil.
 | Hospitalisation | `--color-mod-hospitalization` | prune `#8a3a8f` |
 | Comptabilité | `--color-mod-accounting` | bleu nuit `#2b4a8b` |
 | Trésorerie | `--color-mod-treasury` | bordeaux `#7b2d52` |
+| Immobilisations | `--color-mod-assets` | vert sapin `#3d5a45` |
 | Rapports | `--color-mod-report` | ocre `#8f6210` |
 | Administration | `--color-mod-admin` | ardoise `#55606b` |
 
