@@ -104,7 +104,7 @@ export function YearEnd({ periods }: { periods: PeriodRow[] }) {
                           <li key={q.number} className="flex flex-wrap items-center gap-3">
                             <span className="w-44 font-medium">{q.label}</span>
                             {q.state === 'LOCKED' ? <Badge tone="slate">Arrêté définitivement</Badge>
-                              : <span className={today > q.deadline ? 'font-medium text-red-800' : 'text-slate-700'}>À arrêter {today > q.deadline ? `depuis le ${formatDate(q.deadline)}` : `au plus tard le ${formatDate(q.deadline)}`}{q.state === 'WAITING' && ' : clôturez d’abord ses mois'}</span>}
+                              : <span className={today > q.deadline ? 'font-medium text-red-800' : 'text-slate-700'}>{today > q.deadline ? 'En retard, à arrêter' : 'À arrêter'} au plus tard le {formatDate(q.deadline)}{q.state === 'WAITING' && ' : clôturez d’abord ses mois'}</span>}
                             {canClose && q.state === 'READY' && open !== `${y.id}/${q.number}` && <Button variant="outline" aria-label={`Arrêter le ${q.label}`} onClick={() => setOpen(`${y.id}/${q.number}`)}>Arrêter…</Button>}
                           </li>
                         ))}

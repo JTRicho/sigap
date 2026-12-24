@@ -103,7 +103,7 @@ function Months({ periods }: { periods: PeriodRow[] }) {
             return (
               <tr key={p.id} className="border-b border-slate-100 align-top">
                 <td className="py-1.5 pr-3 font-medium">{name}</td>
-                <td className="py-1.5 pr-3">{p.locked_at ? <Badge tone="slate">Arrêté définitivement</Badge> : p.status === 'CLOSED' ? <Badge tone="slate">Clos</Badge> : <Badge tone="green">Ouvert</Badge>}</td>
+                <td className="py-1.5 pr-3">{p.locked_at ? <Badge tone="slate">Arrêté</Badge> : p.status === 'CLOSED' ? <Badge tone="slate">Clos</Badge> : <Badge tone="green">Ouvert</Badge>}</td>
                 <td className="py-1.5 pr-3">
                   {p.closed_at && <p>Clos le {formatFullDayTime(p.closed_at)}</p>}
                   {reopenings.data?.filter((r) => r.accounting_period_id === p.id).map((r) => (
