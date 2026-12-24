@@ -17,6 +17,7 @@ export type ModuleColor =
   | 'purchasing'
   | 'accounting'
   | 'treasury'
+  | 'assets'
   | 'hospitalization'
   | 'emergency'
   | 'report'
@@ -226,6 +227,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'bank',
     anyOf: ['treasury.view'],
     description: 'Paiements aux fournisseurs, règlements des assureurs, banque et caisse.',
+  },
+  {
+    key: 'assets',
+    label: 'Immobilisations',
+    shortLabel: 'immob.',
+    path: '/immobilisations',
+    color: 'assets',
+    icon: 'building',
+    anyOf: ['asset.view'],
+    description: 'Registre des équipements, des bâtiments et du mobilier : fiches, amortissements et valeur restante.',
   },
   {
     key: 'report',

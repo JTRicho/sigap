@@ -86,10 +86,10 @@ export function useYearChecks(yearId: string) {
   return useQuery({ queryKey: [root, 'year-checks', yearId], queryFn: () => service.checkYear(yearId), refetchOnMount: 'always' })
 }
 
-/** Toute action comptable peut changer les listes, les soldes (aussi ceux de la trésorerie) et les contrôles : on relit tout. */
+/** Toute action comptable peut changer les listes, les soldes (aussi ceux de la trésorerie), les achats à inscrire au registre et les contrôles : on relit tout. */
 function useAction<I, O>(mutationFn: (input: I) => Promise<O>) {
   const client = useQueryClient()
-  return useMutation({ mutationFn, onSettled: () => Promise.all([root, 'treasury'].map((key) => client.invalidateQueries({ queryKey: [key] }))) })
+  return useMutation({ mutationFn, onSettled: () => Promise.all([root, 'treasury', 'assets'].map((key) => client.invalidateQueries({ queryKey: [key] }))) })
 }
 
 export const useStartAccounting = () => useAction(service.startAccounting)

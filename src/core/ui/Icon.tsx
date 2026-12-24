@@ -138,6 +138,12 @@ const PATHS = {
     </>
   ),
   bank: <path d="M4 10h16M12 3.5 4 8v2h16V8zM6.5 10v7M10.5 10v7M13.5 10v7M17.5 10v7M4 17h16v3H4z" />,
+  building: (
+    <>
+      <path d="M5 21V4.5A1.5 1.5 0 0 1 6.5 3h7A1.5 1.5 0 0 1 15 4.5V21M15 10h3.5a1.5 1.5 0 0 1 1.5 1.5V21M3 21h18" />
+      <path d="M8.5 7.5h3M8.5 11.5h3M8.5 15.5h3" />
+    </>
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   search: (

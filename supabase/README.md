@@ -441,4 +441,6 @@ Calcul : l'amortissement cumulé visé à la fin du mois, moins ce qui est déj�
 - Le dégressif n'est pas vérifié contre la loi (matériel neuf d'au moins 10 millions, plus de 3 ans, régime réel) : le comptable en juge. De même pour le petit matériel de moins de 250 000 FCFA, qui peut passer en charge.
 - Un compte 281, 283 ou 284 qui avait déjà des écritures n'est pas subdivisé : les familles l'utilisent tel quel.
 
+Écrans : `/immobilisations` (`src/modules/assets`) : registre, achats à inscrire, fiches, validations, familles, contrôle avec la comptabilité. Pas encore d'écran pour `move_asset` et les sorties.
+
 Mise en service : créer les numérotations `ASSET` (IMM) et `ASSET_DISPOSAL` (SIM) de chaque nouvel établissement. Les biens d'avant SIGAP s'inscrivent depuis les soldes de départ (journal `AN`), avec l'amortissement déjà passé.

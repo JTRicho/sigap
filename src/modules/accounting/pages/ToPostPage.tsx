@@ -8,6 +8,7 @@ import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
+import { useRegister } from '@/modules/assets/hooks/useAssets'
 import { sourceLabel, sourceLink, toPostKey } from '../components/accountingDisplay'
 import { accountText, findAccount, invoiceAccounts } from '../components/entryChecks'
 import { AccountInput, AccountOptions, CellInput } from '../components/Fields'
@@ -146,7 +147,7 @@ function Section({ id, title, text, children }: { id: string; title: string; tex
 }
 
 /** Bouton qui passe en comptabilité tout ce qui est prêt. */
-function PostReady({ facilityId, ready, errors }: { facilityId: string; ready: number; errors: number }) {
+function PostReady({ facilityId, ready, errors, onlyDepreciation }: { facilityId: string; ready: number; errors: number; onlyDepreciation: boolean }) {
   const canRecord = useCan('accounting.record')
   const automatic = useHasAutomaticEntries()
   const post = usePostPending()
@@ -154,17 +155,17 @@ function PostReady({ facilityId, ready, errors }: { facilityId: string; ready: n
   if (!canRecord) return ready > 0 ? <p className="text-sm">{ready > 1 ? `${ready} documents sont prêts` : 'Un document est prêt'} : {first ? 'le comptable lance le premier passage.' : 'ils passent seuls, dans le quart d’heure.'}</p> : null
   return (
     <div className="space-y-2">
-      {first && ready > 0 && (
+      {first && (ready > 0 || onlyDepreciation) && (
         <Hint>
           <p className="font-semibold">Premier passage en comptabilité</p>
-          <p>SIGAP va transformer en écritures les factures, encaissements et dispenses enregistrés depuis le départ de la comptabilité.</p>
+          <p>SIGAP va transformer en écritures les factures, encaissements et dispenses enregistrés depuis le départ de la comptabilité, et passer les amortissements des biens au registre.</p>
           <p>Avant de cliquer, vérifiez avec le directeur financier : la date de départ, le régime fiscal, et les comptes utilisés (« Plan comptable », puis « Comptes utilisés par SIGAP »). Une écriture passée ne s’efface pas.</p>
           <p>Ensuite, tout passe seul, toutes les quinze minutes.</p>
         </Hint>
       )}
-      {ready + errors > 0 && (
+      {(ready + errors > 0 || onlyDepreciation) && (
         <Button variant="module" disabled={post.isPending} onClick={() => post.mutate(facilityId)}>
-          {post.isPending ? 'Passage en cours…' : ready === 0 ? 'Réessayer les documents en erreur' : first ? 'Lancer le premier passage' : 'Comptabiliser maintenant'}
+          {post.isPending ? 'Passage en cours…' : ready === 0 && errors > 0 ? 'Réessayer les documents en erreur' : first ? 'Lancer le premier passage' : 'Comptabiliser maintenant'}
         </Button>
       )}
       {post.isError && <ErrorText>{post.error.message}</ErrorText>}
@@ -212,6 +213,10 @@ export function ToPostPage() {
   const settings = useSettings()
   const accounts = useAccounts()
   const list = useToPost(facilityId)
+  // Un amortissement n'existe qu'une fois calculé, au passage : avant le tout premier, rien ne le montre dans la liste.
+  const automatic = useHasAutomaticEntries()
+  const register = useRegister(useCan('asset.view') && automatic.data === false ? facilityId : '')
+  const onlyDepreciation = register.data?.some((a) => a.status === 'ACTIVE' && a.method !== 'NONE' && a.in_service_date !== null) ?? false
   const both = {
     data: settings.data !== undefined && accounts.data && list.data ? { settings: settings.data, accounts: accounts.data, list: list.data } : undefined,
     isError: [settings, accounts, list].some((q) => q.isError && q.data === undefined), error: settings.error ?? accounts.error ?? list.error,
@@ -232,8 +237,8 @@ export function ToPostPage() {
           return (
             <div className="space-y-6">
               <p className="max-w-4xl text-sm text-slate-700">Les factures, les encaissements et les dispenses deviennent des écritures sans ressaisie. Cet écran montre ce qui n’y est pas encore, et pourquoi.</p>
-              <PostReady facilityId={facilityId} ready={ready.length} errors={errors.length} />
-              {all.list.length === 0 && <p className="text-emerald-900">Tout est en comptabilité. Rien n’attend.</p>}
+              <PostReady facilityId={facilityId} ready={ready.length} errors={errors.length} onlyDepreciation={automatic.data === false && onlyDepreciation} />
+              {all.list.length === 0 && !(automatic.data === false && onlyDepreciation) && <p className="text-emerald-900">Tout est en comptabilité. Rien n’attend.</p>}
               {shortages.length > 0 && (
                 <Section id="manques" title="Manques de caisse à décider" text="Il manquait de l’argent à la clôture de ces caisses. Le directeur financier dit qui supporte ce manque.">
                   <ul className="space-y-4">{shortages.map((d) => (

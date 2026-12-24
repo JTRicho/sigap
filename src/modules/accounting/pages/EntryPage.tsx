@@ -98,10 +98,16 @@ function Actions({ entry: e }: { entry: Entry }) {
   )
 }
 
+/** Achat validé sur un compte d'immobilisation (21 à 24, sauf « en cours »). */
+function buysAsset(e: Entry): boolean {
+  return e.status === 'POSTED' && !e.reversed_by_entry_id && !e.reversal_of_entry_id && e.lines.some((l) => l.debit > 0 && /^2[1-4](?!9)/.test(l.account_number))
+}
+
 /** Une écriture : ses dates, ses lignes, et ce que chacun peut en faire. */
 export function EntryPage() {
   const { entryId = '' } = useParams()
   const entry = useEntry(entryId)
+  const seesAssets = useCan('asset.record')
   const sees = { invoices: useCan('purchasing.view'), treasury: useCan('treasury.view') }
   return (
     <AccountingPage title="une écriture">
@@ -136,6 +142,7 @@ export function EntryPage() {
             {e.reversal_of_entry_id && <p className="text-sm">Contre-passe <Link className="text-(--mod) underline" to={`/comptabilite/ecritures/${e.reversal_of_entry_id}`}>{e.reversal_of_number ?? 'l’écriture d’origine'}</Link>.</p>}
             {e.reversed_by_entry_id && <p className="text-sm">Contre-passée par <Link className="text-(--mod) underline" to={`/comptabilite/ecritures/${e.reversed_by_entry_id}`}>{e.reversed_by_number ?? 'une autre écriture'}</Link>.</p>}
             <LinesTable label="Lignes de l’écriture" lines={e.lines} />
+            {seesAssets && buysAsset(e) && <p className="text-sm"><Link className="text-(--mod) underline" to={`/immobilisations/a-inscrire?ecriture=${e.id}`}>Inscrire ce bien au registre des immobilisations</Link></p>}
             <Actions key={`${e.id}-${e.status}`} entry={e} />
           </div>
         )}
