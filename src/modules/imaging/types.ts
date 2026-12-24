@@ -38,6 +38,8 @@ export interface ImagingOrderItem {
   exam_name: string
   uses_contrast: boolean
   preparation: string | null
+  /** Compte rendu validé en vigueur signalé « résultat grave ». */
+  critical: boolean
 }
 
 /** Demande d'imagerie avec ses examens. */
@@ -72,7 +74,25 @@ export interface ImagingItemDetail extends ImagingOrderItem {
   reports: ImagingReport[]
 }
 
+/** Demande dont des comptes rendus n'ont pas encore été vus par un médecin. */
+export interface ImagingToRead {
+  id: string
+  order_number: string
+  priority: ImagingPriority
+  requested_at: string
+  prescriber_name: string | null
+  patient: { id: string; last_name: string; first_name: string; patient_number: string } | null
+  /** Examens (avec le côté) dont le compte rendu est validé ; corrected : une version précédente existait. */
+  validated: { label: string; critical: boolean; corrected: boolean }[]
+  not_done: string[]
+  /** Examens dont le compte rendu a été annulé, sans nouveau compte rendu validé. */
+  retracted: string[]
+  pending_count: number
+}
+
 export interface ImagingOrderDetail extends Omit<ImagingOrder, 'items'> {
+  seen_by_name: string | null
+  facility: { name: string; address: string | null; phone: string | null } | null
   items: ImagingItemDetail[]
 }
 

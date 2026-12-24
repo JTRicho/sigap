@@ -25,6 +25,7 @@ vi.mock('./services/imagingService', () => ({
   cancelOrder: vi.fn(), listForPatient: vi.fn(), getOrder: vi.fn(), getOrderBilling: vi.fn(), getWorklist: vi.fn(),
   scheduleOrder: vi.fn(), performExam: vi.fn(), redoExam: vi.fn(), markNotDone: vi.fn(), restoreItem: vi.fn(), saveReport: vi.fn(),
   validateReport: vi.fn(), correctReport: vi.fn(), listCatalogExams: vi.fn(), listImagingServices: vi.fn(), saveExam: vi.fn(),
+  listToRead: vi.fn(), markSeen: vi.fn(),
 }))
 
 const auth = vi.mocked(authService)
@@ -69,7 +70,7 @@ const EXAMS: ImagingExamChoice[] = [
 function itemOf(over: Partial<ImagingItemDetail> = {}): ImagingItemDetail {
   return {
     id: 'i1', status: 'PENDING', side: null, version: 1, not_done_reason: null, exam_id: 'e-tho', exam_name: 'Radiographie du thorax',
-    preparation: null, uses_contrast: false, updated_at: 'v1', performance_id: null, performances: [], reports: [],
+    preparation: null, uses_contrast: false, critical: false, updated_at: 'v1', performance_id: null, performances: [], reports: [],
     exam: { modality: 'XRAY', uses_radiation: true, uses_contrast: false, report_technique: 'Cliché de face.', report_findings: 'Cœur ___.', report_conclusion: 'Normal.' },
     ...over,
   }
@@ -92,7 +93,7 @@ const ORDER = {
   id: 'io1', organization_id: 'o1', facility_id: 'f1', patient_id: 'p1', order_number: 'RAD-2026-000001', consultation_id: 'c1',
   antenatal_visit_id: null, surgery_id: null, prescriber_id: 'u-med', prescriber_name: 'Dr Mensah', priority: 'ROUTINE',
   clinical_info: 'Toux depuis 3 semaines', status: 'REQUESTED', requested_at: '2026-12-23T08:00:00Z', scheduled_at: null,
-  schedule_note: null, cancelled_at: null, cancel_reason: null, external_contact: null,
+  schedule_note: null, results_seen_at: null, results_seen_by: null, seen_by_name: null, facility: null, cancelled_at: null, cancel_reason: null, external_contact: null,
   items: [itemOf(), itemOf({ id: 'i2', side: 'LEFT', exam_id: 'e-gen', exam_name: 'Radiographie du genou' })],
 } as unknown as ImagingOrderDetail
 
@@ -262,7 +263,7 @@ describe('détail d’une demande', () => {
 
 describe('accueil de la radiologie et dossier du patient', () => {
   it('liste les demandes en cours', async () => {
-    loginAs(MEDECIN)
+    loginAs(MANIP)
     service.getWorklist.mockResolvedValue([{
       imaging_order_id: 'io1', order_number: 'RAD-2026-000001', priority: 'URGENT', status: 'REQUESTED', requested_at: '2026-12-23T08:00:00Z',
       scheduled_at: null, completed_at: null, patient_id: 'p1', patient_name: 'DOSSOU Aïcha', patient_number: 'PAT-2026-000002',
@@ -531,5 +532,99 @@ describe('catalogue de la radiologie', () => {
     renderAt('/radiologie/catalogue')
     expect(await screen.findByText(/accès au catalogue de la radiologie/)).toBeInTheDocument()
     expect(service.listCatalogExams).not.toHaveBeenCalled()
+  })
+})
+
+describe('lecture par le médecin', () => {
+  const VALIDATED = { ...PERFORMED, status: 'VALIDATED' as const, reports: [reportOf()] }
+
+  function open(over: Partial<ImagingOrderDetail>, user = MEDECIN, path = '/radiologie/demandes/io1') {
+    loginAs(user)
+    service.getOrder.mockResolvedValue({ ...ORDER, ...over })
+    service.getOrderBilling.mockResolvedValue({ status: 'PAID' } as never)
+    return renderAt(path)
+  }
+
+  it('accueil du médecin : ses comptes rendus à voir, puis ceux de la clinique', async () => {
+    loginAs(MEDECIN)
+    service.listToRead.mockResolvedValue({ truncated: false, rows: [{
+      id: 'io1', order_number: 'RAD-2026-000001', priority: 'ROUTINE', requested_at: '2026-12-23T08:00:00Z', prescriber_name: 'Dr Mensah',
+      patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Aïcha', patient_number: 'PAT-2026-000002' },
+      validated: [{ label: 'Radiographie du thorax', critical: true, corrected: true }], not_done: [], retracted: ['Radiographie du genou, côté gauche'], pending_count: 1,
+    }] })
+    renderAt('/radiologie')
+    expect(await screen.findByText('Résultat grave')).toBeInTheDocument()
+    expect(screen.getByText('Compte rendu ANNULÉ : Radiographie du genou, côté gauche')).toBeInTheDocument()
+    expect(service.listToRead).toHaveBeenCalledWith('f1', 'u-med')
+    await userEvent.click(screen.getByRole('button', { name: 'Toute la clinique' }))
+    await waitFor(() => expect(service.listToRead).toHaveBeenCalledWith('f1', null))
+  })
+
+  it('« J’ai vu » envoie exactement ce qui est lu, annulé compris', async () => {
+    service.markSeen.mockResolvedValue()
+    open({ items: [itemOf(VALIDATED), itemOf({ id: 'i2' }), itemOf({ id: 'i3', version: 2 })] })
+    expect(await screen.findByText(/Un compte rendu a été ANNULÉ/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'J’ai vu les comptes rendus' }))
+    await waitFor(() => expect(service.markSeen).toHaveBeenCalled())
+    expect(service.markSeen.mock.calls[0][0]).toEqual({ orderId: 'io1',
+      seen: [{ id: 'i1', status: 'VALIDATED', version: 1 }, { id: 'i3', status: 'PENDING', version: 2 }] })
+  })
+
+  it('un autre médecin confirme avant ; la radiologie ne peut pas marquer « vu »', async () => {
+    open({ prescriber_id: 'u-autre', prescriber_name: 'Dr Sossa', items: [itemOf(VALIDATED)] })
+    await userEvent.click(await screen.findByRole('button', { name: 'J’ai vu les comptes rendus' }))
+    expect(service.markSeen).not.toHaveBeenCalled()
+    expect(screen.getByText(/pas le prescripteur \(Dr Sossa\)/)).toBeInTheDocument()
+  })
+
+  it('compte rendu changé pendant la lecture : relire avant « J’ai vu »', async () => {
+    service.markSeen.mockRejectedValueOnce(new ServiceError('Relisez la demande.', '40001'))
+    open({ items: [itemOf(VALIDATED)] })
+    const button = await screen.findByRole('button', { name: 'J’ai vu les comptes rendus' })
+    service.getOrder.mockResolvedValue({ ...ORDER, items: [itemOf({ ...VALIDATED, version: 2, reports: [reportOf(), reportOf({ id: 'r2', version: 2, conclusion: 'Fracture' })] })] })
+    await userEvent.click(button)
+    expect(await screen.findByText(/relisez les examens ci-dessus/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'J’ai relu' }))
+    expect(screen.getByText(/nouvelle version d’un compte rendu/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'J’ai vu les comptes rendus' })).toBeInTheDocument()
+  })
+
+  it('ordonnance extérieure corrigée : prévenir le patient et son médecin', async () => {
+    open({ prescriber_id: null, external_contact: '01 90 00 00 00', items: [itemOf({ ...VALIDATED, version: 2, reports: [reportOf({ version: 2 })] })] }, MANIP)
+    expect(await screen.findByText(/prévenez le patient et son médecin \(01 90 00 00 00\)/)).toBeInTheDocument()
+  })
+
+  it('imprimer relit d’abord : un compte rendu annulé entre-temps ne sort pas', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    open({ items: [itemOf(VALIDATED)] }, MEDECIN, '/radiologie/demandes/io1/compte-rendu')
+    const button = await screen.findByRole('button', { name: 'Imprimer' })
+    print.mockImplementation(() => { expect(screen.queryByText('Thorax normal')).not.toBeInTheDocument() })
+    service.getOrder.mockResolvedValue({ ...ORDER, items: [itemOf({ version: 2 })] })
+    await userEvent.click(button)
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    service.getOrder.mockRejectedValue(new ServiceError('Réseau', '22023'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Imprimer' }))
+    expect(await screen.findByText(/Impossible de relire/, {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(print).toHaveBeenCalledTimes(1)
+    print.mockRestore()
+  })
+
+  it('rien à lire : ni bouton « vu », ni impression', async () => {
+    open({})
+    await screen.findByText('Examens demandés')
+    expect(screen.queryByRole('button', { name: /J’ai vu/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Imprimer le compte rendu' })).not.toBeInTheDocument()
+  })
+
+  it('impression : validé en vigueur seulement, l’annulé est signalé sans son texte', async () => {
+    const cancelled = itemOf({ id: 'i2', exam_name: 'Radiographie du genou', version: 2,
+      performances: [{ ...PERFORMED.performances[0] as object, id: 'pf2', status: 'REJECTED' } as never],
+      reports: [reportOf({ id: 'r9', performance_id: 'pf2', conclusion: 'Ancien texte' })] })
+    open({ items: [itemOf(VALIDATED), cancelled] }, MEDECIN, '/radiologie/demandes/io1/compte-rendu')
+    expect(await screen.findByText('Thorax normal')).toBeInTheDocument()
+    expect(screen.getByText(/est ANNULÉ/)).toBeInTheDocument()
+    expect(screen.getByText(/COMPTE RENDU PARTIEL/)).toBeInTheDocument()
+    expect(screen.queryByText('Ancien texte')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Imprimer' })).toBeInTheDocument()
   })
 })

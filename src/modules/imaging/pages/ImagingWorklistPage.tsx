@@ -35,6 +35,7 @@ export function ImagingWorklistPage() {
   const { user } = useAuth()
   const canPerform = useCan('imaging.perform')
   const canReport = useCan('imaging.report')
+  const canRequest = useCan('imaging.request')
   const canManage = useCan('imaging.manage_catalog')
   const [filter, setFilter] = useState<Filter>(canReport ? 'report' : canPerform ? 'perform' : 'all')
   const [since, setSince] = useState(() => todayIso())
@@ -73,7 +74,8 @@ export function ImagingWorklistPage() {
                   className="rounded-sm border border-slate-300 px-2 py-1" />
               </label>
             )}
-            {canManage && <Link to="/radiologie/catalogue" className="ml-auto text-sm underline">Catalogue des examens</Link>}
+            {canRequest && <Link to="/radiologie/a-voir" className="ml-auto text-sm underline">Mes comptes rendus à voir</Link>}
+            {canManage && <Link to="/radiologie/catalogue" className={`text-sm underline ${canRequest ? '' : 'ml-auto'}`}>Catalogue des examens</Link>}
           </div>
           {q && <p className="text-xs text-slate-600">La recherche porte sur toutes les demandes affichées dans « Toutes ».</p>}
           {worklist.isError && worklist.data && (

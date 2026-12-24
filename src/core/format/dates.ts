@@ -19,6 +19,11 @@ export function formatTimestampDate(timestamp: string | null | undefined): strin
   return Number.isNaN(date.getTime()) ? '' : formatDate(todayIso(date))
 }
 
+/** « 13/12/2026 22:46 », pour un document qui sera relu plus tard. */
+export function formatFullDayTime(timestamp: string): string {
+  return `${formatTimestampDate(timestamp)} ${formatDayTime(timestamp).split(' ').at(-1)}`
+}
+
 /** Âge en années révolues à une date donnée (AAAA-MM-JJ). */
 export function ageInYears(birthIso: string, todayIsoValue: string = todayIso()): number {
   const [by, bm, bd] = birthIso.split('-').map(Number)
