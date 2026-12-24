@@ -276,6 +276,18 @@ as $$
 $$;
 revoke all on function app.supplier_invoice_aib_limit(public.supplier_invoices) from public;
 
+-- Dépense engagée sur une commande, cette facture comprise ; un AIB plausible n'en est pas une.
+create or replace function app.supplier_invoice_spent(p_invoice public.supplier_invoices)
+returns numeric
+language sql
+stable
+set search_path = ''
+as $$
+  select p_invoice.total_amount - least(p_invoice.aib_amount, app.supplier_invoice_aib_limit(p_invoice))
+         + coalesce((select sum(x.total_amount - least(x.aib_amount, app.supplier_invoice_aib_limit(x))) from app.supplier_invoices_before(p_invoice) x), 0)
+$$;
+revoke all on function app.supplier_invoice_spent(public.supplier_invoices) from public;
+
 -- Écarts : [{code, line, description, expected, actual, detail}].
 --   OVER_ORDERED  facturé en plus de la quantité commandée     OVER_RECEIVED  facturé sans être reçu
 --   PRICE         prix (taxes comprises) au-dessus du bon       NOT_ORDERED    article absent du bon
@@ -283,6 +295,7 @@ revoke all on function app.supplier_invoice_aib_limit(public.supplier_invoices) 
 --   ORDER_OPEN    sans commande, alors que le fournisseur en a une pas encore facturée
 --   SUPPLIER_SUSPENDED sans commande, à un fournisseur suspendu AIB          plus de 5 % du montant hors taxes
 --   SPLIT         sans commande : avec celles des 15 jours autour, le seuil de la direction est atteint
+--   OVER_TOTAL    factures de la commande, acomptes compris, au-dessus de son total
 --   DUPLICATE     même fournisseur et même montant (à 10 FCFA près), à 15 jours près ou même numéro
 --   ALREADY_REFUSED, ALREADY_APPROVED  la même a déjà été refusée, ou son bon à payer retiré
 -- Une facture d'un autre établissement n'est pas nommée (detail vide) : le lecteur n'y a peut-être pas accès.
@@ -293,7 +306,7 @@ stable
 set search_path = ''
 as $$
   with lines as (
-    select l.line_number, l.description, o.id as order_item_id, o.quantity as ordered,
+    select l.line_number, l.description, l.price_includes_tax, o.id as order_item_id, o.quantity as ordered,
            l.unit_price * case when l.price_includes_tax then 100 else 100 + l.tax_rate end / 100 as price,
            o.unit_price * (100 + o.tax_rate) / 100 as order_price,
            app.purchase_item_received(o.id)::numeric / o.units_per_unit as received,
@@ -304,7 +317,7 @@ as $$
     left join public.purchase_order_items o on o.id = l.purchase_order_item_id
     where l.supplier_invoice_id = p_invoice.id
   ), purchase as (
-    select o.order_number, o.status, o.delivery_fee as expected,
+    select o.order_number, o.status, o.delivery_fee as expected, o.total_amount, app.supplier_invoice_spent(p_invoice) as spent,
            p_invoice.delivery_fee + coalesce((select sum(x.delivery_fee) from app.supplier_invoices_before(p_invoice) x), 0) as actual
     from public.purchase_orders o where o.id = p_invoice.purchase_order_id
   ), others as (
@@ -315,8 +328,10 @@ as $$
     where x.organization_id = p_invoice.organization_id and x.supplier_id = p_invoice.supplier_id and x.id <> p_invoice.id
       and x.recorded_at < p_invoice.recorded_at
   ), near as (
-    select sum(x.total_amount) as total from others x
+    -- Celles qui atteignent le seuil à elles seules ont déjà appelé la direction.
+    select sum(x.total_amount + x.deduction) as total from others x
     where x.facility_id = p_invoice.facility_id and x.purchase_order_id is null and x.status in ('TO_APPROVE', 'APPROVED') and x.close_date
+      and x.total_amount + x.deduction < p_invoice.approval_threshold
   ), issues (rank, line, code, description, expected, actual, detail) as (
     select 0, null::int, 'ORDER_CANCELLED', null::text, null::numeric, null::numeric, order_number::text from purchase where status in ('CANCELLED', 'REFUSED')
     union all
@@ -327,14 +342,17 @@ as $$
     select 2, line_number, 'OVER_RECEIVED', description, trunc(received, 2), invoiced::numeric, null
     from lines where least(invoiced, ordered) > received
     union all
-    -- Moins d'un franc d'écart vient de l'arrondi entre prix hors taxes et taxes comprises.
+    -- Moins d'un franc d'écart, ou le franc supérieur, vient de l'arrondi entre prix hors taxes et taxes comprises.
     select 3, line_number, 'PRICE', description, round(order_price, 2), round(price, 2), null
-    from lines where price - order_price > least(1, order_price / 200)
+    from lines where price - order_price > least(1, order_price / 200) and not (price_includes_tax and price <= ceil(order_price))
     union all
     select 4, line_number, 'NOT_ORDERED', description, null, null, null
     from lines where p_invoice.purchase_order_id is not null and order_item_id is null
     union all
     select 5, null, 'DELIVERY_FEE', null, expected, actual, null from purchase where p_invoice.delivery_fee > 0 and actual > expected
+    union all
+    -- Dit aussi un acompte oublié dans la facture finale.
+    select 6, null, 'OVER_TOTAL', null, total_amount, spent, null from purchase where spent > total_amount + greatest(10, total_amount / 200)
     union all
     select 6, null, 'AIB', null, app.supplier_invoice_aib_limit(p_invoice), p_invoice.aib_amount, null
     where p_invoice.aib_amount > app.supplier_invoice_aib_limit(p_invoice) + 10
@@ -347,19 +365,22 @@ as $$
     select 8, null, 'SUPPLIER_SUSPENDED', null, null, null, null
     from public.pharmacy_suppliers p where p.id = p_invoice.supplier_id and p_invoice.purchase_order_id is null and p.status = 'SUSPENDED'
     union all
-    select 9, null, 'SPLIT', null, p_invoice.approval_threshold, p_invoice.total_amount + near.total, null
-    from near where p_invoice.purchase_order_id is null and p_invoice.total_amount < p_invoice.approval_threshold
-      and p_invoice.total_amount + near.total >= p_invoice.approval_threshold
+    select 9, null, 'SPLIT', null, p_invoice.approval_threshold, p_invoice.total_amount + p_invoice.deduction + near.total, null
+    from near where p_invoice.purchase_order_id is null and p_invoice.total_amount + p_invoice.deduction < p_invoice.approval_threshold
+      and p_invoice.total_amount + p_invoice.deduction + near.total >= p_invoice.approval_threshold
     union all
     select 10, null, 'DUPLICATE', null, null, x.total_amount, x.label
     from others x where x.status in ('TO_APPROVE', 'APPROVED') and x.same_amount and (x.close_date or x.same_reference)
+      -- Deux livraisons égales d'une commande se facturent au même montant : les quantités disent déjà si c'est trop.
+      and not (x.purchase_order_id is not distinct from p_invoice.purchase_order_id and p_invoice.purchase_order_id is not null and not x.same_reference
+               and not exists (select 1 from lines l where l.order_item_id is null or l.invoiced > least(l.ordered, l.received)))
     union all
-    -- Une correction annoncée (replaces_id) montre déjà ce qu'elle remplace.
+    -- Une correction annoncée (replaces_id) montre déjà le refus ; un bon à payer retiré se rappelle toujours.
     select 11, null, case when x.status = 'REFUSED' then 'ALREADY_REFUSED' else 'ALREADY_APPROVED' end, null, null, x.total_amount,
            x.label || ' : ' || x.end_reason
     from others x
     where (x.status = 'REFUSED' or (x.status = 'CANCELLED' and x.approved_at is not null))
-      and x.id is distinct from p_invoice.replaces_id
+      and (x.status = 'CANCELLED' or x.id is distinct from p_invoice.replaces_id)
       and ((x.same_reference and extract(year from x.invoice_date) = extract(year from p_invoice.invoice_date))
            or (x.same_amount and (x.same_reference or x.close_date or x.purchase_order_id = p_invoice.purchase_order_id)))
   )
@@ -382,7 +403,7 @@ set search_path = ''
 as $$
 declare
   v_missing text[] := array[]::text[];
-  v_amount  numeric := p_invoice.total_amount - least(p_invoice.aib_amount, app.supplier_invoice_aib_limit(p_invoice));
+  v_amount  numeric;
   v_extra   numeric;
   v_needed  boolean;
 begin
@@ -393,14 +414,16 @@ begin
     v_missing := v_missing || 'FINANCE'::text;
   end if;
   if p_invoice.purchase_order_id is not null then
-    select v_amount + coalesce(sum(x.total_amount - least(x.aib_amount, app.supplier_invoice_aib_limit(x))), 0) into v_amount
-    from app.supplier_invoices_before(p_invoice) x;
+    v_amount := app.supplier_invoice_spent(p_invoice);
+    -- Hors commande : ses lignes, plus celles des factures d'avant que celle-ci ne déduit pas (acompte). Une
+    -- facture qui n'ajoute rien n'a pas à répondre des précédentes.
     select coalesce(sum(l.line_subtotal + l.line_tax), 0) into v_extra
-    from public.supplier_invoice_items l
-    where l.purchase_order_item_id is null
-      and (l.supplier_invoice_id = p_invoice.id or l.supplier_invoice_id in (select x.id from app.supplier_invoices_before(p_invoice) x))
-      -- Une facture qui n'ajoute rien hors commande n'a pas à répondre de la précédente.
-      and exists (select 1 from public.supplier_invoice_items m where m.supplier_invoice_id = p_invoice.id and m.purchase_order_item_id is null);
+    from public.supplier_invoice_items l where l.supplier_invoice_id = p_invoice.id and l.purchase_order_item_id is null;
+    if v_extra > 0 then
+      select v_extra + greatest(coalesce(sum(l.line_subtotal + l.line_tax), 0) - p_invoice.deduction, 0) into v_extra
+      from public.supplier_invoice_items l
+      where l.purchase_order_item_id is null and l.supplier_invoice_id in (select x.id from app.supplier_invoices_before(p_invoice) x);
+    end if;
     select v_extra >= p_invoice.approval_threshold
            or (v_amount >= p_invoice.approval_threshold
                and (o.status in ('CANCELLED', 'REFUSED') or v_amount > floor(o.total_amount * (100 + s.order_tolerance_percent) / 100)))
@@ -408,7 +431,8 @@ begin
     from public.purchase_orders o, app.get_purchasing_settings(p_invoice.organization_id) s
     where o.id = p_invoice.purchase_order_id;
   else
-    v_needed := v_amount >= p_invoice.approval_threshold;
+    -- Montant entier, avant déduction : payer en deux fois ne fait pas passer sous le seuil.
+    v_needed := p_invoice.total_amount + p_invoice.deduction >= p_invoice.approval_threshold;
   end if;
   if (v_needed or p_invoice.direction_required) and p_invoice.direction_by is null then
     v_missing := v_missing || 'DIRECTION'::text;
@@ -523,6 +547,7 @@ declare
   v_ttc       boolean := coalesce(p_prices_include_tax, false);
   v_hash      text;
   v_constraint text;
+  v_replaces  uuid := p_replaces_id;
   v_sum       numeric;
   v_due       date;
 begin
@@ -584,6 +609,10 @@ begin
        and i.facility_id = p_facility_id and i.status in ('REFUSED', 'CANCELLED')) then
     raise exception 'La facture à corriger n''est ni refusée ni annulée.' using errcode = '22023';
   end if;
+  -- Une correction elle-même mal saisie s'efface : on garde le lien avec la facture refusée au départ.
+  select coalesce(i.replaces_id, i.id) into v_replaces from public.supplier_invoices i
+  where i.id = p_replaces_id and i.status = 'CANCELLED' and i.approved_at is null;
+  v_replaces := coalesce(v_replaces, p_replaces_id);
   select i.* into v_row from public.supplier_invoices i
   where i.organization_id = v_org and i.supplier_id = p_supplier_id and i.status in ('TO_APPROVE', 'APPROVED')
     and i.reference_key = regexp_replace(upper(v_reference), '[^A-Z0-9]', '', 'g')
@@ -666,7 +695,7 @@ begin
                                           total_amount, approval_threshold, recorded_by, submission_id, submission_hash, replaces_id)
     select v_org, p_facility_id, p_supplier_id, v_supplier.name, v_reference, p_invoice_date, v_due, v_order.id, v_subject,
            app.optional_text(p_notes, 500, 'Remarques'), v_subtotal, v_tax, v_fee, v_aib, v_deduction, p_total_amount - v_sum,
-           p_total_amount, s.high_value_threshold, auth.uid(), p_submission_id, v_hash, p_replaces_id
+           p_total_amount, s.high_value_threshold, auth.uid(), p_submission_id, v_hash, v_replaces
     from app.get_purchasing_settings(v_org) s
     returning * into v_row;
   exception when unique_violation then
@@ -721,7 +750,7 @@ begin
     raise exception 'Cette facture a changé entre-temps. Relisez-la avant de décider.' using errcode = '40001';
   end if;
   v_issues := app.supplier_invoice_issues(v_row);
-  if p_expected_issues <> v_issues then
+  if coalesce(p_expected_issues, '[]'::jsonb) <> v_issues then
     raise exception 'Les écarts de cette facture ont changé entre-temps. Relisez-la avant de décider.' using errcode = '40001';
   end if;
   if p_decision = 'REFUSED' then

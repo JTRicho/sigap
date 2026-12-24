@@ -311,7 +311,7 @@ export type InvoiceItemRow = Tables['supplier_invoice_items']['Row']
 /** Écart calculé par la base entre une facture et sa commande, les livraisons ou une autre facture. */
 export interface InvoiceIssue {
   code: 'OVER_ORDERED' | 'OVER_RECEIVED' | 'PRICE' | 'NOT_ORDERED' | 'DELIVERY_FEE' | 'ORDER_CANCELLED' | 'ORDER_OPEN' | 'SUPPLIER_SUSPENDED'
-    | 'AIB' | 'SPLIT' | 'DUPLICATE' | 'ALREADY_REFUSED' | 'ALREADY_APPROVED'
+    | 'OVER_TOTAL' | 'AIB' | 'SPLIT' | 'DUPLICATE' | 'ALREADY_REFUSED' | 'ALREADY_APPROVED'
   line: number | null
   description: string | null
   expected: number | null

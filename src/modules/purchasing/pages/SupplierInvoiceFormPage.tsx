@@ -48,7 +48,7 @@ function startLines(order: OrderDetail | null, invoicing: ItemInvoicing[], copy:
   return fromOrder.length + free.length > 0 ? [...fromOrder, ...free] : [freeLine()]
 }
 
-/** Saisir une facture : ?commande=<id> (facture d'un bon), ?copie=<id> (refaire une facture refusée ou annulée), ou sans commande. */
+/** Saisir une facture : ?commande=<id> (facture d'un bon), ?copie=<id> (refaire une facture refusée ou annulée), les deux pour la rattacher à un autre bon, ou sans commande. */
 export function SupplierInvoiceFormPage() {
   const [params] = useSearchParams()
   const copyId = params.get('copie') ?? ''
@@ -73,7 +73,7 @@ function Loader({ copyId, askedOrderId }: { copyId: string; askedOrderId: string
   if (!copied && copyId && copy.isFetchedAfterMount && copy.isSuccess && !copy.isFetching) setCopied(copy.data)
   if (copyId && !copied) return <LoadingPage error={copy.error?.message} />
   if (copied && !['REFUSED', 'CANCELLED'].includes(copied.invoice.status)) return <LoadingPage error="Cette facture n’est ni refusée ni annulée : elle ne se ressaisit pas." />
-  const orderId = copied ? copied.invoice.purchase_order_id ?? '' : askedOrderId
+  const orderId = askedOrderId || (copied?.invoice.purchase_order_id ?? '')
   return orderId ? <OrderLoader orderId={orderId} copy={copied} /> : <InvoiceForm order={null} invoicing={[]} copy={copied} />
 }
 
@@ -131,6 +131,8 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
   const navigate = useNavigate()
   const order = detail?.order
   const old = copy?.invoice
+  // Rattachée à un autre bon : les lignes repartent de ce bon.
+  const sameOrder = (old?.purchase_order_id ?? null) === (order?.id ?? null)
   const facilityId = order?.facility_id ?? old?.facility_id ?? user?.facilityId ?? ''
   const suppliers = useSuppliers()
   const waiting = useOrdersToInvoice(facilityId, !order)
@@ -144,10 +146,10 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
   // Vide tant que la personne n'y a pas touché : on propose la date selon le délai convenu.
   const [typedDue, setTypedDue] = useState<string | null>(old?.due_date ?? null)
   // Prix imprimés sur la facture : hors taxes, ou taxes comprises.
-  const [includesTax, setIncludesTax] = useState(copy?.items[0]?.price_includes_tax ?? false)
+  const [includesTax, setIncludesTax] = useState((sameOrder && copy?.items[0]?.price_includes_tax) || false)
   const [subject, setSubject] = useState(old?.subject ?? '')
   const [notes, setNotes] = useState(old?.notes ?? '')
-  const [lines, setLines] = useState(() => startLines(detail, invoicing, copy))
+  const [lines, setLines] = useState(() => startLines(detail, invoicing, sameOrder ? copy : null))
   const [fee, setFee] = useState(old && old.delivery_fee > 0 ? String(old.delivery_fee) : '')
   const [aib, setAib] = useState(old && old.aib_amount > 0 ? String(old.aib_amount) : '')
   const [deduction, setDeduction] = useState(old && old.deduction > 0 ? String(old.deduction) : '')
@@ -239,7 +241,7 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
             <div role="status" className="space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
               <p>Ce fournisseur a une commande pas encore facturée. Si cette facture est la sienne, même pour un acompte, passez par la commande :</p>
               <ul className="list-disc pl-5">
-                {sameSupplier.map((o) => <li key={o.order_id}><Link className="font-medium underline" to={`/achats/factures/nouvelle?commande=${o.order_id}`}>Facture de la commande {o.order_number}</Link>{!o.delivered && ' (pas encore livrée)'}</li>)}
+                {sameSupplier.map((o) => <li key={o.order_id}><Link className="font-medium underline" to={`/achats/factures/nouvelle?commande=${o.order_id}${old ? `&copie=${old.id}` : ''}`}>Facture de la commande {o.order_number}</Link>{!o.delivered && ' (pas encore livrée)'}</li>)}
               </ul>
             </div>
           )}

@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(114);
+select plan(121);
 
 -- 2 accueil · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -73,10 +73,13 @@ returns public.supplier_invoices language sql as $$
   select public.record_supplier_invoice(pg_temp.fac(), pg_temp.sup('Papeterie'), p_ref, p_date,
     jsonb_build_array(jsonb_build_object('description', 'Consommation', 'quantity', 1, 'unit_price', p_amount)), p_amount, null, null, 0, 0, p_subject)
 $$;
+create function pg_temp.issues(p_ref text) returns jsonb language sql security definer as $$
+  select app.supplier_invoice_issues(pg_temp.ff(p_ref))
+$$;
 create function pg_temp.decide(p_n int, p_ref text, p_decision text default 'APPROVED', p_why text default null) returns text language plpgsql as $$
 begin
   perform pg_temp.login(p_n);
-  return (public.decide_supplier_invoice((pg_temp.ff(p_ref)).id, p_decision, p_why, (pg_temp.ff(p_ref)).updated_at)).status;
+  return (public.decide_supplier_invoice((pg_temp.ff(p_ref)).id, p_decision, p_why, (pg_temp.ff(p_ref)).updated_at, pg_temp.issues(p_ref))).status;
 end;
 $$;
 create function pg_temp.codes(p_ref text) returns text language sql as $$
@@ -157,10 +160,10 @@ select throws_ok($$select pg_temp.bill('C', 'F-9', 1, 1000)$$, '22023', null, 'u
 
 -- -------------------------------------------------------------------- écarts
 select pg_temp.bill('A', 'F-010', 5, 1200, 400);
-select is(pg_temp.codes('F-010'), 'OVER_ORDERED,OVER_RECEIVED,PRICE,DELIVERY_FEE', 'écarts cumulés avec la facture précédente');
+select is(pg_temp.codes('F-010'), 'OVER_ORDERED,OVER_RECEIVED,PRICE,DELIVERY_FEE,OVER_TOTAL', 'écarts cumulés avec la facture précédente');
 select results_eq($$select (x ->> 'expected')::numeric, (x ->> 'actual')::numeric from public.supplier_invoice_follow_up(array[(pg_temp.ff('F-010')).id]) f,
   jsonb_array_elements(f.issues) x$$,
-  $$values (10::numeric, 11::numeric), (6.00, 11), (1180, 1416), (500, 900)$$, 'attendu et facturé, chiffrés');
+  $$values (10::numeric, 11::numeric), (6.00, 11), (1180, 1416), (500, 900), (12300, 15063)$$, 'attendu et facturé, chiffrés');
 select is(pg_temp.codes('F-001'), '', 'la première facture reste sans écart');
 select public.record_supplier_invoice(pg_temp.fac(), pg_temp.sup('Papeterie'), 'F-011', current_date,
   '[{"description":"Agrafes","quantity":1,"unit_price":7643}]', 7643, (pg_temp.bc('B')).id);
@@ -179,7 +182,7 @@ select throws_ok($$select pg_temp.decide(9, 'F-001', 'PEUT-ETRE')$$, '22023', nu
 select is(pg_temp.decide(9, 'F-001'), 'APPROVED', 'bon à payer donné');
 select throws_ok($$select pg_temp.decide(9, 'F-001')$$, '22023', null, 'on ne décide pas deux fois');
 select is(pg_temp.decide(9, 'F-010', 'APPROVED', 'Hausse acceptée par téléphone'), 'APPROVED', 'avec une raison, un écart se paie');
-select is((select jsonb_array_length(decision_issues) from public.supplier_invoices where supplier_reference = 'F-010'), 4, 'les écarts connus sont gardés');
+select is((select jsonb_array_length(decision_issues) from public.supplier_invoices where supplier_reference = 'F-010'), 5, 'les écarts connus sont gardés');
 select throws_ok($$select pg_temp.decide(9, 'F-011', 'REFUSED')$$, '22023', null, 'un refus porte un motif');
 select is(pg_temp.decide(9, 'F-011', 'REFUSED', 'Jamais commandé'), 'REFUSED', 'facture refusée');
 select is(pg_temp.codes('F-011'), '', 'une facture refusée n''a plus d''écart à traiter');
@@ -296,6 +299,33 @@ select is(pg_temp.missing('J-2'), 'DIRECTION', 'elle le reste quand l''autre fac
 select is(pg_temp.decide(12, 'J-2', 'APPROVED', 'Vu'), 'APPROVED', 'et la facture aboutit');
 select pg_temp.login(11);
 select throws_like($$select pg_temp.bill('J', 'J-2', 1, 100000)$$, '%déjà enregistrée (FF-%', 'le doublon refusé est nommé');
+
+-- ------------------------------------------- acompte, livraisons égales, bon retiré
+select pg_temp.buy('K', 10, 10000, 10);
+select pg_temp.buy('M', 10, 10000, 10);
+select pg_temp.login(11);
+select pg_temp.any('K-1', 30000, 30000, p_order => (pg_temp.bc('K')).id);
+select pg_temp.bill('K', 'K-2', 10, 10000);
+select is(pg_temp.codes('K-2'), 'OVER_TOTAL', 'un acompte oublié dans la facture finale se voit');
+select public.cancel_supplier_invoice((pg_temp.ff('K-2')).id, 'Acompte oublié');
+select lives_ok($$select public.record_supplier_invoice(pg_temp.fac(), pg_temp.sup('Papeterie'), 'K-3', current_date,
+  jsonb_build_array(jsonb_build_object('order_item_id', pg_temp.bci('K'), 'quantity', 10, 'unit_price', 10000, 'tax_rate', 18)), 88000,
+  (pg_temp.bc('K')).id, null, 0, 0, null, null, null, 30000)$$, 'la facture finale déduit l''acompte');
+select is(pg_temp.codes('K-3'), '', 'et n''a plus d''écart');
+select pg_temp.bill('M', 'M-1', 5, 10000);
+select pg_temp.bill('M', 'M-2', 5, 10000);
+select is(pg_temp.codes('M-2'), '', 'deux livraisons égales ne sont pas un doublon');
+select throws_ok($$select pg_temp.login(9), public.decide_supplier_invoice((pg_temp.ff('K-1')).id, 'APPROVED', 'x', (pg_temp.ff('K-1')).updated_at)$$,
+  '40001', null, 'décider sans avoir lu les écarts est refusé');
+select pg_temp.decide(9, 'M-1');
+select public.cancel_supplier_invoice((pg_temp.ff('M-1')).id, 'Erreur');
+select pg_temp.login(11);
+select public.record_supplier_invoice(pg_temp.fac(), pg_temp.sup('Papeterie'), 'M-1', current_date,
+  jsonb_build_array(jsonb_build_object('order_item_id', pg_temp.bci('M'), 'quantity', 5, 'unit_price', 10000, 'tax_rate', 18)), 59000,
+  (pg_temp.bc('M')).id, null, 0, 0, null, null, null, 0, false, (pg_temp.ff('M-1')).id);
+select is(pg_temp.codes('M-1'), 'ALREADY_APPROVED', 'un bon à payer retiré se rappelle, même corrigé');
+select pg_temp.any('N-1', 800000, 400000, p_deduction => 400000);
+select is(pg_temp.missing('N-1'), 'FINANCE,DIRECTION', 'le seuil porte sur le montant avant déduction');
 
 -- -------------------------------------------------------------- lecture, verrous
 select pg_temp.login(20);

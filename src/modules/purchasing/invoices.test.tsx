@@ -265,6 +265,19 @@ describe('saisie d’une facture', () => {
     expect(screen.getByLabelText('À payer au plus tard le')).toHaveValue('2026-12-22')
   })
 
+  it('rattache une facture refusée à sa commande sans perdre le lien', async () => {
+    service.getInvoice.mockResolvedValue(detail({ status: 'REFUSED', purchase_order_id: null, order_number: null, subject: 'Papier' }, [{ purchase_order_item_id: null, description: 'Papier' }]))
+    service.recordInvoice.mockResolvedValue(invoice())
+    loginAs(COMPTABLE)
+    renderAt('/achats/factures/nouvelle?copie=fi1')
+    await userEvent.click(await screen.findByRole('link', { name: 'Facture de la commande BC-2026-000001' }))
+    expect(await screen.findByRole('group', { name: 'Ramette' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: /^Ligne/ })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/^Total à payer écrit/), '59000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la facture' }))
+    await waitFor(() => expect(service.recordInvoice.mock.calls[0][0]).toMatchObject({ orderId: 'o1', replacesId: 'fi1', reference: 'F-88' }))
+  })
+
   it('demande la date limite quand aucun délai n’est convenu', async () => {
     vi.mocked(purchasingService.listSuppliers).mockResolvedValue([supplier('s4', 'Sans délai', { payment_days: null })])
     loginAs(COMPTABLE)

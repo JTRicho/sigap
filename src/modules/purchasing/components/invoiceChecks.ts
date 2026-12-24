@@ -119,11 +119,12 @@ export function issueText(i: InvoiceIssue): string {
     case 'OVER_ORDERED': return `${i.description} : ${n(i.actual)} facturés en tout, pour ${n(i.expected)} commandés.`
     case 'OVER_RECEIVED': return `${i.description} : ${n(i.actual)} facturés en tout, pour ${n(i.expected)} reçus.`
     case 'PRICE': return `${i.description} : ${price(i.actual)} l’unité taxes comprises, au lieu de ${price(i.expected)} sur le bon de commande.`
-    case 'NOT_ORDERED': return `${i.description} : n’est pas dans la commande.`
+    case 'NOT_ORDERED': return `${i.description} : n’est pas dans la commande. Si c’est un acompte, il devra être déduit de la facture finale.`
     case 'DELIVERY_FEE': return `Frais de livraison : ${f(i.actual)} en tout, au lieu de ${f(i.expected)} sur le bon de commande.`
     case 'ORDER_CANCELLED': return `La commande ${i.detail} a été annulée : cette facture n’a plus de raison d’être, sauf accord avec le fournisseur.`
     case 'ORDER_OPEN': return `Saisie sans commande, alors que ce fournisseur a une commande pas encore facturée : ${i.detail}. Si c’est elle, refusez et faites ressaisir avec la commande.`
     case 'SUPPLIER_SUSPENDED': return 'Ce fournisseur est suspendu.'
+    case 'OVER_TOTAL': return `Les factures de cette commande font ${f(i.actual)} en tout, pour une commande de ${f(i.expected)}. Un acompte a-t-il été oublié ?`
     case 'AIB': return `AIB : ${f(i.actual)}, plus de 5 % du montant hors taxes (${f(i.expected)} au plus). Vérifiez ce montant sur la facture.`
     case 'SPLIT': return `Avec ses autres factures sans commande des mêmes jours, ce fournisseur demande ${f(i.actual)} : le seuil d’accord du directeur est de ${f(i.expected)}.`
     case 'DUPLICATE': return `Même fournisseur et même montant que la facture ${i.detail ?? 'd’un autre établissement'}. Vérifiez que ce n’est pas la même.`
