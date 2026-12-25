@@ -56,6 +56,24 @@ select is(pg_temp.earned('2000-02-29', '1970-01-01', '2021-02-28') - pg_temp.ear
 select is(pg_temp.earned('1989-06-01', '1970-01-01', '1990-03-01'), 4::numeric, 'les mois d''avant le contrat de salarié ne comptent pas');
 select is(pg_temp.earned('2026-01-01', '2009-01-01', '2027-01-01'), 30::numeric, 'avant dix-huit ans : trente jours par an');
 
+-- Coupure entre deux contrats : un ou deux jours ne coûtent rien, une longue coupure coûte un mois.
+savepoint contracts;
+alter table public.employment_contracts disable trigger user;
+update public.employment_contracts set start_date = '2024-01-01', end_date = null, ended_on = null where employee_id = pg_temp.emp('Caisse');
+create function pg_temp.gap(p_end date, p_start date) returns numeric language plpgsql as $$
+declare v numeric;
+begin
+  update public.employment_contracts set start_date = p_start where employee_id = pg_temp.emp('Caisse');
+  insert into public.employment_contracts select (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'contract_number', 'T' || p_end, 'start_date', '2024-01-01', 'ended_on', p_end, 'end_reason', 'x', 'status', 'ENDED', 'submission_id', null))).*
+  from public.employment_contracts c where c.employee_id = pg_temp.emp('Caisse') and c.status = 'ACTIVE';
+  v := pg_temp.earned('2025-01-01', '1980-01-01', '2026-01-01');
+  delete from public.employment_contracts where employee_id = pg_temp.emp('Caisse') and status = 'ENDED';
+  return v;
+end $$;
+select is(pg_temp.gap('2025-06-29', '2025-07-02'), 24::numeric, 'deux jours de coupure, à cheval sur deux mois : rien de perdu');
+select is(pg_temp.gap('2025-06-02', '2025-06-29'), 22::numeric, 'vingt-six jours de coupure : un mois de moins');
+rollback to savepoint contracts;
+
 grant execute on all functions in schema pg_temp to authenticated;
 set local role authenticated;
 
@@ -204,6 +222,26 @@ select is(pg_temp.planned('Hounsa'), 3, 'trois jours reviennent');
 select lives_ok($$select public.cancel_departure(pg_temp.emp('Hounsa'), 'Erreur')$$, 'puis le départ');
 select is(pg_temp.planned('Hounsa'), 6, 'et le reste du planning avec lui');
 
+-- Départ avancé puis repoussé : l'absence retrouve sa durée, et pas plus que le départ
+reset role;
+insert into public.leave_requests (organization_id, facility_id, employee_id, leave_type_id, start_date, end_date, status, decided_at)
+select organization_id, facility_id, id, pg_temp.lt('Maladie'), current_date + 50, current_date + 65, 'APPROVED', now() from public.employees where last_name = 'Hounsa';
+update public.employees set departure_date = current_date + 55, departure_reason = 'RESIGNATION' where last_name = 'Hounsa';
+update public.employees set departure_date = current_date + 48, departure_reason = 'RESIGNATION' where last_name = 'Hounsa';
+update public.employees set departure_date = current_date + 60, departure_reason = 'RESIGNATION' where last_name = 'Hounsa';
+select is((pg_temp.lv('Hounsa')).status || (pg_temp.lv('Hounsa')).end_date, 'APPROVED' || current_date + 60, 'jusqu''au nouveau départ');
+update public.employees set departure_date = null, departure_reason = null where last_name = 'Hounsa';
+select is((pg_temp.lv('Hounsa')).end_date, current_date + 65, 'puis en entier');
+-- Acceptée pendant un départ : seuls les jours vus sont acceptés
+update public.leave_requests set status = 'MANAGER_OK' where id = (pg_temp.lv('Hounsa')).id;
+update public.employees set departure_date = current_date + 52, departure_reason = 'RESIGNATION' where last_name = 'Hounsa';
+set local role authenticated;
+select lives_ok($$select public.decide_leave((pg_temp.lv('Hounsa')).id, 'ACCEPT', null, (pg_temp.lv('Hounsa')).updated_at)$$, 'acceptée raccourcie');
+reset role;
+update public.employees set departure_date = null, departure_reason = null where last_name = 'Hounsa';
+select is((pg_temp.lv('Hounsa')).end_date, current_date + 52, 'elle ne s''allonge pas toute seule');
+set local role authenticated;
+
 -- Pointage annulé pendant une absence : l'horaire quitte le planning
 reset role;
 insert into public.shifts (organization_id, facility_id, employee_id, shift_type_id, work_date, starts_at, ends_at, break_minutes)
@@ -257,7 +295,7 @@ select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.
 select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), date_trunc('week', current_date)::date, 'ACCEPT', null, array[0, 0, 0, 0, 0])$$, '22023', null, 'pas avant la fin de la semaine');
 select lives_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.last_monday(), 'ACCEPT', null, array[480, 60, 120, 0, 0])$$, 'acceptées');
 select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.last_monday(), 'REFUSE', 'Non', array[480, 60, 120, 0, 0])$$, '40001', null, 'un écran périmé n''écrase pas la réponse');
-select is((select state || ' ' || year_minutes from public.team_overtime(pg_temp.fac(), pg_temp.last_monday()) where employee_id = pg_temp.emp('Caisse')), 'APPROVED 660', 'et comptées dans l''année');
+select is((select state || ' ' || year_minutes from public.team_overtime(pg_temp.fac(), pg_temp.last_monday()) where employee_id = pg_temp.emp('Caisse')), 'APPROVED 0', 'l''année compte les autres semaines');
 select pg_temp.login(4);
 select is((select count(*)::int from public.overtime_weeks), 1, 'elle lit les siennes');
 select throws_ok($$select public.decide_overtime(pg_temp.emp('Caisse'), pg_temp.last_monday(), 'ACCEPT', null, array[480, 60, 120, 0, 0])$$, '42501', null, 'sans pouvoir y répondre');

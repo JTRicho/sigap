@@ -9860,7 +9860,7 @@ isOneToOne: false
                            },
 "leaves":
 { Args: { "p_facility_id": string,"p_from": string,"p_own"?: boolean,"p_to": string }; Returns: {
-              "balance": number,"can_answer": boolean,"can_cancel": boolean,"cancel_reason": string,"category": string,"created_at": string,"created_by_name": string,"day_unit": string,"days": number,"decided_by_name": string,"decision_note": string,"employee_id": string,"employee_name": string,"end_date": string,"for_direction": boolean,"id": string,"is_final": boolean,"is_mine": boolean,"manager_by_name": string,"manager_is_me": boolean,"manager_name": string,"needs_proof": boolean,"note": string,"proof_received_on": string,"service_name": string,"start_date": string,"status": string,"type_name": string,"updated_at": string,"worked_days": number
+              "balance": number,"can_answer": boolean,"can_cancel": boolean,"can_record_proof": boolean,"cancel_reason": string,"category": string,"created_at": string,"created_by_name": string,"day_unit": string,"days": number,"decided_by_name": string,"decision_note": string,"employee_id": string,"employee_name": string,"end_date": string,"for_direction": boolean,"id": string,"is_final": boolean,"is_mine": boolean,"manager_by_name": string,"manager_is_me": boolean,"manager_name": string,"needs_proof": boolean,"note": string,"proof_received_on": string,"service_name": string,"start_date": string,"status": string,"type_name": string,"updated_at": string,"worked_days": number
             }[]
                            },
 "link_employee_account":

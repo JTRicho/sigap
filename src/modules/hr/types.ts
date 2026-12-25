@@ -307,6 +307,7 @@ export interface Leave {
   /** Membre des RH : la direction décide. */
   for_direction: boolean
   can_cancel: boolean
+  can_record_proof: boolean
   /** Jours pointés pendant l'absence acceptée : à vérifier. */
   worked_days: number
 }
@@ -358,6 +359,7 @@ export interface OvertimeRow {
   decided_total: number | null
   decided_by_name: string | null
   decision_note: string | null
+  /** Acceptées cette année, les autres semaines. */
   year_minutes: number
   can_decide: boolean
   /** Version de la réponse déjà donnée. */

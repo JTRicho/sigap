@@ -204,7 +204,7 @@ end;
 $$;
 
 -- Jours fériés du Bénin dont la date se calcule. Le Ramadan, la Tabaski et le Maouloud dépendent de la lune : les RH les ajoutent.
-create or replace function app.install_holidays(p_org uuid, p_year int)
+create or replace function app.install_holidays(p_org uuid, p_year int, p_from date default '-infinity')
 returns void
 language sql
 set search_path = ''
@@ -216,6 +216,7 @@ as $$
     (make_date(p_year, 1, 1), 'Jour de l''an'), (k.vodun - 1, 'Veille de la fête du Vodun'), (k.vodun, 'Fête du Vodun'), (k.easter + 1, 'Lundi de Pâques'),
     (make_date(p_year, 5, 1), 'Fête du travail'), (k.easter + 39, 'Ascension'), (k.easter + 50, 'Lundi de Pentecôte'), (make_date(p_year, 8, 1), 'Fête nationale'),
     (make_date(p_year, 8, 15), 'Assomption'), (make_date(p_year, 11, 1), 'Toussaint'), (make_date(p_year, 12, 25), 'Noël')) as v (day, name)
+  where v.day >= p_from
   on conflict do nothing;
 $$;
 
@@ -228,10 +229,10 @@ as $$
 declare
   v_org uuid := app.require_org_hr();
 begin
-  if p_year is null or p_year not between extract(year from app.org_today(v_org))::int - 1 and extract(year from app.org_today(v_org))::int + 2 then
+  if p_year is null or p_year not between extract(year from app.org_today(v_org))::int and extract(year from app.org_today(v_org))::int + 2 then
     raise exception 'Choisissez une année proche.' using errcode = '22023';
   end if;
-  perform app.install_holidays(v_org, p_year);
+  perform app.install_holidays(v_org, p_year, app.org_today(v_org) - 60);
 end;
 $$;
 comment on function public.prepare_holidays is 'Ajoute les jours fériés calculables d''une année (hr.manage, toute l''organisation).';
@@ -348,11 +349,13 @@ language sql
 stable
 set search_path = ''
 as $$
-  -- Un mois compte s'il est couvert par un contrat de salarié à son début et à sa fin : pas les mois de vacations ou de stage.
+  -- Un mois compte s'il est couvert par un contrat de salarié, à cinq jours près (coupure entre deux contrats) : pas les mois de vacations ou de stage.
   with months as (
     select n, (p_person.hire_date + make_interval(months => n))::date as done from generate_series(1, 720) n
     where p_person.hire_date + make_interval(months => n) > p_after and p_person.hire_date + make_interval(months => n) <= p_to
-      and app.is_salaried(p_person.id, (p_person.hire_date + make_interval(months => n - 1))::date) and app.is_salaried(p_person.id, (p_person.hire_date + make_interval(months => n))::date - 1)
+      and (select coalesce(sum(greatest(0, least(c.ended_on, c.end_date, k.last) - greatest(c.start_date, k.first) + 1)), 0) >= k.last - k.first + 1 - 5
+           from public.employment_contracts c cross join (select (p_person.hire_date + make_interval(months => n - 1))::date as first, (p_person.hire_date + make_interval(months => n))::date - 1 as last) k
+           where c.employee_id = p_person.id and c.status in ('ACTIVE', 'ENDED') and c.pay_profile = 'EMPLOYEE' and c.contract_type in ('PERMANENT', 'FIXED_TERM') group by k.first, k.last)
   ), unpaid as (
     select coalesce(sum(greatest(0, least(r.end_date, p_to) - greatest(r.start_date, p_after + 1) + 1)), 0)::int as days
     from public.leave_requests r join public.leave_types t on t.id = r.leave_type_id
@@ -595,20 +598,9 @@ begin
     update public.leave_requests set departure_cancelled = status, status = 'CANCELLED', cancel_reason = 'Départ de l''agent' where id = v_row.id returning * into v_row;
     perform app.sync_leave_shifts(v_row);
   end loop;
-  -- Un congé en cours au départ s'arrête avec lui : les jours d'après ne sont pas pris.
-  for v_row in select r.* from public.leave_requests r where r.employee_id = new.id and r.status in ('REQUESTED', 'MANAGER_OK', 'APPROVED') and new.departure_date >= r.start_date and new.departure_date < r.end_date loop
-    update public.leave_requests set departure_end = coalesce(departure_end, end_date), end_date = new.departure_date where id = v_row.id returning * into v_row;
-    perform app.sync_leave_shifts(v_row);
-  end loop;
   if new.hire_date <> old.hire_date then
     update public.leave_requests set departure_cancelled = null, departure_end = null where employee_id = new.id and (departure_cancelled is not null or departure_end is not null);
   elsif old.departure_date is not null then
-    for v_row in select r.* from public.leave_requests r where r.employee_id = new.id and r.departure_end is not null and r.status in ('REQUESTED', 'MANAGER_OK', 'APPROVED')
-                   and coalesce(new.departure_date, 'infinity'::date) > r.end_date loop
-      update public.leave_requests r set end_date = least(r.departure_end, new.departure_date), departure_end = case when new.departure_date < r.departure_end then r.departure_end end
-      where r.id = v_row.id returning * into v_row;
-      perform app.sync_leave_shifts(v_row);
-    end loop;
     for v_row in select r.* from public.leave_requests r where r.employee_id = new.id and r.departure_cancelled is not null and r.start_date <= coalesce(new.departure_date, 'infinity'::date) loop
       update public.leave_requests r set status = r.departure_cancelled, departure_cancelled = null, cancel_reason = null
       where r.id = v_row.id and not exists (select 1 from public.leave_requests x where x.employee_id = r.employee_id and x.status in ('REQUESTED', 'MANAGER_OK', 'APPROVED')
@@ -617,7 +609,18 @@ begin
         perform app.sync_leave_shifts(v_row);
       end if;
     end loop;
+    for v_row in select r.* from public.leave_requests r where r.employee_id = new.id and r.departure_end is not null and r.status in ('REQUESTED', 'MANAGER_OK', 'APPROVED')
+                   and coalesce(new.departure_date, 'infinity'::date) > r.end_date loop
+      update public.leave_requests r set end_date = least(r.departure_end, new.departure_date), departure_end = case when new.departure_date < r.departure_end then r.departure_end end
+      where r.id = v_row.id returning * into v_row;
+      perform app.sync_leave_shifts(v_row);
+    end loop;
   end if;
+  -- Un congé en cours au départ s'arrête avec lui : les jours d'après ne sont pas pris.
+  for v_row in select r.* from public.leave_requests r where r.employee_id = new.id and r.status in ('REQUESTED', 'MANAGER_OK', 'APPROVED') and new.departure_date >= r.start_date and new.departure_date < r.end_date loop
+    update public.leave_requests set departure_end = coalesce(departure_end, end_date), end_date = new.departure_date where id = v_row.id returning * into v_row;
+    perform app.sync_leave_shifts(v_row);
+  end loop;
   return null;
 end;
 $$;
@@ -759,7 +762,8 @@ begin
       raise exception 'Il lui reste % jour(s) à prendre à cette date, congés déjà acceptés compris, et la demande en prend %.', replace(trim_scale(v_left)::text, '.', ','), v_days using errcode = '22023', hint = 'CONFIRM_BALANCE';
     end if;
   end if;
-  update public.leave_requests set status = 'APPROVED', decided_by = auth.uid(), decided_at = now(), decision_note = v_note where id = p_id returning * into v_row;
+  -- Raccourcie par un départ : seuls les jours vus ici sont acceptés, même si le départ est annulé ensuite.
+  update public.leave_requests set status = 'APPROVED', departure_end = null, decided_by = auth.uid(), decided_at = now(), decision_note = v_note where id = p_id returning * into v_row;
   perform app.sync_leave_shifts(v_row);
   return v_row;
 end;
@@ -865,7 +869,7 @@ returns table (
   id uuid, employee_id uuid, employee_name text, service_name text, type_name text, category text, day_unit text, needs_proof boolean, start_date date, end_date date, days int,
   note text, status text, manager_name text, manager_by_name text, decided_by_name text, decision_note text, cancel_reason text, proof_received_on date,
   created_at timestamptz, created_by_name text, updated_at timestamptz, is_mine boolean, can_answer boolean, is_final boolean, balance numeric, manager_is_me boolean,
-  for_direction boolean, can_cancel boolean, worked_days int)
+  for_direction boolean, can_cancel boolean, can_record_proof boolean, worked_days int)
 language plpgsql
 stable
 security definer
@@ -886,6 +890,7 @@ begin
          k.mine, k.open and not k.mine and (k.final or (r.status = 'REQUESTED' and app.is_manager_of(e.id))), k.final,
          case when k.open and t.category = 'ANNUAL' then app.leave_available(e.id, r.start_date) end,
          app.is_manager_of(e.id), app.is_hr_member(e), (k.open or r.status = 'APPROVED') and (k.final or (k.open and r.created_by = auth.uid())),
+         (k.open or r.status = 'APPROVED') and t.needs_proof and not k.mine and app.current_employee_id() is not null and app.has_permission('hr.manage', p_facility_id),
          -- Pointé pendant l'absence : à vérifier par les RH.
          case when r.status = 'APPROVED' then (select count(distinct (a.clocked_in_at at time zone o.timezone)::date)::int from public.attendances a
            where a.employee_id = e.id and a.status = 'ACTIVE' and (a.clocked_in_at at time zone o.timezone)::date between r.start_date and r.end_date) else 0 end
@@ -970,9 +975,10 @@ begin
     raise exception 'Période illisible : six semaines au plus.' using errcode = '22023';
   end if;
   -- Bornées à la période demandée : la durée entière trahirait la raison. Au-delà de deux mois en arrière, chacun ne voit que ses agents et lui-même.
-  return query select r.employee_id, greatest(r.start_date, p_from), least(r.end_date, p_to) from public.leave_requests r
-  where r.facility_id = p_facility_id and r.status = 'APPROVED' and r.start_date <= p_to and r.end_date >= p_from
-    and (r.end_date >= app.org_today(r.organization_id) - 60 or r.employee_id = app.current_employee_id() or app.is_manager_of(r.employee_id) or app.has_permission('hr.view', p_facility_id));
+  return query select r.employee_id, greatest(r.start_date, k.first), least(r.end_date, p_to) from public.leave_requests r
+  cross join lateral (select case when r.employee_id = app.current_employee_id() or app.is_manager_of(r.employee_id) or app.has_permission('hr.view', p_facility_id) then p_from
+                                  else greatest(p_from, app.org_today(r.organization_id) - 60) end as first) k
+  where r.facility_id = p_facility_id and r.status = 'APPROVED' and r.start_date <= p_to and r.end_date >= k.first and k.first <= p_to;
 end;
 $$;
 comment on function public.absences is 'Qui est absent, pour le planning commun : jamais la raison.';
@@ -1051,7 +1057,7 @@ begin
               else w.status::text end,
          w.minutes_12 + w.minutes_35 + w.minutes_50_day + w.minutes_50_night + w.minutes_100, p.display_name::text, w.decision_note::text,
          (select coalesce(sum(y.minutes_12 + y.minutes_35 + y.minutes_50_day + y.minutes_50_night + y.minutes_100), 0)::int from public.overtime_weeks y
-          where y.employee_id = e.id and y.status = 'APPROVED' and extract(isoyear from y.week_start) = extract(isoyear from p_monday)),
+          where y.employee_id = e.id and y.status = 'APPROVED' and y.week_start <> p_monday and extract(isoyear from y.week_start) = extract(isoyear from p_monday)),
          app.can_decide_overtime(e) and p_monday + 7 <= app.org_today(e.organization_id) and (p_monday >= app.org_today(e.organization_id) - 100 or w.id is not null), w.updated_at
   from app.overtime_minutes(coalesce(v_ids, '{}'), p_monday) o join public.employees e on e.id = o.employee_id
   cross join lateral (select o.m12 + o.m35 + o.m50_day + o.m50_night + o.m100 as total) k

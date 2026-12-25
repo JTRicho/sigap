@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { useCan } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -102,9 +101,7 @@ type Kind = keyof typeof FORMS
 interface Problem { id: string; message: string; confirm: boolean }
 
 function LeaveCard({ leave: l, busy, problem, onAccept, onOpen }: { leave: Leave; busy: boolean; problem: Problem | null; onAccept: (confirmBalance: boolean) => void; onOpen: (kind: Kind) => void }) {
-  const canManage = useCan('hr.manage')
   const pending = l.status === 'REQUESTED' || l.status === 'MANAGER_OK'
-  const withProof = canManage && !l.is_mine && l.needs_proof && (pending || l.status === 'APPROVED')
   return (
     <li className="max-w-4xl space-y-1.5 rounded-sm border border-slate-300 p-3 text-sm">
       <p className="flex flex-wrap items-baseline gap-x-3">
@@ -125,7 +122,7 @@ function LeaveCard({ leave: l, busy, problem, onAccept, onOpen }: { leave: Leave
       <div className="flex flex-wrap gap-2">
         {l.can_answer && <Button variant="module" disabled={busy} onClick={() => onAccept(problem?.confirm ?? false)}>{problem?.confirm ? 'Accepter quand même' : l.is_final ? 'Accepter' : 'Donner mon accord'}</Button>}
         {l.can_answer && <Button variant="outline" disabled={busy} onClick={() => onOpen('REFUSE')}>Refuser</Button>}
-        {withProof && <Button variant="outline" disabled={busy} onClick={() => onOpen('PROOF')}>{l.proof_received_on ? 'Corriger le justificatif' : 'Justificatif reçu'}</Button>}
+        {l.can_record_proof && <Button variant="outline" disabled={busy} onClick={() => onOpen('PROOF')}>{l.proof_received_on ? 'Corriger le justificatif' : 'Justificatif reçu'}</Button>}
         {l.status === 'APPROVED' && l.is_final && (l.end_date > l.start_date || canExtend(l)) && <Button variant="outline" disabled={busy} onClick={() => onOpen('END')}>Changer la fin</Button>}
         {l.can_cancel && !(l.can_answer && !l.is_mine) && <Button variant="outline" disabled={busy} onClick={() => onOpen('CANCEL')}>{l.status === 'APPROVED' ? 'Annuler' : 'Retirer la demande'}</Button>}
       </div>

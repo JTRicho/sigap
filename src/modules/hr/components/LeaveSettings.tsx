@@ -118,7 +118,7 @@ export function Holidays({ canManage }: { canManage: boolean }) {
           <>
             {open !== null && <Reveal on={open}><HolidayForm key={open} holiday={rows.find((h) => h.id === open) ?? null} onDone={() => setOpen(null)} /></Reveal>}
             {rows.length === 0 && <p className="text-slate-600">Aucun jour férié noté.</p>}
-            {canManage && year >= current - 1 && year <= current + 2 && !rows.some((h) => h.holiday_date === `${year}-01-01`) && <Button variant="outline" disabled={prepare.isPending} onClick={() => prepare.mutate(year)}>Remplir les fêtes à date connue</Button>}
+            {canManage && year >= current && year <= current + 2 && !rows.some((h) => h.holiday_date === `${year}-01-01`) && <Button variant="outline" disabled={prepare.isPending} onClick={() => prepare.mutate(year)}>Remplir les fêtes à date connue</Button>}
             <ul aria-label="Jours fériés" className="max-w-4xl text-sm">
               {rows.map((h) => (
                 <li key={h.id} className="flex items-baseline gap-2 border-b border-slate-100 py-1.5">

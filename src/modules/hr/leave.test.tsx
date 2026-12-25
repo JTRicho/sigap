@@ -47,7 +47,7 @@ const type = (over: Partial<LeaveType> = {}) => ({ id: 't1', name: 'Congé annue
 const leave = (over: Partial<Leave> = {}): Leave => ({
   id: 'l1', employee_id: 'e2', employee_name: 'Accueil Awa', service_name: 'Accueil', type_name: 'Congé annuel', category: 'ANNUAL', day_unit: 'WORKING', needs_proof: false, start_date: '2027-02-01', end_date: '2027-02-06', days: 6, note: null,
   status: 'MANAGER_OK', manager_name: 'Paul Finances', manager_by_name: 'Paul Finances', decided_by_name: null, decision_note: null, cancel_reason: null, proof_received_on: null, created_at: '2026-12-20T09:00:00Z', created_by_name: 'Awa Accueil',
-  updated_at: 'v7', is_mine: false, can_answer: true, is_final: true, balance: 12, manager_is_me: false, for_direction: false, can_cancel: true, worked_days: 0, ...over,
+  updated_at: 'v7', is_mine: false, can_answer: true, is_final: true, balance: 12, manager_is_me: false, for_direction: false, can_cancel: true, can_record_proof: false, worked_days: 0, ...over,
 })
 const balance = (over: Partial<LeaveBalance> = {}): LeaveBalance => ({ employee_id: 'e2', employee_name: 'Accueil Awa', service_name: 'Accueil', hire_date: '2020-01-01', balance: null, reserved: 0, as_of: null, set_by_name: null, reason: null, can_set: true, ...over })
 const overtime = (over: Partial<OvertimeRow> = {}): OvertimeRow => ({
