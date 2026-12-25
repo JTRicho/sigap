@@ -7,6 +7,7 @@ import { addDays } from '@/modules/appointments/components/appointmentDisplay'
 import { useAlerts, useProposals } from '../hooks/useHr'
 import { useLeaves } from '../hooks/useLeave'
 import { usePayrolls } from '../hooks/usePayroll'
+import { useAdvances, useStaffPayments } from '../hooks/useStaffPay'
 import { useTeam } from '../hooks/useSchedule'
 
 const LINKS = [
@@ -20,6 +21,8 @@ const LINKS = [
   { to: '/personnel/dossiers', label: 'Dossiers', anyOf: ['hr.view', 'hr.view_salary'] },
   { to: '/personnel/contrats', label: 'Contrats à valider', anyOf: ['hr.view_salary'] },
   { to: '/personnel/paie', label: 'Paie', anyOf: ['hr.view_salary'] },
+  { to: '/personnel/avances', label: 'Avances', anyOf: ['hr.self'] },
+  { to: '/personnel/paiements', label: 'Paiements', anyOf: ['hr.view_salary', 'hr.pay_salaries'] },
   { to: '/personnel/alertes', label: 'À faire', anyOf: ['hr.view'] },
   { to: '/personnel/reglages', label: 'Réglages', anyOf: ['hr.view'] },
 ]
@@ -38,9 +41,12 @@ function HrNav() {
   const leaves = useLeaves(facilityId, { from: addDays(todayIso(), -365), to: addDays(todayIso(), 370) }, false)
   const alerts = useAlerts(facilityId, can('hr.manage'))
   const payrolls = usePayrolls(facilityId, can('hr.validate_payroll') || can('hr.prepare_payroll'))
+  const advances = useAdvances(facilityId, can('hr.grant_advances'))
+  const payments = useStaffPayments(facilityId, can('treasury.sign') || can('treasury.sign_direction') || can('hr.pay_salaries'))
   const notes: Record<string, number> = {
     '/personnel/contrats': proposals.data?.filter((p) => !p.is_mine && p.recorded_by !== user?.userId).length ?? 0, '/personnel/alertes': alerts.data?.length ?? 0,
     '/personnel/conges': leaves.data?.filter((l) => l.can_answer).length ?? 0, '/personnel/paie': payrolls.data?.filter((r) => r.can_validate || (r.status === 'DRAFT' && r.return_note !== null && can('hr.prepare_payroll'))).length ?? 0,
+    '/personnel/avances': advances.data?.filter((a) => a.can_decide).length ?? 0, '/personnel/paiements': payments.data?.filter((p) => p.can_sign || p.can_complete).length ?? 0,
   }
   return (
     <nav aria-label="Personnel" className="-mt-1 mb-4 flex flex-wrap gap-1 border-b border-slate-200">

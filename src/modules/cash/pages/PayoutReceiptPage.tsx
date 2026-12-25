@@ -20,10 +20,10 @@ export function PayoutReceiptPage() {
         : payouts.isPending ? <p className="text-slate-600">Chargement…</p>
           : !p ? <p className="text-slate-700">Ce bon est introuvable ou annulé : rien à imprimer.</p>
             : <PaymentSheet sheet={{
-              title: 'Bon de sortie de caisse', number: p.payment_number, facility: user?.facilityName ?? '', supplier: p.supplier_name, amount: p.amount,
+              title: 'Bon de sortie de caisse', number: p.payment_number, facility: user?.facilityName ?? '', supplier: p.supplier_name, staff: p.kind === 'STAFF', amount: p.amount,
               facts: [['Espèces reçues par', p.beneficiary], ['Remises le', formatDayTime(p.paid_at)], ['Caissier', p.paid_by_name]],
               invoices: [{ reference: p.invoices, date: null, amount: null }],
-              signatures: ['Le comptable', 'Le caissier', 'Reçu par le fournisseur'],
+              signatures: ['Le comptable', 'Le caissier', p.kind === 'STAFF' ? 'Reçu par l’agent' : 'Reçu par le fournisseur'],
             }} />}
     </ModulePage>
   )

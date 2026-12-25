@@ -101,8 +101,8 @@ export async function listSessionPayouts(sessionId: string): Promise<CashPayout[
   return data
 }
 
-export async function payOutCash(input: { id: string; receivedBy: string }): Promise<void> {
-  const { error } = await getSupabase().rpc('pay_out_cash', { p_id: input.id, p_received_by: input.receivedBy })
+export async function payOutCash(input: { id: string; kind: string; receivedBy: string }): Promise<void> {
+  const { error } = await getSupabase().rpc(input.kind === 'STAFF' ? 'pay_out_staff_cash' : 'pay_out_cash', { p_id: input.id, p_received_by: input.receivedBy })
   if (error) throw toServiceError(error)
 }
 

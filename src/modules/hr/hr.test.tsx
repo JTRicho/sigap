@@ -171,7 +171,7 @@ describe('annuaire et dossier personnel', () => {
     await userEvent.type(screen.getByLabelText(/Chercher un nom/), 'medecin')
     expect(within(screen.getByRole('table', { name: 'Annuaire' })).getAllByRole('row')).toHaveLength(2)
     const nav = screen.getByRole('navigation', { name: 'Personnel' })
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Annuaire', 'Mon dossier', 'Planning', 'Pointage', 'Congés'])
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Annuaire', 'Mon dossier', 'Planning', 'Pointage', 'Congés', 'Avances'])
   })
 
   it('explique un compte sans dossier', async () => {

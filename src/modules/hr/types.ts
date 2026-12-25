@@ -1,4 +1,5 @@
 import type { Database } from '@/core/supabase/database.types'
+import type { PaymentMethod, PaymentStatus } from '@/modules/treasury/types'
 
 type Tables = Database['public']['Tables']
 
@@ -55,7 +56,7 @@ export interface StaffRow {
   has_pending_term: boolean
 }
 
-export interface Employee extends Omit<Tables['employees']['Row'], 'sex' | 'pay_profile' | 'marital_status' | 'departure_reason'> {
+export interface Employee extends Omit<Tables['employees']['Row'], 'sex' | 'pay_profile' | 'marital_status' | 'departure_reason' | 'accounting_id'> {
   pay_profile: PayProfile
   sex: 'M' | 'F'
   marital_status: MaritalStatus | null
@@ -407,7 +408,7 @@ export interface PayLine {
   month?: string
 }
 
-export type PayIssueCode = 'NEGATIVE' | 'OVERTIME_CHANGED' | 'OVERTIME_PENDING' | 'SHIFTS_MISSING' | 'DEPARTURE_MISSING' | 'LEAVE_PENDING' | 'PROOF_MISSING' | 'WORKED_ON_LEAVE' | 'CNSS_NUMBER_MISSING' | 'BELOW_MINIMUM_WAGE' | 'LEAVING' | 'DEDUCTIONS'
+export type PayIssueCode = 'NEGATIVE' | 'OVERTIME_CHANGED' | 'OVERTIME_PENDING' | 'SHIFTS_MISSING' | 'DEPARTURE_MISSING' | 'LEAVE_PENDING' | 'PROOF_MISSING' | 'WORKED_ON_LEAVE' | 'CNSS_NUMBER_MISSING' | 'BELOW_MINIMUM_WAGE' | 'LEAVING' | 'DEDUCTIONS' | 'ADVANCE_LEFT' | 'ADVANCE_ENDING'
 
 export interface PayIssue {
   code: PayIssueCode
@@ -480,3 +481,102 @@ export interface TaxBracket {
   rate: number
 }
 export type PayrollRates = Omit<Tables['payroll_rates']['Row'], 'its_brackets'> & { its_brackets: TaxBracket[] }
+
+// ------------------------------------------------------------------ avances et paiements
+
+export type AdvanceStatus = 'REQUESTED' | 'APPROVED' | 'REFUSED' | 'CANCELLED'
+
+export interface SalaryAdvance {
+  id: string
+  employee_id: string
+  employee_name: string
+  employee_number: string
+  amount: number
+  /** Retenue en autant de paies. */
+  months: number
+  reason: string | null
+  status: AdvanceStatus
+  requested_by_name: string | null
+  requested_at: string
+  decided_by_name: string | null
+  decided_at: string | null
+  decision_note: string | null
+  /** Paiement en cours ou parti. */
+  payment_number: string | null
+  payment_status: 'TO_SIGN' | 'TO_PAY' | 'PAID' | null
+  paid_on: string | null
+  /** Déjà retenu par des paies validées. */
+  repaid: number
+  /** Départ noté, ou plus de contrat de salarié : aucune paie ne la retiendra. */
+  is_stopped: boolean
+  can_decide: boolean
+  can_cancel: boolean
+}
+
+export interface AdvanceRoom {
+  base_salary: number
+  max_percent: number
+  max_months: number
+  allowed: number
+  in_progress: number
+  available: number
+}
+export interface AdvanceRules { max_percent: number; max_months: number }
+
+export type DueKind = 'SALARY' | 'ADVANCE' | 'CNSS' | 'TAX'
+
+/** Ce qui est dû et pas encore mis en paiement. */
+export interface StaffDue {
+  kind: DueKind
+  target_id: string
+  /** Vide pour la CNSS et les impôts. */
+  employee_name: string | null
+  employee_number: string | null
+  month: string | null
+  amount: number
+  /** Avance d'une personne partie : elle ne se paie plus. */
+  is_stopped: boolean
+}
+
+export interface StaffPaymentLine {
+  id: string
+  name: string | null
+  number: string | null
+  month: string | null
+  amount: number
+  /** Argent revenu : la ligne est de nouveau à payer. */
+  returned_on: string | null
+  return_reason: string | null
+  can_return: boolean
+}
+
+export interface StaffPayment {
+  id: string
+  payment_number: string
+  kind: DueKind
+  subject: string
+  method: PaymentMethod
+  account_name: string | null
+  amount: number
+  fees: number
+  reference: string | null
+  received_by: string | null
+  notes: string | null
+  direction_required: boolean
+  status: PaymentStatus
+  recorded_by_name: string | null
+  recorded_at: string
+  finance_name: string | null
+  finance_at: string | null
+  direction_name: string | null
+  direction_at: string | null
+  paid_on: string | null
+  paid_by_name: string | null
+  ended_by_name: string | null
+  ended_at: string | null
+  end_reason: string | null
+  lines: StaffPaymentLine[]
+  can_sign: boolean
+  can_complete: boolean
+  can_cancel: boolean
+}

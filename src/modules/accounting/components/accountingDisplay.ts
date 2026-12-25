@@ -48,6 +48,9 @@ const SOURCES: Record<string, [string, string]> = {
   YEAR_RESULT: ['Clôture de l’année', 'Annulation de la clôture de l’année'],
   DEPRECIATION: ['Amortissements', 'Annulation d’amortissements'],
   ASSET_DISPOSAL: ['Sortie d’une immobilisation', 'Annulation d’une sortie d’immobilisation'],
+  PAYROLL: ['Paie du mois', 'Annulation d’une paie'],
+  STAFF_PAYMENT: ['Paiement du personnel, de la CNSS ou des impôts', 'Annulation d’un paiement du personnel'],
+  STAFF_RETURN: ['Argent d’un agent revenu sur le compte', 'Annulation d’un retour'],
   FUNDS_TRANSFER: ['Mouvement entre banque et caisse', 'Annulation d’un mouvement entre banque et caisse'],
 }
 
@@ -93,6 +96,19 @@ const USAGES: Record<string, string> = {
   DISPOSAL_VALUE: 'Valeur des biens sortis (vendus, au rebut, perdus)',
   DISPOSAL_PROCEEDS: 'Prix de vente des biens',
   DISPOSAL_RECEIVABLE: 'Ce que doivent les acheteurs de biens',
+  SALARIES: 'Salaires bruts',
+  SALARIES_DUE: 'Salaires à payer, en un seul montant',
+  SALARY_ADVANCES: 'Avances sur salaire',
+  SALARY_DEDUCTIONS: 'Retenues sur salaire (manque de caisse, prêt)',
+  BENEFITS_IN_KIND: 'Avantages en nature des agents',
+  EXPENSE_REFUNDS: 'Frais remboursés aux agents',
+  SOCIAL_CHARGES: 'CNSS, part de la clinique',
+  PAYROLL_TAX: 'Versement patronal sur salaires (VPS)',
+  CNSS_FAMILY: 'CNSS à payer : prestations familiales',
+  CNSS_ACCIDENT: 'CNSS à payer : accidents du travail',
+  CNSS_RETIREMENT: 'CNSS à payer : retraite',
+  SALARY_TAX_DUE: 'Impôt retenu sur les salaires, à payer',
+  PAYROLL_TAX_DUE: 'VPS à payer',
 }
 
 export function usageLabel(u: Pick<Usage, 'code' | 'method_name'>): string {
@@ -120,6 +136,8 @@ export function checkText(c: PeriodCheck): string {
     case 'NEGATIVE_CASH': return `Le compte ${c.detail ?? ''} est au crédit en fin de mois. Une caisse ou un compte mobile money ne peut pas contenir moins que rien : cherchez une sortie en double ou une recette oubliée.`
     case 'TREASURY_TO_CONFIRM': return many ? `${n} règlements d’assureurs ou mouvements de fonds attendent le directeur financier${example} : sans sa confirmation, ils n’entrent pas en comptabilité.` : `${c.detail ?? 'Un document de trésorerie'} attend la confirmation du directeur financier : sans elle, il n’entre pas en comptabilité.`
     case 'PAYMENTS_TO_COMPLETE': return many ? `${n} paiements signés ne sont pas notés comme partis${example}. S’ils sont partis ce mois-ci, le comptable note leur date dans « Trésorerie ».` : `Le paiement ${c.detail ?? ''} est signé mais pas noté comme parti. S’il est parti ce mois-ci, le comptable note sa date dans « Trésorerie ».`
+    case 'PAYROLL_MISSING': return `La paie de ce mois n’est pas validée${c.detail ? ` (${c.detail})` : ''} : les salaires iront dans un mois suivant. Attendez-la pour que la charge soit au bon mois.`
+    case 'STAFF_PAYMENTS_TO_COMPLETE': return many ? `${n} paiements du personnel sont signés mais pas notés comme partis${example}. S’ils sont partis ce mois-ci, le comptable note leur date dans « Personnel », « Paiements ».` : `Le paiement du personnel ${c.detail ?? ''} est signé mais pas noté comme parti. S’il est parti ce mois-ci, le comptable note sa date dans « Personnel », « Paiements ».`
     case 'NEGATIVE_CHEQUES': return `Le compte ${c.detail ?? ''} (chèques à encaisser) est au crédit : les remises en banque dépassent les chèques enregistrés. Cherchez un chèque non saisi, une caisse pas encore validée, une remise saisie deux fois, ou un chèque rejeté dont la remise n’a pas été corrigée.`
     case 'FIRST_POSTING': return 'Le premier passage en comptabilité n’est pas fait : le comptable le lance dans « À comptabiliser », après avoir vérifié la date de départ et les comptes.'
     case 'READY': return many ? `${n} documents ne sont pas encore passés${example} : la clôture les passera d’abord. Si l’un d’eux est en erreur, elle s’arrêtera et vous le dira.` : `Un document n’est pas encore passé${c.detail ? ` (${c.detail})` : ''} : la clôture le passera d’abord. S’il est en erreur, elle s’arrêtera et vous le dira.`
