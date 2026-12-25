@@ -344,6 +344,10 @@ Permissions `asset.` : `view` (comptable, directeur financier, directeur, audite
 | Solde de congé relevé | `leave_balances` | jours restants à une date, notés par les RH ; la suite se calcule |
 | Jour férié | `public_holidays` | chômé et payé ; les fêtes musulmanes sont ajoutées par les RH |
 | Heures supplémentaires | `overtime_weeks` | une semaine d'un agent, acceptée ou refusée ; la paie ne lit que les acceptées |
+| Paie du mois | `payroll_runs` | `DRAFT` en préparation, `SUBMITTED` envoyée au directeur financier, `VALIDATED`, `CANCELLED` |
+| Bulletin de paie | `payslips` | calcul complet dans `data` ; définitif une fois la paie validée |
+| Élément du mois | `payroll_inputs` | `BONUS` prime, `ADJUSTMENT` régularisation, `BENEFIT` avantage en nature, `REIMBURSEMENT` remboursement, `DEDUCTION` retenue sur le net |
+| Taux de la paie | `payroll_rates` | CNSS, impôt sur les salaires (ITS), VPS, redevance ; datés au mois |
 | Salaire, heures | `contract_terms` | conditions d'un contrat : une augmentation ajoute une ligne au premier jour d'un mois ; `base_salary` : par mois, ou par vacation |
 | Prime fixe | `allowance_types`, `contract_allowances` | logement, transport… ; montant par mois |
 | Diplôme, ordre, certificat | `employee_qualifications` | `DIPLOMA`, `LICENSE`, `CERTIFICATE` ; `expires_on` : fin de validité |

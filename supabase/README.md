@@ -496,11 +496,15 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 - Une présence qui couvre plusieurs horaires se partage à la lecture au début de chacun (`continued`). Le départ se pointe jusqu'à trente heures après l'arrivée (`app.is_forgotten`) ; il est signalé « à vérifier » bien avant (`app.is_overdue`).
 - Congé annuel : deux jours ouvrables par mois complet (`app.leave_balance`), à partir du dernier solde relevé. Un dossier créé longtemps après l'embauche reste « à relever » tant que les RH n'ont pas noté le solde.
 - Un congé accepté retire les horaires du planning (`shifts.leave_id`) ; l'annuler ou l'raccourcir les remet.
-- Heures supplémentaires : minute par minute après la quarantième heure de la semaine (`app.overtime_minutes`). Si les pointages changent après la réponse, l'état devient `CHANGED`.
+- Heures supplémentaires : comptées après la quarantième heure de la semaine, tranche par tranche (`app.overtime_minutes`). Si les pointages changent après la réponse, l'état devient `CHANGED`.
+- Paie (`payroll_runs`, `payslips`) : une par établissement et par mois, l'une après l'autre. `app.compute_payroll` calcule tout sans rien écrire ; `store_payroll` range les bulletins d'un brouillon. À la validation, SIGAP refait le calcul et refuse si quoi que ce soit a changé depuis l'envoi.
+- Un bulletin validé est figé (`payslips.data` recopie l'identité, les lignes et les totaux). Un contrat, une absence ou des heures changés après coup reviennent en régularisation dans la paie suivante, sur douze mois.
+- Un mois incomplet et une absence non payée se comptent en jours du lundi au samedi. Une semaine d'heures supplémentaires se paie avec le mois de son dimanche.
+- Les taux (`payroll_rates`) portent un mois de début ; tant que le taux des accidents du travail est vide, aucune paie ne se calcule.
 - Jours fériés : dates fixes et Pâques calculées ; les fêtes musulmanes sont ajoutées par les RH.
 - Le directeur financier lit les contrats et les salaires, pas l'identité ni les coordonnées.
 - Le SMIG (52 000 FCFA par mois pour 40 heures) donne un avertissement, sans bloquer.
 
-Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, planning, pointage, présences, heures supplémentaires, congés, dossiers, contrats à valider, à faire, réglages.
+Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, planning, pointage, présences, heures supplémentaires, congés, dossiers, contrats à valider, paie, bulletins, à faire, réglages.
 
-Mise en service : créer les numérotations `EMPLOYEE` (MAT) et `EMPLOYMENT_CONTRACT` (CTR) de chaque nouvel établissement, et appeler `app.install_hr(organisation)` puis `app.install_schedule(organisation)` pour une nouvelle organisation. Donner le rôle RH pour toute l'organisation si la personne doit régler les postes et les primes.
+Mise en service : créer les numérotations `EMPLOYEE` (MAT), `EMPLOYMENT_CONTRACT` (CTR) et `PAYSLIP` (BUL) de chaque nouvel établissement, et appeler `app.install_hr(organisation)`, `app.install_schedule(organisation)`, `app.install_leave(organisation)` puis `app.install_payroll(organisation)` pour une nouvelle organisation. Donner le rôle RH pour toute l'organisation si la personne doit régler les postes et les primes.

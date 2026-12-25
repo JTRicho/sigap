@@ -11,6 +11,7 @@ import { AccountForm, AssignmentForm, CancelDepartureForm, DepartureForm, HireDa
 import { DEPARTURE_LABELS, EVENT_LABELS, PROFILE_LABELS, seniorityText } from '../components/hrDisplay'
 import { IdentityFacts } from '../components/IdentityFacts'
 import { Fact, HrPage, Section } from '../components/Parts'
+import { PayslipList } from '../components/PayslipList'
 import { Qualifications } from '../components/Qualifications'
 import { useContracts, useEmployee, useHistory, useStaffRow, useWithdrawTerm } from '../hooks/useHr'
 import type { Contract, Employee, StaffRow } from '../types'
@@ -118,6 +119,7 @@ function Record({ row }: { row: StaffRow }) {
       </div>
       {canView && <Loaded query={employee}>{(e) => <PrivateRecord employee={e} row={row} canManage={canManage} />}</Loaded>}
       {canSalary && <Contracts row={row} canManage={canManage} />}
+      {canSalary && <PayslipList employeeId={row.employee_id} title="Bulletins de paie" />}
       {canView && <Qualifications employeeId={row.employee_id} canManage={canManage} />}
       {canView && <History employeeId={row.employee_id} />}
     </div>

@@ -366,3 +366,117 @@ export interface OvertimeRow {
   decided_version: string | null
 }
 export type OwnOvertime = Tables['overtime_weeks']['Row']
+
+// ------------------------------------------------------------------ paie
+
+export type PayrollStatus = 'DRAFT' | 'SUBMITTED' | 'VALIDATED'
+
+export interface PayrollRun {
+  id: string
+  /** Premier jour du mois. */
+  month: string
+  status: PayrollStatus
+  employees: number
+  gross: number
+  net: number
+  employer_cost: number
+  /** Bulletins qui empêchent l'envoi. */
+  to_fix: number
+  /** Bulletins avec un point à vérifier, blocages compris. */
+  to_check: number
+  calculated_at: string | null
+  submitted_by_name: string | null
+  submitted_at: string | null
+  validated_by_name: string | null
+  validated_at: string | null
+  return_note: string | null
+  can_validate: boolean
+}
+
+export type LineKind = 'EARNING' | 'DEDUCTION' | 'ADDITION' | 'EMPLOYER'
+
+export interface PayLine {
+  kind: LineKind
+  code: string
+  label: string
+  /** Négatif pour une absence ou une régularisation en moins. */
+  amount: number
+  base?: number
+  rate?: number
+  quantity?: number
+  month?: string
+}
+
+export type PayIssueCode = 'NEGATIVE' | 'OVERTIME_CHANGED' | 'OVERTIME_PENDING' | 'SHIFTS_MISSING' | 'DEPARTURE_MISSING' | 'LEAVE_PENDING' | 'PROOF_MISSING' | 'WORKED_ON_LEAVE' | 'CNSS_NUMBER_MISSING' | 'BELOW_MINIMUM_WAGE' | 'LEAVING' | 'DEDUCTIONS'
+
+export interface PayIssue {
+  code: PayIssueCode
+  /** Empêche l'envoi. */
+  blocking: boolean
+  detail?: string
+}
+
+/** Le calcul d'un bulletin, tel que la base l'a fait et recopié. */
+export interface PayslipData {
+  identity: {
+    name: string
+    number: string
+    position: string
+    category: PositionCategory
+    service: string | null
+    cnss_number: string | null
+    tax_id: string | null
+    hire_date: string
+    departure_date: string | null
+    /** Vide si le contrat a été annulé après une paie. */
+    contract_type: ContractType | null
+    weekly_hours: number | null
+  }
+  lines: PayLine[]
+  gross: number
+  social_base: number
+  tax_base: number
+  cnss: number
+  tax: number
+  net: number
+  employer_total: number
+}
+
+/** Réponse à l'envoi : partie, ou recalculée avec des points à corriger ou à vérifier. */
+export interface SubmitOutcome {
+  result: 'SENT' | 'TO_FIX' | 'TO_CONFIRM'
+  calculated_at: string
+}
+
+export interface PayrollGap {
+  employee_id: string
+  employee_name: string
+  /** Sans contrat une partie du mois, ou parti depuis sa dernière paie. */
+  reason: 'NO_CONTRACT' | 'LEFT'
+}
+
+export interface Payslip {
+  id: string
+  run_id: string
+  employee_id: string
+  month: string
+  payslip_number: string | null
+  data: PayslipData
+  issues: PayIssue[]
+  validated_at: string | null
+}
+
+export interface PayslipDocument extends Payslip {
+  facility: { name: string; address: string | null; phone: string | null } | null
+  organization: { name: string; legal_name: string | null; tax_id: string | null } | null
+}
+
+export type PayInputKind = 'BONUS' | 'ADJUSTMENT' | 'BENEFIT' | 'REIMBURSEMENT' | 'DEDUCTION'
+export type PayInput = Omit<Tables['payroll_inputs']['Row'], 'kind'> & { kind: PayInputKind }
+
+export interface TaxBracket {
+  /** Vide pour la dernière tranche. */
+  up_to: number | null
+  rate: number
+}
+export type PayrollRates = Omit<Tables['payroll_rates']['Row'], 'its_brackets'> & { its_brackets: TaxBracket[] }
