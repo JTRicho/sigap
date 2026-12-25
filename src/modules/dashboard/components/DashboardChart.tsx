@@ -2,14 +2,16 @@ import type { DashboardChart as Chart } from '../types'
 import { axisTop, CHARTS, formatNumber, formatValue, pointName, tickName, type ChartText } from './dashboardDisplay'
 
 /** Couleurs des séries, dans un ordre fixe (contraste et daltonisme vérifiés, voir docs/design.md). */
-const SERIES = ['bg-[#1f6fb8]', 'bg-[#d9731a]']
+const SERIES = ['bg-[#1f6fb8]', 'bg-[#d9731a]', 'bg-[#7a3fa0]']
+
+const AXIS_NAMES = { day: 'Jour', week: 'Semaine', month: 'Mois', hour: 'Heure', name: '' }
 
 const total = (values: number[]) => values.reduce((s, v) => s + v, 0)
 
 /** « 25/12/2026 : 8 faits, 1 non faits » */
 function describe(point: Chart['points'][number], text: ChartText): string {
   const values = point.values.map((v, i) => (text.series.length > 1 ? `${text.series[i]} : ${formatValue(v, text.unit)}` : formatValue(v, text.unit)))
-  return `${pointName(point, text.axis)} — ${values.join(', ')}`
+  return `${pointName(point, text)} — ${values.join(', ')}`
 }
 
 function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
@@ -48,7 +50,7 @@ function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
             <span key={String(p.label)} className="flex w-0 flex-1 justify-center whitespace-nowrap">
               {(!crowded || (chart.points.length - 1 - i) % 2 === 0) && (
                 // Très étroit : une étiquette sur quatre.
-                <span className={crowded && (chart.points.length - 1 - i) % 4 !== 0 ? 'max-sm:hidden' : ''}>{tickName(p, text.axis)}</span>
+                <span className={crowded && (chart.points.length - 1 - i) % 4 !== 0 ? 'max-sm:hidden' : ''}>{tickName(p, text)}</span>
               )}
             </span>
           ))}
@@ -64,7 +66,7 @@ function Bars({ chart, text }: { chart: Chart; text: ChartText }) {
     <ul className="grid grid-cols-[minmax(0,auto)_minmax(6rem,1fr)] items-center gap-x-3 gap-y-2.5 text-sm">
       {chart.points.map((p) => (
         <li key={String(p.label)} className="col-span-2 grid grid-cols-subgrid items-center">
-          <span className="text-slate-700">{pointName(p, text.axis)}</span>
+          <span className="text-slate-700">{pointName(p, text)}</span>
           <span className="flex items-center gap-2">
             <span aria-hidden="true" style={{ width: `${(p.values[0] / max) * 70}%` }} className={`h-4 rounded-r-sm ${SERIES[0]}`} />
             <span className="font-medium whitespace-nowrap text-slate-900">{formatValue(p.values[0], text.unit)}</span>
@@ -84,7 +86,7 @@ export function DashboardChart({ chart }: { chart: Chart }) {
       <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h3 id="graphique" className="font-semibold text-slate-900">{text.title}</h3>
         {!isEmpty && text.series.length > 1 && (
-          <ul className="ml-auto flex gap-3 text-xs text-slate-700">
+          <ul className="ml-auto flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-700">
             {text.series.map((s, i) => (
               <li key={s} className="flex items-center gap-1.5"><span aria-hidden="true" className={`size-2.5 rounded-[2px] ${SERIES[i]}`} />{s}</li>
             ))}
@@ -102,14 +104,14 @@ export function DashboardChart({ chart }: { chart: Chart }) {
               <table className="mt-2 w-full text-left">
                 <thead className="border-b border-slate-200 text-slate-600">
                   <tr>
-                    <th scope="col" className="py-1 pr-3 font-medium">{text.axis === 'hour' ? 'Heure' : 'Jour'}</th>
+                    <th scope="col" className="py-1 pr-3 font-medium">{AXIS_NAMES[text.axis]}</th>
                     {text.series.map((s) => <th key={s} scope="col" className="py-1 pr-3 text-right font-medium">{s}</th>)}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {chart.points.map((p) => (
                     <tr key={String(p.label)}>
-                      <th scope="row" className="py-1 pr-3 font-normal">{pointName(p, text.axis)}</th>
+                      <th scope="row" className="py-1 pr-3 font-normal">{pointName(p, text)}</th>
                       {p.values.map((v, i) => <td key={text.series[i]} className="py-1 pr-3 text-right tabular-nums">{formatValue(v, text.unit)}</td>)}
                     </tr>
                   ))}

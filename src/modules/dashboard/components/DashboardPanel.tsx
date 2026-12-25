@@ -99,7 +99,7 @@ export function DashboardPanel({ facilityId }: { facilityId: string }) {
           {data.tasks.length > 0 && (
             <section aria-labelledby="a-faire">
               <h3 id="a-faire" className="mb-2 font-semibold text-(--mod)">À faire maintenant</h3>
-              <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-3">
+              <ul className={`grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-3 ${data.tasks.length === 6 ? 'xl:grid-cols-6' : ''}`}>
                 {data.tasks.map((t) => <TaskCard key={t.key} task={t} />)}
               </ul>
             </section>
