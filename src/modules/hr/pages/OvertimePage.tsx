@@ -15,6 +15,9 @@ import type { OvertimeRow } from '../types'
 
 const cell = (minutes: number) => (minutes === 0 ? '—' : durationText(minutes))
 
+/** Les cinq taux, tels qu'affichés : la base refuse si l'un d'eux a changé depuis. */
+const rates = (r: OvertimeRow) => [r.minutes_12, r.minutes_35, r.minutes_50_day, r.minutes_50_night, r.minutes_100]
+
 /** Heures supplémentaires de la semaine : calculées sur les pointages, acceptées par le responsable ou les RH. */
 export function OvertimePage() {
   const { user } = useAuth()
@@ -24,9 +27,14 @@ export function OvertimePage() {
   const [refusing, setRefusing] = useState<OvertimeRow | null>(null)
   const query = useOvertime(facilityId, monday)
   const decide = useDecideOvertime()
+  const refuse = useDecideOvertime()
+  function close() {
+    setRefusing(null)
+    refuse.reset()
+  }
   function showWeek(day: string) {
     setMonday(day)
-    setRefusing(null)
+    close()
     decide.reset()
   }
   return (
@@ -37,10 +45,10 @@ export function OvertimePage() {
         {refusing && (
           <Reveal on={refusing}>
             <ReasonForm key={refusing.employee_id} title="Refuser les heures" label="Pourquoi" placeholder="ex. heures pas demandées" submitLabel="Refuser" missing="Indiquez pourquoi vous refusez." warning={`${refusing.employee_name}, semaine du ${formatDate(monday)} : ${durationText(refusing.total)} ne seront pas payées. La personne lira votre motif.`}
-              onDone={() => setRefusing(null)} action={{ mutateAsync: (note) => decide.mutateAsync({ employeeId: refusing.employee_id, monday, accept: false, note, total: refusing.total }), isPending: decide.isPending, error: decide.error }} />
+              onDone={close} action={{ mutateAsync: (note) => refuse.mutateAsync({ employeeId: refusing.employee_id, monday, accept: false, note, minutes: rates(refusing), version: refusing.decided_version }), isPending: refuse.isPending, error: refuse.error }} />
           </Reveal>
         )}
-        {decide.isError && !refusing && <ErrorText>{decide.error.message}</ErrorText>}
+        {decide.isError && <ErrorText>{decide.variables && `${query.data?.find((r) => r.employee_id === decide.variables.employeeId)?.employee_name ?? ''} : `}{decide.error.message}</ErrorText>}
         <Loaded query={query}>
           {(rows) => (rows.length === 0 ? <p className="text-slate-600">Aucune heure supplémentaire cette semaine.</p> : (
             <div className="overflow-x-auto">
@@ -58,10 +66,10 @@ export function OvertimePage() {
                         {r.decided_by_name && <span className="block text-xs text-slate-600">Par {r.decided_by_name}{r.decision_note && ` : ${r.decision_note}`}</span>}
                         {r.unfinished && <span className="block text-xs text-amber-900">Un départ n’est pas noté.</span>}
                         {r.worked > WEEKLY_LIMIT && <span className="block text-xs text-amber-900">Plus de 60 heures : au-delà du maximum légal.</span>}
-                        {r.year_minutes > YEARLY_LIMIT && <span className="block text-xs text-amber-900">Plus de 240 heures acceptées cette année : il faut l’accord de l’inspecteur du travail.</span>}</td>
+                        {r.year_minutes + (r.state === 'APPROVED' ? 0 : r.total - (r.state === 'CHANGED' ? r.decided_total ?? 0 : 0)) > YEARLY_LIMIT && <span className="block text-xs text-amber-900">Plus de 240 heures cette année, celles-ci comprises : il faut l’accord de l’inspecteur du travail.</span>}</td>
                       <td className="py-1.5 text-right whitespace-nowrap">
-                        {r.can_decide && !r.unfinished && ['TO_DECIDE', 'CHANGED', 'REFUSED'].includes(r.state) && <Button variant="module" disabled={decide.isPending} aria-label={`Accepter les heures de ${r.employee_name}`} onClick={() => decide.mutate({ employeeId: r.employee_id, monday, accept: true, note: '', total: r.total })}>Accepter</Button>}
-                        {r.can_decide && !r.unfinished && ['TO_DECIDE', 'CHANGED', 'APPROVED'].includes(r.state) && <Button variant="outline" className="ml-2" disabled={decide.isPending} aria-label={`Refuser les heures de ${r.employee_name}`} onClick={() => { decide.reset(); setRefusing({ ...r }) }}>Refuser</Button>}
+                        {r.can_decide && !r.unfinished && ['TO_DECIDE', 'CHANGED', 'REFUSED'].includes(r.state) && <Button variant="module" disabled={decide.isPending} aria-label={`Accepter les heures de ${r.employee_name}`} onClick={() => { close(); decide.mutate({ employeeId: r.employee_id, monday, accept: true, note: '', minutes: rates(r), version: r.decided_version }) }}>Accepter</Button>}
+                        {r.can_decide && !r.unfinished && ['TO_DECIDE', 'CHANGED', 'APPROVED'].includes(r.state) && <Button variant="outline" className="ml-2" disabled={decide.isPending} aria-label={`Refuser les heures de ${r.employee_name}`} onClick={() => { decide.reset(); refuse.reset(); setRefusing({ ...r }) }}>Refuser</Button>}
                       </td>
                     </tr>
                   ))}

@@ -3837,14 +3837,14 @@ isOneToOne: false
                   ]
                 },"leave_requests": {
                   Row: {
-                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"departure_cancelled": string | null,"employee_id": string,"end_date": string,"facility_id": string,"id": string,"leave_type_id": string,"manager_at": string | null,"manager_by": string | null,"note": string | null,"organization_id": string,"proof_received_on": string | null,"start_date": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"departure_cancelled": string | null,"departure_end": string | null,"employee_id": string,"end_date": string,"facility_id": string,"id": string,"leave_type_id": string,"manager_at": string | null,"manager_by": string | null,"note": string | null,"organization_id": string,"proof_received_on": string | null,"start_date": string,"status": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"departure_cancelled"?: string | null,"employee_id": string,"end_date": string,"facility_id": string,"id"?: string,"leave_type_id": string,"manager_at"?: string | null,"manager_by"?: string | null,"note"?: string | null,"organization_id": string,"proof_received_on"?: string | null,"start_date": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"departure_cancelled"?: string | null,"departure_end"?: string | null,"employee_id": string,"end_date": string,"facility_id": string,"id"?: string,"leave_type_id": string,"manager_at"?: string | null,"manager_by"?: string | null,"note"?: string | null,"organization_id": string,"proof_received_on"?: string | null,"start_date": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"departure_cancelled"?: string | null,"employee_id"?: string,"end_date"?: string,"facility_id"?: string,"id"?: string,"leave_type_id"?: string,"manager_at"?: string | null,"manager_by"?: string | null,"note"?: string | null,"organization_id"?: string,"proof_received_on"?: string | null,"start_date"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"departure_cancelled"?: string | null,"departure_end"?: string | null,"employee_id"?: string,"end_date"?: string,"facility_id"?: string,"id"?: string,"leave_type_id"?: string,"manager_at"?: string | null,"manager_by"?: string | null,"note"?: string | null,"organization_id"?: string,"proof_received_on"?: string | null,"start_date"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -8166,6 +8166,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"change_leave_end":
+{ Args: { "p_end": string,"p_expected_updated_at"?: string,"p_id": string,"p_reason": string }; Returns: undefined
+                           },
 "check_in_appointment":
 { Args: { "p_appointment_id": string,"p_expected_updated_at": string }; Returns: {
               "appointment_number": string,
@@ -9268,6 +9271,7 @@ isOneToOne: false
 "decided_by": string | null,
 "decision_note": string | null,
 "departure_cancelled": string | null,
+"departure_end": string | null,
 "employee_id": string,
 "end_date": string,
 "facility_id": string,
@@ -9327,7 +9331,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "decide_overtime":
-{ Args: { "p_decision": string,"p_employee_id": string,"p_monday": string,"p_note": string,"p_total": number }; Returns: undefined
+{ Args: { "p_decision": string,"p_employee_id": string,"p_expected_updated_at"?: string,"p_minutes": (number)[],"p_monday": string,"p_note": string }; Returns: undefined
                            },
 "decide_purchase_order":
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
@@ -9846,7 +9850,7 @@ isOneToOne: false
                            },
 "leave_balances_today":
 { Args: { "p_facility_id": string,"p_own"?: boolean }; Returns: {
-              "as_of": string,"balance": number,"can_set": boolean,"employee_id": string,"employee_name": string,"hire_date": string,"reason": string,"service_name": string,"set_by_name": string
+              "as_of": string,"balance": number,"can_set": boolean,"employee_id": string,"employee_name": string,"hire_date": string,"reason": string,"reserved": number,"service_name": string,"set_by_name": string
             }[]
                            },
 "leave_preview":
@@ -9856,7 +9860,7 @@ isOneToOne: false
                            },
 "leaves":
 { Args: { "p_facility_id": string,"p_from": string,"p_own"?: boolean,"p_to": string }; Returns: {
-              "balance": number,"can_answer": boolean,"cancel_reason": string,"category": string,"created_at": string,"created_by_name": string,"day_unit": string,"days": number,"decided_by_name": string,"decision_note": string,"employee_id": string,"employee_name": string,"end_date": string,"id": string,"is_final": boolean,"is_mine": boolean,"manager_by_name": string,"manager_is_me": boolean,"manager_name": string,"needs_proof": boolean,"note": string,"proof_received_on": string,"service_name": string,"start_date": string,"status": string,"type_name": string,"updated_at": string
+              "balance": number,"can_answer": boolean,"can_cancel": boolean,"cancel_reason": string,"category": string,"created_at": string,"created_by_name": string,"day_unit": string,"days": number,"decided_by_name": string,"decision_note": string,"employee_id": string,"employee_name": string,"end_date": string,"for_direction": boolean,"id": string,"is_final": boolean,"is_mine": boolean,"manager_by_name": string,"manager_is_me": boolean,"manager_name": string,"needs_proof": boolean,"note": string,"proof_received_on": string,"service_name": string,"start_date": string,"status": string,"type_name": string,"updated_at": string,"worked_days": number
             }[]
                            },
 "link_employee_account":
@@ -12416,6 +12420,7 @@ isOneToOne: false
 "decided_by": string | null,
 "decision_note": string | null,
 "departure_cancelled": string | null,
+"departure_end": string | null,
 "employee_id": string,
 "end_date": string,
 "facility_id": string,
@@ -13947,9 +13952,6 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
-"shorten_leave":
-{ Args: { "p_end": string,"p_expected_updated_at"?: string,"p_id": string,"p_reason": string }; Returns: undefined
-                           },
 "sign_anesthesia_record":
 { Args: { "p_expected_updated_at": string,"p_surgery_id": string }; Returns: {
               "anesthesia_type": string | null,
@@ -14522,7 +14524,7 @@ isOneToOne: false
                            },
 "team_overtime":
 { Args: { "p_facility_id": string,"p_monday": string }; Returns: {
-              "can_decide": boolean,"decided_by_name": string,"decided_total": number,"decision_note": string,"employee_id": string,"employee_name": string,"minutes_100": number,"minutes_12": number,"minutes_35": number,"minutes_50_day": number,"minutes_50_night": number,"service_name": string,"state": string,"total": number,"unfinished": boolean,"worked": number,"year_minutes": number
+              "can_decide": boolean,"decided_by_name": string,"decided_total": number,"decided_version": string,"decision_note": string,"employee_id": string,"employee_name": string,"minutes_100": number,"minutes_12": number,"minutes_35": number,"minutes_50_day": number,"minutes_50_night": number,"service_name": string,"state": string,"total": number,"unfinished": boolean,"worked": number,"year_minutes": number
             }[]
                            },
 "transfer_patient":

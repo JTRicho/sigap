@@ -6,7 +6,7 @@ import { Loaded } from '@/modules/accounting/components/Parts'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { useBalances, useSetBalance } from '../hooks/useLeave'
 import type { LeaveBalance } from '../types'
-import { daysText, parseDays } from './leaveDisplay'
+import { balanceText, parseDays } from './leaveDisplay'
 import { FORM, Reveal, Section } from './Parts'
 import { useSubmit } from './useSubmit'
 
@@ -45,7 +45,7 @@ export function Balances({ facilityId }: { facilityId: string }) {
   const [open, setOpen] = useState<LeaveBalance | null>(null)
   return (
     <Section id="soldes" title="Soldes de congé annuel">
-      <p className="text-sm text-slate-600">Les congés déjà acceptés, même à venir, sont retirés du solde.</p>
+      <p className="text-sm text-slate-600">Chaque mois complet ajoute deux jours. Les jours « réservés » sont ceux des congés acceptés à venir. Une mère de famille peut avoir droit à des jours en plus : ajoutez-les en relevant son solde.</p>
       {open && <Reveal on={open}><BalanceForm key={open.employee_id} row={open} onDone={() => setOpen(null)} /></Reveal>}
       <Loaded query={query}>
         {(rows) => (rows.length === 0 ? <p className="text-slate-600">Aucun salarié en CDI ou en CDD.</p> : (
@@ -55,7 +55,7 @@ export function Balances({ facilityId }: { facilityId: string }) {
               {rows.map((r) => (
                 <tr key={r.employee_id} className="border-b border-slate-100">
                   <td className="py-1.5 pr-3 font-medium">{r.employee_name}</td><td className="py-1.5 pr-3">{r.service_name ?? '—'}</td>
-                  <td className="py-1.5 pr-3">{r.balance === null ? <span className="text-amber-900">À relever</span> : daysText(r.balance)}</td>
+                  <td className="py-1.5 pr-3">{r.balance === null ? <span className="text-amber-900">À relever</span> : balanceText({ balance: r.balance, reserved: r.reserved })}</td>
                   <td className="py-1.5 pr-3">{r.as_of ? `${formatDate(r.as_of)}, ${r.set_by_name ?? 'compte retiré'} : ${r.reason}` : '—'}</td>
                   <td className="py-1.5 text-right">{r.can_set && <button type="button" className="text-(--mod) underline" aria-label={`Relever le solde de ${r.employee_name}`} onClick={() => setOpen({ ...r })}>Relever</button>}</td>
                 </tr>

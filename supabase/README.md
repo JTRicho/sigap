@@ -477,7 +477,7 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 | `clock_in(départ_oublié)`, `clock_out(relève)` | l'agent pointe lui-même, à l'heure du serveur ; en arrivant, il peut déclarer qu'il a oublié son dernier départ |
 | `save_attendance(...)`, `cancel_attendance(id, motif)` | heures notées ou corrigées par le responsable direct ou les RH, jamais les siennes |
 | `schedule(site, du, au)`, `own_attendance(du, au)`, `team_attendance(site, du, au)`, `my_team(site)` | planning lu par tous ; ses pointages ; ceux de son équipe (de tous avec `hr.view`) |
-| `request_leave(agent, type, du, au, note)`, `decide_leave(...)`, `cancel_leave(...)`, `shorten_leave(...)` | demander pour soi, ou noter une absence de son équipe ; le responsable donne un premier accord, les RH décident (la direction pour un membre des RH), jamais pour soi |
+| `request_leave(agent, type, du, au, note)`, `decide_leave(...)`, `cancel_leave(...)`, `change_leave_end(...)` | demander pour soi, ou noter une absence de son équipe ; le responsable donne un premier accord, les RH décident (la direction pour un membre des RH), jamais pour soi |
 | `record_leave_proof(id, date)`, `set_leave_balance(agent, date, jours, motif)`, `save_leave_type(...)`, `save_holiday(...)`, `prepare_holidays(année)` | justificatif reçu, solde relevé et réglages (`hr.manage`) |
 | `leaves(site, du, au, les siens)`, `leave_preview(...)`, `leave_balances_today(...)`, `absences(site, du, au)` | demandes, durée et solde ; `absences` dit seulement qui est absent |
 | `team_overtime(site, lundi)`, `decide_overtime(...)` | heures supplémentaires d'une semaine finie, acceptées ou refusées par le responsable direct ou les RH |
@@ -495,7 +495,7 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 - Un départ de la clinique retire du planning les jours d'après ; l'annuler ou le repousser les remet, sauf si la place est prise.
 - Une présence qui couvre plusieurs horaires se partage à la lecture au début de chacun (`continued`). Le départ se pointe jusqu'à trente heures après l'arrivée (`app.is_forgotten`) ; il est signalé « à vérifier » bien avant (`app.is_overdue`).
 - Congé annuel : deux jours ouvrables par mois complet (`app.leave_balance`), à partir du dernier solde relevé. Un dossier créé longtemps après l'embauche reste « à relever » tant que les RH n'ont pas noté le solde.
-- Un congé accepté retire les horaires du planning (`shifts.leave_id`) ; l'annuler ou l'écourter les remet.
+- Un congé accepté retire les horaires du planning (`shifts.leave_id`) ; l'annuler ou l'raccourcir les remet.
 - Heures supplémentaires : minute par minute après la quarantième heure de la semaine (`app.overtime_minutes`). Si les pointages changent après la réponse, l'état devient `CHANGED`.
 - Jours fériés : dates fixes et Pâques calculées ; les fêtes musulmanes sont ajoutées par les RH.
 - Le directeur financier lit les contrats et les salaires, pas l'identité ni les coordonnées.

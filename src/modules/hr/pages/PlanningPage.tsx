@@ -180,7 +180,7 @@ export function PlanningPage() {
                   </div>
                 )}
                 {copy.isError && <ErrorText>{copy.error.message}</ErrorText>}
-                {copy.data && <p role="status" className="text-sm">{copy.data.copied} horaire{copy.data.copied > 1 ? 's' : ''} recopié{copy.data.copied > 1 ? 's' : ''}{copy.data.skipped > 0 && `, ${copy.data.skipped} laissé${copy.data.skipped > 1 ? 's' : ''} de côté (jour passé, place déjà prise ou personne partie)`}.</p>}
+                {copy.data && <p role="status" className="text-sm">{copy.data.copied} horaire{copy.data.copied > 1 ? 's' : ''} recopié{copy.data.copied > 1 ? 's' : ''}{copy.data.skipped > 0 && `, ${copy.data.skipped} laissé${copy.data.skipped > 1 ? 's' : ''} de côté (jour passé, place déjà prise, personne absente ou partie)`}.</p>}
                 {open?.kind === 'PLAN' && <Reveal on={open}><PlanForm rows={all} monday={monday} start={open} onDone={() => setOpen(null)} /></Reveal>}
                 {open?.kind === 'REMOVE' && <Reveal on={open}><RemoveForm key={open.shift.id} row={open.row} shift={open.shift} onDone={() => setOpen(null)} /></Reveal>}
                 {(absences.error ?? holidays.error) && <ErrorText>{(absences.error ?? holidays.error)?.message}</ErrorText>}

@@ -261,7 +261,7 @@ export interface TeamMember {
   has_account: boolean
 }
 
-export type LeaveCategory = 'ANNUAL' | 'MATERNITY' | 'SICK' | 'FAMILY' | 'UNPAID' | 'UNJUSTIFIED' | 'SUSPENSION'
+export type LeaveCategory = 'ANNUAL' | 'MATERNITY' | 'SICK' | 'WORK_ACCIDENT' | 'FAMILY' | 'UNPAID' | 'UNJUSTIFIED' | 'SUSPENSION'
 export type LeaveStatus = 'REQUESTED' | 'MANAGER_OK' | 'APPROVED' | 'REFUSED' | 'CANCELLED'
 /** Jours ouvrables (lundi à samedi, sans les fériés) ou jours du calendrier. */
 export type DayUnit = 'WORKING' | 'CALENDAR'
@@ -301,9 +301,14 @@ export interface Leave {
   can_answer: boolean
   /** Sa réponse est la décision, pas seulement un premier accord. */
   is_final: boolean
-  /** Solde au premier jour, pour un congé annuel en attente ; vide s'il reste à relever. */
+  /** Jours qu'il peut encore prendre à cette date, pour un congé annuel en attente ; vide s'il reste à relever. */
   balance: number | null
   manager_is_me: boolean
+  /** Membre des RH : la direction décide. */
+  for_direction: boolean
+  can_cancel: boolean
+  /** Jours pointés pendant l'absence acceptée : à vérifier. */
+  worked_days: number
 }
 
 export interface LeavePreview {
@@ -319,6 +324,8 @@ export interface LeaveBalance {
   hire_date: string
   /** Vide : à relever par les RH. */
   balance: number | null
+  /** Congés déjà acceptés, à partir de demain. */
+  reserved: number
   as_of: string | null
   set_by_name: string | null
   reason: string | null
@@ -353,5 +360,7 @@ export interface OvertimeRow {
   decision_note: string | null
   year_minutes: number
   can_decide: boolean
+  /** Version de la réponse déjà donnée. */
+  decided_version: string | null
 }
 export type OwnOvertime = Tables['overtime_weeks']['Row']

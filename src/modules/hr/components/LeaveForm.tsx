@@ -11,10 +11,12 @@ import { FORM } from './Parts'
 import { useSubmit } from './useSubmit'
 
 /** Demander un congé pour soi (`team` vide), ou noter l'absence d'un agent. */
-export function LeaveForm({ team, onDone }: { team: TeamMember[] | null; onDone: () => void }) {
+export function LeaveForm({ team, onDone }: { team: TeamMember[] | null; onDone: (done?: string) => void }) {
   const types = useLeaveTypes()
-  const [d, setD] = useState({ employeeId: '', typeId: '', from: '', to: '', note: '' })
+  const [d, set] = useState({ employeeId: '', typeId: '', from: '', to: '', note: '' })
   const request = useRequestLeave()
+  // Un ancien refus ne reste pas à côté de nouvelles dates.
+  const setD = (next: typeof d) => { set(next); request.reset() }
   const { error, submit } = useSubmit()
   const own = team === null
   const ready = (own || d.employeeId !== '') && d.typeId !== '' && d.from !== '' && d.to !== '' && d.to >= d.from
@@ -30,7 +32,7 @@ export function LeaveForm({ team, onDone }: { team: TeamMember[] | null; onDone:
         : d.to < d.from ? 'Le dernier jour vient après le premier.' : null
       void submit(problem, async () => {
         await request.mutateAsync({ ...input, note: d.note })
-        onDone()
+        onDone(own ? 'Demande envoyée.' : 'Absence notée.')
       })
     }}>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -44,7 +46,7 @@ export function LeaveForm({ team, onDone }: { team: TeamMember[] | null; onDone:
         <p role="status" className="text-sm">
           Durée : <strong className="font-semibold">{durationInDays(preview.data.days, type.day_unit)}</strong>, retour le {formatDate(preview.data.back_on)}.
           {type.category === 'ANNUAL' && (preview.data.balance === null ? ' Le solde n’est pas encore relevé par les ressources humaines.'
-            : preview.data.balance < preview.data.days ? ` Attention : le solde à cette date n’est que de ${daysText(preview.data.balance)}.` : ` Solde à cette date : ${daysText(preview.data.balance)}.`)}
+            : preview.data.balance < preview.data.days ? ` Attention : il ne reste que ${daysText(preview.data.balance)} à prendre à cette date, congés déjà acceptés compris.` : ` Reste à prendre à cette date : ${daysText(preview.data.balance)}.`)}
           {type.needs_proof && ' Un justificatif sera à remettre aux ressources humaines.'}
         </p>
       )}
@@ -52,7 +54,7 @@ export function LeaveForm({ team, onDone }: { team: TeamMember[] | null; onDone:
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={request.isPending}>{request.isPending ? 'Envoi…' : own ? 'Envoyer la demande' : 'Enregistrer'}</Button>
-        <Button variant="outline" disabled={request.isPending} onClick={onDone}>Revenir</Button>
+        <Button variant="outline" disabled={request.isPending} onClick={() => onDone()}>Revenir</Button>
       </div>
     </form>
   )

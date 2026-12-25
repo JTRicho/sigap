@@ -69,8 +69,8 @@ export async function cancelLeave(input: { id: string; reason: string; updatedAt
   check(error)
 }
 
-export async function shortenLeave(input: { id: string; end: string; reason: string; updatedAt: string }): Promise<void> {
-  const { error } = await getSupabase().rpc('shorten_leave', { p_id: input.id, p_end: input.end, p_reason: input.reason, p_expected_updated_at: input.updatedAt })
+export async function changeLeaveEnd(input: { id: string; end: string; reason: string; updatedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('change_leave_end', { p_id: input.id, p_end: input.end, p_reason: input.reason, p_expected_updated_at: input.updatedAt })
   check(error)
 }
 
@@ -104,9 +104,9 @@ export async function listOvertime(input: { facilityId: string; monday: string }
   return data as unknown as OvertimeRow[]
 }
 
-export async function decideOvertime(input: { employeeId: string; monday: string; accept: boolean; note: string; total: number }): Promise<void> {
+export async function decideOvertime(input: { employeeId: string; monday: string; accept: boolean; note: string; minutes: number[]; version: string | null }): Promise<void> {
   const { error } = await getSupabase().rpc('decide_overtime', {
-    p_employee_id: input.employeeId, p_monday: input.monday, p_decision: input.accept ? 'ACCEPT' : 'REFUSE', p_note: input.note, p_total: input.total,
+    p_employee_id: input.employeeId, p_monday: input.monday, p_decision: input.accept ? 'ACCEPT' : 'REFUSE', p_note: input.note, p_minutes: input.minutes, p_expected_updated_at: input.version ?? undefined,
   })
   check(error)
 }

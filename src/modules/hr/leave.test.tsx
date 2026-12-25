@@ -47,12 +47,12 @@ const type = (over: Partial<LeaveType> = {}) => ({ id: 't1', name: 'Congé annue
 const leave = (over: Partial<Leave> = {}): Leave => ({
   id: 'l1', employee_id: 'e2', employee_name: 'Accueil Awa', service_name: 'Accueil', type_name: 'Congé annuel', category: 'ANNUAL', day_unit: 'WORKING', needs_proof: false, start_date: '2027-02-01', end_date: '2027-02-06', days: 6, note: null,
   status: 'MANAGER_OK', manager_name: 'Paul Finances', manager_by_name: 'Paul Finances', decided_by_name: null, decision_note: null, cancel_reason: null, proof_received_on: null, created_at: '2026-12-20T09:00:00Z', created_by_name: 'Awa Accueil',
-  updated_at: 'v7', is_mine: false, can_answer: true, is_final: true, balance: 12, manager_is_me: false, ...over,
+  updated_at: 'v7', is_mine: false, can_answer: true, is_final: true, balance: 12, manager_is_me: false, for_direction: false, can_cancel: true, worked_days: 0, ...over,
 })
-const balance = (over: Partial<LeaveBalance> = {}): LeaveBalance => ({ employee_id: 'e2', employee_name: 'Accueil Awa', service_name: 'Accueil', hire_date: '2020-01-01', balance: null, as_of: null, set_by_name: null, reason: null, can_set: true, ...over })
+const balance = (over: Partial<LeaveBalance> = {}): LeaveBalance => ({ employee_id: 'e2', employee_name: 'Accueil Awa', service_name: 'Accueil', hire_date: '2020-01-01', balance: null, reserved: 0, as_of: null, set_by_name: null, reason: null, can_set: true, ...over })
 const overtime = (over: Partial<OvertimeRow> = {}): OvertimeRow => ({
   employee_id: 'e2', employee_name: 'Accueil Awa', service_name: 'Accueil', worked: 2520, minutes_12: 120, minutes_35: 0, minutes_50_day: 0, minutes_50_night: 0, minutes_100: 0, total: 120, unfinished: false, state: 'TO_DECIDE',
-  decided_total: null, decided_by_name: null, decision_note: null, year_minutes: 0, can_decide: true, ...over,
+  decided_total: null, decided_by_name: null, decision_note: null, year_minutes: 0, can_decide: true, decided_version: null, ...over,
 })
 
 function renderAs(who: UserContext, path: string) {
@@ -102,10 +102,10 @@ describe('textes des congés', () => {
 
 describe('congés', () => {
   it('un agent demande un congé après avoir vu la durée et son solde', async () => {
-    service.listBalances.mockResolvedValue([balance({ employee_id: 'e1', balance: 4 })])
+    service.listBalances.mockResolvedValue([balance({ employee_id: 'e1', balance: 10, reserved: 6 })])
     service.requestLeave.mockResolvedValue()
     renderAs(AGENT, '/personnel/conges')
-    expect(await screen.findByText('4 jours')).toBeInTheDocument()
+    expect(await screen.findByText('10 jours, dont 6 jours déjà réservés')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Demandes du personnel' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Demander un congé' }))
     const form = screen.getByRole('form', { name: 'Demander un congé' })
@@ -116,7 +116,7 @@ describe('congés', () => {
     await userEvent.selectOptions(within(form).getByLabelText('Type d’absence'), 't1')
     fireEvent.change(within(form).getByLabelText('Premier jour d’absence'), { target: { value: '2027-02-01' } })
     fireEvent.change(within(form).getByLabelText('Dernier jour d’absence'), { target: { value: '2027-02-06' } })
-    expect(await within(form).findByRole('status')).toHaveTextContent('6 jours ouvrables, retour le 08/02/2027. Attention : le solde à cette date n’est que de 4 jours.')
+    expect(await within(form).findByRole('status')).toHaveTextContent('6 jours ouvrables, retour le 08/02/2027. Attention : il ne reste que 4 jours à prendre à cette date')
     await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
     await waitFor(() => expect(service.requestLeave.mock.calls[0][0]).toEqual({ employeeId: null, typeId: 't1', from: '2027-02-01', to: '2027-02-06', note: '' }))
     await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument())
@@ -140,8 +140,34 @@ describe('congés', () => {
     expect(within(screen.getByRole('list', { name: 'Congés de l’équipe' })).getAllByRole('listitem')).toHaveLength(1)
     expect(within(screen.getByRole('navigation', { name: 'Personnel' })).getByRole('link', { name: /Congés/ })).toHaveTextContent('1')
     await userEvent.type(screen.getByLabelText('Pourquoi'), 'Trop d’absents')
-    await userEvent.click(screen.getByRole('button', { name: 'Refuser' }))
+    await userEvent.click(within(screen.getByRole('form', { name: 'Refuser la demande' })).getByRole('button', { name: 'Refuser' }))
+    expect(await screen.findByText('Demande refusée.')).toBeInTheDocument()
     await waitFor(() => expect(service.decideLeave.mock.calls[0][0]).toMatchObject({ accept: false, note: 'Trop d’absents' }))
+  })
+
+  it('garde le refus de la base à l’écran quand la demande a quitté la liste', async () => {
+    let mine = [leave()]
+    service.listLeaves.mockImplementation(async ({ own }) => (own ? [] : mine))
+    service.decideLeave.mockImplementation(async () => { mine = []; throw new ServiceError('Cette demande a déjà reçu une réponse.', '22023') })
+    renderAs(RH, '/personnel/conges')
+    await userEvent.click(await screen.findByRole('button', { name: 'Accepter' }))
+    expect(await screen.findByText('Aucune demande n’attend votre réponse.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('déjà reçu une réponse')
+  })
+
+  it('prolonge un arrêt, mais pas un congé annuel', async () => {
+    service.listLeaves.mockImplementation(async ({ own }) => (own ? [] : [leave({ status: 'APPROVED', can_answer: false, category: 'SICK', type_name: 'Maladie', end_date: '2027-02-06', worked_days: 1 })]))
+    service.changeLeaveEnd.mockResolvedValue()
+    renderAs(RH, '/personnel/conges')
+    await userEvent.click(await screen.findByRole('button', { name: 'En attente' }))
+    await userEvent.click(screen.getByRole('button', { name: /Absents/ }))
+    expect(await screen.findByText(/a pointé 1 jour pendant/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Changer la fin' }))
+    fireEvent.change(screen.getByLabelText('Nouveau dernier jour d’absence'), { target: { value: '2027-02-10' } })
+    await userEvent.type(screen.getByLabelText(/^Pourquoi/), 'Prolongé')
+    await userEvent.click(within(screen.getByRole('form', { name: 'Changer la fin' })).getByRole('button', { name: 'Changer la fin' }))
+    await waitFor(() => expect(service.changeLeaveEnd.mock.calls[0][0]).toEqual({ id: 'l1', end: '2027-02-10', reason: 'Prolongé', updatedAt: 'v7' }))
+    expect(await screen.findByText('Absence prolongée.')).toBeInTheDocument()
   })
 
   it('relève un solde inconnu', async () => {
@@ -163,7 +189,7 @@ describe('heures supplémentaires', () => {
     renderAs(RH, '/personnel/heures-sup')
     await userEvent.click(await screen.findByRole('button', { name: 'Accepter les heures de Accueil Awa' }))
     expect(service.listOvertime.mock.calls[0][0]).toEqual({ facilityId: 'f1', monday: '2026-12-14' })
-    await waitFor(() => expect(service.decideOvertime.mock.calls[0][0]).toEqual({ employeeId: 'e2', monday: '2026-12-14', accept: true, note: '', total: 120 }))
+    await waitFor(() => expect(service.decideOvertime.mock.calls[0][0]).toEqual({ employeeId: 'e2', monday: '2026-12-14', accept: true, note: '', minutes: [120, 0, 0, 0, 0], version: null }))
     expect(screen.queryByRole('button', { name: 'Accepter les heures de Tossou Prosper' })).not.toBeInTheDocument()
     expect(screen.getByText(/Plus de 60 heures/)).toBeInTheDocument()
   })

@@ -1,9 +1,13 @@
 import { formatDate } from '@/core/format/dates'
 import type { Absence, DayUnit, Leave, LeaveStatus, OvertimeState } from '../types'
 
-export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
-  REQUESTED: 'Attend le responsable', MANAGER_OK: 'Attend les RH', APPROVED: 'Accepté', REFUSED: 'Refusé', CANCELLED: 'Annulé',
-}
+const CLOSED_LABELS: Partial<Record<LeaveStatus, string>> = { APPROVED: 'Accepté', REFUSED: 'Refusé', CANCELLED: 'Annulé' }
+/** Où en est la demande, et de qui elle dépend. */
+export const statusText = (l: Pick<Leave, 'status' | 'manager_name' | 'for_direction'>) =>
+  CLOSED_LABELS[l.status] ?? (l.status === 'REQUESTED' && l.manager_name ? 'Attend le responsable' : l.for_direction ? 'Attend la direction' : 'Attend les RH')
+/** Congé annuel et permissions ont une durée fixe : le reste se prolonge. */
+export const canExtend = (l: Pick<Leave, 'category'>) => l.category !== 'ANNUAL' && l.category !== 'FAMILY'
+
 export const LEAVE_STATUS_TONES = { REQUESTED: 'amber', MANAGER_OK: 'amber', APPROVED: 'green', REFUSED: 'red', CANCELLED: 'slate' } as const
 
 export const OVERTIME_LABELS: Record<OvertimeState, string> = {
@@ -31,6 +35,12 @@ export const isAbsent = (absences: Absence[], employeeId: string, day: string) =
 
 /** Justificatif demandé et pas encore reçu. */
 export const awaitsProof = (l: Pick<Leave, 'needs_proof' | 'proof_received_on' | 'status'>) => l.needs_proof && l.proof_received_on === null && l.status !== 'REFUSED' && l.status !== 'CANCELLED'
+
+/** Solde du jour, congés déjà acceptés à part. */
+export function balanceText({ balance, reserved }: { balance: number; reserved: number }): string {
+  const left = balance < 0 ? `${daysText(-balance)} pris en trop` : daysText(balance)
+  return reserved > 0 ? `${left}, dont ${daysText(reserved)} déjà réservé${reserved >= 2 ? 's' : ''}` : left
+}
 
 /** Jours et demi-jours, virgule ou point ; null si ce n'est pas un nombre lisible. */
 export function parseDays(text: string): number | null {

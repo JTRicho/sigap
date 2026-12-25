@@ -3,11 +3,12 @@ import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { Loaded } from '@/modules/accounting/components/Parts'
+import { addDays } from '@/modules/appointments/components/appointmentDisplay'
 import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { useHolidays, useLeaveTypes, usePrepareHolidays, useSaveHoliday, useSaveLeaveType } from '../hooks/useLeave'
 import type { Holiday, LeaveType } from '../types'
 import { durationInDays } from './leaveDisplay'
-import { FORM, Section } from './Parts'
+import { FORM, Reveal, Section } from './Parts'
 import { useSubmit } from './useSubmit'
 
 function LeaveTypeForm({ type, onDone }: { type: LeaveType | null; onDone: () => void }) {
@@ -20,7 +21,7 @@ function LeaveTypeForm({ type, onDone }: { type: LeaveType | null; onDone: () =>
     <form noValidate aria-label={t ? `Modifier ${t.name}` : 'Nouvelle permission'} className={FORM} onSubmit={(e) => {
       e.preventDefault()
       const max = d.max === '' ? null : Number(d.max)
-      void submit(!d.name.trim() ? 'Donnez un nom.' : (max === null && !t) || max === 0 || (max ?? 1) > 366 ? 'La durée va de 1 à 366 jours.' : null, async () => {
+      void submit(!d.name.trim() ? 'Donnez un nom.' : (max === null && (!t || t.max_days !== null)) || max === 0 || (max ?? 1) > 366 ? 'La durée va de 1 à 366 jours.' : null, async () => {
         await save.mutateAsync({ id: t?.id ?? null, name: d.name, maxDays: max, needsProof: d.proof, isActive: d.active, updatedAt: t?.updated_at ?? null })
         onDone()
       })
@@ -49,7 +50,7 @@ export function LeaveTypes({ canManage }: { canManage: boolean }) {
       <Loaded query={query}>
         {(rows) => (
           <>
-            {open !== null && <LeaveTypeForm key={open} type={rows.find((t) => t.id === open) ?? null} onDone={() => setOpen(null)} />}
+            {open !== null && <Reveal on={open}><LeaveTypeForm key={open} type={rows.find((t) => t.id === open) ?? null} onDone={() => setOpen(null)} /></Reveal>}
             <ul aria-label="Types d’absence" className="max-w-4xl text-sm">
               {rows.map((t) => (
                 <li key={t.id} className="flex items-baseline gap-2 border-b border-slate-100 py-1.5">
@@ -95,7 +96,8 @@ function HolidayForm({ holiday, onDone }: { holiday: Holiday | null; onDone: () 
 }
 
 export function Holidays({ canManage }: { canManage: boolean }) {
-  const [year, setYear] = useState(() => Number(todayIso().slice(0, 4)))
+  const current = Number(todayIso().slice(0, 4))
+  const [year, setYear] = useState(current)
   const query = useHolidays({ from: `${year}-01-01`, to: `${year}-12-31` })
   const prepare = usePrepareHolidays()
   const [open, setOpen] = useState<string | null>(null)
@@ -114,13 +116,14 @@ export function Holidays({ canManage }: { canManage: boolean }) {
       <Loaded query={query}>
         {(rows) => (
           <>
-            {open !== null && <HolidayForm key={open} holiday={rows.find((h) => h.id === open) ?? null} onDone={() => setOpen(null)} />}
-            {rows.length === 0 && <p className="text-slate-600">Aucun jour férié noté. {canManage && <Button variant="outline" disabled={prepare.isPending} onClick={() => prepare.mutate(year)}>Remplir les fêtes à date connue</Button>}</p>}
+            {open !== null && <Reveal on={open}><HolidayForm key={open} holiday={rows.find((h) => h.id === open) ?? null} onDone={() => setOpen(null)} /></Reveal>}
+            {rows.length === 0 && <p className="text-slate-600">Aucun jour férié noté.</p>}
+            {canManage && year >= current - 1 && year <= current + 2 && !rows.some((h) => h.holiday_date === `${year}-01-01`) && <Button variant="outline" disabled={prepare.isPending} onClick={() => prepare.mutate(year)}>Remplir les fêtes à date connue</Button>}
             <ul aria-label="Jours fériés" className="max-w-4xl text-sm">
               {rows.map((h) => (
                 <li key={h.id} className="flex items-baseline gap-2 border-b border-slate-100 py-1.5">
                   <span className="w-24">{formatDate(h.holiday_date)}</span><span className="font-medium">{h.name}</span>{!h.is_active && <Badge tone="slate">Travaillé</Badge>}
-                  {canManage && <button type="button" className="ml-auto text-(--mod) underline" aria-label={`Modifier ${h.name}`} onClick={() => setOpen(h.id)}>Modifier</button>}
+                  {canManage && h.holiday_date >= addDays(todayIso(), -60) && <button type="button" className="ml-auto text-(--mod) underline" aria-label={`Modifier ${h.name}`} onClick={() => setOpen(h.id)}>Modifier</button>}
                 </li>
               ))}
             </ul>
