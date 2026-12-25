@@ -16,9 +16,12 @@ import { PayrollRunPage } from './pages/PayrollRunPage'
 import { PayslipPage } from './pages/PayslipPage'
 import { PlanningPage } from './pages/PlanningPage'
 import { ProposalsPage } from './pages/ProposalsPage'
+import { ProviderSessionsPage } from './pages/ProviderSessionsPage'
+import { ProvidersPage } from './pages/ProvidersPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { StaffPage } from './pages/StaffPage'
 import { StaffPaymentsPage } from './pages/StaffPaymentsPage'
+import { StatementsPage } from './pages/StatementsPage'
 
 const RECORDS = 'les dossiers du personnel'
 
@@ -47,6 +50,9 @@ export const hrRoutes: RouteObject = {
     { path: 'paie/:runId', element: <RequirePermission anyOf={['hr.view_salary']} what="la paie"><PayrollRunPage /></RequirePermission> },
     { path: 'avances', element: <AdvancesPage /> },
     { path: 'paiements', element: <RequirePermission anyOf={['hr.view_salary', 'hr.pay_salaries']} what="les paiements du personnel"><StaffPaymentsPage /></RequirePermission> },
+    { path: 'prestataires', element: <RequirePermission anyOf={['hr.view_salary', 'hr.pay_salaries']} what="les vacations des prestataires"><ProvidersPage /></RequirePermission> },
+    { path: 'prestataires/:employeeId/:month', element: <RequirePermission anyOf={['hr.view_salary', 'hr.pay_salaries']} what="les vacations des prestataires"><ProviderSessionsPage /></RequirePermission> },
+    { path: 'etats', element: <RequirePermission anyOf={['hr.view_salary', 'hr.pay_salaries']} what="les états de la CNSS et des impôts"><StatementsPage /></RequirePermission> },
     { path: 'alertes', element: <RequirePermission anyOf={['hr.view']} what={RECORDS}><AlertsPage /></RequirePermission> },
     { path: 'reglages', element: <RequirePermission anyOf={['hr.view']} what="les réglages du personnel"><SettingsPage /></RequirePermission> },
   ],

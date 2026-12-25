@@ -131,6 +131,8 @@ export function issueText(i: InvoiceIssue): string {
     case 'ALREADY_REFUSED': return i.detail ? `Ressemble à une facture déjà refusée : ${i.detail}` : 'Ressemble à une facture déjà refusée dans un autre établissement.'
     case 'ALREADY_APPROVED': return i.detail ? `Ressemble à une facture dont le bon à payer a été retiré : ${i.detail}. A-t-elle déjà été payée ?`
       : 'Ressemble à une facture d’un autre établissement, dont le bon à payer a été retiré.'
+    case 'SESSIONS': return `Vacations de ${i.detail} : ${n(i.actual)} facturées en tout, pour ${n(i.expected)} pointées.`
+    case 'SESSION_AMOUNT': return `Vacations de ${i.detail} : ${f(i.actual)} facturés en tout, au lieu de ${f(i.expected)} au tarif du contrat.`
     default: return 'Écart à vérifier.'
   }
 }

@@ -4,6 +4,7 @@ import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
+import { addDays } from '@/modules/appointments/components/appointmentDisplay'
 import { Hint, Loaded } from '@/modules/accounting/components/Parts'
 import { Badge, ErrorText, ViewSwitch } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
@@ -18,8 +19,8 @@ import { FORM, HrPage, Reveal } from '../components/Parts'
 import { monthText } from '../components/payrollDisplay'
 import { checkStaffPayment, DUE_LABELS, dueDetail, dueName, inView, methodsFor, readyLabel, staffNextStep, type PaymentsView, type StaffPaymentDraft } from '../components/staffPayDisplay'
 import { useSubmit } from '../components/useSubmit'
-import { useCancelStaffPayment, useCompleteStaffPayment, useDues, useRecordStaffPayment, useReturnStaffPaymentLine, useSignStaffPayment, useStaffPayments } from '../hooks/useStaffPay'
-import type { DueKind, StaffDue, StaffPayment, StaffPaymentLine } from '../types'
+import { useCancelStaffPayment, useCompleteStaffPayment, useDues, useRecordStaffPayment, useReturnStaffPaymentLine, useSettledDues, useSettleDues, useSignStaffPayment, useStaffPayments, useUnsettleDue } from '../hooks/useStaffPay'
+import type { DueKind, SettledDue, StaffDue, StaffPayment, StaffPaymentLine } from '../types'
 
 const KINDS: DueKind[] = ['SALARY', 'ADVANCE', 'CNSS', 'TAX']
 const total = (rows: { amount: number }[]) => rows.reduce((sum, r) => sum + r.amount, 0)
@@ -60,41 +61,101 @@ function PrepareForm({ facilityId, kind, chosen, onDone }: { facilityId: string;
   )
 }
 
+/** Payé avant le départ de la comptabilité : rien à écrire, mais la ligne ne doit plus rester à payer. */
+function SettleForm({ facilityId, kind, chosen, startDate, onDone }: { facilityId: string; kind: DueKind; chosen: StaffDue[]; startDate: string; onDone: () => void }) {
+  const [date, setDate] = useState('')
+  const [reason, setReason] = useState('')
+  const settle = useSettleDues()
+  const { error, submit } = useSubmit()
+  const message = error ?? settle.error?.message
+  return (
+    <form noValidate aria-label="Déjà payé" className={FORM} onSubmit={(e) => {
+      e.preventDefault()
+      const problem = !date || date >= startDate ? `Indiquez une date d’avant le ${formatDate(startDate)}, départ de la comptabilité.` : !reason.trim() ? 'Indiquez comment c’était payé.' : null
+      void submit(problem, async () => { await settle.mutateAsync({ facilityId, kind, targets: chosen.map((c) => c.target_id), paidOn: date, reason }); onDone() })
+    }}>
+      <p>Déjà payé : <strong>{formatFcfa(total(chosen))}</strong>. Aucune écriture ne passera : ce paiement est déjà dans les soldes de départ de la comptabilité.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label="Payé le" type="date" max={addDays(startDate, -1)} value={date} onChange={(e) => setDate(e.target.value)} />
+        <TextField label="Comment" placeholder="ex. virement du 28, relevé de banque" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
+      {message && <ErrorText>{message}</ErrorText>}
+      <div className="flex gap-2"><Button type="submit" variant="module" disabled={settle.isPending}>{settle.isPending ? 'Envoi…' : 'Noter comme déjà payé'}</Button><Button variant="outline" disabled={settle.isPending} onClick={onDone}>Revenir</Button></div>
+    </form>
+  )
+}
+
+function SettledRow({ due: d }: { due: SettledDue }) {
+  const undo = useUnsettleDue()
+  const { submit } = useSubmit()
+  const what = `${d.employee_name ?? DUE_LABELS[d.kind]}, ${monthText(d.month)}`
+  return (
+    <li className="space-y-1 py-2 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1"><span className="font-medium">{what}</span><span className="font-semibold whitespace-nowrap">{formatFcfa(d.amount)}</span><span>Payé le {formatDate(d.paid_on)} : {d.reason}</span>
+        {d.can_undo && <Button variant="outline" aria-label={`Remettre à payer : ${what}`} disabled={undo.isPending} onClick={() => void submit(null, () => undo.mutateAsync(d.id))}>{undo.isPending ? 'Envoi…' : 'Remettre à payer'}</Button>}</div>
+      <p className="text-xs text-slate-600">Noté par {d.recorded_by_name ?? '—'}, le {formatDayTime(d.recorded_at)}.</p>
+      {undo.isError && <ErrorText>{undo.error.message}</ErrorText>}
+    </li>
+  )
+}
+
+function Settled({ facilityId }: { facilityId: string }) {
+  const query = useSettledDues(facilityId)
+  if (query.isError) return <ErrorText>Paiements d’avant la comptabilité : {query.error.message}</ErrorText>
+  if (!query.data || query.data.length === 0) return null
+  return (
+    <details className="max-w-4xl">
+      <summary className="cursor-pointer text-sm text-(--mod) underline">Payé avant la comptabilité ({query.data.length})</summary>
+      <ul aria-label="Payé avant la comptabilité" className="divide-y divide-slate-200">{query.data.map((d) => <SettledRow key={d.id} due={d} />)}</ul>
+    </details>
+  )
+}
+
 /** Ce qui est dû, par sorte ; on coche, puis on prépare. */
 function Dues({ facilityId, onPrepared }: { facilityId: string; onPrepared: () => void }) {
   const pays = useCan('hr.pay_salaries')
+  const validates = useCan('accounting.validate')
   const query = useDues(facilityId)
   const settings = useSettings()
   const [kind, setKind] = useState<DueKind>('SALARY')
   const [checked, setChecked] = useState<string[]>([])
-  const [preparing, setPreparing] = useState(false)
+  const [form, setForm] = useState<'PAY' | 'SETTLE' | null>(null)
+  const preparing = form !== null
+  const startDate = settings.data?.start_date
   return (
     <Loaded query={query}>
       {(all) => {
         const rows = all.filter((d) => d.kind === kind)
         const payable = rows.filter((d) => !d.is_stopped)
         const chosen = payable.filter((d) => checked.includes(d.target_id))
+        // Une paie d'avant le départ a pu être payée hors de SIGAP : le directeur financier le dit.
+        const older = startDate !== undefined && kind !== 'ADVANCE' && rows.some((d) => d.month !== null && d.month < startDate)
+        const settles = validates && older
+        const ticks = pays || settles
         const everyone = payable.length > 0 && chosen.length === payable.length
         return (
           <div className="space-y-3">
             {pays && settings.data === null && <p className="text-sm text-red-800">La comptabilité n’est pas démarrée : aucun paiement ne peut être préparé. Le directeur financier la démarre dans « Comptabilité », « Mois et réglages ».</p>}
-            <ViewSwitch label="Ce qui est à payer" value={kind} onChange={(k) => { setKind(k); setChecked([]); setPreparing(false) }}
+            <ViewSwitch label="Ce qui est à payer" value={kind} onChange={(k) => { setKind(k); setChecked([]); setForm(null) }}
               options={KINDS.map((k) => { const n = all.filter((d) => d.kind === k).length; return { value: k, label: n > 0 ? `${DUE_LABELS[k]} (${n})` : DUE_LABELS[k] } })} />
             {rows.length === 0 ? <p className="text-slate-600">Rien à payer ici : tout est payé ou en cours de paiement{kind === 'ADVANCE' ? ', ou aucune avance n’est accordée' : ', ou aucune paie n’est validée'}.</p> : (
               <>
-                {preparing && <Reveal on={kind}><PrepareForm facilityId={facilityId} kind={kind} chosen={chosen} onDone={() => { setPreparing(false); setChecked([]); onPrepared() }} /></Reveal>}
-                {pays && !preparing && <Button variant="module" disabled={chosen.length === 0} onClick={() => setPreparing(true)}>{chosen.length === 0 ? 'Cochez ce que vous payez' : `Préparer le paiement de ${formatFcfa(total(chosen))}`}</Button>}
+                {preparing && <Reveal on={kind}>{form === 'PAY' ? <PrepareForm facilityId={facilityId} kind={kind} chosen={chosen} onDone={() => { setForm(null); setChecked([]); onPrepared() }} />
+                  : <SettleForm facilityId={facilityId} kind={kind} chosen={chosen} startDate={startDate as string} onDone={() => { setForm(null); setChecked([]) }} />}</Reveal>}
+                {pays && !preparing && <Button variant="module" disabled={chosen.length === 0} onClick={() => setForm('PAY')}>{chosen.length === 0 ? 'Cochez ce que vous payez' : `Préparer le paiement de ${formatFcfa(total(chosen))}`}</Button>}
+                {older && pays && !validates && <p className="max-w-3xl text-sm text-slate-700">Déjà payé avant le {formatDate(startDate)}, départ de la comptabilité ? Ne le préparez pas : le directeur financier le note ici, dans « Paiements ».</p>}
+                {settles && !preparing && <Button variant="outline" disabled={chosen.length === 0} onClick={() => setForm('SETTLE')}>{chosen.length === 0 ? `Cochez ce qui était payé avant le ${formatDate(startDate)}` : 'Déjà payé avant la comptabilité…'}</Button>}
                 <table aria-label={DUE_LABELS[kind]} className="w-full max-w-3xl text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-600">
-                      {pays && <th className="w-8 py-2"><input type="checkbox" className="size-4" aria-label="Tout cocher" disabled={preparing} checked={everyone} onChange={() => setChecked(everyone ? [] : payable.map((r) => r.target_id))} /></th>}
+                      {ticks && <th className="w-8 py-2"><input type="checkbox" className="size-4" aria-label="Tout cocher" disabled={preparing} checked={everyone} onChange={() => setChecked(everyone ? [] : payable.map((r) => r.target_id))} /></th>}
                       <th className="py-2 pr-3 font-medium">{kind === 'SALARY' || kind === 'ADVANCE' ? 'Personne' : 'À payer'}</th><th className="py-2 pr-3 font-medium">Pour</th><th className="py-2 text-right font-medium">Montant</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((r) => (
                       <tr key={r.target_id} className="border-b border-slate-100">
-                        {pays && <td className="py-1.5"><input type="checkbox" className="size-4" aria-label={`Payer ${dueName(r)}, ${dueDetail(r)}`} disabled={preparing || r.is_stopped} checked={!r.is_stopped && checked.includes(r.target_id)}
+                        {ticks && <td className="py-1.5"><input type="checkbox" className="size-4" aria-label={`${pays ? 'Payer' : 'Choisir'} ${dueName(r)}, ${dueDetail(r)}`} disabled={preparing || r.is_stopped} checked={!r.is_stopped && checked.includes(r.target_id)}
                           onChange={(e) => setChecked((c) => (e.target.checked ? [...c, r.target_id] : c.filter((x) => x !== r.target_id)))} /></td>}
                         <td className="py-1.5 pr-3">{dueName(r)}{r.employee_number && <span className="ml-2 text-xs text-slate-600">{r.employee_number}</span>}</td>
                         <td className="py-1.5 pr-3">{r.is_stopped ? <span className="text-red-800">Départ noté ou contrat fini : ne la payez pas, la direction l’annule dans « Avances ».</span> : dueDetail(r)}</td>
@@ -102,10 +163,11 @@ function Dues({ facilityId, onPrepared }: { facilityId: string; onPrepared: () =
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot><tr className="font-semibold"><td colSpan={pays ? 3 : 2} className="py-2">Total</td><td className="py-2 text-right whitespace-nowrap">{formatFcfa(total(rows))}</td></tr></tfoot>
+                  <tfoot><tr className="font-semibold"><td colSpan={ticks ? 3 : 2} className="py-2">Total</td><td className="py-2 text-right whitespace-nowrap">{formatFcfa(total(rows))}</td></tr></tfoot>
                 </table>
               </>
             )}
+            <Settled facilityId={facilityId} />
           </div>
         )
       }}

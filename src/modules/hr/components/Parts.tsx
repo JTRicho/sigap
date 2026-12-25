@@ -23,6 +23,8 @@ const LINKS = [
   { to: '/personnel/paie', label: 'Paie', anyOf: ['hr.view_salary'] },
   { to: '/personnel/avances', label: 'Avances', anyOf: ['hr.self'] },
   { to: '/personnel/paiements', label: 'Paiements', anyOf: ['hr.view_salary', 'hr.pay_salaries'] },
+  { to: '/personnel/prestataires', label: 'Prestataires', anyOf: ['hr.view_salary', 'hr.pay_salaries'] },
+  { to: '/personnel/etats', label: 'États CNSS et impôts', anyOf: ['hr.view_salary', 'hr.pay_salaries'] },
   { to: '/personnel/alertes', label: 'À faire', anyOf: ['hr.view'] },
   { to: '/personnel/reglages', label: 'Réglages', anyOf: ['hr.view'] },
 ]
