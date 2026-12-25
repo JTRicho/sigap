@@ -220,8 +220,7 @@ begin
   return jsonb_build_object(
     'tasks', jsonb_build_array(
       (select app.dash_task('surgeries_to_schedule', count(*), count(*) filter (where s.urgency <> 'ELECTIVE'))
-       from public.surgeries s join public.patients p on p.id = s.patient_id and p.status <> 'DECEASED'
-       where s.facility_id = p_facility_id and s.status = 'REQUESTED'),
+       from public.surgeries s where s.facility_id = p_facility_id and s.status = 'REQUESTED'),
       app.dash_my_surgeries(p_facility_id),
       (select app.dash_task('operative_reports', count(*), count(*) filter (where s.patient_out_room_at < now() - interval '24 hours'),
                             (array_agg(s.id order by s.patient_out_room_at))[1])
@@ -241,7 +240,8 @@ begin
         -- Sur les interventions programmées ce mois dont l'heure est passée ; une demande jamais programmée ne compte pas.
         (select app.dash_figure('cancelled_surgery_rate', round(100.0 * count(*) filter (where c.status = 'CANCELLED') / nullif(count(*), 0)), null, count(*))
          from public.surgeries c
-         where c.facility_id = p_facility_id and c.surgeon_id = auth.uid() and c.planned_start_at >= w.month_start and c.planned_start_at <= now()),
+         where c.facility_id = p_facility_id and c.surgeon_id = auth.uid() and c.planned_start_at >= w.month_start and c.planned_start_at <= now()
+           and (c.aborted_reason is null or c.incision_at is not null)),
         app.dash_figure('room_duration',
                         round((percentile_cont(0.5) within group (order by extract(epoch from s.patient_out_room_at - s.patient_in_room_at) / 60)
                                filter (where s.patient_in_room_at >= w.month_start))::numeric),

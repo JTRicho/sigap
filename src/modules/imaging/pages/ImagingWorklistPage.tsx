@@ -9,7 +9,7 @@ import { imagingOrderPath } from '../components/imagingPaths'
 import { useImagingWorklist } from '../hooks/useImaging'
 import type { ImagingWorklistRow } from '../types'
 
-type Filter = 'perform' | 'today' | 'unpaid' | 'report' | 'done' | 'all'
+type Filter = 'perform' | 'today' | 'unpaid' | 'report' | 'write' | 'validate' | 'done' | 'all'
 
 const has = (r: ImagingWorklistRow, ...statuses: string[]) => r.items.some((i) => statuses.includes(i.status))
 const FILTERS: { key: Filter; label: string; test: (r: ImagingWorklistRow) => boolean }[] = [
@@ -18,6 +18,8 @@ const FILTERS: { key: Filter; label: string; test: (r: ImagingWorklistRow) => bo
   { key: 'today', label: 'Rendez-vous du jour', test: (r) => has(r, 'PENDING') && formatTimestampDate(r.scheduled_at) === formatDate(todayIso()) },
   { key: 'unpaid', label: 'Attendent le paiement', test: (r) => has(r, 'PENDING') && !r.can_perform },
   { key: 'report', label: 'Comptes rendus à faire', test: (r) => has(r, 'PERFORMED', 'REPORTED') },
+  { key: 'write', label: 'À écrire', test: (r) => has(r, 'PERFORMED') },
+  { key: 'validate', label: 'À valider', test: (r) => has(r, 'REPORTED') },
   { key: 'done', label: 'Terminées', test: (r) => r.status === 'COMPLETED' },
   { key: 'all', label: 'Toutes', test: () => true },
 ]
