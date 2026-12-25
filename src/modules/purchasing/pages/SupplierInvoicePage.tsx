@@ -167,7 +167,7 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
           <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Pour quoi</dt><dd>
             {i.purchase_order_id && <>Commande <Link className="text-(--mod) underline" to={`/achats/commandes/${i.purchase_order_id}`}>{i.order_number}</Link>{i.subject && ', '}</>}{i.subject}
             {!i.purchase_order_id && <span className="block text-xs text-slate-600">
-              {i.pharmacy_receipt ? `La pharmacie a noté la réception ${i.pharmacy_receipt}, avec ce numéro de facture. Cela ne prouve pas le montant : comparez avec la facture papier.` : 'Sans bon de commande : rien à quoi la comparer. Vérifiez qu’elle est bien due.'}
+              {i.pharmacy_receipt ? `La pharmacie a noté la réception ${i.pharmacy_receipt}, avec ce numéro de facture. Cela ne prouve pas le montant : comparez avec la facture papier.` : 'Sans bon de commande : vérifiez qu’elle est bien due.'}
             </span>}
           </dd></div>
           {i.notes && <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Remarques</dt><dd>{i.notes}</dd></div>}

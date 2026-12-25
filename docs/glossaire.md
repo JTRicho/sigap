@@ -350,6 +350,9 @@ Permissions `asset.` : `view` (comptable, directeur financier, directeur, audite
 | Taux de la paie | `payroll_rates` | CNSS, impôt sur les salaires (ITS), VPS, redevance ; datés au mois |
 | Avance sur salaire | `salary_advances`, `salary_advance_rules` | `REQUESTED` demandée, `APPROVED` accordée, `REFUSED`, `CANCELLED` ; limite en % du salaire de base, retenue sur une ou plusieurs paies |
 | Paiement du personnel | `staff_payments`, `staff_payment_lines` | numéro PP ; `SALARY` salaires, `ADVANCE` avance, `CNSS`, `TAX` impôts sur les salaires ; mêmes états qu'un paiement de fournisseur |
+| Payé avant la comptabilité | `staff_dues_settled` | salaire, CNSS ou impôts payés hors de SIGAP avant la date de départ ; noté par le directeur financier, sans écriture |
+| État CNSS, impôts ou annuel | `payroll_statement()` | calculé d'après les bulletins validés ; numéro d'employeur dans `payroll_employer` |
+| Facture d'un prestataire | `provider_invoices`, `provider_suppliers` | une facture de fournisseur (FF) reliée à la personne, au mois et au nombre de vacations ; écarts `SESSIONS` et `SESSION_AMOUNT` |
 | Salaire, heures | `contract_terms` | conditions d'un contrat : une augmentation ajoute une ligne au premier jour d'un mois ; `base_salary` : par mois, ou par vacation |
 | Prime fixe | `allowance_types`, `contract_allowances` | logement, transport… ; montant par mois |
 | Diplôme, ordre, certificat | `employee_qualifications` | `DIPLOMA`, `LICENSE`, `CERTIFICATE` ; `expires_on` : fin de validité |

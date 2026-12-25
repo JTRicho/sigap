@@ -94,6 +94,7 @@ beforeEach(() => {
   service.getAdvanceRules.mockResolvedValue({ max_percent: 50, max_months: 3 })
   service.listDues.mockResolvedValue([])
   service.listStaffPayments.mockResolvedValue([])
+  service.listSettledDues.mockResolvedValue([])
   vi.mocked(accountingService).getSettings.mockResolvedValue({ start_date: '2026-01-01' } as Awaited<ReturnType<typeof accountingService.getSettings>>)
   vi.mocked(treasuryService).listAccounts.mockResolvedValue([{ account_id: 'b1', account_number: '5211', account_name: 'Banque principale', balance: 0 }, { account_id: 'm1', account_number: '552', account_name: 'Mobile money', balance: 0 }])
 })

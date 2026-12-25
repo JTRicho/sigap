@@ -4431,6 +4431,26 @@ isOneToOne: false
       referencedColumns: ["id","facility_id"]
     }
                   ]
+                },"payroll_employer": {
+                  Row: {
+                    "cnss_number": string,"created_at": string,"created_by": string | null,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cnss_number": string,"created_at"?: string,"created_by"?: string | null,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "cnss_number"?: string,"created_at"?: string,"created_by"?: string | null,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "payroll_employer_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: true
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"payroll_inputs": {
                   Row: {
                     "amount": number,"created_at": string,"created_by": string | null,"employee_id": string,"facility_id": string,"id": string,"kind": string,"label": string,"organization_id": string,"removed_at": string | null,"run_id": string,"updated_at": string,"updated_by": string | null
@@ -5493,6 +5513,70 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"provider_invoices": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"employee_id": string,"facility_id": string,"month": string,"organization_id": string,"sessions": number,"supplier_invoice_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"employee_id": string,"facility_id": string,"month": string,"organization_id": string,"sessions": number,"supplier_invoice_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"facility_id"?: string,"month"?: string,"organization_id"?: string,"sessions"?: number,"supplier_invoice_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "provider_invoices_employee"
+      columns: ["employee_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "provider_invoices_invoice"
+      columns: ["supplier_invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "supplier_invoices"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "provider_invoices_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"provider_suppliers": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"employee_id": string,"organization_id": string,"supplier_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"employee_id": string,"organization_id": string,"supplier_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"organization_id"?: string,"supplier_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "provider_suppliers_employee"
+      columns: ["employee_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "employees"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "provider_suppliers_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "provider_suppliers_supplier"
+      columns: ["supplier_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "pharmacy_suppliers"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"public_holidays": {
                   Row: {
                     "created_at": string,"created_by": string | null,"holiday_date": string,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
@@ -6347,6 +6431,44 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "shift_types"
       referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"staff_dues_settled": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"facility_id": string,"id": string,"kind": string,"organization_id": string,"paid_on": string,"payslip_id": string | null,"reason": string,"run_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"kind": string,"organization_id": string,"paid_on": string,"payslip_id"?: string | null,"reason": string,"run_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"kind"?: string,"organization_id"?: string,"paid_on"?: string,"payslip_id"?: string | null,"reason"?: string,"run_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "staff_dues_settled_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "staff_dues_settled_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_dues_settled_payslip_id_fkey"
+      columns: ["payslip_id"]
+isOneToOne: false
+      referencedRelation: "payslips"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_dues_settled_run"
+      columns: ["run_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "payroll_runs"
+      referencedColumns: ["id","facility_id"]
     }
                   ]
                 },"staff_payment_lines": {
@@ -10341,6 +10463,11 @@ isOneToOne: false
               "amount": number,"can_cancel": boolean,"can_decide": boolean,"decided_at": string,"decided_by_name": string,"decision_note": string,"employee_id": string,"employee_name": string,"employee_number": string,"id": string,"is_stopped": boolean,"months": number,"paid_on": string,"payment_number": string,"payment_status": string,"reason": string,"repaid": number,"requested_at": string,"requested_by_name": string,"status": string
             }[]
                            },
+"list_settled_staff_dues":
+{ Args: { "p_facility_id": string }; Returns: {
+              "amount": number,"can_undo": boolean,"employee_name": string,"employee_number": string,"id": string,"kind": string,"month": string,"paid_on": string,"reason": string,"recorded_at": string,"recorded_by_name": string
+            }[]
+                           },
 "list_staff_payments":
 { Args: { "p_facility_id": string }; Returns: {
               "account_name": string,"amount": number,"can_cancel": boolean,"can_complete": boolean,"can_sign": boolean,"direction_at": string,"direction_name": string,"direction_required": boolean,"end_reason": string,"ended_at": string,"ended_by_name": string,"fees": number,"finance_at": string,"finance_name": string,"id": string,"kind": string,"lines": Json,"method": string,"notes": string,"paid_by_name": string,"paid_on": string,"payment_number": string,"received_by": string,"recorded_at": string,"recorded_by_name": string,"reference": string,"status": string,"subject": string
@@ -10899,6 +11026,9 @@ isOneToOne: false
               "calculated_at": string,"can_validate": boolean,"employees": number,"employer_cost": number,"gross": number,"id": string,"month": string,"net": number,"return_note": string,"status": string,"submitted_at": string,"submitted_by_name": string,"to_check": number,"to_fix": number,"validated_at": string,"validated_by_name": string
             }[]
                            },
+"payroll_statement":
+{ Args: { "p_facility_id": string,"p_from": string,"p_to": string }; Returns: Json
+                           },
 "perform_care":
 { Args: { "p_dose_given"?: string,"p_not_done_reason"?: string,"p_note"?: string,"p_order_id": string,"p_outcome": string,"p_override_reason"?: string,"p_performed_at"?: string,"p_planned_at"?: string,"p_product_source"?: string,"p_products"?: Json,"p_request_id"?: string,"p_result"?: string }; Returns: {
               "care_order_id": string,
@@ -11180,6 +11310,14 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"provider_months":
+{ Args: { "p_facility_id": string }; Returns: {
+              "amount": number,"employee_id": string,"employee_name": string,"employee_number": string,"has_supplier": boolean,"has_tax_id": boolean,"invoices": Json,"month": string,"same_name": boolean,"sessions": number,"unfinished": number
+            }[]
+                           },
+"provider_session_list":
+{ Args: { "p_employee_id": string,"p_month": string }; Returns: Json
+                           },
 "purchase_deliveries":
 { Args: { "p_facility_id": string }; Returns: {
               "can_receive": boolean,"description": string,"expected_on": string,"line_number": number,"order_date": string,"order_id": string,"order_item_id": string,"order_number": string,"quantity_left": number,"quantity_ordered": number,"quantity_received": number,"requester_name": string,"supplier_name": string,"unit_label": string
@@ -11840,6 +11978,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"record_provider_invoice":
+{ Args: { "p_aib"?: number,"p_due_date": string,"p_employee_id": string,"p_invoice_date": string,"p_month": string,"p_reference": string,"p_same_supplier"?: boolean,"p_sessions": number,"p_submission_id"?: string,"p_total": number }; Returns: string
+                           },
 "record_purchase_quote":
 { Args: { "p_delivery_days"?: number,"p_notes"?: string,"p_purchase_request_id": string,"p_quote_reference"?: string,"p_quoted_on"?: string,"p_supplier_id": string,"p_total_amount": number,"p_valid_until"?: string }; Returns: {
               "created_at": string,
@@ -14159,6 +14300,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"set_employer_cnss_number":
+{ Args: { "p_number": string }; Returns: undefined
+                           },
 "set_invoice_prior_authorization":
 { Args: { "p_invoice_id": string,"p_number": string }; Returns: {
               "admission_id": string | null,
@@ -14395,6 +14539,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"settle_staff_dues":
+{ Args: { "p_facility_id": string,"p_kind": string,"p_paid_on": string,"p_reason": string,"p_targets": (string)[] }; Returns: undefined
+                           },
 "sign_anesthesia_record":
 { Args: { "p_expected_updated_at": string,"p_surgery_id": string }; Returns: {
               "anesthesia_type": string | null,
@@ -15136,6 +15283,9 @@ isOneToOne: false
         isSetofReturn: true
       } },
 "unsettle_opening_document":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
+"unsettle_staff_due":
 { Args: { "p_id": string }; Returns: undefined
                            },
 "update_admission":

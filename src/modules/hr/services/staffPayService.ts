@@ -1,7 +1,7 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { PaymentMethod } from '@/modules/treasury/types'
-import type { AdvanceRoom, AdvanceRules, DueKind, SalaryAdvance, StaffDue, StaffPayment } from '../types'
+import type { AdvanceRoom, AdvanceRules, DueKind, PayrollStatement, ProviderMonth, ProviderSessions, SalaryAdvance, SettledDue, StaffDue, StaffPayment } from '../types'
 
 function check(error: Parameters<typeof toServiceError>[0] | null): void {
   if (error) throw toServiceError(error)
@@ -103,4 +103,70 @@ export async function returnStaffPaymentLine(input: { lineId: string; returnedOn
 export async function cancelStaffPayment(input: { id: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('cancel_staff_payment', { p_id: input.id, p_reason: input.reason })
   check(error)
+}
+
+// ------------------------------------------------------------------ payé avant la comptabilité
+
+export async function listSettledDues(facilityId: string): Promise<SettledDue[]> {
+  const { data, error } = await getSupabase().rpc('list_settled_staff_dues', { p_facility_id: facilityId })
+  check(error)
+  return data as unknown as SettledDue[]
+}
+
+export async function settleDues(input: { facilityId: string; kind: DueKind; targets: string[]; paidOn: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('settle_staff_dues', { p_facility_id: input.facilityId, p_kind: input.kind, p_targets: input.targets, p_paid_on: input.paidOn, p_reason: input.reason })
+  check(error)
+}
+
+export async function unsettleDue(id: string): Promise<void> {
+  const { error } = await getSupabase().rpc('unsettle_staff_due', { p_id: id })
+  check(error)
+}
+
+// ------------------------------------------------------------------ états et prestataires
+
+export async function getStatement(facilityId: string, from: string, to: string): Promise<PayrollStatement> {
+  const { data, error } = await getSupabase().rpc('payroll_statement', { p_facility_id: facilityId, p_from: from, p_to: to })
+  check(error)
+  return data as unknown as PayrollStatement
+}
+
+export async function saveEmployerNumber(number: string): Promise<void> {
+  const { error } = await getSupabase().rpc('set_employer_cnss_number', { p_number: number })
+  check(error)
+}
+
+export async function listProviderMonths(facilityId: string): Promise<ProviderMonth[]> {
+  const { data, error } = await getSupabase().rpc('provider_months', { p_facility_id: facilityId })
+  check(error)
+  return data as unknown as ProviderMonth[]
+}
+
+export async function getProviderSessions(employeeId: string, month: string): Promise<ProviderSessions> {
+  const { data, error } = await getSupabase().rpc('provider_session_list', { p_employee_id: employeeId, p_month: month })
+  check(error)
+  return data as unknown as ProviderSessions
+}
+
+export interface ProviderInvoiceInput {
+  employeeId: string
+  month: string
+  sessions: number
+  reference: string
+  invoiceDate: string
+  dueDate: string
+  total: number
+  aib: number
+  /** Vide : aucun fournisseur du même nom. */
+  sameSupplier: boolean | null
+  submissionId: string
+}
+
+export async function recordProviderInvoice(input: ProviderInvoiceInput): Promise<string> {
+  const { data, error } = await getSupabase().rpc('record_provider_invoice', {
+    p_employee_id: input.employeeId, p_month: input.month, p_sessions: input.sessions, p_reference: input.reference, p_invoice_date: input.invoiceDate, p_due_date: input.dueDate,
+    p_total: input.total, p_aib: input.aib, p_same_supplier: input.sameSupplier ?? undefined, p_submission_id: input.submissionId,
+  })
+  check(error)
+  return data as string
 }

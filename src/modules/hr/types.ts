@@ -580,3 +580,87 @@ export interface StaffPayment {
   can_complete: boolean
   can_cancel: boolean
 }
+
+/** Salaire, CNSS ou impôt payé avant le départ de la comptabilité. */
+export interface SettledDue {
+  id: string
+  kind: DueKind
+  employee_name: string | null
+  employee_number: string | null
+  month: string
+  amount: number
+  paid_on: string
+  reason: string
+  recorded_by_name: string | null
+  recorded_at: string
+  can_undo: boolean
+}
+
+// ------------------------------------------------------------------ états et prestataires
+
+export interface StatementAmounts {
+  gross: number
+  social_base: number
+  cnss: number
+  cnss_employer: number
+  cnss_family: number
+  cnss_accident: number
+  tax_base: number
+  tax: number
+  tv_fee: number
+  vps: number
+}
+
+export interface StatementRow extends StatementAmounts {
+  employee_id: string
+  name: string
+  number: string
+  cnss_number: string | null
+  tax_id: string | null
+  position: string
+  hire_date: string
+  departure_date: string | null
+  by_month: { month: string; gross: number; social_base: number }[]
+}
+
+export interface PayrollStatement {
+  employer: { name: string; tax_id: string | null; facility: string; address: string | null; phone: string | null; cnss_number: string | null }
+  months: { month: string; is_validated: boolean }[]
+  rows: StatementRow[]
+}
+
+export interface ProviderInvoice {
+  id: string
+  number: string
+  reference: string
+  status: 'TO_APPROVE' | 'APPROVED' | 'REFUSED'
+  sessions: number
+  total: number
+  paid: number
+}
+
+/** Un mois de vacations d'un prestataire. */
+export interface ProviderMonth {
+  employee_id: string
+  employee_name: string
+  employee_number: string
+  has_tax_id: boolean
+  month: string
+  sessions: number
+  amount: number
+  /** Arrivées sans départ pointé : elles ne comptent pas. */
+  unfinished: number
+  has_supplier: boolean
+  /** Un fournisseur porte déjà ce nom. */
+  same_name: boolean
+  invoices: ProviderInvoice[]
+}
+
+export interface ProviderSessions {
+  name: string
+  number: string
+  tax_id: string | null
+  position: string
+  month: string
+  sessions: { day: string; clocked_in_at: string; clocked_out_at: string; rate: number }[]
+}
