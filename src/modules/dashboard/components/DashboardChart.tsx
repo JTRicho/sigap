@@ -63,14 +63,12 @@ function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
 function Bars({ chart, text }: { chart: Chart; text: ChartText }) {
   const max = Math.max(...chart.points.map((p) => p.values[0]), 1)
   return (
-    <ul className="grid grid-cols-[minmax(0,auto)_minmax(6rem,1fr)] items-center gap-x-3 gap-y-2.5 text-sm">
+    <ul className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2.5 text-sm sm:grid-cols-[minmax(0,auto)_minmax(4rem,1fr)_auto]">
       {chart.points.map((p) => (
-        <li key={String(p.label)} className="col-span-2 grid grid-cols-subgrid items-center">
-          <span className="text-slate-700">{pointName(p, text)}</span>
-          <span className="flex items-center gap-2">
-            <span aria-hidden="true" style={{ width: `${(p.values[0] / max) * 70}%` }} className={`h-4 rounded-r-sm ${SERIES[0]}`} />
-            <span className="font-medium whitespace-nowrap text-slate-900">{formatValue(p.values[0], text.unit)}</span>
-          </span>
+        <li key={String(p.label)} className="col-span-full grid grid-cols-subgrid items-center">
+          <span className="text-slate-700 max-sm:col-span-full">{pointName(p, text)}</span>
+          <span aria-hidden="true" style={{ width: `${(p.values[0] / max) * 100}%` }} className={`h-4 rounded-r-sm ${SERIES[0]}`} />
+          <span className="font-medium whitespace-nowrap text-slate-900 tabular-nums">{formatValue(p.values[0], text.unit)}</span>
         </li>
       ))}
     </ul>

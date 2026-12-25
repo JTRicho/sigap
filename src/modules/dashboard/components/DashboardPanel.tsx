@@ -105,7 +105,10 @@ export function DashboardPanel({ facilityId }: { facilityId: string }) {
             </section>
           )}
           <section aria-labelledby="chiffres">
-            <h3 id="chiffres" className="mb-2 font-semibold text-(--mod)">Chiffres clés</h3>
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
+              <h3 id="chiffres" className="font-semibold text-(--mod)">Chiffres clés</h3>
+              {!isError && <p className="text-xs text-slate-600">À jour à {clock(data.computed_at)}</p>}
+            </div>
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
               <dl className="grid auto-rows-fr grid-cols-1 gap-3 min-[30rem]:grid-cols-2">
                 {data.figures.map((f) => <FigureTile key={f.key} figure={f} />)}
