@@ -237,7 +237,7 @@ set local test.role = 'MEDECIN_CHEF';
 select is(pg_temp.role(), 'MEDECIN_CHEF', 'le médecin-chef a son tableau de bord');
 select is((select string_agg(f ->> 'key', ' ') from jsonb_array_elements(pg_temp.board() -> 'figures') f), 'consultations_month bed_occupancy stay_length deaths_month', 'aucun chiffre d''argent');
 select throws_ok($$ select public.dashboard(pg_temp.fac(), 'DIRECTEUR_FINANCIER') $$, '42501', null, 'il ne peut pas demander le tableau des finances');
-select is(pg_temp.task('waivers_to_decide'), '2/1', 'dispenses à décider : un nombre, sans montant');
+select is(pg_temp.task('waivers_to_decide'), null, 'aucune dispense à décider : ce n''est plus son rôle');
 select is(pg_temp.parts('unsigned_reports'), 'CONSULTATIONS=1 ANESTHESIA=1 → CONSULTATIONS', 'comptes rendus de plus de 24 h, tous médecins');
 select is(pg_temp.fig('consultations_month'), '1/1/-', 'consultations signées du mois');
 select is(pg_temp.fig('stay_length'), '3/-/2', 'séjours terminés ce mois : 4 et 2 jours');

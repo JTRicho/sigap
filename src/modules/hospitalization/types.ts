@@ -153,7 +153,8 @@ export interface StayBilling {
   total_nights: number
   unbilled_nights: number
   unbilled_cares: number
-  amount_due: number
+  /** null : il reste à payer, mais la somme n'est pas montrée à cette personne (médecin-chef). */
+  amount_due: number | null
   mismatched_nights: number
   mismatched_cares: number
 }

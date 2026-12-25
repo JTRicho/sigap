@@ -103,6 +103,7 @@ describe('dossier des urgences : affichage', () => {
     expect(billingText({ status: 'TO_BILL', unbilled_consultation: true, unbilled_cares: 2, amount_due: 0, mismatched_cares: 0 }))
       .toBe('À passer à la caisse : la consultation d’urgence et 2 soins')
     expect(billingText({ status: 'SETTLED', unbilled_consultation: false, unbilled_cares: 0, amount_due: 0, mismatched_cares: 1 })).toMatch(/à vérifier/)
+    expect(billingText({ status: 'DUE', unbilled_consultation: false, unbilled_cares: 0, amount_due: null, mismatched_cares: 0 })).toBe('Une facture reste à payer')
   })
   it('ne laisse pas l’infirmier décider ni prescrire', async () => {
     service.listCares.mockResolvedValue([care()])

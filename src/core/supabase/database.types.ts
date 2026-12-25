@@ -6157,14 +6157,14 @@ isOneToOne: false
                   ]
                 },"role_permissions": {
                   Row: {
-                    "permission_id": string,"role_id": string
+                    "permission_id": string,"role_id": string,"withheld_by_role_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "permission_id": string,"role_id": string
+                    "permission_id": string,"role_id": string,"withheld_by_role_id"?: string | null
                   }
                   Update: {
-                    "permission_id"?: string,"role_id"?: string
+                    "permission_id"?: string,"role_id"?: string,"withheld_by_role_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -6176,6 +6176,12 @@ isOneToOne: false
     },{
       foreignKeyName: "role_permissions_role_id_fkey"
       columns: ["role_id"]
+isOneToOne: false
+      referencedRelation: "roles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "role_permissions_withheld_by_role_id_fkey"
+      columns: ["withheld_by_role_id"]
 isOneToOne: false
       referencedRelation: "roles"
       referencedColumns: ["id"]

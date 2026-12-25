@@ -346,7 +346,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
             <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{quoteReady ? formatFcfa(toPay) : 'Calcul…'}</p>
           </div>
           <p className="text-sm text-slate-700">
-            La facture est enregistrée sans encaissement. Un responsable (médecin-chef, directeur ou directeur
+            La facture est enregistrée sans encaissement. Un responsable (directeur ou directeur
             financier) accorde tout ou partie, ou refuse. Le patient attend sa décision.
           </p>
           <WaiverFields draft={waiver} onChange={setWaiver} disabled={askWaiver.isPending} />

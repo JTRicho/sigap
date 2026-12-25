@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(91);
+select plan(94);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -132,6 +132,19 @@ select throws_like($$select pg_temp.pay('HOUNKPÈ', 15000, 15000, 'c0000000-0000
 select lives_ok($$select public.request_admission_waiver((pg_temp.adm('HOUNKPÈ')).id, 'INDIGENT', 'Famille sans ressources', 30000)$$, 'dispense demandée sur les nuits');
 select is(pg_temp.lines('HOUNKPÈ'), 'NUIT-COMMUNE x2, NUIT-INDIV x1', 'une ligne par catégorie');
 select is(pg_temp.state('HOUNKPÈ'), 'WAIVER_PENDING:0:30000:0', 'dispense en attente');
+select pg_temp.login(13);
+select is(b ->> 'status' || ':' || coalesce(b ->> 'amount_due', 'cachée'), 'WAIVER_PENDING:cachée', 'le médecin-chef voit l''état du paiement, pas la somme') from public.admission_billing((pg_temp.adm('HOUNKPÈ')).id) b;
+reset role;
+insert into public.user_roles (user_id, role_id, facility_id)
+select '00000000-0000-4000-8000-000000001013', r.id, pg_temp.fac() from public.roles r where r.code = 'DIRECTEUR';
+set local role authenticated;
+select ok((public.admission_billing((pg_temp.adm('HOUNKPÈ')).id) ->> 'amount_due')::int > 0, 'sauf s''il est aussi directeur');
+reset role;
+delete from public.user_roles ur using public.roles r where r.id = ur.role_id and r.code = 'DIRECTEUR' and ur.user_id = '00000000-0000-4000-8000-000000001013';
+set local role authenticated;
+select pg_temp.login(5);
+select ok((public.admission_billing((pg_temp.adm('HOUNKPÈ')).id) ->> 'amount_due')::int > 0, 'un autre médecin voit la somme');
+select pg_temp.login(4);
 select pg_temp.login(16);
 select throws_like($$select public.undo_admission((pg_temp.adm('HOUNKPÈ')).id, (pg_temp.adm('HOUNKPÈ')).updated_at, 'x')$$, '%déjà facturés%',
                    'un séjour facturé ne s''annule plus');

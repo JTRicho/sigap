@@ -150,7 +150,7 @@ function RecentDecisions() {
   )
 }
 
-/** Dispenses de paiement : décisions des responsables (médecin-chef, directeur, directeur financier). */
+/** Dispenses de paiement : décisions des responsables (directeur, directeur financier). */
 export function WaiversPage() {
   const { user } = useAuth()
   const pending = usePendingWaivers()

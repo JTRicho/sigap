@@ -266,7 +266,6 @@ begin
   v_from := app.org_day_start(v_org, w.today - 29);
   return jsonb_build_object(
     'tasks', jsonb_build_array(
-      app.dash_waivers_to_decide(p_facility_id),
       -- Même point de départ que pour chaque médecin : début de la consultation, sortie de salle, examen réalisé.
       app.dash_parts('unsigned_reports', jsonb_build_array(
         (select app.dash_task('CONSULTATIONS', count(*)) from public.consultations c

@@ -185,10 +185,10 @@ select is(public.surgery_billing(pg_temp.sid('DOSSOU')),
           'le chirurgien voit que le forfait est payé');
 select is(public.surgery_billing(pg_temp.sid('HOUNKPÈ')) ->> 'status', 'DUE', 'forfait en attente de dispense : à payer');
 
-select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
 select lives_ok($$select public.decide_invoice_waiver(w.id, true, 150000, 'Accordé')
                   from public.invoice_waivers w where w.invoice_id = (pg_temp.inv('HOUNKPÈ')).id$$,
-                'le médecin-chef accorde la dispense totale');
+                'le directeur accorde la dispense totale');
 select pg_temp.login('00000000-0000-4000-8000-000000001006');
 select is(public.surgery_billing(pg_temp.sid('HOUNKPÈ')) ->> 'status', 'PAID', 'dispense totale : forfait réglé');
 
@@ -267,7 +267,7 @@ select lives_ok($$select public.request_surgery_waiver(pg_temp.sid('KPADONOU'), 
 select pg_temp.login('00000000-0000-4000-8000-000000001006');
 select lives_ok($$select public.cancel_surgery(pg_temp.sid('KPADONOU'), 'Patiente transférée')$$,
                 'l''intervention est annulée ensuite');
-select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
 select throws_ok($$select public.decide_invoice_waiver(w.id, true, 60000, 'Accordé')
                    from public.invoice_waivers w where w.invoice_id = (pg_temp.inv('KPADONOU')).id$$, '22023',
                  'Cette intervention a été annulée : son forfait ne s''encaisse plus. Le directeur financier annule la facture.',

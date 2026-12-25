@@ -13,7 +13,7 @@ function stateText(b: StayBilling, present: boolean): string {
     b.unbilled_nights > 0 && `${b.unbilled_nights} nuit${b.unbilled_nights > 1 ? 's' : ''}`,
     b.unbilled_cares > 0 && `${b.unbilled_cares} soin${b.unbilled_cares > 1 ? 's' : ''}`,
   ].filter(Boolean).join(' et ')
-  const due = b.amount_due > 0 ? `${formatFcfa(b.amount_due)} restent à payer sur une facture` : ''
+  const due = b.amount_due === null ? 'Une facture reste à payer' : b.amount_due > 0 ? `${formatFcfa(b.amount_due)} restent à payer sur une facture` : ''
   switch (b.status) {
     case 'TO_BILL': return [`À passer à la caisse : ${left}`, due].filter(Boolean).join(' ; ')
     case 'WAIVER_PENDING': return 'Dispense demandée : le responsable doit répondre'
