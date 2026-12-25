@@ -22,7 +22,7 @@ type Column = [label: string, value: (a: StatementAmounts) => number]
 const COLUMNS: Record<StatementKind, Column[]> = {
   CNSS: [['Salaire soumis', (a) => a.social_base], ['Retraite, agent', (a) => a.cnss], ['Retraite, clinique', (a) => a.cnss_employer], ['Prestations familiales', (a) => a.cnss_family], ['Accidents du travail', (a) => a.cnss_accident], ['Total CNSS', cnssTotal]],
   TAX: [['Brut', (a) => a.gross], ['Base de l’impôt', (a) => a.tax_base], ['Impôt retenu', (a) => a.tax], ['Redevance', (a) => a.tv_fee], ['VPS, clinique', (a) => a.vps], ['Total à payer', taxTotal]],
-  YEAR: [['Brut', (a) => a.gross], ['CNSS, agent', (a) => a.cnss], ['CNSS, clinique', (a) => a.cnss_employer + a.cnss_family + a.cnss_accident], ['Impôt retenu', (a) => a.tax], ['Redevance', (a) => a.tv_fee], ['VPS, clinique', (a) => a.vps]],
+  YEAR: [['Brut', (a) => a.gross], ['Base de l’impôt', (a) => a.tax_base], ['CNSS, agent', (a) => a.cnss], ['CNSS, clinique', (a) => a.cnss_employer + a.cnss_family + a.cnss_accident], ['Impôt retenu', (a) => a.tax], ['Redevance', (a) => a.tv_fee], ['VPS, clinique', (a) => a.vps]],
 }
 const CELL = 'py-1 pl-3 text-right whitespace-nowrap print:pl-1.5'
 
@@ -47,7 +47,7 @@ function Sheet({ statement: s, kind, period }: { statement: PayrollStatement; ki
           <thead>
             <tr className="border-b border-slate-300 align-bottom text-slate-600">
               <th className="py-1.5 pr-3 font-medium">{kind === 'CNSS' ? 'N° CNSS' : 'N° IFU'}</th><th className="py-1.5 pr-3 font-medium">Agent</th>
-              {kind === 'YEAR' && <th className="py-1.5 pr-3 font-medium">Mois payés</th>}
+              {kind === 'YEAR' && <th className="py-1.5 pr-3 font-medium">Bulletins</th>}
               {months.map((m) => <th key={m} className="py-1.5 pl-3 text-right font-medium print:pl-1.5">Soumis, {monthText(m).split(' ')[0]}</th>)}
               {COLUMNS[kind].map(([label]) => <th key={label} className="py-1.5 pl-3 text-right font-medium print:pl-1.5">{label}</th>)}
             </tr>
@@ -80,21 +80,24 @@ function exportRows(s: PayrollStatement, kind: StatementKind, period: Period) {
   const months = kind === 'CNSS' && s.months.length > 1 ? s.months.map((m) => m.month) : []
   saveCsv(`etat-${kind === 'CNSS' ? 'cnss' : kind === 'TAX' ? 'impots' : 'annuel'}-${period.from.slice(0, 7)}${period.to !== period.from ? `-${period.to.slice(0, 7)}` : ''}`, [
     ['Matricule', (r) => r.number], ['Agent', (r) => r.name], ['N° CNSS', (r) => r.cnss_number], ['N° IFU', (r) => r.tax_id], ['Poste', (r) => r.position], ['Entrée', (r) => formatDate(r.hire_date)], ['Départ', (r) => (r.departure_date ? formatDate(r.departure_date) : '')],
-    ['Mois payés', (r) => r.by_month.length], ...months.map((m): [string, (r: StatementRow) => number] => [`Soumis, ${monthText(m)}`, (r) => monthBase(r, m)]), ...COLUMNS[kind],
+    ['Bulletins', (r) => r.by_month.length], ...months.map((m): [string, (r: StatementRow) => number] => [`Soumis, ${monthText(m)}`, (r) => monthBase(r, m)]), ...COLUMNS[kind],
   ], s.rows)
 }
 
-function EmployerNumber({ current, onDone }: { current: string | null; onDone: () => void }) {
+/** Une personne sans salaire soumis, comme un stagiaire, n'a rien à faire sur l'état de la CNSS. */
+const forKind = (s: PayrollStatement, kind: StatementKind): PayrollStatement => (kind === 'CNSS' ? { ...s, rows: s.rows.filter((r) => r.social_base > 0) } : s)
+
+function EmployerNumber({ kind, current, onDone }: { kind: 'CNSS' | 'TAX'; current: string | null; onDone: () => void }) {
   const [number, setNumber] = useState(current ?? '')
   const save = useSaveEmployerNumber()
   const { error, submit } = useSubmit()
   const message = error ?? save.error?.message
   return (
-    <form noValidate aria-label="Numéro d’employeur" className={FORM} onSubmit={(e) => {
+    <form noValidate aria-label="Numéro de la clinique" className={FORM} onSubmit={(e) => {
       e.preventDefault()
-      void submit(number.trim() ? null : 'Recopiez le numéro d’employeur donné par la CNSS.', async () => { await save.mutateAsync(number); onDone() })
+      void submit(number.trim() ? null : 'Recopiez le numéro.', async () => { await save.mutateAsync({ kind, number }); onDone() })
     }}>
-      <TextField label="Numéro d’employeur de la clinique à la CNSS" maxLength={40} value={number} onChange={(e) => setNumber(e.target.value)} />
+      <TextField label={kind === 'CNSS' ? 'Numéro d’employeur de la clinique à la CNSS' : 'Numéro IFU de la clinique'} maxLength={kind === 'CNSS' ? 40 : 30} value={number} onChange={(e) => setNumber(e.target.value)} />
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2"><Button type="submit" variant="module" disabled={save.isPending}>{save.isPending ? 'Envoi…' : 'Enregistrer'}</Button><Button variant="outline" disabled={save.isPending} onClick={onDone}>Revenir</Button></div>
     </form>
@@ -122,13 +125,16 @@ export function StatementsPage() {
         <ViewSwitch label="État à afficher" value={kind} onChange={(k) => { setKind(k); setChosen(''); setEditing(false) }} options={[{ value: 'CNSS', label: 'CNSS' }, { value: 'TAX', label: 'Impôt et VPS' }, { value: 'YEAR', label: 'Année entière' }]} />
         <SelectField className="max-w-xs" label="Période" placeholder={null} value={period.value} options={periods.map((p) => ({ value: p.value, label: p.label }))} onChange={(e) => setChosen(e.target.value)} />
         <Loaded query={query}>
-          {(s) => {
+          {(all) => {
+            const s = forKind(all, kind)
+            const [side, current] = kind === 'CNSS' ? ['CNSS' as const, s.employer.cnss_number] : ['TAX' as const, s.employer.tax_id]
+            const what = kind === 'CNSS' ? 'numéro d’employeur' : 'numéro IFU de la clinique'
             const gaps = statementGaps(s, kind, todayIso())
             return (
               <>
                 {gaps.length > 0 && <ul aria-label="À compléter" className="max-w-4xl list-disc space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-3 pl-7 text-sm text-amber-950">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>}
-                {kind === 'CNSS' && notes && (editing ? <EmployerNumber current={s.employer.cnss_number} onDone={() => setEditing(false)} />
-                  : <Button variant="outline" onClick={() => setEditing(true)}>{s.employer.cnss_number ? 'Corriger le numéro d’employeur…' : 'Noter le numéro d’employeur…'}</Button>)}
+                {notes && (editing ? <EmployerNumber key={side} kind={side} current={current} onDone={() => setEditing(false)} />
+                  : <Button variant="outline" onClick={() => setEditing(true)}>{current ? `Corriger le ${what}…` : `Noter le ${what}…`}</Button>)}
                 {s.rows.length === 0 ? <p className="text-slate-600">Aucune paie validée sur cette période.</p> : (
                   <>
                     <ReportActions onCsv={() => exportRows(s, kind, period)} />

@@ -27,7 +27,7 @@ create function pg_temp.bill(p_ref text, p_sessions int, p_total bigint, p_same 
   select public.record_provider_invoice(pg_temp.emp('Zinsou'), pg_temp.pm(), p_sessions, p_ref, current_date, current_date + 10, p_total, p_aib, p_same, p_key)
 $$;
 create function pg_temp.ff(p_ref text) returns public.supplier_invoices language sql security definer as $$ select i.* from public.supplier_invoices i where i.supplier_reference = p_ref $$;
-create function pg_temp.issues(p_ref text) returns text[] language sql security definer as $$ select array(select i ->> 'code' from jsonb_array_elements(app.supplier_invoice_issues(pg_temp.ff(p_ref))) i order by 1) $$;
+create function pg_temp.issues(p_ref text) returns text[] language sql security definer as $$ select array(select i ->> 'code' from jsonb_array_elements(app.supplier_invoice_issues(pg_temp.ff(p_ref))) with ordinality k (i, n) order by n) $$;
 create function pg_temp.decide(p_ref text, p_reason text default null) returns text language sql as $$
   select (public.decide_supplier_invoice((pg_temp.ff(p_ref)).id, 'APPROVED', p_reason, (pg_temp.ff(p_ref)).updated_at, (select issues from public.supplier_invoice_follow_up(array[(pg_temp.ff(p_ref)).id])))).status::text
 $$;
@@ -53,7 +53,7 @@ insert into public.attendances (organization_id, facility_id, employee_id, clock
 set local role authenticated;
 select pg_temp.login(11);
 select is((select array[sessions, amount, unfinished]::bigint[] from public.provider_months(pg_temp.fac()) where month = pg_temp.pm()), array[3, 120000, 1]::bigint[], 'trois vacations, une arrivée sans départ');
-select is((select count(*)::int from public.provider_months(pg_temp.fac()) where month = pg_temp.m()), 0, 'rien ce mois-ci');
+select is((select count(*)::int from public.provider_months(pg_temp.fac()) where sessions = 0), 2, 'sans pointage, les derniers mois du contrat restent proposés');
 select is((select jsonb_array_length(public.provider_session_list(pg_temp.emp('Zinsou'), pg_temp.pm()) -> 'sessions')), 3, 'le relevé donne chaque venue');
 select throws_ok($$select public.provider_session_list(pg_temp.emp('Zinsou'), pg_temp.pm() + 1)$$, '22023', null, 'un mois entier');
 select pg_temp.login(4);
@@ -105,12 +105,24 @@ select throws_ok($$select pg_temp.bill('H-1', 3, 120000)$$, '23505', null, 'le m
 select is(pg_temp.issues('H-1'), array[]::text[], 'conforme aux pointages : aucun écart');
 select is((select invoices -> 0 ->> 'status' from public.provider_months(pg_temp.fac()) where month = pg_temp.pm()), 'TO_APPROVE', 'elle se suit sur le mois');
 select lives_ok($$select pg_temp.bill('H-2', 1, 50000)$$, 'une autre facture du même mois');
-select is(pg_temp.issues('H-2'), array['SESSIONS'], 'quatre vacations facturées pour trois pointées');
+select is(pg_temp.issues('H-2'), array['SESSIONS', 'SESSION_AMOUNT'], 'quatre vacations facturées pour trois pointées, la dernière plus chère');
 select is(pg_temp.issues('H-1'), array[]::text[], 'la première reste sans écart');
 select lives_ok($$select pg_temp.bill('H-3', 7, 100001, null, null, 3001)$$, 'prix qui ne tombe pas juste, avec AIB');
 select is((select array[subtotal, aib_amount, rounding, total_amount]::bigint[] from public.supplier_invoices where supplier_reference = 'H-3'), array[97000, 3001, 0, 100001]::bigint[], 'l''AIB reste à part');
 select lives_ok($$select public.cancel_supplier_invoice((pg_temp.ff('H-3')).id, 'essai')$$, 'annulée');
 select is((select jsonb_array_length(invoices) from public.provider_months(pg_temp.fac()) where month = pg_temp.pm()), 2, 'elle quitte le mois');
+-- La saisie ordinaire ne contourne pas les pointages.
+select throws_ok($$select public.record_supplier_invoice(pg_temp.fac(), (pg_temp.ff('H-1')).supplier_id, 'A-1', current_date, '[{"description":"Vacations","quantity":9,"unit_price":40000}]', 360000, p_due_date => current_date, p_subject => 'x')$$,
+  '22023', null, 'un prestataire ne se saisit pas dans les achats');
+savepoint fix;
+select pg_temp.login(9);
+select public.decide_supplier_invoice((pg_temp.ff('H-2')).id, 'REFUSED', 'trop cher', (pg_temp.ff('H-2')).updated_at, (select issues from public.supplier_invoice_follow_up(array[(pg_temp.ff('H-2')).id])));
+select pg_temp.login(11);
+select lives_ok($$select public.record_provider_invoice(pg_temp.emp('Zinsou'), pg_temp.pm(), 1, 'H-2B', current_date, current_date, 45000, p_replaces_id => (pg_temp.ff('H-2')).id)$$, 'la refusée se corrige ici');
+select is((select replaced from public.supplier_invoice_follow_up(array[(pg_temp.ff('H-2')).id])), true, 'le lien est gardé');
+select is(pg_temp.issues('H-2B'), array['SESSIONS', 'SESSION_AMOUNT'], 'et les contrôles aussi');
+select throws_ok($$select public.record_provider_invoice(pg_temp.emp('Zinsou'), pg_temp.pm(), 1, 'H-2C', current_date, current_date, 45000, p_replaces_id => gen_random_uuid())$$, '22023', null, 'pas la facture d''un autre');
+rollback to fix;
 savepoint dear;
 select public.cancel_supplier_invoice((pg_temp.ff('H-1')).id, 'x'), public.cancel_supplier_invoice((pg_temp.ff('H-2')).id, 'x');
 select pg_temp.bill('H-4', 2, 100000);
@@ -118,6 +130,15 @@ select is(pg_temp.issues('H-4'), array['SESSION_AMOUNT'], 'deux vacations au-des
 select public.cancel_supplier_invoice((pg_temp.ff('H-4')).id, 'x');
 select pg_temp.bill('H-5', 2, 83000, null, null, 3000);
 select is(pg_temp.issues('H-5'), array[]::text[], 'l''AIB n''est pas un dépassement');
+select public.cancel_supplier_invoice((pg_temp.ff('H-5')).id, 'x');
+select pg_temp.bill('H-6', 4, 900000);
+select is(pg_temp.issues('H-6'), array['SESSIONS', 'SESSION_AMOUNT'], 'trop de vacations et trop cher : les deux se lisent');
+select public.cancel_supplier_invoice((pg_temp.ff('H-6')).id, 'x');
+select pg_temp.bill('H-7', 2, 80000);
+select public.record_provider_invoice(pg_temp.emp('Zinsou'), pg_temp.m(), 2, 'H-8', current_date, current_date, 80000);
+select is(pg_temp.issues('H-8'), array['SESSIONS'], 'le même montant pour un autre mois n''est pas un doublon ; rien de pointé se voit');
+select pg_temp.bill('H-10', 2, 80000);
+select ok('DUPLICATE' = any (pg_temp.issues('H-10')), 'pour le même mois, si');
 rollback to dear;
 set local role authenticated;
 
@@ -130,8 +151,17 @@ alter table public.employees disable trigger user;
 update public.employees set profile_id = null where profile_id = '00000000-0000-4000-8000-000000001009';
 update public.employees set profile_id = '00000000-0000-4000-8000-000000001009' where last_name = 'Zinsou';
 set local role authenticated;
-select is((select can_decide from public.supplier_invoice_follow_up(array[(pg_temp.ff('H-1')).id])), false, 'le directeur financier prestataire ne donne pas son propre bon à payer');
-select throws_ok($$select pg_temp.decide('H-1')$$, '42501', null, 'la base le refuse');
+select is((select missing from public.supplier_invoice_follow_up(array[(pg_temp.ff('H-1')).id])), array['FINANCE', 'DIRECTION'], 'le directeur financier est le prestataire : il faut aussi la direction');
+select is(pg_temp.decide('H-1'), 'TO_APPROVE', 'son accord ne suffit pas');
+select pg_temp.login(12);
+select is(pg_temp.decide('H-1'), 'APPROVED', 'avec la directrice, si');
+reset role;
+rollback to own;
+alter table public.employees disable trigger user;
+update public.employees set profile_id = null where profile_id = '00000000-0000-4000-8000-000000001009';
+set local role authenticated;
+select pg_temp.login(9);
+select throws_ok($$select pg_temp.decide('H-1')$$, '42501', null, 'un compte sans dossier ne décide pas de la facture d''un prestataire');
 reset role;
 update public.employees set profile_id = null where last_name = 'Zinsou';
 update public.employees set profile_id = null where profile_id = '00000000-0000-4000-8000-000000001011';
@@ -158,6 +188,24 @@ select pg_temp.login(9);
 select lives_ok($$select public.sign_supplier_payment(id, 'SIGNED') from public.supplier_payments$$, 'l''autre signataire, si');
 reset role;
 rollback to pay;
+set local role authenticated;
+select pg_temp.login(20);
+select pg_temp.login(11);
+select public.record_provider_invoice(pg_temp.emp('Zinsou'), pg_temp.m(), 1, 'H-11', current_date, current_date, 40000);
+select pg_temp.login(9);
+select is(pg_temp.decide('H-11', 'pointage oublié'), 'APPROVED', 'petite facture');
+select pg_temp.login(11);
+select public.record_supplier_payment(pg_temp.fac(), (pg_temp.ff('H-11')).supplier_id, 'CASH', null, null, 'Zinsou Aurélie',
+  jsonb_build_array(jsonb_build_object('invoice_id', (pg_temp.ff('H-11')).id, 'amount', 40000)));
+reset role;
+alter table public.employees disable trigger user;
+savepoint cash;
+update public.employees set profile_id = null where profile_id = '00000000-0000-4000-8000-000000001004';
+update public.employees set profile_id = '00000000-0000-4000-8000-000000001004' where last_name = 'Zinsou';
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000001004","role":"authenticated"}', true);
+select throws_like($$update public.supplier_payments set status = 'PAID', paid_on = current_date, paid_at = now(), paid_by = auth.uid() where method = 'CASH'$$, '%pour vous%', 'le caissier ne se remet pas son argent');
+rollback to cash;
+alter table public.employees enable trigger user;
 set local role authenticated;
 select pg_temp.login(20);
 select is((select count(*)::int from public.provider_invoices), 0, 'l''acheteur ne lit pas les vacations facturées');
@@ -188,12 +236,15 @@ select ok(not (pg_temp.state(pg_temp.m(), pg_temp.m()) -> 'rows' -> 0) ?| array[
 select throws_ok($$select pg_temp.state((pg_temp.m() - interval '12 months')::date, pg_temp.m())$$, '22023', null, 'pas treize mois');
 select throws_ok($$select pg_temp.state(pg_temp.m(), pg_temp.pm())$$, '22023', null, 'dans l''ordre');
 select throws_ok($$select pg_temp.state(null, pg_temp.pm())$$, '22023', null, 'deux mois');
-select throws_ok($$select public.set_employer_cnss_number(' ')$$, '22023', null, 'numéro vide');
-select lives_ok($$select public.set_employer_cnss_number('EMP-1')$$, 'numéro d''employeur');
-select lives_ok($$select public.set_employer_cnss_number('EMP-2')$$, 'corrigé');
+select throws_ok($$select public.set_employer_number('CNSS', ' ')$$, '22023', null, 'numéro vide');
+select throws_ok($$select public.set_employer_number('X', '1')$$, '22023', null, 'quel numéro ?');
+select lives_ok($$select public.set_employer_number('TAX', '3201900000000')$$, 'numéro IFU de la clinique');
+select lives_ok($$select public.set_employer_number('CNSS', 'EMP-1')$$, 'numéro d''employeur');
+select lives_ok($$select public.set_employer_number('CNSS', 'EMP-2')$$, 'corrigé');
 select is(pg_temp.state(pg_temp.m(), pg_temp.m()) #>> '{employer,cnss_number}', 'EMP-2', 'il est en tête de l''état');
+select is(pg_temp.state(pg_temp.m(), pg_temp.m()) #>> '{employer,tax_id}', '3201900000000', 'le numéro IFU aussi');
 select pg_temp.login(12);
-select throws_ok($$select public.set_employer_cnss_number('EMP-3')$$, '42501', null, 'pas la directrice');
+select throws_ok($$select public.set_employer_number('CNSS', 'EMP-3')$$, '42501', null, 'pas la directrice');
 select pg_temp.login(4);
 select throws_ok($$select pg_temp.state(pg_temp.m(), pg_temp.m())$$, '42501', null, 'le caissier ne lit pas les états');
 select is((select count(*)::int from public.payroll_employer), 0, 'ni le numéro');
@@ -204,6 +255,7 @@ select throws_ok($$select public.settle_staff_dues(pg_temp.fac(), 'CNSS', array[
 reset role;
 alter table public.accounting_settings disable trigger user;
 update public.accounting_settings set start_date = current_date + 1;
+alter table public.accounting_settings enable trigger user;
 set local role authenticated;
 select pg_temp.login(11);
 select throws_ok($$select public.settle_staff_dues(pg_temp.fac(), 'CNSS', array[(pg_temp.run()).id], current_date, 'virement')$$, '42501', null, 'pas le comptable');
@@ -213,6 +265,9 @@ select throws_ok($$select public.settle_staff_dues(pg_temp.fac(), 'CNSS', array[
 select throws_ok($$select public.settle_staff_dues(pg_temp.fac(), 'ADVANCE', array[gen_random_uuid()], current_date, 'virement')$$, '22023', null, 'pas une avance');
 select throws_ok($$select public.settle_staff_dues(pg_temp.fac(), 'SALARY', array[(pg_temp.run()).id], current_date, 'virement')$$, '40001', null, 'une paie n''est pas un bulletin');
 select lives_ok($$select public.settle_staff_dues(pg_temp.fac(), 'CNSS', array[(pg_temp.run()).id], current_date, 'virement du 5')$$, 'CNSS déjà payée');
+reset role;
+select throws_ok($$update public.accounting_settings set start_date = current_date - 5$$, '22023', null, 'le départ ne recule pas derrière une paie notée payée');
+set local role authenticated;
 select throws_ok($$select public.settle_staff_dues(pg_temp.fac(), 'CNSS', array[(pg_temp.run()).id], current_date, 'encore')$$, '40001', null, 'une seule fois');
 select lives_ok($$select public.settle_staff_dues(pg_temp.fac(), 'SALARY', array[(pg_temp.slip('Tossou')).id, (pg_temp.slip('Caisse')).id], current_date, 'espèces')$$, 'deux salaires');
 select is((select count(*)::int from public.staff_to_pay(pg_temp.fac()) where kind = 'CNSS' or target_id = (pg_temp.slip('Tossou')).id), 0, 'plus rien à payer');

@@ -23,10 +23,12 @@ const INVOICE_SELECT = '*, '
   + 'finance:profiles!supplier_invoices_finance_by_fkey(display_name), '
   + 'direction:profiles!supplier_invoices_direction_by_fkey(display_name), '
   + 'ender:profiles!supplier_invoices_ended_by_fkey(display_name), '
-  + 'order:purchase_orders!supplier_invoices_order(order_number)'
+  + 'order:purchase_orders!supplier_invoices_order(order_number), '
+  // Lisible seulement par qui voit ce que gagne le personnel.
+  + 'provider:provider_invoices!provider_invoices_invoice(employee_id, month)'
 
 type Named = { display_name: string } | null
-type InvoiceJoin = InvoiceRow & { recorder: Named; finance: Named; direction: Named; ender: Named; order: { order_number: string } | null }
+type InvoiceJoin = InvoiceRow & { recorder: Named; finance: Named; direction: Named; ender: Named; order: { order_number: string } | null; provider: { employee_id: string; month: string }[] | null }
 
 /** Complète les factures par ce que seule la base sait dire (accords attendus, écarts). */
 async function toInvoices(rows: InvoiceJoin[]): Promise<SupplierInvoice[]> {
@@ -37,7 +39,7 @@ async function toInvoices(rows: InvoiceJoin[]): Promise<SupplierInvoice[]> {
   if (payments.error) throw toServiceError(payments.error)
   const paid = new Map(payments.data.map((p) => [p.invoice_id, p]))
   const follow = new Map(data.map((f) => [f.invoice_id, f]))
-  return rows.map(({ recorder, finance, direction, ender, order, ...i }) => {
+  return rows.map(({ recorder, finance, direction, ender, order, provider, ...i }) => {
     const f = follow.get(i.id)
     // Sans le contrôle de la base, une facture paraîtrait conforme.
     if (!f) throw new ServiceError('Le contrôle des factures n’a pas pu être lu. Rechargez la page.')
@@ -48,6 +50,7 @@ async function toInvoices(rows: InvoiceJoin[]): Promise<SupplierInvoice[]> {
       direction_by_name: direction?.display_name ?? null,
       ended_by_name: ender?.display_name ?? null,
       order_number: order?.order_number ?? null,
+      provider: provider?.[0] ?? null,
       missing: f.missing as Capacity[],
       can_decide: f.can_decide,
       issues: f.issues as unknown as InvoiceIssue[],

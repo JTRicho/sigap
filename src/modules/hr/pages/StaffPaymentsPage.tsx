@@ -119,7 +119,8 @@ function Dues({ facilityId, onPrepared }: { facilityId: string; onPrepared: () =
   const settings = useSettings()
   const [kind, setKind] = useState<DueKind>('SALARY')
   const [checked, setChecked] = useState<string[]>([])
-  const [preparing, setPreparing] = useState(false)
+  const [form, setForm] = useState<'PAY' | 'SETTLE' | null>(null)
+  const preparing = form !== null
   const startDate = settings.data?.start_date
   return (
     <Loaded query={query}>
@@ -128,20 +129,22 @@ function Dues({ facilityId, onPrepared }: { facilityId: string; onPrepared: () =
         const payable = rows.filter((d) => !d.is_stopped)
         const chosen = payable.filter((d) => checked.includes(d.target_id))
         // Une paie d'avant le départ a pu être payée hors de SIGAP : le directeur financier le dit.
-        const settles = validates && startDate !== undefined && kind !== 'ADVANCE' && rows.some((d) => d.month !== null && d.month < startDate)
+        const older = startDate !== undefined && kind !== 'ADVANCE' && rows.some((d) => d.month !== null && d.month < startDate)
+        const settles = validates && older
         const ticks = pays || settles
         const everyone = payable.length > 0 && chosen.length === payable.length
         return (
           <div className="space-y-3">
             {pays && settings.data === null && <p className="text-sm text-red-800">La comptabilité n’est pas démarrée : aucun paiement ne peut être préparé. Le directeur financier la démarre dans « Comptabilité », « Mois et réglages ».</p>}
-            <ViewSwitch label="Ce qui est à payer" value={kind} onChange={(k) => { setKind(k); setChecked([]); setPreparing(false) }}
+            <ViewSwitch label="Ce qui est à payer" value={kind} onChange={(k) => { setKind(k); setChecked([]); setForm(null) }}
               options={KINDS.map((k) => { const n = all.filter((d) => d.kind === k).length; return { value: k, label: n > 0 ? `${DUE_LABELS[k]} (${n})` : DUE_LABELS[k] } })} />
             {rows.length === 0 ? <p className="text-slate-600">Rien à payer ici : tout est payé ou en cours de paiement{kind === 'ADVANCE' ? ', ou aucune avance n’est accordée' : ', ou aucune paie n’est validée'}.</p> : (
               <>
-                {preparing && <Reveal on={kind}>{pays ? <PrepareForm facilityId={facilityId} kind={kind} chosen={chosen} onDone={() => { setPreparing(false); setChecked([]); onPrepared() }} />
-                  : <SettleForm facilityId={facilityId} kind={kind} chosen={chosen} startDate={startDate as string} onDone={() => { setPreparing(false); setChecked([]) }} />}</Reveal>}
-                {pays && !preparing && <Button variant="module" disabled={chosen.length === 0} onClick={() => setPreparing(true)}>{chosen.length === 0 ? 'Cochez ce que vous payez' : `Préparer le paiement de ${formatFcfa(total(chosen))}`}</Button>}
-                {settles && !pays && !preparing && <Button variant="outline" disabled={chosen.length === 0} onClick={() => setPreparing(true)}>{chosen.length === 0 ? `Cochez ce qui était payé avant le ${formatDate(startDate)}` : 'Déjà payé avant la comptabilité…'}</Button>}
+                {preparing && <Reveal on={kind}>{form === 'PAY' ? <PrepareForm facilityId={facilityId} kind={kind} chosen={chosen} onDone={() => { setForm(null); setChecked([]); onPrepared() }} />
+                  : <SettleForm facilityId={facilityId} kind={kind} chosen={chosen} startDate={startDate as string} onDone={() => { setForm(null); setChecked([]) }} />}</Reveal>}
+                {pays && !preparing && <Button variant="module" disabled={chosen.length === 0} onClick={() => setForm('PAY')}>{chosen.length === 0 ? 'Cochez ce que vous payez' : `Préparer le paiement de ${formatFcfa(total(chosen))}`}</Button>}
+                {older && pays && !validates && <p className="max-w-3xl text-sm text-slate-700">Déjà payé avant le {formatDate(startDate)}, départ de la comptabilité ? Ne le préparez pas : le directeur financier le note ici, dans « Paiements ».</p>}
+                {settles && !preparing && <Button variant="outline" disabled={chosen.length === 0} onClick={() => setForm('SETTLE')}>{chosen.length === 0 ? `Cochez ce qui était payé avant le ${formatDate(startDate)}` : 'Déjà payé avant la comptabilité…'}</Button>}
                 <table aria-label={DUE_LABELS[kind]} className="w-full max-w-3xl text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-600">

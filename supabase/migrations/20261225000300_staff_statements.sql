@@ -15,7 +15,8 @@ update public.permissions
 -- Tables
 -- -----------------------------------------------------------------------------
 create table public.payroll_employer (
-  organization_id uuid primary key references public.organizations (id),
+  id              uuid primary key default gen_random_uuid(),
+  organization_id uuid         not null unique references public.organizations (id),
   -- Numéro de la clinique à la CNSS, en tête de ses déclarations.
   cnss_number     varchar(40)  not null check (btrim(cnss_number) <> ''),
   created_at      timestamptz  not null default now(),
@@ -27,7 +28,8 @@ comment on table public.payroll_employer is 'Numéro d''employeur de la clinique
 
 -- Fiche fournisseur d'un prestataire, créée avec sa première facture.
 create table public.provider_suppliers (
-  employee_id     uuid primary key,
+  id              uuid primary key default gen_random_uuid(),
+  employee_id     uuid         not null unique,
   organization_id uuid         not null references public.organizations (id),
   supplier_id     uuid         not null unique,
   created_at      timestamptz  not null default now(),
@@ -38,7 +40,8 @@ create table public.provider_suppliers (
 comment on table public.provider_suppliers is 'Fiche fournisseur de chaque prestataire du personnel.';
 
 create table public.provider_invoices (
-  supplier_invoice_id uuid primary key,
+  id                  uuid primary key default gen_random_uuid(),
+  supplier_invoice_id uuid         not null unique,
   organization_id     uuid         not null references public.organizations (id),
   facility_id         uuid         not null,
   employee_id         uuid         not null,
@@ -120,7 +123,7 @@ create policy staff_dues_settled_select on public.staff_dues_settled for select 
 -- -----------------------------------------------------------------------------
 -- États de la CNSS et des impôts
 -- -----------------------------------------------------------------------------
-create or replace function public.set_employer_cnss_number(p_number text)
+create or replace function public.set_employer_number(p_kind text, p_number text)
 returns void
 language plpgsql
 security definer
@@ -128,19 +131,27 @@ set search_path = ''
 as $$
 declare
   v_org    uuid := app.current_organization_id();
-  v_number text := app.optional_text(p_number, 40, 'Numéro d''employeur');
+  v_number text;
 begin
   if auth.uid() is null or v_org is null or not (app.has_org_permission('hr.prepare_payroll') or app.has_org_permission('hr.pay_salaries')) then
     raise exception 'Les ressources humaines ou le comptable de toute l''organisation notent ce numéro.' using errcode = '42501';
   end if;
+  if p_kind is null or p_kind not in ('CNSS', 'TAX') then
+    raise exception 'Choisissez le numéro d''employeur à la CNSS ou le numéro IFU.' using errcode = '22023';
+  end if;
+  v_number := app.optional_text(p_number, case p_kind when 'CNSS' then 40 else 30 end, 'Numéro');
   if v_number is null then
-    raise exception 'Recopiez le numéro d''employeur donné par la CNSS.' using errcode = '22023';
+    raise exception 'Recopiez le numéro donné par la CNSS ou par les impôts.' using errcode = '22023';
+  end if;
+  if p_kind = 'TAX' then
+    update public.organizations o set tax_id = v_number where o.id = v_org and o.tax_id is distinct from v_number;
+    return;
   end if;
   insert into public.payroll_employer as x (organization_id, cnss_number) values (v_org, v_number)
   on conflict (organization_id) do update set cnss_number = excluded.cnss_number where x.cnss_number <> excluded.cnss_number;
 end;
 $$;
-comment on function public.set_employer_cnss_number is 'Note le numéro d''employeur de la clinique à la CNSS (hr.prepare_payroll ou hr.pay_salaries, toute l''organisation).';
+comment on function public.set_employer_number is 'Note le numéro d''employeur de la clinique à la CNSS, ou son numéro IFU (hr.prepare_payroll ou hr.pay_salaries, toute l''organisation).';
 
 -- Un à douze mois de bulletins validés, une ligne par agent, avec le détail de chaque mois.
 create or replace function public.payroll_statement(p_facility_id uuid, p_from date, p_to date)
@@ -211,14 +222,25 @@ as $$
   select count(*)::int, coalesce(sum(s.rate), 0)::bigint from app.provider_sessions(p_employee_id, p_month, (p_month + interval '1 month')::date - 1) s
 $$;
 
--- Le prestataire d'une facture est-il la personne connectée ?
-create or replace function app.is_own_provider_invoice(p_invoice_id uuid)
+-- Contrat de prestataire en cours à un moment du mois.
+create or replace function app.is_provider_in(p_employee_id uuid, p_month date)
 returns boolean
 language sql
 stable
 set search_path = ''
 as $$
-  select exists (select 1 from public.provider_invoices x join public.employees e on e.id = x.employee_id where x.supplier_invoice_id = p_invoice_id and e.profile_id = auth.uid())
+  select exists (select 1 from public.employment_contracts c where c.employee_id = p_employee_id and c.pay_profile = 'PROVIDER' and c.status in ('ACTIVE', 'ENDED')
+                 and c.start_date < p_month + interval '1 month' and coalesce(least(c.ended_on, c.end_date), p_month) >= p_month)
+$$;
+
+-- Ce fournisseur est-il la personne connectée ? Un compte délié du dossier compte encore.
+create or replace function app.is_own_supplier(p_supplier_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (select 1 from public.provider_suppliers x where x.supplier_id = p_supplier_id and app.is_own_record(x.employee_id))
 $$;
 
 -- Mois où un prestataire a pointé ou facturé, du plus récent au plus ancien, sur un an.
@@ -254,7 +276,9 @@ begin
     from public.provider_invoices x join public.supplier_invoices i on i.id = x.supplier_invoice_id cross join lateral app.supplier_invoice_paid(i.id) p
     where x.employee_id = e.id and x.month = m.month and i.status <> 'CANCELLED') v
   where e.facility_id = p_facility_id and exists (select 1 from public.employment_contracts c where c.employee_id = e.id and c.pay_profile = 'PROVIDER' and c.status in ('ACTIVE', 'ENDED'))
-    and (s.sessions > 0 or z.unfinished > 0 or v.invoices <> '[]'::jsonb)
+    and (s.sessions > 0 or z.unfinished > 0 or v.invoices <> '[]'::jsonb
+         -- Rien de pointé : la facture peut quand même arriver, et l'écart se verra.
+         or (m.month >= date_trunc('month', v_today) - interval '2 months' and app.is_provider_in(e.id, m.month)))
   order by m.month desc, 2;
 end;
 $$;
@@ -284,10 +308,53 @@ end;
 $$;
 comment on function public.provider_session_list is 'Relevé des vacations pointées d''un prestataire sur un mois (hr.pay_salaries ou hr.view_salary).';
 
+-- Une facture de prestataire saisie dans « Achats » échapperait à la comparaison avec les pointages : elle y est refusée.
+alter function public.record_supplier_invoice(uuid, uuid, text, date, jsonb, bigint, uuid, date, bigint, bigint, text, text, uuid, bigint, boolean, uuid) set schema app;
+alter function app.record_supplier_invoice(uuid, uuid, text, date, jsonb, bigint, uuid, date, bigint, bigint, text, text, uuid, bigint, boolean, uuid) rename to record_any_supplier_invoice;
+create function public.record_supplier_invoice(
+  p_facility_id        uuid,
+  p_supplier_id        uuid,
+  p_supplier_reference text,
+  p_invoice_date       date,
+  p_lines              jsonb,
+  p_total_amount       bigint,
+  p_purchase_order_id  uuid default null,
+  p_due_date           date default null,
+  p_delivery_fee       bigint default 0,
+  p_aib_amount         bigint default 0,
+  p_subject            text default null,
+  p_notes              text default null,
+  p_submission_id      uuid default null,
+  p_deduction          bigint default 0,
+  p_prices_include_tax boolean default false,
+  p_replaces_id        uuid default null
+)
+returns public.supplier_invoices
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if app.has_permission('purchasing.record_invoice', p_facility_id) then
+    if app.is_own_supplier(p_supplier_id) then
+      raise exception 'Un collègue saisit votre propre facture.' using errcode = '42501';
+    end if;
+    if p_purchase_order_id is null and exists (select 1 from public.provider_suppliers x where x.supplier_id = p_supplier_id and x.organization_id = app.current_organization_id()) then
+      raise exception 'Cette personne est un prestataire : saisissez sa facture dans « Personnel », « Prestataires ». Si elle vend autre chose que ses vacations, passez d''abord un bon de commande.'
+        using errcode = '22023';
+    end if;
+  end if;
+  return app.record_any_supplier_invoice(p_facility_id, p_supplier_id, p_supplier_reference, p_invoice_date, p_lines, p_total_amount, p_purchase_order_id, p_due_date, p_delivery_fee,
+    p_aib_amount, p_subject, p_notes, p_submission_id, p_deduction, p_prices_include_tax, p_replaces_id);
+end;
+$$;
+comment on function public.record_supplier_invoice is
+  'Saisit une facture de fournisseur, avec ou sans bon de commande (purchasing.record_invoice). Celle d''un prestataire passe par record_provider_invoice.';
+
 -- La facture passe par le circuit des achats ; ici on y ajoute la personne, le mois et les vacations.
 create or replace function public.record_provider_invoice(
   p_employee_id uuid, p_month date, p_sessions int, p_reference text, p_invoice_date date, p_due_date date, p_total bigint,
-  p_aib bigint default 0, p_same_supplier boolean default null, p_submission_id uuid default null)
+  p_aib bigint default 0, p_same_supplier boolean default null, p_submission_id uuid default null, p_replaces_id uuid default null)
 returns uuid
 language plpgsql
 security definer
@@ -306,14 +373,13 @@ begin
   if not app.has_permission('purchasing.record_invoice', v_person.facility_id) then
     raise exception 'Le comptable saisit les factures des prestataires.' using errcode = '42501';
   end if;
-  if v_person.profile_id = auth.uid() then
+  if app.is_own_record(v_person.id) then
     raise exception 'Un collègue saisit votre propre facture.' using errcode = '42501';
   end if;
   if p_month is null or extract(day from p_month) <> 1 or p_month > app.org_today(v_person.organization_id) then
     raise exception 'Choisissez le mois des vacations, au plus tard ce mois-ci.' using errcode = '22023';
   end if;
-  if not exists (select 1 from public.employment_contracts c where c.employee_id = v_person.id and c.pay_profile = 'PROVIDER' and c.status in ('ACTIVE', 'ENDED')
-                 and c.start_date < p_month + interval '1 month' and coalesce(least(c.ended_on, c.end_date), p_month) >= p_month) then
+  if not app.is_provider_in(v_person.id, p_month) then
     raise exception 'Cette personne n''a pas de contrat de prestataire ce mois-là.' using errcode = '22023';
   end if;
   if p_sessions is null or p_sessions not between 1 and 200 then
@@ -344,17 +410,19 @@ begin
       end if;
       v_supplier := v_same;
     else
-      insert into public.pharmacy_suppliers (organization_id, name, supplier_type, tax_id, status, approved_by, approved_at, notes, supplies_health_products)
-      values (v_person.organization_id, v_name || case when v_same is not null then ' (' || v_person.employee_number || ')' else '' end, 'OTHER', left(v_person.tax_id, 30), 'APPROVED', auth.uid(), now(),
-              'Prestataire du personnel, ' || v_person.employee_number, false)
+      insert into public.pharmacy_suppliers (organization_id, name, supplier_type, tax_id, status, approved_by, approved_at, supplies_health_products)
+      values (v_person.organization_id, v_name || case when v_same is not null then ' (' || v_person.employee_number || ')' else '' end, 'OTHER', left(v_person.tax_id, 30), 'APPROVED', auth.uid(), now(), false)
       returning id into v_supplier;
     end if;
     insert into public.provider_suppliers (employee_id, organization_id, supplier_id) values (v_person.id, v_person.organization_id, v_supplier);
   end if;
 
-  v_invoice := public.record_supplier_invoice(v_person.facility_id, v_supplier, p_reference, p_invoice_date,
+  if p_replaces_id is not null and not exists (select 1 from public.supplier_invoices i where i.id = p_replaces_id and i.supplier_id = v_supplier) then
+    raise exception 'La facture à corriger n''est pas celle de cette personne.' using errcode = '22023';
+  end if;
+  v_invoice := app.record_any_supplier_invoice(v_person.facility_id, v_supplier, p_reference, p_invoice_date,
     jsonb_build_array(jsonb_build_object('description', 'Vacations, ' || app.month_name(p_month), 'quantity', p_sessions, 'unit_price', round((p_total - v_aib)::numeric / p_sessions, 2))),
-    p_total, p_due_date => p_due_date, p_aib_amount => v_aib, p_subject => 'Vacations, ' || app.month_name(p_month), p_submission_id => p_submission_id);
+    p_total, p_due_date => p_due_date, p_aib_amount => v_aib, p_subject => 'Vacations, ' || app.month_name(p_month), p_submission_id => p_submission_id, p_replaces_id => p_replaces_id);
   -- Le même envoi répété rend la même facture.
   insert into public.provider_invoices (supplier_invoice_id, organization_id, facility_id, employee_id, month, sessions)
   values (v_invoice.id, v_person.organization_id, v_person.facility_id, v_person.id, p_month, p_sessions)
@@ -372,19 +440,49 @@ language sql
 stable
 set search_path = ''
 as $$
-  select app.supplier_order_issues(p_invoice) || coalesce((
-    select case when b.sessions > s.sessions then jsonb_build_array(jsonb_build_object('code', 'SESSIONS', 'line', null, 'description', null, 'expected', s.sessions, 'actual', b.sessions, 'detail', app.month_name(x.month)))
-                when b.amount > e.expected + 10 then jsonb_build_array(jsonb_build_object('code', 'SESSION_AMOUNT', 'line', null, 'description', null, 'expected', e.expected, 'actual', b.amount, 'detail', app.month_name(x.month)))
-                else '[]'::jsonb end
-    from public.provider_invoices x
-    cross join lateral app.month_sessions(x.employee_id, x.month) s
+  with mine as (
+    select x.*, app.month_name(x.month) as label from public.provider_invoices x where x.supplier_invoice_id = p_invoice.id and p_invoice.status in ('TO_APPROVE', 'APPROVED')
+  ), billed as (
     -- Celle-ci et les précédentes du même mois ; l'AIB n'est pas un honoraire.
-    cross join lateral (select sum(y.sessions)::int as sessions, sum(i.total_amount - i.aib_amount)::bigint as amount
-                        from public.provider_invoices y join public.supplier_invoices i on i.id = y.supplier_invoice_id
-                        where y.employee_id = x.employee_id and y.month = x.month and i.status in ('TO_APPROVE', 'APPROVED') and i.recorded_at <= p_invoice.recorded_at) b
-    -- Les vacations facturées, au tarif du contrat ce mois-là.
-    cross join lateral (select round(b.sessions * s.amount::numeric / nullif(s.sessions, 0))::bigint as expected) e
-    where x.supplier_invoice_id = p_invoice.id and p_invoice.status in ('TO_APPROVE', 'APPROVED')), '[]'::jsonb)
+    select sum(y.sessions)::int as sessions, sum(i.total_amount - i.aib_amount)::bigint as amount
+    from mine x join public.provider_invoices y on y.employee_id = x.employee_id and y.month = x.month
+    join public.supplier_invoices i on i.id = y.supplier_invoice_id
+    where i.status in ('TO_APPROVE', 'APPROVED') and i.recorded_at <= p_invoice.recorded_at
+  ), clocked as (
+    select s.rate, row_number() over (order by s.rate desc) as n from mine x, app.provider_sessions(x.employee_id, x.month, (x.month + interval '1 month')::date - 1) s
+  ), top as (
+    -- Rien de pointé : le tarif du contrat ce mois-là.
+    select count(*)::int as sessions, coalesce(max(c.rate), (select max(t.base_salary)::bigint from mine x cross join lateral (values (x.month), ((x.month + interval '1 month')::date - 1)) d (day)
+                                                             cross join lateral app.contract_term_at(x.employee_id, d.day) t)) as rate from clocked c
+  ), expected as (
+    -- Autant de vacations que facturées, les mieux payées d'abord ; une vacation non pointée au meilleur tarif.
+    select coalesce((select sum(c.rate) from clocked c where c.n <= b.sessions), 0) + greatest(b.sessions - t.sessions, 0) * t.rate as amount from billed b, top t
+  )
+  select coalesce((
+    -- Deux mois facturés au même montant ne sont pas un doublon.
+    select jsonb_agg(k.issue order by k.n) from jsonb_array_elements(app.supplier_order_issues(p_invoice)) with ordinality k (issue, n)
+    where not (k.issue ->> 'code' = 'DUPLICATE' and exists (
+      select 1 from mine x join public.provider_invoices y on y.employee_id = x.employee_id and y.month <> x.month join public.supplier_invoices i on i.id = y.supplier_invoice_id
+      where i.reference_key <> p_invoice.reference_key and i.invoice_number || ' (' || i.supplier_reference || ')' = k.issue ->> 'detail'))), '[]'::jsonb)
+    || coalesce((select jsonb_build_array(jsonb_build_object('code', 'SESSIONS', 'line', null, 'description', null, 'expected', t.sessions, 'actual', b.sessions, 'detail', x.label))
+                 from mine x, billed b, top t where b.sessions > t.sessions), '[]'::jsonb)
+    || coalesce((select jsonb_build_array(jsonb_build_object('code', 'SESSION_AMOUNT', 'line', null, 'description', null, 'expected', e.amount, 'actual', b.amount, 'detail', x.label))
+                 from mine x, billed b, expected e where b.amount > e.amount + 10), '[]'::jsonb)
+$$;
+
+-- Le prestataire donne lui-même des bons à payer : la direction donne aussi son accord, quel que soit le montant.
+alter function app.supplier_invoice_missing(public.supplier_invoices) rename to supplier_order_missing;
+create function app.supplier_invoice_missing(p_invoice public.supplier_invoices)
+returns text[]
+language sql
+stable
+set search_path = ''
+as $$
+  select case when p_invoice.status = 'TO_APPROVE' and p_invoice.direction_by is null and not 'DIRECTION' = any (m.missing)
+                   and exists (select 1 from public.provider_suppliers x join public.employees e on e.id = x.employee_id
+                               where x.supplier_id = p_invoice.supplier_id and app.user_has_permission(e.profile_id, 'purchasing.approve_invoice', p_invoice.facility_id))
+              then m.missing || 'DIRECTION'::text else m.missing end
+  from (select app.supplier_order_missing(p_invoice) as missing) m
 $$;
 
 -- Personne ne donne seul le bon à payer de sa propre facture : il faut alors les deux accords.
@@ -395,27 +493,55 @@ language sql
 stable
 set search_path = ''
 as $$
-  select case when app.is_own_provider_invoice(p_invoice.id)
+  select case when app.is_own_supplier(p_invoice.supplier_id)
                    and not (p_invoice.finance_by is not null or p_invoice.direction_by is not null or cardinality(app.supplier_invoice_missing(p_invoice)) > 1) then null
               else app.supplier_order_capacity(p_invoice) end
 $$;
 
--- De même pour signer seul son propre paiement.
-create or replace function app.guard_own_supplier_payment()
+-- Un compte sans dossier pourrait être celui du prestataire : il ne décide pas de sa facture.
+create or replace function app.guard_provider_approval()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
 begin
-  if exists (select 1 from public.supplier_payment_lines l where l.supplier_payment_id = new.id and app.is_own_provider_invoice(l.supplier_invoice_id)) then
-    raise exception 'Ce paiement est le vôtre : l''autre signataire le signe.' using errcode = '42501';
+  if exists (select 1 from public.provider_suppliers x where x.supplier_id = new.supplier_id) then
+    perform app.check_linked_account();
+  end if;
+  return new;
+end;
+$$;
+create trigger guard_provider_approval before update on public.supplier_invoices
+  for each row when (new.finance_by is distinct from old.finance_by or new.direction_by is distinct from old.direction_by)
+  execute function app.guard_provider_approval();
+
+-- De même, personne ne signe seul son propre paiement ni ne se remet l'argent de la caisse.
+create or replace function app.guard_own_supplier_payment()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_signs boolean := new.finance_by is distinct from old.finance_by or new.direction_by is distinct from old.direction_by;
+begin
+  if v_signs and exists (select 1 from public.provider_suppliers x where x.supplier_id = new.supplier_id) then
+    perform app.check_linked_account();
+  end if;
+  if app.is_own_supplier(new.supplier_id) then
+    if v_signs and not new.direction_required then
+      raise exception 'Ce paiement est le vôtre : l''autre signataire le signe.' using errcode = '42501';
+    end if;
+    if new.method = 'CASH' and new.paid_by is distinct from old.paid_by then
+      raise exception 'Cet argent est pour vous : un autre caissier vous le remet.' using errcode = '42501';
+    end if;
   end if;
   return new;
 end;
 $$;
 create trigger guard_own_payment before update on public.supplier_payments
-  for each row when (not new.direction_required and (new.finance_by is distinct from old.finance_by or new.direction_by is distinct from old.direction_by))
+  for each row when (new.finance_by is distinct from old.finance_by or new.direction_by is distinct from old.direction_by or new.paid_by is distinct from old.paid_by)
   execute function app.guard_own_supplier_payment();
 
 -- -----------------------------------------------------------------------------
@@ -431,6 +557,23 @@ as $$
   select d.* from app.staff_dues_all(p_facility_id) d
   where not exists (select 1 from public.staff_dues_settled x where x.kind = d.kind and coalesce(x.payslip_id, x.run_id) = d.target_id)
 $$;
+
+-- Avancer le départ ferait passer l'écriture d'une paie dont le paiement, lui, n'en aurait jamais.
+create or replace function app.guard_accounting_start()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.staff_dues_settled x where x.organization_id = new.organization_id and x.paid_on >= new.start_date) then
+    raise exception 'Des paies sont notées « déjà payées » après cette date. Remettez-les d''abord à payer dans « Personnel », « Paiements ».' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+create trigger guard_settled_dues before update on public.accounting_settings
+  for each row when (new.start_date < old.start_date) execute function app.guard_accounting_start();
 
 create or replace function app.require_settler(p_facility_id uuid)
 returns void
@@ -536,14 +679,14 @@ declare
 begin
   for f in
     select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-      and p.proname in ('guard_staff_statement', 'provider_sessions', 'month_sessions', 'is_own_provider_invoice', 'supplier_order_issues', 'supplier_invoice_issues', 'supplier_order_capacity', 'supplier_invoice_capacity',
+      and p.proname in ('guard_staff_statement', 'provider_sessions', 'month_sessions', 'is_provider_in', 'is_own_supplier', 'record_any_supplier_invoice', 'supplier_order_missing', 'supplier_invoice_missing', 'guard_provider_approval', 'guard_accounting_start', 'supplier_order_issues', 'supplier_invoice_issues', 'supplier_order_capacity', 'supplier_invoice_capacity',
                         'guard_own_supplier_payment', 'staff_dues', 'staff_dues_all', 'require_settler')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;
   for f in
     select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace
-      and p.proname in ('set_employer_cnss_number', 'payroll_statement', 'provider_months', 'provider_session_list', 'record_provider_invoice', 'settle_staff_dues', 'unsettle_staff_due', 'list_settled_staff_dues')
+      and p.proname in ('set_employer_number', 'payroll_statement', 'provider_months', 'provider_session_list', 'record_supplier_invoice', 'record_provider_invoice', 'settle_staff_dues', 'unsettle_staff_due', 'list_settled_staff_dues')
   loop
     execute format('revoke all on function %s from public, anon, service_role', f);
     execute format('grant execute on function %s to authenticated', f);

@@ -56,7 +56,7 @@ export function statementGaps(s: PayrollStatement, kind: StatementKind, today: s
   return [
     ...(missing.length > 0 ? [`Aucune paie validée dans SIGAP pour : ${missing.join(', ')}. L’état ne les compte pas.`] : []),
     ...(kind === 'CNSS' && !s.employer.cnss_number ? ['Le numéro d’employeur de la clinique à la CNSS n’est pas noté.'] : []),
-    ...(kind !== 'CNSS' && !s.employer.tax_id ? ['Le numéro IFU de la clinique n’est pas noté.'] : []),
+    ...(kind !== 'CNSS' && !s.employer.tax_id ? ['Le numéro IFU de la clinique n’est pas noté. Notez-le ci-dessous.'] : []),
     ...(kind === 'CNSS' && noCnss.length > 0 ? [`Sans numéro CNSS : ${list(noCnss)}. Les ressources humaines le notent dans le dossier.`] : []),
     ...(kind !== 'CNSS' && noTaxId.length > 0 ? [`Sans numéro IFU : ${list(noTaxId)}. Les ressources humaines le notent dans le dossier.`] : []),
   ]
@@ -67,9 +67,9 @@ export function statementGaps(s: PayrollStatement, kind: StatementKind, today: s
 const billed = (m: ProviderMonth) => m.invoices.filter((i) => i.status !== 'REFUSED').reduce((sum, i) => sum + i.sessions, 0)
 
 /** Où en est un mois : [couleur, texte]. */
-export function providerState(m: ProviderMonth): ['amber' | 'green' | 'red', string] {
+export function providerState(m: ProviderMonth): ['amber' | 'green' | 'red' | 'slate', string] {
   const count = billed(m)
-  if (count === 0) return ['amber', 'Facture attendue']
+  if (count === 0) return m.sessions > 0 ? ['amber', 'Facture attendue'] : ['slate', 'Rien de pointé']
   if (count > m.sessions) return ['red', `${count} facturées pour ${m.sessions} pointées`]
   if (count < m.sessions) return ['amber', `${m.sessions - count} pas encore facturée${m.sessions - count > 1 ? 's' : ''}`]
   return ['green', 'Tout est facturé']

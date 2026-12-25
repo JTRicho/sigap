@@ -325,6 +325,8 @@ export interface SupplierInvoice extends InvoiceRow {
   direction_by_name: string | null
   ended_by_name: string | null
   order_number: string | null
+  /** Facture d'un prestataire du personnel : la personne et le mois de ses vacations. */
+  provider?: { employee_id: string; month: string } | null
   /** Accords encore attendus (vide si la facture n'attend plus de décision). */
   missing: Capacity[]
   /** La personne connectée peut décider maintenant (calculé par la base). */

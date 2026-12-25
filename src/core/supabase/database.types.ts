@@ -4433,14 +4433,14 @@ isOneToOne: false
                   ]
                 },"payroll_employer": {
                   Row: {
-                    "cnss_number": string,"created_at": string,"created_by": string | null,"organization_id": string,"updated_at": string,"updated_by": string | null
+                    "cnss_number": string,"created_at": string,"created_by": string | null,"id": string,"organization_id": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cnss_number": string,"created_at"?: string,"created_by"?: string | null,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                    "cnss_number": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "cnss_number"?: string,"created_at"?: string,"created_by"?: string | null,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "cnss_number"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -5515,14 +5515,14 @@ isOneToOne: false
                   ]
                 },"provider_invoices": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"employee_id": string,"facility_id": string,"month": string,"organization_id": string,"sessions": number,"supplier_invoice_id": string
+                    "created_at": string,"created_by": string | null,"employee_id": string,"facility_id": string,"id": string,"month": string,"organization_id": string,"sessions": number,"supplier_invoice_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"employee_id": string,"facility_id": string,"month": string,"organization_id": string,"sessions": number,"supplier_invoice_id": string
+                    "created_at"?: string,"created_by"?: string | null,"employee_id": string,"facility_id": string,"id"?: string,"month": string,"organization_id": string,"sessions": number,"supplier_invoice_id": string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"facility_id"?: string,"month"?: string,"organization_id"?: string,"sessions"?: number,"supplier_invoice_id"?: string
+                    "created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"facility_id"?: string,"id"?: string,"month"?: string,"organization_id"?: string,"sessions"?: number,"supplier_invoice_id"?: string
                   }
                   Relationships: [
                     {
@@ -5547,14 +5547,14 @@ isOneToOne: false
                   ]
                 },"provider_suppliers": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"employee_id": string,"organization_id": string,"supplier_id": string
+                    "created_at": string,"created_by": string | null,"employee_id": string,"id": string,"organization_id": string,"supplier_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"employee_id": string,"organization_id": string,"supplier_id": string
+                    "created_at"?: string,"created_by"?: string | null,"employee_id": string,"id"?: string,"organization_id": string,"supplier_id": string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"organization_id"?: string,"supplier_id"?: string
+                    "created_at"?: string,"created_by"?: string | null,"employee_id"?: string,"id"?: string,"organization_id"?: string,"supplier_id"?: string
                   }
                   Relationships: [
                     {
@@ -11979,7 +11979,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "record_provider_invoice":
-{ Args: { "p_aib"?: number,"p_due_date": string,"p_employee_id": string,"p_invoice_date": string,"p_month": string,"p_reference": string,"p_same_supplier"?: boolean,"p_sessions": number,"p_submission_id"?: string,"p_total": number }; Returns: string
+{ Args: { "p_aib"?: number,"p_due_date": string,"p_employee_id": string,"p_invoice_date": string,"p_month": string,"p_reference": string,"p_replaces_id"?: string,"p_same_supplier"?: boolean,"p_sessions": number,"p_submission_id"?: string,"p_total": number }; Returns: string
                            },
 "record_purchase_quote":
 { Args: { "p_delivery_days"?: number,"p_notes"?: string,"p_purchase_request_id": string,"p_quote_reference"?: string,"p_quoted_on"?: string,"p_supplier_id": string,"p_total_amount": number,"p_valid_until"?: string }; Returns: {
@@ -14300,8 +14300,8 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
-"set_employer_cnss_number":
-{ Args: { "p_number": string }; Returns: undefined
+"set_employer_number":
+{ Args: { "p_kind": string,"p_number": string }; Returns: undefined
                            },
 "set_invoice_prior_authorization":
 { Args: { "p_invoice_id": string,"p_number": string }; Returns: {

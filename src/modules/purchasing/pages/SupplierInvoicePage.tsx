@@ -182,7 +182,7 @@ function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
         {!cancelling && (
           <div className="flex flex-wrap items-center gap-2">
             {canCancel && <Button variant="outline" onClick={() => { cancel.reset(); setCancelling(true) }}>{i.status === 'APPROVED' ? 'Retirer le bon à payer…' : 'Annuler cette saisie…'}</Button>}
-            {ended && !i.replaced && canRecord && <Link to={`/achats/factures/nouvelle?copie=${i.id}`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">Saisir de nouveau, corrigée</Link>}
+            {ended && !i.replaced && canRecord && <Link to={i.provider ? `/personnel/prestataires?corrige=${i.id}&mois=${i.provider.employee_id}/${i.provider.month}` : `/achats/factures/nouvelle?copie=${i.id}`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">Saisir de nouveau, corrigée</Link>}
           </div>
         )}
         {cancelling && canCancel && (

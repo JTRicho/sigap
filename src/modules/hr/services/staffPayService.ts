@@ -131,8 +131,8 @@ export async function getStatement(facilityId: string, from: string, to: string)
   return data as unknown as PayrollStatement
 }
 
-export async function saveEmployerNumber(number: string): Promise<void> {
-  const { error } = await getSupabase().rpc('set_employer_cnss_number', { p_number: number })
+export async function saveEmployerNumber(input: { kind: 'CNSS' | 'TAX'; number: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('set_employer_number', { p_kind: input.kind, p_number: input.number })
   check(error)
 }
 
@@ -159,13 +159,15 @@ export interface ProviderInvoiceInput {
   aib: number
   /** Vide : aucun fournisseur du même nom. */
   sameSupplier: boolean | null
+  /** Facture refusée ou annulée que celle-ci corrige. */
+  replacesId: string | null
   submissionId: string
 }
 
 export async function recordProviderInvoice(input: ProviderInvoiceInput): Promise<string> {
   const { data, error } = await getSupabase().rpc('record_provider_invoice', {
     p_employee_id: input.employeeId, p_month: input.month, p_sessions: input.sessions, p_reference: input.reference, p_invoice_date: input.invoiceDate, p_due_date: input.dueDate,
-    p_total: input.total, p_aib: input.aib, p_same_supplier: input.sameSupplier ?? undefined, p_submission_id: input.submissionId,
+    p_total: input.total, p_aib: input.aib, p_same_supplier: input.sameSupplier ?? undefined, p_submission_id: input.submissionId, p_replaces_id: input.replacesId ?? undefined,
   })
   check(error)
   return data as string
