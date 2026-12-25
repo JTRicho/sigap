@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServiceError } from '@/core/data/serviceError'
-import { axisTop, comparison, figureNote, formatDuration, levelsText, shiftText } from './components/dashboardDisplay'
+import { axisTop, CHARTS, comparison, figureNote, formatDuration, levelsText, pointName, shiftText } from './components/dashboardDisplay'
 import { DashboardPanel } from './components/DashboardPanel'
 import * as dashboardService from './services/dashboardService'
 import type { Dashboard } from './types'
@@ -93,6 +93,25 @@ describe('DashboardPanel', () => {
     expect(late).toHaveTextContent('2 Maternité · 1 Médecine')
     expect(screen.getByRole('link', { name: /Actes et séjours à facturer/ })).toHaveTextContent('Ouvrez votre caisse')
     expect(screen.getByRole('link', { name: /Patient inconnu à identifier/ })).toBeInTheDocument()
+  })
+
+  it('graphiques par mois à trois séries, et par type d’appareil', async () => {
+    getDashboard.mockResolvedValue(board({
+      tasks: [{ key: 'operative_reports', value: 1, alert: 1, target: 's-1' }, { key: 'batches_expired', value: 2, alert: 2 }],
+      chart: { key: 'deliveries_by_month', points: [{ label: '2026-11-01', values: [4, 0, 1] }, { label: '2026-12-01', values: [3, 1, 2] }] },
+    }))
+    show()
+    expect(await screen.findByRole('link', { name: /Mon compte rendu opératoire à signer/ })).toHaveAttribute('href', '/bloc/s-1')
+    expect(screen.getByRole('link', { name: /Lots périmés encore en stock/ })).toHaveAttribute('href', '/pharmacie/etats?etat=lots&lots=EXPIRED')
+    expect(screen.getByRole('listitem', { name: 'Décembre 2026 — Voie basse : 3, Avec instruments : 1, Césarienne : 2' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Mois', hidden: true })).toBeInTheDocument()
+  })
+
+  it('nom des points : semaine, code connu, code inconnu', () => {
+    expect(pointName({ label: '2026-12-21', values: [1] }, CHARTS.my_surgeries_by_week)).toBe('Semaine du 21/12/2026')
+    expect(pointName({ label: 'XRAY', values: [1] }, CHARTS.imaging_by_modality)).toBe('Radiographie')
+    expect(pointName({ label: 'PET', values: [1] }, CHARTS.imaging_by_modality)).toBe('PET')
+    expect(pointName({ label: 2, values: [1] }, CHARTS.surgeries_by_asa)).toBe('ASA 2 : maladie légère')
   })
 
   it('profil sans tableau de bord : ni titre ni erreur', async () => {

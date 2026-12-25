@@ -371,6 +371,10 @@ réellement. Elle ne rend jamais un nom de patient. Libellés, unités et liens 
 | Graphique | `chart` | un par profil |
 | Mon prochain service, congés restants | `own` | seulement si le compte est relié à un dossier du personnel |
 
+Règles de comptage : une intervention compte le jour où le patient entre en salle ; un accouchement à domicile ou en route
+ne compte pas dans les totaux ni dans le taux de césariennes ; une correction ne compte jamais comme un acte de plus.
+Un délai est une médiane ; un taux s'affiche avec le nombre de cas, et sans cas l'écran le dit au lieu d'afficher 0 %.
+
 Ajouter un profil : une fonction interne `app.dashboard_<profil>`, son code dans `v_built` et dans le `case` de `dashboard()`,
 puis les libellés de ses indicateurs.
 

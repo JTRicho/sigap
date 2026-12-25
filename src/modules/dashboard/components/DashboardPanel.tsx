@@ -99,13 +99,16 @@ export function DashboardPanel({ facilityId }: { facilityId: string }) {
           {data.tasks.length > 0 && (
             <section aria-labelledby="a-faire">
               <h3 id="a-faire" className="mb-2 font-semibold text-(--mod)">À faire maintenant</h3>
-              <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-3">
+              <ul className={`grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-3 ${data.tasks.length === 6 ? 'xl:grid-cols-6' : ''}`}>
                 {data.tasks.map((t) => <TaskCard key={t.key} task={t} />)}
               </ul>
             </section>
           )}
           <section aria-labelledby="chiffres">
-            <h3 id="chiffres" className="mb-2 font-semibold text-(--mod)">Chiffres clés</h3>
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
+              <h3 id="chiffres" className="font-semibold text-(--mod)">Chiffres clés</h3>
+              {!isError && <p className="text-xs text-slate-600">À jour à {clock(data.computed_at)}</p>}
+            </div>
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
               <dl className="grid auto-rows-fr grid-cols-1 gap-3 min-[30rem]:grid-cols-2">
                 {data.figures.map((f) => <FigureTile key={f.key} figure={f} />)}

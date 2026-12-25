@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatAge, formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -53,7 +53,9 @@ function normalize(text: string): string {
 export function LabWorklistPage() {
   const { user } = useAuth()
   const [since, setSince] = useState(() => todayIso())
-  const [filter, setFilter] = useState<Filter>('todo')
+  // Un compteur du tableau de bord ouvre son onglet (`?filtre=`).
+  const [params] = useSearchParams()
+  const [filter, setFilter] = useState<Filter>(FILTERS.find((f) => f.key === params.get('filtre'))?.key ?? 'todo')
   const [search, setSearch] = useState('')
   const canManageCatalog = useCan('lab.manage_catalog')
   const worklist = useWorklist(user?.facilityId ?? '', since)

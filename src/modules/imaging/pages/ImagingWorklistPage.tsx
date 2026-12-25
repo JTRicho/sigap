@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
-import { formatAge, formatDayTime, todayIso } from '@/core/format/dates'
+import { formatAge, formatDayTime, formatDate, formatTimestampDate, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { PriorityBadge } from '@/modules/laboratory/components/Parts'
 import { ITEM_STATUS_LABELS, examLabel, paymentDisplay } from '../components/imagingDisplay'
@@ -9,13 +9,17 @@ import { imagingOrderPath } from '../components/imagingPaths'
 import { useImagingWorklist } from '../hooks/useImaging'
 import type { ImagingWorklistRow } from '../types'
 
-type Filter = 'perform' | 'unpaid' | 'report' | 'done' | 'all'
+type Filter = 'perform' | 'today' | 'unpaid' | 'report' | 'write' | 'validate' | 'done' | 'all'
 
 const has = (r: ImagingWorklistRow, ...statuses: string[]) => r.items.some((i) => statuses.includes(i.status))
 const FILTERS: { key: Filter; label: string; test: (r: ImagingWorklistRow) => boolean }[] = [
   { key: 'perform', label: 'À réaliser', test: (r) => r.can_perform },
+  // Payés ou non : le patient peut arriver avant d'être passé à la caisse.
+  { key: 'today', label: 'Rendez-vous du jour', test: (r) => has(r, 'PENDING') && formatTimestampDate(r.scheduled_at) === formatDate(todayIso()) },
   { key: 'unpaid', label: 'Attendent le paiement', test: (r) => has(r, 'PENDING') && !r.can_perform },
   { key: 'report', label: 'Comptes rendus à faire', test: (r) => has(r, 'PERFORMED', 'REPORTED') },
+  { key: 'write', label: 'À écrire', test: (r) => has(r, 'PERFORMED') },
+  { key: 'validate', label: 'À valider', test: (r) => has(r, 'REPORTED') },
   { key: 'done', label: 'Terminées', test: (r) => r.status === 'COMPLETED' },
   { key: 'all', label: 'Toutes', test: () => true },
 ]
@@ -37,7 +41,10 @@ export function ImagingWorklistPage() {
   const canReport = useCan('imaging.report')
   const canRequest = useCan('imaging.request')
   const canManage = useCan('imaging.manage_catalog')
-  const [filter, setFilter] = useState<Filter>(canReport ? 'report' : canPerform ? 'perform' : 'all')
+  // Un compteur du tableau de bord ouvre son onglet (`?filtre=`).
+  const [params] = useSearchParams()
+  const asked = FILTERS.find((f) => f.key === params.get('filtre'))?.key
+  const [filter, setFilter] = useState<Filter>(asked ?? (canReport ? 'report' : canPerform ? 'perform' : 'all'))
   const [since, setSince] = useState(() => todayIso())
   const [search, setSearch] = useState('')
   const worklist = useImagingWorklist(user?.facilityId ?? '', since)

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { formatDate } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -45,7 +45,9 @@ function Alerts({ r }: { r: StockRow }) {
 export function PharmacyStockPage() {
   const { user } = useAuth()
   const stock = useStock(user?.facilityId ?? '')
-  const [filter, setFilter] = useState<Filter>('all')
+  // Un compteur du tableau de bord ouvre son filtre (`?filtre=`).
+  const [params] = useSearchParams()
+  const [filter, setFilter] = useState<Filter>(FILTERS.find((f) => f.key === params.get('filtre'))?.key ?? 'all')
   const [search, setSearch] = useState('')
   const rows = useMemo(() => stock.data ?? [], [stock.data])
   const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.key, rows.filter(f.test).length])), [rows])

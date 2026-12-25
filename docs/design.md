@@ -78,7 +78,7 @@ Dans un écran, la couleur du module est disponible dans la variable CSS `--mod`
 - Rouge et icône d'alerte seulement pour l'urgent ou le retard, toujours avec une phrase. Un compteur à zéro reste, en gris.
 - Une moyenne ou un pourcentage dit sur combien de cas il porte. Sans aucun cas, une phrase remplace le zéro.
 - Graphiques en HTML, sans bibliothèque : colonnes dans le temps, barres pour des catégories. Séries dans l'ordre bleu
-  `#1f6fb8` puis orange `#d9731a` (contraste et daltonisme vérifiés) ; légende à partir de deux séries, bulle au survol et
+  `#1f6fb8` puis orange `#d9731a` et violet `#7a3fa0` (contraste et daltonisme vérifiés) ; légende à partir de deux séries, bulle au survol et
   tableau des nombres.
 
 ## Règles
