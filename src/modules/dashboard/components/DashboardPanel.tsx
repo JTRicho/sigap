@@ -10,19 +10,24 @@ function TaskCard({ task }: { task: DashboardTask }) {
   const text = TASKS[task.key]
   if (!text) return null
   const note = taskNote(task)
-  const detail = task.closed && task.value > 0 ? 'Ouvrez votre caisse pour les voir' : levelsText(task.levels) || splitText(task.split)
+  const detail = task.closed && task.value > 0 ? 'Ouvrez votre caisse pour les voir' : levelsText(task.levels) || splitText(task)
+  const look = `flex h-full flex-col rounded-sm border border-l-4 p-3 ${
+    note ? 'border-red-200 border-l-red-700' : task.value > 0 ? 'border-slate-200 border-l-(--mod)' : 'border-slate-200 border-l-slate-300'}`
+  const content = (
+    <>
+      <span className={`text-2xl leading-none font-semibold ${task.value > 0 ? 'text-slate-900' : 'text-slate-500'}`}>{formatNumber(task.value)}</span>
+      <span className="mt-1.5 text-sm leading-snug text-slate-700">{task.value === 1 ? text.one : text.label}</span>
+      {note && (
+        <span className="mt-1 flex items-center gap-1 text-xs font-semibold text-red-800"><Icon name="alert" className="size-3.5 shrink-0" />{note}</span>
+      )}
+      {detail && <span className="mt-1 text-xs text-slate-600">{detail}</span>}
+    </>
+  )
   return (
     <li>
-      <Link to={text.to(task.target)}
-        className={`flex h-full flex-col rounded-sm border border-l-4 p-3 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800 ${
-          note ? 'border-red-200 border-l-red-700' : task.value > 0 ? 'border-slate-200 border-l-(--mod)' : 'border-slate-200 border-l-slate-300'}`}>
-        <span className={`text-2xl leading-none font-semibold ${task.value > 0 ? 'text-slate-900' : 'text-slate-500'}`}>{formatNumber(task.value)}</span>
-        <span className="mt-1.5 text-sm leading-snug text-slate-700">{task.value === 1 ? text.one : text.label}</span>
-        {note && (
-          <span className="mt-1 flex items-center gap-1 text-xs font-semibold text-red-800"><Icon name="alert" className="size-3.5 shrink-0" />{note}</span>
-        )}
-        {detail && <span className="mt-1 text-xs text-slate-600">{detail}</span>}
-      </Link>
+      {text.to
+        ? <Link to={text.to(task.target)} className={`${look} transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800`}>{content}</Link>
+        : <div className={look}>{content}</div>}
     </li>
   )
 }

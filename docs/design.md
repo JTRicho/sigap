@@ -77,6 +77,8 @@ Dans un écran, la couleur du module est disponible dans la variable CSS `--mod`
   en tuiles basses. Une personne qui a plusieurs profils a un bouton par profil.
 - Rouge et icône d'alerte seulement pour l'urgent ou le retard, toujours avec une phrase. Un compteur à zéro reste, en gris.
 - Une moyenne ou un pourcentage dit sur combien de cas il porte. Sans aucun cas, une phrase remplace le zéro.
+- Un compteur sans écran pour faire le travail ne s'ouvre pas : ni lien ni effet au survol.
+- Colonnes empilées seulement si le total a un sens ; sinon côte à côte (facturé et encaissé).
 - Graphiques en HTML, sans bibliothèque : colonnes dans le temps, barres pour des catégories. Séries dans l'ordre bleu
   `#1f6fb8` puis orange `#d9731a` et violet `#7a3fa0` (contraste et daltonisme vérifiés) ; légende à partir de deux séries, bulle au survol et
   tableau des nombres.

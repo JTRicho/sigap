@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -280,7 +281,9 @@ export function StaffPaymentsPage() {
   const { user } = useAuth()
   const signs = [useCan('treasury.sign'), useCan('treasury.sign_direction')].some(Boolean)
   const facilityId = user?.facilityId ?? ''
-  const [view, setView] = useState<PaymentsView>(signs ? 'TO_SIGN' : 'DUE')
+  // Un compteur du tableau de bord ouvre sa liste (`?filtre=`).
+  const [params] = useSearchParams()
+  const [view, setView] = useState<PaymentsView>(params.get('filtre') === 'TO_PAY' ? 'TO_PAY' : signs ? 'TO_SIGN' : 'DUE')
   const [prepared, setPrepared] = useState(false)
   const payments = useStaffPayments(facilityId)
   return (

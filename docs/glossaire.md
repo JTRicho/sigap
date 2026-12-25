@@ -366,7 +366,7 @@ réellement. Elle ne rend jamais un nom de patient. Libellés, unités et liens 
 
 | Terme à l'écran | Nom technique | Sens |
 | --- | --- | --- |
-| À faire maintenant | `tasks` | compteur qui ouvre l'écran du travail ; `alert` = combien sont urgents ou en retard |
+| À faire maintenant | `tasks` | compteur qui ouvre l'écran du travail ; `alert` = combien sont urgents ou en retard ; `split` = répartition, `target` = ce qu'il ouvre |
 | Chiffres clés | `figures` | `previous` = même moment de la période d'avant ; `base` = nombre de cas ; vide = aucun cas |
 | Graphique | `chart` | un par profil |
 | Mon prochain service, congés restants | `own` | seulement si le compte est relié à un dossier du personnel |
@@ -374,6 +374,14 @@ réellement. Elle ne rend jamais un nom de patient. Libellés, unités et liens 
 Règles de comptage : une intervention compte le jour où le patient entre en salle ; un accouchement à domicile ou en route
 ne compte pas dans les totaux ni dans le taux de césariennes ; une correction ne compte jamais comme un acte de plus.
 Un délai est une médiane ; un taux s'affiche avec le nombre de cas, et sans cas l'écran le dit au lieu d'afficher 0 %.
+
+Argent : facturé, encaissé et soldes ne se mélangent jamais. Facturé = factures du mois hors annulées ; encaissé = paiements des patients
+et règlements confirmés des assureurs, frais déduits ; soldes = écritures validées, banques et caisses séparées. Manquants et excédents
+de caisse ne se compensent pas. Les activités (consultations, urgences, interventions…) ne s'additionnent jamais.
+
+Limites par profil : le médecin-chef ne voit aucun montant (décision de Richo, 25/12) ; l'administrateur ne voit que les comptes, jamais une
+donnée de soins ou d'argent ; l'auditeur n'a pas de file de travail, et son tableau attend que le rôle soit activé. Un compteur de
+décisions ne compte que ce que la personne peut décider elle-même : jamais sa propre demande.
 
 Ajouter un profil : une fonction interne `app.dashboard_<profil>`, son code dans `v_built` et dans le `case` de `dashboard()`,
 puis les libellés de ses indicateurs.

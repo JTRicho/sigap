@@ -15,9 +15,9 @@ function describe(point: Chart['points'][number], text: ChartText): string {
 }
 
 function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
-  const top = axisTop(Math.max(...chart.points.map((p) => total(p.values))))
-  // Une étiquette sur deux quand les colonnes sont serrées, en gardant toujours la dernière.
-  const crowded = chart.points.length > 8
+  const top = axisTop(Math.max(...chart.points.map((p) => (text.grouped ? Math.max(...p.values) : total(p.values)))))
+  // Une étiquette sur deux quand les colonnes sont serrées, sur cinq pour un mois ; toujours la dernière.
+  const step = chart.points.length > 20 ? 5 : chart.points.length > 8 ? 2 : 1
   return (
     <div className="flex gap-2">
       <div aria-hidden="true" className="flex h-40 flex-col justify-between text-right text-xs leading-none text-slate-600 tabular-nums">
@@ -31,10 +31,10 @@ function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
           <ul className="absolute inset-0 flex">
             {chart.points.map((p, index) => (
               <li key={String(p.label)} tabIndex={0} aria-label={describe(p, text)}
-                className="group relative flex h-full flex-1 flex-col-reverse items-center gap-0.5 outline-none">
+                className={`group relative flex h-full flex-1 gap-0.5 outline-none ${text.grouped ? 'items-end justify-center px-[10%]' : 'flex-col-reverse items-center'}`}>
                 {p.values.map((v, i) => v > 0 && (
                   <span key={text.series[i]} style={{ height: `${(v / top) * 100}%` }}
-                    className={`w-3/5 max-w-6 shrink ${SERIES[i]} ${p.values.slice(i + 1).every((x) => x === 0) ? 'rounded-t-sm' : ''} group-hover:brightness-90 group-focus-visible:outline-2 group-focus-visible:outline-slate-900`} />
+                    className={`max-w-6 shrink ${SERIES[i]} ${text.grouped ? 'w-1/2' : 'w-3/5'} ${text.grouped || p.values.slice(i + 1).every((x) => x === 0) ? 'rounded-t-sm' : ''} group-hover:brightness-90 group-focus-visible:outline-2 group-focus-visible:outline-slate-900`} />
                 ))}
                 <span aria-hidden="true"
                   className={`pointer-events-none absolute top-0 z-10 hidden rounded-sm bg-slate-900 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block group-focus-visible:block ${
@@ -48,9 +48,9 @@ function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
         <div aria-hidden="true" className="mt-1.5 flex text-xs text-slate-600">
           {chart.points.map((p, i) => (
             <span key={String(p.label)} className="flex w-0 flex-1 justify-center whitespace-nowrap">
-              {(!crowded || (chart.points.length - 1 - i) % 2 === 0) && (
-                // Très étroit : une étiquette sur quatre.
-                <span className={crowded && (chart.points.length - 1 - i) % 4 !== 0 ? 'max-sm:hidden' : ''}>{tickName(p, text)}</span>
+              {(chart.points.length - 1 - i) % step === 0 && (
+                // Très étroit : deux fois moins d'étiquettes.
+                <span className={step > 1 && (chart.points.length - 1 - i) % (step * 2) !== 0 ? 'max-sm:hidden' : ''}>{tickName(p, text)}</span>
               )}
             </span>
           ))}

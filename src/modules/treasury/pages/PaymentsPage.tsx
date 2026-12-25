@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { TextField } from '@/core/ui/TextField'
@@ -88,7 +88,9 @@ export function PaymentsPage() {
   const direction = useCan('treasury.sign_direction')
   const records = useCan('treasury.record')
   const facilityId = user?.facilityId ?? ''
-  const [view, setView] = useState<View>(finance || direction ? 'TO_SIGN' : 'INVOICES')
+  // Un compteur du tableau de bord ouvre sa liste (`?filtre=`).
+  const [params] = useSearchParams()
+  const [view, setView] = useState<View>(params.get('filtre') === 'TO_PAY' ? 'TO_PAY' : finance || direction ? 'TO_SIGN' : 'INVOICES')
   const [text, setText] = useState('')
   const search = fold(text.trim())
   return (
