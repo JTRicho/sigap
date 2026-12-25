@@ -517,7 +517,7 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 
 - Espèces ou chèque : une seule personne. Espèces : moins de 100 000 FCFA par personne et par jour, remises par le caissier, jamais à lui-même. CNSS et impôts : par la banque seulement.
 - La paie retient les avances versées avant la fin du mois, sans jamais rendre le net négatif ; tout ce qui reste est retenu au départ de la personne.
-- Un paiement groupé qui paie aussi un signataire demande les deux signatures ; personne n'annule un paiement parti qui l'a payé.
+- Un paiement groupé qui paie aussi un signataire demande les deux signatures ; une avance partie ne s'annule jamais par qui l'a reçue (un virement de salaires pour tous, si).
 - `return_staff_payment_line(ligne, date, motif)` : l'argent d'une seule personne est revenu ; sa ligne redevient à payer (`staff_payment_returns`).
 - Une avance ne se prépare, ne se signe ni ne se remet plus si la personne part ou n'a plus de contrat de salarié.
 - Une paie validée passe en comptabilité en un total par compte (source `PAYROLL`), sans aucun nom. Un salaire payé seul (espèces, chèque) montre son montant, sans nom. Le tiers « personnel » d'une écriture est `employees.accounting_id`, même sans compte SIGAP, jamais `employees.id`, que l'annuaire donne à tous ; son nom ne s'affiche qu'avec `hr.view_salary` ou `hr.pay_salaries`.

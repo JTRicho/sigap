@@ -297,7 +297,9 @@ begin
     raise exception 'Un départ est noté pour cette personne : plus d''avance possible.' using errcode = '22023';
   end if;
   select r.* into v_room from app.advance_room(p_employee_id, p_except) r;
-  if v_room.base_salary = 0 then
+  if v_room.base_salary = 0 and not app.advance_stopped(p_employee_id) then
+    raise exception 'La limite d''un vacataire se calcule sur sa dernière paie validée : il n''en a pas encore.' using errcode = '22023';
+  elsif v_room.base_salary = 0 then
     raise exception 'Une avance se retient sur un salaire : cette personne n''a pas de contrat de salarié en cours.' using errcode = '22023';
   end if;
   if p_months is null or p_months not between 1 and v_room.max_months then
@@ -449,6 +451,10 @@ begin
   if exists (select 1 from public.staff_payment_lines l join public.staff_payments p on p.id = l.staff_payment_id where l.advance_id = p_id and p.status in ('TO_SIGN', 'TO_PAY', 'PAID') and not exists (select 1 from public.staff_payment_returns z where z.line_id = l.id)) then
     raise exception 'Un paiement est préparé ou parti pour cette avance : il faut d''abord l''annuler.' using errcode = '22023';
   end if;
+  -- Son argent est revenu après une première retenue : la payer de nouveau remet tout d'aplomb. Sans contrat, la direction tranche.
+  if exists (select 1 from app.advance_balances(v_row.employee_id) b where b.id = p_id and b.repaid > 0) and not (app.advance_stopped(v_row.employee_id) and app.has_permission('hr.grant_advances', v_row.facility_id)) then
+    raise exception 'La paie a déjà retenu une partie de cette avance : payez-la de nouveau au lieu de l''annuler.' using errcode = '22023';
+  end if;
   update public.salary_advances a set status = 'CANCELLED', cancelled_by = auth.uid(), cancelled_at = now() where a.id = p_id;
 end;
 $$;
@@ -521,7 +527,12 @@ begin
   end if;
   return query
   select a.id, a.employee_id, e.last_name || ' ' || e.first_name, e.employee_number::text, a.amount, a.months, case when v_reads then a.reason::text end, a.status::text, app.person_name(a.requested_by), a.requested_at,
-         app.person_name(a.decided_by), a.decided_at, case when v_reads then a.decision_note::text end, p.payment_number::text, p.status::text, p.paid_on, coalesce(b.repaid, 0), app.advance_stopped(a.employee_id),
+         app.person_name(a.decided_by), a.decided_at, case when v_reads then a.decision_note::text end, p.payment_number::text, p.status::text, p.paid_on, coalesce(b.repaid, 0),
+         -- Une avance payée se retient encore sur la dernière paie : rien à réclamer avant sa validation.
+         app.advance_stopped(a.employee_id) and (p.status is distinct from 'PAID' or exists (
+           select 1 from public.payroll_runs r where r.facility_id = a.facility_id and r.status = 'VALIDATED'
+             and r.month >= date_trunc('month', coalesce(e.departure_date, (select max(coalesce(least(c.ended_on, c.end_date), c.start_date)) from public.employment_contracts c
+                                                                             where c.employee_id = e.id and c.status in ('ACTIVE', 'ENDED') and c.pay_profile = 'EMPLOYEE')))::date)),
          v_grants and v_own is not null and a.status = 'REQUESTED' and a.requested_by <> auth.uid() and not app.is_own_record(a.employee_id),
          a.status in ('REQUESTED', 'APPROVED') and p.id is null and (a.employee_id is not distinct from v_own or a.requested_by = auth.uid() or v_grants)
   from public.salary_advances a
@@ -978,7 +989,7 @@ end;
 $$;
 comment on function public.pay_out_staff_cash is 'Le caissier remet un salaire ou une avance en espèces ; elles sortent de sa session ouverte (cash.pay_out).';
 
--- Qui défait un paiement parti : la direction, sauf qui l'a préparé ou en a reçu l'argent (seul, ou dans un groupe d'avances).
+-- Qui défait un paiement parti : la direction, sauf qui l'a préparé.
 create or replace function app.may_undo_staff_payment(p_payment public.staff_payments)
 returns boolean
 language sql
@@ -987,7 +998,16 @@ set search_path = ''
 as $$
   select (app.has_permission('treasury.sign', p_payment.facility_id) or app.has_permission('treasury.sign_direction', p_payment.facility_id)) and p_payment.recorded_by <> auth.uid()
      and (p_payment.kind not in ('SALARY', 'ADVANCE') or app.current_employee_id() is not null)
-     and not app.pays_oneself(p_payment.id, p_payment.kind = 'SALARY')
+$$;
+
+-- L'annuler en entier : jamais qui en a reçu l'argent, seul ou dans un groupe d'avances. Un virement de salaires paie aussi toute la direction : elle le peut.
+create or replace function app.may_cancel_paid_staff_payment(p_payment public.staff_payments)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select app.may_undo_staff_payment(p_payment) and not app.pays_oneself(p_payment.id, p_payment.kind = 'SALARY')
 $$;
 
 create or replace function public.cancel_staff_payment(p_id uuid, p_reason text)
@@ -1011,8 +1031,8 @@ begin
     raise exception 'Ce paiement est parti : seul le directeur financier ou le directeur l''annule.' using errcode = '42501';
   elsif v_row.status = 'PAID' and v_row.recorded_by = auth.uid() then
     raise exception 'Celui qui a préparé le paiement ne l''annule pas une fois parti.' using errcode = '42501';
-  elsif v_row.status = 'PAID' and not app.may_undo_staff_payment(v_row) then
-    raise exception 'Ce paiement vous a payé : une autre personne de la direction l''annule.' using errcode = '42501';
+  elsif v_row.status = 'PAID' and not app.may_cancel_paid_staff_payment(v_row) then
+    raise exception 'Ce paiement vous a payé, ou votre compte n''est relié à aucun dossier : une autre personne de la direction l''annule.' using errcode = '42501';
   elsif v_row.status <> 'PAID' and not (app.has_permission('hr.pay_salaries', v_row.facility_id) or app.has_permission('treasury.sign', v_row.facility_id)) then
     raise exception 'Vous n''avez pas le droit d''annuler ce paiement.' using errcode = '42501';
   end if;
@@ -1029,10 +1049,6 @@ begin
     if v_session.status <> 'OPEN' then
       raise exception 'La caisse qui a payé ce bon est clôturée : si l''agent rend l''argent, passez une écriture.' using errcode = '22023';
     end if;
-  end if;
-  if v_row.status = 'PAID' and v_row.kind = 'ADVANCE' and exists (
-       select 1 from public.staff_payment_lines l cross join lateral app.advance_balances(l.employee_id) b where l.staff_payment_id = p_id and b.id = l.advance_id and b.repaid > 0) then
-    raise exception 'La paie a déjà retenu une partie de cette avance : le paiement ne s''annule plus.' using errcode = '22023';
   end if;
   update public.staff_payments set status = 'CANCELLED', ended_at = now(), ended_by = auth.uid(), end_reason = v_reason where id = p_id;
 end;
@@ -1070,9 +1086,6 @@ begin
   if p_returned_on is null or p_returned_on < v_row.paid_on or p_returned_on > app.org_today(v_row.organization_id) then
     raise exception 'L''argent est revenu entre le jour du paiement (%) et aujourd''hui.', to_char(v_row.paid_on, 'DD/MM/YYYY') using errcode = '22023';
   end if;
-  if v_line.advance_id is not null and exists (select 1 from app.advance_balances(v_line.employee_id) b where b.id = v_line.advance_id and b.repaid > 0) then
-    raise exception 'La paie a déjà retenu une partie de cette avance : ce retour ne se note plus ici.' using errcode = '22023';
-  end if;
   insert into public.staff_payment_returns (organization_id, facility_id, staff_payment_id, line_id, returned_on, reason, recorded_by)
   values (v_row.organization_id, v_row.facility_id, v_row.id, p_line_id, p_returned_on, v_reason, auth.uid());
 end;
@@ -1108,7 +1121,7 @@ begin
                  left join public.staff_payment_returns z on z.line_id = l.id
           where l.staff_payment_id = p.id),
          app.staff_payment_capacity(p) is not null, v_pays and p.status = 'TO_PAY' and p.method <> 'CASH',
-         case p.status when 'PAID' then k.undo and not exists (select 1 from public.staff_payment_returns z where z.staff_payment_id = p.id) else p.status in ('TO_SIGN', 'TO_PAY') and (v_pays or v_signs) end
+         case p.status when 'PAID' then app.may_cancel_paid_staff_payment(p) and not exists (select 1 from public.staff_payment_returns z where z.staff_payment_id = p.id) else p.status in ('TO_SIGN', 'TO_PAY') and (v_pays or v_signs) end
   from public.staff_payments p left join public.accounting_accounts a on a.id = p.treasury_account_id
   cross join lateral (select p.status = 'PAID' and app.may_undo_staff_payment(p) as undo) k
   where p.facility_id = p_facility_id
@@ -1658,7 +1671,7 @@ begin
       and p.proname in ('guard_staff_payment', 'lock_staff_payments', 'advance_balances', 'advance_room', 'check_advance', 'lock_advance', 'compute_payroll', 'compute_payroll_base', 'staff_dues',
                         'require_payer', 'cheque_in_use', 'guard_supplier_cheque', 'lock_staff_payment', 'staff_payment_capacity', 'use_staff_record', 'search_other_parties',
                         'accounting_mapping_rule', 'accounting_base_mapping_rule', 'install_payroll_accounting', 'install_payroll_accounting_on_start', 'accounting_sources', 'accounting_asset_sources',
-                        'advance_stopped', 'check_advances_payable', 'pays_oneself', 'may_undo_staff_payment', 'post_staff_return', 'entry_line', 'post_payroll', 'post_staff_payment', 'post_source', 'post_asset_source', 'accounting_earlier_checks')
+                        'advance_stopped', 'check_advances_payable', 'pays_oneself', 'may_undo_staff_payment', 'may_cancel_paid_staff_payment', 'post_staff_return', 'entry_line', 'post_payroll', 'post_staff_payment', 'post_source', 'post_asset_source', 'accounting_earlier_checks')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;

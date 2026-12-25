@@ -204,8 +204,24 @@ select pg_temp.login(11);
 select public.complete_staff_payment((pg_temp.pp('A4')).id, current_date, 'VIR-A4');
 select pg_temp.login(9);
 select lives_ok($$select pg_temp.accept()$$, 'validée, sans cette avance');
-select throws_ok($$select public.cancel_staff_payment((pg_temp.pp('A1')).id, 'Chèque rejeté')$$, '22023', null, 'une avance déjà retenue ne s''annule plus');
 reset role;
+savepoint bounced;
+set local role authenticated;
+select lives_ok($$select public.cancel_staff_payment((pg_temp.pp('A1')).id, 'Chèque rejeté')$$, 'chèque rejeté après une première retenue');
+select throws_ok($$select public.cancel_salary_advance((pg_temp.adv('Caisse')).id)$$, '22023', null, 'l''avance ne s''annule pas : elle se paie de nouveau');
+select pg_temp.login(11);
+select is((select amount from public.staff_to_pay(pg_temp.fac()) where target_id = (pg_temp.adv('Caisse')).id), 100000::bigint, 'elle est de nouveau à payer');
+reset role;
+rollback to bounced;
+-- Départ noté : rien à réclamer tant que la dernière paie n'est pas validée.
+savepoint claim;
+alter table public.employees disable trigger user;
+update public.employees set departure_date = (pg_temp.m() + interval '1 month')::date + 3, departure_reason = 'RESIGNATION' where id = pg_temp.emp('Caisse');
+select pg_temp.login(9);
+select is((select is_stopped from public.list_salary_advances(pg_temp.fac()) where employee_id = pg_temp.emp('Caisse')), false, 'la dernière paie retiendra le reste');
+update public.employees set departure_date = current_date where id = pg_temp.emp('Caisse');
+select is((select is_stopped from public.list_salary_advances(pg_temp.fac()) where employee_id = pg_temp.emp('Caisse')), true, 'dernière paie passée : à réclamer');
+rollback to claim;
 select is((select repaid from app.advance_balances(pg_temp.emp('Caisse'))), 50000::bigint, 'moitié remboursée');
 
 -- Payer la paie --------------------------------------------------------------------------

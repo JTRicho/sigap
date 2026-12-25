@@ -40,7 +40,7 @@ function AdvanceForm({ facilityId, employeeId, onDone }: { facilityId: string; e
       {!own && <SelectField label="Personne" placeholder="Choisir" value={d.employeeId} options={people} onChange={(e) => set({ employeeId: e.target.value })} />}
       {room.data && (
         <p className="text-sm">
-          {room.data.base_salary === 0 ? 'Pas de contrat de salarié en cours : aucune avance possible.'
+          {room.data.base_salary === 0 ? 'Aucune avance possible : pas de contrat de salarié en cours, ou aucune paie validée pour un vacataire.'
             : <>Limite : {room.data.max_percent} % du salaire de base, soit {formatFcfa(room.data.allowed)}. {room.data.in_progress > 0 && `Déjà en cours : ${formatFcfa(room.data.in_progress)}. `}Encore possible : <strong className="font-semibold">{formatFcfa(room.data.available)}</strong>.</>}
         </p>
       )}
