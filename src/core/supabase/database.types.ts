@@ -2481,14 +2481,14 @@ isOneToOne: false
                   ]
                 },"employees": {
                   Row: {
-                    "address": string | null,"birth_date": string,"birth_place": string | null,"cnss_number": string | null,"created_at": string,"created_by": string | null,"departure_date": string | null,"departure_reason": string | null,"dependent_children": number,"emergency_contact_name": string | null,"emergency_contact_phone": string | null,"emergency_contact_relation": string | null,"employee_number": string,"facility_id": string,"first_name": string,"hire_date": string,"id": string,"last_name": string,"manager_id": string | null,"marital_status": string | null,"national_id": string | null,"nationality": string | null,"organization_id": string,"pay_profile": string,"personal_email": string | null,"personal_phone": string | null,"position_id": string,"profile_id": string | null,"service_id": string | null,"sex": string,"submission_id": string | null,"tax_id": string | null,"updated_at": string,"updated_by": string | null,"work_email": string | null,"work_phone": string | null
+                    "accounting_id": string,"address": string | null,"birth_date": string,"birth_place": string | null,"cnss_number": string | null,"created_at": string,"created_by": string | null,"departure_date": string | null,"departure_reason": string | null,"dependent_children": number,"emergency_contact_name": string | null,"emergency_contact_phone": string | null,"emergency_contact_relation": string | null,"employee_number": string,"facility_id": string,"first_name": string,"hire_date": string,"id": string,"last_name": string,"manager_id": string | null,"marital_status": string | null,"national_id": string | null,"nationality": string | null,"organization_id": string,"pay_profile": string,"personal_email": string | null,"personal_phone": string | null,"position_id": string,"profile_id": string | null,"service_id": string | null,"sex": string,"submission_id": string | null,"tax_id": string | null,"updated_at": string,"updated_by": string | null,"work_email": string | null,"work_phone": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"birth_date": string,"birth_place"?: string | null,"cnss_number"?: string | null,"created_at"?: string,"created_by"?: string | null,"departure_date"?: string | null,"departure_reason"?: string | null,"dependent_children"?: number,"emergency_contact_name"?: string | null,"emergency_contact_phone"?: string | null,"emergency_contact_relation"?: string | null,"employee_number": string,"facility_id": string,"first_name": string,"hire_date": string,"id"?: string,"last_name": string,"manager_id"?: string | null,"marital_status"?: string | null,"national_id"?: string | null,"nationality"?: string | null,"organization_id": string,"pay_profile"?: string,"personal_email"?: string | null,"personal_phone"?: string | null,"position_id": string,"profile_id"?: string | null,"service_id"?: string | null,"sex": string,"submission_id"?: string | null,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"work_email"?: string | null,"work_phone"?: string | null
+                    "accounting_id"?: string,"address"?: string | null,"birth_date": string,"birth_place"?: string | null,"cnss_number"?: string | null,"created_at"?: string,"created_by"?: string | null,"departure_date"?: string | null,"departure_reason"?: string | null,"dependent_children"?: number,"emergency_contact_name"?: string | null,"emergency_contact_phone"?: string | null,"emergency_contact_relation"?: string | null,"employee_number": string,"facility_id": string,"first_name": string,"hire_date": string,"id"?: string,"last_name": string,"manager_id"?: string | null,"marital_status"?: string | null,"national_id"?: string | null,"nationality"?: string | null,"organization_id": string,"pay_profile"?: string,"personal_email"?: string | null,"personal_phone"?: string | null,"position_id": string,"profile_id"?: string | null,"service_id"?: string | null,"sex": string,"submission_id"?: string | null,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"work_email"?: string | null,"work_phone"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"birth_date"?: string,"birth_place"?: string | null,"cnss_number"?: string | null,"created_at"?: string,"created_by"?: string | null,"departure_date"?: string | null,"departure_reason"?: string | null,"dependent_children"?: number,"emergency_contact_name"?: string | null,"emergency_contact_phone"?: string | null,"emergency_contact_relation"?: string | null,"employee_number"?: string,"facility_id"?: string,"first_name"?: string,"hire_date"?: string,"id"?: string,"last_name"?: string,"manager_id"?: string | null,"marital_status"?: string | null,"national_id"?: string | null,"nationality"?: string | null,"organization_id"?: string,"pay_profile"?: string,"personal_email"?: string | null,"personal_phone"?: string | null,"position_id"?: string,"profile_id"?: string | null,"service_id"?: string | null,"sex"?: string,"submission_id"?: string | null,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"work_email"?: string | null,"work_phone"?: string | null
+                    "accounting_id"?: string,"address"?: string | null,"birth_date"?: string,"birth_place"?: string | null,"cnss_number"?: string | null,"created_at"?: string,"created_by"?: string | null,"departure_date"?: string | null,"departure_reason"?: string | null,"dependent_children"?: number,"emergency_contact_name"?: string | null,"emergency_contact_phone"?: string | null,"emergency_contact_relation"?: string | null,"employee_number"?: string,"facility_id"?: string,"first_name"?: string,"hire_date"?: string,"id"?: string,"last_name"?: string,"manager_id"?: string | null,"marital_status"?: string | null,"national_id"?: string | null,"nationality"?: string | null,"organization_id"?: string,"pay_profile"?: string,"personal_email"?: string | null,"personal_phone"?: string | null,"position_id"?: string,"profile_id"?: string | null,"service_id"?: string | null,"sex"?: string,"submission_id"?: string | null,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"work_email"?: string | null,"work_phone"?: string | null
                   }
                   Relationships: [
                     {
@@ -6399,6 +6399,44 @@ isOneToOne: false
       referencedColumns: ["id","facility_id"]
     }
                   ]
+                },"staff_payment_returns": {
+                  Row: {
+                    "facility_id": string,"id": string,"line_id": string,"organization_id": string,"reason": string,"recorded_at": string,"recorded_by": string,"returned_on": string,"staff_payment_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "facility_id": string,"id"?: string,"line_id": string,"organization_id": string,"reason": string,"recorded_at"?: string,"recorded_by": string,"returned_on": string,"staff_payment_id": string
+                  }
+                  Update: {
+                    "facility_id"?: string,"id"?: string,"line_id"?: string,"organization_id"?: string,"reason"?: string,"recorded_at"?: string,"recorded_by"?: string,"returned_on"?: string,"staff_payment_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "staff_payment_returns_line_id_fkey"
+      columns: ["line_id"]
+isOneToOne: true
+      referencedRelation: "staff_payment_lines"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_payment_returns_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_payment_returns_payment"
+      columns: ["staff_payment_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "staff_payments"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "staff_payment_returns_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"staff_payments": {
                   Row: {
                     "amount": number,"cash_session_id": string | null,"created_at": string,"created_by": string | null,"direction_at": string | null,"direction_by": string | null,"direction_required": boolean,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"facility_id": string,"fees": number,"finance_at": string | null,"finance_by": string | null,"id": string,"kind": string,"method": string,"notes": string | null,"organization_id": string,"paid_at": string | null,"paid_by": string | null,"paid_on": string | null,"payment_number": string,"received_by": string | null,"recorded_at": string,"recorded_by": string,"reference": string | null,"status": string,"subject": string,"submission_hash": string | null,"submission_id": string | null,"treasury_account_id": string | null,"updated_at": string,"updated_by": string | null
@@ -7810,7 +7848,8 @@ isOneToOne: false
       } },
 "cancel_departure":
 { Args: { "p_id": string,"p_reason": string }; Returns: {
-              "address": string | null,
+              "accounting_id": string,
+"address": string | null,
 "birth_date": string,
 "birth_place": string | null,
 "cnss_number": string | null,
@@ -8460,7 +8499,8 @@ isOneToOne: false
                            },
 "change_employee_assignment":
 { Args: { "p_date": string,"p_expected_updated_at": string,"p_id": string,"p_note": string,"p_values": Json }; Returns: {
-              "address": string | null,
+              "accounting_id": string,
+"address": string | null,
 "birth_date": string,
 "birth_place": string | null,
 "cnss_number": string | null,
@@ -9054,7 +9094,8 @@ isOneToOne: false
       } },
 "correct_hire_date":
 { Args: { "p_date": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
-              "address": string | null,
+              "accounting_id": string,
+"address": string | null,
 "birth_date": string,
 "birth_place": string | null,
 "cnss_number": string | null,
@@ -10211,7 +10252,8 @@ isOneToOne: false
                            },
 "link_employee_account":
 { Args: { "p_id": string,"p_profile_id": string }; Returns: {
-              "address": string | null,
+              "accounting_id": string,
+"address": string | null,
 "birth_date": string,
 "birth_place": string | null,
 "cnss_number": string | null,
@@ -10296,7 +10338,7 @@ isOneToOne: false
                            },
 "list_salary_advances":
 { Args: { "p_facility_id"?: string }; Returns: {
-              "amount": number,"can_cancel": boolean,"can_decide": boolean,"decided_at": string,"decided_by_name": string,"decision_note": string,"employee_id": string,"employee_name": string,"employee_number": string,"id": string,"months": number,"paid_on": string,"payment_number": string,"payment_status": string,"reason": string,"repaid": number,"requested_at": string,"requested_by_name": string,"status": string
+              "amount": number,"can_cancel": boolean,"can_decide": boolean,"decided_at": string,"decided_by_name": string,"decision_note": string,"employee_id": string,"employee_name": string,"employee_number": string,"id": string,"is_stopped": boolean,"months": number,"paid_on": string,"payment_number": string,"payment_status": string,"reason": string,"repaid": number,"requested_at": string,"requested_by_name": string,"status": string
             }[]
                            },
 "list_staff_payments":
@@ -11354,7 +11396,8 @@ isOneToOne: false
       } },
 "record_departure":
 { Args: { "p_date": string,"p_expected_updated_at": string,"p_id": string,"p_note": string,"p_reason": string }; Returns: {
-              "address": string | null,
+              "accounting_id": string,
+"address": string | null,
 "birth_date": string,
 "birth_place": string | null,
 "cnss_number": string | null,
@@ -12178,7 +12221,8 @@ isOneToOne: false
                            },
 "register_employee":
 { Args: { "p_confirm_duplicate"?: boolean,"p_facility_id": string,"p_submission_id": string,"p_values": Json }; Returns: {
-              "address": string | null,
+              "accounting_id": string,
+"address": string | null,
 "birth_date": string,
 "birth_place": string | null,
 "cnss_number": string | null,
@@ -12267,7 +12311,8 @@ isOneToOne: false
                            },
 "rehire_employee":
 { Args: { "p_date": string,"p_id": string,"p_values": Json }; Returns: {
-              "address": string | null,
+              "accounting_id": string,
+"address": string | null,
 "birth_date": string,
 "birth_place": string | null,
 "cnss_number": string | null,
@@ -13038,6 +13083,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"return_staff_payment_line":
+{ Args: { "p_line_id": string,"p_reason": string,"p_returned_on": string }; Returns: undefined
+                           },
 "review_pharmacy_inventory":
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_note"?: string }; Returns: {
               "approval_note": string | null,
@@ -14483,7 +14531,7 @@ isOneToOne: false
                            },
 "staff_to_pay":
 { Args: { "p_facility_id": string }; Returns: {
-              "amount": number,"employee_name": string,"employee_number": string,"kind": string,"month": string,"target_id": string
+              "amount": number,"employee_name": string,"employee_number": string,"is_stopped": boolean,"kind": string,"month": string,"target_id": string
             }[]
                            },
 "start_accounting":
@@ -15233,7 +15281,8 @@ isOneToOne: false
                            },
 "update_employee":
 { Args: { "p_expected_updated_at": string,"p_id": string,"p_values": Json }; Returns: {
-              "address": string | null,
+              "accounting_id": string,
+"address": string | null,
 "birth_date": string,
 "birth_place": string | null,
 "cnss_number": string | null,

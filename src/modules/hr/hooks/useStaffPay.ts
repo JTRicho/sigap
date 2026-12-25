@@ -1,8 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/staffPayService'
 import { useAction } from './useHr'
 
 const root = 'hr'
+
+/** Un paiement parti ou annulé change aussi la caisse, la trésorerie et la comptabilité. */
+function useMoneyAction<I, O>(mutationFn: (input: I) => Promise<O>) {
+  const client = useQueryClient()
+  return useMutation({ mutationFn, onSettled: () => Promise.all([root, 'treasury', 'accounting', 'finance'].map((key) => client.invalidateQueries({ queryKey: [key] }))) })
+}
 
 export function useOwnAdvances() {
   return useQuery({ queryKey: [root, 'advances', 'own'], queryFn: () => service.listAdvances(), refetchOnMount: 'always' })
@@ -27,7 +33,8 @@ export const useSaveAdvanceRules = () => useAction(service.saveAdvanceRules)
 export const useRequestAdvance = () => useAction(service.requestAdvance)
 export const useDecideAdvance = () => useAction(service.decideAdvance)
 export const useCancelAdvance = () => useAction(service.cancelAdvance)
-export const useRecordStaffPayment = () => useAction(service.recordStaffPayment)
-export const useSignStaffPayment = () => useAction(service.signStaffPayment)
-export const useCompleteStaffPayment = () => useAction(service.completeStaffPayment)
-export const useCancelStaffPayment = () => useAction(service.cancelStaffPayment)
+export const useRecordStaffPayment = () => useMoneyAction(service.recordStaffPayment)
+export const useSignStaffPayment = () => useMoneyAction(service.signStaffPayment)
+export const useCompleteStaffPayment = () => useMoneyAction(service.completeStaffPayment)
+export const useReturnStaffPaymentLine = () => useMoneyAction(service.returnStaffPaymentLine)
+export const useCancelStaffPayment = () => useMoneyAction(service.cancelStaffPayment)

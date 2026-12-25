@@ -22,7 +22,7 @@ create function pg_temp.acc(p_number text) returns uuid language sql security de
   select id from public.accounting_accounts where account_number = p_number and organization_id = pg_temp.org()
 $$;
 create function pg_temp.staff(p_n int) returns uuid language sql security definer as $$
-  select id from public.employees where profile_id = ('00000000-0000-4000-8000-0000000' || lpad((1000 + p_n)::text, 5, '0'))::uuid
+  select accounting_id from public.employees where profile_id = ('00000000-0000-4000-8000-0000000' || lpad((1000 + p_n)::text, 5, '0'))::uuid
 $$;
 create function pg_temp.items(p_codes text) returns jsonb language sql security definer as $$
   select jsonb_agg(jsonb_build_object('service_id', s.id)) from public.service_catalog s where s.code = any (string_to_array(p_codes, ','))

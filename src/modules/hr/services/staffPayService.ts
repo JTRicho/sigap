@@ -95,6 +95,11 @@ export async function completeStaffPayment(input: { id: string; paidOn: string; 
   check(error)
 }
 
+export async function returnStaffPaymentLine(input: { lineId: string; returnedOn: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('return_staff_payment_line', { p_line_id: input.lineId, p_returned_on: input.returnedOn, p_reason: input.reason })
+  check(error)
+}
+
 export async function cancelStaffPayment(input: { id: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('cancel_staff_payment', { p_id: input.id, p_reason: input.reason })
   check(error)

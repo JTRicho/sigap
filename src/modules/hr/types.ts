@@ -56,7 +56,7 @@ export interface StaffRow {
   has_pending_term: boolean
 }
 
-export interface Employee extends Omit<Tables['employees']['Row'], 'sex' | 'pay_profile' | 'marital_status' | 'departure_reason'> {
+export interface Employee extends Omit<Tables['employees']['Row'], 'sex' | 'pay_profile' | 'marital_status' | 'departure_reason' | 'accounting_id'> {
   pay_profile: PayProfile
   sex: 'M' | 'F'
   marital_status: MaritalStatus | null
@@ -408,7 +408,7 @@ export interface PayLine {
   month?: string
 }
 
-export type PayIssueCode = 'NEGATIVE' | 'OVERTIME_CHANGED' | 'OVERTIME_PENDING' | 'SHIFTS_MISSING' | 'DEPARTURE_MISSING' | 'LEAVE_PENDING' | 'PROOF_MISSING' | 'WORKED_ON_LEAVE' | 'CNSS_NUMBER_MISSING' | 'BELOW_MINIMUM_WAGE' | 'LEAVING' | 'DEDUCTIONS' | 'ADVANCE_LEFT'
+export type PayIssueCode = 'NEGATIVE' | 'OVERTIME_CHANGED' | 'OVERTIME_PENDING' | 'SHIFTS_MISSING' | 'DEPARTURE_MISSING' | 'LEAVE_PENDING' | 'PROOF_MISSING' | 'WORKED_ON_LEAVE' | 'CNSS_NUMBER_MISSING' | 'BELOW_MINIMUM_WAGE' | 'LEAVING' | 'DEDUCTIONS' | 'ADVANCE_LEFT' | 'ADVANCE_ENDING'
 
 export interface PayIssue {
   code: PayIssueCode
@@ -507,6 +507,8 @@ export interface SalaryAdvance {
   paid_on: string | null
   /** Déjà retenu par des paies validées. */
   repaid: number
+  /** Départ noté, ou plus de contrat de salarié : aucune paie ne la retiendra. */
+  is_stopped: boolean
   can_decide: boolean
   can_cancel: boolean
 }
@@ -532,6 +534,20 @@ export interface StaffDue {
   employee_number: string | null
   month: string | null
   amount: number
+  /** Avance d'une personne partie : elle ne se paie plus. */
+  is_stopped: boolean
+}
+
+export interface StaffPaymentLine {
+  id: string
+  name: string | null
+  number: string | null
+  month: string | null
+  amount: number
+  /** Argent revenu : la ligne est de nouveau à payer. */
+  returned_on: string | null
+  return_reason: string | null
+  can_return: boolean
 }
 
 export interface StaffPayment {
@@ -559,7 +575,7 @@ export interface StaffPayment {
   ended_by_name: string | null
   ended_at: string | null
   end_reason: string | null
-  lines: { name: string | null; number: string | null; month: string | null; amount: number }[]
+  lines: StaffPaymentLine[]
   can_sign: boolean
   can_complete: boolean
   can_cancel: boolean

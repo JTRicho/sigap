@@ -50,6 +50,7 @@ const SOURCES: Record<string, [string, string]> = {
   ASSET_DISPOSAL: ['Sortie d’une immobilisation', 'Annulation d’une sortie d’immobilisation'],
   PAYROLL: ['Paie du mois', 'Annulation d’une paie'],
   STAFF_PAYMENT: ['Paiement du personnel, de la CNSS ou des impôts', 'Annulation d’un paiement du personnel'],
+  STAFF_RETURN: ['Argent d’un agent revenu sur le compte', 'Annulation d’un retour'],
   FUNDS_TRANSFER: ['Mouvement entre banque et caisse', 'Annulation d’un mouvement entre banque et caisse'],
 }
 

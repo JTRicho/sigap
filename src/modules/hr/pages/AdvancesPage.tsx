@@ -32,7 +32,7 @@ function AdvanceForm({ facilityId, employeeId, onDone }: { facilityId: string; e
   return (
     <form noValidate aria-label={own ? 'Demander une avance' : 'Saisir une demande d’avance'} className={FORM} onSubmit={(e) => {
       e.preventDefault()
-      void submit(checkAdvance(d, room.data), async () => {
+      void submit(checkAdvance(d, room.data, request.isError), async () => {
         await request.mutateAsync({ employeeId: d.employeeId, amount: parseWhole(d.amount) as number, months: Number(d.months), reason: d.reason, submissionId })
         onDone('Demande envoyée à la direction.')
       })
@@ -148,10 +148,13 @@ function TeamAdvances({ facilityId }: { facilityId: string }) {
   const [done, setDone] = useState<string | null>(null)
   const query = useAdvances(facilityId)
   const rules = useAdvanceRules()
+  const { user } = useAuth()
+  const own = useOwnEmployee(user?.userId ?? '')
   const current = rules.data ?? { max_percent: 50, max_months: 3 }
   return (
     <div className="space-y-3">
       {rules.isSuccess && <p className="text-sm">Limite : <strong className="font-semibold">{current.max_percent} %</strong> du salaire de base, avances en cours comprises, retenue sur {current.max_months} paie{current.max_months > 1 ? 's' : ''} au plus.</p>}
+      {grants && own.data === null && <p className="text-sm text-red-800">Vous ne pouvez rien décider : votre compte n’est relié à aucun dossier du personnel. Demandez-le aux ressources humaines.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <ViewSwitch label="Avances affichées" value={view} onChange={setView} options={[{ value: 'ASKED', label: 'À décider' }, { value: 'RUNNING', label: 'En cours' }, { value: 'ALL', label: 'Toutes' }]} />
         {form === null && prepares && <Button variant="outline" onClick={() => { setForm('ASK'); setDone(null) }}>Saisir pour un agent</Button>}

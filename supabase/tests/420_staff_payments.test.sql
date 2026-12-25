@@ -11,6 +11,7 @@ create function pg_temp.login(p_n int) returns void language sql as $$
 $$;
 create function pg_temp.fac() returns uuid language sql as $$ select '00000000-0000-4000-8000-000000000101'::uuid $$;
 create function pg_temp.emp(p_last text) returns uuid language sql security definer as $$ select e.id from public.employees e where e.last_name = p_last $$;
+create function pg_temp.last(p_n int) returns text language sql security definer as $$ select e.last_name::text from public.employees e where e.profile_id = ('00000000-0000-4000-8000-0000000' || lpad((1000 + p_n)::text, 5, '0'))::uuid $$;
 create function pg_temp.acc(p_number text) returns uuid language sql security definer as $$ select id from public.accounting_accounts where account_number = p_number $$;
 create function pg_temp.m() returns date language sql as $$ select date_trunc('month', current_date)::date $$;
 create function pg_temp.adv(p_last text) returns public.salary_advances language sql security definer as $$ select a.* from public.salary_advances a where a.employee_id = pg_temp.emp(p_last) order by a.created_at desc, a.status desc limit 1 $$;
@@ -76,7 +77,7 @@ select is((select count(*)::int from public.salary_advances), 0, 'personne ne li
 select throws_ok($$select public.decide_salary_advance((pg_temp.adv('Caisse')).id, 'APPROVED')$$, 'P0002', null, 'ni ne les trouve');
 select throws_ok($$select * from public.list_salary_advances(pg_temp.fac())$$, '42501', null, 'ni leur liste');
 select pg_temp.login(21);
-select lives_ok($$select pg_temp.ask('Tossou', 60000)$$, 'les RH saisissent pour un agent sans compte');
+select lives_ok($$select public.request_salary_advance(pg_temp.emp('Tossou'), 60000, 1, 'Raison privée')$$, 'les RH saisissent pour un agent sans compte');
 select throws_ok($$select pg_temp.ask('Zinsou', 1000)$$, '22023', null, 'un prestataire n''a pas de salaire');
 select throws_ok($$select public.set_salary_advance_rules(100, 3)$$, '42501', null, 'les RH ne règlent pas la limite');
 
@@ -98,6 +99,23 @@ select pg_temp.login(12);
 select lives_ok($$select public.decide_salary_advance((select id from own), 'APPROVED')$$, 'la directrice accorde celle du directeur financier');
 
 -- Payer les avances -------------------------------------------------------------------
+select pg_temp.login(11);
+select is((select count(*)::int from public.salary_advances), 0, 'le comptable ne lit pas les motifs dans la table');
+select is((select count(reason)::int from public.list_salary_advances(pg_temp.fac())), 0, 'ni dans la liste');
+select pg_temp.login(9);
+select ok((select count(reason)::int from public.list_salary_advances(pg_temp.fac())) > 0, 'la direction, si');
+-- Départ noté après l'accord : l'avance ne se prépare, ne se signe ni ne se remet plus.
+reset role;
+savepoint gone;
+alter table public.employees disable trigger user;
+update public.employees set departure_date = current_date, departure_reason = 'RESIGNATION' where id = pg_temp.emp('Tossou');
+set local role authenticated;
+select pg_temp.login(11);
+select is((select is_stopped from public.staff_to_pay(pg_temp.fac()) where target_id = (pg_temp.adv('Tossou')).id), true, 'départ : signalé au comptable');
+select throws_ok($$select pg_temp.pay('X', 'ADVANCE', array[(pg_temp.adv('Tossou')).id], 'CASH')$$, '22023', null, 'départ : avance plus payable');
+reset role;
+rollback to gone;
+set local role authenticated;
 select pg_temp.login(21);
 select throws_ok($$select pg_temp.pay('X', 'ADVANCE', array[(pg_temp.adv('Caisse')).id])$$, '42501', null, 'les RH ne paient pas');
 select pg_temp.login(4);
@@ -129,6 +147,7 @@ select lives_ok($$select public.complete_staff_payment((pg_temp.pp('A1')).id, cu
 select lives_ok($$select pg_temp.pay('A3', 'ADVANCE', array[(pg_temp.adv('Tossou')).id], 'CASH')$$, 'bon de caisse');
 select pg_temp.login(4);
 select throws_ok($$select public.pay_out_staff_cash((pg_temp.pp('A3')).id, 'Tossou')$$, '22023', null, 'sans caisse ouverte, rien ne sort');
+select is((select count(*)::int from public.cash_payments_to_make(pg_temp.fac())), 0, 'ni ne se voit');
 select public.open_cash_session((select id from public.cash_registers limit 1), 50000);
 select throws_ok($$select public.pay_out_staff_cash((pg_temp.pp('A3')).id, 'Tossou')$$, '22023', null, 'le tiroir n''a pas assez');
 reset role;
@@ -169,6 +188,10 @@ update public.contract_terms set base_salary = 60000 where contract_id in (selec
 select is((select array[(c.data ->> 'net')::int, ((select i ->> 'detail' from jsonb_array_elements(c.issues) i where i ->> 'code' = 'ADVANCE_LEFT')::int + (c.data ->> 'advance_total')::int)]
            from app.compute_payroll(pg_temp.run(), pg_temp.emp('Caisse')) c), array[0, 100000], 'salaire trop petit : net zéro, et le manque est signalé');
 rollback to leaving;
+-- Contrat qui finit sans départ noté : le reste de l'avance est signalé.
+update public.employment_contracts set contract_type = 'FIXED_TERM', end_date = pg_temp.m() + 27 where employee_id = pg_temp.emp('Caisse');
+select is((select i ->> 'detail' from app.compute_payroll(pg_temp.run(), pg_temp.emp('Caisse')) c, jsonb_array_elements(c.issues) i where i ->> 'code' = 'ADVANCE_ENDING'), '50000', 'contrat qui finit : le reste est signalé');
+rollback to leaving;
 set local role authenticated;
 
 select pg_temp.validate();
@@ -192,6 +215,18 @@ select is((select count(*)::int from public.payslips), (select count(*)::int fro
 select is((select array[sum(amount) filter (where kind = 'SALARY'), sum(amount) filter (where kind = 'CNSS'), sum(amount) filter (where kind = 'TAX')]::bigint[] from public.staff_to_pay(pg_temp.fac())), pg_temp.sums(), 'mais le net de chacun, la CNSS et les impôts à payer');
 select throws_ok($$select pg_temp.pay('X', 'SALARY', array(select target_id from public.staff_to_pay(pg_temp.fac()) where kind = 'SALARY'), 'CHEQUE')$$, '22023', null, 'un chèque paie une personne');
 select throws_ok($$select pg_temp.pay('X', 'CNSS', array[(pg_temp.run()).id], 'CASH')$$, '22023', null, 'pas la CNSS en espèces');
+select throws_ok($$select pg_temp.pay('X', 'TAX', array[(pg_temp.run()).id], 'MOBILE_MONEY')$$, '22023', null, 'ni les impôts par mobile money');
+-- Sous le seuil, un paiement groupé qui paie aussi un signataire demande quand même les deux signatures.
+reset role;
+savepoint low;
+alter table public.payslips disable trigger user;
+update public.payslips set data = data || '{"net": 1000}' where validated_at is not null;
+set local role authenticated;
+select pg_temp.pay('G1', 'SALARY', array[(pg_temp.slip('Tossou')).id, (pg_temp.slip(pg_temp.last(9))).id]);
+select is((pg_temp.pp('G1')).direction_required, true, 'un signataire dans le groupe : deux signatures');
+reset role;
+rollback to low;
+set local role authenticated;
 select lives_ok($$select pg_temp.pay('S1', 'SALARY', array(select target_id from public.staff_to_pay(pg_temp.fac()) where kind = 'SALARY'))$$, 'un virement pour tous');
 select lives_ok($$select pg_temp.pay('C1', 'CNSS', array[(pg_temp.run()).id])$$, 'CNSS');
 select lives_ok($$select pg_temp.pay('T1', 'TAX', array[(pg_temp.run()).id])$$, 'impôts');
@@ -218,7 +253,7 @@ select is((pg_temp.entry('PAYROLL', (pg_temp.run()).id) ->> '422')::bigint, -(pg
 select is(pg_temp.balance('422'), 0::bigint, 'plus rien de dû aux agents');
 select is(array[pg_temp.balance('4311'), pg_temp.balance('4312'), pg_temp.balance('4313'), pg_temp.balance('4472'), pg_temp.balance('442')], array[0, 0, 0, 0, 0]::bigint[], 'ni à la CNSS et à l''État');
 select is((select count(*)::int from public.accounting_entry_lines l where l.account_id = pg_temp.acc('422') and l.auxiliary_id is not null), 0, 'aucun nom sur les salaires');
-select is((select sum(l.debit - l.credit)::bigint from public.accounting_entry_lines l where l.account_id = pg_temp.acc('421') and l.auxiliary_id = pg_temp.emp('Caisse')), 50000::bigint, 'reste à retenir au caissier');
+select is((select sum(l.debit - l.credit)::bigint from public.accounting_entry_lines l where l.account_id = pg_temp.acc('421') and l.auxiliary_id = (select accounting_id from public.employees where id = pg_temp.emp('Caisse'))), 50000::bigint, 'reste à retenir au caissier');
 
 -- Le secret ---------------------------------------------------------------------------------
 set local role authenticated;
@@ -233,6 +268,45 @@ select pg_temp.login(11);
 select is((select count(*)::int from public.search_accounting_parties('STAFF', 'toss')), 0, 'sans le droit de payer les salaires, pas de recherche par nom');
 select ok((select name from public.search_accounting_parties('STAFF', 'mat') limit 1) like 'MAT%', 'seulement le matricule');
 select is((select count(*)::int from public.staff_payments) + (select count(*)::int from public.staff_payment_lines) + (select count(*)::int from public.salary_advances), 0, 'ni les paiements ni les avances');
+
+-- Le nom ne se retrouve pas en croisant l'annuaire
+select pg_temp.login(9);
+select is((select count(*)::int from public.accounting_entry_lines l join public.staff_directory(pg_temp.fac()) d on d.employee_id = l.auxiliary_id), 0, 'le tiers n''est pas l''identifiant de l''annuaire');
+
+-- L'argent d'une seule personne revient --------------------------------------------------------
+create function pg_temp.line(p_note text, p_last text) returns uuid language sql security definer as $$
+  select l.id from public.staff_payment_lines l where l.staff_payment_id = (pg_temp.pp(p_note)).id and l.employee_id = pg_temp.emp(p_last)
+$$;
+grant execute on function pg_temp.line(text, text) to authenticated;
+reset role;
+savepoint returned;
+set local role authenticated;
+select throws_ok($$select public.return_staff_payment_line(pg_temp.line('S1', 'Tossou'), current_date - 1, 'x')$$, '22023', null, 'pas avant le paiement');
+select throws_ok($$select public.return_staff_payment_line(pg_temp.line('S1', 'Tossou'), current_date, ' ')$$, '22023', null, 'motif obligatoire');
+select throws_ok($$select public.return_staff_payment_line(pg_temp.line('S1', pg_temp.last(9)), current_date, 'x')$$, '42501', null, 'jamais pour soi');
+select throws_ok($$select public.return_staff_payment_line(pg_temp.line('A1', 'Caisse'), current_date, 'x')$$, '22023', null, 'une seule ligne : on annule');
+select is((select count(*)::int from public.list_staff_payments(pg_temp.fac()) p, jsonb_array_elements(p.lines) l where p.notes = 'S1' and (l ->> 'can_return')::boolean), (select count(*)::int - 1 from public.staff_payment_lines where staff_payment_id = (pg_temp.pp('S1')).id), 'proposé pour tous sauf soi');
+select lives_ok($$select public.return_staff_payment_line(pg_temp.line('S1', 'Tossou'), current_date, 'Compte fermé')$$, 'virement revenu pour une personne');
+select throws_ok($$select public.return_staff_payment_line(pg_temp.line('S1', 'Tossou'), current_date, 'x')$$, '40001', null, 'une seule fois');
+select throws_ok($$select public.cancel_staff_payment((pg_temp.pp('S1')).id, 'x')$$, '22023', null, 'le reste ne s''annule plus en bloc');
+select is((select array[count(*), sum(amount)]::bigint[] from public.staff_to_pay(pg_temp.fac()) where kind = 'SALARY'), array[1, (pg_temp.slip('Tossou')).net], 'seul son salaire redevient à payer');
+reset role;
+insert into public.role_permissions (role_id, permission_id) select r.id, p.id from public.roles r, public.permissions p where r.code = 'COMPTABLE' and p.code = 'hr.pay_salaries';
+set local role authenticated;
+select pg_temp.login(11);
+select public.post_pending_entries(pg_temp.fac());
+select throws_ok($$select public.return_staff_payment_line(pg_temp.line('S1', 'Caisse'), current_date, 'x')$$, '42501', null, 'le comptable qui a préparé ne note pas le retour');
+reset role;
+select is(pg_temp.balance('422'), -(pg_temp.slip('Tossou')).net, 'et la dette envers cette personne revient');
+rollback to returned;
+set local role authenticated;
+
+-- Le directeur financier n'efface pas sa propre avance, déjà payée
+select pg_temp.login(9);
+select throws_ok($$select public.cancel_staff_payment((pg_temp.pp('A4')).id, 'Virement rejeté')$$, '42501', null, 'payé soi-même : une autre personne annule');
+select is((select can_cancel from public.list_staff_payments(pg_temp.fac()) where notes = 'A4'), false, 'et l''écran ne le propose pas');
+select pg_temp.login(12);
+select lives_ok($$select public.cancel_staff_payment((pg_temp.pp('A4')).id, 'Virement rejeté')$$, 'la directrice, si');
 
 -- Annuler ------------------------------------------------------------------------------------
 select pg_temp.login(9);

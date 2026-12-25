@@ -49,6 +49,7 @@ const ISSUES: Record<PayIssueCode, (detail: string) => string> = {
   CNSS_NUMBER_MISSING: () => 'Pas de numéro CNSS au dossier.',
   BELOW_MINIMUM_WAGE: () => 'Salaire de base sous le minimum légal (SMIG).',
   ADVANCE_LEFT: (d) => `Le net ne suffit pas pour retenir toute l’avance : il manque ${formatFcfa(Number(d))}. Si la personne reste, la paie suivante reprendra ce reste ; si elle part, il se réclame à part.`,
+  ADVANCE_ENDING: (d) => `Le contrat finit avec cette paie et il reste ${formatFcfa(Number(d))} d’avance à retenir. Notez le départ pour tout retenir maintenant, ou enregistrez la suite du contrat.`,
   LEAVING: (d) => (d === '' ? 'Départ : le congé non pris reste à calculer, puis à ajouter en prime.' : `Départ, solde de congé : ${d.replace('.', ',')} jour${Math.abs(Number(d)) >= 2 ? 's' : ''}. S’il en reste, ajoutez l’indemnité en prime.`),
 }
 export const issueText = (i: PayIssue) => ISSUES[i.code](i.detail ?? '')
