@@ -111,7 +111,8 @@ set search_path = ''
 as $$
   select app.dash_parts('staff_to_decide', jsonb_build_array(
     (select app.dash_task('CONTRACTS', count(*)) from public.contract_terms t join public.employment_contracts c on c.id = t.contract_id
-     where t.facility_id = p_facility_id and t.status = 'TO_VALIDATE' and t.recorded_by is distinct from auth.uid() and not app.is_own_record(c.employee_id)),
+     where t.facility_id = p_facility_id and t.status = 'TO_VALIDATE' and t.recorded_by is distinct from auth.uid()
+       and app.current_employee_id() is not null and not app.is_own_record(c.employee_id)),
     (select app.dash_task('PAYROLL', count(*)) from public.payroll_runs r
      where r.facility_id = p_facility_id and r.status = 'SUBMITTED' and app.has_permission('hr.validate_payroll', p_facility_id)
        and app.current_employee_id() is not null and not app.prepared_payroll(r.prepared_by)),
@@ -187,19 +188,23 @@ as $$
   where x.due > 0
 $$;
 
--- Soldes comptables, banque et caisse séparées ; vides tant que la comptabilité n'est pas démarrée.
+-- Soldes comptables, banque et caisse séparées, avec le nombre de documents qui n'y sont pas encore (la liste « À comptabiliser », sans sa limite).
+-- Vides tant qu'aucune écriture n'est validée : un zéro ferait croire que l'argent manque.
 create or replace function app.dash_treasury(p_facility_id uuid)
 returns jsonb
 language plpgsql
 stable
 set search_path = ''
 as $$
+declare
+  v_missing bigint;
 begin
-  if not exists (select 1 from public.accounting_settings s where s.organization_id = app.current_organization_id() and s.start_date is not null) then
+  if not exists (select 1 from public.accounting_entries e where e.facility_id = p_facility_id and e.status = 'POSTED') then
     return jsonb_build_array(app.dash_figure('treasury_bank', null), app.dash_figure('treasury_cash', null));
   end if;
-  return (select jsonb_build_array(app.dash_figure('treasury_bank', coalesce(sum(t.balance) filter (where t.account_number not like '57%'), 0)),
-                                   app.dash_figure('treasury_cash', coalesce(sum(t.balance) filter (where t.account_number like '57%'), 0)))
+  select count(*) into v_missing from app.accounting_sources(app.current_organization_id()) s where s.facility_id = p_facility_id;
+  return (select jsonb_build_array(app.dash_figure('treasury_bank', coalesce(sum(t.balance) filter (where t.account_number not like '57%'), 0), null, v_missing),
+                                   app.dash_figure('treasury_cash', coalesce(sum(t.balance) filter (where t.account_number like '57%'), 0), null, v_missing))
           from public.treasury_accounts(p_facility_id) t);
 end;
 $$;
@@ -310,7 +315,8 @@ begin
             select 3, 'SURGERIES', count(*) from public.surgeries s
             where s.facility_id = p_facility_id and s.patient_in_room_at >= v_from and (s.aborted_reason is null or s.incision_at is not null)
             union all
-            select 4, 'DELIVERIES', count(*) from public.deliveries d where d.facility_id = p_facility_id and d.delivered_at >= v_from and d.status <> 'CANCELLED'
+            select 4, 'DELIVERIES', count(*) from public.deliveries d where d.facility_id = p_facility_id and d.delivered_at >= v_from
+              and d.status in ('DELIVERED', 'CLOSED') and d.place_of_birth = 'FACILITY'
             union all
             select 5, s.name, count(*) from public.admissions a join public.services s on s.id = a.service_id
             where a.facility_id = p_facility_id and a.admitted_at >= v_from and a.status <> 'CANCELLED' group by s.id, s.name) x));
@@ -338,7 +344,9 @@ begin
         (select app.dash_task('ENTRIES', count(*)) from public.accounting_entries e
          where e.facility_id = p_facility_id and e.status = 'TO_VALIDATE' and e.recorded_by is distinct from auth.uid()),
         (select app.dash_task('SETTLEMENTS', count(*)) from public.insurer_settlements s
-         where s.facility_id = p_facility_id and s.status = 'TO_CONFIRM' and s.recorded_by <> auth.uid()))),
+         where s.facility_id = p_facility_id and s.status = 'TO_CONFIRM' and s.recorded_by <> auth.uid()),
+        (select app.dash_task('TRANSFERS', count(*)) from public.funds_transfers t
+         where t.facility_id = p_facility_id and t.status = 'TO_CONFIRM' and t.recorded_by <> auth.uid()))),
       app.dash_purchases_to_decide(p_facility_id), app.dash_payments_to_sign(p_facility_id),
       app.dash_staff_to_decide(p_facility_id), app.dash_waivers_to_decide(p_facility_id)),
     'figures', jsonb_build_array(
@@ -388,7 +396,9 @@ begin
   from dues d;
   return jsonb_build_object(
     'tasks', jsonb_build_array(
-      (select app.dash_task('documents_to_post', count(*), count(*) filter (where d.reason <> 'READY')) from public.accounting_to_post(p_facility_id) d),
+      -- La liste s'arrête à 500 lignes, les plus pressantes d'abord ; le total, non.
+      app.dash_task('documents_to_post', (select count(*) from app.accounting_sources(app.current_organization_id()) s where s.facility_id = p_facility_id),
+                    (select count(*) from public.accounting_to_post(p_facility_id) d where d.reason <> 'READY')),
       (select app.dash_task('entries_refused', count(*)) from public.accounting_entries e
        where e.facility_id = p_facility_id and e.status = 'REFUSED' and e.decided_at > now() - interval '30 days'),
       (select app.dash_task('invoices_to_pay', count(*), count(*) filter (where i.due_date < w.today)) from public.supplier_invoices_to_pay(p_facility_id) i),
@@ -410,6 +420,18 @@ $$;
 -- -----------------------------------------------------------------------------
 -- Achats
 -- -----------------------------------------------------------------------------
+-- Commande passée et pas entièrement livrée : même règle que la liste « En cours », sans sa limite de 200.
+create or replace function app.dash_order_open(p_order public.purchase_orders)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select p_order.status = 'ISSUED' and exists (
+    select 1 from public.purchase_order_items i
+    where i.purchase_order_id = p_order.id and app.purchase_item_received(i.id) < i.quantity::bigint * i.units_per_unit)
+$$;
+
 create or replace function app.dashboard_acheteur(p_facility_id uuid)
 returns jsonb
 language plpgsql
@@ -426,7 +448,7 @@ begin
   return jsonb_build_object(
     'tasks', (
       with open_orders as (
-        select o.* from public.purchase_open_orders(p_facility_id) x (id) join public.purchase_orders o on o.id = x.id where o.status = 'ISSUED'
+        select o.expected_on from public.purchase_orders o where o.facility_id = p_facility_id and app.dash_order_open(o)
       )
       select jsonb_build_array(
         (select app.dash_task('requests_to_order', count(*), count(*) filter (where r.priority = 'URGENT')) from public.purchase_requests r
@@ -440,7 +462,7 @@ begin
        from public.purchase_orders o
        where o.facility_id = p_facility_id and o.status in ('ISSUED', 'CLOSED') and o.issued_at >= w.prev_month_start),
       (select app.dash_figure('orders_open', count(*), null, sum(o.total_amount)::bigint)
-       from public.purchase_open_orders(p_facility_id) x (id) join public.purchase_orders o on o.id = x.id where o.status = 'ISSUED'))
+       from public.purchase_orders o where o.facility_id = p_facility_id and app.dash_order_open(o)))
       || (select jsonb_build_array(
             app.dash_figure('delivery_delay', round((percentile_cont(0.5) within group (order by d.received_on - d.ordered_on))::numeric), null, count(*)),
             app.dash_figure('on_time_rate', round(100.0 * count(*) filter (where d.received_on <= d.expected_on) / nullif(count(d.expected_on), 0)), null, count(d.expected_on)))
@@ -498,10 +520,15 @@ begin
         app.dash_task('contracts_ending', count(*) filter (where a.code in ('CONTRACT_ENDING', 'CONTRACT_EXPIRED')), count(*) filter (where a.code = 'CONTRACT_EXPIRED')),
         app.dash_task('trials_ending', count(*) filter (where a.code = 'TRIAL_ENDING')),
         app.dash_task('qualifications_ending', count(*) filter (where a.code in ('QUALIFICATION_ENDING', 'QUALIFICATION_EXPIRED')),
-                      count(*) filter (where a.code = 'QUALIFICATION_EXPIRED')))
+                      count(*) filter (where a.code = 'QUALIFICATION_EXPIRED')),
+        app.dash_task('licenses_missing', count(*) filter (where a.code = 'LICENSE_MISSING'), count(*) filter (where a.code = 'LICENSE_MISSING')),
+        app.dash_task('contracts_missing', count(*) filter (where a.code = 'NO_CONTRACT'), count(*) filter (where a.code = 'NO_CONTRACT')))
       from public.hr_alerts(p_facility_id) a)
       || jsonb_build_array(
-        (select app.dash_task('clockings_missing', count(*)) from public.team_attendance(p_facility_id, v_monday, v_monday + 6) t
+        -- Semaine passée comprise : un oubli du dimanche reste visible le lundi. Sans personnel, la fonction refuse de répondre.
+        (select app.dash_task('clockings_missing', count(*))
+         from (select 1 where exists (select 1 from public.employees e where e.facility_id = p_facility_id)) x
+         cross join lateral public.team_attendance(p_facility_id, v_monday - 7, v_monday + 6) t
          where t.state in ('MISSING', 'FORGOTTEN', 'OVERDUE')),
         (select app.dash_task('overtime_to_decide', count(*)) from public.team_overtime(p_facility_id, v_monday - 7) o
          where o.can_decide and o.state in ('TO_DECIDE', 'CHANGED'))),
@@ -515,8 +542,10 @@ begin
          and (e.departure_date is null or e.departure_date >= w.today)),
       (select app.dash_figure('overtime_month', round(coalesce(sum(o.minutes_12 + o.minutes_35 + o.minutes_50_day + o.minutes_50_night + o.minutes_100), 0) / 60.0, 1), null,
                               count(distinct o.employee_id))
+       -- Comme la paie : une semaine appartient au mois où elle finit.
        from public.overtime_weeks o
-       where o.facility_id = p_facility_id and o.status = 'APPROVED' and o.week_start >= date_trunc('month', w.today)::date),
+       where o.facility_id = p_facility_id and o.status = 'APPROVED' and date_trunc('month', o.week_start + 6) = date_trunc('month', w.today)
+         and o.week_start >= date_trunc('month', w.today)::date - 6),
       (select app.dash_figure('payslips_to_fix', case when count(distinct r.id) > 0 then count(p.id) filter (where p.issues @> '[{"blocking": true}]') end, null, count(p.id))
        from public.payroll_runs r left join public.payslips p on p.run_id = r.id
        where r.facility_id = p_facility_id and r.status in ('DRAFT', 'SUBMITTED'))),
@@ -573,7 +602,7 @@ begin
          from public.audit_logs l
          where l.organization_id = v_org and (l.occurred_at >= w.day_start or (l.occurred_at >= w.prev_day_start and l.occurred_at < w.prev_day_end))),
         (select app.dash_figure('rights_changes_month', count(*)) from public.audit_logs l
-         where l.organization_id = v_org and l.table_name in ('user_roles', 'role_permissions') and l.occurred_at >= w.month_start)),
+         where l.organization_id = v_org and l.table_name = 'user_roles' and l.occurred_at >= w.month_start)),
     'chart', (
       select jsonb_build_object('key', 'actions_by_day', 'points',
                                 jsonb_agg(jsonb_build_object('label', d.day, 'values', jsonb_build_array(coalesce(x.n, 0))) order by d.day))
@@ -692,7 +721,7 @@ $$;
 revoke all on function
   app.dash_parts(text, jsonb), app.dash_purchases_to_decide(uuid), app.dash_payments_to_sign(uuid), app.dash_waivers_to_decide(uuid),
   app.dash_leaves_to_answer(uuid), app.dash_staff_to_decide(uuid), app.dash_bed_occupancy(uuid), app.dash_collected(uuid, date),
-  app.dash_collected_month(uuid), app.dash_insurers_due(uuid), app.dash_treasury(uuid),
+  app.dash_collected_month(uuid), app.dash_insurers_due(uuid), app.dash_treasury(uuid), app.dash_order_open(public.purchase_orders),
   app.dashboard_directeur(uuid), app.dashboard_medecin_chef(uuid), app.dashboard_directeur_financier(uuid), app.dashboard_comptable(uuid),
   app.dashboard_acheteur(uuid), app.dashboard_rh(uuid), app.dashboard_admin_systeme(uuid), app.dashboard_auditeur(uuid)
   from public, anon, authenticated, service_role;

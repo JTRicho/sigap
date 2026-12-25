@@ -57,6 +57,7 @@ const STAFF_FILES = {
 const ENTRIES = {
   ENTRIES: { one: 'écriture', many: 'écritures', to: '/comptabilite/ecritures' },
   SETTLEMENTS: { one: 'règlement d’assureur', many: 'règlements d’assureurs', to: '/tresorerie/assureurs' },
+  TRANSFERS: { one: 'mouvement de fonds', many: 'mouvements de fonds', to: '/tresorerie/mouvements' },
 }
 const REPORTS = {
   CONSULTATIONS: { one: 'consultation', many: 'consultations' },
@@ -114,12 +115,12 @@ export const TASKS: Record<string, TaskText> = {
   staff_to_decide: { label: 'Dossiers du personnel à valider', one: 'Dossier du personnel à valider', ...firstOf(STAFF_FILES) },
   unsigned_reports: { label: 'Comptes rendus pas signés depuis plus de 24 h', one: 'Compte rendu pas signé depuis plus de 24 h', parts: REPORTS },
   sessions_to_validate: { label: 'Caisses à valider', one: 'Caisse à valider', to: () => '/finances', alert: (n) => `dont ${formatNumber(n)} avec un écart` },
-  entries_to_decide: { label: 'Écritures et règlements à valider', one: 'Écriture ou règlement à valider', ...firstOf(ENTRIES) },
+  entries_to_decide: { label: 'Écritures et mouvements d’argent à valider', one: 'Écriture ou mouvement d’argent à valider', ...firstOf(ENTRIES) },
   documents_to_post: { label: 'Documents à comptabiliser', one: 'Document à comptabiliser', to: () => '/comptabilite/a-comptabiliser', alert: (n) => `${formatNumber(n)} à compléter ou à corriger` },
   entries_refused: { label: 'Écritures refusées ces 30 derniers jours', one: 'Écriture refusée ces 30 derniers jours', to: () => '/comptabilite/ecritures?filtre=ENDED' },
   invoices_to_pay: { label: 'Factures de fournisseurs à payer', one: 'Facture de fournisseur à payer', to: () => '/tresorerie/paiements', alert: (n) => `échéance passée pour ${formatNumber(n)}` },
   payments_to_complete: {
-    label: 'Paiements signés à faire partir', one: 'Paiement signé à faire partir', parts: PAYEES,
+    label: 'Paiements signés à faire partir, hors espèces', one: 'Paiement signé à faire partir, hors espèces', parts: PAYEES,
     to: (code) => (code === 'STAFF' ? '/personnel/paiements?filtre=TO_PAY' : '/tresorerie/paiements?filtre=TO_PAY'),
   },
   sessions_left_open: { label: 'Caisses ouvertes depuis plus de 24 h', one: 'Caisse ouverte depuis plus de 24 h', to: () => '/finances', alert: () => 'à clôturer' },
@@ -130,7 +131,9 @@ export const TASKS: Record<string, TaskText> = {
   contracts_ending: { label: 'Contrats qui finissent sous 60 jours', one: 'Contrat qui finit sous 60 jours', to: () => '/personnel/alertes', alert: (n) => `terme dépassé pour ${formatNumber(n)}` },
   trials_ending: { label: 'Périodes d’essai qui finissent sous 15 jours', one: 'Période d’essai qui finit sous 15 jours', to: () => '/personnel/alertes' },
   qualifications_ending: { label: 'Diplômes et agréments à renouveler', one: 'Diplôme ou agrément à renouveler', to: () => '/personnel/alertes', alert: (n) => `date passée pour ${formatNumber(n)}` },
-  clockings_missing: { label: 'Pointages oubliés cette semaine', one: 'Pointage oublié cette semaine', to: () => '/personnel/presences' },
+  licenses_missing: { label: 'Soignants sans inscription à l’ordre au dossier', one: 'Soignant sans inscription à l’ordre au dossier', to: () => '/personnel/alertes', alert: () => 'à vérifier' },
+  contracts_missing: { label: 'Personnes sans contrat accepté', one: 'Personne sans contrat accepté', to: () => '/personnel/alertes', alert: () => 'pas de paie sans contrat' },
+  clockings_missing: { label: 'Services sans pointage complet, semaine passée et en cours', one: 'Service sans pointage complet, semaine passée et en cours', to: () => '/personnel/presences' },
   overtime_to_decide: { label: 'Heures supplémentaires de la semaine passée à décider', one: 'Personne avec des heures supplémentaires à décider', to: () => '/personnel/heures-sup' },
   accounts_without_role: { label: 'Comptes sans profil', one: 'Compte sans profil' },
   accounts_after_departure: { label: 'Comptes encore ouverts après un départ', one: 'Compte encore ouvert après un départ', alert: () => 'à fermer' },
@@ -172,7 +175,8 @@ interface FigureText {
   /** Sur combien de cas porte le chiffre. */
   base?: (n: number) => string
 }
-const NOT_STARTED = 'Comptabilité pas encore démarrée'
+const NOT_STARTED = 'Aucune écriture validée pour le moment'
+const notPosted = (n: number) => `sans ${plural(n, 'document')} pas encore ${n > 1 ? 'comptabilisés' : 'comptabilisé'}`
 const fcfa = (n: number) => `${formatNumber(Math.round(n))} FCFA`
 const patients = (n: number) => plural(n, 'patient')
 
@@ -228,8 +232,8 @@ export const FIGURES: Record<string, FigureText> = {
   collected_month: { label: 'Encaissé ce mois, patients et assureurs', unit: 'fcfa', period: 'month' },
   encounters_month: { label: 'Venues ce mois', period: 'month' },
   bed_occupancy: { label: 'Lits occupés en ce moment', unit: 'percent', empty: 'Aucun lit ouvert', base: (n) => `sur ${plural(n, 'lit ouvert', 'lits ouverts')}` },
-  treasury_bank: { label: 'Banque et mobile money, solde comptable', unit: 'fcfa', empty: NOT_STARTED },
-  treasury_cash: { label: 'Caisses, solde comptable', unit: 'fcfa', empty: NOT_STARTED },
+  treasury_bank: { label: 'Banques et mobile money, solde comptable', unit: 'fcfa', empty: NOT_STARTED, base: notPosted },
+  treasury_cash: { label: 'Caisses, solde comptable', unit: 'fcfa', empty: NOT_STARTED, base: notPosted },
   consultations_month: { label: 'Consultations ce mois', period: 'month' },
   stay_length: { label: 'Durée moyenne des séjours terminés ce mois', unit: 'days', empty: 'Aucune sortie', base: (n) => `sur ${plural(n, 'séjour')}` },
   deaths_month: { label: 'Décès dans la clinique ce mois' },
@@ -245,13 +249,13 @@ export const FIGURES: Record<string, FigureText> = {
   delivery_delay: { label: 'Délai médian de livraison, 90 jours', unit: 'days', empty: 'Aucune commande livrée', base: (n) => `sur ${plural(n, 'commande livrée', 'commandes livrées')}` },
   on_time_rate: { label: 'Livrées à la date prévue, 90 jours', unit: 'percent', empty: 'Aucune commande livrée', base: (n) => `sur ${plural(n, 'commande datée', 'commandes datées')}` },
   headcount: { label: 'Effectif', period: 'month' },
-  absent_today: { label: 'En congé ou absents aujourd’hui', base: (n) => `sur ${plural(n, 'personne')}` },
-  overtime_month: { label: 'Heures supplémentaires acceptées ce mois', unit: 'hours', base: (n) => `pour ${plural(n, 'personne')}` },
+  absent_today: { label: 'Absences acceptées aujourd’hui', base: (n) => `sur ${plural(n, 'personne')}` },
+  overtime_month: { label: 'Heures supplémentaires acceptées, semaines finies ce mois', unit: 'hours', base: (n) => `pour ${plural(n, 'personne')}` },
   payslips_to_fix: { label: 'Bulletins à corriger, paie en cours', empty: 'Aucune paie en cours', base: (n) => `sur ${plural(n, 'bulletin')}` },
   active_accounts: { label: 'Comptes actifs' },
   connected_today: { label: 'Personnes connectées aujourd’hui' },
   actions_today: { label: 'Actions enregistrées aujourd’hui', period: 'day' },
-  rights_changes_month: { label: 'Changements de profils et de droits ce mois' },
+  rights_changes_month: { label: 'Profils donnés ou retirés ce mois' },
   invoices_cancelled_month: { label: 'Factures annulées ce mois', base: (n) => `pour ${fcfa(n)}` },
   waivers_granted_month: { label: 'Dispenses accordées ce mois', base: (n) => `pour ${fcfa(n)}` },
   sessions_closed_by_other: { label: 'Caisses clôturées par un tiers ce mois', base: (n) => `sur ${plural(n, 'clôture')}` },

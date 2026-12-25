@@ -376,10 +376,11 @@ ne compte pas dans les totaux ni dans le taux de césariennes ; une correction n
 Un délai est une médiane ; un taux s'affiche avec le nombre de cas, et sans cas l'écran le dit au lieu d'afficher 0 %.
 
 Argent : facturé, encaissé et soldes ne se mélangent jamais. Facturé = factures du mois hors annulées ; encaissé = paiements des patients
-et règlements confirmés des assureurs, frais déduits ; soldes = écritures validées, banques et caisses séparées. Manquants et excédents
+et règlements confirmés des assureurs, frais déduits ; soldes = écritures validées, banques et caisses séparées, avec
+le nombre de documents pas encore comptabilisés. Manquants et excédents
 de caisse ne se compensent pas. Les activités (consultations, urgences, interventions…) ne s'additionnent jamais.
 
-Limites par profil : le médecin-chef ne voit aucun montant (décision de Richo, 25/12) ; l'administrateur ne voit que les comptes, jamais une
+Limites par profil : le tableau du médecin-chef ne montre aucun montant (décision de Richo, 25/12) ; l'administrateur ne voit que les comptes, jamais une
 donnée de soins ou d'argent ; l'auditeur n'a pas de file de travail, et son tableau attend que le rôle soit activé. Un compteur de
 décisions ne compte que ce que la personne peut décider elle-même : jamais sa propre demande.
 

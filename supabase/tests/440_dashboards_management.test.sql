@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(81);
+select plan(86);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -107,6 +107,8 @@ select pg_temp.put('insurer_settlement_lines', jsonb_build_object('insurer_settl
 -- Règlement saisi, pas encore confirmé : ni encaissé, ni déduit ; à valider par le directeur financier.
 insert into k select 'r2', pg_temp.put('insurer_settlements', jsonb_build_object('amount', 2000, 'fees', 0, 'other_amount', 0, 'received_on', today, 'status', 'TO_CONFIRM', 'recorded_by', pg_temp.usr(11))) from t;
 select pg_temp.put('insurer_settlement_lines', jsonb_build_object('insurer_settlement_id', pg_temp.id('r2'), 'invoice_id', pg_temp.id('f2'), 'amount', 2000, 'loss_amount', 0));
+-- Mouvements de fonds : un du comptable, un du directeur financier lui-même.
+select pg_temp.put('funds_transfers', jsonb_build_object('amount', 100, 'fees', 0, 'operation_date', today, 'recorded_by', pg_temp.usr(n))) from t, (values (11), (9)) v (n);
 -- Dispenses : une accordée, une à décider demandée par le caissier depuis deux jours, une demandée par le directeur lui-même.
 select pg_temp.put('invoice_waivers', jsonb_build_object('invoice_id', pg_temp.id('f2'), 'reason_type', 'INDIGENT', 'status', 'GRANTED', 'amount', 1000, 'requested_by', pg_temp.usr(4), 'decided_by', pg_temp.usr(12), 'decided_at', now()));
 select pg_temp.put('invoice_waivers', jsonb_build_object('invoice_id', pg_temp.id('f2'), 'reason_type', 'INDIGENT', 'status', 'REQUESTED', 'requested_by', pg_temp.usr(4), 'requested_at', now() - interval '2 days'));
@@ -175,7 +177,7 @@ from t, (values (2, 20, 'REQUESTED'), (12, 20, 'REQUESTED'), (21, 20, 'REQUESTED
 insert into k select 'paie', pg_temp.put('payroll_runs', jsonb_build_object('month', last_month_day, 'status', 'SUBMITTED', 'prepared_by', jsonb_build_array(pg_temp.usr(21)), 'submitted_by', pg_temp.usr(21), 'submitted_at', now())) from t;
 select pg_temp.put('payslips', jsonb_build_object('run_id', pg_temp.id('paie'), 'employee_id', pg_temp.emp(v.who), 'month', last_month_day, 'data', '{"gross": 1, "net": 1, "employer_total": 1}'::jsonb, 'issues', v.issues))
 from t, (values (2, '[]'::jsonb), (3, '[{"code": "X", "blocking": true}]'::jsonb), (4, '[{"code": "Y", "blocking": false}]'::jsonb)) v (who, issues);
-select pg_temp.put('overtime_weeks', jsonb_build_object('employee_id', pg_temp.emp(v.who), 'week_start', (t.month_day + (8 - extract(isodow from t.month_day)::int) % 7), 'worked_minutes', 2700, 'minutes_12', v.n, 'minutes_35', 30, 'minutes_50_day', 0, 'minutes_50_night', 0,
+select pg_temp.put('overtime_weeks', jsonb_build_object('employee_id', pg_temp.emp(v.who), 'week_start', date_trunc('week', t.month_day)::date, 'worked_minutes', 2700, 'minutes_12', v.n, 'minutes_35', 30, 'minutes_50_day', 0, 'minutes_50_night', 0,
                                                         'minutes_100', 0, 'status', v.st, 'decision_note', 'Test')) from t, (values (2, 60, 'APPROVED'), (3, 600, 'REFUSED')) v (who, n, st);
 -- Service d'hier matin, sans pointage : oublié si hier est dans la semaine en cours.
 select pg_temp.put('shifts', jsonb_build_object('employee_id', pg_temp.emp(3), 'shift_type_id', (select id from public.shift_types limit 1), 'work_date', t.monday, 'starts_at', t.monday - interval '1 hour', 'ends_at', t.monday - interval '30 minutes', 'break_minutes', 0, 'status', 'PLANNED')) from t;
@@ -192,6 +194,8 @@ insert into k select v.code, pg_temp.put('surgeries', jsonb_build_object('patien
                                                  'operating_room_id', gen_random_uuid(), 'planned_start_at', v.at, 'planned_duration_minutes', 60, 'surgeon_id', pg_temp.usr(6), 'anesthetist_id', pg_temp.usr(7), 'scheduled_by', pg_temp.usr(6), 'scheduled_at', v.at,
                                                  'patient_in_room_at', v.at - interval '1 hour', 'incision_at', v.at - interval '50 minutes', 'closure_at', v.at - interval '10 minutes', 'patient_out_room_at', v.at, 'outcome_destination', v.dest))
 from t cross join lateral (values ('o1', now(), 'DECEASED'), ('o2', now() - interval '2 days', 'WARD')) v (code, at, dest);
+-- Naissances : une à la clinique, une à domicile qui ne compte pas.
+select pg_temp.put('deliveries', jsonb_build_object('status', 'DELIVERED', 'delivered_at', now(), 'place_of_birth', p, 'gestational_age_weeks', 39, 'delivery_mode', 'VAGINAL', 'delivered_by', pg_temp.usr(8), 'recorded_at', now())) from (values ('FACILITY'), ('HOME')) v (p);
 select pg_temp.put('operative_reports', jsonb_build_object('surgery_id', pg_temp.id('o2'), 'procedure_performed', 'Test', 'technique', 'Test', 'status', 'SIGNED', 'signed_at', now(), 'signed_by', pg_temp.usr(6)));
 select pg_temp.put('emergency_visits', jsonb_build_object('status', 'CLOSED', 'arrival_mode', 'WALK_IN', 'reason', 'Test', 'arrived_at', now(), 'care_started_at', now(), 'care_started_by', pg_temp.usr(17), 'outcome', 'DECEASED', 'outcome_at', now(), 'outcome_by', pg_temp.usr(17), 'died_at', now(), 'departed_at', now(), 'departed_by', pg_temp.usr(17)));
 select pg_temp.put('consultations', jsonb_strip_nulls(jsonb_build_object('status', v.st, 'created_at', v.at, 'signed_at', case when v.st = 'SIGNED' then v.at end, 'signed_by', case when v.st = 'SIGNED' then pg_temp.usr(5) end)))
@@ -222,8 +226,8 @@ select is(pg_temp.fig('billed_month'), '30000/7000/-', 'facturé : hors annulée
 select is(pg_temp.fig('collected_month'), '15000/7000/-', 'encaissé : patients et assureurs confirmés, sans le paiement annulé');
 select is(pg_temp.fig('encounters_month'), '2/1/-', 'venues du mois');
 select is(pg_temp.fig('bed_occupancy'), (select round(100.0 / (count(*) - 1)) || '/-/' || count(*) - 1 from public.beds), 'occupation : un lit pris, sans celui en maintenance');
-select is(pg_temp.fig('treasury_bank'), '0/-/-', 'solde des banques, séparé');
-select is(pg_temp.fig('treasury_cash'), '0/-/-', 'solde des caisses, séparé');
+select is(pg_temp.fig('treasury_bank'), '-/-/-', 'aucune écriture validée : pas de zéro trompeur');
+select is(pg_temp.fig('treasury_cash'), '-/-/-', 'pour les caisses non plus');
 select is(pg_temp.chart(), (select last_month_day || '=[7000, 7000] ' || month_day || '=[30000, 15000]' from t), 'facturé et encaissé par mois, en deux séries');
 
 -- Médecin-chef : jamais d'argent ---------------------------------------------------------------------------
@@ -238,7 +242,7 @@ select is(pg_temp.parts('unsigned_reports'), 'CONSULTATIONS=1 ANESTHESIA=1 → C
 select is(pg_temp.fig('consultations_month'), '1/1/-', 'consultations signées du mois');
 select is(pg_temp.fig('stay_length'), '3/-/2', 'séjours terminés ce mois : 4 et 2 jours');
 select is(pg_temp.fig('deaths_month'), '2/-/-', 'un patient décédé compte une seule fois');
-select is(pg_temp.chart(), (select 'CONSULTATIONS=[' || case when prev_month_start >= chart_start then 2 else 1 end || '] EMERGENCIES=[1] SURGERIES=[2] Hospitalisation médecine=[3]' from t),
+select is(pg_temp.chart(), (select 'CONSULTATIONS=[' || case when prev_month_start >= chart_start then 2 else 1 end || '] EMERGENCIES=[1] SURGERIES=[2] DELIVERIES=[1] Hospitalisation médecine=[3]' from t),
           'activité : une ligne par service, rien d''additionné');
 
 -- Directeur financier ---------------------------------------------------------------------------------------
@@ -246,7 +250,7 @@ reset test.role;
 select pg_temp.login(9);
 select is(pg_temp.role(), 'DIRECTEUR_FINANCIER', 'le directeur financier a son tableau de bord');
 select is(pg_temp.task('sessions_to_validate'), '3/3', 'caisses à valider : pas celle qu''il a clôturée ; trois ont un écart');
-select is(pg_temp.parts('entries_to_decide'), 'ENTRIES=1 SETTLEMENTS=1 → ENTRIES', 'écritures d''un autre et règlement à confirmer');
+select is(pg_temp.parts('entries_to_decide'), 'ENTRIES=1 SETTLEMENTS=1 TRANSFERS=1 → ENTRIES', 'écriture, règlement et mouvement saisis par un autre');
 select is(pg_temp.parts('purchases_to_decide'), 'REQUESTS=2 ORDERS=1 INVOICES=1 → REQUESTS', 'achats : deux demandes, une commande, une facture');
 select is(pg_temp.task('purchases_to_decide'), '4/1', 'dont une demande urgente');
 select is(pg_temp.parts('payments_to_sign'), 'SUPPLIERS=2 STAFF=1 → SUPPLIERS', 'paiements à signer');
@@ -290,10 +294,12 @@ select is(pg_temp.task('leaves_to_answer'), '2/0', 'congés : pas le sien');
 select is(pg_temp.task('contracts_ending'), '2/1', 'contrats sous 60 jours, dont un dépassé');
 select is(pg_temp.task('trials_ending'), '1/0', 'période d''essai');
 select is(pg_temp.task('qualifications_ending'), '2/1', 'agréments, dont un dépassé');
-select is(pg_temp.task('clockings_missing'), '1/0', 'pointage oublié cette semaine');
+select is(pg_temp.task('licenses_missing'), (select count(*) || '/' || count(*) from public.hr_alerts(pg_temp.fac()) where code = 'LICENSE_MISSING'), 'soignants sans inscription à l''ordre');
+select is(pg_temp.task('contracts_missing'), (select count(*) || '/' || count(*) from public.hr_alerts(pg_temp.fac()) where code = 'NO_CONTRACT'), 'personnes sans contrat accepté');
+select is(pg_temp.task('clockings_missing'), '1/0', 'services sans pointage complet');
 select is(pg_temp.fig('headcount'), (select count(*) || '/' || count(*) + 1 || '/-' from public.employees where departure_date is null), 'effectif : sans la personne partie, qui comptait le mois passé');
 select is(pg_temp.fig('absent_today'), (select '1/-/' || count(*) from public.employees where departure_date is null), 'absents du jour, sans motif');
-select is(pg_temp.fig('overtime_month'), '1.5/-/1', 'heures supplémentaires acceptées, pas les refusées');
+select is(pg_temp.fig('overtime_month'), '1.5/-/1', 'heures supplémentaires acceptées : la semaine compte dans le mois où elle finit');
 select is(pg_temp.fig('payslips_to_fix'), '1/-/3', 'bulletins qui bloquent');
 
 -- Administrateur ----------------------------------------------------------------------------------------------
@@ -306,6 +312,22 @@ select is(pg_temp.task('reminders_down'), '0/0', 'rappels pas activés : pas de 
 select is(pg_temp.fig('connected_today'), (select count(*) - 2 || '/-/-' from public.profiles where status = 'ACTIVE'), 'connectés : une session renouvelée compte');
 select is(pg_temp.fig('actions_today'), '2/1/-', 'actions du jour');
 select is(pg_temp.fig('rights_changes_month'), '1/-/-', 'changements de profils');
+
+-- Compte de la directrice sans dossier du personnel : elle ne peut rien décider sur le personnel. Une écriture validée : les soldes s'affichent.
+reset role;
+set local session_replication_role = replica;
+update public.employees set profile_id = null where profile_id = pg_temp.usr(12);
+insert into k select 'e1', pg_temp.put('accounting_entries', jsonb_build_object('origin', 'MANUAL', 'status', 'POSTED', 'recorded_by', pg_temp.usr(11), 'entry_date', current_date, 'entry_number', 'T-1', 'posted_at', now(), 'decided_by', pg_temp.usr(9), 'decided_at', now()));
+select pg_temp.put('accounting_entry_lines', jsonb_build_object('accounting_entry_id', pg_temp.id('e1'), 'line_number', n, 'account_id', (select a.id from public.accounting_accounts a where a.account_number like num || '%' and a.allows_posting and a.is_active order by a.account_number limit 1), 'debit', 700 * n, 'credit', 0))
+from (values (1, '521'), (2, '571')) v (n, num);
+set local session_replication_role = origin;
+create temp table docs as select count(*) as n from app.accounting_sources(pg_temp.org()) s where s.facility_id = pg_temp.fac();
+grant select on docs to authenticated;
+set local role authenticated;
+select pg_temp.login(12);
+select is(coalesce(pg_temp.parts('staff_to_decide'), '-'), '-', 'compte sans dossier : aucun contrat, aucune avance à décider');
+select is(pg_temp.fig('treasury_bank'), (select '700/-/' || n from docs), 'solde des banques, et les documents qui n''y sont pas encore');
+select is(pg_temp.fig('treasury_cash'), (select '1400/-/' || n from docs), 'solde des caisses, séparé');
 
 -- Auditeur : prêt, mais son rôle n'est pas actif ----------------------------------------------------------------
 reset role;
