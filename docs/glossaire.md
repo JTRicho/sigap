@@ -339,6 +339,11 @@ Permissions `asset.` : `view` (comptable, directeur financier, directeur, audite
 | Horaire | `shift_types` | matin, soir, nuit, garde ; finit le lendemain si `end_time` ne vient pas après `start_time` |
 | Planning | `shifts` | un agent, un jour, un horaire ; `PLANNED`, `CANCELLED` ; heures recopiées de l'horaire |
 | Pointage | `attendances` | `clocked_in_at` arrivée, `clocked_out_at` départ, `handed_to_id` passation, `corrected_by` heures notées par le responsable ou les RH |
+| Congé, absence | `leave_requests` | `REQUESTED` attend le responsable, `MANAGER_OK` attend les RH, `APPROVED`, `REFUSED`, `CANCELLED` ; jamais de motif médical |
+| Type d'absence | `leave_types` | `ANNUAL`, `MATERNITY`, `SICK`, `FAMILY` (permission), `UNPAID`, `UNJUSTIFIED`, `SUSPENSION` (mise à pied) ; en jours ouvrables ou du calendrier |
+| Solde de congé relevé | `leave_balances` | jours restants à une date, notés par les RH ; la suite se calcule |
+| Jour férié | `public_holidays` | chômé et payé ; les fêtes musulmanes sont ajoutées par les RH |
+| Heures supplémentaires | `overtime_weeks` | une semaine d'un agent, acceptée ou refusée ; la paie ne lit que les acceptées |
 | Salaire, heures | `contract_terms` | conditions d'un contrat : une augmentation ajoute une ligne au premier jour d'un mois ; `base_salary` : par mois, ou par vacation |
 | Prime fixe | `allowance_types`, `contract_allowances` | logement, transport… ; montant par mois |
 | Diplôme, ordre, certificat | `employee_qualifications` | `DIPLOMA`, `LICENSE`, `CERTIFICATE` ; `expires_on` : fin de validité |

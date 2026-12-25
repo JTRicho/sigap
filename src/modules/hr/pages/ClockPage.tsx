@@ -10,6 +10,7 @@ import { HrPage, Section } from '../components/Parts'
 import { currentPresence, durationText, gapsText, hoursText, nextShift, STATE_LABELS, STATE_TONES } from '../components/scheduleDisplay'
 import { useDirectory, useOwnEmployee } from '../hooks/useHr'
 import { useClockIn, useClockOut, useOwnAttendance } from '../hooks/useSchedule'
+import { useOwnOvertime } from '../hooks/useLeave'
 import type { AttendanceRow } from '../types'
 
 function ClockCard({ rows, employeeId, facilityId }: { rows: AttendanceRow[]; employeeId: string; facilityId: string }) {
@@ -71,6 +72,25 @@ function OwnWeeks({ rows }: { rows: AttendanceRow[] }) {
   )
 }
 
+/** Dernières semaines d'heures supplémentaires, avec la réponse du responsable. */
+function OwnOvertime({ employeeId }: { employeeId: string }) {
+  const query = useOwnOvertime(employeeId)
+  return (
+    <Loaded query={query}>
+      {(rows) => (rows.length === 0 ? <p className="text-slate-600">Aucune pour l’instant. Votre responsable répond une fois la semaine finie.</p> : (
+        <ul aria-label="Mes heures supplémentaires" className="max-w-4xl text-sm">
+          {rows.map((w) => (
+            <li key={w.id} className="flex flex-wrap items-baseline gap-2 border-b border-slate-100 py-1.5">
+              <span>Semaine du {formatDate(w.week_start)}</span><strong className="font-semibold">{durationText(w.minutes_12 + w.minutes_35 + w.minutes_50_day + w.minutes_50_night + w.minutes_100)}</strong>
+              <Badge tone={w.status === 'APPROVED' ? 'green' : 'red'}>{w.status === 'APPROVED' ? 'Acceptées' : 'Refusées'}</Badge>{w.decision_note && <span>{w.decision_note}</span>}
+            </li>
+          ))}
+        </ul>
+      ))}
+    </Loaded>
+  )
+}
+
 /** Arrivée et départ de la personne connectée, à l'heure du serveur. */
 export function ClockPage() {
   const { user } = useAuth()
@@ -88,6 +108,7 @@ export function ClockPage() {
                 <>
                   <ClockCard rows={rows} employeeId={me.id} facilityId={me.facility_id} />
                   <Section id="semaines" title={`Du ${formatDate(addDays(monday, -14))} au ${formatDate(addDays(monday, 13))}`}><OwnWeeks rows={rows} /></Section>
+                  <Section id="heures-sup" title="Mes heures supplémentaires"><OwnOvertime employeeId={me.id} /></Section>
                 </>
               )}
             </Loaded>

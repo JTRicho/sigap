@@ -1,8 +1,11 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
+import { todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { addDays } from '@/modules/appointments/components/appointmentDisplay'
 import { useAlerts, useProposals } from '../hooks/useHr'
+import { useLeaves } from '../hooks/useLeave'
 import { useTeam } from '../hooks/useSchedule'
 
 const LINKS = [
@@ -11,11 +14,16 @@ const LINKS = [
   { to: '/personnel/planning', label: 'Planning', anyOf: ['hr.self'] },
   { to: '/personnel/pointage', label: 'Pointage', anyOf: ['hr.self'] },
   { to: '/personnel/presences', label: 'Présences', anyOf: ['hr.view'] },
+  { to: '/personnel/heures-sup', label: 'Heures sup.', anyOf: ['hr.view'] },
+  { to: '/personnel/conges', label: 'Congés', anyOf: ['hr.self'] },
   { to: '/personnel/dossiers', label: 'Dossiers', anyOf: ['hr.view', 'hr.view_salary'] },
   { to: '/personnel/contrats', label: 'Contrats à valider', anyOf: ['hr.view_salary'] },
   { to: '/personnel/alertes', label: 'À faire', anyOf: ['hr.view'] },
   { to: '/personnel/reglages', label: 'Réglages', anyOf: ['hr.view'] },
 ]
+
+/** Ouverts aussi au responsable d'une équipe. */
+const TEAM_LINKS = ['/personnel/presences', '/personnel/heures-sup']
 
 function HrNav() {
   const { user } = useAuth()
@@ -25,13 +33,15 @@ function HrNav() {
   const proposals = useProposals(facilityId, can('hr.validate'))
   // Un responsable d'équipe n'a pas de rôle à part : c'est le dossier de ses agents qui le désigne.
   const team = useTeam(facilityId)
+  const leaves = useLeaves(facilityId, { from: addDays(todayIso(), -365), to: addDays(todayIso(), 370) }, false)
   const alerts = useAlerts(facilityId, can('hr.manage'))
   const notes: Record<string, number> = {
     '/personnel/contrats': proposals.data?.filter((p) => !p.is_mine && p.recorded_by !== user?.userId).length ?? 0, '/personnel/alertes': alerts.data?.length ?? 0,
+    '/personnel/conges': leaves.data?.filter((l) => l.can_answer).length ?? 0,
   }
   return (
     <nav aria-label="Personnel" className="-mt-1 mb-4 flex flex-wrap gap-1 border-b border-slate-200">
-      {LINKS.filter((l) => l.anyOf.some(can) || (l.to === '/personnel/presences' && (team.data?.length ?? 0) > 0)).map((l) => (
+      {LINKS.filter((l) => l.anyOf.some(can) || (TEAM_LINKS.includes(l.to) && (team.data?.length ?? 0) > 0)).map((l) => (
         <NavLink key={l.to} to={l.to}
           className={({ isActive }) => `-mb-px border-b-2 px-3 py-1.5 text-sm ${isActive
             ? 'border-(--mod) font-semibold text-(--mod)' : 'border-transparent text-slate-700 hover:text-slate-900'}`}>

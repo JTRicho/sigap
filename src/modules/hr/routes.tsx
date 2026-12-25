@@ -6,6 +6,8 @@ import { ClockPage } from './pages/ClockPage'
 import { DirectoryPage } from './pages/DirectoryPage'
 import { EmployeePage } from './pages/EmployeePage'
 import { HirePage } from './pages/HirePage'
+import { LeavePage } from './pages/LeavePage'
+import { OvertimePage } from './pages/OvertimePage'
 import { OwnPage } from './pages/OwnPage'
 import { PlanningPage } from './pages/PlanningPage'
 import { ProposalsPage } from './pages/ProposalsPage'
@@ -26,6 +28,8 @@ export const hrRoutes: RouteObject = {
     { path: 'pointage', element: <ClockPage /> },
     // Ouvert à tout le personnel : la base refuse à qui ne dirige personne.
     { path: 'presences', element: <AttendancePage /> },
+    { path: 'heures-sup', element: <OvertimePage /> },
+    { path: 'conges', element: <LeavePage /> },
     { path: 'dossiers', element: <RequirePermission anyOf={['hr.view', 'hr.view_salary']} what={RECORDS}><StaffPage /></RequirePermission> },
     { path: 'dossiers/nouveau', element: <RequirePermission anyOf={['hr.manage']} what="la création des dossiers"><HirePage /></RequirePermission> },
     { path: 'dossiers/:employeeId', element: <RequirePermission anyOf={['hr.view', 'hr.view_salary']} what={RECORDS}><EmployeePage /></RequirePermission> },
