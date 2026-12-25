@@ -263,6 +263,10 @@ select is((select jsonb_array_length(its_brackets) || ' ' || cnss_accident from 
 select public.save_payroll_rates(pg_temp.m(0), pg_temp.values('{"vps": 5}'));
 select public.save_payroll_rates(pg_temp.m(1), pg_temp.values('{"cnss_employee": 4}'));
 select is((select cnss_employee || ' ' || vps from public.payroll_rates where effective_month = pg_temp.m(0)), '4.00 5.00', 'chaque taux suit séparément');
+select public.save_payroll_rates(pg_temp.m(-1), pg_temp.values('{"cnss_employee": 4, "vps": 6}'));
+select public.save_payroll_rates(pg_temp.m(-2), pg_temp.values('{"cnss_employee": 4, "vps": 5}'));
+select public.save_payroll_rates(pg_temp.m(0), pg_temp.values('{"cnss_employee": 4, "vps": 7}'));
+select is((select string_agg(vps::text, ' ' order by effective_month) from public.payroll_rates where effective_month >= pg_temp.m(0)), '7.00 6.00 5.00', 'et s''arrête au premier mois qui avait un autre taux');
 rollback to rates;
 
 -- Régularisation du mois passé --------------------------------------------------------------------
@@ -316,7 +320,17 @@ update public.contract_terms set base_salary = base_salary * 2 where contract_id
 select ok(abs(pg_temp.line(pg_temp.calc('Accueil', pg_temp.m(-1)), 'OVERTIME') - (select amount from paid)) <= 1, 'salaire doublé : autant à ajouter');
 update public.overtime_weeks set status = 'REFUSED', decision_note = 'Refusées après coup' where employee_id = pg_temp.emp('Accueil');
 select is(pg_temp.line(pg_temp.calc('Accueil', pg_temp.m(-1)), 'OVERTIME'), -(select amount from paid), 'refusées : on retient ce qui a été payé, pas plus');
--- Plus de trois mois de retard : la paie suivante s'ouvre quand même.
+-- Départ connu d'avance : son mois le rappelle, même si les bulletins d'avant le montraient déjà.
+savepoint leaving;
+alter table public.payslips disable trigger user;
+update public.payslips set data = jsonb_set(data, '{identity,departure_date}', to_jsonb((pg_temp.m(-1) + 14)::text)) where employee_id = pg_temp.emp('Laboratoire');
+update public.employees set departure_date = pg_temp.m(-1) + 14, departure_reason = 'RESIGNATION' where last_name = 'Laboratoire';
+select ok(pg_temp.calc('Laboratoire', pg_temp.m(-1)) ->> 'issues' like '%LEAVING%', 'congé restant à régler le mois du départ');
+rollback to leaving;
+-- CDI payé, devenu stage après coup : la CNSS retenue en trop se rattrape dès que la base le permet.
+alter table public.employment_contracts disable trigger user;
+update public.employment_contracts set contract_type = 'INTERNSHIP', end_date = '2099-01-01' where employee_id = pg_temp.emp('Laboratoire');
+select is((select array[(d ->> 'social_base')::bigint, (select sum((x ->> 'social')::bigint)::bigint from jsonb_array_elements(d -> 'past') x)] from (select pg_temp.calc('Laboratoire', pg_temp.m(-1)) as d) k), array[0, 0]::bigint[], 'rien à déduire ce mois-ci : le reste attend, sans se perdre');
 select throws_ok($$insert into public.payroll_inputs (organization_id, facility_id, run_id, employee_id, kind, label, amount) select organization_id, facility_id, run_id, employee_id, 'BONUS', 'x', 1 from public.payslips limit 1$$, '22023', null, 'rien n''entre dans une paie validée');
 select * from finish();
 rollback;

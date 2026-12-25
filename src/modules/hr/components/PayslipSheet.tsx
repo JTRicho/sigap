@@ -61,7 +61,7 @@ export function PayslipSheet({ slip: s }: { slip: PayslipDocument }) {
           {s.facility && <p>{[s.facility.name, s.facility.address, s.facility.phone].filter(Boolean).join(', ')}</p>}
           {s.organization?.tax_id && <p>IFU : {s.organization.tax_id}</p>}
         </div>
-        <div className="text-right"><p className="text-lg font-semibold">Bulletin de paie</p><p>{monthText(s.month)}</p><p>du {formatDate(first)} au {formatDate(last)}</p><p className="font-mono">{s.payslip_number ?? 'Pas encore validé'}</p></div>
+        <div className="text-right"><p className="text-lg font-semibold">Bulletin de paie</p><p>{monthText(s.month)}</p>{!(p.departure_date && p.departure_date < s.month) && <p>du {formatDate(first)} au {formatDate(last)}</p>}<p className="font-mono">{s.payslip_number ?? 'Pas encore validé'}</p></div>
       </header>
       <section>
         <p className="text-base font-semibold">{p.name}</p>
