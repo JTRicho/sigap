@@ -9477,7 +9477,7 @@ isOneToOne: false
 { Args: { "p_decision": string,"p_employee_id": string,"p_expected_updated_at"?: string,"p_minutes": (number)[],"p_monday": string,"p_note": string }; Returns: undefined
                            },
 "decide_payroll":
-{ Args: { "p_decision": string,"p_net_total"?: number,"p_note"?: string,"p_run_id": string }; Returns: undefined
+{ Args: { "p_decision": string,"p_net_total"?: number,"p_note"?: string,"p_run_id": string,"p_submitted_at"?: string }; Returns: undefined
                            },
 "decide_purchase_order":
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
@@ -10636,7 +10636,7 @@ isOneToOne: false
       } },
 "payroll_gaps":
 { Args: { "p_run_id": string }; Returns: {
-              "employee_id": string,"employee_name": string
+              "employee_id": string,"employee_name": string,"reason": string
             }[]
                            },
 "payroll_list":
@@ -14518,7 +14518,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "submit_payroll":
-{ Args: { "p_confirm_warnings"?: boolean,"p_run_id": string }; Returns: undefined
+{ Args: { "p_confirmed_at"?: string,"p_run_id": string }; Returns: Json
                            },
 "submit_pharmacy_inventory":
 { Args: { "p_expected_updated_at": string,"p_id": string }; Returns: {

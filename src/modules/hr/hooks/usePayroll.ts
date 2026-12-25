@@ -7,8 +7,9 @@ const root = 'hr'
 export function usePayrolls(facilityId: string, enabled = true) {
   return useQuery({ queryKey: [root, 'payrolls', facilityId], queryFn: () => service.listPayrolls(facilityId), enabled: enabled && facilityId !== '', refetchOnMount: 'always' })
 }
-export function useRunPayslips(runId: string) {
-  return useQuery({ queryKey: [root, 'run-payslips', runId], queryFn: () => service.listRunPayslips(runId), refetchOnMount: 'always' })
+/** Un nouvel envoi relit les bulletins : ceux qu'on montre sont ceux qu'on valide. */
+export function useRunPayslips(runId: string, submittedAt: string | null) {
+  return useQuery({ queryKey: [root, 'run-payslips', runId, submittedAt], queryFn: () => service.listRunPayslips(runId), refetchOnMount: 'always' })
 }
 export function usePayInputs(runId: string) {
   return useQuery({ queryKey: [root, 'pay-inputs', runId], queryFn: () => service.listPayInputs(runId), refetchOnMount: 'always' })

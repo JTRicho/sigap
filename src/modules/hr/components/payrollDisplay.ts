@@ -1,3 +1,4 @@
+import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import type { PayInputKind, PayIssue, PayIssueCode, PayLine, PayrollRates, PayrollRun, PayrollStatus } from '../types'
 import type { RateValues } from '../services/payrollService'
 
@@ -28,15 +29,16 @@ export const INPUT_LABELS: Record<PayInputKind, string> = {
   BONUS: 'Prime du mois', ADJUSTMENT: 'Régularisation, en plus ou en moins', BENEFIT: 'Avantage en nature', REIMBURSEMENT: 'Remboursement de frais', DEDUCTION: 'Retenue sur le net',
 }
 export const INPUT_HELP: Record<PayInputKind, string> = {
-  BONUS: 'Entre dans le brut : CNSS et impôt compris.',
+  BONUS: 'Entre dans le brut : CNSS et impôt compris. Pour un 13e mois ou une indemnité de départ, demandez d’abord à votre expert-comptable comment les imposer.',
   ADJUSTMENT: 'Entre dans le brut. Mettez un signe moins pour retirer.',
   BENEFIT: 'Logement ou repas fourni, par exemple : compte dans le brut pour la CNSS et l’impôt, mais n’est pas versé.',
   REIMBURSEMENT: 'S’ajoute au net, sans CNSS ni impôt.',
-  DEDUCTION: 'Se retire du net : prêt, objet perdu…',
+  DEDUCTION: 'Se retire du net : un prêt, par exemple. Il faut un texte ou un accord écrit de la personne, et la loi limite ce qu’on peut retenir chaque mois.',
 }
 
 const ISSUES: Record<PayIssueCode, (detail: string) => string> = {
-  NEGATIVE: () => 'Le brut ou le net est négatif : réduisez les retenues, ou étalez-les avec une régularisation.',
+  NEGATIVE: (d) => `Il manque ${formatFcfa(Number(d))} pour ne pas descendre sous zéro. Réduisez les retenues, ou ajoutez une régularisation d’au moins ce montant ; ce que la personne doit encore se réclame à part.`,
+  DEDUCTIONS: (d) => `Retenues : ${d} % du net. Vérifiez qu’elles respectent la limite légale.`,
   OVERTIME_CHANGED: (d) => `Des pointages ont changé après l’accord sur les heures supplémentaires (semaine du ${d}) : répondez de nouveau dans « Heures sup. ».`,
   OVERTIME_PENDING: (d) => `Heures supplémentaires sans réponse (semaine du ${d}) : elles ne sont pas payées.`,
   SHIFTS_MISSING: (d) => `${d} horaire${Number(d) > 1 ? 's' : ''} du planning sans pointage : payé${Number(d) > 1 ? 's' : ''} quand même. Notez une absence si la personne n’est pas venue.`,
@@ -46,7 +48,7 @@ const ISSUES: Record<PayIssueCode, (detail: string) => string> = {
   WORKED_ON_LEAVE: (d) => `${d} jour${Number(d) > 1 ? 's' : ''} pointé${Number(d) > 1 ? 's' : ''} pendant une absence acceptée : raccourcissez l’absence si la personne a travaillé.`,
   CNSS_NUMBER_MISSING: () => 'Pas de numéro CNSS au dossier.',
   BELOW_MINIMUM_WAGE: () => 'Salaire de base sous le minimum légal (SMIG).',
-  LEAVING: (d) => (d === '' ? 'Départ ce mois-ci : le congé non pris reste à calculer, puis à ajouter en prime.' : `Départ ce mois-ci, solde de congé : ${d.replace('.', ',')} jour${Math.abs(Number(d)) >= 2 ? 's' : ''}. S’il en reste, ajoutez l’indemnité en prime.`),
+  LEAVING: (d) => (d === '' ? 'Départ : le congé non pris reste à calculer, puis à ajouter en prime.' : `Départ, solde de congé : ${d.replace('.', ',')} jour${Math.abs(Number(d)) >= 2 ? 's' : ''}. S’il en reste, ajoutez l’indemnité en prime.`),
 }
 export const issueText = (i: PayIssue) => ISSUES[i.code](i.detail ?? '')
 
@@ -76,7 +78,7 @@ export function checkPayInput(d: { employeeId: string; kind: string; label: stri
   if (!d.kind) return 'Choisissez le type.'
   if (!d.label.trim()) return 'Donnez un libellé, tel qu’il paraîtra sur le bulletin.'
   const amount = parseSigned(d.amount)
-  if (amount === null) return 'Indiquez un montant en francs, sans virgule.'
+  if (amount === null) return 'Indiquez un montant en francs entiers : ni virgule, ni point.'
   if (amount < 0 && d.kind !== 'ADJUSTMENT') return 'Seule une régularisation peut être négative.'
   return null
 }
@@ -102,13 +104,18 @@ export function ratesDraft(r: PayrollRates): RatesDraft {
   }
 }
 
+/** Taux en vigueur un mois donné ; les lignes vont de la plus récente à la plus ancienne. */
+export const ratesAt = (rows: PayrollRates[], month: string): PayrollRates | undefined => rows.find((r) => r.effective_month <= month) ?? rows.at(-1)
+
 /** Taux prêts à envoyer, ou le premier problème trouvé. */
 export function ratesValues(d: RatesDraft): RateValues | string {
   const whole = (text: string) => (/^\d+$/.test(text.replace(/[\s\u00a0\u202f]/g, '')) ? Number(text.replace(/[\s\u00a0\u202f]/g, '')) : null)
   const percents = PERCENTS.map((k) => parseRate(d[k]))
+  if (percents.some((n) => n !== null && n > 50)) return 'Un taux dépasse 50 %.'
   if (percents.includes(null)) return 'Un taux est vide ou illisible : écrivez par exemple 3,6.'
   const amounts = AMOUNTS.map((k) => whole(d[k]))
   if (amounts.includes(null)) return 'Un montant de la redevance est vide ou illisible.'
+  if (amounts[0] as number > 100000 || amounts[1] as number > 100000) return 'La redevance ne dépasse pas 100 000 francs.'
   const brackets = d.brackets.map((b, i) => ({ up_to: i === d.brackets.length - 1 ? null : whole(b.up_to), rate: parseRate(b.rate) }))
   if (brackets.some((b, i) => b.rate === null || (b.up_to === null && i < brackets.length - 1))) return 'Une tranche de l’impôt est vide ou illisible.'
   if (brackets.some((b, i) => i > 0 && b.up_to !== null && b.up_to <= (brackets[i - 1].up_to ?? 0))) return 'Les tranches de l’impôt vont de la plus basse à la plus haute.'

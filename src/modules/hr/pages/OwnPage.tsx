@@ -34,7 +34,7 @@ export function OwnPage() {
   return (
     <HrPage title="mon dossier">
       <div className="space-y-4">
-        <Hint><p>Ce dossier est lu par vous, les ressources humaines et la direction ; le directeur financier n’en voit que le poste et les contrats. Une erreur ? Signalez-la aux ressources humaines, qui la corrigent.</p></Hint>
+        <Hint><p>Ce dossier est lu par vous, les ressources humaines et la direction ; le directeur financier en voit le poste, les contrats et les bulletins de paie. Une erreur ? Signalez-la aux ressources humaines, qui la corrigent.</p></Hint>
         <Loaded query={query}>
           {(employee) => (employee ? <OwnRecord employee={employee} /> : <p className="text-slate-600">Votre compte n’est pas encore relié à un dossier du personnel : demandez-le aux ressources humaines.</p>)}
         </Loaded>

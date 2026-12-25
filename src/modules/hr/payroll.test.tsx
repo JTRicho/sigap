@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
-import { ServiceError } from '@/core/data/serviceError'
-import { checkPayInput, issueText, openableMonths, parseSigned, quantityText, ratesDraft, ratesValues } from './components/payrollDisplay'
+import { checkPayInput, issueText, openableMonths, parseSigned, quantityText, ratesAt, ratesDraft, ratesValues } from './components/payrollDisplay'
 import * as hrService from './services/hrService'
 import * as leaveService from './services/leaveService'
 import * as payrollService from './services/payrollService'
@@ -54,9 +53,9 @@ const run = (over: Partial<PayrollRun> = {}): PayrollRun => ({
   validated_by_name: null, validated_at: null, return_note: null, can_validate: false, ...over,
 })
 const slip = (over: Partial<Payslip> = {}): Payslip => ({
-  id: 'p1', employee_id: 'e2', month: '2026-11-01', payslip_number: null, validated_at: null, issues: [{ code: 'SHIFTS_MISSING', blocking: false, detail: '2' }],
+  id: 'p1', run_id: 'r1', employee_id: 'e2', month: '2026-11-01', payslip_number: null, validated_at: null, issues: [{ code: 'SHIFTS_MISSING', blocking: false, detail: '2' }],
   data: {
-    identity: { name: 'Caisse Bella', number: 'MAT-4', position: 'Caissier', category: 'WORKER', service: 'Caisse', cnss_number: 'DEMO-4', tax_id: null, hire_date: '2023-01-01', departure_date: null, contract_type: 'PERMANENT', weekly_hours: 40, marital_status: null, dependent_children: 0 },
+    identity: { name: 'Caisse Bella', number: 'MAT-4', position: 'Caissier', category: 'WORKER', service: 'Caisse', cnss_number: 'DEMO-4', tax_id: null, hire_date: '2023-01-01', departure_date: null, contract_type: 'PERMANENT', weekly_hours: 40 },
     lines: [
       { kind: 'EARNING', code: 'BASE', label: 'Salaire de base', amount: 300000, base: 300000 }, { kind: 'DEDUCTION', code: 'CNSS', label: 'CNSS, retraite', amount: 10800, base: 300000, rate: 3.6 },
       { kind: 'DEDUCTION', code: 'ITS', label: 'Impôt sur les salaires (ITS)', amount: 33500, base: 300000 }, { kind: 'EMPLOYER', code: 'VPS', label: 'VPS', amount: 12000, base: 300000, rate: 4 },
@@ -112,6 +111,7 @@ describe('règles de saisie', () => {
   it('relit les taux sans les changer, et refuse des tranches en désordre', () => {
     const draft = ratesDraft(rates())
     expect(ratesValues(draft)).toMatchObject({ cnss_employee: 3.6, tv_fee_above: 60000, its_brackets: [{ up_to: 60000, rate: 0 }, { up_to: null, rate: 10 }] })
+    expect(ratesAt([rates({ effective_month: '2027-06-01', vps: 9 }), rates()], '2026-10-01')?.vps).toBe(4)
     expect(ratesValues({ ...draft, vps: '' })).toMatch(/illisible/)
     expect(ratesValues({ ...draft, brackets: [{ up_to: '60000', rate: '0' }, { up_to: '50000', rate: '5' }, { up_to: '', rate: '10' }] })).toMatch(/plus haute/)
   })
@@ -144,12 +144,51 @@ describe('paie', () => {
     await waitFor(() => expect(service.addPayInput).toHaveBeenCalledWith({ runId: 'r1', employeeId: 'e2', kind: 'BONUS', label: 'Prime', amount: 20000 }, expect.anything()))
   })
   it('demande une confirmation quand il reste des points à vérifier', async () => {
-    service.submitPayroll.mockRejectedValueOnce(new ServiceError('1 agent(s) ont un point à vérifier.', '22023', 'CONFIRM_WARNINGS')).mockResolvedValueOnce()
+    const at = '2026-12-01T08:00:00Z'
+    service.submitPayroll.mockResolvedValueOnce({ result: 'TO_CONFIRM', calculated_at: at }).mockResolvedValueOnce({ result: 'SENT', calculated_at: at })
     renderAs(RH, '/personnel/paie/r1')
     expect(await screen.findByText(/2 horaires du planning sans pointage/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer au directeur financier' }))
     await userEvent.click(await screen.findByRole('button', { name: 'J’ai vérifié : envoyer' }))
-    expect(service.submitPayroll.mock.calls.map(([input]) => input)).toEqual([{ runId: 'r1', confirmed: false }, { runId: 'r1', confirmed: true }])
+    expect(service.submitPayroll.mock.calls.map(([input]) => input)).toEqual([{ runId: 'r1', confirmedAt: undefined }, { runId: 'r1', confirmedAt: at }])
+  })
+  it('redemande la confirmation si la paie a été recalculée depuis', async () => {
+    service.submitPayroll.mockResolvedValue({ result: 'TO_CONFIRM', calculated_at: '2026-12-01T08:00:00Z' })
+    service.calculatePayroll.mockResolvedValue()
+    service.listPayrollGaps.mockResolvedValue([{ employee_id: 'e9', employee_name: 'Dossa Luc', reason: 'LEFT' }])
+    renderAs(RH, '/personnel/paie/r1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Envoyer au directeur financier' }))
+    await screen.findByRole('button', { name: 'J’ai vérifié : envoyer' })
+    service.listPayrolls.mockResolvedValue([run({ calculated_at: '2026-12-01T09:00:00Z' })])
+    // Un élément ajouté relit la paie.
+    service.addPayInput.mockResolvedValue()
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter un élément pour une personne partie' }))
+    const form = await screen.findByRole('form', { name: 'Ajouter un élément du mois' })
+    expect(within(form).getByLabelText('Personne')).toHaveDisplayValue('Dossa Luc (parti)')
+    await userEvent.selectOptions(within(form).getByLabelText('Type'), 'BONUS')
+    await userEvent.type(within(form).getByLabelText('Libellé sur le bulletin'), 'Congé non pris')
+    await userEvent.type(within(form).getByLabelText('Montant en francs'), '50000')
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter' }))
+    expect(await screen.findByRole('button', { name: 'Envoyer au directeur financier' })).toBeInTheDocument()
+  })
+  it('arrête la validation si la paie a été renvoyée entre-temps', async () => {
+    const sent = { status: 'SUBMITTED', submitted_by_name: 'Solange', can_validate: true } as const
+    service.listPayrolls.mockResolvedValue([run({ ...sent, submitted_at: '2026-12-02T08:00:00Z' })])
+    service.validatePayroll.mockRejectedValue(new Error('Relisez-la.'))
+    renderAs(FINANCE, '/personnel/paie/r1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Valider la paie' }))
+    service.listPayrolls.mockResolvedValue([run({ ...sent, submitted_at: '2026-12-02T09:00:00Z', net: 999 })])
+    await userEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    expect(await screen.findByText(/viennent de renvoyer cette paie/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Valider' })).not.toBeInTheDocument()
+    expect(service.validatePayroll).toHaveBeenCalledTimes(1)
+  })
+  it('revient à la liste après un abandon', async () => {
+    service.cancelPayroll.mockImplementation(async () => { service.listPayrolls.mockResolvedValue([]) })
+    renderAs(RH, '/personnel/paie/r1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Abandonner cette paie' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Abandonner' }))
+    expect(await screen.findByText('Aucune paie pour le moment.')).toBeInTheDocument()
   })
   it('montre au directeur financier ce qu’il valide, sans rien à modifier', async () => {
     service.listPayrolls.mockResolvedValue([run({ status: 'SUBMITTED', submitted_at: '2026-12-02T08:00:00Z', submitted_by_name: 'Solange', can_validate: true })])
@@ -160,7 +199,7 @@ describe('paie', () => {
     expect(group).toHaveTextContent(/255\s700 FCFA/)
     expect(screen.queryByRole('button', { name: 'Recalculer' })).not.toBeInTheDocument()
     await userEvent.click(within(group).getByRole('button', { name: 'Valider' }))
-    expect(service.validatePayroll).toHaveBeenCalledWith({ runId: 'r1', netTotal: 255700 }, expect.anything())
+    expect(service.validatePayroll).toHaveBeenCalledWith({ runId: 'r1', netTotal: 255700, submittedAt: '2026-12-02T08:00:00Z' }, expect.anything())
   })
   it('signale le taux des accidents du travail à choisir', async () => {
     service.setAccidentRate.mockResolvedValue()

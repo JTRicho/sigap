@@ -407,7 +407,7 @@ export interface PayLine {
   month?: string
 }
 
-export type PayIssueCode = 'NEGATIVE' | 'OVERTIME_CHANGED' | 'OVERTIME_PENDING' | 'SHIFTS_MISSING' | 'DEPARTURE_MISSING' | 'LEAVE_PENDING' | 'PROOF_MISSING' | 'WORKED_ON_LEAVE' | 'CNSS_NUMBER_MISSING' | 'BELOW_MINIMUM_WAGE' | 'LEAVING'
+export type PayIssueCode = 'NEGATIVE' | 'OVERTIME_CHANGED' | 'OVERTIME_PENDING' | 'SHIFTS_MISSING' | 'DEPARTURE_MISSING' | 'LEAVE_PENDING' | 'PROOF_MISSING' | 'WORKED_ON_LEAVE' | 'CNSS_NUMBER_MISSING' | 'BELOW_MINIMUM_WAGE' | 'LEAVING' | 'DEDUCTIONS'
 
 export interface PayIssue {
   code: PayIssueCode
@@ -428,10 +428,9 @@ export interface PayslipData {
     tax_id: string | null
     hire_date: string
     departure_date: string | null
-    contract_type: ContractType
+    /** Vide si le contrat a été annulé après une paie. */
+    contract_type: ContractType | null
     weekly_hours: number | null
-    marital_status: MaritalStatus | null
-    dependent_children: number
   }
   lines: PayLine[]
   gross: number
@@ -443,8 +442,22 @@ export interface PayslipData {
   employer_total: number
 }
 
+/** Réponse à l'envoi : partie, ou recalculée avec des points à corriger ou à vérifier. */
+export interface SubmitOutcome {
+  result: 'SENT' | 'TO_FIX' | 'TO_CONFIRM'
+  calculated_at: string
+}
+
+export interface PayrollGap {
+  employee_id: string
+  employee_name: string
+  /** Sans contrat une partie du mois, ou parti depuis sa dernière paie. */
+  reason: 'NO_CONTRACT' | 'LEFT'
+}
+
 export interface Payslip {
   id: string
+  run_id: string
   employee_id: string
   month: string
   payslip_number: string | null

@@ -117,6 +117,13 @@ select is((pg_temp.calc('Caisse', '2026-05-01') ->> 'gross')::int, 150000, 'un m
 select ok(pg_temp.calc('Caisse', '2026-05-01') ->> 'issues' like '%PROOF_MISSING%', 'certificat attendu');
 rollback to absent;
 
+-- Retour après un départ, ou autre poste : les arrêts d'avant gardent leurs règles.
+select pg_temp.off('Caisse', 'SICK', '2026-04-01', '2026-06-30');
+insert into public.employee_history (organization_id, facility_id, employee_id, event, event_date, position_id) select organization_id, facility_id, id, 'HIRED', '2015-01-01', position_id from public.employees where last_name = 'Caisse';
+update public.employees set hire_date = '2026-07-15' where last_name = 'Caisse';
+select is((pg_temp.calc('Caisse', '2026-06-01') ->> 'gross')::int, 300000, 'réembauché en juillet : l''arrêt de juin reste payé en entier');
+rollback to absent;
+
 -- Vacataire salarié, stagiaire ----------------------------------------------------------
 update public.employment_contracts set contract_type = 'SESSIONAL', pay_profile = 'EMPLOYEE' where employee_id = pg_temp.emp('Zinsou');
 update public.contract_terms set base_salary = 20000 where contract_id = (select id from public.employment_contracts where employee_id = pg_temp.emp('Zinsou'));
@@ -126,6 +133,10 @@ select pg_temp.work('Zinsou', '2026-06-30', '21:00', 10);
 select is((pg_temp.calc('Zinsou', '2026-06-01') ->> 'gross')::int, 40000, 'deux venues, celle qui finit en juillet comprise');
 update public.employment_contracts set contract_type = 'INTERNSHIP', end_date = '2027-01-01' where employee_id = pg_temp.emp('Caisse');
 select is((select array[(d ->> 'cnss')::int, (d ->> 'cnss_employer')::int, (d ->> 'tax')::int] from (select pg_temp.calc('Caisse', '2026-07-01') as d) x), array[0, 0, 33500], 'stagiaire : pas de CNSS');
+update public.employment_contracts set end_date = '2026-06-15' where employee_id = pg_temp.emp('Caisse');
+insert into public.employment_contracts select (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'contract_number', 'T2', 'contract_type', 'PERMANENT', 'start_date', '2026-06-16', 'end_date', null, 'submission_id', null))).* from public.employment_contracts c where employee_id = pg_temp.emp('Caisse');
+insert into public.contract_terms (organization_id, facility_id, contract_id, term_number, effective_date, base_salary, weekly_hours, status) select organization_id, facility_id, id, 1, '2026-06-16', 300000, 40, 'ACTIVE' from public.employment_contracts where contract_number = 'T2';
+select is((select array[(d ->> 'gross')::int, (d ->> 'social_base')::int] from (select pg_temp.calc('Caisse', '2026-06-01') as d) x), array[300000, 150000], 'stagiaire puis salarié : CNSS sur la seconde moitié seulement');
 rollback to absent;
 
 -- Heures supplémentaires : semaine du 1er au 7 juin, puis du 29 juin au 5 juillet ------------------------
@@ -154,6 +165,10 @@ update public.payroll_rates set tv_fee_march = 0, tv_fee_june = 0;
 create function pg_temp.run() returns uuid language sql security definer as $$ select id from public.payroll_runs where status <> 'CANCELLED' order by month desc limit 1 $$;
 create function pg_temp.slip(p_last text) returns public.payslips language sql security definer as $$ select p.* from public.payslips p where p.run_id = pg_temp.run() and p.employee_id = pg_temp.emp(p_last) $$;
 create function pg_temp.net() returns bigint language sql security definer as $$ select sum(net)::bigint from public.payslips where run_id = pg_temp.run() $$;
+-- Envoi en confirmant le calcul affiché ; validation de l'envoi affiché.
+create function pg_temp.seen() returns timestamptz language sql security definer as $$ select coalesce(submitted_at, calculated_at) from public.payroll_runs where id = pg_temp.run() $$;
+create function pg_temp.send() returns text language sql as $$ select public.submit_payroll(pg_temp.run(), pg_temp.seen()) ->> 'result' $$;
+create function pg_temp.accept() returns void language sql as $$ select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, pg_temp.net(), pg_temp.seen()) $$;
 grant execute on all functions in schema pg_temp to authenticated;
 set local role authenticated;
 select pg_temp.login(9);
@@ -178,19 +193,23 @@ select lives_ok($$select public.add_payroll_input(pg_temp.run(), pg_temp.emp('Ca
 select is((pg_temp.slip('Caisse')).gross, 350000::bigint, 'prime et avantage dans le brut');
 select is((pg_temp.slip('Caisse')).net, 254400::bigint, 'net');
 select lives_ok($$select public.add_payroll_input(pg_temp.run(), pg_temp.emp('Caisse'), 'DEDUCTION', 'Trop', 900000)$$, 'retenue trop forte');
-select throws_ok($$select public.submit_payroll(pg_temp.run(), true)$$, '22023', 'La paie de 1 agent(s) est à corriger avant l''envoi : regardez les lignes « À corriger ».', 'un net négatif bloque l''envoi');
+select is(pg_temp.send(), 'TO_FIX', 'un net négatif bloque l''envoi');
 select lives_ok($$select public.remove_payroll_input((select id from public.payroll_inputs where label = 'Trop'))$$, 'retirée');
-select throws_ok($$select public.submit_payroll(pg_temp.run())$$, '22023', null, 'des points à vérifier : confirmation demandée');
-select throws_ok($$select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, pg_temp.net())$$, '42501', null, 'les RH ne valident pas');
-select lives_ok($$select public.submit_payroll(pg_temp.run(), true)$$, 'envoyée');
+select is(public.submit_payroll(pg_temp.run()) ->> 'result', 'TO_CONFIRM', 'des points à vérifier : confirmation demandée');
+create temporary table seen as select pg_temp.seen() as at;
+select lives_ok($$select public.add_payroll_input(pg_temp.run(), pg_temp.emp('Caisse'), 'BONUS', 'Oubli', 1000)$$, 'un élément ajouté entre-temps');
+select is(public.submit_payroll(pg_temp.run(), (select at from seen)) ->> 'result', 'TO_CONFIRM', 'la confirmation d''un ancien calcul ne vaut plus');
+select lives_ok($$select public.remove_payroll_input((select id from public.payroll_inputs where label = 'Oubli'))$$, 'retiré');
+select throws_ok($$select pg_temp.accept()$$, '42501', null, 'les RH ne valident pas');
+select is(pg_temp.send(), 'SENT', 'envoyée');
 select throws_ok($$select public.add_payroll_input(pg_temp.run(), pg_temp.emp('Caisse'), 'BONUS', 'Prime', 1)$$, '40001', null, 'envoyée : plus rien ne s''ajoute');
 select lives_ok($$select public.withdraw_payroll(pg_temp.run())$$, 'reprise');
-select lives_ok($$select public.submit_payroll(pg_temp.run(), true)$$, 'renvoyée');
+select is(pg_temp.send(), 'SENT', 'renvoyée');
 select pg_temp.login(4);
 select is((select count(*)::int from public.payslips), 0, 'l''agent ne lit pas un calcul en cours');
 select throws_ok($$select * from public.payroll_list(pg_temp.fac())$$, '42501', null, 'ni la liste des paies');
 select pg_temp.login(12);
-select throws_ok($$select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, pg_temp.net())$$, '42501', null, 'la directrice lit, sans valider');
+select throws_ok($$select pg_temp.accept()$$, '42501', null, 'la directrice lit, sans valider');
 select is((select count(*)::int from public.payroll_list(pg_temp.fac())), 1, 'elle lit');
 select pg_temp.login(9);
 select is((select can_validate from public.payroll_list(pg_temp.fac())), true, 'au directeur financier de valider');
@@ -198,18 +217,20 @@ select throws_ok($$select public.decide_payroll(pg_temp.run(), 'RETURN', ' ')$$,
 select lives_ok($$select public.decide_payroll(pg_temp.run(), 'RETURN', 'Vérifier les primes')$$, 'renvoyée aux RH');
 select pg_temp.login(21);
 select is((select return_note from public.payroll_list(pg_temp.fac())), 'Vérifier les primes', 'le motif est lu');
-select lives_ok($$select public.submit_payroll(pg_temp.run(), true)$$, 'nouvel envoi');
+select is(pg_temp.send(), 'SENT', 'nouvel envoi');
 select pg_temp.login(9);
-select throws_ok($$select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, 1)$$, '40001', null, 'le total lu n''est plus le bon');
+select throws_ok($$select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, 1, pg_temp.seen())$$, '40001', null, 'le total lu n''est plus le bon');
+select throws_ok($$select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, pg_temp.net(), (select at from seen))$$, '40001', null, 'même total, mais un autre envoi que celui lu');
 reset role;
 savepoint moved;
 select pg_temp.off('Caisse', 'UNPAID', pg_temp.m(2), pg_temp.m(2) + 6);
 set local role authenticated;
-select throws_ok($$select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, pg_temp.net())$$, '40001', null, 'une absence acceptée depuis l''envoi : à recalculer');
+select throws_ok($$select pg_temp.accept()$$, '40001', null, 'une absence acceptée depuis l''envoi : à recalculer');
 reset role;
 rollback to moved;
 set local role authenticated;
-select lives_ok($$select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, pg_temp.net())$$, 'validée');
+select lives_ok($$select pg_temp.accept()$$, 'validée');
+select is((select count(*)::int from public.payslips where issues <> '[]'), 0, 'les points vérifiés ne restent pas sur le bulletin');
 select matches((pg_temp.slip('Caisse')).payslip_number::text, '^BUL', 'bulletin numéroté');
 select throws_ok($$select public.save_payroll_rates(pg_temp.m(2), '{"its_brackets": [{"up_to": null, "rate": 1}]}')$$, '22023', null, 'les taux d''un mois payé ne bougent plus');
 select pg_temp.login(4);
@@ -231,10 +252,17 @@ select throws_ok($$select public.save_payroll_rates(pg_temp.m(1), pg_temp.values
 select throws_ok($$select public.save_payroll_rates(pg_temp.m(1), pg_temp.values('{"vps": "abc"}'))$$, '22023', 'Un taux est vide ou illisible.', 'un taux illisible');
 savepoint rates;
 select pg_temp.login(21);
+select pg_temp.login(9);
+select throws_ok($$select public.set_accident_rate(pg_temp.m(0), 3)$$, '42501', null, 'le taux accidents revient aux RH');
+select pg_temp.login(21);
 select lives_ok($$select public.set_accident_rate(pg_temp.m(0), 3)$$, 'accidents : 3 % à partir de ce mois');
 select pg_temp.login(9);
 select lives_ok($$select public.save_payroll_rates(pg_temp.m(1), pg_temp.values('{}'))$$, 'nouveaux taux un mois plus tôt');
 select is((select jsonb_array_length(its_brackets) || ' ' || cnss_accident from public.payroll_rates where effective_month = pg_temp.m(0)), '2 3.00', 'le mois suivant les reprend, et garde son taux accidents');
+-- Un taux changé suit plus loin, même si une autre case y diffère déjà.
+select public.save_payroll_rates(pg_temp.m(0), pg_temp.values('{"vps": 5}'));
+select public.save_payroll_rates(pg_temp.m(1), pg_temp.values('{"cnss_employee": 4}'));
+select is((select cnss_employee || ' ' || vps from public.payroll_rates where effective_month = pg_temp.m(0)), '4.00 5.00', 'chaque taux suit séparément');
 rollback to rates;
 
 -- Régularisation du mois passé --------------------------------------------------------------------
@@ -248,9 +276,9 @@ select lives_ok($$select public.open_payroll(pg_temp.fac(), pg_temp.m(1))$$, 'mo
 select is(pg_temp.line((pg_temp.slip('Caisse')).data, 'PAST_MONTH'), -300000::bigint, 'le mois sans solde accepté après coup se retient');
 select is(pg_temp.line((pg_temp.slip('Accueil')).data, 'PAST_MONTH'), null, 'rien pour les autres');
 select lives_ok($$select public.add_payroll_input(pg_temp.run(), pg_temp.emp('Caisse'), 'ADJUSTMENT', 'Étalement de la retenue', 200000)$$, 'les RH étalent la retenue');
-select lives_ok($$select public.submit_payroll(pg_temp.run(), true)$$, 'envoyée');
+select is(pg_temp.send(), 'SENT', 'envoyée');
 select pg_temp.login(9);
-select lives_ok($$select public.decide_payroll(pg_temp.run(), 'VALIDATE', null, pg_temp.net())$$, 'validée');
+select lives_ok($$select pg_temp.accept()$$, 'validée');
 select pg_temp.login(21);
 select lives_ok($$select public.open_payroll(pg_temp.fac(), pg_temp.m(0))$$, 'troisième mois');
 select is(pg_temp.line((pg_temp.slip('Caisse')).data, 'PAST_MONTH'), null, 'la même retenue ne revient pas');
@@ -272,6 +300,23 @@ update public.employment_contracts set status = 'CANCELLED' where employee_id = 
 set local role authenticated;
 select is((select string_agg(employee_name, ',') from public.payroll_gaps(pg_temp.run())), 'Tossou Prosper', 'présent sans contrat : signalé');
 select lives_ok($$select public.calculate_payroll(pg_temp.run())$$, 'recalcul');
-select ok(((pg_temp.slip('Tossou')).issues)::text like '%NEGATIVE%', 'un contrat annulé après deux paies : à corriger');
+select is((pg_temp.slip('Tossou')).issues -> 0 ->> 'code', 'NEGATIVE', 'un contrat annulé après deux paies : à corriger');
+select lives_ok($$select public.add_payroll_input(pg_temp.run(), pg_temp.emp('Tossou'), 'ADJUSTMENT', 'Trop-perçu réclamé à part', ((pg_temp.slip('Tossou')).issues -> 0 ->> 'detail')::bigint)$$, 'une régularisation reste possible sans contrat');
+select is((pg_temp.slip('Tossou')).net, 0::bigint, 'et débloque la paie');
+
+-- Augmentation acceptée après coup : les heures supplémentaires déjà payées suivent -----------------
+select is(pg_temp.send(), 'SENT', 'envoyée');
+select pg_temp.login(9);
+select lives_ok($$select pg_temp.accept()$$, 'validée');
+reset role;
+alter table public.contract_terms disable trigger user;
+create temporary table paid as select pg_temp.line((pg_temp.slip('Accueil')).data, 'OVERTIME') as amount;
+select is(pg_temp.line(pg_temp.calc('Accueil', pg_temp.m(-1)), 'OVERTIME'), null, 'heures déjà payées : plus rien');
+update public.contract_terms set base_salary = base_salary * 2 where contract_id = (select id from public.employment_contracts where employee_id = pg_temp.emp('Accueil'));
+select ok(abs(pg_temp.line(pg_temp.calc('Accueil', pg_temp.m(-1)), 'OVERTIME') - (select amount from paid)) <= 1, 'salaire doublé : autant à ajouter');
+update public.overtime_weeks set status = 'REFUSED', decision_note = 'Refusées après coup' where employee_id = pg_temp.emp('Accueil');
+select is(pg_temp.line(pg_temp.calc('Accueil', pg_temp.m(-1)), 'OVERTIME'), -(select amount from paid), 'refusées : on retient ce qui a été payé, pas plus');
+-- Plus de trois mois de retard : la paie suivante s'ouvre quand même.
+select throws_ok($$insert into public.payroll_inputs (organization_id, facility_id, run_id, employee_id, kind, label, amount) select organization_id, facility_id, run_id, employee_id, 'BONUS', 'x', 1 from public.payslips limit 1$$, '22023', null, 'rien n''entre dans une paie validée');
 select * from finish();
 rollback;

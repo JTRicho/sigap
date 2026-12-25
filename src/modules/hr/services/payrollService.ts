@@ -1,12 +1,12 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
-import type { PayInput, PayInputKind, PayrollRates, PayrollRun, Payslip, PayslipDocument, TaxBracket } from '../types'
+import type { PayInput, PayInputKind, PayrollGap, PayrollRates, PayrollRun, Payslip, PayslipDocument, SubmitOutcome, TaxBracket } from '../types'
 
 function check(error: Parameters<typeof toServiceError>[0] | null): void {
   if (error) throw toServiceError(error)
 }
 
-const SLIP = 'id, employee_id, month, payslip_number, data, issues, validated_at'
+const SLIP = 'id, run_id, employee_id, month, payslip_number, data, issues, validated_at'
 
 // ------------------------------------------------------------------ lectures
 
@@ -28,10 +28,10 @@ export async function listPayInputs(runId: string): Promise<PayInput[]> {
   return data as PayInput[]
 }
 
-export async function listPayrollGaps(runId: string): Promise<{ employee_id: string; employee_name: string }[]> {
+export async function listPayrollGaps(runId: string): Promise<PayrollGap[]> {
   const { data, error } = await getSupabase().rpc('payroll_gaps', { p_run_id: runId })
   check(error)
-  return data ?? []
+  return data as PayrollGap[]
 }
 
 /** Bulletins définitifs d'un agent, du plus récent au plus ancien. */
@@ -72,9 +72,11 @@ export async function cancelPayroll(runId: string): Promise<void> {
   check(error)
 }
 
-export async function submitPayroll(input: { runId: string; confirmed: boolean }): Promise<void> {
-  const { error } = await getSupabase().rpc('submit_payroll', { p_run_id: input.runId, p_confirm_warnings: input.confirmed })
+/** `confirmedAt` : heure du calcul que la personne a relu ; la base redemande si ce n'est plus le même. */
+export async function submitPayroll(input: { runId: string; confirmedAt?: string }): Promise<SubmitOutcome> {
+  const { data, error } = await getSupabase().rpc('submit_payroll', { p_run_id: input.runId, p_confirmed_at: input.confirmedAt })
   check(error)
+  return data as unknown as SubmitOutcome
 }
 
 export async function withdrawPayroll(runId: string): Promise<void> {
@@ -82,9 +84,9 @@ export async function withdrawPayroll(runId: string): Promise<void> {
   check(error)
 }
 
-/** `netTotal` : le total à payer que l'écran montrait ; la base refuse s'il a changé. */
-export async function validatePayroll(input: { runId: string; netTotal: number }): Promise<void> {
-  const { error } = await getSupabase().rpc('decide_payroll', { p_run_id: input.runId, p_decision: 'VALIDATE', p_net_total: input.netTotal })
+/** `netTotal` et `submittedAt` : le total et l'envoi que l'écran montrait ; la base refuse s'ils ont changé. */
+export async function validatePayroll(input: { runId: string; netTotal: number; submittedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('decide_payroll', { p_run_id: input.runId, p_decision: 'VALIDATE', p_net_total: input.netTotal, p_submitted_at: input.submittedAt })
   check(error)
 }
 

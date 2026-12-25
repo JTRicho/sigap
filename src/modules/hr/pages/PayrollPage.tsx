@@ -17,12 +17,12 @@ function OpenPayroll({ facilityId, runs }: { facilityId: string; runs: PayrollRu
   const [chosen, setMonth] = useState('')
   const open = useOpenPayroll()
   const navigate = useNavigate()
-  if (months.length === 0) return null
+  if (months.length === 0) return <p className="text-sm text-slate-600">{runs.some((r) => r.status !== 'VALIDATED') ? 'Une paie est déjà en cours : la suivante s’ouvrira après sa validation.' : 'La paie suivante s’ouvrira au début du mois prochain.'}</p>
   const month = months.includes(chosen) ? chosen : months[0]
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-end gap-3">
-        {months.length > 1 && <SelectField label="Première paie faite dans SIGAP" value={month} options={months.map((m) => ({ value: m, label: monthText(m) }))} onChange={(e) => setMonth(e.target.value)} />}
+        {months.length > 1 && <SelectField label="Première paie faite dans SIGAP" placeholder={null} value={month} options={months.map((m) => ({ value: m, label: monthText(m) }))} onChange={(e) => setMonth(e.target.value)} />}
         <Button variant="module" disabled={open.isPending} onClick={() => open.mutate({ facilityId, month }, { onSuccess: (id) => navigate(`/personnel/paie/${id}`) })}>{open.isPending ? 'Calcul…' : `Préparer la paie de ${monthText(month)}`}</Button>
       </div>
       {open.isError && <ErrorText>{open.error.message}</ErrorText>}
@@ -55,7 +55,7 @@ export function PayrollPage() {
                     <tbody>
                       {runs.map((r) => (
                         <tr key={r.id} className="border-b border-slate-100">
-                          <td className="py-1.5 pr-3"><Link to={`/personnel/paie/${r.id}`} className="font-medium text-(--mod) underline">{monthText(r.month)}</Link></td>
+                          <th scope="row" className="py-1.5 pr-3 font-normal"><Link to={`/personnel/paie/${r.id}`} className="font-medium text-(--mod) underline">{monthText(r.month)}</Link></th>
                           <td className="py-1.5 pr-3"><Badge tone={PAYROLL_TONES[r.status]}>{PAYROLL_STATUS[r.status]}</Badge></td><td className="py-1.5 pr-3 text-right">{r.employees}</td>
                           {[r.gross, r.net, r.gross + r.employer_cost].map((n, i) => <td key={i} className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(n)}</td>)}
                         </tr>

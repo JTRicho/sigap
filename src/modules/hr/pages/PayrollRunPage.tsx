@@ -1,8 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
-import { ServiceError } from '@/core/data/serviceError'
-import { formatDayTime, todayIso } from '@/core/format/dates'
+import { formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
@@ -18,9 +17,12 @@ import { useSubmit } from '../components/useSubmit'
 import {
   useAddPayInput, useCalculatePayroll, useCancelPayroll, usePayInputs, usePayrollGaps, usePayrolls, useRemovePayInput, useReturnPayroll, useRunPayslips, useSubmitPayroll, useValidatePayroll, useWithdrawPayroll,
 } from '../hooks/usePayroll'
+import { useOwnEmployee } from '../hooks/useHr'
 import type { PayInput, PayInputKind, PayrollRun, Payslip } from '../types'
 
-function InputForm({ runId, slips, employeeId, onDone }: { runId: string; slips: Payslip[]; employeeId: string; onDone: () => void }) {
+interface Person { value: string; label: string }
+
+function InputForm({ runId, people, employeeId, onDone }: { runId: string; people: Person[]; employeeId: string; onDone: () => void }) {
   const [draft, setDraft] = useState({ employeeId, kind: '', label: '', amount: '' })
   const add = useAddPayInput()
   const { error, submit } = useSubmit()
@@ -35,7 +37,7 @@ function InputForm({ runId, slips, employeeId, onDone }: { runId: string; slips:
       })
     }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <SelectField label="Personne" placeholder="Choisir" value={draft.employeeId} options={slips.map((s) => ({ value: s.employee_id, label: s.data.identity.name }))} onChange={(e) => set({ employeeId: e.target.value })} />
+        <SelectField label="Personne" placeholder="Choisir" value={draft.employeeId} options={people} onChange={(e) => set({ employeeId: e.target.value })} />
         <SelectField label="Type" placeholder="Choisir" value={draft.kind} options={options(INPUT_LABELS)} onChange={(e) => set({ kind: e.target.value })} />
         <TextField label="Libellé sur le bulletin" maxLength={100} value={draft.label} placeholder="ex. Prime de fin d’année" onChange={(e) => set({ label: e.target.value })} />
         <TextField label="Montant en francs" inputMode="text" value={draft.amount} onChange={(e) => set({ amount: e.target.value })} />
@@ -72,7 +74,7 @@ function Detail({ slip, inputs, canEdit, onAdd }: { slip: Payslip; inputs: PayIn
   )
 }
 
-function Slips({ run, slips, canEdit, onAdd }: { run: PayrollRun; slips: Payslip[]; canEdit: boolean; onAdd: (employeeId: string) => void }) {
+function Slips({ run, slips, canEdit, ownId, onAdd }: { run: PayrollRun; slips: Payslip[]; canEdit: boolean; ownId?: string; onAdd: (employeeId: string) => void }) {
   const [view, setView] = useState<'ALL' | 'CHECK'>('ALL')
   const [open, setOpen] = useState<string | null>(null)
   const inputs = usePayInputs(run.id)
@@ -92,13 +94,13 @@ function Slips({ run, slips, canEdit, onAdd }: { run: PayrollRun; slips: Payslip
                 return (
                   <Fragment key={s.id}>
                     <tr className="border-b border-slate-100 align-top">
-                      <td className="py-1.5 pr-3"><button type="button" className="text-left font-medium text-(--mod) underline" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)}>{p.name}</button><span className="block text-xs text-slate-600">{p.position}</span></td>
+                      <th scope="row" className="py-1.5 pr-3 font-normal"><button type="button" className="text-left font-medium text-(--mod) underline" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)}>{p.name}</button><span className="block text-xs text-slate-600">{p.position}</span></th>
                       {[gross, cnss, tax].map((n, i) => <td key={i} className="py-1.5 pr-3 text-right whitespace-nowrap">{formatNumber(n)}</td>)}<td className="py-1.5 pr-3 text-right font-semibold whitespace-nowrap">{formatNumber(net)}</td>
                       <td className="py-1.5 pr-3">{settled ? <Link to={`/personnel/bulletins/${s.id}`} className="text-(--mod) underline">{s.payslip_number}</Link> : (
                         <ul className="space-y-1">{s.issues.map((i) => <li key={i.code}>{i.blocking && <><Badge tone="red">À corriger</Badge> </>}{issueText(i)}</li>)}</ul>
                       )}</td>
                     </tr>
-                    {open === s.id && <tr><td colSpan={6} className="bg-slate-50 p-2"><Detail slip={s} inputs={(inputs.data ?? []).filter((i) => i.employee_id === s.employee_id)} canEdit={canEdit} onAdd={() => onAdd(s.employee_id)} /></td></tr>}
+                    {open === s.id && <tr><td colSpan={6} className="bg-slate-50 p-2"><Detail slip={s} inputs={(inputs.data ?? []).filter((i) => i.employee_id === s.employee_id)} canEdit={canEdit && s.employee_id !== ownId} onAdd={() => onAdd(s.employee_id)} /></td></tr>}
                   </Fragment>
                 )
               })}
@@ -117,33 +119,41 @@ function PrepareActions({ run }: { run: PayrollRun }) {
   const navigate = useNavigate()
   const [leaving, setLeaving] = useState(false)
   const pending = calculate.isPending || send.isPending || abandon.isPending
-  const toConfirm = send.error instanceof ServiceError && send.error.hint === 'CONFIRM_WARNINGS'
+  // La réponse ne vaut que pour le calcul affiché : un élément ajouté depuis, et il faut relire.
+  const outcome = send.data && send.data.calculated_at === run.calculated_at ? send.data.result : null
+  const toConfirm = outcome === 'TO_CONFIRM'
   const failed = [calculate, send, abandon].find((a) => a.isError)
   const reset = () => { calculate.reset(); send.reset(); abandon.reset() }
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={pending} onClick={() => { reset(); calculate.mutate(run.id) }}>{calculate.isPending ? 'Calcul…' : 'Recalculer'}</Button>
-        <Button variant="module" disabled={pending} onClick={() => { reset(); send.mutate({ runId: run.id, confirmed: toConfirm }) }}>{send.isPending ? 'Envoi…' : toConfirm ? 'J’ai vérifié : envoyer' : 'Envoyer au directeur financier'}</Button>
+        <Button variant="module" disabled={pending} onClick={() => { reset(); send.mutate({ runId: run.id, confirmedAt: toConfirm ? run.calculated_at ?? undefined : undefined }) }}>{send.isPending ? 'Envoi…' : toConfirm ? 'J’ai vérifié : envoyer' : 'Envoyer au directeur financier'}</Button>
         {!leaving && <Button variant="outline" disabled={pending} onClick={() => { reset(); setLeaving(true) }}>Abandonner cette paie</Button>}
       </div>
       {leaving && (
         <div role="group" aria-label="Abandonner cette paie" className="max-w-xl space-y-2 rounded-sm border border-slate-300 p-3 text-sm">
           <p>Le calcul et les éléments ajoutés seront perdus. Vous pourrez rouvrir la paie de ce mois.</p>
-          <div className="flex gap-2"><Button disabled={pending} onClick={() => abandon.mutate(run.id, { onSuccess: () => navigate('/personnel/paie') })}>Abandonner</Button><Button variant="outline" disabled={pending} onClick={() => setLeaving(false)}>Revenir</Button></div>
+          <div className="flex gap-2"><Button disabled={pending} onClick={() => { reset(); void abandon.mutateAsync(run.id).then(() => navigate('/personnel/paie'), () => undefined) }}>Abandonner</Button><Button variant="outline" disabled={pending} onClick={() => setLeaving(false)}>Revenir</Button></div>
         </div>
       )}
+      {outcome === 'TO_FIX' && <ErrorText>{run.to_fix > 1 ? `${run.to_fix} bulletins sont à corriger` : 'Un bulletin est à corriger'} avant l’envoi : regardez la mention « À corriger » dans la liste.</ErrorText>}
+      {toConfirm && <ErrorText>{run.to_check > 1 ? `${run.to_check} personnes ont` : 'Une personne a'} un point à vérifier dans la liste. Regardez, puis confirmez l’envoi.</ErrorText>}
       {failed && <ErrorText>{failed.error?.message}</ErrorText>}
-      <p className="text-sm text-slate-600">Recalculez après une correction dans un contrat, un congé, une présence ou un réglage.{run.calculated_at && ` Dernier calcul : ${formatDayTime(run.calculated_at)}.`}</p>
+      <p className="text-sm text-slate-600">Recalculez après une correction dans un contrat, un congé, une présence ou un réglage.{run.calculated_at && ` Dernier calcul : ${formatFullDayTime(run.calculated_at)}.`}</p>
     </div>
   )
 }
+
+const unfinished = (run: PayrollRun) => todayIso() < addMonths(run.month, 1)
 
 function DecideActions({ run }: { run: PayrollRun }) {
   const validate = useValidatePayroll()
   const send = useReturnPayroll()
   const [step, setStep] = useState<'VALIDATE' | 'RETURN' | null>(null)
-  const go = (next: typeof step) => { validate.reset(); send.reset(); setStep(next) }
+  // Ce que la personne lisait en ouvrant la validation : un nouvel envoi l'arrête.
+  const [read, setRead] = useState<PayrollRun>(run)
+  const go = (next: typeof step) => { validate.reset(); send.reset(); setRead(run); setStep(next) }
   if (step === 'RETURN') {
     return (
       <Reveal on={step}>
@@ -152,13 +162,22 @@ function DecideActions({ run }: { run: PayrollRun }) {
       </Reveal>
     )
   }
+  if (step === 'VALIDATE' && read.submitted_at !== run.submitted_at) {
+    return (
+      <Reveal on="CHANGED">
+        <div className="max-w-xl space-y-2"><ErrorText>Les ressources humaines viennent de renvoyer cette paie. Relisez les montants avant de valider.</ErrorText><Button variant="outline" onClick={() => go(null)}>Relire la paie</Button></div>
+      </Reveal>
+    )
+  }
   if (step === 'VALIDATE') {
     return (
       <Reveal on={step}>
         <div role="group" aria-label="Valider la paie" className="max-w-xl space-y-2 rounded-sm border border-slate-300 p-3 text-sm">
-          <p>Vous validez {run.employees} bulletin{run.employees > 1 ? 's' : ''}, pour un net à payer de <strong>{formatFcfa(run.net)}</strong>. La paie ne changera plus, et chacun pourra lire son bulletin.</p>
+          <p>Vous validez {read.employees} bulletin{read.employees > 1 ? 's' : ''}, pour un net à payer de <strong>{formatFcfa(read.net)}</strong>. La paie ne changera plus, et chacun pourra lire son bulletin.</p>
+          {unfinished(run) && <p className="text-amber-950">Le mois n’est pas fini : ce qui change d’ici là passera dans la paie suivante.</p>}
+          {read.to_check > 0 && <p className="text-amber-950">{read.to_check > 1 ? `${read.to_check} personnes ont` : 'Une personne a'} encore un point à vérifier.</p>}
           {validate.isError && <ErrorText>{validate.error.message}</ErrorText>}
-          <div className="flex gap-2"><Button variant="module" disabled={validate.isPending} onClick={() => validate.mutate({ runId: run.id, netTotal: run.net })}>{validate.isPending ? 'Validation…' : 'Valider'}</Button><Button variant="outline" disabled={validate.isPending} onClick={() => go(null)}>Revenir</Button></div>
+          <div className="flex gap-2"><Button variant="module" disabled={validate.isPending} onClick={() => validate.mutate({ runId: run.id, netTotal: read.net, submittedAt: read.submitted_at ?? '' })}>{validate.isPending ? 'Validation…' : 'Valider'}</Button><Button variant="outline" disabled={validate.isPending} onClick={() => go(null)}>Revenir</Button></div>
         </div>
       </Reveal>
     )
@@ -173,31 +192,46 @@ function Withdraw({ run }: { run: PayrollRun }) {
 
 function Run({ run }: { run: PayrollRun }) {
   const canPrepare = useCan('hr.prepare_payroll')
-  const slips = useRunPayslips(run.id)
+  const canValidate = useCan('hr.validate_payroll')
+  const { user } = useAuth()
+  const own = useOwnEmployee(user?.userId ?? '')
+  const slips = useRunPayslips(run.id, run.submitted_at)
   const gaps = usePayrollGaps(run.id)
-  const [adding, setAdding] = useState<string | null>(null)
+  // Le compteur ramène au formulaire même si on redemande la même personne.
+  const [adding, setAdding] = useState<{ id: string; count: number } | null>(null)
   const canEdit = canPrepare && run.status === 'DRAFT'
+  const without = gaps.data?.filter((g) => g.reason === 'NO_CONTRACT') ?? []
+  const left = gaps.data?.filter((g) => g.reason === 'LEFT') ?? []
+  const people = (rows: Payslip[]): Person[] => [...rows.map((s) => ({ value: s.employee_id, label: s.data.identity.name })), ...left.map((g) => ({ value: g.employee_id, label: `${g.employee_name} (parti)` }))].filter((p) => p.value !== own.data?.id)
+  const add = (id: string) => setAdding((a) => ({ id, count: (a?.count ?? 0) + 1 }))
   return (
     <div className="space-y-4">
       <p className="flex flex-wrap items-baseline gap-x-3"><strong className="text-lg">Paie de {monthText(run.month)}</strong><Badge tone={PAYROLL_TONES[run.status]}>{PAYROLL_STATUS[run.status]}</Badge></p>
       <dl className="grid max-w-4xl grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
         <Fact label="Agents">{String(run.employees)}</Fact><Fact label="Brut">{formatFcfa(run.gross)}</Fact><Fact label="Net à payer">{formatFcfa(run.net)}</Fact><Fact label="Coût total pour la clinique">{formatFcfa(run.gross + run.employer_cost)}</Fact>
       </dl>
-      {run.submitted_at && <p className="text-sm">Envoyée par {run.submitted_by_name}, le {formatDayTime(run.submitted_at)}.{run.validated_at && ` Validée par ${run.validated_by_name}, le ${formatDayTime(run.validated_at)}.`}</p>}
+      {run.submitted_at && <p className="text-sm">Envoyée par {run.submitted_by_name}, le {formatFullDayTime(run.submitted_at)}.{run.validated_at && ` Validée par ${run.validated_by_name}, le ${formatFullDayTime(run.validated_at)}.`}</p>}
       {run.status === 'DRAFT' && run.return_note && <p className="max-w-4xl rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">Renvoyée par le directeur financier : « {run.return_note} »</p>}
-      {canEdit && todayIso() < addMonths(run.month, 1) && <Hint><p>Le mois n’est pas fini : une absence ou des heures ajoutées après la validation passeront dans la paie suivante.</p></Hint>}
+      {run.status !== 'VALIDATED' && unfinished(run) && <Hint><p>Le mois n’est pas fini : une absence ou des heures ajoutées après la validation passeront dans la paie suivante.</p></Hint>}
       {run.status !== 'VALIDATED' && gaps.isError && <ErrorText>{gaps.error.message}</ErrorText>}
-      {run.status !== 'VALIDATED' && (gaps.data?.length ?? 0) > 0 && (
-        <p className="max-w-4xl rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">Sans contrat accepté pendant une partie du mois, donc pas payés ces jours-là : {gaps.data?.map((g) => g.employee_name).join(', ')}.</p>
+      {run.status !== 'VALIDATED' && without.length > 0 && (
+        <p className="max-w-4xl rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">Sans contrat accepté pendant une partie du mois, donc pas payés ces jours-là : {without.map((g) => g.employee_name).join(', ')}.</p>
+      )}
+      {canEdit && left.length > 0 && (
+        <div className="max-w-4xl space-y-1 rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <p>Partis depuis leur dernière paie : {left.map((g) => g.employee_name).join(', ')}. S’il leur reste du congé non pris, ajoutez l’indemnité en prime.</p>
+          <button type="button" className="text-(--mod) underline" onClick={() => add(left[0].employee_id)}>Ajouter un élément pour une personne partie</button>
+        </div>
       )}
       {canEdit && <PrepareActions run={run} />}
       {canPrepare && run.status === 'SUBMITTED' && <Withdraw run={run} />}
       {run.can_validate && <DecideActions run={run} />}
+      {canValidate && run.status === 'SUBMITTED' && !run.can_validate && <p className="max-w-4xl text-sm">Vous ne pouvez pas valider cette paie : soit vous avez aidé à la préparer, soit votre compte n’est relié à aucun dossier du personnel. Dans ce cas, demandez-le aux ressources humaines.</p>}
       <Loaded query={slips}>
         {(rows) => (
           <>
-            {adding !== null && canEdit && <Reveal on={adding}><InputForm key={adding} runId={run.id} slips={rows} employeeId={adding} onDone={() => setAdding(null)} /></Reveal>}
-            <Slips run={run} slips={rows} canEdit={canEdit} onAdd={setAdding} />
+            {adding !== null && canEdit && <Reveal on={adding.count}><InputForm key={adding.id} runId={run.id} people={people(rows)} employeeId={adding.id} onDone={() => setAdding(null)} /></Reveal>}
+            <Slips run={run} slips={rows} canEdit={canEdit} ownId={own.data?.id} onAdd={add} />
           </>
         )}
       </Loaded>
@@ -214,7 +248,7 @@ export function PayrollRunPage() {
     <HrPage title="paie du mois">
       <div className="space-y-4">
         <p><Link to="/personnel/paie" className="text-sm text-(--mod) underline">Toutes les paies</Link></p>
-        <Loaded query={query}>{(runs) => { const run = runs.find((r) => r.id === runId); return run ? <Run run={run} /> : <p className="text-slate-600">Cette paie est introuvable, ou elle a été abandonnée.</p> }}</Loaded>
+        <Loaded query={query}>{(runs) => { const run = runs.find((r) => r.id === runId); return run ? <Run key={run.status} run={run} /> : <p className="text-slate-600">Cette paie est introuvable, ou elle a été abandonnée.</p> }}</Loaded>
       </div>
     </HrPage>
   )

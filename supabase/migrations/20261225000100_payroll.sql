@@ -2,7 +2,7 @@
 -- Ressources humaines (4e tranche) : calcul de la paie, éléments du mois, validation, bulletins.
 --   * Une paie par établissement et par mois, l'une après l'autre : les RH la préparent, le directeur financier la valide, jamais la même personne.
 --   * SIGAP calcule tout depuis les contrats, les pointages, les absences et les heures supplémentaires acceptées ; les RH n'ajoutent que des éléments du mois.
---   * Une paie validée ne bouge plus : ce qui change après coup revient tout seul en régularisation dans la paie suivante (trois mois en arrière).
+--   * Une paie validée ne bouge plus : ce qui change après coup revient tout seul en régularisation dans la paie suivante (douze mois en arrière).
 --   * Les taux portent un mois de début ; un nouveau taux ne touche jamais une paie validée.
 --   * Un prestataire présente ses factures : il n'a pas de bulletin.
 -- Toute écriture passe par les fonctions de ce fichier.
@@ -155,6 +155,20 @@ begin
 end;
 $$;
 
+-- Un élément ou un bulletin n'entre que dans une paie en préparation.
+create or replace function app.guard_payroll_content()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (select r.status from public.payroll_runs r where r.id = new.run_id) <> 'DRAFT' then
+    raise exception 'Cette paie n''est plus en préparation.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
 do $$
 declare
   t text;
@@ -169,6 +183,8 @@ begin
     execute format('create trigger guard_change before update or delete on public.%I for each row execute function app.guard_payroll()', t);
     execute format('create trigger guard_truncate before truncate on public.%I for each statement execute function app.guard_payroll()', t);
   end loop;
+  create trigger guard_content before insert on public.payslips for each row execute function app.guard_payroll_content();
+  create trigger guard_content before insert or update on public.payroll_inputs for each row execute function app.guard_payroll_content();
 end;
 $$;
 
@@ -199,22 +215,27 @@ returns bigint language sql immutable set search_path = '' as $$
 $$;
 
 -- Ligne de taux du mois choisi, copiée de la précédente si elle n'existe pas encore.
-create or replace function app.prepare_rates(p_org uuid, p_month date)
+-- p_filling : le taux des accidents n'avait jamais été choisi, donc seul un mois payé avant la ligne suivante pourrait en dépendre.
+create or replace function app.prepare_rates(p_org uuid, p_month date, p_filling boolean default false)
 returns public.payroll_rates
 language plpgsql
 set search_path = ''
 as $$
 declare
-  v_row public.payroll_rates;
+  v_row  public.payroll_rates;
+  v_next date;
 begin
   if p_month is null or extract(day from p_month) <> 1 or p_month > app.org_today(p_org) + 366 or p_month < app.org_today(p_org) - 366 then
     raise exception 'Choisissez le mois à partir duquel ces taux s''appliquent.' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('payroll-rates:' || p_org::text, 0));
-  if exists (select 1 from public.payroll_runs r where r.organization_id = p_org and r.status = 'VALIDATED' and r.month >= p_month) then
+  v_row := app.payroll_rates_at(p_org, p_month);
+  if p_filling and v_row.cnss_accident is null then
+    select min(r.effective_month) into v_next from public.payroll_rates r where r.organization_id = p_org and r.effective_month > p_month;
+  end if;
+  if exists (select 1 from public.payroll_runs r where r.organization_id = p_org and r.status = 'VALIDATED' and r.month >= p_month and r.month < coalesce(v_next, 'infinity')) then
     raise exception 'Une paie est déjà validée pour ce mois ou un mois plus tard : choisissez un mois suivant.' using errcode = '22023';
   end if;
-  v_row := app.payroll_rates_at(p_org, p_month);
   if v_row.id is null then
     raise exception 'Aucun taux n''est installé pour ce mois.' using errcode = 'P0002';
   end if;
@@ -241,13 +262,14 @@ declare
   v_org uuid := app.current_organization_id();
   v_row public.payroll_rates;
 begin
-  if auth.uid() is null or v_org is null or not (app.has_org_permission('hr.prepare_payroll') or app.has_org_permission('hr.validate_payroll')) then
+  if auth.uid() is null or v_org is null or not app.has_org_permission('hr.prepare_payroll') then
     raise exception 'Seules les ressources humaines de toute l''organisation choisissent ce taux.' using errcode = '42501';
   end if;
   if p_rate is null or p_rate not between 1 and 4 or p_rate <> round(p_rate, 2) then
     raise exception 'Le taux des accidents du travail se situe entre 1 et 4 %%.' using errcode = '22023';
   end if;
-  v_row := app.prepare_rates(v_org, p_month);
+  perform app.check_linked_account();
+  v_row := app.prepare_rates(v_org, p_month, true);
   -- Les mois déjà réglés plus loin avec l'ancien taux suivent : sinon il reviendrait tout seul.
   update public.payroll_rates r set cnss_accident = p_rate
   where r.organization_id = v_org and (r.id = v_row.id or (r.effective_month > p_month and r.cnss_accident is not distinct from v_row.cnss_accident));
@@ -264,6 +286,7 @@ as $$
 declare
   v_org  uuid := app.current_organization_id();
   v_row  public.payroll_rates;
+  v_new  record;
   v_last bigint := 0;
   v_rate numeric;
   b      jsonb;
@@ -272,6 +295,7 @@ begin
   if auth.uid() is null or v_org is null or not app.has_org_permission('hr.validate_payroll') then
     raise exception 'Seul le directeur financier de toute l''organisation règle ces taux.' using errcode = '42501';
   end if;
+  perform app.check_linked_account();
   if jsonb_typeof(p_values -> 'its_brackets') is distinct from 'array' or jsonb_array_length(p_values -> 'its_brackets') not between 1 and 12 then
     raise exception 'Indiquez les tranches de l''impôt.' using errcode = '22023';
   end if;
@@ -286,14 +310,21 @@ begin
       v_last := (b ->> 'up_to')::bigint;
     end loop;
     v_row := app.prepare_rates(v_org, p_month);
+    select v_row.id, (p_values ->> 'cnss_employee')::numeric(5,2) as cnss_employee, (p_values ->> 'cnss_employer')::numeric(5,2) as cnss_employer, (p_values ->> 'cnss_family')::numeric(5,2) as cnss_family,
+      (p_values ->> 'vps')::numeric(5,2) as vps, (p_values ->> 'tv_fee_march')::int as tv_fee_march, (p_values ->> 'tv_fee_june')::int as tv_fee_june, (p_values ->> 'tv_fee_above')::int as tv_fee_above,
+      (select jsonb_agg(jsonb_build_object('up_to', (x ->> 'up_to')::bigint, 'rate', (x ->> 'rate')::numeric) order by k) from jsonb_array_elements(p_values -> 'its_brackets') with ordinality y (x, k)) as its_brackets
+      into v_new;
+    -- Même règle que pour les accidents du travail, taux par taux : un mois plus loin qui avait encore l'ancien suit.
     update public.payroll_rates r set
-      cnss_employee = (p_values ->> 'cnss_employee')::numeric, cnss_employer = (p_values ->> 'cnss_employer')::numeric, cnss_family = (p_values ->> 'cnss_family')::numeric,
-      vps = (p_values ->> 'vps')::numeric, tv_fee_march = (p_values ->> 'tv_fee_march')::int, tv_fee_june = (p_values ->> 'tv_fee_june')::int, tv_fee_above = (p_values ->> 'tv_fee_above')::int,
-      its_brackets = (select jsonb_agg(jsonb_build_object('up_to', (x ->> 'up_to')::bigint, 'rate', (x ->> 'rate')::numeric) order by k) from jsonb_array_elements(p_values -> 'its_brackets') with ordinality y (x, k))
-    -- Même règle que pour les accidents du travail : un mois plus loin qui avait encore les anciens taux suit.
-    where r.organization_id = v_org and (r.id = v_row.id or (r.effective_month > p_month
-      and (r.cnss_employee, r.cnss_employer, r.cnss_family, r.vps, r.its_brackets, r.tv_fee_march, r.tv_fee_june, r.tv_fee_above)
-        = (v_row.cnss_employee, v_row.cnss_employer, v_row.cnss_family, v_row.vps, v_row.its_brackets, v_row.tv_fee_march, v_row.tv_fee_june, v_row.tv_fee_above)));
+      cnss_employee = case when r.cnss_employee = v_row.cnss_employee then v_new.cnss_employee else r.cnss_employee end,
+      cnss_employer = case when r.cnss_employer = v_row.cnss_employer then v_new.cnss_employer else r.cnss_employer end,
+      cnss_family   = case when r.cnss_family = v_row.cnss_family then v_new.cnss_family else r.cnss_family end,
+      vps           = case when r.vps = v_row.vps then v_new.vps else r.vps end,
+      tv_fee_march  = case when r.tv_fee_march = v_row.tv_fee_march then v_new.tv_fee_march else r.tv_fee_march end,
+      tv_fee_june   = case when r.tv_fee_june = v_row.tv_fee_june then v_new.tv_fee_june else r.tv_fee_june end,
+      tv_fee_above  = case when r.tv_fee_above = v_row.tv_fee_above then v_new.tv_fee_above else r.tv_fee_above end,
+      its_brackets  = case when r.its_brackets = v_row.its_brackets then v_new.its_brackets else r.its_brackets end
+    where r.organization_id = v_org and r.effective_month >= p_month;
   exception when invalid_text_representation or numeric_value_out_of_range or check_violation or not_null_violation then
     raise exception 'Un taux est vide ou illisible.' using errcode = '22023';
   end;
@@ -360,13 +391,20 @@ set search_path = ''
 as $$
   select case
     -- Moins d'un an : la durée du préavis, puis rien.
-    when p_start < p_person.hire_date + interval '1 year'
-      then case when k.days <= case (select x.category from public.positions x where x.id = p_person.position_id) when 'WORKER' then 30 else 90 end then 1 else 0 end
-    when p_start < p_person.hire_date + interval '5 years' then case when k.days <= 90 then 1 when k.days <= 180 then 0.5 else 0 end
+    when p_start < h.hired_on + interval '1 year'
+      then case when k.days <= case (select x.category from public.positions x where x.id = h.position_id) when 'WORKER' then 30 else 90 end then 1 else 0 end
+    when p_start < h.hired_on + interval '5 years' then case when k.days <= 90 then 1 when k.days <= 180 then 0.5 else 0 end
     else case when k.days <= 180 then 1 else 0 end end
   from (select coalesce(sum(least(r.end_date, p_day) - greatest(r.start_date, (p_day - interval '1 year')::date + 1) + 1), 0) as days
         from public.leave_requests r join public.leave_types t on t.id = r.leave_type_id
         where r.employee_id = p_person.id and r.status = 'APPROVED' and t.category = 'SICK' and r.start_date <= p_day and r.end_date > (p_day - interval '1 year')::date) k
+  -- Embauche et poste de ce jour-là : un retour ou un changement de poste ne refait pas les arrêts d'avant.
+  cross join lateral (select
+    case when p_start >= p_person.hire_date then p_person.hire_date
+         else coalesce((select x.event_date from public.employee_history x where x.employee_id = p_person.id and x.event in ('HIRED', 'HIRE_DATE', 'RETURN') and x.event_date <= p_start
+                        order by x.created_at desc limit 1), p_person.hire_date) end as hired_on,
+    coalesce((select x.position_id from public.employee_history x where x.employee_id = p_person.id and x.event in ('HIRED', 'ASSIGNMENT', 'RETURN')
+              order by x.event_date <= p_start desc, case when x.event_date <= p_start then x.event_date end desc, x.event_date, x.created_at desc limit 1), p_person.position_id) as position_id) h
 $$;
 
 create or replace function app.payroll_line(p_kind text, p_code text, p_label text, p_amount bigint, p_base numeric default null, p_rate numeric default null, p_quantity numeric default null, p_month date default null)
@@ -392,6 +430,8 @@ declare
   v_total  int;
   v_lines  jsonb := '[]'::jsonb;
   v_sum    bigint := 0;
+  -- Part soumise à la CNSS : tout, sauf l'indemnité d'un stage.
+  v_social bigint := 0;
   v_term   public.contract_terms;
   v_full   bigint;
   v_paid   bigint;
@@ -450,9 +490,17 @@ begin
       end loop;
     end if;
     v_sum := v_sum + v_paid;
+    v_social := v_social + case c.contract_type when 'INTERNSHIP' then 0 else v_paid end;
   end loop;
-  return jsonb_build_object('lines', v_lines, 'amount', v_sum);
+  return jsonb_build_object('lines', v_lines, 'amount', v_sum, 'social', v_social);
 end;
+$$;
+
+-- Départ de ce mois, ou des deux mois d'avant s'il a été noté après leur paie.
+create or replace function app.departure_to_settle(p_person public.employees, p_month date)
+returns boolean language sql stable set search_path = '' as $$
+  select coalesce(p_person.departure_date >= p_month - interval '2 months' and p_person.departure_date < p_month + interval '1 month', false)
+    and not exists (select 1 from public.payslips p where p.employee_id = p_person.id and p.validated_at is not null and (p.data -> 'identity' ->> 'departure_date')::date = p_person.departure_date)
 $$;
 
 create or replace function app.compute_payroll(p_run public.payroll_runs, p_only uuid default null)
@@ -480,6 +528,9 @@ declare
   v_minutes  int[];
   v_amounts  numeric[];
   v_diff     int[];
+  v_owed     numeric[];
+  v_past     jsonb;
+  v_subject  bigint;
   v_hourly   numeric;
   v_term     public.contract_terms;
   v_contract public.employment_contracts;
@@ -505,7 +556,7 @@ begin
     raise exception 'Choisissez d''abord le taux CNSS des accidents du travail dans « Réglages de la paie ».' using errcode = '22023', hint = 'ACCIDENT_RATE';
   end if;
   select min(x.month) into v_first from public.payroll_runs x where x.facility_id = p_run.facility_id and x.status <> 'CANCELLED';
-  v_first := greatest(coalesce(v_first, p_run.month), (p_run.month - interval '3 months')::date);
+  v_first := greatest(coalesce(v_first, p_run.month), (p_run.month - interval '12 months')::date);
 
   select array_agg(s.id order by s.last_name, s.first_name, s.id) into v_ids from public.employees s
   where s.facility_id = p_run.facility_id and (p_only is null or s.id = p_only)
@@ -516,12 +567,13 @@ begin
          or exists (select 1 from public.payslips p where p.employee_id = s.id and p.validated_at is not null and p.month >= v_first));
 
   -- Heures supplémentaires sans réponse, ou dont les pointages ont changé depuis la réponse. Le calcul minute par minute se limite à qui a dépassé 40 heures ou a déjà une réponse.
-  for v_week in select d::date from generate_series(date_trunc('week', (p_run.month - interval '1 month')::timestamp), v_last - 6, interval '7 days') d where d::date + 7 <= v_today and d::date + 6 >= v_first loop
+  for v_week in select d::date from generate_series(date_trunc('week', v_first::timestamp), v_last - 6, interval '7 days') d where d::date + 7 <= v_today and d::date + 6 >= v_first loop
     select array_agg(k.id) into v_busy from unnest(v_ids) k (id) where
-      exists (select 1 from public.overtime_weeks w where w.employee_id = k.id and w.week_start = v_week and w.status = 'APPROVED')
-      or (v_week + 6 >= p_run.month and exists (select 1 from generate_series(0, 6) n where app.is_salaried(k.id, v_week + n))
-          and (select sum(extract(epoch from a.clocked_out_at - a.clocked_in_at)) from public.attendances a
-               where a.employee_id = k.id and a.status = 'ACTIVE' and a.clocked_in_at >= v_week - 2 and a.clocked_in_at < v_week + 8) > 144000);
+      -- Sans contrat de salarié cette semaine-là, rien n'est dû et personne n'a à répondre.
+      (exists (select 1 from public.overtime_weeks w where w.employee_id = k.id and w.week_start = v_week and w.status = 'APPROVED')
+       or (v_week + 6 >= p_run.month and (select sum(extract(epoch from a.clocked_out_at - a.clocked_in_at)) from public.attendances a
+               where a.employee_id = k.id and a.status = 'ACTIVE' and a.clocked_in_at >= v_week - 2 and a.clocked_in_at < v_week + 8) > 144000))
+      and exists (select 1 from generate_series(0, 6) n where app.is_salaried(k.id, v_week + n));
     continue when v_busy is null;
     for r in select o.*, w.status, (w.worked_minutes, w.minutes_12, w.minutes_35, w.minutes_50_day, w.minutes_50_night, w.minutes_100) is distinct from (o.worked, o.m12, o.m35, o.m50_day, o.m50_night, o.m100) as differs
              from app.overtime_minutes(v_busy, v_week) o left join public.overtime_weeks w on w.employee_id = o.employee_id and w.week_start = v_week loop
@@ -542,20 +594,27 @@ begin
     v_fixed := app.payroll_fixed(e, p_run.month);
     v_lines := v_fixed -> 'lines';
     v_gross := (v_fixed ->> 'amount')::bigint;
+    v_social := (v_fixed ->> 'social')::bigint;
 
     -- Dernier contrat du mois, ou à défaut le dernier connu : il décide des cotisations.
     select c.* into v_contract from public.employment_contracts c
     where c.employee_id = e.id and c.status in ('ACTIVE', 'ENDED') and c.pay_profile = 'EMPLOYEE' and c.start_date <= v_last order by c.start_date desc limit 1;
 
     -- Régularisation des mois passés : ce qui serait dû aujourd'hui, moins ce qui a été payé.
+    v_past := '[]';
     for v_month in select d::date from generate_series(v_first::timestamp, (p_run.month - interval '1 month'), interval '1 month') d loop
-      select (app.payroll_fixed(e, v_month) ->> 'amount')::bigint
-        - coalesce(sum(case when p.month = v_month then (p.data ->> 'fixed')::bigint else 0 end
-                       + coalesce((select sum((l ->> 'amount')::bigint) from jsonb_array_elements(p.data -> 'lines') l where l ->> 'code' = 'PAST_MONTH' and (l ->> 'month')::date = v_month), 0)), 0)
-        into v_amount from public.payslips p where p.employee_id = e.id and p.validated_at is not null and p.month >= v_month;
-      if v_amount <> 0 then
+      select (k.due ->> 'amount')::bigint - k.paid, (k.due ->> 'social')::bigint - k.subject into v_amount, v_subject from (
+        select app.payroll_fixed(e, v_month) as due,
+               coalesce(sum(case when p.month = v_month then (p.data ->> 'fixed')::bigint else 0 end + coalesce(x.amount, 0)), 0)::bigint as paid,
+               coalesce(sum(case when p.month = v_month then (p.data ->> 'fixed_social')::bigint else 0 end + coalesce(x.social, 0)), 0)::bigint as subject
+        from public.payslips p
+        left join lateral (select sum((l ->> 'amount')::bigint) as amount, sum((l ->> 'social')::bigint) as social from jsonb_array_elements(p.data -> 'past') l where (l ->> 'month')::date = v_month) x on true
+        where p.employee_id = e.id and p.validated_at is not null and p.month >= v_month) k;
+      if v_amount <> 0 or v_subject <> 0 then
         v_lines := v_lines || app.payroll_line('EARNING', 'PAST_MONTH', 'Régularisation : ' || app.month_name(v_month), v_amount, p_month => v_month);
+        v_past := v_past || jsonb_build_object('month', v_month, 'amount', v_amount, 'social', v_subject);
         v_gross := v_gross + v_amount;
+        v_social := v_social + v_subject;
       end if;
     end loop;
 
@@ -564,19 +623,24 @@ begin
     v_minutes := array[0, 0, 0, 0, 0];
     v_amounts := array[0, 0, 0, 0, 0]::numeric[];
     for r in select w.week_start, case w.status when 'APPROVED' then array[w.minutes_12, w.minutes_35, w.minutes_50_day, w.minutes_50_night, w.minutes_100] else array[0, 0, 0, 0, 0] end as due,
-                    (select array_agg(coalesce(t.paid, 0) order by g.i) from generate_series(1, 5) g (i) left join lateral (
-                       select sum((o -> 'minutes' ->> (g.i - 1))::int)::int as paid from public.payslips p cross join jsonb_array_elements(p.data -> 'overtime') o
-                       where p.employee_id = e.id and p.validated_at is not null and (o ->> 'week')::date = w.week_start) t on true) as paid
-             from public.overtime_weeks w where w.employee_id = e.id and w.week_start + 6 between v_first and v_last order by w.week_start loop
-      select array_agg(r.due[i] - r.paid[i] order by i) into v_diff from generate_series(1, 5) i;
-      continue when v_diff = array[0, 0, 0, 0, 0];
-      -- Salaire du dernier jour travaillé de cette semaine ; à temps partiel, l'heure se compte sur les heures du contrat.
-      select t.* into v_term from generate_series(6, 0, -1) n cross join lateral app.contract_term_at(e.id, r.week_start + n) t where t.id is not null order by n desc limit 1;
+                    t.minutes, t.amounts
+             from public.overtime_weeks w cross join lateral (
+               select array_agg(coalesce(q.minutes, 0) order by g.i) as minutes, array_agg(coalesce(q.amount, 0) order by g.i) as amounts from generate_series(1, 5) g (i) left join lateral (
+                 select sum((o -> 'minutes' ->> (g.i - 1))::int)::int as minutes, sum((o -> 'amounts' ->> (g.i - 1))::numeric) as amount
+                 from public.payslips p cross join jsonb_array_elements(p.data -> 'overtime') o
+                 where p.employee_id = e.id and p.validated_at is not null and (o ->> 'week')::date = w.week_start) q on true) t
+             where w.employee_id = e.id and w.week_start + 6 between v_first and v_last order by w.week_start loop
+      -- Salaire du dernier jour salarié de cette semaine ; à temps partiel, l'heure se compte sur les heures du contrat. Sans contrat de salarié, rien n'est dû.
+      select t.* into v_term from generate_series(0, 6) n cross join lateral app.contract_term_at(e.id, r.week_start + n) t where t.id is not null and app.is_salaried(e.id, r.week_start + n) order by n desc limit 1;
       v_hourly := coalesce(v_term.base_salary / round(least(coalesce(v_term.weekly_hours, 40), 40) * 52 / 12, 2), 0);
-      v_overtime := v_overtime || jsonb_build_object('week', r.week_start, 'minutes', to_jsonb(v_diff));
+      -- Ce qui est dû aujourd'hui moins ce qui a été payé, en francs aussi : une augmentation acceptée après coup compte.
+      select array_agg(case when v_term.id is null then 0 else r.due[i] end - r.minutes[i] order by i), array_agg(round(r.due[i] / 60.0 * v_hourly * (100 + (array[12, 35, 50, 50, 100])[i]) / 100, 2) - r.amounts[i] order by i)
+        into v_diff, v_owed from generate_series(1, 5) i;
+      continue when v_diff = array[0, 0, 0, 0, 0] and v_owed = array[0, 0, 0, 0, 0]::numeric[];
+      v_overtime := v_overtime || jsonb_build_object('week', r.week_start, 'minutes', to_jsonb(v_diff), 'amounts', to_jsonb(v_owed));
       for i in 1..5 loop
         v_minutes[i] := v_minutes[i] + v_diff[i];
-        v_amounts[i] := v_amounts[i] + v_diff[i] / 60.0 * v_hourly * (100 + (array[12, 35, 50, 50, 100])[i]) / 100;
+        v_amounts[i] := v_amounts[i] + v_owed[i];
       end loop;
     end loop;
     for i in 1..5 loop
@@ -584,6 +648,7 @@ begin
         v_lines := v_lines || app.payroll_line('EARNING', 'OVERTIME', 'Heures supplémentaires ' || (array['+12 %', '+35 %', '+50 % (dimanche ou férié)', '+50 % (nuit)', '+100 % (nuit du dimanche ou férié)'])[i],
                                                round(v_amounts[i])::bigint, null, (array[12, 35, 50, 50, 100])[i], round(v_minutes[i] / 60.0, 2));
         v_gross := v_gross + round(v_amounts[i])::bigint;
+        v_social := v_social + round(v_amounts[i])::bigint;
       end if;
     end loop;
 
@@ -594,20 +659,21 @@ begin
       v_lines := v_lines || app.payroll_line(case r.kind when 'REIMBURSEMENT' then 'ADDITION' when 'DEDUCTION' then 'DEDUCTION' else 'EARNING' end, r.kind, r.label, r.amount);
       if r.kind in ('BONUS', 'ADJUSTMENT', 'BENEFIT') then
         v_gross := v_gross + r.amount;
+        -- Un élément ajouté suit le dernier contrat : un stagiaire ne cotise pas à la CNSS.
+        v_social := v_social + case when v_contract.contract_type = 'INTERNSHIP' then 0 else r.amount end;
       end if;
       v_benefits := v_benefits + case r.kind when 'BENEFIT' then r.amount else 0 end;
       v_extra := v_extra + case r.kind when 'REIMBURSEMENT' then r.amount else 0 end;
       v_retained := v_retained + case r.kind when 'DEDUCTION' then r.amount else 0 end;
     end loop;
-    -- Rien ce mois-ci : parti, et rien à régulariser.
-    continue when jsonb_array_length(v_lines) = 0;
+    -- Rien ce mois-ci : parti, ou arrivé le dernier dimanche, et rien à régulariser.
+    continue when not exists (select 1 from jsonb_array_elements(v_lines) l where (l ->> 'amount')::bigint <> 0);
 
-    -- Un stagiaire ne cotise pas à la CNSS.
-    v_social := case when v_contract.contract_type = 'INTERNSHIP' then 0 else greatest(v_gross, 0) end;
+    v_social := greatest(v_social, 0);
     v_base := greatest(v_gross, 0) / 1000 * 1000;
     v_cnss := round(v_social * v_rates.cnss_employee / 100);
     v_tax := app.income_tax(v_rates.its_brackets, v_base);
-    v_tv := case when v_gross <= v_rates.tv_fee_above then 0 when extract(month from p_run.month) = 3 then v_rates.tv_fee_march when extract(month from p_run.month) = 6 then v_rates.tv_fee_june else 0 end;
+    v_tv := case when v_base <= v_rates.tv_fee_above then 0 when extract(month from p_run.month) = 3 then v_rates.tv_fee_march when extract(month from p_run.month) = 6 then v_rates.tv_fee_june else 0 end;
     if v_benefits > 0 then
       v_lines := v_lines || app.payroll_line('DEDUCTION', 'BENEFIT_BACK', 'Avantages en nature déjà reçus', v_benefits);
     end if;
@@ -632,7 +698,7 @@ begin
 
     -- Ce qui bloque.
     if v_net < 0 or v_gross < 0 then
-      v_issues := v_issues || jsonb_build_object('code', 'NEGATIVE', 'blocking', true);
+      v_issues := v_issues || jsonb_build_object('code', 'NEGATIVE', 'blocking', true, 'detail', (-least(v_net, v_gross))::text);
     end if;
     if v_changed ? e.id::text then
       v_issues := v_issues || jsonb_build_object('code', 'OVERTIME_CHANGED', 'blocking', true, 'detail', v_changed ->> e.id::text);
@@ -670,18 +736,20 @@ begin
     if v_contract.contract_type in ('PERMANENT', 'FIXED_TERM') and v_term.base_salary < round(app.minimum_wage() * least(coalesce(v_term.weekly_hours, 40), 40) / 40) then
       v_issues := v_issues || jsonb_build_object('code', 'BELOW_MINIMUM_WAGE', 'blocking', false);
     end if;
-    -- Départ ce mois-ci : le congé non pris se paie à la main, en prime.
-    if e.departure_date between p_run.month and v_last then
+    if v_retained > 0 and v_net + v_retained > 0 then
+      v_issues := v_issues || jsonb_build_object('code', 'DEDUCTIONS', 'blocking', false, 'detail', round(100.0 * v_retained / (v_net + v_retained))::text);
+    end if;
+    -- Départ ce mois-ci, ou noté après la dernière paie : le congé non pris se paie à la main, en prime.
+    if app.departure_to_settle(e, p_run.month) then
       v_balance := app.leave_balance(e.id, e.departure_date);
       v_issues := v_issues || jsonb_strip_nulls(jsonb_build_object('code', 'LEAVING', 'blocking', false, 'detail', v_balance::text));
     end if;
 
     return query select e.id, jsonb_build_object(
       'identity', (select jsonb_build_object('name', e.last_name || ' ' || e.first_name, 'number', e.employee_number, 'position', x.name, 'category', x.category, 'service', s.name, 'cnss_number', e.cnss_number,
-                                             'tax_id', e.tax_id, 'hire_date', e.hire_date, 'departure_date', e.departure_date, 'contract_type', v_contract.contract_type, 'weekly_hours', v_term.weekly_hours,
-                                             'marital_status', e.marital_status, 'dependent_children', e.dependent_children)
+                                             'tax_id', e.tax_id, 'hire_date', e.hire_date, 'departure_date', e.departure_date, 'contract_type', v_contract.contract_type, 'weekly_hours', v_term.weekly_hours)
                    from public.positions x left join public.services s on s.id = e.service_id where x.id = e.position_id),
-      'lines', v_lines, 'overtime', v_overtime, 'fixed', (v_fixed ->> 'amount')::bigint, 'gross', v_gross, 'social_base', v_social, 'tax_base', v_base,
+      'lines', v_lines, 'overtime', v_overtime, 'past', v_past, 'fixed', (v_fixed ->> 'amount')::bigint, 'fixed_social', (v_fixed ->> 'social')::bigint, 'gross', v_gross, 'social_base', v_social, 'tax_base', v_base,
       'cnss', v_cnss, 'tax', v_tax, 'tv_fee', v_tv, 'benefits', v_benefits, 'reimbursements', v_extra, 'deductions', v_retained, 'net', v_net,
       'cnss_employer', v_employer[1], 'cnss_family', v_employer[2], 'cnss_accident', v_employer[3], 'vps', v_employer[4],
       'employer_total', v_employer[1] + v_employer[2] + v_employer[3] + v_employer[4]), v_issues;
@@ -714,26 +782,40 @@ begin
 end;
 $$;
 
--- Recalcule et range les bulletins d'une paie en préparation.
+-- Recalcule et range les bulletins d'une paie en préparation ; rend le nombre de bulletins qui ont changé.
 create or replace function app.store_payroll(p_run public.payroll_runs, p_only uuid default null)
-returns void
+returns int
 language plpgsql
 set search_path = ''
 as $$
+declare
+  v_changed int;
 begin
   with computed as materialized (
     select c.* from app.compute_payroll(p_run, p_only) c
   ), dropped as (
-    delete from public.payslips p where p.run_id = p_run.id and (p_only is null or p.employee_id = p_only) and not exists (select 1 from computed c where c.employee_id = p.employee_id)
+    delete from public.payslips p where p.run_id = p_run.id and (p_only is null or p.employee_id = p_only) and not exists (select 1 from computed c where c.employee_id = p.employee_id) returning 1
+  ), saved as (
+    insert into public.payslips (organization_id, facility_id, run_id, employee_id, month, data, issues)
+    -- Même ordre que les autres écritures qui touchent plusieurs dossiers.
+    select p_run.organization_id, p_run.facility_id, p_run.id, c.employee_id, p_run.month, c.data, c.issues from computed c order by c.employee_id
+    on conflict (run_id, employee_id) do update set data = excluded.data, issues = excluded.issues
+      where (payslips.data, payslips.issues) is distinct from (excluded.data, excluded.issues) returning 1
   )
-  insert into public.payslips (organization_id, facility_id, run_id, employee_id, month, data, issues)
-  select p_run.organization_id, p_run.facility_id, p_run.id, c.employee_id, p_run.month, c.data, c.issues from computed c
-  on conflict (run_id, employee_id) do update set data = excluded.data, issues = excluded.issues
-    where (payslips.data, payslips.issues) is distinct from (excluded.data, excluded.issues);
-  update public.payroll_runs r set calculated_at = case when p_only is null then clock_timestamp() else r.calculated_at end,
+  select (select count(*) from dropped) + (select count(*) from saved) into v_changed;
+  update public.payroll_runs r set calculated_at = clock_timestamp(),
     prepared_by = case when auth.uid() = any (r.prepared_by) then r.prepared_by else r.prepared_by || auth.uid() end
   where r.id = p_run.id;
+  return v_changed;
 end;
+$$;
+
+-- La personne connectée a préparé cette paie, avec ce compte ou avec un autre relié un jour à son dossier.
+create or replace function app.prepared_payroll(p_prepared_by uuid[])
+returns boolean language sql stable set search_path = '' as $$
+  select auth.uid() = any (p_prepared_by)
+      or exists (select 1 from public.employees e where e.id = app.current_employee_id() and e.profile_id = any (p_prepared_by))
+      or exists (select 1 from public.employee_history h where h.employee_id = app.current_employee_id() and h.profile_id = any (p_prepared_by))
 $$;
 
 create or replace function public.open_payroll(p_facility_id uuid, p_month date)
@@ -759,7 +841,7 @@ begin
   if p_month <> (v_last + interval '1 month')::date then
     raise exception 'Les paies se suivent : la prochaine est celle de %.', app.month_name((v_last + interval '1 month')::date) using errcode = '22023';
   end if;
-  if p_month < app.org_today(v_org) - 92 then
+  if v_last is null and p_month < app.org_today(v_org) - 92 then
     raise exception 'La première paie dans SIGAP remonte à deux mois au plus.' using errcode = '22023';
   end if;
   insert into public.payroll_runs (organization_id, facility_id, month) values (v_org, p_facility_id, p_month) returning * into v_run;
@@ -790,6 +872,10 @@ as $$
 declare
   v_run public.payroll_runs := app.lock_payroll(p_run_id, 'hr.prepare_payroll', 'DRAFT');
 begin
+  -- Sinon, abandonner puis rouvrir effacerait une retenue sur sa propre paie.
+  if exists (select 1 from public.payroll_inputs i where i.run_id = v_run.id and i.removed_at is null and app.is_own_record(i.employee_id)) then
+    raise exception 'Un élément de cette paie vous concerne : un collègue des ressources humaines doit l''abandonner.' using errcode = '42501';
+  end if;
   delete from public.payslips p where p.run_id = v_run.id;
   update public.payroll_runs r set status = 'CANCELLED' where r.id = v_run.id;
 end;
@@ -812,7 +898,9 @@ begin
   if app.is_own_record(p_employee_id) then
     raise exception 'Personne ne complète sa propre paie : demandez à un collègue des ressources humaines.' using errcode = '42501';
   end if;
-  if not exists (select 1 from public.employment_contracts c where c.employee_id = p_employee_id and c.status in ('ACTIVE', 'ENDED') and c.pay_profile = 'EMPLOYEE' and c.start_date < v_run.month + interval '1 month') then
+  if not exists (select 1 from public.employment_contracts c where c.employee_id = p_employee_id and c.status in ('ACTIVE', 'ENDED') and c.pay_profile = 'EMPLOYEE' and c.start_date < v_run.month + interval '1 month')
+     -- Déjà payé sur un contrat annulé depuis : il faut pouvoir corriger sa paie.
+     and not exists (select 1 from public.payslips p where p.employee_id = p_employee_id and (p.run_id = v_run.id or p.validated_at is not null)) then
     raise exception 'Cette personne n''a pas de contrat de salarié : un prestataire présente ses factures.' using errcode = '22023';
   end if;
   if p_kind is null or p_kind not in ('BONUS', 'ADJUSTMENT', 'BENEFIT', 'REIMBURSEMENT', 'DEDUCTION') or v_label is null then
@@ -852,34 +940,38 @@ end;
 $$;
 comment on function public.remove_payroll_input is 'Retire un élément du mois d''une paie en préparation (hr.prepare_payroll).';
 
-create or replace function public.submit_payroll(p_run_id uuid, p_confirm_warnings boolean default false)
-returns void
+-- Rend SENT, TO_FIX ou TO_CONFIRM, avec l'heure du calcul à relire. Pas d'erreur dans les deux derniers cas : le nouveau calcul doit rester, pour que l'écran montre ce qui est à corriger ou à vérifier.
+create or replace function public.submit_payroll(p_run_id uuid, p_confirmed_at timestamptz default null)
+returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   v_run     public.payroll_runs := app.lock_payroll(p_run_id, 'hr.prepare_payroll', 'DRAFT');
+  v_changed int;
   v_blocked int;
   v_warned  int;
   v_total   int;
 begin
   -- Le directeur financier reçoit un calcul du moment, pas celui d'hier.
-  perform app.store_payroll(v_run);
+  v_changed := app.store_payroll(v_run);
   select count(*) filter (where p.issues @> '[{"blocking": true}]'), count(*) filter (where p.issues <> '[]'), count(*) into v_blocked, v_warned, v_total from public.payslips p where p.run_id = v_run.id;
   if v_total = 0 then
     raise exception 'Cette paie est vide : aucun agent n''a de contrat de salarié accepté.' using errcode = '22023';
   end if;
   if v_blocked > 0 then
-    raise exception 'La paie de % agent(s) est à corriger avant l''envoi : regardez les lignes « À corriger ».', v_blocked using errcode = '22023';
+    return jsonb_build_object('result', 'TO_FIX', 'calculated_at', (select r.calculated_at from public.payroll_runs r where r.id = v_run.id));
   end if;
-  if v_warned > 0 and not coalesce(p_confirm_warnings, false) then
-    raise exception '% agent(s) ont un point à vérifier. Regardez-les, puis confirmez l''envoi.', v_warned using errcode = '22023', hint = 'CONFIRM_WARNINGS';
+  -- La confirmation porte sur le calcul lu, et sur aucun autre.
+  if v_warned > 0 and (v_changed > 0 or p_confirmed_at is distinct from v_run.calculated_at) then
+    return jsonb_build_object('result', 'TO_CONFIRM', 'calculated_at', (select r.calculated_at from public.payroll_runs r where r.id = v_run.id));
   end if;
   update public.payroll_runs r set status = 'SUBMITTED', submitted_by = auth.uid(), submitted_at = clock_timestamp(), return_note = null where r.id = v_run.id;
+  return jsonb_build_object('result', 'SENT', 'calculated_at', (select r.calculated_at from public.payroll_runs r where r.id = v_run.id));
 end;
 $$;
-comment on function public.submit_payroll is 'Envoie la paie au directeur financier, après un dernier calcul (hr.prepare_payroll).';
+comment on function public.submit_payroll is 'Recalcule la paie et l''envoie au directeur financier ; s''il reste des points à vérifier, demande de confirmer le calcul lu (hr.prepare_payroll).';
 
 create or replace function public.withdraw_payroll(p_run_id uuid)
 returns void
@@ -895,7 +987,7 @@ end;
 $$;
 comment on function public.withdraw_payroll is 'Reprend une paie envoyée, pas encore validée (hr.prepare_payroll).';
 
-create or replace function public.decide_payroll(p_run_id uuid, p_decision text, p_note text default null, p_net_total bigint default null)
+create or replace function public.decide_payroll(p_run_id uuid, p_decision text, p_note text default null, p_net_total bigint default null, p_submitted_at timestamptz default null)
 returns void
 language plpgsql
 security definer
@@ -916,17 +1008,24 @@ begin
   if p_decision is distinct from 'VALIDATE' then
     raise exception 'Validez la paie ou renvoyez-la.' using errcode = '22023';
   end if;
-  if auth.uid() = any (v_run.prepared_by) then
+  if app.prepared_payroll(v_run.prepared_by) then
     raise exception 'Vous avez préparé cette paie : une autre personne la valide.' using errcode = '42501';
   end if;
-  -- Un contrat, une absence ou un taux changé depuis l'envoi : ce qui serait validé n'est plus ce qui a été lu.
+  -- Aucun taux ne change pendant la validation.
+  perform pg_advisory_xact_lock(hashtextextended('payroll-rates:' || v_run.organization_id::text, 0));
+  -- Une paie reprise et renvoyée, un contrat, une absence ou un taux changé depuis l'envoi : ce qui serait validé n'est plus ce qui a été lu.
+  if v_run.submitted_at is distinct from p_submitted_at then
+    raise exception 'Les ressources humaines ont renvoyé cette paie entre-temps. Relisez-la avant de valider.' using errcode = '40001';
+  end if;
   if (select sum(p.net) from public.payslips p where p.run_id = v_run.id) is distinct from p_net_total
      or exists (select 1 from app.compute_payroll(v_run) c full join (select * from public.payslips where run_id = v_run.id) p on p.employee_id = c.employee_id
                 where c.data is distinct from p.data or c.issues @> '[{"blocking": true}]') then
     raise exception 'Des éléments de la paie ont changé depuis l''envoi. Renvoyez-la aux ressources humaines pour un nouveau calcul.' using errcode = '40001', hint = 'PAYROLL_CHANGED';
   end if;
   for r in select p.id from public.payslips p where p.run_id = v_run.id order by p.data -> 'identity' ->> 'name', p.id loop
-    update public.payslips p set payslip_number = app.next_document_number('PAYSLIP', v_run.facility_id), validated_at = now() where p.id = r.id;
+    update public.payslips p set payslip_number = app.next_document_number('PAYSLIP', v_run.facility_id), validated_at = now(),
+      -- L'agent lit son bulletin, pas les points que les RH ont vérifiés ; le journal les garde.
+      issues = '[]' where p.id = r.id;
   end loop;
   update public.payroll_runs x set status = 'VALIDATED', validated_by = auth.uid(), validated_at = now() where x.id = v_run.id;
 end;
@@ -951,7 +1050,7 @@ begin
   select r.id, r.month, r.status::text, count(p.id)::int, coalesce(sum(p.gross), 0)::bigint, coalesce(sum(p.net), 0)::bigint, coalesce(sum(p.employer_cost), 0)::bigint,
          (count(*) filter (where p.issues @> '[{"blocking": true}]'))::int, (count(*) filter (where p.issues <> '[]'))::int, r.calculated_at,
          s.display_name::text, r.submitted_at, v.display_name::text, r.validated_at, r.return_note::text,
-         r.status = 'SUBMITTED' and app.has_permission('hr.validate_payroll', p_facility_id) and app.current_employee_id() is not null and not auth.uid() = any (r.prepared_by)
+         r.status = 'SUBMITTED' and app.has_permission('hr.validate_payroll', p_facility_id) and app.current_employee_id() is not null and not app.prepared_payroll(r.prepared_by)
   from public.payroll_runs r left join public.payslips p on p.run_id = r.id left join public.profiles s on s.id = r.submitted_by left join public.profiles v on v.id = r.validated_by
   where r.facility_id = p_facility_id and r.status <> 'CANCELLED'
   group by r.id, s.display_name, v.display_name order by r.month desc;
@@ -960,7 +1059,7 @@ $$;
 comment on function public.payroll_list is 'Paies d''un établissement avec leurs totaux (hr.view_salary).';
 
 create or replace function public.payroll_gaps(p_run_id uuid)
-returns table (employee_id uuid, employee_name text)
+returns table (employee_id uuid, employee_name text, reason text)
 language plpgsql
 stable
 security definer
@@ -972,14 +1071,18 @@ begin
   select r.* into v_run from public.payroll_runs r where r.id = p_run_id and r.organization_id = app.current_organization_id();
   perform app.require_hr(v_run.facility_id, 'hr.view_salary');
   return query
-  select e.id, e.last_name || ' ' || e.first_name from public.employees e
-  cross join lateral (select greatest(e.hire_date, v_run.month) as first, least(e.departure_date, (v_run.month + interval '1 month')::date - 1) as last) k
-  where e.facility_id = v_run.facility_id and k.first <= k.last
-    and exists (select 1 from generate_series(k.first, k.last, interval '1 day') d where (app.contract_term_at(e.id, d::date)).id is null)
+  select e.id, e.last_name || ' ' || e.first_name, k.why from public.employees e
+  cross join lateral (select greatest(e.hire_date, v_run.month) as first, least(e.departure_date, (v_run.month + interval '1 month')::date - 1) as last) d
+  cross join lateral (select case
+    when d.first <= d.last and exists (select 1 from generate_series(d.first, d.last, interval '1 day') g where (app.contract_term_at(e.id, g::date)).id is null) then 'NO_CONTRACT'
+    -- Départ noté après sa dernière paie : son congé restant n'est peut-être pas payé.
+    when app.departure_to_settle(e, v_run.month) and not exists (select 1 from public.payslips p where p.run_id = v_run.id and p.employee_id = e.id)
+      and exists (select 1 from public.payslips p where p.employee_id = e.id and p.validated_at is not null) then 'LEFT' end as why) k
+  where e.facility_id = v_run.facility_id and k.why is not null
   order by e.last_name, e.first_name;
 end;
 $$;
-comment on function public.payroll_gaps is 'Personnes présentes dans le mois sans contrat accepté sur tous leurs jours : elles seraient mal payées (hr.view_salary).';
+comment on function public.payroll_gaps is 'Personnes présentes dans le mois sans contrat accepté sur tous leurs jours, ou parties depuis leur dernière paie (hr.view_salary).';
 
 -- -----------------------------------------------------------------------------
 -- Réglages de départ
@@ -1004,7 +1107,7 @@ declare
 begin
   for f in
     select p.oid::regprocedure from pg_proc p where p.pronamespace = 'app'::regnamespace
-      and p.proname in ('guard_payroll', 'payroll_rates_at', 'income_tax', 'prepare_rates', 'sick_pay', 'payroll_line', 'month_name', 'payroll_fixed', 'compute_payroll', 'lock_payroll', 'store_payroll', 'install_payroll')
+      and p.proname in ('guard_payroll', 'guard_payroll_content', 'departure_to_settle', 'prepared_payroll', 'payroll_rates_at', 'income_tax', 'prepare_rates', 'sick_pay', 'payroll_line', 'month_name', 'payroll_fixed', 'compute_payroll', 'lock_payroll', 'store_payroll', 'install_payroll')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;

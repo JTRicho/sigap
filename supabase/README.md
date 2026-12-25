@@ -498,7 +498,7 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 - Un congé accepté retire les horaires du planning (`shifts.leave_id`) ; l'annuler ou l'raccourcir les remet.
 - Heures supplémentaires : comptées après la quarantième heure de la semaine, tranche par tranche (`app.overtime_minutes`). Si les pointages changent après la réponse, l'état devient `CHANGED`.
 - Paie (`payroll_runs`, `payslips`) : une par établissement et par mois, l'une après l'autre. `app.compute_payroll` calcule tout sans rien écrire ; `store_payroll` range les bulletins d'un brouillon. À la validation, SIGAP refait le calcul et refuse si quoi que ce soit a changé depuis l'envoi.
-- Un bulletin validé est figé (`payslips.data` recopie l'identité, les lignes et les totaux). Un contrat, une absence ou des heures changés après coup reviennent en régularisation dans la paie suivante, sur trois mois.
+- Un bulletin validé est figé (`payslips.data` recopie l'identité, les lignes et les totaux). Un contrat, une absence ou des heures changés après coup reviennent en régularisation dans la paie suivante, sur douze mois.
 - Un mois incomplet et une absence non payée se comptent en jours du lundi au samedi. Une semaine d'heures supplémentaires se paie avec le mois de son dimanche.
 - Les taux (`payroll_rates`) portent un mois de début ; tant que le taux des accidents du travail est vide, aucune paie ne se calcule.
 - Jours fériés : dates fixes et Pâques calculées ; les fêtes musulmanes sont ajoutées par les RH.
