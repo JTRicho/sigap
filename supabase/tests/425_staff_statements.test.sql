@@ -89,6 +89,8 @@ select organization_id, upper(last_name || ' ' || first_name), 'OTHER', 'APPROVE
 set local role authenticated;
 select is((select same_name from public.provider_months(pg_temp.fac()) limit 1), true, 'un fournisseur du même nom se signale');
 select throws_ok($$select pg_temp.bill('H-1', 3, 120000)$$, '22023', null, 'même personne ou non ?');
+select throws_like($$select public.record_supplier_invoice(pg_temp.fac(), (select id from public.pharmacy_suppliers where upper(name) like 'ZINSOU%'), 'A-1', current_date, '[{"description":"Vacations","quantity":9,"unit_price":40000}]', 360000, p_due_date => current_date, p_subject => 'x')$$,
+  '%prestataire du personnel%', 'son nom alerte aussi avant sa première facture');
 savepoint same;
 select lives_ok($$select pg_temp.bill('H-1', 3, 120000, true)$$, 'la même');
 select is((select count(*)::int from public.pharmacy_suppliers where upper(name) like 'ZINSOU%'), 1, 'sa fiche sert');
@@ -137,6 +139,13 @@ select public.cancel_supplier_invoice((pg_temp.ff('H-6')).id, 'x');
 select pg_temp.bill('H-7', 2, 80000);
 select public.record_provider_invoice(pg_temp.emp('Zinsou'), pg_temp.m(), 2, 'H-8', current_date, current_date, 80000);
 select is(pg_temp.issues('H-8'), array['SESSIONS'], 'le même montant pour un autre mois n''est pas un doublon ; rien de pointé se voit');
+select public.cancel_supplier_invoice((pg_temp.ff('H-8')).id, 'x');
+select pg_temp.login(9);
+select public.decide_supplier_invoice((pg_temp.ff('H-7')).id, 'REFUSED', 'papier illisible', (pg_temp.ff('H-7')).updated_at, (select issues from public.supplier_invoice_follow_up(array[(pg_temp.ff('H-7')).id])));
+select pg_temp.login(11);
+select public.record_provider_invoice(pg_temp.emp('Zinsou'), pg_temp.m(), 2, 'H-8B', current_date, current_date, 80000);
+select is(pg_temp.issues('H-8B'), array['SESSIONS'], 'le refus d''un mois ne vise pas l''autre');
+select pg_temp.bill('H-7B', 2, 80000);
 select pg_temp.bill('H-10', 2, 80000);
 select ok('DUPLICATE' = any (pg_temp.issues('H-10')), 'pour le même mois, si');
 rollback to dear;

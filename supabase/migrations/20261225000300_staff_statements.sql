@@ -276,7 +276,8 @@ begin
     from public.provider_invoices x join public.supplier_invoices i on i.id = x.supplier_invoice_id cross join lateral app.supplier_invoice_paid(i.id) p
     where x.employee_id = e.id and x.month = m.month and i.status <> 'CANCELLED') v
   where e.facility_id = p_facility_id and exists (select 1 from public.employment_contracts c where c.employee_id = e.id and c.pay_profile = 'PROVIDER' and c.status in ('ACTIVE', 'ENDED'))
-    and (s.sessions > 0 or z.unfinished > 0 or v.invoices <> '[]'::jsonb
+    -- Une facture annulée reste à corriger.
+    and (s.sessions > 0 or z.unfinished > 0 or exists (select 1 from public.provider_invoices x where x.employee_id = e.id and x.month = m.month)
          -- Rien de pointé : la facture peut quand même arriver, et l'écart se verra.
          or (m.month >= date_trunc('month', v_today) - interval '2 months' and app.is_provider_in(e.id, m.month)))
   order by m.month desc, 2;
@@ -339,8 +340,13 @@ begin
     if app.is_own_supplier(p_supplier_id) then
       raise exception 'Un collègue saisit votre propre facture.' using errcode = '42501';
     end if;
-    if p_purchase_order_id is null and exists (select 1 from public.provider_suppliers x where x.supplier_id = p_supplier_id and x.organization_id = app.current_organization_id()) then
-      raise exception 'Cette personne est un prestataire : saisissez sa facture dans « Personnel », « Prestataires ». Si elle vend autre chose que ses vacations, passez d''abord un bon de commande.'
+    -- Avant sa première facture, sa fiche n'est pas encore reliée : le nom alerte.
+    if p_purchase_order_id is null and (exists (select 1 from public.provider_suppliers x where x.supplier_id = p_supplier_id and x.organization_id = app.current_organization_id())
+       or exists (select 1 from public.pharmacy_suppliers s join public.employees e on e.organization_id = s.organization_id and upper(s.name) = upper(e.last_name || ' ' || e.first_name)
+                  where s.id = p_supplier_id and s.organization_id = app.current_organization_id()
+                    and exists (select 1 from public.employment_contracts c where c.employee_id = e.id and c.pay_profile = 'PROVIDER' and c.status in ('ACTIVE', 'ENDED'))
+                    and not exists (select 1 from public.provider_suppliers x where x.employee_id = e.id))) then
+      raise exception 'Ce nom est celui d''un prestataire du personnel : saisissez sa facture dans « Personnel », « Prestataires ». Si elle vend autre chose que ses vacations, passez d''abord un bon de commande.'
         using errcode = '22023';
     end if;
   end if;
@@ -453,17 +459,18 @@ as $$
   ), top as (
     -- Rien de pointé : le tarif du contrat ce mois-là.
     select count(*)::int as sessions, coalesce(max(c.rate), (select max(t.base_salary)::bigint from mine x cross join lateral (values (x.month), ((x.month + interval '1 month')::date - 1)) d (day)
-                                                             cross join lateral app.contract_term_at(x.employee_id, d.day) t)) as rate from clocked c
+                                                             cross join lateral app.contract_term_at(x.employee_id, d.day) t
+                                                             join public.employment_contracts k on k.id = t.contract_id and k.pay_profile = 'PROVIDER')) as rate from clocked c
   ), expected as (
     -- Autant de vacations que facturées, les mieux payées d'abord ; une vacation non pointée au meilleur tarif.
     select coalesce((select sum(c.rate) from clocked c where c.n <= b.sessions), 0) + greatest(b.sessions - t.sessions, 0) * t.rate as amount from billed b, top t
   )
   select coalesce((
-    -- Deux mois facturés au même montant ne sont pas un doublon.
+    -- Deux mois facturés au même montant ne sont ni un doublon, ni une facture déjà refusée.
     select jsonb_agg(k.issue order by k.n) from jsonb_array_elements(app.supplier_order_issues(p_invoice)) with ordinality k (issue, n)
-    where not (k.issue ->> 'code' = 'DUPLICATE' and exists (
+    where not (k.issue ->> 'code' in ('DUPLICATE', 'ALREADY_REFUSED', 'ALREADY_APPROVED') and exists (
       select 1 from mine x join public.provider_invoices y on y.employee_id = x.employee_id and y.month <> x.month join public.supplier_invoices i on i.id = y.supplier_invoice_id
-      where i.reference_key <> p_invoice.reference_key and i.invoice_number || ' (' || i.supplier_reference || ')' = k.issue ->> 'detail'))), '[]'::jsonb)
+      where i.reference_key <> p_invoice.reference_key and starts_with(k.issue ->> 'detail', i.invoice_number || ' (' || i.supplier_reference || ')')))), '[]'::jsonb)
     || coalesce((select jsonb_build_array(jsonb_build_object('code', 'SESSIONS', 'line', null, 'description', null, 'expected', t.sessions, 'actual', b.sessions, 'detail', x.label))
                  from mine x, billed b, top t where b.sessions > t.sessions), '[]'::jsonb)
     || coalesce((select jsonb_build_array(jsonb_build_object('code', 'SESSION_AMOUNT', 'line', null, 'description', null, 'expected', e.amount, 'actual', b.amount, 'detail', x.label))
@@ -479,8 +486,9 @@ stable
 set search_path = ''
 as $$
   select case when p_invoice.status = 'TO_APPROVE' and p_invoice.direction_by is null and not 'DIRECTION' = any (m.missing)
-                   and exists (select 1 from public.provider_suppliers x join public.employees e on e.id = x.employee_id
-                               where x.supplier_id = p_invoice.supplier_id and app.user_has_permission(e.profile_id, 'purchasing.approve_invoice', p_invoice.facility_id))
+                   and exists (select 1 from public.provider_suppliers x cross join lateral (select e.profile_id from public.employees e where e.id = x.employee_id
+                                                                                            union select h.profile_id from public.employee_history h where h.employee_id = x.employee_id) a
+                               where x.supplier_id = p_invoice.supplier_id and a.profile_id is not null and app.user_has_permission(a.profile_id, 'purchasing.approve_invoice', p_invoice.facility_id))
               then m.missing || 'DIRECTION'::text else m.missing end
   from (select app.supplier_order_missing(p_invoice) as missing) m
 $$;
