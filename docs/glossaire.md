@@ -348,6 +348,8 @@ Permissions `asset.` : `view` (comptable, directeur financier, directeur, audite
 | Bulletin de paie | `payslips` | calcul complet dans `data` ; définitif une fois la paie validée |
 | Élément du mois | `payroll_inputs` | `BONUS` prime, `ADJUSTMENT` régularisation, `BENEFIT` avantage en nature, `REIMBURSEMENT` remboursement, `DEDUCTION` retenue sur le net |
 | Taux de la paie | `payroll_rates` | CNSS, impôt sur les salaires (ITS), VPS, redevance ; datés au mois |
+| Avance sur salaire | `salary_advances`, `salary_advance_rules` | `REQUESTED` demandée, `APPROVED` accordée, `REFUSED`, `CANCELLED` ; limite en % du salaire de base, retenue sur une ou plusieurs paies |
+| Paiement du personnel | `staff_payments`, `staff_payment_lines` | numéro PP ; `SALARY` salaires, `ADVANCE` avance, `CNSS`, `TAX` impôts sur les salaires ; mêmes états qu'un paiement de fournisseur |
 | Salaire, heures | `contract_terms` | conditions d'un contrat : une augmentation ajoute une ligne au premier jour d'un mois ; `base_salary` : par mois, ou par vacation |
 | Prime fixe | `allowance_types`, `contract_allowances` | logement, transport… ; montant par mois |
 | Diplôme, ordre, certificat | `employee_qualifications` | `DIPLOMA`, `LICENSE`, `CERTIFICATE` ; `expires_on` : fin de validité |

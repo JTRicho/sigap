@@ -312,7 +312,7 @@ function SessionView({ session }: { session: SessionSummary }) {
   const tiles = [
     { label: 'Fond de caisse', value: formatFcfa(session.opening_float) },
     { label: isOpen ? 'Espèces attendues (provisoire)' : 'Espèces attendues', value: expected === null ? '…' : formatFcfa(expected) },
-    ...(cashOut > 0 ? [{ label: 'Espèces remises aux fournisseurs', value: formatFcfa(cashOut) }] : []),
+    ...(cashOut > 0 ? [{ label: 'Espèces sorties (fournisseurs, personnel)', value: formatFcfa(cashOut) }] : []),
     { label: 'Mobile money et carte', value: payments.data ? formatFcfa(otherIn) : '…' },
     { label: 'Espèces comptées', value: session.counted_cash === null ? '—' : formatFcfa(session.counted_cash) },
   ]

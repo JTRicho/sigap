@@ -505,6 +505,20 @@ Personne n'écrit dans les tables : tout passe par les fonctions.
 - Le directeur financier lit les contrats et les salaires, pas l'identité ni les coordonnées.
 - Le SMIG (52 000 FCFA par mois pour 40 heures) donne un avertissement, sans bloquer.
 
-Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, planning, pointage, présences, heures supplémentaires, congés, dossiers, contrats à valider, paie, bulletins, à faire, réglages.
+### Avances, paiements et écritures de la paie
 
-Mise en service : créer les numérotations `EMPLOYEE` (MAT), `EMPLOYMENT_CONTRACT` (CTR) et `PAYSLIP` (BUL) de chaque nouvel établissement, et appeler `app.install_hr(organisation)`, `app.install_schedule(organisation)`, `app.install_leave(organisation)` puis `app.install_payroll(organisation)` pour une nouvelle organisation. Donner le rôle RH pour toute l'organisation si la personne doit régler les postes et les primes.
+| Fonction | Effet |
+| --- | --- |
+| `request_salary_advance(agent, montant, nombre de paies, motif)` | demande une avance pour soi, ou pour un agent (`hr.prepare_payroll`), dans la limite réglée par la direction |
+| `decide_salary_advance(avance, 'APPROVED' ou 'REFUSED', note)` | la direction décide (`hr.grant_advances`), jamais pour soi ni pour une demande qu'on a saisie |
+| `set_salary_advance_rules(% maximum, nombre de paies maximum)` | règle la limite des avances |
+| `staff_to_pay(établissement)` | ce qui reste à payer : salaires, avances, CNSS, impôts |
+| `record_staff_payment(…)` | le comptable prépare un paiement (`hr.pay_salaries`) ; `sign_staff_payment`, `complete_staff_payment`, `pay_out_staff_cash` et `cancel_staff_payment` le mènent au bout, comme pour un fournisseur |
+
+- Espèces ou chèque : une seule personne. Espèces : moins de 100 000 FCFA par personne et par jour, remises par le caissier, jamais à lui-même. CNSS et impôts : pas en espèces.
+- La paie retient les avances versées avant la fin du mois, sans jamais rendre le net négatif ; tout ce qui reste est retenu au départ de la personne.
+- Une paie validée passe en comptabilité en un total par compte (source `PAYROLL`) : aucun nom, aucun salaire individuel. Le tiers « personnel » d'une écriture est le dossier de l'agent (`employees.id`), même sans compte SIGAP ; son nom ne s'affiche qu'avec `hr.view_salary` ou `hr.pay_salaries`.
+
+Écrans : `/personnel` (`src/modules/hr`) : annuaire, mon dossier, planning, pointage, présences, heures supplémentaires, congés, dossiers, contrats à valider, paie, bulletins, avances, paiements, à faire, réglages.
+
+Mise en service : créer les numérotations `EMPLOYEE` (MAT), `EMPLOYMENT_CONTRACT` (CTR), `PAYSLIP` (BUL) et `STAFF_PAYMENT` (PP) de chaque nouvel établissement, et appeler `app.install_hr(organisation)`, `app.install_schedule(organisation)`, `app.install_leave(organisation)` puis `app.install_payroll(organisation)` pour une nouvelle organisation. Donner le rôle RH pour toute l'organisation si la personne doit régler les postes et les primes.

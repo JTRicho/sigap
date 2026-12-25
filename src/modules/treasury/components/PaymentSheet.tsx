@@ -7,6 +7,8 @@ export interface SheetData {
   number: string
   facility: string
   supplier: string
+  /** Salaire ou avance d'un agent, et non facture d'un fournisseur. */
+  staff?: boolean
   amount: number
   facts: [string, string][]
   /** Factures payées, avec leur montant quand il est connu. */
@@ -25,12 +27,12 @@ export function PaymentSheet({ sheet: s, children }: { sheet: SheetData; childre
       </header>
       {children}
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-        <dt className="text-slate-600">Fournisseur</dt><dd className="font-semibold">{s.supplier}</dd>
+        <dt className="text-slate-600">{s.staff ? 'Agent' : 'Fournisseur'}</dt><dd className="font-semibold">{s.supplier}</dd>
         <dt className="text-slate-600">Montant</dt><dd className="text-lg font-semibold">{formatFcfa(s.amount)}</dd>
         {s.facts.map(([label, value]) => <div key={label} className="contents"><dt className="text-slate-600">{label}</dt><dd>{value}</dd></div>)}
       </dl>
       <section>
-        <h2 className="font-semibold">Factures payées</h2>
+        <h2 className="font-semibold">{s.staff ? 'Objet' : 'Factures payées'}</h2>
         <ul>{s.invoices.map((i) => <li key={i.reference}>{i.reference}{i.date && ` du ${formatDate(i.date)}`}{i.amount !== null && ` : ${formatFcfa(i.amount)}`}</li>)}</ul>
       </section>
       <div className="grid break-inside-avoid grid-cols-3 gap-4 pt-4">

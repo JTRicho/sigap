@@ -21,6 +21,9 @@ create function pg_temp.insurer(p_code text) returns uuid language sql security 
 create function pg_temp.acc(p_number text) returns uuid language sql security definer as $$
   select id from public.accounting_accounts where account_number = p_number and organization_id = pg_temp.org()
 $$;
+create function pg_temp.staff(p_n int) returns uuid language sql security definer as $$
+  select id from public.employees where profile_id = ('00000000-0000-4000-8000-0000000' || lpad((1000 + p_n)::text, 5, '0'))::uuid
+$$;
 create function pg_temp.items(p_codes text) returns jsonb language sql security definer as $$
   select jsonb_agg(jsonb_build_object('service_id', s.id)) from public.service_catalog s where s.code = any (string_to_array(p_codes, ','))
 $$;
@@ -158,7 +161,7 @@ select is(pg_temp.entry('PAYMENT', (select payment_id from public.payment_alloca
 select is(pg_temp.entry('INVOICE', (pg_temp.inv('DOSSOU')).id), '41111 D 3000, 70611 C 3000', 'dispense : réduction, seul le net est comptabilisé');
 select is(pg_temp.entry('WAIVER', pg_temp.waiver('DOSSOU')), null, 'sans écriture à part');
 select is(pg_temp.entry('CASH_SESSION', (pg_temp.session()).id), '423 D 500, 5711 C 500', 'manque dû par le caissier');
-select results_eq($$select auxiliary_id, balance from public.auxiliary_balance('STAFF', current_date)$$, $$values ('00000000-0000-4000-8000-000000001004'::uuid, 500::bigint)$$, 'suivi à son nom');
+select results_eq($$select auxiliary_id, balance from public.auxiliary_balance('STAFF', current_date)$$, $$select pg_temp.staff(4), 500::bigint$$, 'suivi à son nom, sur son dossier');
 select pg_temp.login(9);
 select throws_ok($$select public.decide_cash_shortage((pg_temp.session()).id, false, 'x')$$, '22023', null, 'une fois comptabilisé, il se corrige par écriture');
 select pg_temp.login(11);
@@ -319,7 +322,7 @@ select throws_ok($$select pg_temp.od('T-1', 100, current_date, '4711')$$, '22023
 select lives_ok($$select public.save_accounting_third_party(null, 'Bailleur')$$, 'on crée un débiteur ou créditeur');
 select throws_ok($$select public.save_accounting_third_party(null, ' bailleur ')$$, '23505', null, 'une seule fois');
 select lives_ok($$select public.record_manual_entry(pg_temp.fac(), 'OD', current_date, 'T-1', 'Tiers et plusieurs lignes', jsonb_build_array(
-  pg_temp.line('622', 300, 0), pg_temp.line('4711', 200, 0, (select id from public.accounting_third_parties)), pg_temp.line('422', 0, 400, '00000000-0000-4000-8000-000000001004'),
+  pg_temp.line('622', 300, 0), pg_temp.line('4711', 200, 0, (select id from public.accounting_third_parties)), pg_temp.line('421', 0, 400, '00000000-0000-4000-8000-000000001004'),
   pg_temp.line('5211', 0, 100)))$$, 'plusieurs débits, plusieurs crédits, chacun son tiers');
 select public.cancel_manual_entry((pg_temp.manual('T-1')).id, 'Fin de l''essai');
 select lives_ok($$select public.save_accounting_third_party((select id from public.accounting_third_parties), 'Bailleur', false, (select updated_at from public.accounting_third_parties))$$, 'on le désactive');

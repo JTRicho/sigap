@@ -108,7 +108,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
   const tiles = [
     { label: 'Fond de caisse', value: session.opening_float },
     { label: 'Espèces encaissées', value: cashIn },
-    ...(cashOut > 0 ? [{ label: 'Espèces remises aux fournisseurs', value: cashOut }] : []),
+    ...(cashOut > 0 ? [{ label: 'Espèces sorties (fournisseurs, personnel)', value: cashOut }] : []),
     { label: 'Mobile money et carte', value: otherIn },
     { label: 'Espèces attendues dans le tiroir', value: expected },
   ]

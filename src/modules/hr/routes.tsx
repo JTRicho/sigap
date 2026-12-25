@@ -1,5 +1,6 @@
 import { Navigate, Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
+import { AdvancesPage } from './pages/AdvancesPage'
 import { AlertsPage } from './pages/AlertsPage'
 import { AttendancePage } from './pages/AttendancePage'
 import { ClockPage } from './pages/ClockPage'
@@ -17,6 +18,7 @@ import { PlanningPage } from './pages/PlanningPage'
 import { ProposalsPage } from './pages/ProposalsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { StaffPage } from './pages/StaffPage'
+import { StaffPaymentsPage } from './pages/StaffPaymentsPage'
 
 const RECORDS = 'les dossiers du personnel'
 
@@ -43,6 +45,8 @@ export const hrRoutes: RouteObject = {
     { path: 'paie', element: <RequirePermission anyOf={['hr.view_salary']} what="la paie"><PayrollPage /></RequirePermission> },
     { path: 'paie/taux', element: <RequirePermission anyOf={['hr.view_salary']} what="la paie"><PayrollRatesPage /></RequirePermission> },
     { path: 'paie/:runId', element: <RequirePermission anyOf={['hr.view_salary']} what="la paie"><PayrollRunPage /></RequirePermission> },
+    { path: 'avances', element: <AdvancesPage /> },
+    { path: 'paiements', element: <RequirePermission anyOf={['hr.view_salary', 'hr.pay_salaries']} what="les paiements du personnel"><StaffPaymentsPage /></RequirePermission> },
     { path: 'alertes', element: <RequirePermission anyOf={['hr.view']} what={RECORDS}><AlertsPage /></RequirePermission> },
     { path: 'reglages', element: <RequirePermission anyOf={['hr.view']} what="les réglages du personnel"><SettingsPage /></RequirePermission> },
   ],
