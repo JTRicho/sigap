@@ -4,9 +4,9 @@ export interface DashboardTask {
   value: number
   /** Combien sont urgents ou en retard. */
   alert: number
-  /** Le plus ancien à ouvrir, quand aucune liste ne les montre tous. */
+  /** Le plus ancien à ouvrir, quand aucune liste ne les montre tous ; ou le code de la liste à ouvrir. */
   target?: string
-  /** Répartition par service. */
+  /** Répartition par service (son nom), ou par liste (son code). */
   split?: { name: string; value: number }[]
   /** Caisse fermée : la liste ne s'ouvrira qu'après. */
   closed?: boolean
@@ -20,7 +20,7 @@ export interface DashboardFigure {
   value: number | null
   /** Même moment de la période d'avant. */
   previous?: number
-  /** Nombre de cas d'une moyenne ou d'un pourcentage. */
+  /** Nombre de cas d'une moyenne ou d'un pourcentage, ou montant qui accompagne un nombre. */
   base?: number
 }
 

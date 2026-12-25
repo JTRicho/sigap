@@ -21,13 +21,13 @@ vi.mock('./services/waiverService', async (importOriginal) => {
 const auth = vi.mocked(authService)
 const service = vi.mocked(waiverService)
 
-const MEDECIN_CHEF: UserContext = {
-  userId: 'u-chef',
-  displayName: 'Dr Kpadonou Médecin-chef',
-  roleLabels: ['Médecin généraliste', 'Médecin-chef'],
+const DIRECTEUR: UserContext = {
+  userId: 'u-directeur',
+  displayName: 'Directeur de démonstration',
+  roleLabels: ['Directeur'],
   facilityId: 'f1',
   facilityName: 'Clinique Sainte Léonie — Cotonou',
-  permissions: ['patient.view', 'billing.view', 'billing.grant_waiver', 'consultation.view'],
+  permissions: ['patient.view', 'billing.view', 'billing.grant_waiver', 'payment.view'],
 }
 
 function loginAs(user: UserContext) {
@@ -60,8 +60,8 @@ beforeEach(() => {
 })
 
 describe('dispenses à décider', () => {
-  it('le menu montre « Dispenses » au médecin-chef', async () => {
-    loginAs(MEDECIN_CHEF)
+  it('le menu montre « Dispenses » au directeur', async () => {
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValue([])
     renderAt('/')
     const links = await screen.findAllByRole('link', { name: /dispenses/i })
@@ -69,7 +69,7 @@ describe('dispenses à décider', () => {
   })
 
   it('accorde une partie avec un motif', async () => {
-    loginAs(MEDECIN_CHEF)
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValue([item()])
     service.decideWaiver.mockResolvedValue()
     renderAt('/dispenses')
@@ -89,7 +89,7 @@ describe('dispenses à décider', () => {
   })
 
   it('facture assurée : montre la part assureur, la dispense ne porte que sur la part patient', async () => {
-    loginAs(MEDECIN_CHEF)
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValue([item({ invoice_total: 10000, invoice_insurer_amount: 8000, balance_due: 2000 })])
     renderAt('/dispenses')
     expect(await screen.findByText(/dont part assureur 8\u202f?\s?000 FCFA/)).toBeInTheDocument()
@@ -97,7 +97,7 @@ describe('dispenses à décider', () => {
   })
 
   it('refuse sans montant ; le motif est obligatoire', async () => {
-    loginAs(MEDECIN_CHEF)
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValue([item()])
     service.decideWaiver.mockResolvedValue()
     renderAt('/dispenses')
@@ -112,7 +112,7 @@ describe('dispenses à décider', () => {
   })
 
   it('accorder tout envoie le reste à payer', async () => {
-    loginAs(MEDECIN_CHEF)
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValue([item({ balance_due: 4000 })])
     service.decideWaiver.mockResolvedValue()
     renderAt('/dispenses')
@@ -125,9 +125,9 @@ describe('dispenses à décider', () => {
   })
 
   it('sa propre demande ne se décide pas ; un refus de la base reste affiché', async () => {
-    loginAs(MEDECIN_CHEF)
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValue([
-      item({ id: 'w2', requested_by: 'u-chef', patient_name: 'AGOSSOU Rachidatou' }),
+      item({ id: 'w2', requested_by: 'u-directeur', patient_name: 'AGOSSOU Rachidatou' }),
       item(),
     ])
     service.decideWaiver.mockRejectedValue(new ServiceError('Cette demande a déjà été traitée ou retirée.', '22023'))
@@ -143,10 +143,10 @@ describe('dispenses à décider', () => {
   })
 
   it('ni partie à 1 FCFA, ni décision sur une facture qu’on a établie', async () => {
-    loginAs(MEDECIN_CHEF)
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValue([
       item({ balance_due: 1 }),
-      item({ id: 'w3', invoice_issued_by: 'u-chef', patient_name: 'TOSSOU Gildas' }),
+      item({ id: 'w3', invoice_issued_by: 'u-directeur', patient_name: 'TOSSOU Gildas' }),
     ])
     renderAt('/dispenses')
     const card = await screen.findByRole('article', { name: /DOSSOU/ })
@@ -156,7 +156,7 @@ describe('dispenses à décider', () => {
   })
 
   it('prévient quand une demande disparaît (retirée ou décidée ailleurs)', async () => {
-    loginAs(MEDECIN_CHEF)
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValueOnce([item()]).mockResolvedValue([])
     renderAt('/dispenses')
     await screen.findByRole('article', { name: /DOSSOU/ })
@@ -166,7 +166,7 @@ describe('dispenses à décider', () => {
   }, 30_000)
 
   it('montre les décisions récentes', async () => {
-    loginAs(MEDECIN_CHEF)
+    loginAs(DIRECTEUR)
     service.listPendingWaivers.mockResolvedValue([])
     service.listRecentDecisions.mockResolvedValue([item({ status: 'GRANTED', amount: 3000, decided_at: '2026-12-13T09:10:00Z',
       decided_by_name: 'Paul Finances', decision_note: 'Aide partielle' })])
@@ -177,7 +177,7 @@ describe('dispenses à décider', () => {
   })
 
   it('un caissier n’a pas accès aux dispenses', async () => {
-    loginAs({ ...MEDECIN_CHEF, permissions: ['billing.view', 'payment.create'] })
+    loginAs({ ...DIRECTEUR, permissions: ['billing.view', 'payment.create'] })
     service.listPendingWaivers.mockResolvedValue([])
     renderAt('/dispenses')
     expect(await screen.findByText(/accès aux dispenses de paiement/)).toBeInTheDocument()

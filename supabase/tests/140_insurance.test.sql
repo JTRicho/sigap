@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(102);
+select plan(104);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -52,14 +52,14 @@ select is(
   (select array_agg(r.code::text order by r.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
    where p.code = 'insurance.manage'),
-  array['COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER', 'MEDECIN_CHEF'],
-  'insurance.manage : directeur, directeur financier, médecin-chef, comptable');
+  array['COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER'],
+  'insurance.manage : directeur, directeur financier, comptable');
 select is(
   (select array_agg(r.code::text order by r.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
    where p.code = 'billing.manage_prices'),
-  array['COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER', 'MEDECIN_CHEF'],
-  'billing.manage_prices : les mêmes quatre rôles');
+  array['COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER'],
+  'billing.manage_prices : les mêmes trois rôles');
 select is((pg_temp.svc('PANS')).insured_price, 2500, 'tarif assuré de démonstration du pansement');
 select is((pg_temp.svc('CHIR-CESAR')).insured_price, (pg_temp.svc('CHIR-CESAR')).unit_price,
           'sans tarif assuré fourni, il vaut le tarif non assuré');
@@ -109,19 +109,23 @@ select is(pg_temp.default_rates('NEW-1'), 'CONSULTATION=60,SURGERY=40', 'les tau
 select pg_temp.login('00000000-0000-4000-8000-000000001012');  -- directeur
 select lives_ok($$select public.save_insurer(null, 'DIR', 'Assureur du directeur (fictif)')$$, 'le directeur ajoute un assureur');
 select pg_temp.login('00000000-0000-4000-8000-000000001013');  -- médecin-chef
+select throws_ok($$select public.save_insurer(null, 'CHEF', 'Assureur')$$, '42501',
+                 'Vous n''avez pas le droit de gérer les assureurs.', 'le médecin-chef ne gère pas les assureurs');
+select throws_ok($$select public.save_catalog_item(null, 'CHEF', 'Acte', 'OTHER', 100)$$, '42501', null, 'ni les prix');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');  -- directeur
 select lives_ok($$select public.save_insurer((pg_temp.ins('DIR')).id, 'DIR', 'Assureur désactivé (fictif)',
                                              p_is_active => false, p_expected_updated_at => (pg_temp.ins('DIR')).updated_at)$$,
-                'le médecin-chef désactive un assureur');
+                'le directeur désactive un assureur');
 
 -- Un rôle de gestion limité à un établissement ne suffit pas (catalogue et assureurs communs).
 reset role;
 insert into public.user_roles (user_id, role_id, facility_id)
 select '00000000-0000-4000-8000-000000001005', r.id, '00000000-0000-4000-8000-000000000101'
-from public.roles r where r.code = 'MEDECIN_CHEF';
+from public.roles r where r.code = 'DIRECTEUR';
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select throws_ok($$select public.save_insurer(null, 'LOC', 'Local')$$, '42501', null,
-                 'médecin-chef affecté à un seul établissement : refusé');
+                 'directeur affecté à un seul établissement : refusé');
 select throws_ok($$select public.save_catalog_item(null, 'LOC', 'Local', 'OTHER', 100)$$, '42501', null,
                  'ni le catalogue des prix');
 

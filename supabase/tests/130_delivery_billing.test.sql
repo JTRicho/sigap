@@ -205,10 +205,10 @@ select is(public.delivery_billing(pg_temp.did('HOUNKPÈ')),
 select is(public.delivery_billing(pg_temp.did('AGOSSOU')) ->> 'status', 'WAIVER_PENDING',
           'la sage-femme voit qu''une dispense attend la décision');
 
-select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
 select lives_ok($$select public.decide_invoice_waiver(w.id, true, 50000, 'Accordé')
                   from public.invoice_waivers w where w.invoice_id = (pg_temp.inv('AGOSSOU')).id$$,
-                'le médecin-chef accorde la dispense totale');
+                'le directeur accorde la dispense totale');
 select pg_temp.login('00000000-0000-4000-8000-000000001008');
 select is(public.delivery_billing(pg_temp.did('AGOSSOU')) - 'invoice_number',
           jsonb_build_object('status', 'WAIVED', 'waived_in_full', true),

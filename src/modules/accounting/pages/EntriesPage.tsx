@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatFullDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -58,7 +58,9 @@ export function EntriesPage() {
   const { user } = useAuth()
   const canRecord = useCan('accounting.record')
   const canValidate = useCan('accounting.validate')
-  const [view, setView] = useState<EntryView>(canRecord || canValidate ? 'TO_VALIDATE' : 'POSTED')
+  // Un compteur du tableau de bord ouvre sa liste (`?filtre=`).
+  const [params] = useSearchParams()
+  const [view, setView] = useState<EntryView>(params.get('filtre') === 'ENDED' ? 'ENDED' : canRecord || canValidate ? 'TO_VALIDATE' : 'POSTED')
   const [journalId, setJournalId] = useState('')
   const [periodId, setPeriodId] = useState('')
   const [search, setSearch] = useState('')

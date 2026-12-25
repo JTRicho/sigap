@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServiceError } from '@/core/data/serviceError'
-import { axisTop, CHARTS, comparison, figureNote, formatDuration, levelsText, pointName, shiftText } from './components/dashboardDisplay'
+import { axisTop, CHARTS, comparison, figureNote, formatDuration, formatValue, levelsText, pointName, shiftText } from './components/dashboardDisplay'
 import { DashboardPanel } from './components/DashboardPanel'
 import * as dashboardService from './services/dashboardService'
 import type { Dashboard } from './types'
@@ -107,6 +107,27 @@ describe('DashboardPanel', () => {
     expect(screen.getByRole('columnheader', { name: 'Mois', hidden: true })).toBeInTheDocument()
   })
 
+  it('direction : listes comptées ensemble, compteur sans écran, séries côte à côte', async () => {
+    getDashboard.mockResolvedValue(board({
+      tasks: [
+        { key: 'purchases_to_decide', value: 3, alert: 1, target: 'ORDERS', split: [{ name: 'ORDERS', value: 1 }, { name: 'INVOICES', value: 2 }] },
+        { key: 'payments_to_sign', value: 0, alert: 0, split: [] },
+        { key: 'payments_to_complete', value: 1, alert: 0, target: 'STAFF', split: [{ name: 'STAFF', value: 1 }] },
+        { key: 'accounts_after_departure', value: 1, alert: 1 },
+      ],
+      chart: { key: 'billed_collected_by_month', points: [{ label: '2026-11-01', values: [900, 700] }, { label: '2026-12-01', values: [500, 0] }] },
+    }))
+    show()
+    const purchases = await screen.findByRole('link', { name: /Achats à valider/ })
+    expect(purchases).toHaveAttribute('href', '/achats/commandes')
+    expect(purchases).toHaveTextContent(/dont 1 urgente.*1 commande · 2 factures/)
+    expect(screen.getByRole('link', { name: /Paiements à signer/ })).toHaveAttribute('href', '/tresorerie/paiements')
+    expect(screen.getByRole('link', { name: /Paiement signé à faire partir, hors espèces/ })).toHaveAttribute('href', '/personnel/paiements?filtre=TO_PAY')
+    expect(screen.getByText('Compte encore ouvert après un départ')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /après un départ/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('listitem', { name: /Novembre 2026 — Facturé : 900.FCFA, Encaissé : 700.FCFA/ })).toBeInTheDocument()
+  })
+
   it('nom des points : semaine, code connu, code inconnu', () => {
     expect(pointName({ label: '2026-12-21', values: [1] }, CHARTS.my_surgeries_by_week)).toBe('Semaine du 21/12/2026')
     expect(pointName({ label: 'XRAY', values: [1] }, CHARTS.imaging_by_modality)).toBe('Radiographie')
@@ -139,6 +160,10 @@ describe('textes', () => {
     expect(comparison(5, 2, 'day', now)).toBe('3 de plus que vendredi dernier à la même heure')
     expect(comparison(1, 2, 'month', now)).toBe('1 de moins que le mois dernier à la même date')
     expect(comparison(2, 2, 'day', now)).toBe('Autant que vendredi dernier à la même heure')
+    expect(comparison(12000, 10000, 'month', now, 'fcfa').replace(/\s/g, ' ')).toBe('2 000 FCFA de plus que le mois dernier à la même date')
+    expect(figureNote({ key: 'treasury_cash', value: 0, base: 36 })).toMatch(/^sans 36 documents pas encore comptabilisés/)
+    expect(figureNote({ key: 'orders_open', value: 2, base: 12000 }).replace(/\s/g, ' ')).toBe('pour 12 000 FCFA')
+    expect([formatValue(1.5, 'hours'), formatValue(1, 'days'), formatValue(3.5, 'days')].map((t) => t.replace(/\s/g, ' '))).toEqual(['1,5 h', '1 jour', '3,5 jours'])
     expect(figureNote({ key: 'no_show_rate', value: 10, base: 20 })).toBe('sur 20 rendez-vous')
   })
   it('axe : juste au-dessus du maximum, moitié entière', () => {

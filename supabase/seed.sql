@@ -109,8 +109,8 @@ from ids
 join p on p.id = ids.id
 join public.roles r on r.code = ids.role_code;
 
--- Le médecin-chef garde son rôle de médecin et reçoit en plus le rôle MEDECIN_CHEF (dispenses de paiement,
--- prix et assureurs), sur toute l'organisation car le catalogue des prix est commun.
+-- Le médecin-chef garde son rôle de médecin et reçoit en plus le rôle MEDECIN_CHEF (suivi de l'activité,
+-- sans accès aux montants), sur toute l'organisation.
 insert into public.user_roles (user_id, role_id, facility_id)
 select '00000000-0000-4000-8000-000000001013', r.id, null
 from public.roles r where r.code = 'MEDECIN_CHEF';

@@ -52,7 +52,7 @@ export function billingText(b: EmergencyBilling): string {
     b.unbilled_consultation && 'la consultation d’urgence',
     b.unbilled_cares > 0 && `${b.unbilled_cares} soin${b.unbilled_cares > 1 ? 's' : ''}`,
   ].filter(Boolean).join(' et ')
-  const due = b.amount_due > 0 ? `${formatFcfa(b.amount_due)} restent à payer sur une facture` : ''
+  const due = b.amount_due === null ? 'Une facture reste à payer' : b.amount_due > 0 ? `${formatFcfa(b.amount_due)} restent à payer sur une facture` : ''
   const state = {
     TO_BILL: [`À passer à la caisse : ${left}`, due].filter(Boolean).join(' ; '),
     WAIVER_PENDING: 'Dispense demandée : le responsable doit répondre',

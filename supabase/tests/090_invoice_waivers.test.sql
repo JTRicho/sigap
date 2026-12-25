@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(82);
+select plan(95);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -59,8 +59,15 @@ select is(
   (select array_agg(r.code::text order by r.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
    where p.code = 'billing.grant_waiver'),
-  array['DIRECTEUR', 'DIRECTEUR_FINANCIER', 'MEDECIN_CHEF'],
-  'la dispense est accordée par le directeur, le directeur financier et le médecin-chef'
+  array['DIRECTEUR', 'DIRECTEUR_FINANCIER'],
+  'la dispense est accordée par le directeur et le directeur financier seulement'
+);
+select is(
+  (select array_agg(r.code::text order by r.code) from public.role_permissions rp
+   join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
+   where p.code = 'billing.view' and rp.withheld_by_role_id is null),
+  array['AUDITEUR', 'CAISSIER', 'COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER'],
+  'aucun rôle de soignant n''ouvre les factures à un médecin-chef'
 );
 select ok(
   not exists (select 1 from public.role_permissions rp join public.roles r on r.id = rp.role_id
@@ -159,11 +166,39 @@ select is((select count(*)::int from public.invoice_waivers), 1, 'le médecin vo
 select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, true, 5000, 'ok')$$,
                  '42501', 'Vous n''avez pas le droit d''accorder une dispense.', 'un médecin ne décide pas');
 select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select is((select count(*)::int from public.invoice_waivers), 0, 'le médecin-chef ne voit pas les dispenses');
+select is((select count(*)::int from public.invoices), 0, 'ni les factures, même par son rôle de médecin');
+select is((select count(*)::int from public.invoice_items), 0, 'ni leurs lignes');
+select is((select count(*)::int from public.invoice_balances), 0, 'ni les restes à payer');
+select is((select array_agg(p order by p) from public.my_permissions('00000000-0000-4000-8000-000000000101') p where p ~ '^(billing|payment|cash|insurance|treasury|accounting)\.'),
+          null, 'aucun droit sur l''argent');
+select ok('consultation.sign' in (select public.my_permissions('00000000-0000-4000-8000-000000000101')), 'il garde ses droits de médecin');
+select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, true, 5000, 'ok')$$,
+                 '42501', 'Vous n''avez pas le droit d''accorder une dispense.', 'il ne décide plus des dispenses');
+-- Le rôle d'urgentiste ne rouvre pas les factures ; un rôle de directeur, si.
+reset role;
+insert into public.user_roles (user_id, role_id, facility_id)
+select '00000000-0000-4000-8000-000000001013', r.id, '00000000-0000-4000-8000-000000000101' from public.roles r where r.code = 'URGENTISTE';
+set local role authenticated;
+select is((select count(*)::int from public.invoices), 0, 'médecin-chef et urgentiste : toujours aucune facture');
+reset role;
+select ok(not app.user_has_permission('00000000-0000-4000-8000-000000001013', 'billing.view', '00000000-0000-4000-8000-000000000101')
+          and app.user_has_permission('00000000-0000-4000-8000-000000001005', 'billing.view', '00000000-0000-4000-8000-000000000101'),
+          'même réponse quand on lit les droits d''une autre personne ; un autre médecin garde les factures');
+insert into public.user_roles (user_id, role_id, facility_id)
+select '00000000-0000-4000-8000-000000001013', r.id, '00000000-0000-4000-8000-000000000101' from public.roles r where r.code = 'DIRECTEUR';
+set local role authenticated;
+select is((select count(*)::int from public.invoices), 1, 'un directeur qui est aussi médecin-chef garde ses accès de directeur');
+reset role;
+delete from public.user_roles ur using public.roles r
+where r.id = ur.role_id and ur.user_id = '00000000-0000-4000-8000-000000001013' and r.code in ('URGENTISTE', 'DIRECTEUR');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
 select is((select count(*)::int from public.invoice_waivers where status = 'REQUESTED'), 1,
-          'le médecin-chef voit la demande en attente');
-select is((select count(*)::int from public.invoices), 1, 'le médecin-chef voit la facture concernée');
+          'le directeur voit la demande en attente');
+select is((select count(*)::int from public.invoices), 1, 'le directeur voit la facture concernée');
 
--- Décision : dispense totale (médecin-chef) ------------------------------------------
+-- Décision : dispense totale (directeur) ------------------------------------------
 select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, true, 5000, '  ')$$,
                  '22023', 'Indiquez le motif de votre décision (200 caractères au plus).', 'motif de décision obligatoire');
 select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, true, 5001, 'Urgence vitale')$$,
@@ -175,7 +210,13 @@ select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')
 select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, false, 100, 'Non')$$,
                  '22023', 'Un refus ne porte pas de montant.', 'un refus ne porte pas de montant');
 select is((public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, true, 5000, 'Urgence vitale')).status::text,
-          'GRANTED', 'dispense totale accordée par le médecin-chef');
+          'GRANTED', 'dispense totale accordée par le directeur');
+select is((select (payload ->> 'amount')::int from public.domain_events where event_type = 'invoice.waiver_granted'), 5000,
+          'le directeur lit l''événement de la dispense');
+select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select is((select count(*)::int from public.domain_events where entity_type = 'invoice'), 0,
+          'le médecin-chef ne lit aucun événement de facture');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
 select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, false, null, 'Non')$$,
                  '22023', 'Cette demande a déjà été traitée ou retirée.', 'une demande ne se décide qu''une fois');
 
@@ -276,15 +317,15 @@ select lives_ok($$select pg_temp.request('HOUNKPÈ', 'EMERGENCY')$$, 'nouvelle d
 reset role;
 insert into public.user_roles (user_id, role_id, facility_id)
 select '00000000-0000-4000-8000-000000001004', r.id, '00000000-0000-4000-8000-000000000101'
-from public.roles r where r.code = 'MEDECIN_CHEF';
+from public.roles r where r.code = 'DIRECTEUR';
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('HOUNKPÈ')).id, true, 5000, 'ok')$$,
                  '42501', 'Vous ne pouvez pas décider d''une dispense que vous avez demandée.',
                  'même avec le rôle de responsable, on ne décide pas sa propre demande');
-select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
 select throws_ok($$select public.withdraw_invoice_waiver((pg_temp.waiver('HOUNKPÈ')).id)$$,
-                 '42501', 'Vous n''avez pas le droit de retirer cette demande.', 'le médecin-chef ne retire pas une demande');
+                 '42501', 'Vous n''avez pas le droit de retirer cette demande.', 'le directeur ne retire pas une demande');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is((public.withdraw_invoice_waiver((pg_temp.waiver('HOUNKPÈ')).id)).status::text, 'CANCELLED',
           'le caissier retire la demande (le patient préfère payer)');
@@ -302,7 +343,7 @@ select lives_ok($$select public.call_ticket(pg_temp.tid('TOSSOU')), public.start
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
 select lives_ok($$select public.cancel_encounter(pg_temp.eid('TOSSOU'), 'Patient reparti')$$,
                 'la venue de TOSSOU est annulée');
-select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
 select throws_ok(
   $$select public.decide_invoice_waiver((pg_temp.waiver('TOSSOU')).id, true, 5000, 'ok')$$,
   '22023', 'La venue de ce patient a été annulée : refusez la dispense ; la facture sera annulée par le directeur financier.',

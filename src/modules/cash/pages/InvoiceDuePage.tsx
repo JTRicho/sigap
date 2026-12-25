@@ -240,7 +240,7 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
     return (
       <div className="space-y-3">
         <p role="status" className="rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">
-          Demande envoyée. Elle attend la décision d’un responsable (médecin-chef, directeur ou directeur financier).
+          Demande envoyée. Elle attend la décision d’un responsable (directeur ou directeur financier).
           Cette page se met à jour toute seule.
         </p>
         {withdraw.error && <p role="alert" className="text-sm text-red-800">{withdraw.error.message}</p>}

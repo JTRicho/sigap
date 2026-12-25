@@ -18,12 +18,19 @@ const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)}
 // -----------------------------------------------------------------------------
 // À faire maintenant
 // -----------------------------------------------------------------------------
+interface Part {
+  one: string
+  many: string
+  to?: string
+}
 interface TaskText {
   label: string
   /** Le même, pour un seul. */
   one: string
-  /** Écran où l'on fait ce travail ; il reçoit le plus ancien quand la base le donne. */
-  to: (target?: string) => string
+  /** Écran où l'on fait ce travail ; il reçoit le plus ancien quand la base le donne. Sans écran, le compteur ne s'ouvre pas. */
+  to?: (target?: string) => string
+  /** Listes comptées ensemble, par code : le compteur ouvre la première qui n'est pas vide. */
+  parts?: Record<string, Part>
   /** Phrase quand `alert` n'est pas nul. */
   alert?: (n: number) => string
 }
@@ -31,6 +38,33 @@ const urgent = (n: number) => `dont ${plural(n, 'urgent')}`
 const urgentF = (n: number) => `dont ${plural(n, 'urgente')}`
 const old = (n: number) => `${formatNumber(n)} depuis plus de 24 h`
 const surgery = (id?: string) => (id ? `/bloc/${id}` : '/bloc')
+const firstOf = (parts: Record<string, Part>) => ({ parts, to: (code?: string) => (code && parts[code]?.to) || (Object.values(parts)[0].to ?? '/') })
+const PURCHASES = {
+  REQUESTS: { one: 'demande', many: 'demandes', to: '/achats/demandes' },
+  ORDERS: { one: 'commande', many: 'commandes', to: '/achats/commandes' },
+  INVOICES: { one: 'facture', many: 'factures', to: '/achats/factures' },
+}
+const PAYEES = {
+  SUPPLIERS: { one: 'fournisseur', many: 'fournisseurs', to: '/tresorerie/paiements' },
+  STAFF: { one: 'personnel', many: 'personnel', to: '/personnel/paiements' },
+}
+const STAFF_FILES = {
+  CONTRACTS: { one: 'contrat', many: 'contrats', to: '/personnel/contrats' },
+  PAYROLL: { one: 'paie', many: 'paies', to: '/personnel/paie' },
+  ADVANCES: { one: 'avance', many: 'avances', to: '/personnel/avances' },
+  LEAVES: { one: 'congé', many: 'congés', to: '/personnel/conges' },
+}
+const ENTRIES = {
+  ENTRIES: { one: 'écriture', many: 'écritures', to: '/comptabilite/ecritures' },
+  SETTLEMENTS: { one: 'règlement d’assureur', many: 'règlements d’assureurs', to: '/tresorerie/assureurs' },
+  TRANSFERS: { one: 'mouvement de fonds', many: 'mouvements de fonds', to: '/tresorerie/mouvements' },
+}
+const REPORTS = {
+  CONSULTATIONS: { one: 'consultation', many: 'consultations' },
+  OPERATIVE: { one: 'compte rendu opératoire', many: 'comptes rendus opératoires' },
+  ANESTHESIA: { one: 'feuille d’anesthésie', many: 'feuilles d’anesthésie' },
+  IMAGING: { one: 'examen d’imagerie', many: 'examens d’imagerie' },
+}
 const late = (n: number) => `${formatNumber(n)} en retard`
 
 export const TASKS: Record<string, TaskText> = {
@@ -75,6 +109,36 @@ export const TASKS: Record<string, TaskText> = {
   out_of_stock: { label: 'Produits en rupture', one: 'Produit en rupture', to: () => '/pharmacie?filtre=out', alert: () => 'à commander' },
   batches_expired: { label: 'Lots périmés encore en stock', one: 'Lot périmé encore en stock', to: () => '/pharmacie/etats?etat=lots&lots=EXPIRED', alert: () => 'à retirer' },
   batches_expiring: { label: 'Lots qui périment bientôt', one: 'Lot qui périme bientôt', to: () => '/pharmacie/etats?etat=lots&lots=EXPIRING' },
+  purchases_to_decide: { label: 'Achats à valider', one: 'Achat à valider', ...firstOf(PURCHASES), alert: urgentF },
+  payments_to_sign: { label: 'Paiements à signer', one: 'Paiement à signer', ...firstOf(PAYEES) },
+  waivers_to_decide: { label: 'Dispenses de paiement à décider', one: 'Dispense de paiement à décider', to: () => '/dispenses', alert: old },
+  staff_to_decide: { label: 'Dossiers du personnel à valider', one: 'Dossier du personnel à valider', ...firstOf(STAFF_FILES) },
+  unsigned_reports: { label: 'Comptes rendus pas signés depuis plus de 24 h', one: 'Compte rendu pas signé depuis plus de 24 h', parts: REPORTS },
+  sessions_to_validate: { label: 'Caisses à valider', one: 'Caisse à valider', to: () => '/finances', alert: (n) => `dont ${formatNumber(n)} avec un écart` },
+  entries_to_decide: { label: 'Écritures et mouvements d’argent à valider', one: 'Écriture ou mouvement d’argent à valider', ...firstOf(ENTRIES) },
+  documents_to_post: { label: 'Documents à comptabiliser', one: 'Document à comptabiliser', to: () => '/comptabilite/a-comptabiliser', alert: (n) => `${formatNumber(n)} à compléter ou à corriger` },
+  entries_refused: { label: 'Écritures refusées ces 30 derniers jours', one: 'Écriture refusée ces 30 derniers jours', to: () => '/comptabilite/ecritures?filtre=ENDED' },
+  invoices_to_pay: { label: 'Factures de fournisseurs à payer', one: 'Facture de fournisseur à payer', to: () => '/tresorerie/paiements', alert: (n) => `échéance passée pour ${formatNumber(n)}` },
+  payments_to_complete: {
+    label: 'Paiements signés à faire partir, hors espèces', one: 'Paiement signé à faire partir, hors espèces', parts: PAYEES,
+    to: (code) => (code === 'STAFF' ? '/personnel/paiements?filtre=TO_PAY' : '/tresorerie/paiements?filtre=TO_PAY'),
+  },
+  sessions_left_open: { label: 'Caisses ouvertes depuis plus de 24 h', one: 'Caisse ouverte depuis plus de 24 h', to: () => '/finances', alert: () => 'à clôturer' },
+  requests_to_order: { label: 'Demandes validées à commander', one: 'Demande validée à commander', to: () => '/achats/demandes', alert: urgentF },
+  orders_late: { label: 'Commandes en retard de livraison', one: 'Commande en retard de livraison', to: () => '/achats/commandes', alert: () => 'à relancer' },
+  orders_waiting: { label: 'Commandes en attente d’accord', one: 'Commande en attente d’accord', to: () => '/achats/commandes' },
+  leaves_to_answer: { label: 'Congés à décider', one: 'Congé à décider', to: () => '/personnel/conges' },
+  contracts_ending: { label: 'Contrats qui finissent sous 60 jours', one: 'Contrat qui finit sous 60 jours', to: () => '/personnel/alertes', alert: (n) => `terme dépassé pour ${formatNumber(n)}` },
+  trials_ending: { label: 'Périodes d’essai qui finissent sous 15 jours', one: 'Période d’essai qui finit sous 15 jours', to: () => '/personnel/alertes' },
+  qualifications_ending: { label: 'Diplômes et agréments à renouveler', one: 'Diplôme ou agrément à renouveler', to: () => '/personnel/alertes', alert: (n) => `date passée pour ${formatNumber(n)}` },
+  licenses_missing: { label: 'Soignants sans inscription à l’ordre au dossier', one: 'Soignant sans inscription à l’ordre au dossier', to: () => '/personnel/alertes', alert: () => 'à vérifier' },
+  contracts_missing: { label: 'Personnes sans contrat accepté', one: 'Personne sans contrat accepté', to: () => '/personnel/alertes', alert: () => 'pas de paie sans contrat' },
+  clockings_missing: { label: 'Services sans pointage complet, semaine passée et en cours', one: 'Service sans pointage complet, semaine passée et en cours', to: () => '/personnel/presences' },
+  overtime_to_decide: { label: 'Heures supplémentaires de la semaine passée à décider', one: 'Personne avec des heures supplémentaires à décider', to: () => '/personnel/heures-sup' },
+  accounts_without_role: { label: 'Comptes sans profil', one: 'Compte sans profil' },
+  accounts_after_departure: { label: 'Comptes encore ouverts après un départ', one: 'Compte encore ouvert après un départ', alert: () => 'à fermer' },
+  accounts_never_used: { label: 'Comptes jamais utilisés', one: 'Compte jamais utilisé', alert: (n) => `${formatNumber(n)} depuis plus de 30 jours` },
+  reminders_down: { label: 'Panne d’envoi des rappels de rendez-vous', one: 'Panne d’envoi des rappels de rendez-vous', alert: () => 'aucun message ne part' },
 }
 
 /** Ligne sous le compteur : le retard ou l'urgence, sinon la répartition par couleur, sinon rien. */
@@ -82,9 +146,13 @@ export function taskNote(task: DashboardTask): string {
   return task.value > 0 && task.alert > 0 ? (TASKS[task.key]?.alert?.(task.alert) ?? '') : ''
 }
 
-/** « 3 Maternité · 1 Médecine », seulement s'il y a plusieurs services ; sinon le nom du service. */
-export function splitText(split: DashboardTask['split'] = []): string {
-  return split.length === 1 ? split[0].name : split.map((s) => `${formatNumber(s.value)}\u00a0${s.name}`).join(' · ')
+/** « 3 Maternité · 1 Médecine », seulement s'il y a plusieurs services ou listes ; sinon le nom seul. */
+export function splitText({ key, split = [] }: Pick<DashboardTask, 'key' | 'split'>): string {
+  const name = (s: { name: string; value: number }) => {
+    const part = TASKS[key]?.parts?.[s.name]
+    return part ? (s.value > 1 ? part.many : part.one) : s.name
+  }
+  return split.length === 1 ? name(split[0]) : split.map((s) => `${formatNumber(s.value)}\u00a0${name(s)}`).join(' · ')
 }
 
 const LEVEL_COLORS: Record<number, string> = { 1: 'rouge', 2: 'orange', 3: 'jaune', 4: 'vert', 5: 'bleu' }
@@ -96,7 +164,7 @@ export function levelsText(levels: DashboardTask['levels']): string {
 // -----------------------------------------------------------------------------
 // Chiffres
 // -----------------------------------------------------------------------------
-type Unit = 'count' | 'minutes' | 'percent' | 'fcfa'
+type Unit = 'count' | 'minutes' | 'hours' | 'days' | 'percent' | 'fcfa'
 interface FigureText {
   label: string
   unit?: Unit
@@ -107,6 +175,9 @@ interface FigureText {
   /** Sur combien de cas porte le chiffre. */
   base?: (n: number) => string
 }
+const NOT_STARTED = 'Aucune écriture validée pour le moment'
+const notPosted = (n: number) => `sans ${plural(n, 'document')} pas encore ${n > 1 ? 'comptabilisés' : 'comptabilisé'}`
+const fcfa = (n: number) => `${formatNumber(Math.round(n))} FCFA`
 const patients = (n: number) => plural(n, 'patient')
 
 export const FIGURES: Record<string, FigureText> = {
@@ -157,10 +228,44 @@ export const FIGURES: Record<string, FigureText> = {
   below_minimum: { label: 'Produits sous leur stock minimum', base: (n) => `sur ${plural(n, 'produit actif', 'produits actifs')}` },
   stock_value: { label: 'Valeur du stock utilisable', unit: 'fcfa' },
   stock_loss_month: { label: 'Pertes, casses et périmés ce mois', unit: 'fcfa' },
+  billed_month: { label: 'Facturé ce mois', unit: 'fcfa', period: 'month' },
+  collected_month: { label: 'Encaissé ce mois, patients et assureurs', unit: 'fcfa', period: 'month' },
+  encounters_month: { label: 'Venues ce mois', period: 'month' },
+  bed_occupancy: { label: 'Lits occupés en ce moment', unit: 'percent', empty: 'Aucun lit ouvert', base: (n) => `sur ${plural(n, 'lit ouvert', 'lits ouverts')}` },
+  treasury_bank: { label: 'Banques et mobile money, solde comptable', unit: 'fcfa', empty: NOT_STARTED, base: notPosted },
+  treasury_cash: { label: 'Caisses, solde comptable', unit: 'fcfa', empty: NOT_STARTED, base: notPosted },
+  consultations_month: { label: 'Consultations ce mois', period: 'month' },
+  stay_length: { label: 'Durée moyenne des séjours terminés ce mois', unit: 'days', empty: 'Aucune sortie', base: (n) => `sur ${plural(n, 'séjour')}` },
+  deaths_month: { label: 'Décès dans la clinique ce mois' },
+  patients_due: { label: 'Reste à payer par les patients', unit: 'fcfa', base: (n) => `sur ${plural(n, 'facture')}` },
+  insurers_due: { label: 'Dû par les assureurs', unit: 'fcfa', base: (n) => `sur ${plural(n, 'facture')}` },
+  suppliers_due: { label: 'Dû aux fournisseurs', unit: 'fcfa', base: (n) => `dont ${fcfa(n)} en retard` },
+  cash_shortage_month: { label: 'Manquants de caisse ce mois', unit: 'fcfa', base: (n) => `dans ${plural(n, 'clôture')}` },
+  cash_surplus_month: { label: 'Excédents de caisse ce mois', unit: 'fcfa', base: (n) => `dans ${plural(n, 'clôture')}` },
+  suppliers_overdue: { label: 'Factures de fournisseurs en retard', unit: 'fcfa', base: (n) => `sur ${plural(n, 'facture')}` },
+  months_to_close: { label: 'Mois terminés pas encore clos' },
+  ordered_month: { label: 'Commandé ce mois', unit: 'fcfa', period: 'month' },
+  orders_open: { label: 'Commandes en cours', base: (n) => `pour ${fcfa(n)}` },
+  delivery_delay: { label: 'Délai médian de livraison, 90 jours', unit: 'days', empty: 'Aucune commande livrée', base: (n) => `sur ${plural(n, 'commande livrée', 'commandes livrées')}` },
+  on_time_rate: { label: 'Livrées à la date prévue, 90 jours', unit: 'percent', empty: 'Aucune commande livrée', base: (n) => `sur ${plural(n, 'commande datée', 'commandes datées')}` },
+  headcount: { label: 'Effectif', period: 'month' },
+  absent_today: { label: 'Absences acceptées aujourd’hui', base: (n) => `sur ${plural(n, 'personne')}` },
+  overtime_month: { label: 'Heures supplémentaires acceptées, semaines finies ce mois', unit: 'hours', base: (n) => `pour ${plural(n, 'personne')}` },
+  payslips_to_fix: { label: 'Bulletins à corriger, paie en cours', empty: 'Aucune paie en cours', base: (n) => `sur ${plural(n, 'bulletin')}` },
+  active_accounts: { label: 'Comptes actifs' },
+  connected_today: { label: 'Personnes connectées aujourd’hui' },
+  actions_today: { label: 'Actions enregistrées aujourd’hui', period: 'day' },
+  rights_changes_month: { label: 'Profils donnés ou retirés ce mois' },
+  invoices_cancelled_month: { label: 'Factures annulées ce mois', base: (n) => `pour ${fcfa(n)}` },
+  waivers_granted_month: { label: 'Dispenses accordées ce mois', base: (n) => `pour ${fcfa(n)}` },
+  sessions_closed_by_other: { label: 'Caisses clôturées par un tiers ce mois', base: (n) => `sur ${plural(n, 'clôture')}` },
+  months_reopened: { label: 'Mois comptables rouverts ce mois' },
 }
 
 export function formatValue(value: number, unit: Unit = 'count'): string {
   if (unit === 'minutes') return formatDuration(value)
+  if (unit === 'hours') return `${formatNumber(value)} h`
+  if (unit === 'days') return plural(value, 'jour')
   if (unit === 'percent') return `${formatNumber(value)} %`
   if (unit === 'fcfa') return `${formatNumber(Math.round(value))} FCFA`
   return formatNumber(value)
@@ -169,18 +274,18 @@ export function formatValue(value: number, unit: Unit = 'count'): string {
 const weekday = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', timeZone: DEMO_TIMEZONE })
 
 /** « 3 de plus que vendredi dernier à la même heure », « autant que le mois dernier à la même date ». */
-export function comparison(value: number, previous: number, period: 'day' | 'month', now: Date = new Date()): string {
+export function comparison(value: number, previous: number, period: 'day' | 'month', now: Date = new Date(), unit: Unit = 'count'): string {
   const before = period === 'day' ? `${weekday.format(now)} dernier à la même heure` : 'le mois dernier à la même date'
   const gap = value - previous
   if (gap === 0) return `Autant que ${before}`
-  return `${formatNumber(Math.abs(gap))} de ${gap > 0 ? 'plus' : 'moins'} que ${before}`
+  return `${formatValue(Math.abs(gap), unit)} de ${gap > 0 ? 'plus' : 'moins'} que ${before}`
 }
 
 /** Ligne sous un chiffre : comparaison, ou nombre de cas. */
 export function figureNote(figure: DashboardFigure, now?: Date): string {
   const text = FIGURES[figure.key]
   if (!text || figure.value === null) return ''
-  if (text.period && figure.previous !== undefined) return comparison(figure.value, figure.previous, text.period, now)
+  if (text.period && figure.previous !== undefined) return comparison(figure.value, figure.previous, text.period, now, text.unit)
   return text.base && figure.base ? text.base(figure.base) : ''
 }
 
@@ -195,6 +300,8 @@ export interface ChartText {
   /** Nom à l'écran de chaque code (axe `name`). */
   names?: Record<string, string>
   series: string[]
+  /** Côte à côte et non empilées : des séries dont la somme n'a pas de sens. */
+  grouped?: boolean
   unit?: Unit
   empty: string
 }
@@ -204,6 +311,8 @@ const ASA: Record<string, string> = {
 const MODALITIES: Record<string, string> = {
   XRAY: 'Radiographie', ULTRASOUND: 'Échographie', MAMMOGRAPHY: 'Mammographie', CT: 'Scanner', MRI: 'IRM', FLUOROSCOPY: 'Radioscopie',
 }
+const ACTIVITIES: Record<string, string> = { CONSULTATIONS: 'Consultations', EMERGENCIES: 'Passages aux urgences', SURGERIES: 'Interventions au bloc', DELIVERIES: 'Accouchements' }
+const AGES: Record<string, string> = { NOT_DUE: 'Pas encore échu', UP_TO_30: '1 à 30 jours de retard', UP_TO_60: '31 à 60 jours de retard', OVER_60: 'Plus de 60 jours de retard' }
 export const CHARTS: Record<string, ChartText> = {
   encounters_by_day: { title: 'Venues par jour, 14 derniers jours', form: 'columns', axis: 'day', series: ['Venues'], empty: 'Aucune venue sur ces 14 jours.' },
   arrivals_by_hour: { title: 'Arrivées par heure, aujourd’hui', form: 'columns', axis: 'hour', series: ['Arrivées'], empty: 'Aucune arrivée aujourd’hui.' },
@@ -217,6 +326,14 @@ export const CHARTS: Record<string, ChartText> = {
   lab_validated_by_day: { title: 'Examens validés par jour, 14 derniers jours', form: 'columns', axis: 'day', series: ['Examens'], empty: 'Aucun examen validé sur ces 14 jours.' },
   imaging_by_modality: { title: 'Examens par type d’appareil, 30 jours', form: 'bars', axis: 'name', names: MODALITIES, series: ['Examens'], empty: 'Aucun examen réalisé sur ces 30 jours.' },
   issues_by_service: { title: 'Valeur des sorties par service, ce mois', form: 'bars', axis: 'name', series: ['Valeur'], unit: 'fcfa', empty: 'Aucune sortie vers un service ce mois.' },
+  billed_collected_by_month: { title: 'Facturé et encaissé par mois, 12 mois', form: 'columns', axis: 'month', series: ['Facturé', 'Encaissé'], grouped: true, unit: 'fcfa', empty: 'Rien de facturé ni d’encaissé sur ces 12 mois.' },
+  activity_by_kind: { title: 'Activité par service, 30 jours', form: 'bars', axis: 'name', names: ACTIVITIES, series: ['Nombre'], empty: 'Aucune activité sur ces 30 jours.' },
+  collected_by_day: { title: 'Encaissements par jour, 30 jours', form: 'columns', axis: 'day', series: ['Patients', 'Assureurs'], unit: 'fcfa', empty: 'Aucun encaissement sur ces 30 jours.' },
+  suppliers_due_by_age: { title: 'Dû aux fournisseurs, par échéance', form: 'bars', axis: 'name', names: AGES, series: ['Dû'], unit: 'fcfa', empty: 'Rien n’est dû aux fournisseurs.' },
+  ordered_by_supplier: { title: 'Commandé par fournisseur, 3 mois', form: 'bars', axis: 'name', names: { OTHERS: 'Tous les autres' }, series: ['Commandé'], unit: 'fcfa', empty: 'Aucune commande sur ces 3 mois.' },
+  staff_by_service: { title: 'Effectif par service', form: 'bars', axis: 'name', names: { NONE: 'Sans service' }, series: ['Personnes'], empty: 'Aucun dossier du personnel.' },
+  actions_by_day: { title: 'Actions enregistrées par jour, 14 derniers jours', form: 'columns', axis: 'day', series: ['Actions'], empty: 'Aucune action enregistrée sur ces 14 jours.' },
+  exceptions_by_month: { title: 'Factures annulées et dispenses par mois, 6 mois', form: 'columns', axis: 'month', series: ['Factures annulées', 'Dispenses accordées'], grouped: true, empty: 'Ni annulation ni dispense sur ces 6 mois.' },
 }
 
 type Point = DashboardChart['points'][number]

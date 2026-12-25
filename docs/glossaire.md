@@ -109,8 +109,8 @@ financier annule (`billing.cancel` + `payment.cancel`), avec un motif, tant que 
 est ouverte. Le journal d'audit du module `billing` n'est visible qu'avec `billing.view`.
 
 Dispense de paiement (13/12/2026) : le caissier facture sans encaisser et demande la dispense
-(`request_invoice_waiver`) ; un responsable qui a `billing.grant_waiver` (directeur financier,
-directeur, médecin-chef) l'accorde en tout ou en partie, ou la refuse, avec un motif
+(`request_invoice_waiver`) ; un responsable qui a `billing.grant_waiver` (directeur financier
+ou directeur ; le médecin-chef ne décide plus depuis le 25/12/2026) l'accorde en tout ou en partie, ou la refuse, avec un motif
 (`decide_invoice_waiver`), jamais sur sa propre demande ; le caissier peut retirer sa demande
 (`withdraw_invoice_waiver`, tout caissier de l'établissement), redemander une dispense sur le
 reste d'une facture émise (`request_waiver_for_invoice`) et encaisse le reste (`pay_invoice_balance`).
@@ -366,7 +366,7 @@ réellement. Elle ne rend jamais un nom de patient. Libellés, unités et liens 
 
 | Terme à l'écran | Nom technique | Sens |
 | --- | --- | --- |
-| À faire maintenant | `tasks` | compteur qui ouvre l'écran du travail ; `alert` = combien sont urgents ou en retard |
+| À faire maintenant | `tasks` | compteur qui ouvre l'écran du travail ; `alert` = combien sont urgents ou en retard ; `split` = répartition, `target` = ce qu'il ouvre |
 | Chiffres clés | `figures` | `previous` = même moment de la période d'avant ; `base` = nombre de cas ; vide = aucun cas |
 | Graphique | `chart` | un par profil |
 | Mon prochain service, congés restants | `own` | seulement si le compte est relié à un dossier du personnel |
@@ -374,6 +374,16 @@ réellement. Elle ne rend jamais un nom de patient. Libellés, unités et liens 
 Règles de comptage : une intervention compte le jour où le patient entre en salle ; un accouchement à domicile ou en route
 ne compte pas dans les totaux ni dans le taux de césariennes ; une correction ne compte jamais comme un acte de plus.
 Un délai est une médiane ; un taux s'affiche avec le nombre de cas, et sans cas l'écran le dit au lieu d'afficher 0 %.
+
+Argent : facturé, encaissé et soldes ne se mélangent jamais. Facturé = factures du mois hors annulées ; encaissé = paiements des patients
+et règlements confirmés des assureurs, frais déduits ; soldes = écritures validées, banques et caisses séparées, avec
+le nombre de documents pas encore comptabilisés. Manquants et excédents
+de caisse ne se compensent pas. Les activités (consultations, urgences, interventions…) ne s'additionnent jamais.
+
+Limites par profil : le médecin-chef ne voit ni factures ni sommes dues, sur son tableau comme ailleurs, même par son rôle de médecin
+(`role_permissions.withheld_by_role_id` ; décision de Richo, 25/12) ; les tarifs publics des examens restent visibles ; l'administrateur ne voit que les comptes, jamais une
+donnée de soins ou d'argent ; l'auditeur n'a pas de file de travail, et son tableau attend que le rôle soit activé. Un compteur de
+décisions ne compte que ce que la personne peut décider elle-même : jamais sa propre demande.
 
 Ajouter un profil : une fonction interne `app.dashboard_<profil>`, son code dans `v_built` et dans le `case` de `dashboard()`,
 puis les libellés de ses indicateurs.
@@ -420,6 +430,6 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `ACHETEUR` | Responsable des achats (ajouté le 24/12/2026 : fournisseurs, devis, commandes ; ne valide pas et ne reçoit pas ce qu'il commande) | ✓ |
 | `COMPTABLE` | Comptable (activé le 13/12/2026 : clôture la caisse d'un caissier absent, consulte factures et encaissements) | ✓ |
 | `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
-| `MEDECIN_CHEF` | Médecin-chef (ajouté le 13/12/2026 : rôle EN PLUS de celui de médecin ; dispenses de paiement) | ✓ |
+| `MEDECIN_CHEF` | Médecin-chef (ajouté le 13/12/2026 : rôle EN PLUS de celui de médecin ; depuis le 25/12/2026, ni montants ni dispenses) | ✓ |
 | `RH` | Ressources humaines (activé le 24/12/2026 : dossiers du personnel, contrats proposés) | ✓ |
 | `AUDITEUR` | Auditeur (lecture seule) | |
