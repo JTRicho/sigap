@@ -71,6 +71,16 @@ Dans un écran, la couleur du module est disponible dans la variable CSS `--mod`
 | `Icon` | icônes SVG maison, trait fin |
 | `FullScreenStatus` | attente ou erreur plein écran, sur fond sombre |
 
+## Tableau de bord
+
+- Dans l'ordre : à faire maintenant (compteurs cliquables), chiffres clés à gauche et un graphique à droite, puis les modules
+  en tuiles basses. Une personne qui a plusieurs profils a un bouton par profil.
+- Rouge et icône d'alerte seulement pour l'urgent ou le retard, toujours avec une phrase. Un compteur à zéro reste, en gris.
+- Une moyenne ou un pourcentage dit sur combien de cas il porte. Sans aucun cas, une phrase remplace le zéro.
+- Graphiques en HTML, sans bibliothèque : colonnes dans le temps, barres pour des catégories. Séries dans l'ordre bleu
+  `#1f6fb8` puis orange `#d9731a` (contraste et daltonisme vérifiés) ; légende à partir de deux séries, bulle au survol et
+  tableau des nombres.
+
 ## Règles
 
 - Interface en français, dates au format français, fuseau `Africa/Porto-Novo`.

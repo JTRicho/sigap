@@ -359,6 +359,21 @@ Permissions `asset.` : `view` (comptable, directeur financier, directeur, audite
 
 Permissions `hr.` : `self` (tous les rôles : annuaire et son propre dossier), `view` (RH, directeur), `view_salary` (RH, directeur, directeur financier), `manage` (RH), `validate` (directeur, directeur financier).
 
+## Tableaux de bord
+
+Aucune table : `dashboard(établissement, profil)` calcule les nombres à la demande, pour un profil que la personne a
+réellement. Elle ne rend jamais un nom de patient. Libellés, unités et liens : `src/modules/dashboard/components/dashboardDisplay.ts`.
+
+| Terme à l'écran | Nom technique | Sens |
+| --- | --- | --- |
+| À faire maintenant | `tasks` | compteur qui ouvre l'écran du travail ; `alert` = combien sont urgents ou en retard |
+| Chiffres clés | `figures` | `previous` = même moment de la période d'avant ; `base` = nombre de cas ; vide = aucun cas |
+| Graphique | `chart` | un par profil |
+| Mon prochain service, congés restants | `own` | seulement si le compte est relié à un dossier du personnel |
+
+Ajouter un profil : une fonction interne `app.dashboard_<profil>`, son code dans `v_built` et dans le `case` de `dashboard()`,
+puis les libellés de ses indicateurs.
+
 ## Domaines à venir (noms réservés)
 
 | Français | Table | Préfixe des permissions |

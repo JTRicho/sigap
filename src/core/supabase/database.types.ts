@@ -9461,6 +9461,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"dashboard":
+{ Args: { "p_facility_id": string,"p_role"?: string }; Returns: Json
+                           },
 "decide_asset_disposal":
 { Args: { "p_decision": string,"p_disposal_id": string,"p_reason"?: string }; Returns: {
               "accumulated": number | null,
