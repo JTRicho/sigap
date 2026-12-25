@@ -7,14 +7,25 @@
 -- un diagnostic. « Mes chiffres » portent sur la personne connectée, les autres sur l'établissement.
 --
 -- Forme rendue :
---   tasks   : à faire maintenant  [{key, value, alert, target?, levels?}] alert = combien sont urgents ou en
---             retard ; target = le plus ancien à ouvrir, quand aucune liste ne les montre tous
+--   tasks   : à faire maintenant  [{key, value, alert, target?, levels?, split?, closed?}] alert = combien sont urgents ou en
+--             retard ; target = le plus ancien à ouvrir, quand aucune liste ne les montre tous ;
+--                                 split = répartition par service ; closed = caisse à ouvrir d'abord
 --   figures : chiffres            [{key, value, previous?, base?}] previous = même moment, période d'avant ;
 --                                 base = nombre de cas d'une moyenne ou d'un pourcentage
 --   chart   : graphique           {key, points: [{label, values}]}
 -- Les libellés, les unités et les liens sont dans l'interface (src/modules/dashboard).
 -- Une valeur vide (null) veut dire « aucun cas » : l'écran ne montre pas un faux zéro.
 -- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- Index : chaque poste ouvert relit son tableau toutes les minutes.
+-- -----------------------------------------------------------------------------
+create index encounters_facility_arrived_idx on public.encounters (facility_id, arrived_at);
+create index queue_tickets_facility_called_idx on public.queue_tickets (facility_id, called_at) where called_at is not null;
+create index patients_facility_created_idx on public.patients (facility_id, created_at);
+create index consultations_doctor_signed_idx on public.consultations (doctor_id, signed_at);
+create index consultations_doctor_draft_idx on public.consultations (doctor_id) where status = 'DRAFT';
+create index care_performances_facility_performed_idx on public.care_performances (facility_id, performed_at);
 
 -- -----------------------------------------------------------------------------
 -- Aides internes
@@ -125,8 +136,10 @@ as $$
      where o.facility_id = p_facility_id and o.prescriber_id = p_user_id and o.status in ('PARTIAL', 'COMPLETED')
        and o.results_seen_at is null),
     (select app.dash_task('imaging_results', count(*), count(*) filter (where o.priority = 'URGENT')) from public.imaging_orders o
-     where o.facility_id = p_facility_id and o.prescriber_id = p_user_id and o.status in ('PARTIAL', 'COMPLETED')
-       and o.results_seen_at is null))
+     where o.facility_id = p_facility_id and o.prescriber_id = p_user_id and o.status <> 'CANCELLED' and o.results_seen_at is null
+       -- Un compte rendu annulé pour refaire l'examen (version > 1) est aussi à lire.
+       and exists (select 1 from public.imaging_order_items i
+                   where i.imaging_order_id = o.id and (i.status in ('VALIDATED', 'NOT_DONE') or i.version > 1))))
 $$;
 
 -- Consultations commencées par la personne et pas encore signées.
@@ -143,20 +156,25 @@ $$;
 
 -- Soins d'hospitalisation oubliés : prévus depuis plus de 30 minutes (comme le plan de soins à l'écran) et
 -- moins de 24 heures, pas notés, pour un patient présent et vivant.
+-- L'écran montre un service à la fois : on donne la répartition, et le service du plus ancien retard.
 create or replace function app.dash_overdue_cares(p_facility_id uuid)
-returns bigint
+returns jsonb
 language sql
 stable
 set search_path = ''
 as $$
-  select count(*)
-  from public.care_orders o
-  join public.admissions a on a.id = o.admission_id and a.status in ('ADMITTED', 'DISCHARGE_ORDERED')
-  join public.patients p on p.id = a.patient_id and p.status <> 'DECEASED'
-  cross join lateral app.care_due_times(o, now() - interval '24 hours', now() - interval '30 minutes') t (at)
-  where o.facility_id = p_facility_id and o.status = 'ACTIVE'
-    and not exists (select 1 from public.care_performances c
-                    where c.care_order_id = o.id and c.planned_at = t.at and c.status = 'RECORDED')
+  select app.dash_task('overdue_cares', sum(x.n)::bigint, sum(x.n)::bigint, (array_agg(x.service_id order by x.oldest))[1])
+         || jsonb_build_object('split', coalesce(jsonb_agg(jsonb_build_object('name', x.name, 'value', x.n) order by x.oldest), '[]'::jsonb))
+  from (select a.service_id, s.name, count(*) as n, min(t.at) as oldest
+        from public.care_orders o
+        join public.admissions a on a.id = o.admission_id and a.status in ('ADMITTED', 'DISCHARGE_ORDERED')
+        join public.services s on s.id = a.service_id
+        join public.patients p on p.id = a.patient_id and p.status <> 'DECEASED'
+        cross join lateral app.care_due_times(o, now() - interval '24 hours', now() - interval '30 minutes') t (at)
+        where o.facility_id = p_facility_id and o.status = 'ACTIVE'
+          and not exists (select 1 from public.care_performances c
+                          where c.care_order_id = o.id and c.planned_at = t.at and c.status = 'RECORDED')
+        group by 1, 2) x
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -296,7 +314,7 @@ begin
       (select app.dash_task('emergency_cares', count(*))
        from public.emergency_cares c join public.emergency_visits v on v.id = c.visit_id and v.status in ('WAITING', 'IN_CARE', 'ORIENTED')
        where c.facility_id = p_facility_id and c.status = 'ORDERED'),
-      (select app.dash_task('overdue_cares', n, n) from app.dash_overdue_cares(p_facility_id) n),
+      app.dash_overdue_cares(p_facility_id),
       app.dash_to_admit(p_facility_id),
       (select app.dash_task('identity_pending', count(*)) from public.emergency_visits v
        where v.facility_id = p_facility_id and v.status in ('WAITING', 'IN_CARE', 'ORIENTED') and v.identity_pending)),
@@ -324,11 +342,14 @@ as $$
 declare
   v_wait record;
   v_session uuid;
+  v_closed jsonb;
 begin
   select * into v_wait from app.dash_waiting(p_facility_id, 'payment.create');
   select s.id into v_session from public.cash_sessions s
   where s.facility_id = p_facility_id and s.cashier_id = auth.uid() and s.status = 'OPEN'
   order by s.opened_at desc limit 1;
+  -- L'écran « Caisse » ne montre ces listes qu'une fois la caisse ouverte.
+  v_closed := jsonb_build_object('closed', v_session is null);
   return jsonb_build_object(
     'tasks', jsonb_build_array(
       app.dash_task('cashier_waiting', v_wait.waiting, v_wait.urgent),
@@ -339,10 +360,10 @@ begin
         + (select count(*) from public.imaging_orders_to_bill(p_facility_id))
         + (select count(*) from public.admissions_to_bill(p_facility_id))
         + (select count(*) from public.surgeries_to_bill(p_facility_id))
-        + (select count(*) from public.deliveries_to_bill(p_facility_id))),
+        + (select count(*) from public.deliveries_to_bill(p_facility_id))) || v_closed,
       app.dash_task('cash_payouts',
         (select count(*) from public.supplier_payments x where x.facility_id = p_facility_id and x.method = 'CASH' and x.status = 'TO_PAY')
-        + (select count(*) from public.staff_payments x where x.facility_id = p_facility_id and x.method = 'CASH' and x.status = 'TO_PAY'))),
+        + (select count(*) from public.staff_payments x where x.facility_id = p_facility_id and x.method = 'CASH' and x.status = 'TO_PAY')) || v_closed),
     -- Caisse fermée : montants vides, l'écran dit « caisse fermée ».
     'figures', jsonb_build_array(
       (select app.dash_figure('session_collected', case when v_session is not null then coalesce(sum(p.amount), 0) end, null, count(p.id))

@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(64);
+select plan(66);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -61,7 +61,7 @@ select ok(not has_function_privilege('anon', 'public.dashboard(uuid, text)', 'ex
 set local session_replication_role = replica;
 create temp table p as select id, row_number() over (order by last_name)::int as n from public.patients limit 5;
 create temp table x (k text primary key, id uuid not null default gen_random_uuid());
-insert into x (k) select unnest(array['draft', 'verbal', 'adm', 'order', 'session', 'eT']);
+insert into x (k) select unnest(array['draft', 'verbal', 'adm', 'order', 'session', 'eT', 'i1', 'i2', 'i3']);
 grant select on x to authenticated;
 
 -- Venues : 2 aujourd'hui (dont 1 en consultation), 1 il y a 7 jours un peu plus tôt, 1 il y a 7 jours mais plus tard, 1 annulée.
@@ -144,8 +144,15 @@ select pg_temp.org(), pg_temp.fac(), (select id from p where n = 1), 'T-' || v.k
        case when v.seen then now() end, case when v.seen then pg_temp.usr(v.u) end
 from (values ('a', 5, 'URGENT', 'COMPLETED', false), ('b', 5, 'ROUTINE', 'PARTIAL', false), ('c', 5, 'ROUTINE', 'COMPLETED', true),
              ('d', 5, 'ROUTINE', 'REQUESTED', false), ('e', 17, 'ROUTINE', 'COMPLETED', false)) v (k, u, pr, st, seen);
-insert into public.imaging_orders (organization_id, facility_id, patient_id, order_number, prescriber_id, clinical_info, status, completed_at)
-select pg_temp.org(), pg_temp.fac(), (select id from p where n = 1), 'T-1', pg_temp.usr(5), 'Test', 'COMPLETED', now();
+-- Radiologie : 1 compte rendu validé, 1 annulé pour refaire l'examen, 1 examen encore à faire.
+insert into public.imaging_orders (id, organization_id, facility_id, patient_id, order_number, prescriber_id, clinical_info, status, completed_at)
+select x.id, pg_temp.org(), pg_temp.fac(), (select id from p where n = 1), 'T-' || x.k, pg_temp.usr(5), 'Test',
+       case when x.k = 'i1' then 'COMPLETED' else 'IN_PROGRESS' end, case when x.k = 'i1' then now() end
+from x where x.k in ('i1', 'i2', 'i3');
+insert into public.imaging_order_items (organization_id, facility_id, imaging_order_id, imaging_exam_id, status, performance_id, version)
+select pg_temp.org(), pg_temp.fac(), x.id, gen_random_uuid(), case when x.k = 'i1' then 'VALIDATED' else 'PENDING' end,
+       case when x.k = 'i1' then gen_random_uuid() end, case when x.k = 'i2' then 2 else 1 end
+from x where x.k in ('i1', 'i2', 'i3');
 -- Personnel : l'infirmier a un service passé et deux à venir ; l'accueil n'a plus de dossier relié.
 update public.employees set profile_id = null where profile_id = pg_temp.usr(2);
 delete from public.shifts where employee_id = (select id from public.employees where profile_id = pg_temp.usr(16));
@@ -182,6 +189,7 @@ select pg_temp.login(16);
 select is(pg_temp.task('triage_waiting'), '1/0', 'infirmier : 1 patient à trier');
 select is(pg_temp.task('emergency_cares'), '1/0', '1 soin des urgences à faire');
 select is(pg_temp.task('overdue_cares'), '1/1', '1 soin en retard : celui de 100 minutes est fait, celui de 40 minutes non');
+select is(pg_temp.target('overdue_cares'), (select id::text from public.services where code = 'HMED'), 'le lien ouvre le service du soin en retard');
 select is(pg_temp.task('to_admit'), '1/1', '1 patient à installer');
 select is(pg_temp.task('identity_pending'), '1/0', '1 patient inconnu');
 select is(pg_temp.fig('inpatients'), '1/-/-', '1 patient hospitalisé');
@@ -194,6 +202,7 @@ select is((public.dashboard(pg_temp.fac()) -> 'own' -> 'shift' ->> 'starts_at'):
 -- Caissier -------------------------------------------------------------------------
 select pg_temp.login(4);
 select is(pg_temp.task('cashier_waiting'), '1/1', 'caissier : 1 patient attend, urgent');
+select is((select t -> 'closed' from jsonb_array_elements(public.dashboard(pg_temp.fac()) -> 'tasks') t where t ->> 'key' = 'to_bill'), 'true'::jsonb, 'caisse à ouvrir avant de facturer');
 select is(pg_temp.fig('session_collected'), '-/-/0', 'caisse fermée : pas de montant');
 select is(pg_temp.fig('session_expected_cash'), '-/-/-', 'ni d''espèces attendues');
 select is(public.dashboard(pg_temp.fac()) -> 'chart' -> 'points', '[]'::jsonb, 'ni de graphique');
@@ -223,7 +232,7 @@ select is(pg_temp.task('my_appointments'), '1/0', '1 de mes rendez-vous reste à
 select is(pg_temp.task('drafts'), '2/1', '2 consultations à signer, dont 1 ancienne');
 select is(pg_temp.target('drafts'), (select id::text from x where k = 'draft'), 'le lien ouvre la plus ancienne');
 select is(pg_temp.task('lab_results'), '2/1', '2 résultats à lire, dont 1 urgent ; ni les lus, ni ceux d''un confrère');
-select is(pg_temp.task('imaging_results'), '1/0', '1 compte rendu à lire');
+select is(pg_temp.task('imaging_results'), '2/0', '2 comptes rendus à lire : le validé et l''annulé, pas l''examen à faire');
 select is(pg_temp.fig('my_consultations_today'), '1/1/-', 'mes consultations : 1, et 1 la semaine passée');
 select is(pg_temp.fig('my_inpatients'), '1/-/-', '1 patient hospitalisé à mon nom');
 select is(pg_temp.chart(), 2::numeric, 'graphique : mes 2 consultations');

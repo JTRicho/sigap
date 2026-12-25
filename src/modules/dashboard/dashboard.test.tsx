@@ -69,6 +69,32 @@ describe('DashboardPanel', () => {
     expect(screen.getByRole('button', { name: 'Urgentiste' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('profil choisi en panne : on peut revenir à l’autre', async () => {
+    getDashboard.mockImplementation(async (_f, role) => {
+      if (role === URGENT.code) throw new ServiceError('Erreur serveur.')
+      return board({ roles: [DOCTOR, URGENT] })
+    })
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: 'Urgentiste' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Erreur serveur.')
+    await userEvent.click(screen.getByRole('button', { name: 'Médecin généraliste' }))
+    expect(await screen.findByText('Chiffres clés')).toBeInTheDocument()
+  })
+
+  it('soins en retard : service nommé et ouvert ; caisse fermée : le dit ; singulier pour un seul', async () => {
+    getDashboard.mockResolvedValue(board({ tasks: [
+      { key: 'overdue_cares', value: 3, alert: 3, target: 's-1', split: [{ name: 'Maternité', value: 2 }, { name: 'Médecine', value: 1 }] },
+      { key: 'to_bill', value: 4, alert: 0, closed: true },
+      { key: 'identity_pending', value: 1, alert: 0 },
+    ] }))
+    show()
+    const late = await screen.findByRole('link', { name: /Soins d’hospitalisation en retard/ })
+    expect(late).toHaveAttribute('href', '/hospitalisation/plan-de-soins?service=s-1')
+    expect(late).toHaveTextContent('2 Maternité · 1 Médecine')
+    expect(screen.getByRole('link', { name: /Actes et séjours à facturer/ })).toHaveTextContent('Ouvrez votre caisse')
+    expect(screen.getByRole('link', { name: /Patient inconnu à identifier/ })).toBeInTheDocument()
+  })
+
   it('profil sans tableau de bord : ni titre ni erreur', async () => {
     getDashboard.mockResolvedValue(board({ role: null, roles: [], tasks: [], figures: [], chart: null, own: { shift: null, leave_days: 12.5 } }))
     show()

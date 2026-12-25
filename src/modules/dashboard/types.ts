@@ -6,6 +6,10 @@ export interface DashboardTask {
   alert: number
   /** Le plus ancien à ouvrir, quand aucune liste ne les montre tous. */
   target?: string
+  /** Répartition par service. */
+  split?: { name: string; value: number }[]
+  /** Caisse fermée : la liste ne s'ouvrira qu'après. */
+  closed?: boolean
   /** Répartition par couleur de tri (urgences) ; `level` vide : pas encore trié. */
   levels?: { level: number | null; name: string | null; value: number }[]
 }

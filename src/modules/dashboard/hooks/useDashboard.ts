@@ -8,6 +8,8 @@ export function useDashboard(facilityId: string, role: string | null) {
     queryFn: () => getDashboard(facilityId, role),
     enabled: facilityId !== '',
     staleTime: 0,
+    // Sans réseau, la demande échoue au lieu d'attendre : l'écran peut dire que les chiffres datent.
+    networkMode: 'always',
     refetchInterval: 60_000,
     placeholderData: keepPreviousData,
   })

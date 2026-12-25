@@ -20,6 +20,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)}
 // -----------------------------------------------------------------------------
 interface TaskText {
   label: string
+  /** Le même, pour un seul. */
+  one: string
   /** Écran où l'on fait ce travail ; il reçoit le plus ancien quand la base le donne. */
   to: (target?: string) => string
   /** Phrase quand `alert` n'est pas nul. */
@@ -29,31 +31,36 @@ const urgent = (n: number) => `dont ${plural(n, 'urgent')}`
 const late = (n: number) => `${formatNumber(n)} en retard`
 
 export const TASKS: Record<string, TaskText> = {
-  appointments_expected: { label: 'Rendez-vous du jour pas encore arrivés', to: () => '/rendez-vous', alert: (n) => `heure passée pour ${formatNumber(n)}` },
-  appointments_to_confirm: { label: 'Rendez-vous de demain à confirmer', to: () => '/rendez-vous/appels' },
-  follow_ups: { label: 'Contrôles à programmer', to: () => '/rendez-vous/controles', alert: late },
-  vitals_waiting: { label: 'Patients qui attendent les constantes', to: () => '/file-attente', alert: urgent },
-  to_admit: { label: 'Patients à installer dans un lit', to: () => '/hospitalisation', alert: urgent },
-  beds_to_clean: { label: 'Lits à nettoyer', to: () => '/hospitalisation' },
-  triage_waiting: { label: 'Patients des urgences à trier', to: () => '/urgences' },
-  emergency_cares: { label: 'Soins des urgences à faire', to: () => '/urgences' },
-  overdue_cares: { label: 'Soins d’hospitalisation en retard', to: () => '/hospitalisation/plan-de-soins', alert: () => 'à faire ou à noter' },
-  identity_pending: { label: 'Patients inconnus à identifier', to: () => '/urgences' },
-  cashier_waiting: { label: 'Patients qui attendent à la caisse', to: () => '/file-attente', alert: urgent },
-  to_bill: { label: 'Actes et séjours à facturer', to: () => '/caisse' },
-  cash_payouts: { label: 'Espèces à remettre', to: () => '/caisse' },
-  consultation_waiting: { label: 'Patients en attente de consultation', to: () => '/file-attente', alert: urgent },
-  my_appointments: { label: 'Mes rendez-vous restants aujourd’hui', to: () => '/rendez-vous' },
-  drafts: { label: 'Mes consultations à signer', to: (id) => (id ? `/consultations/${id}` : '/consultations'), alert: (n) => `${formatNumber(n)} depuis plus de 24 h` },
-  lab_results: { label: 'Résultats de laboratoire à lire', to: () => '/laboratoire', alert: urgent },
-  imaging_results: { label: 'Comptes rendus de radiologie à lire', to: () => '/radiologie/a-voir', alert: urgent },
-  emergency_waiting: { label: 'Patients qui attendent le médecin', to: () => '/urgences', alert: (n) => `délai dépassé pour ${formatNumber(n)}` },
-  verbal_orders: { label: 'Ordres oraux à confirmer', to: (id) => (id ? `/urgences/${id}` : '/urgences') },
+  appointments_expected: { label: 'Rendez-vous du jour pas encore arrivés', one: 'Rendez-vous du jour pas encore arrivé', to: () => '/rendez-vous', alert: (n) => `heure passée pour ${formatNumber(n)}` },
+  appointments_to_confirm: { label: 'Rendez-vous de demain à confirmer', one: 'Rendez-vous de demain à confirmer', to: () => '/rendez-vous/appels' },
+  follow_ups: { label: 'Contrôles à programmer', one: 'Contrôle à programmer', to: () => '/rendez-vous/controles', alert: late },
+  vitals_waiting: { label: 'Patients qui attendent les constantes', one: 'Patient qui attend les constantes', to: () => '/file-attente', alert: urgent },
+  to_admit: { label: 'Patients à installer dans un lit', one: 'Patient à installer dans un lit', to: () => '/hospitalisation', alert: urgent },
+  beds_to_clean: { label: 'Lits à nettoyer', one: 'Lit à nettoyer', to: () => '/hospitalisation' },
+  triage_waiting: { label: 'Patients des urgences à trier', one: 'Patient des urgences à trier', to: () => '/urgences' },
+  emergency_cares: { label: 'Soins des urgences à faire', one: 'Soin des urgences à faire', to: () => '/urgences' },
+  overdue_cares: { label: 'Soins d’hospitalisation en retard', one: 'Soin d’hospitalisation en retard', to: (id) => `/hospitalisation/plan-de-soins${id ? `?service=${id}` : ''}`, alert: () => 'à faire ou à noter' },
+  identity_pending: { label: 'Patients inconnus à identifier', one: 'Patient inconnu à identifier', to: () => '/urgences' },
+  cashier_waiting: { label: 'Patients qui attendent à la caisse', one: 'Patient qui attend à la caisse', to: () => '/file-attente', alert: urgent },
+  to_bill: { label: 'Actes et séjours à facturer', one: 'Acte ou séjour à facturer', to: () => '/caisse' },
+  cash_payouts: { label: 'Remises d’espèces à faire', one: 'Remise d’espèces à faire', to: () => '/caisse' },
+  consultation_waiting: { label: 'Patients en attente de consultation', one: 'Patient en attente de consultation', to: () => '/file-attente', alert: urgent },
+  my_appointments: { label: 'Mes rendez-vous restants aujourd’hui', one: 'Mon rendez-vous restant aujourd’hui', to: () => '/rendez-vous' },
+  drafts: { label: 'Mes consultations à signer', one: 'Ma consultation à signer', to: (id) => (id ? `/consultations/${id}` : '/consultations'), alert: (n) => `${formatNumber(n)} depuis plus de 24 h` },
+  lab_results: { label: 'Résultats de laboratoire à lire', one: 'Résultat de laboratoire à lire', to: () => '/laboratoire', alert: urgent },
+  imaging_results: { label: 'Comptes rendus de radiologie à lire', one: 'Compte rendu de radiologie à lire', to: () => '/radiologie/a-voir', alert: urgent },
+  emergency_waiting: { label: 'Patients en attente aux urgences', one: 'Patient en attente aux urgences', to: () => '/urgences', alert: (n) => `délai dépassé pour ${formatNumber(n)}` },
+  verbal_orders: { label: 'Ordres oraux à confirmer', one: 'Ordre oral à confirmer', to: (id) => (id ? `/urgences/${id}` : '/urgences') },
 }
 
 /** Ligne sous le compteur : le retard ou l'urgence, sinon la répartition par couleur, sinon rien. */
 export function taskNote(task: DashboardTask): string {
   return task.value > 0 && task.alert > 0 ? (TASKS[task.key]?.alert?.(task.alert) ?? '') : ''
+}
+
+/** « 3 Maternité · 1 Médecine », seulement s'il y a plusieurs services ; sinon le nom du service. */
+export function splitText(split: DashboardTask['split'] = []): string {
+  return split.length === 1 ? split[0].name : split.map((s) => `${formatNumber(s.value)}\u00a0${s.name}`).join(' · ')
 }
 
 const LEVEL_COLORS: Record<number, string> = { 1: 'rouge', 2: 'orange', 3: 'jaune', 4: 'vert', 5: 'bleu' }
@@ -178,6 +185,9 @@ export function axisTop(max: number): number {
 // -----------------------------------------------------------------------------
 const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: DEMO_TIMEZONE })
 const day = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: DEMO_TIMEZONE })
+
+/** « 09:05 » */
+export const clock = (iso: string) => time.format(new Date(iso))
 
 export function shiftText(shift: { starts_at: string; ends_at: string }, now: Date = new Date()): string {
   const start = new Date(shift.starts_at)

@@ -15,7 +15,7 @@ function describe(point: Chart['points'][number], text: ChartText): string {
 function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
   const top = axisTop(Math.max(...chart.points.map((p) => total(p.values))))
   // Une étiquette sur deux quand les colonnes sont serrées, en gardant toujours la dernière.
-  const step = chart.points.length > 8 ? 2 : 1
+  const crowded = chart.points.length > 8
   return (
     <div className="flex gap-2">
       <div aria-hidden="true" className="flex h-40 flex-col justify-between text-right text-xs leading-none text-slate-600 tabular-nums">
@@ -45,8 +45,11 @@ function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
         </div>
         <div aria-hidden="true" className="mt-1.5 flex text-xs text-slate-600">
           {chart.points.map((p, i) => (
-            <span key={String(p.label)} className="flex-1 text-center whitespace-nowrap">
-              {(chart.points.length - 1 - i) % step === 0 && tickName(p, text.axis)}
+            <span key={String(p.label)} className="flex w-0 flex-1 justify-center whitespace-nowrap">
+              {(!crowded || (chart.points.length - 1 - i) % 2 === 0) && (
+                // Très étroit : une étiquette sur quatre.
+                <span className={crowded && (chart.points.length - 1 - i) % 4 !== 0 ? 'max-sm:hidden' : ''}>{tickName(p, text.axis)}</span>
+              )}
             </span>
           ))}
         </div>
@@ -58,7 +61,7 @@ function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
 function Bars({ chart, text }: { chart: Chart; text: ChartText }) {
   const max = Math.max(...chart.points.map((p) => p.values[0]), 1)
   return (
-    <ul className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2.5 text-sm">
+    <ul className="grid grid-cols-[minmax(0,auto)_minmax(6rem,1fr)] items-center gap-x-3 gap-y-2.5 text-sm">
       {chart.points.map((p) => (
         <li key={String(p.label)} className="col-span-2 grid grid-cols-subgrid items-center">
           <span className="text-slate-700">{pointName(p, text.axis)}</span>
@@ -77,7 +80,7 @@ export function DashboardChart({ chart }: { chart: Chart }) {
   if (!text) return null
   const isEmpty = chart.points.every((p) => total(p.values) === 0)
   return (
-    <section aria-labelledby="graphique" className="rounded-sm border border-slate-200 p-4">
+    <section aria-labelledby="graphique" className="min-w-0 rounded-sm border border-slate-200 p-4">
       <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h3 id="graphique" className="font-semibold text-slate-900">{text.title}</h3>
         {!isEmpty && text.series.length > 1 && (
