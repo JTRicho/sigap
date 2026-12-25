@@ -17,6 +17,10 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
 })
+vi.mock('./services/payrollService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/payrollService')>()
+  return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))
+})
 vi.mock('./services/hrService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/hrService')>()
   return Object.fromEntries(Object.entries(original).map(([name, value]) => [name, typeof value === 'function' ? vi.fn() : value]))

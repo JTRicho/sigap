@@ -4,6 +4,7 @@ import { Hint, Loaded } from '@/modules/accounting/components/Parts'
 import { ContractList } from '../components/ContractList'
 import { IdentityFacts } from '../components/IdentityFacts'
 import { HrPage, Section } from '../components/Parts'
+import { PayslipList } from '../components/PayslipList'
 import { Qualifications } from '../components/Qualifications'
 import { useContracts, useDirectory, useOwnEmployee } from '../hooks/useHr'
 import type { Employee } from '../types'
@@ -20,6 +21,7 @@ function OwnRecord({ employee: e }: { employee: Employee }) {
       </p>
       <Section id="identite" title="Identité et coordonnées"><IdentityFacts employee={e} /></Section>
       <Section id="contrats" title="Mes contrats"><Loaded query={contracts}>{(rows) => <ContractList contracts={rows} />}</Loaded></Section>
+      <PayslipList employeeId={e.id} title="Mes bulletins de paie" />
       <Qualifications employeeId={e.id} canManage={false} />
     </div>
   )

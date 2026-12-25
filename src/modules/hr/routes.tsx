@@ -9,6 +9,10 @@ import { HirePage } from './pages/HirePage'
 import { LeavePage } from './pages/LeavePage'
 import { OvertimePage } from './pages/OvertimePage'
 import { OwnPage } from './pages/OwnPage'
+import { PayrollPage } from './pages/PayrollPage'
+import { PayrollRatesPage } from './pages/PayrollRatesPage'
+import { PayrollRunPage } from './pages/PayrollRunPage'
+import { PayslipPage } from './pages/PayslipPage'
 import { PlanningPage } from './pages/PlanningPage'
 import { ProposalsPage } from './pages/ProposalsPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -34,6 +38,11 @@ export const hrRoutes: RouteObject = {
     { path: 'dossiers/nouveau', element: <RequirePermission anyOf={['hr.manage']} what="la création des dossiers"><HirePage /></RequirePermission> },
     { path: 'dossiers/:employeeId', element: <RequirePermission anyOf={['hr.view', 'hr.view_salary']} what={RECORDS}><EmployeePage /></RequirePermission> },
     { path: 'contrats', element: <RequirePermission anyOf={['hr.view_salary']} what="les contrats"><ProposalsPage /></RequirePermission> },
+    // Son propre bulletin s'ouvre sans autre droit : la base ne donne que celui-là.
+    { path: 'bulletins/:payslipId', element: <PayslipPage /> },
+    { path: 'paie', element: <RequirePermission anyOf={['hr.view_salary']} what="la paie"><PayrollPage /></RequirePermission> },
+    { path: 'paie/taux', element: <RequirePermission anyOf={['hr.view_salary']} what="la paie"><PayrollRatesPage /></RequirePermission> },
+    { path: 'paie/:runId', element: <RequirePermission anyOf={['hr.view_salary']} what="la paie"><PayrollRunPage /></RequirePermission> },
     { path: 'alertes', element: <RequirePermission anyOf={['hr.view']} what={RECORDS}><AlertsPage /></RequirePermission> },
     { path: 'reglages', element: <RequirePermission anyOf={['hr.view']} what="les réglages du personnel"><SettingsPage /></RequirePermission> },
   ],
