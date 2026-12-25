@@ -31,10 +31,10 @@ function Columns({ chart, text }: { chart: Chart; text: ChartText }) {
           <ul className="absolute inset-0 flex">
             {chart.points.map((p, index) => (
               <li key={String(p.label)} tabIndex={0} aria-label={describe(p, text)}
-                className={`group relative flex h-full flex-1 gap-0.5 outline-none ${text.grouped ? 'items-end justify-center px-[10%]' : 'flex-col-reverse items-center'}`}>
+                className={`group relative flex h-full flex-1 gap-0.5 outline-none ${text.grouped ? 'items-end justify-center' : 'flex-col-reverse items-center'}`}>
                 {p.values.map((v, i) => v > 0 && (
                   <span key={text.series[i]} style={{ height: `${(v / top) * 100}%` }}
-                    className={`max-w-6 shrink ${SERIES[i]} ${text.grouped ? 'w-1/2' : 'w-3/5'} ${text.grouped || p.values.slice(i + 1).every((x) => x === 0) ? 'rounded-t-sm' : ''} group-hover:brightness-90 group-focus-visible:outline-2 group-focus-visible:outline-slate-900`} />
+                    className={`max-w-6 shrink ${SERIES[i]} ${text.grouped ? 'w-2/5' : 'w-3/5'} ${text.grouped || p.values.slice(i + 1).every((x) => x === 0) ? 'rounded-t-sm' : ''} group-hover:brightness-90 group-focus-visible:outline-2 group-focus-visible:outline-slate-900`} />
                 ))}
                 <span aria-hidden="true"
                   className={`pointer-events-none absolute top-0 z-10 hidden rounded-sm bg-slate-900 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block group-focus-visible:block ${

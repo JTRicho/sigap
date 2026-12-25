@@ -45,6 +45,11 @@ select throws_ok($$select public.dashboard(pg_temp.fac(), 'CAISSIER')$$, '42501'
 select throws_ok($$select public.dashboard(pg_temp.fac(), 'NIMPORTE')$$, '42501', null, 'profil inconnu refusé');
 select is(public.dashboard(pg_temp.fac()) ->> 'role', 'AGENT_ACCUEIL', 'le profil de la personne par défaut');
 select is(public.dashboard(pg_temp.fac(), 'AGENT_ACCUEIL') ->> 'role', 'AGENT_ACCUEIL', 'ou celui demandé');
+-- Tous les profils actuels en ont un : un rôle ajouté plus tard n'en a pas encore.
+reset role;
+insert into public.roles (code, name) values ('NOUVEAU_ROLE', 'Nouveau rôle');
+update public.user_roles set role_id = (select id from public.roles where code = 'NOUVEAU_ROLE') where user_id = pg_temp.usr(9);
+set local role authenticated;
 select pg_temp.login(9);
 select is(public.dashboard(pg_temp.fac()) ->> 'role', null, 'profil sans tableau de bord : rien, sans erreur');
 select is(jsonb_array_length(public.dashboard(pg_temp.fac()) -> 'tasks'), 0, 'et aucun compteur');

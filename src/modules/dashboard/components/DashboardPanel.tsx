@@ -41,7 +41,7 @@ function FigureTile({ figure }: { figure: DashboardFigure }) {
       <dt className="text-sm leading-snug text-slate-600">{text.label}</dt>
       <dd className={`mt-1 ${figure.value === null ? 'text-sm text-slate-600' : 'text-2xl leading-tight font-semibold text-slate-900'}`}>
         {figure.value === null ? (text.empty ?? 'Aucun cas') : text.unit === 'fcfa' ? (
-          <span><span className="whitespace-nowrap">{formatNumber(Math.round(figure.value))}</span> <span className="text-sm font-medium">FCFA</span></span>
+          <span className="text-xl"><span className="whitespace-nowrap">{formatNumber(Math.round(figure.value))}</span> <span className="text-sm font-medium">FCFA</span></span>
         ) : formatValue(figure.value, text.unit)}
       </dd>
       {note && <dd className="mt-0.5 text-xs text-slate-600">{note}</dd>}
