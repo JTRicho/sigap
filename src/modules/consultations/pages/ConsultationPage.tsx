@@ -11,6 +11,7 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { useTicketAction } from '@/modules/queue/hooks/useQueues'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
 import { AbandonDialog } from '../components/AbandonDialog'
+import { AiReview } from '../components/AiReview'
 import { ConsultationEditor } from '../components/ConsultationEditor'
 import { ConsultationView } from '../components/ConsultationView'
 import { fromDetail, toPayload } from '../components/consultationForm'
@@ -79,6 +80,19 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
     }
   }
 
+  /** Avant une relecture par l'IA : elle lit ce qui est enregistré. */
+  async function saveForReview(): Promise<string | null> {
+    if (inFlight.current) return null
+    if (!dirty) return version
+    inFlight.current = true
+    sign.reset()
+    try {
+      return await saveNow()
+    } finally {
+      inFlight.current = false
+    }
+  }
+
   function handleSave() {
     if (inFlight.current) return
     inFlight.current = true
@@ -121,7 +135,9 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
       values={values}
       onChange={change}
       disabled={busy}
-      footer={
+      footer={<>
+        <AiReview consultationId={id} facilityId={detail.consultation.facility_id} version={version} dirty={dirty} disabled={busy}
+          prepare={saveForReview} />
         <div className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-white py-3">
           {error && !abandoning && (
             <Notice tone="error">
@@ -182,7 +198,7 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
             />
           )}
         </div>
-      }
+      </>}
     />
   )
 }

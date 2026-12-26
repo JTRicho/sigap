@@ -1,0 +1,123 @@
+-- Relecture d'une consultation par l'IA : activation, droits, contenu sans identité, réponse, avis du médecin.
+begin;
+create extension if not exists pgtap with schema extensions;
+set search_path = public, extensions;
+
+select plan(33);
+
+create function pg_temp.login(p_n int) returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', '00000000-0000-4000-8000-0000000' || lpad(p_n::text, 5, '0'), 'role', 'authenticated')::text, true)
+$$;
+create function pg_temp.pid() returns uuid language sql security definer as $$ select id from public.patients where last_name = 'DOSSOU' $$;
+create function pg_temp.cons() returns public.consultations language sql security definer as $$
+  select c.* from public.consultations c where c.patient_id = pg_temp.pid() order by c.created_at desc limit 1
+$$;
+create function pg_temp.review() returns public.consultation_reviews language sql security definer as $$
+  select r.* from public.consultation_reviews r where r.consultation_id = (pg_temp.cons()).id order by r.requested_at desc, r.status = 'PENDING' desc limit 1
+$$;
+create function pg_temp.remark(p_position int) returns uuid language sql security definer as $$
+  select k.id from public.consultation_review_remarks k where k.review_id = (pg_temp.review()).id and k.position = p_position
+$$;
+create function pg_temp.ask() returns jsonb language sql as $$
+  select public.request_consultation_review((pg_temp.cons()).id, (pg_temp.cons()).updated_at)
+$$;
+create temp table asked (body jsonb);
+grant all on asked to authenticated;
+do $$
+begin
+  execute (select string_agg(format('grant execute on function %s to authenticated, service_role', p.oid::regprocedure), ';')
+           from pg_proc p where p.pronamespace = pg_my_temp_schema());
+end;
+$$;
+
+-- Une consultation en cours : amoxicilline malgré une allergie à la pénicilline.
+set local role authenticated;
+select pg_temp.login(1002);
+select public.open_encounter(pg_temp.pid(), '00000000-0000-4000-8000-000000000101', 'Toux', 'URGENT',
+                             (select id from public.queues where code = 'CONSULTATION' and facility_id = '00000000-0000-4000-8000-000000000101'));
+select pg_temp.login(1005);
+select public.start_ticket((public.call_ticket((select t.id from public.queue_tickets t where t.patient_id = pg_temp.pid() and t.status = 'WAITING'))).id);
+select public.start_consultation((select t.id from public.queue_tickets t where t.patient_id = pg_temp.pid() and t.status = 'IN_SERVICE'));
+select public.add_patient_allergy(pg_temp.pid(), 'Pénicilline', 'MEDICATION', 'Urticaire', 'SEVERE');
+select public.save_consultation_draft((pg_temp.cons()).id, (pg_temp.cons()).updated_at, 'Toux', 'Fièvre depuis 3 jours', null, null,
+  '[{"free_text": "Bronchite", "diagnosis_type": "PRIMARY"}]',
+  jsonb_build_array(jsonb_build_object('medication_id', (select id from public.medications where code = 'AMOX-500'), 'dosage', '1 gélule')));
+
+-- Éteinte par défaut, et le navigateur ne l'allume pas.
+select throws_ok('select pg_temp.ask()', '22023', 'La relecture par l''IA n''est pas activée dans cet établissement.', 'éteinte par défaut');
+select throws_ok($$insert into public.ai_settings (organization_id, facility_id, consultation_review_enabled)
+                   select organization_id, id, true from public.facilities limit 1$$, '42501', null, 'le navigateur ne règle rien');
+reset role;
+insert into public.ai_settings (organization_id, facility_id, consultation_review_enabled)
+select organization_id, id, true from public.facilities where id = '00000000-0000-4000-8000-000000000101';
+set local role authenticated;
+select is((select consultation_review_enabled from public.ai_settings), true, 'l''écran sait que la relecture est allumée');
+
+-- Droits.
+select pg_temp.login(1002);
+select throws_ok('select pg_temp.ask()', '42501', 'Vous n''avez pas le droit de faire relire une consultation.', 'l''accueil ne fait pas relire');
+select pg_temp.login(1006);
+select throws_ok('select pg_temp.ask()', '42501', 'Seul le médecin qui rédige la consultation peut la faire relire.', 'un confrère non plus');
+select pg_temp.login(1005);
+select throws_ok($$select public.request_consultation_review((pg_temp.cons()).id, now() - interval '1 day')$$, '40001', null, 'version périmée refusée');
+select throws_ok('select public.request_consultation_review(gen_random_uuid(), now())', 'P0002', null, 'consultation inconnue');
+
+-- Contenu.
+select lives_ok('insert into asked select pg_temp.ask()', 'le médecin fait relire son brouillon');
+select is((select body -> 'content' #>> '{consultation,reason}' from asked), 'Toux', 'le motif est transmis');
+select is((select body -> 'content' #>> '{consultation,prescription,0,dosage}' from asked), '1 gélule', 'l''ordonnance est transmise');
+select is((select body -> 'content' #>> '{allergies,known,0,substance}' from asked), 'Pénicilline', 'les allergies sont transmises');
+select is((select body -> 'content' #> '{consultation,diagnoses,0,name}' from asked), '"Bronchite"'::jsonb, 'le diagnostic en clair est transmis');
+select ok((select (body -> 'content' #>> '{patient,age_years}')::int between 0 and 130 from asked), 'l''âge est transmis');
+select ok(not exists (select 1 from asked, public.patients p
+                      where p.id = pg_temp.pid()
+                        and (body ->> 'content' ilike '%' || p.last_name || '%' or body ->> 'content' ilike '%' || p.first_name || '%'
+                             or body ->> 'content' like '%' || p.patient_number || '%' or body ->> 'content' like '%' || p.birth_date || '%'
+                             or body ->> 'content' like '%' || p.id || '%')),
+          'ni nom, ni numéro de dossier, ni date de naissance, ni identifiant');
+select ok((select body -> 'identifiers' ? 'DOSSOU' from asked), 'le nom est rendu à part, pour le masquer dans les textes');
+select throws_ok('select pg_temp.ask()', '22023', 'Une relecture est déjà en cours. Attendez sa réponse.', 'une seule relecture à la fois');
+
+-- Réponse : réservée au serveur.
+select throws_ok($$select public.complete_consultation_review((pg_temp.review()).id, 'x')$$, '42501', null, 'le navigateur n''écrit pas de remarque');
+set local role service_role;
+select lives_ok($$select public.complete_consultation_review((pg_temp.review()).id, 'modele', '[
+  {"kind": "INCONSISTENCY", "section": "PRESCRIPTION", "message": "Amoxicilline malgré une allergie.", "explanation": "Allergie notée."},
+  {"kind": "OMISSION", "section": "PRESCRIPTION", "message": "Durée absente.", "explanation": "Ligne 1."}]')$$, 'le serveur range les remarques');
+select throws_ok($$select public.complete_consultation_review((pg_temp.review()).id, 'modele')$$, 'P0002', null, 'une seule réponse par demande');
+set local role authenticated;
+select is((select count(*)::int from public.consultation_review_remarks), 2, 'le médecin lit ses deux remarques');
+select is((select prescription_id is not null from public.prescription_items limit 1), true, 'l''ordonnance est toujours là');
+select is((pg_temp.cons()).updated_at, (pg_temp.review()).consultation_updated_at, 'la consultation n''a pas été modifiée');
+
+-- Avis du médecin.
+select is((public.decide_review_remark(pg_temp.remark(1), 'ACCEPTED')).decision::text, 'ACCEPTED', 'retenue');
+select is((public.decide_review_remark(pg_temp.remark(1), 'DISMISSED')).decision::text, 'DISMISSED', 'le médecin peut changer d''avis');
+select throws_ok($$select public.decide_review_remark(pg_temp.remark(1), 'PEUT-ETRE')$$, '22023', 'Retenez ou écartez la remarque.', 'deux réponses possibles');
+select throws_ok($$update public.consultation_review_remarks set message = 'x'$$, '42501', null, 'une remarque ne se réécrit pas');
+select pg_temp.login(1006);
+select is((select count(*)::int from public.consultation_review_remarks), 0, 'un confrère ne lit pas les remarques');
+select throws_ok($$select public.decide_review_remark(pg_temp.remark(2), 'ACCEPTED')$$, 'P0002', null, 'ni ne répond à la place du médecin');
+select pg_temp.login(1005);
+
+-- Demande restée sans réponse, limite de dix, signature sans avoir répondu.
+select pg_temp.ask();
+reset role;
+update public.consultation_reviews set requested_at = now() - interval '5 minutes' where status = 'PENDING';
+set local role authenticated;
+select lives_ok('select pg_temp.ask()', 'une demande perdue ne bloque pas la suivante');
+reset role;
+update public.consultation_reviews set status = 'FAILED', completed_at = now(), problem = 'x' where status = 'PENDING';
+insert into public.consultation_reviews (organization_id, facility_id, consultation_id, requested_by, consultation_updated_at, status, completed_at)
+select organization_id, facility_id, id, doctor_id, updated_at, 'DONE', now() from pg_temp.cons(), generate_series(1, 7);
+set local role authenticated;
+select throws_ok('select pg_temp.ask()', '22023', 'Cette consultation a déjà été relue 10 fois.', 'dix relectures au plus');
+select lives_ok('select public.sign_consultation((pg_temp.cons()).id, (pg_temp.cons()).updated_at)', 'signer reste possible sans répondre à tout');
+select throws_ok('select pg_temp.ask()', '22023', 'Seule une consultation en cours de rédaction peut être relue.', 'signée : plus de relecture');
+reset role;
+select throws_ok($$select public.decide_review_remark(k.id, 'ACCEPTED') from public.consultation_review_remarks k where position = 2$$,
+                 '22023', 'Cette consultation n''est plus en cours de rédaction.', 'signée : les avis sont figés');
+
+select * from finish();
+rollback;

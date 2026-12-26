@@ -452,6 +452,7 @@
   // Ces deux fonctions vérifient elles-mêmes l'appelant : mot de passe partagé, signature de Meta.
   "functions": {
     "send-reminders": { "verify_jwt": false },
+    "review-consultation": { "verify_jwt": false },
     "whatsapp-webhook": { "verify_jwt": false }
   },
 

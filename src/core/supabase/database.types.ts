@@ -573,6 +573,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"ai_settings": {
+                  Row: {
+                    "consultation_review_enabled": boolean,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "consultation_review_enabled"?: boolean,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "consultation_review_enabled"?: boolean,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "ai_settings_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "ai_settings_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"allowance_types": {
                   Row: {
                     "created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
@@ -1728,6 +1754,70 @@ isOneToOne: false
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"consultation_review_remarks": {
+                  Row: {
+                    "decided_at": string | null,"decided_by": string | null,"decision": string | null,"explanation": string,"facility_id": string,"id": string,"kind": string,"message": string,"organization_id": string,"position": number,"review_id": string,"section": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "decided_at"?: string | null,"decided_by"?: string | null,"decision"?: string | null,"explanation": string,"facility_id": string,"id"?: string,"kind": string,"message": string,"organization_id": string,"position": number,"review_id": string,"section": string
+                  }
+                  Update: {
+                    "decided_at"?: string | null,"decided_by"?: string | null,"decision"?: string | null,"explanation"?: string,"facility_id"?: string,"id"?: string,"kind"?: string,"message"?: string,"organization_id"?: string,"position"?: number,"review_id"?: string,"section"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "consultation_review_remarks_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultation_review_remarks_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultation_review_remarks_review"
+      columns: ["review_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "consultation_reviews"
+      referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
+                },"consultation_reviews": {
+                  Row: {
+                    "completed_at": string | null,"consultation_id": string,"consultation_updated_at": string,"facility_id": string,"id": string,"model": string | null,"organization_id": string,"problem": string | null,"requested_at": string,"requested_by": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "completed_at"?: string | null,"consultation_id": string,"consultation_updated_at": string,"facility_id": string,"id"?: string,"model"?: string | null,"organization_id": string,"problem"?: string | null,"requested_at"?: string,"requested_by": string,"status"?: string
+                  }
+                  Update: {
+                    "completed_at"?: string | null,"consultation_id"?: string,"consultation_updated_at"?: string,"facility_id"?: string,"id"?: string,"model"?: string | null,"organization_id"?: string,"problem"?: string | null,"requested_at"?: string,"requested_by"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "consultation_reviews_consultation"
+      columns: ["consultation_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "consultation_reviews_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultation_reviews_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -9278,6 +9368,9 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"complete_consultation_review":
+{ Args: { "p_model": string,"p_problem"?: string,"p_remarks"?: Json,"p_review_id": string }; Returns: undefined
+                           },
 "complete_safety_check":
 { Args: { "p_completed_at"?: string,"p_items": Json,"p_notes"?: string,"p_phase": string,"p_surgery_id": string }; Returns: {
               "completed_at": string,
@@ -10216,6 +10309,27 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "purchase_requests"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"decide_review_remark":
+{ Args: { "p_decision": string,"p_remark_id": string }; Returns: {
+              "decided_at": string | null,
+"decided_by": string | null,
+"decision": string | null,
+"explanation": string,
+"facility_id": string,
+"id": string,
+"kind": string,
+"message": string,
+"organization_id": string,
+"position": number,
+"review_id": string,
+"section": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "consultation_review_remarks"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -13075,6 +13189,9 @@ isOneToOne: false
       } },
 "request_assets_in_service":
 { Args: { "p_date": string,"p_ids": (string)[] }; Returns: number
+                           },
+"request_consultation_review":
+{ Args: { "p_consultation_id": string,"p_expected_updated_at": string }; Returns: Json
                            },
 "request_delivery_waiver":
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
