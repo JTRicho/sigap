@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(41);
+select plan(47);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true)
@@ -60,7 +60,7 @@ select throws_ok($$select pg_temp.abandon('DOSSOU', repeat('x', 501))$$, '22023'
                  'Motif de l''abandon : 500 caractères au plus.', 'motif trop long refusé');
 select throws_ok($$select pg_temp.abandon('DOSSOU', 'Parti', 'AUTRE')$$, '22023', 'Indiquez ce que devient le patient.',
                  'suite inconnue refusée');
-select throws_ok($$select public.abandon_consultation((pg_temp.cons('DOSSOU')).id, now() - interval '1 day', 'Parti')$$, '40001',
+select throws_ok($$select public.abandon_consultation((pg_temp.cons('DOSSOU')).id, now() - interval '1 day', 'Parti', 'END')$$, '40001',
                  'Cette consultation a été modifiée entre-temps (autre onglet ou autre poste). Rechargez-la.',
                  'modification concurrente refusée');
 select pg_temp.login('00000000-0000-4000-8000-000000001006');
@@ -79,13 +79,13 @@ select is(array[(pg_temp.cons('DOSSOU')).status::text, (pg_temp.cons('DOSSOU')).
 select is((pg_temp.enc('DOSSOU')).status::text, 'OPEN', 'la venue continue');
 select is((select array[t.status::text, t.no_show_count::text] from public.queue_tickets t where t.id = pg_temp.tid('DOSSOU')),
           array['WAITING', '0'], 'le patient attend de nouveau, sans être compté absent');
-select throws_ok($$select pg_temp.abandon('DOSSOU')$$, '22023', 'Cette consultation est déjà abandonnée.', 'pas de double abandon');
+select throws_ok($$select pg_temp.abandon('DOSSOU')$$, '22023', 'Cette consultation a été abandonnée : elle ne se modifie plus.', 'pas de double abandon');
 select throws_ok($$select public.save_consultation_draft((pg_temp.cons('DOSSOU')).id, (pg_temp.cons('DOSSOU')).updated_at, 'x')$$,
-                 '22023', null, 'une consultation abandonnée ne se modifie plus');
+                 '22023', 'Cette consultation a été abandonnée : elle ne se modifie plus.', 'une consultation abandonnée ne se modifie plus');
 select throws_ok($$select public.sign_consultation((pg_temp.cons('DOSSOU')).id, (pg_temp.cons('DOSSOU')).updated_at)$$,
-                 '22023', null, 'elle ne se signe plus');
+                 '22023', 'Cette consultation a été abandonnée : elle ne se modifie plus.', 'elle ne se signe plus');
 select throws_ok($$select public.add_consultation_addendum((pg_temp.cons('DOSSOU')).id, 'x')$$,
-                 '22023', null, 'elle ne reçoit pas d''avenant');
+                 '22023', 'Cette consultation a été abandonnée : elle ne se modifie plus.', 'elle ne reçoit pas d''avenant');
 
 -- Verrou en base
 reset role;
@@ -136,9 +136,33 @@ select lives_ok($$select pg_temp.arrive('TOSSOU')$$, 'consultation de TOSSOU ouv
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
 select lives_ok($$select public.cancel_encounter((pg_temp.enc('TOSSOU')).id, 'Parti')$$, 'venue annulée par l''accueil');
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
-select lives_ok($$select pg_temp.abandon('TOSSOU', 'Parti avant l''examen', 'REQUEUE')$$, 'brouillon oublié abandonné');
+select throws_ok($$select pg_temp.abandon('TOSSOU', 'Parti avant l''examen', 'REQUEUE')$$, '22023',
+                 'Cette venue est déjà terminée ou annulée : pour être revu, le patient repasse par l''accueil.',
+                 'pas de faux retour dans la file');
+select lives_ok($$select pg_temp.abandon('TOSSOU', 'Parti avant l''examen')$$, 'brouillon oublié abandonné');
 select is(array[(pg_temp.enc('TOSSOU')).status::text, (pg_temp.cons('TOSSOU')).status::text], array['CANCELLED', 'ABANDONED'],
           'la venue reste annulée');
+
+-- Remis en attente, puis appelé par un confrère : seul le brouillon est abandonné.
+select lives_ok($$select pg_temp.arrive('TOSSOU')$$, 'TOSSOU revient');
+select public.requeue_ticket(pg_temp.tid('TOSSOU'));
+select pg_temp.login('00000000-0000-4000-8000-000000001006');
+select public.start_ticket((public.call_ticket(pg_temp.tid('TOSSOU'))).id);
+select pg_temp.login('00000000-0000-4000-8000-000000001005');
+select lives_ok($$select pg_temp.abandon('TOSSOU', 'Vu par un confrère')$$, 'brouillon abandonné');
+select is((select array[t.status::text, t.called_by::text, (pg_temp.enc('TOSSOU')).status::text]
+           from public.queue_tickets t where t.id = pg_temp.tid('TOSSOU')),
+          array['IN_SERVICE', '00000000-0000-4000-8000-000000001006', 'OPEN'], 'le passage chez le confrère continue');
+select pg_temp.login('00000000-0000-4000-8000-000000001006');
+select lives_ok($$select public.start_consultation(pg_temp.tid('TOSSOU'))$$, 'le confrère ouvre sa consultation');
+reset role;
+select throws_ok($$select public.request_lab_order(p_patient_id => c.patient_id, p_facility_id => c.facility_id,
+                     p_test_ids => array(select id from public.lab_tests where is_active limit 1), p_consultation_id => c.id)
+                   from public.consultations c where c.status = 'ABANDONED' and c.patient_id = pg_temp.pid('TOSSOU') limit 1$$, '22023',
+                 'Cette consultation a été abandonnée : demandez les examens depuis le dossier du patient.',
+                 'pas d''examens pour une consultation abandonnée');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-8000-000000001005');
 
 -- Une consultation signée ne s'abandonne pas.
 select lives_ok($$select pg_temp.arrive('ADJOVI')$$, 'ADJOVI revient');

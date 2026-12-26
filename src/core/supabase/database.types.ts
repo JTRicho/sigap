@@ -7188,7 +7188,7 @@ isOneToOne: false
           }
           Functions: {
             "abandon_consultation":
-{ Args: { "p_consultation_id": string,"p_expected_updated_at": string,"p_next"?: string,"p_reason": string }; Returns: {
+{ Args: { "p_consultation_id": string,"p_expected_updated_at": string,"p_next": string,"p_reason": string }; Returns: {
               "abandon_reason": string | null,
 "abandoned_at": string | null,
 "abandoned_by": string | null,

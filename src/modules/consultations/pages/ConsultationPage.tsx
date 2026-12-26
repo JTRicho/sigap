@@ -175,6 +175,8 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
               consultationId={id}
               version={version}
               saveFirst={dirty ? saveNow : undefined}
+              saveError={save.error as ServiceError | null}
+              onReload={() => { setAbandoning(false); onReload() }}
               onClose={() => { save.reset(); setAbandoning(false) }}
               onDone={() => { if (ticketId) navigate('/file-attente', { replace: true }) }}
             />

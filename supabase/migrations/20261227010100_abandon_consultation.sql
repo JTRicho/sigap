@@ -81,6 +81,53 @@ begin
 end;
 $$;
 
+-- Un seul endroit pour refuser toute écriture (saisie, signature, reprise, avenant) après un abandon.
+create or replace function app.lock_consultation(p_consultation_id uuid, p_permission text, p_denied text)
+returns public.consultations
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_row public.consultations;
+begin
+  select c.* into v_row from public.consultations c
+  where c.id = p_consultation_id and c.organization_id = app.current_organization_id();
+  if not found then
+    raise exception 'Cette consultation est introuvable.' using errcode = 'P0002';
+  end if;
+  if v_row.facility_id not in (select app.current_facility_ids())
+     or not app.has_permission(p_permission, v_row.facility_id) then
+    raise exception '%', p_denied using errcode = '42501';
+  end if;
+  select c.* into v_row from public.consultations c where c.id = p_consultation_id for update;
+  if v_row.status = 'ABANDONED' then
+    raise exception 'Cette consultation a été abandonnée : elle ne se modifie plus.' using errcode = '22023';
+  end if;
+  return v_row;
+end;
+$$;
+
+-- Un onglet resté ouvert ne demande plus d'examens pour une consultation abandonnée.
+create or replace function app.check_order_consultation()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.consultations c where c.id = new.consultation_id and c.status = 'ABANDONED') then
+    raise exception 'Cette consultation a été abandonnée : demandez les examens depuis le dossier du patient.'
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_order_consultation() from public;
+create trigger check_consultation before insert on public.lab_orders
+  for each row when (new.consultation_id is not null) execute function app.check_order_consultation();
+create trigger check_consultation before insert on public.imaging_orders
+  for each row when (new.consultation_id is not null) execute function app.check_order_consultation();
+
 -- -----------------------------------------------------------------------------
 -- abandon_consultation
 -- -----------------------------------------------------------------------------
@@ -88,7 +135,7 @@ create or replace function public.abandon_consultation(
   p_consultation_id     uuid,
   p_expected_updated_at timestamptz,
   p_reason              text,
-  p_next                text default 'END'
+  p_next                text
 )
 returns public.consultations
 language plpgsql
@@ -100,14 +147,13 @@ declare
   v_encounter public.encounters;
   v_ticket    public.queue_tickets;
   v_reason    text;
+  v_elsewhere boolean;
 begin
   v_encounter := app.lock_consultation_encounter(p_consultation_id);
   v_row := app.lock_consultation(p_consultation_id, 'consultation.create',
                                  'Vous n''avez pas le droit d''abandonner une consultation.');
   if v_row.status = 'SIGNED' then
     raise exception 'Cette consultation est signée : elle ne s''abandonne plus, ajoutez un avenant.' using errcode = '22023';
-  elsif v_row.status = 'ABANDONED' then
-    raise exception 'Cette consultation est déjà abandonnée.' using errcode = '22023';
   end if;
   if v_row.doctor_id <> auth.uid() then
     raise exception 'Cette consultation est rédigée par un autre médecin : reprenez-la d''abord.' using errcode = '42501';
@@ -129,13 +175,26 @@ begin
       using errcode = '22023';
   end if;
 
+  if v_encounter.status <> 'OPEN' and p_next = 'REQUEUE' then
+    raise exception 'Cette venue est déjà terminée ou annulée : pour être revu, le patient repasse par l''accueil.'
+      using errcode = '22023';
+  end if;
+
   if v_encounter.status = 'OPEN' then
-    -- Le passage en cours au poste du médecin (un seul par venue).
+    -- Le passage en cours de la venue (un seul à la fois).
     select t.* into v_ticket from public.queue_tickets t
     where t.encounter_id = v_encounter.id and t.status in ('WAITING', 'CALLED', 'IN_SERVICE')
     order by t.created_at desc limit 1
     for update;
-    if p_next = 'REQUEUE' then
+    -- Un confrère s'occupe déjà du patient, ou il est à un autre poste (constantes, caisse) : seul le
+    -- brouillon est abandonné, le passage et la venue continuent.
+    v_elsewhere := v_ticket.id is not null
+      and ((v_ticket.status in ('CALLED', 'IN_SERVICE') and v_ticket.called_by is distinct from auth.uid())
+           or not exists (select 1 from public.queues q
+                          where q.id = v_ticket.queue_id and q.serve_permission = 'consultation.create'));
+    if v_elsewhere then
+      null;
+    elsif p_next = 'REQUEUE' then
       if v_ticket.id is null then
         raise exception 'Ce patient n''est plus dans la file d''attente : terminez sa venue.' using errcode = '22023';
       end if;

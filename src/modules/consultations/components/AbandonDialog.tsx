@@ -15,12 +15,16 @@ interface Props {
   version: string
   /** Saisie pas encore enregistrée : on l'enregistre d'abord, pour la garder dans le dossier. Null si refusé. */
   saveFirst?: () => Promise<string | null>
+  /** Refus de cet enregistrement. */
+  saveError?: ServiceError | null
+  /** Version périmée : relire la consultation (la saisie non enregistrée est perdue). */
+  onReload: () => void
   onClose: () => void
   onDone: () => void
 }
 
 /** Abandon d'une consultation : motif obligatoire, puis ce que devient le patient. */
-export function AbandonDialog({ consultationId, version, saveFirst, onClose, onDone }: Props) {
+export function AbandonDialog({ consultationId, version, saveFirst, saveError, onReload, onClose, onDone }: Props) {
   const abandon = useAbandon(consultationId)
   const [reason, setReason] = useState('')
   const [next, setNext] = useState<AbandonNext | ''>('')
@@ -31,6 +35,7 @@ export function AbandonDialog({ consultationId, version, saveFirst, onClose, onD
   const inFlight = useRef(false)
   const reasonId = useId()
   const error = abandon.error as ServiceError | null
+  const stale = [error?.code, unsaved ? saveError?.code : undefined].some((c) => c === '40001' || c === '42501')
 
   async function submit(keepTyping: boolean) {
     if (inFlight.current) return
@@ -38,6 +43,7 @@ export function AbandonDialog({ consultationId, version, saveFirst, onClose, onD
     if (next === '') return setMissing('Indiquez ce que devient le patient.')
     setMissing(null)
     setUnsaved(false)
+    abandon.reset()
     inFlight.current = true
     setBusy(true)
     try {
@@ -85,10 +91,11 @@ export function AbandonDialog({ consultationId, version, saveFirst, onClose, onD
           Les examens déjà demandés restent valables. Un remboursement se demande au directeur financier.
         </p>
         {(missing ?? error) && <p role="alert" className="text-sm text-red-800">{missing ?? error?.message}</p>}
+        {stale && <Button variant="outline" disabled={busy} onClick={onReload}>Recharger la consultation</Button>}
         {unsaved && (
           <div role="alert" className="space-y-2 rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-            <p>Vos dernières saisies n’ont pas pu être enregistrées, donc la consultation n’est pas abandonnée.</p>
-            <Button variant="outline" disabled={busy} onClick={() => void submit(false)}>Abandonner sans ces saisies</Button>
+            <p>Vos dernières saisies n’ont pas pu être enregistrées, donc la consultation n’est pas abandonnée.{saveError && ` ${saveError.message}`}</p>
+            {!stale && <Button variant="outline" disabled={busy} onClick={() => void submit(false)}>Abandonner sans ces saisies</Button>}
           </div>
         )}
         <div className="flex flex-wrap gap-2">

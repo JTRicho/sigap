@@ -29,6 +29,11 @@ export function Dialog({ title, onClose, locked = false, size = 'md', color, chi
     return () => { if (before instanceof HTMLElement && before.isConnected) before.focus() }
   }, [])
 
+  // Un bouton désactivé pendant l'envoi perd le clavier : on le ramène dans la fenêtre.
+  useEffect(() => {
+    if (!locked && box.current && !box.current.contains(document.activeElement)) box.current.focus()
+  }, [locked])
+
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Escape') {
       e.stopPropagation()
