@@ -27,6 +27,7 @@ set local session_replication_role = replica;
 delete from public.patient_allergies;
 delete from public.patient_history_items;
 delete from public.patient_treatments;
+delete from public.patient_medical_summaries;
 set local session_replication_role = origin;
 delete from public.patients;
 

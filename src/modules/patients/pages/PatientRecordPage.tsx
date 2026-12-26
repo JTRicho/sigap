@@ -126,7 +126,7 @@ export function PatientRecordPage() {
           {canViewMedical && <PatientAllergiesLine patientId={patient.id} />}
           {canViewMedical && <RecordTabs patientId={patient.id} current={tab} />}
           {show('administratif') && <PatientInsuranceCard patient={patient} pending={pendingCard} />}
-          {show('resume') && <MedicalSummarySections patientId={patient.id} />}
+          {show('resume') && <MedicalSummarySections key={patient.id} patientId={patient.id} />}
           {show('resume') && !deceased && <PatientEmergencyCard patientId={patient.id} />}
           {show('resume') && patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
           {show('administratif') && <PatientAppointmentsCard patientId={patient.id} deceased={deceased} />}

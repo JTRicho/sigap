@@ -106,21 +106,20 @@ select pg_temp.login(2);
 select is((select count(*)::int from public.patient_allergies), 0, 'l''accueil ne voit aucune allergie');
 select is((select count(*)::int from public.patient_history_items), 0, 'ni aucun antécédent');
 
--- Reprise dans un nouveau séjour et un passage aux urgences ---------------------------------------
+-- Écrit ailleurs : aux urgences, sans toucher au résumé ------------------------------------------
+select lives_ok($$select public.register_emergency_arrival(p_patient_id => pg_temp.pid('AGOSSOU'), p_facility_id => '00000000-0000-4000-8000-000000000101',
+                    p_arrival_mode => 'WALK_IN', p_reason => 'fièvre', p_allergies => 'Iode')$$, 'l''accueil des urgences note une allergie');
+select pg_temp.login(15);
+select is((select source || ':' || content || ':' || says_none from public.patient_medical_mentions(pg_temp.pid('AGOSSOU')) where topic = 'ALLERGIES'),
+          'EMERGENCY:Iode:false', 'elle est signalée à ceux qui lisent le résumé');
 reset role;
-select is(app.patient_allergies_text(pg_temp.pid('DOSSOU')), 'Pénicilline (grave)', 'texte repris dans les séjours');
-select is(app.patient_allergies_text(pg_temp.pid('AGOSSOU')), null, 'rien à reprendre si la question n''a pas été posée');
-set local role authenticated;
-select pg_temp.login(2);
-select lives_ok($$select public.register_emergency_arrival(p_patient_id => pg_temp.pid('DOSSOU'), p_facility_id => '00000000-0000-4000-8000-000000000101',
-                    p_arrival_mode => 'WALK_IN', p_reason => 'fièvre')$$, 'arrivée aux urgences sans allergie écrite');
-reset role;
-select is((select allergies::text from public.emergency_visits where patient_id = pg_temp.pid('DOSSOU') order by created_at desc limit 1),
-          'Pénicilline (grave)', 'le passage aux urgences reçoit l''allergie du dossier');
 
 -- Verrous --------------------------------------------------------------------------------------
 select throws_ok($$delete from public.patient_allergies$$, '22023', null, 'une allergie ne s''efface pas');
 select throws_ok($$update public.patient_allergies set substance = 'x'$$, '22023', null, 'une allergie ne se réécrit pas');
+select throws_ok($$delete from public.patient_medical_summaries$$, '22023', null, 'une réponse « aucun » ne s''efface pas');
+select ok((select count(*) from public.audit_logs where table_name = 'patient_medical_summaries' and record_id = pg_temp.pid('DOSSOU')::text) >= 2,
+          'la réponse « aucune connue » puis son retrait restent au journal');
 select ok((select bool_and(says) from (select app.says_none(t) as says from unnest(array['Aucune', 'aucune allergie connue', 'Néant.', 'RAS', 'aucun traitement en cours']) t) x), 'réponses « aucun » reconnues');
 select ok(not app.says_none('Aucune réaction à l''aspirine'), 'une phrase plus longue n''est pas « aucun »');
 
@@ -128,7 +127,7 @@ select ok(not app.says_none('Aucune réaction à l''aspirine'), 'une phrase plus
 select ok((select count(*) from public.audit_logs where table_name = 'patient_allergies') > 0, 'les allergies sont journalisées');
 set local role authenticated;
 select pg_temp.login(1);
-select is((select count(*)::int from public.audit_logs where table_name = 'patient_allergies'), 0,
+select is((select count(*)::int from public.audit_logs where table_name in ('patient_allergies', 'patient_medical_summaries')), 0,
           'sans patient.view_medical, le journal ne montre pas les allergies');
 
 select * from finish();

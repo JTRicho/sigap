@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -460,6 +460,32 @@ describe('résumé médical', () => {
       mentions: [mention('penicilline (grave)'), mention('Aucune connue', true), mention('Pénicilline, arachide'), mention('pénicilline, Arachide')],
     }
     expect(usefulMentions(summary, 'ALLERGIES').map((m) => m.content)).toEqual(['Pénicilline, arachide'])
+  })
+
+  it('éteint le rappel une fois l’allergie reportée, sans masquer un mot de plus', () => {
+    const left = (content: string, substance = 'Pénicilline', status = 'ACTIVE') =>
+      usefulMentions({ ...EMPTY, allergies: [allergy('a1', substance, null, status)], mentions: [mention(content)] }, 'ALLERGIES').length
+    expect(left('pénicilline (éruption)')).toBe(0)
+    expect(left('Allergique à la pénicilline.')).toBe(0)
+    expect(left('Œufs et lait', 'Œufs et lait')).toBe(0)
+    expect(left('pénicilline arachide')).toBe(1)
+    // Écartée le 21/12 : le texte du 19/12 est couvert ; un texte plus récent réapparaît.
+    expect(left('Pénicilline', 'Pénicilline', 'INACTIVE')).toBe(0)
+    const later = { ...mention('Pénicilline'), noted_at: '2026-12-25T09:00:00Z' }
+    expect(usefulMentions({ ...EMPTY, allergies: [allergy('a1', 'Pénicilline', null, 'INACTIVE')], mentions: [later] }, 'ALLERGIES')).toHaveLength(1)
+  })
+
+  it('ne garde pas une saisie en cours en passant au dossier d’un autre patient', async () => {
+    loginAs(INFIRMIER)
+    service.getPatient.mockImplementation(async (id) => ({ patient: { ...AICHA, id, last_name: id === 'p2' ? 'DOSSOU' : 'HOUNKPÈ' }, contact: null }))
+    const router = renderAt('/patients/p2')
+    await screen.findByRole('button', { name: 'Ajouter une allergie' })
+    await act(() => router.navigate('/patients/p1'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter une allergie' }))
+    await userEvent.type(screen.getByLabelText('Allergie à'), 'Pénicilline')
+    await act(() => router.navigate('/patients/p2'))
+    expect((await screen.findAllByText(/DOSSOU/)).length).toBeGreaterThan(0)
+    expect(screen.queryByLabelText('Allergie à')).not.toBeInTheDocument()
   })
 
   it('note « aucune allergie connue » en un clic', async () => {

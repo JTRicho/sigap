@@ -3,6 +3,7 @@ import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { isoToLocalInput, localInputToIso } from '@/modules/laboratory/components/labTime'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { usePerformExam, usePregnancyCheck } from '../hooks/useImaging'
 import type { ImagingItemDetail, ImagingPregnancyAnswer, ImagingSide } from '../types'
 import { SIDE_LABELS, SIDES } from './imagingDisplay'
@@ -142,6 +143,7 @@ export function PerformForm({ item, patientId, facilityId, patientLine, onCancel
           </div>
           {contrast && (
             <>
+              <PatientAllergiesLine patientId={patientId} />
               <TextField label="Produit et quantité" value={product} maxLength={200} autoComplete="off" placeholder="ex. Iohexol 300, 80 mL"
                 className="max-w-md" onChange={(e) => setProduct(e.target.value)} />
               <label className="flex items-start gap-2">

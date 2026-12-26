@@ -2,7 +2,8 @@
 -- Dossier du patient (1/3) : résumé médical — observation B8 de Richo du 26/12/2026.
 -- Jusqu'ici, les allergies n'étaient que du texte dans chaque séjour, passage aux urgences ou
 -- consultation pré-anesthésique, et les antécédents n'avaient pas de place. Ils appartiennent
--- maintenant au PATIENT et le suivent partout :
+-- maintenant au PATIENT ; les écrans de soins et de prescription les relisent dans son dossier (aucune
+-- copie dans les séjours, qui se périmerait) :
 --   * patient_allergies      : allergies et intolérances ;
 --   * patient_history_items  : antécédents (médicaux, chirurgicaux, obstétricaux, familiaux, mode de vie) ;
 --   * patient_treatments     : traitements au long cours, prescrits ici ou ailleurs ;
@@ -162,6 +163,9 @@ comment on table public.patient_medical_summaries is
 -- -----------------------------------------------------------------------------
 -- Déclencheurs, droits de lecture
 -- -----------------------------------------------------------------------------
+-- « id » du journal d'audit : ici, le patient lui-même.
+alter table public.patient_medical_summaries add column id uuid generated always as (patient_id) stored;
+
 create or replace function app.guard_patient_medical()
 returns trigger
 language plpgsql
@@ -192,14 +196,17 @@ begin
                       for each row execute function app.set_created_by()', t);
     execute format('create trigger set_updated_at before update on public.%I
                       for each row execute function app.set_updated_at()', t);
+    execute format('create trigger audit after insert or update or delete on public.%I
+                      for each row execute function app.audit_row(''patient'')', t);
     if t <> 'patient_medical_summaries' then
-      execute format('create trigger audit after insert or update or delete on public.%I
-                        for each row execute function app.audit_row(''patient'')', t);
       execute format('create trigger guard_medical before update or delete on public.%I
                         for each row execute function app.guard_patient_medical()', t);
-      execute format('create trigger guard_truncate before truncate on public.%I
-                        for each statement execute function app.guard_patient_medical()', t);
+    else
+      execute format('create trigger guard_medical before delete on public.%I
+                        for each row execute function app.guard_patient_medical()', t);
     end if;
+    execute format('create trigger guard_truncate before truncate on public.%I
+                      for each statement execute function app.guard_patient_medical()', t);
     execute format('alter table public.%I enable row level security', t);
     execute format('create policy %I on public.%I for select to authenticated
                       using (organization_id = (select app.current_organization_id())
@@ -215,7 +222,7 @@ $$;
 -- contenu médical n'y soit pas lisible avec la seule permission patient.view.
 create policy audit_logs_patient_medical on public.audit_logs
   as restrictive for select to authenticated
-  using (table_name not in ('patient_allergies', 'patient_history_items', 'patient_treatments')
+  using (table_name not in ('patient_allergies', 'patient_history_items', 'patient_treatments', 'patient_medical_summaries')
          or (select app.has_permission('patient.view_medical')));
 
 -- -----------------------------------------------------------------------------
@@ -550,47 +557,6 @@ end;
 $$;
 comment on function public.patient_medical_mentions is
   'Allergies, antécédents et traitements écrits dans les urgences, les séjours et les consultations pré-anesthésiques du patient.';
-
--- -----------------------------------------------------------------------------
--- Les allergies du dossier suivent le patient : un nouveau séjour ou un passage aux urgences les
--- reçoit tout de suite, sauf si l'écran d'arrivée en a écrit d'autres.
--- -----------------------------------------------------------------------------
-create or replace function app.patient_allergies_text(p_patient_id uuid)
-returns text
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select left(coalesce(
-    (select string_agg(a.substance || case when a.severity = 'SEVERE' then ' (grave)' else '' end, ', '
-                       order by (a.severity = 'SEVERE') desc nulls last, a.recorded_at)
-     from public.patient_allergies a where a.patient_id = p_patient_id and a.status = 'ACTIVE'),
-    (select 'Aucune connue' from public.patient_medical_summaries s
-     where s.patient_id = p_patient_id and s.no_known_allergies_at is not null)), 500)
-$$;
-revoke all on function app.patient_allergies_text(uuid) from public;
-
-create or replace function app.prefill_allergies()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  new.allergies := app.patient_allergies_text(new.patient_id);
-  if tg_table_name = 'admissions' and new.allergies is not null then
-    new.allergies_history := new.allergies_history || jsonb_build_array(jsonb_build_object(
-      'text', new.allergies, 'at', clock_timestamp(), 'by', 'Dossier du patient'));
-  end if;
-  return new;
-end;
-$$;
-revoke all on function app.prefill_allergies() from public;
-create trigger prefill_allergies before insert on public.admissions
-  for each row when (new.allergies is null) execute function app.prefill_allergies();
-create trigger prefill_allergies before insert on public.emergency_visits
-  for each row when (new.allergies is null) execute function app.prefill_allergies();
 
 -- -----------------------------------------------------------------------------
 -- Droits d'exécution

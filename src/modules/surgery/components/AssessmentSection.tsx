@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { useRecordAssessment } from '../hooks/useSurgery'
 import type { Assessment, SurgeryDetail } from '../types'
 import { Field, Notice, Section, TextAreaField } from './Parts'
@@ -86,6 +87,7 @@ export function AssessmentSection({ detail, canAssess }: { detail: SurgeryDetail
             {detail.assessments.length === 0 ? 'Nouvelle consultation' : 'Nouvelle consultation (remplace la précédente)'}
           </p>
           <p className="text-xs text-slate-600">Signée à votre nom à l’enregistrement ; elle ne pourra plus être modifiée.</p>
+          <PatientAllergiesLine patientId={s.patient_id} document={s.surgery_number} />
           <fieldset disabled={record.isPending} className="grid gap-3 md:grid-cols-4">
             <SelectField label="Classe ASA" value={v.asa} onChange={(e) => set({ asa: e.target.value })}
               options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `ASA ${n}` }))} />

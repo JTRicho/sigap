@@ -4349,14 +4349,14 @@ isOneToOne: false
                   ]
                 },"patient_medical_summaries": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"no_current_treatments_at": string | null,"no_current_treatments_by": string | null,"no_known_allergies_at": string | null,"no_known_allergies_by": string | null,"no_known_history_at": string | null,"no_known_history_by": string | null,"organization_id": string,"patient_id": string,"updated_at": string,"updated_by": string | null
+                    "created_at": string,"created_by": string | null,"id": string | null,"no_current_treatments_at": string | null,"no_current_treatments_by": string | null,"no_known_allergies_at": string | null,"no_known_allergies_by": string | null,"no_known_history_at": string | null,"no_known_history_by": string | null,"organization_id": string,"patient_id": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"no_current_treatments_at"?: string | null,"no_current_treatments_by"?: string | null,"no_known_allergies_at"?: string | null,"no_known_allergies_by"?: string | null,"no_known_history_at"?: string | null,"no_known_history_by"?: string | null,"organization_id": string,"patient_id": string,"updated_at"?: string,"updated_by"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"id"?: never,"no_current_treatments_at"?: string | null,"no_current_treatments_by"?: string | null,"no_known_allergies_at"?: string | null,"no_known_allergies_by"?: string | null,"no_known_history_at"?: string | null,"no_known_history_by"?: string | null,"organization_id": string,"patient_id": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"no_current_treatments_at"?: string | null,"no_current_treatments_by"?: string | null,"no_known_allergies_at"?: string | null,"no_known_allergies_by"?: string | null,"no_known_history_at"?: string | null,"no_known_history_by"?: string | null,"organization_id"?: string,"patient_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"id"?: never,"no_current_treatments_at"?: string | null,"no_current_treatments_by"?: string | null,"no_known_allergies_at"?: string | null,"no_known_allergies_by"?: string | null,"no_known_history_at"?: string | null,"no_known_history_by"?: string | null,"organization_id"?: string,"patient_id"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {

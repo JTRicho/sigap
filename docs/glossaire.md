@@ -72,8 +72,8 @@ Le journal d'audit du module patient n'est visible qu'avec `audit.view` ET `pati
 
 Vaut pour toute l'organisation. Lecture `patient.view_medical` (soignants, pharmacien, radiologie), écriture
 `patient.edit_medical` (médecins, sage-femme, infirmier). Rien ne se réécrit ni ne s'efface : on clôt avec un motif.
-Un nouveau séjour ou passage aux urgences reçoit les allergies du dossier ; celles écrites dans un autre
-document sont montrées à côté du résumé (`patient_medical_mentions`), à reporter à la main.
+Les écrans de soins relisent les allergies du dossier (`PatientAllergiesLine`), sans les copier. Celles écrites
+dans un séjour, aux urgences ou au bloc sont montrées à côté du résumé (`patient_medical_mentions`), à reporter à la main.
 
 ## Venues et files d'attente
 

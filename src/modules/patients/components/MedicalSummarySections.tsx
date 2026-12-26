@@ -185,7 +185,7 @@ function TopicSection({ topic, patientId, data }: { topic: MedicalTopic; patient
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
           <p className={topic === 'ALLERGIES' ? 'font-semibold text-amber-900' : 'text-slate-600'}>
-            {past.length > 0 ? 'Rien en cours.' : 'Non renseigné : la question n’a pas encore été posée.'}
+            {past.length > 0 ? (topic === 'ALLERGIES' ? 'Aucune allergie active ; reposez la question au patient.' : 'Rien en cours.') : 'Non renseigné : la question n’a pas encore été posée.'}
           </p>
           {canEdit && canSayNone && (
             <Button variant="outline" disabled={change.isPending} onClick={() => run({ type: 'none', topic, none: true })}>{text.noneButton}</Button>
