@@ -391,3 +391,26 @@ describe('consultation', () => {
     expect(service.listForPatient).not.toHaveBeenCalled()
   })
 })
+
+describe('accueil du médecin', () => {
+  it('liste ses consultations du jour, pour rouvrir vite un dossier', async () => {
+    loginAs(MEDECIN)
+    service.listToday.mockResolvedValue([
+      { id: 'c1', consultation_number: 'CONS-1', status: 'SIGNED', consultation_date: '2026-12-26T08:05:00Z', reason: 'Fièvre', doctor_id: 'u-med', patient_id: 'p1', doctor: null, patient: { last_name: 'DOSSOU', first_name: 'Jean-Marc', patient_number: 'PAT-2026-000002' } },
+      { id: 'c2', consultation_number: 'CONS-2', status: 'ABANDONED', consultation_date: '2026-12-26T07:00:00Z', reason: null, doctor_id: 'u-med', patient_id: 'p2', doctor: null, patient: null },
+    ] as never)
+    renderAt('/')
+    expect(await screen.findByRole('link', { name: 'DOSSOU Jean-Marc' })).toHaveAttribute('href', '/patients/p1')
+    expect(screen.getByRole('link', { name: 'Ouvrir la consultation de DOSSOU Jean-Marc' })).toHaveAttribute('href', '/consultations/c1')
+    expect(screen.getByText('09:05')).toBeInTheDocument()
+    expect(screen.getByText('Abandonnée')).toBeInTheDocument()
+    expect(service.listToday).toHaveBeenCalledWith('f1', 'u-med')
+  })
+
+  it('ne la montre pas à qui ne consulte pas', async () => {
+    loginAs(ANESTHESISTE)
+    renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'Tableau de bord' })).toBeInTheDocument()
+    expect(service.listToday).not.toHaveBeenCalled()
+  })
+})

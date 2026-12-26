@@ -4,20 +4,20 @@ import type { LabRangeInput } from '../types'
 
 export const labKeys = {
   all: ['lab'] as const,
-  tests: ['lab', 'tests'] as const,
+  tests: (withPrices: boolean) => ['lab', 'tests', withPrices] as const,
   patient: (patientId: string) => ['lab', 'patient', patientId] as const,
   pendingTests: (patientId: string, facilityId: string, testIds: string[]) => ['lab', 'pending-tests', patientId, facilityId, testIds] as const,
   billing: (orderId: string) => ['lab', 'billing', orderId] as const,
   detail: (orderId: string) => ['lab', 'detail', orderId] as const,
   worklist: (facilityId: string, since: string) => ['lab', 'worklist', facilityId, since] as const,
   catalog: ['lab', 'catalog'] as const,
-  toSee: (facilityId: string, prescriberId: string | null) => ['lab', 'to-see', facilityId, prescriberId] as const,
+  results: (facilityId: string, prescriberId: string, seen: boolean) => ['lab', 'results', facilityId, prescriberId, seen] as const,
   services: ['lab', 'services'] as const,
 }
 
 /** Catalogue des examens : change rarement. */
-export function useLabTests(enabled = true) {
-  return useQuery({ queryKey: labKeys.tests, queryFn: service.listLabTests, enabled, staleTime: 600_000 })
+export function useLabTests(withPrices: boolean) {
+  return useQuery({ queryKey: labKeys.tests(withPrices), queryFn: () => service.listLabTests(withPrices), staleTime: 600_000 })
 }
 
 /** Examens du patient demandés et pas encore rendus (pour l'accueil, qui ne lit pas les demandes). */
@@ -150,11 +150,11 @@ export function useSetLabRanges() {
 // -----------------------------------------------------------------------------
 // Retour au prescripteur
 // -----------------------------------------------------------------------------
-/** Résultats à voir : relu toutes les minutes. */
-export function useResultsToSee(facilityId: string, prescriberId: string | null, enabled = true) {
+/** Résultats des demandes d'un prescripteur, à voir ou déjà vus : relus toutes les minutes. */
+export function useLabResults(facilityId: string, prescriberId: string, seen: boolean, enabled = true) {
   return useQuery({
-    queryKey: labKeys.toSee(facilityId, prescriberId),
-    queryFn: () => service.listResultsToSee(facilityId, prescriberId),
+    queryKey: labKeys.results(facilityId, prescriberId, seen),
+    queryFn: () => service.listOwnResults(facilityId, prescriberId, seen),
     enabled: enabled && facilityId !== '',
     refetchInterval: 60_000,
   })

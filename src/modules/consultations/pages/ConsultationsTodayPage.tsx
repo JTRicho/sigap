@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { consultationStatusLabel } from '../components/consultationStatus'
 import { useTodayConsultations } from '../hooks/useConsultations'
 
 /** Consultations du jour dans l'établissement. */
@@ -37,7 +38,7 @@ export function ConsultationsTodayPage() {
                 </td>
                 <td>{c.reason ?? '—'}</td>
                 <td>{c.doctor?.display_name ?? '—'}</td>
-                <td>{c.status === 'SIGNED' ? 'Signée' : 'Brouillon'}</td>
+                <td>{consultationStatusLabel(c.status)}</td>
               </tr>
             ))}
           </tbody>

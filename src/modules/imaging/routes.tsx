@@ -1,11 +1,10 @@
-import { Outlet, type RouteObject } from 'react-router'
+import { Navigate, Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { ImagingCatalogPage } from './pages/ImagingCatalogPage'
 import { ImagingIndexPage } from './pages/ImagingIndexPage'
 import { ImagingOrderPage } from './pages/ImagingOrderPage'
 import { ImagingReportPage } from './pages/ImagingReportPage'
 import { ImagingRequestPage } from './pages/ImagingRequestPage'
-import { ImagingResultsPage } from './pages/ImagingResultsPage'
 
 /** Routes du module Radiologie (sous /radiologie). */
 export const imagingRoutes: RouteObject = {
@@ -25,12 +24,9 @@ export const imagingRoutes: RouteObject = {
       ),
     },
     {
+      // Ancienne adresse, gardée pour les favoris.
       path: 'a-voir',
-      element: (
-        <RequirePermission anyOf={['imaging.request']} what="les comptes rendus à voir">
-          <ImagingResultsPage />
-        </RequirePermission>
-      ),
+      element: <Navigate to="/examens" replace />,
     },
     {
       path: 'demande',

@@ -59,14 +59,16 @@ export async function getConsultation(id: string): Promise<ConsultationDetail | 
   }
 }
 
-/** Consultations du jour (heure du Bénin) dans l'établissement. */
-export async function listToday(facilityId: string): Promise<ConsultationSummary[]> {
-  const { data, error } = await getSupabase()
+/** Consultations du jour (heure du Bénin) dans l'établissement, ou celles d'un seul médecin. */
+export async function listToday(facilityId: string, doctorId?: string): Promise<ConsultationSummary[]> {
+  let query = getSupabase()
     .from('consultations')
     .select('id, consultation_number, status, consultation_date, reason, doctor_id, patient_id, '
       + 'doctor:profiles!consultations_doctor_id_fkey(display_name), patient:patients(last_name, first_name, patient_number)')
     .eq('facility_id', facilityId)
     .gte('consultation_date', `${todayIso()}T00:00:00+01:00`)
+  if (doctorId) query = query.eq('doctor_id', doctorId)
+  const { data, error } = await query
     .order('consultation_date', { ascending: false })
     .limit(100)
   if (error) throw toServiceError(error)

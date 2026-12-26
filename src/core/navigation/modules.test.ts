@@ -24,9 +24,8 @@ describe('visibleModules', () => {
     expect(keys(finances)).toEqual(['patients', 'finance', 'report'])
   })
 
-  it("montre à l'administrateur l'administration, les rapports, les rendez-vous (rappels), les urgences (réglages du tri), l'hospitalisation (chambres) et la pharmacie (pharmacien responsable)", () => {
+  it("montre à l'administrateur l'administration, les rapports, les urgences (réglages du tri), l'hospitalisation (chambres) et la pharmacie (pharmacien responsable)", () => {
     expect(keys(['admin.manage_settings', 'admin.manage_users', 'audit.view', 'report.view'])).toEqual([
-      'appointment',
       'emergency',
       'hospitalization',
       'pharmacy',
@@ -52,8 +51,30 @@ describe('visibleModules', () => {
     expect(keys(['asset.view'])).toEqual(['assets'])
   })
 
-  it('montre le personnel à chacun : annuaire et son propre dossier', () => {
-    expect(keys(['hr.self'])).toEqual(['hr'])
+  it('réserve « Personnel » à qui le gère : les autres ont « Mon dossier »', () => {
+    expect(keys(['hr.self'])).toEqual([])
+    expect(keys(['hr.self', 'hr.view'])).toEqual(['hr'])
+    expect(keys(['hr.self', 'hr.pay_salaries'])).toEqual(['hr'])
+  })
+
+  it('n’a pas de tuile « agenda » : la tuile du jour y mène', () => {
+    expect(keys(['appointment.view'])).toEqual([])
+  })
+
+  it('réunit laboratoire et radiologie en « Examens » pour qui les demande, pas pour qui y travaille', () => {
+    expect(keys(['lab.view', 'lab.request', 'imaging.view', 'imaging.request'])).toEqual(['exams'])
+    expect(keys(['lab.view', 'lab.collect'])).toEqual(['lab'])
+    expect(keys(['imaging.view', 'imaging.report'])).toEqual(['imaging'])
+  })
+
+  it('allège le menu du généraliste, sauf s’il a aussi un autre rôle', () => {
+    const permissions = ['vitals.view', 'surgery.view', 'maternity.view']
+    const of = (...roles: string[]) => visibleModules(permissions, roles).map((m) => m.key)
+    expect(of('MEDECIN_GENERALISTE')).toEqual([])
+    expect(of('MEDECIN_GENERALISTE', 'MEDECIN_CHEF')).toEqual(['surgery', 'maternity'])
+    expect(of('CHIRURGIEN')).toEqual(['surgery', 'maternity'])
+    expect(of('SAGE_FEMME')).toEqual(['vitals', 'surgery', 'maternity'])
+    expect(of()).toEqual(['vitals', 'surgery', 'maternity'])
   })
 
   it("garde l'ordre du menu quel que soit l'ordre des permissions", () => {

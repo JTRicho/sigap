@@ -3,7 +3,7 @@ import * as service from '../services/imagingService'
 
 export const imagingKeys = {
   all: ['imaging'] as const,
-  exams: ['imaging', 'exams'] as const,
+  exams: (withPrices: boolean) => ['imaging', 'exams', withPrices] as const,
   patient: (patientId: string) => ['imaging', 'patient', patientId] as const,
   pending: (patientId: string, facilityId: string, examIds: string[]) => ['imaging', 'pending', patientId, facilityId, examIds] as const,
   // Hors de « imaging » : relue à chaque ouverture, mais pas après la réalisation (la base ne la donne alors plus).
@@ -12,13 +12,13 @@ export const imagingKeys = {
   detail: (orderId: string) => ['imaging', 'detail', orderId] as const,
   catalog: ['imaging', 'catalog'] as const,
   services: ['imaging', 'services'] as const,
-  toRead: (facilityId: string, prescriberId: string | null) => ['imaging', 'to-read', facilityId, prescriberId] as const,
+  results: (facilityId: string, prescriberId: string, seen: boolean) => ['imaging', 'results', facilityId, prescriberId, seen] as const,
   worklist: (facilityId: string, since: string) => ['imaging', 'worklist', facilityId, since] as const,
 }
 
 /** Examens proposés : change rarement. */
-export function useImagingExams() {
-  return useQuery({ queryKey: imagingKeys.exams, queryFn: service.listExams, staleTime: 600_000 })
+export function useImagingExams(withPrices: boolean) {
+  return useQuery({ queryKey: imagingKeys.exams(withPrices), queryFn: () => service.listExams(withPrices), staleTime: 600_000 })
 }
 
 /** Examens cochés déjà demandés et pas encore rendus. */
@@ -162,12 +162,12 @@ export function useSaveExam() {
   return useImagingMutation(service.saveExam)
 }
 
-/** Comptes rendus à voir (prescriberId nul : toute la clinique), relus toutes les minutes. */
-export function useImagingToRead(facilityId: string, prescriberId: string | null) {
+/** Comptes rendus des demandes d'un prescripteur, à voir ou déjà vus : relus toutes les minutes. */
+export function useImagingResults(facilityId: string, prescriberId: string, seen: boolean, enabled = true) {
   return useQuery({
-    queryKey: imagingKeys.toRead(facilityId, prescriberId),
-    queryFn: () => service.listToRead(facilityId, prescriberId),
-    enabled: facilityId !== '' && prescriberId !== '',
+    queryKey: imagingKeys.results(facilityId, prescriberId, seen),
+    queryFn: () => service.listOwnResults(facilityId, prescriberId, seen),
+    enabled: enabled && facilityId !== '',
     refetchInterval: 60_000,
   })
 }

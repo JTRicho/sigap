@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '@/core/ui/Icon'
 import { useDashboard } from '../hooks/useDashboard'
@@ -61,14 +61,17 @@ function OwnLine({ own, at }: { own: NonNullable<Dashboard['own']>; at: string }
   )
 }
 
-/** Indicateurs du profil de la personne connectée. Rien ne s'affiche si son profil n'en a pas encore. */
-export function DashboardPanel({ facilityId }: { facilityId: string }) {
+/**
+ * Indicateurs du profil de la personne connectée. Rien ne s'affiche si son profil n'en a pas encore.
+ * `afterTasks` : bloc placé juste sous « À faire maintenant », montré même si les indicateurs manquent.
+ */
+export function DashboardPanel({ facilityId, afterTasks }: { facilityId: string; afterTasks?: ReactNode }) {
   // La liste des profils est gardée avec le choix : si celui choisi tombe en panne, on peut revenir à l'autre.
   const [choice, setChoice] = useState<{ role: string; roles: Dashboard['roles'] } | null>(null)
   const { data, isPending, isError, error, isPlaceholderData, refetch } = useDashboard(facilityId, choice?.role ?? null)
 
   if (!facilityId) return null
-  if (isPending) return <p className="mt-4 text-slate-600">Chargement des indicateurs…</p>
+  if (isPending) return <div className="mt-4 space-y-5"><p className="text-slate-600">Chargement des indicateurs…</p>{afterTasks}</div>
   const roles = data?.roles ?? choice?.roles ?? []
   const tabs = roles.length > 1 && (
     <div role="group" aria-label="Mes profils" className="flex flex-wrap gap-2">
@@ -90,6 +93,7 @@ export function DashboardPanel({ facilityId }: { facilityId: string }) {
         <p role="alert" className="text-sm text-red-800">
           {error?.message} <button type="button" onClick={() => void refetch()} className="underline">Réessayer</button>
         </p>
+        {afterTasks}
       </div>
     )
   }
@@ -109,6 +113,7 @@ export function DashboardPanel({ facilityId }: { facilityId: string }) {
               </ul>
             </section>
           )}
+          {afterTasks}
           <section aria-labelledby="chiffres">
             <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
               <h3 id="chiffres" className="font-semibold text-(--mod)">Chiffres clés</h3>
@@ -123,6 +128,7 @@ export function DashboardPanel({ facilityId }: { facilityId: string }) {
           </section>
         </div>
       )}
+      {!data.role && afterTasks}
     </div>
   )
 }
