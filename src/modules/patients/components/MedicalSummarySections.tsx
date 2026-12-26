@@ -57,7 +57,7 @@ function linesOf(topic: MedicalTopic, data: MedicalSummary): Line[] {
   if (topic === 'HISTORY') {
     return data.history.map((h) => ({
       id: h.id, main: h.diagnosis ? `${h.label} (${h.diagnosis.code})` : h.label,
-      detail: [labelOf(HISTORY_CATEGORIES, h.category)?.split(' (')[0], h.onset_year && `depuis ${h.onset_year}`, h.notes].filter(Boolean).join(' · '),
+      detail: [labelOf(HISTORY_CATEGORIES, h.category)?.split(' (')[0], h.onset_year && `${h.category === 'SURGICAL' ? 'en' : 'depuis'} ${h.onset_year}`, h.notes].filter(Boolean).join(' · '),
       closed: closed(h, 'terminé'), recorded: by(h),
     }))
   }
