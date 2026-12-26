@@ -355,7 +355,8 @@ describe('réception d’une commande des achats', () => {
     service.listFacilityBatches.mockRejectedValue(down)
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la réception' }))
     await userEvent.click(screen.getByRole('button', { name: 'Oui, enregistrer la réception' }))
-    expect(await screen.findByText(/L’envoi est peut-être passé/)).toBeInTheDocument()
+    // Les relectures sont retentées une fois après 1 s : c'est aussi l'attente par défaut, trop juste.
+    expect(await screen.findByText(/L’envoi est peut-être passé/, {}, { timeout: 4000 })).toBeInTheDocument()
     expect(screen.getByLabelText('N° de facture')).toHaveValue('FA-9')
   })
 
