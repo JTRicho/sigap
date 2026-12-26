@@ -10,6 +10,7 @@ import { patientFullName, patientSexAge } from '@/modules/patients/components/pa
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { useTicketAction } from '@/modules/queue/hooks/useQueues'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
+import { AbandonDialog } from '../components/AbandonDialog'
 import { ConsultationEditor } from '../components/ConsultationEditor'
 import { ConsultationView } from '../components/ConsultationView'
 import { fromDetail, toPayload } from '../components/consultationForm'
@@ -49,6 +50,7 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
   const [confirmSign, setConfirmSign] = useState(false)
   const [withoutTicket, setWithoutTicket] = useState(false)
   const [savedAt, setSavedAt] = useState<string | null>(null)
+  const [abandoning, setAbandoning] = useState(false)
   const save = useSaveDraft(id)
   const sign = useSign(id)
   const busy = save.isPending || sign.isPending
@@ -121,7 +123,7 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
       disabled={busy}
       footer={
         <div className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-white py-3">
-          {error && (
+          {error && !abandoning && (
             <Notice tone="error">
               <p>{error.message}</p>
               {(error.code === '40001' || error.code === '42501') && (
@@ -155,12 +157,28 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
                     Signer sans terminer le passage
                   </Button>
                 )}
+                {/* Aux urgences, la suite se décide depuis le dossier du passage. */}
+                {!backTo && (
+                  <Button key="abandon" variant="outline" className="text-red-800" disabled={busy}
+                    onClick={() => { save.reset(); sign.reset(); setAbandoning(true) }}>
+                    Abandonner
+                  </Button>
+                )}
               </>
             )}
             <Link to={backTo ?? (ticketId ? '/file-attente' : '/consultations')} className="ml-auto inline-flex items-center text-sm underline">
               {dirty ? 'Quitter sans enregistrer' : 'Quitter'}
             </Link>
           </div>
+          {abandoning && (
+            <AbandonDialog
+              consultationId={id}
+              version={version}
+              saveFirst={dirty ? saveNow : undefined}
+              onClose={() => { save.reset(); setAbandoning(false) }}
+              onDone={() => { if (ticketId) navigate('/file-attente', { replace: true }) }}
+            />
+          )}
         </div>
       }
     />
@@ -263,7 +281,7 @@ export function ConsultationPage() {
   const mine = c?.status === 'DRAFT' && c.doctor_id === user?.userId && canWrite && canSign
 
   return (
-    <ModulePage color="consultation" title={c?.status === 'SIGNED' ? 'Consultation signée' : 'Consultation'} icon="stethoscope">
+    <ModulePage color="consultation" title={c?.status === 'SIGNED' ? 'Consultation signée' : c?.status === 'ABANDONED' ? 'Consultation abandonnée' : 'Consultation'} icon="stethoscope">
       {isPending ? (
         <p className="text-slate-600">Chargement…</p>
       ) : isError && !data ? (
@@ -314,9 +332,9 @@ export function ConsultationPage() {
             <aside className="space-y-4">
               <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={false} />
               <LabOrdersCard patientId={patient.id} deceased={patient.status === 'DECEASED'} origin={{ consultationId: c.id }}
-                title="Examens de cette consultation" />
+                title="Examens de cette consultation" canRequestHere={c.status !== 'ABANDONED'} />
               <ImagingOrdersCard patientId={patient.id} deceased={patient.status === 'DECEASED'} origin={{ consultationId: c.id }}
-                title="Radiologie de cette consultation" />
+                title="Radiologie de cette consultation" canRequestHere={c.status !== 'ABANDONED'} />
               <PatientHospitalizationsCard patientId={patient.id} deceased={patient.status === 'DECEASED'}
                 origin={{ encounterId: c.encounter_id }} />
             </aside>

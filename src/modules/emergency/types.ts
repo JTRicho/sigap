@@ -86,7 +86,7 @@ export interface VisitConsultation {
   id: string
   consultation_number: string
   encounter_id: string
-  status: 'DRAFT' | 'SIGNED'
+  status: 'DRAFT' | 'SIGNED' | 'ABANDONED'
   consultation_date: string
   doctor_id: string
   doctorName: string | null

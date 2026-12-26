@@ -24,12 +24,16 @@ export function PatientConsultationsCard({ patientId }: { patientId: string }) {
               <div className="flex flex-wrap items-center gap-2">
                 <Link to={`/consultations/${c.id}`} className="font-mono text-(--mod) underline">{c.consultation_number}</Link>
                 <span className="text-slate-600">{formatDayTime(c.consultation_date)}</span>
-                {c.status !== 'SIGNED' && (
+                {c.status === 'ABANDONED' && (
+                  <span className="rounded-sm bg-slate-200 px-1.5 py-0.5 text-xs font-semibold text-slate-800">abandonnée</span>
+                )}
+                {c.status === 'DRAFT' && (
                   <span className="rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">brouillon</span>
                 )}
                 <span className="ml-auto text-slate-600">{c.doctorName ?? '—'}</span>
               </div>
               <p className="text-slate-800">{c.primaryDiagnosis ?? c.reason ?? '—'}</p>
+              {c.abandon_reason && <p className="text-slate-600">Motif de l’abandon : {c.abandon_reason}</p>}
             </li>
           ))}
         </ul>

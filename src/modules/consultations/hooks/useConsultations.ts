@@ -64,6 +64,15 @@ export function useSign(id: string) {
   })
 }
 
+export function useAbandon(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: ({ expectedUpdatedAt, reason, next }: { expectedUpdatedAt: string; reason: string; next: service.AbandonNext }) =>
+      service.abandonConsultation(id, expectedUpdatedAt, reason, next),
+    onSuccess: invalidate,
+  })
+}
+
 export function useTakeOver(id: string) {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: (reason: string) => service.takeOver(id, reason), onSuccess: invalidate })

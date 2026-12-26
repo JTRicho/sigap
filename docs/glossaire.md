@@ -141,7 +141,7 @@ et personne n'annule un paiement qu'il a encaissé lui-même.
 
 | Français | Table | Notes |
 | --- | --- | --- |
-| Consultation | `consultations` | une par venue au MVP ; `DRAFT` (brouillon) → `SIGNED` ; numéro CON ; `doctor_id` = auteur |
+| Consultation | `consultations` | `DRAFT` (brouillon) → `SIGNED` ou `ABANDONED` (abandonnée : `abandon_reason` obligatoire, plus modifiable) ; au plus une NON abandonnée par venue ; numéro CON ; `doctor_id` = auteur |
 | Diagnostic (référentiel) | `diagnoses` | CIM-10 de l'OMS, commun à l'organisation |
 | Diagnostic posé | `consultation_diagnoses` | code CIM-10 OU texte libre ; un seul `PRIMARY` (principal) |
 | Médicament (référentiel) | `medications` | DCI, forme, dosage ; servira à la pharmacie |
@@ -152,6 +152,10 @@ Décisions du 13/12/2026 : verrouillée après signature (avenant ensuite) ; lec
 (`consultation.view`) ; le passage au poste Consultation se termine par la signature (`complete_ticket`
 le refuse sinon : « Consulter »). Écarts assumés avec le dictionnaire (§27 à §31) : rattachée à la venue,
 `diagnosis_summary` remplacé par la liste des diagnostics, pas de `service_id` ni d'`appointment_id`.
+
+Abandon (26/12/2026, `abandon_consultation`) : par l'auteur, avec un motif ; la venue se termine (`END`) ou le patient
+revient dans la file (`REQUEUE`). Refusé aux urgences, qui ont leurs propres suites. Toute lecture « la consultation
+de la venue » doit écarter `ABANDONED`.
 
 ## Bloc opératoire
 

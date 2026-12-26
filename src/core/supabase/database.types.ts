@@ -1733,17 +1733,23 @@ isOneToOne: false
                   ]
                 },"consultations": {
                   Row: {
-                    "clinical_notes": string | null,"consultation_date": string,"consultation_number": string,"created_at": string,"created_by": string | null,"doctor_id": string,"encounter_id": string,"facility_id": string,"follow_up_date": string | null,"id": string,"organization_id": string,"patient_id": string,"reason": string | null,"signed_at": string | null,"signed_by": string | null,"status": string,"takeover_reason": string | null,"treatment_plan": string | null,"updated_at": string,"updated_by": string | null
+                    "abandon_reason": string | null,"abandoned_at": string | null,"abandoned_by": string | null,"clinical_notes": string | null,"consultation_date": string,"consultation_number": string,"created_at": string,"created_by": string | null,"doctor_id": string,"encounter_id": string,"facility_id": string,"follow_up_date": string | null,"id": string,"organization_id": string,"patient_id": string,"reason": string | null,"signed_at": string | null,"signed_by": string | null,"status": string,"takeover_reason": string | null,"treatment_plan": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "clinical_notes"?: string | null,"consultation_date"?: string,"consultation_number": string,"created_at"?: string,"created_by"?: string | null,"doctor_id": string,"encounter_id": string,"facility_id": string,"follow_up_date"?: string | null,"id"?: string,"organization_id": string,"patient_id": string,"reason"?: string | null,"signed_at"?: string | null,"signed_by"?: string | null,"status"?: string,"takeover_reason"?: string | null,"treatment_plan"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "abandon_reason"?: string | null,"abandoned_at"?: string | null,"abandoned_by"?: string | null,"clinical_notes"?: string | null,"consultation_date"?: string,"consultation_number": string,"created_at"?: string,"created_by"?: string | null,"doctor_id": string,"encounter_id": string,"facility_id": string,"follow_up_date"?: string | null,"id"?: string,"organization_id": string,"patient_id": string,"reason"?: string | null,"signed_at"?: string | null,"signed_by"?: string | null,"status"?: string,"takeover_reason"?: string | null,"treatment_plan"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "clinical_notes"?: string | null,"consultation_date"?: string,"consultation_number"?: string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string,"encounter_id"?: string,"facility_id"?: string,"follow_up_date"?: string | null,"id"?: string,"organization_id"?: string,"patient_id"?: string,"reason"?: string | null,"signed_at"?: string | null,"signed_by"?: string | null,"status"?: string,"takeover_reason"?: string | null,"treatment_plan"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "abandon_reason"?: string | null,"abandoned_at"?: string | null,"abandoned_by"?: string | null,"clinical_notes"?: string | null,"consultation_date"?: string,"consultation_number"?: string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string,"encounter_id"?: string,"facility_id"?: string,"follow_up_date"?: string | null,"id"?: string,"organization_id"?: string,"patient_id"?: string,"reason"?: string | null,"signed_at"?: string | null,"signed_by"?: string | null,"status"?: string,"takeover_reason"?: string | null,"treatment_plan"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "consultations_abandoned_by_fkey"
+      columns: ["abandoned_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "consultations_doctor_id_fkey"
       columns: ["doctor_id"]
 isOneToOne: false
@@ -7181,7 +7187,39 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "abort_surgery":
+            "abandon_consultation":
+{ Args: { "p_consultation_id": string,"p_expected_updated_at": string,"p_next"?: string,"p_reason": string }; Returns: {
+              "abandon_reason": string | null,
+"abandoned_at": string | null,
+"abandoned_by": string | null,
+"clinical_notes": string | null,
+"consultation_date": string,
+"consultation_number": string,
+"created_at": string,
+"created_by": string | null,
+"doctor_id": string,
+"encounter_id": string,
+"facility_id": string,
+"follow_up_date": string | null,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"reason": string | null,
+"signed_at": string | null,
+"signed_by": string | null,
+"status": string,
+"takeover_reason": string | null,
+"treatment_plan": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "consultations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"abort_surgery":
 { Args: { "p_at"?: string,"p_destination": string,"p_reason": string,"p_surgery_id": string }; Returns: {
               "aborted_reason": string | null,
 "anesthesia_start_at": string | null,
@@ -13552,7 +13590,10 @@ isOneToOne: false
       } },
 "save_consultation_draft":
 { Args: { "p_clinical_notes"?: string,"p_consultation_id": string,"p_diagnoses"?: Json,"p_expected_updated_at": string,"p_follow_up_date"?: string,"p_items"?: Json,"p_prescription_instructions"?: string,"p_reason"?: string,"p_treatment_plan"?: string }; Returns: {
-              "clinical_notes": string | null,
+              "abandon_reason": string | null,
+"abandoned_at": string | null,
+"abandoned_by": string | null,
+"clinical_notes": string | null,
 "consultation_date": string,
 "consultation_number": string,
 "created_at": string,
@@ -14580,7 +14621,10 @@ isOneToOne: false
       } },
 "sign_consultation":
 { Args: { "p_complete_ticket_id"?: string,"p_consultation_id": string,"p_expected_updated_at": string }; Returns: {
-              "clinical_notes": string | null,
+              "abandon_reason": string | null,
+"abandoned_at": string | null,
+"abandoned_by": string | null,
+"clinical_notes": string | null,
 "consultation_date": string,
 "consultation_number": string,
 "created_at": string,
@@ -14741,7 +14785,10 @@ isOneToOne: false
       } },
 "start_consultation":
 { Args: { "p_ticket_id": string }; Returns: {
-              "clinical_notes": string | null,
+              "abandon_reason": string | null,
+"abandoned_at": string | null,
+"abandoned_by": string | null,
+"clinical_notes": string | null,
 "consultation_date": string,
 "consultation_number": string,
 "created_at": string,
@@ -15100,7 +15147,10 @@ isOneToOne: false
                            },
 "take_over_consultation":
 { Args: { "p_consultation_id": string,"p_reason": string }; Returns: {
-              "clinical_notes": string | null,
+              "abandon_reason": string | null,
+"abandoned_at": string | null,
+"abandoned_by": string | null,
+"clinical_notes": string | null,
 "consultation_date": string,
 "consultation_number": string,
 "created_at": string,

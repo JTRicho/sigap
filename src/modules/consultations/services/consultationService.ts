@@ -126,6 +126,17 @@ export async function signConsultation(id: string, expectedUpdatedAt: string, co
   return data
 }
 
+/** Ce que devient le patient : sa venue se termine, ou il revient dans la file. */
+export type AbandonNext = 'END' | 'REQUEUE'
+
+export async function abandonConsultation(id: string, expectedUpdatedAt: string, reason: string, next: AbandonNext): Promise<Consultation> {
+  const { data, error } = await getSupabase().rpc('abandon_consultation', {
+    p_consultation_id: id, p_expected_updated_at: expectedUpdatedAt, p_reason: reason, p_next: next,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
 export async function takeOver(id: string, reason: string): Promise<Consultation> {
   const { data, error } = await getSupabase().rpc('take_over_consultation', { p_consultation_id: id, p_reason: reason })
   if (error) throw toServiceError(error)
@@ -135,7 +146,7 @@ export async function takeOver(id: string, reason: string): Promise<Consultation
 /** Consultation d'une venue (pour reprendre le brouillon d'un confrère depuis la file). */
 export async function findByEncounter(encounterId: string): Promise<Pick<Consultation, 'id' | 'status'> | null> {
   const { data, error } = await getSupabase()
-    .from('consultations').select('id, status').eq('encounter_id', encounterId).maybeSingle()
+    .from('consultations').select('id, status').eq('encounter_id', encounterId).neq('status', 'ABANDONED').maybeSingle()
   if (error) throw toServiceError(error)
   return data
 }
@@ -144,7 +155,7 @@ export async function findByEncounter(encounterId: string): Promise<Pick<Consult
 export async function listForPatient(patientId: string, limit = 20): Promise<PatientConsultation[]> {
   const { data, error } = await getSupabase()
     .from('consultations')
-    .select('id, consultation_number, consultation_date, status, reason, '
+    .select('id, consultation_number, consultation_date, status, reason, abandon_reason, '
       + 'doctor:profiles!consultations_doctor_id_fkey(display_name), '
       + 'diagnoses:consultation_diagnoses(diagnosis_type, free_text, diagnosis:diagnoses(code, name))')
     .eq('patient_id', patientId)
