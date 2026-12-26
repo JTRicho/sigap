@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/core/ui/Button'
 
@@ -15,8 +15,8 @@ export interface ReferenceChoice<T> extends ReferenceValue {
 interface ReferencePickerProps<T extends { id: string }> {
   label: string
   value: ReferenceValue
-  /** Libellé de la ligne déjà enregistrée (lu avec le dossier). */
-  selectedLabel: string | null
+  /** Ligne déjà enregistrée (lue avec le dossier) ; ignorée si ce n'est pas celle de `value`. */
+  selected: { id: string; label: string } | null
   onChange: (choice: ReferenceChoice<T>) => void
   /** Texte tapé mais pas encore choisi : à vérifier avant d'enregistrer, sinon il serait perdu. */
   onPendingText?: (text: string) => void
@@ -31,6 +31,7 @@ interface ReferencePickerProps<T extends { id: string }> {
 
 const MIN_LENGTH = 2
 const DELAY_MS = 250
+const FREE = 'free-text'
 const BOX = 'w-full rounded-sm border border-slate-300 bg-[color-mix(in_oklab,var(--mod)_6%,white)] px-3 py-2 text-slate-900'
 
 function useDelayed(value: string): string {
@@ -44,12 +45,15 @@ function useDelayed(value: string): string {
 
 /** Champ de recherche dans un référentiel, avec la possibilité d'écrire en clair ce qui n'y est pas. */
 export function ReferencePicker<T extends { id: string }>({
-  label, value, selectedLabel, onChange, onPendingText, kind, search, labelOf, placeholder, maxLength = 200, className = '',
+  label, value, selected, onChange, onPendingText, kind, search, labelOf, placeholder, maxLength = 200, className = '',
 }: ReferencePickerProps<T>) {
   const id = useId()
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(-1)
+  // Option désignée au clavier, par sa clé : la liste change pendant la recherche, un rang ne suffit pas.
+  const [activeKey, setActiveKey] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const refocus = useRef(false)
   // Libellé de la dernière ligne choisie ici (le parent n'a que l'ancien tant qu'il n'a pas relu).
   const [picked, setPicked] = useState<{ id: string; label: string } | null>(null)
 
@@ -62,13 +66,26 @@ export function ReferencePicker<T extends { id: string }>({
     staleTime: 5 * 60_000,
   })
   const ready = typed.length >= MIN_LENGTH
-  const waiting = ready && (query !== typed || results.isFetching)
+  const offline = ready && results.fetchStatus === 'paused'
+  const waiting = ready && !offline && (query !== typed || results.isFetching)
   const rows = ready && !waiting ? (results.data ?? []) : []
-  const optionCount = ready ? rows.length + 1 : 0
+  const keys = ready ? [...rows.map((r) => r.id), FREE] : []
+  const active = activeKey === null ? -1 : keys.indexOf(activeKey)
+  const chosen = Boolean(value.id || value.freeText)
+
+  // Après un choix (ou « Changer »), le curseur reste sur ce champ.
+  useEffect(() => {
+    if (!refocus.current) return
+    refocus.current = false
+    rootRef.current?.querySelector<HTMLElement>('input, button')?.focus()
+  }, [chosen])
+  useEffect(() => {
+    if (activeKey !== null) rootRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeKey])
 
   const type = (next: string) => {
     setText(next)
-    setActive(-1)
+    setActiveKey(null)
     setOpen(true)
     onPendingText?.(next.trim())
   }
@@ -76,11 +93,14 @@ export function ReferencePicker<T extends { id: string }>({
     setPicked(choice.row && { id: choice.row.id, label: labelOf(choice.row) })
     setText('')
     setOpen(false)
-    setActive(-1)
+    setActiveKey(null)
     onPendingText?.('')
+    refocus.current = true
     onChange(choice)
   }
   const chooseAt = (index: number) => {
+    // Saisie figée pendant un enregistrement : la liste restée ouverte ne doit plus rien changer.
+    if (rootRef.current?.querySelector('input')?.matches(':disabled')) return
     const row = rows[index]
     choose(row ? { id: row.id, freeText: '', row } : { id: null, freeText: typed, row: null })
   }
@@ -89,19 +109,19 @@ export function ReferencePicker<T extends { id: string }>({
       setOpen(false)
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (open && active >= 0 && active < optionCount) chooseAt(active)
-    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && optionCount > 0) {
+      if (open && active >= 0) chooseAt(active)
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && keys.length > 0) {
       e.preventDefault()
       setOpen(true)
       const step = e.key === 'ArrowDown' ? 1 : -1
-      setActive((i) => (i < 0 && step < 0 ? optionCount - 1 : (i + step + optionCount) % optionCount))
+      setActiveKey(keys[active < 0 && step < 0 ? keys.length - 1 : (active + step + keys.length) % keys.length])
     }
   }
 
-  if (value.id || value.freeText) {
-    const shown = value.id ? (picked?.id === value.id ? picked.label : selectedLabel) ?? 'Choix enregistré' : value.freeText
+  if (chosen) {
+    const shown = value.id ? [picked, selected].find((s) => s?.id === value.id)?.label ?? 'Choix enregistré' : value.freeText
     return (
-      <div className={className} role="group" aria-labelledby={`${id}-label`}>
+      <div ref={rootRef} className={className} role="group" aria-labelledby={`${id}-label`}>
         <span id={`${id}-label`} className="mb-1 block text-sm font-semibold text-(--mod)">{label}</span>
         <div className="flex items-stretch gap-2">
           <p className={BOX}>
@@ -119,9 +139,9 @@ export function ReferencePicker<T extends { id: string }>({
 
   const option = (index: number) =>
     `cursor-pointer px-3 py-2 text-slate-900 ${index === active ? 'bg-[color-mix(in_oklab,var(--mod)_15%,white)]' : 'hover:bg-slate-100'}`
-  const expanded = open && optionCount > 0
+  const expanded = open && keys.length > 0
   return (
-    <div className={`relative ${className}`}>
+    <div ref={rootRef} className={`relative ${className}`}>
       <label htmlFor={id} className="mb-1 block text-sm font-semibold text-(--mod)">{label}</label>
       <input
         id={id}
@@ -141,13 +161,15 @@ export function ReferencePicker<T extends { id: string }>({
         onKeyDown={onKeyDown}
         className={`${BOX} outline-none transition focus:border-(--mod) focus:bg-white focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)] disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`}
       />
-      <p id={`${id}-help`} aria-live="polite" className={`mt-1 text-sm ${results.isError || (typed && !open) ? 'text-red-800' : 'text-slate-600'}`}>
+      <p id={`${id}-help`} aria-live="polite" className={`mt-1 text-sm ${results.isError || offline || (typed && !open) ? 'text-red-800' : 'text-slate-600'}`}>
         {ready && results.isError && !waiting
           ? `Recherche impossible : ${results.error.message} Vous pouvez écrire en clair.`
           : typed && !open
             ? 'Rien n’est encore choisi : prenez une ligne de la liste ou écrivez en clair.'
             : waiting
               ? 'Recherche…'
+              : offline
+                ? 'Pas de connexion : la recherche est impossible. Vous pouvez écrire en clair.'
               : ready && rows.length === 0
                 ? 'Aucun résultat.'
                 : ''}

@@ -95,6 +95,34 @@ describe('Champ de recherche dans un référentiel', () => {
     expect(screen.getByRole('combobox')).toBeInTheDocument()
   })
 
+  it('garde la bonne option désignée quand les résultats arrivent', async () => {
+    let answer: (rows: service.DiagnosisRow[]) => void = () => {}
+    vi.mocked(service.searchDiagnoses).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    show(<Diagnosis />)
+    await userEvent.type(screen.getByRole('combobox'), 'palu')
+    await waitFor(() => expect(service.searchDiagnoses).toHaveBeenCalled())
+    await userEvent.keyboard('{ArrowDown}')
+    answer([palu, grave])
+    await screen.findByRole('option', { name: /B54/ })
+    await userEvent.keyboard('{Enter}')
+    expect(onChange).toHaveBeenCalledWith({ id: null, freeText: 'palu', row: null })
+  })
+
+  it('ne montre jamais le nom d’un ancien choix', () => {
+    show(<Diagnosis initial={{ id: 'd-b50', freeText: '' }} selected={palu} />)
+    expect(screen.getByRole('group')).toHaveTextContent('Choix enregistré')
+    expect(screen.queryByText(/B54/)).toBeNull()
+  })
+
+  it('garde le curseur sur le champ après un choix et après « Changer »', async () => {
+    show(<Diagnosis />)
+    await userEvent.type(screen.getByRole('combobox'), 'palu')
+    await userEvent.click(await screen.findByRole('option', { name: /B54/ }))
+    expect(screen.getByRole('button', { name: /Changer/ })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.getByRole('combobox')).toHaveFocus()
+  })
+
   it('rend le code ATC et les principes actifs du médicament choisi', async () => {
     const amox = { id: 'm-1', name: 'Amoxicilline 500 mg, gélule', atc_code: 'J01CA04', ingredients: ['amoxicilline'] } as service.MedicationRow
     vi.mocked(service.searchMedications).mockResolvedValue([amox])

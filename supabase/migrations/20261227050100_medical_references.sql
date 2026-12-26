@@ -66,7 +66,8 @@ set search_path = ''
 as $$
   select coalesce(array_agg('%' || replace(replace(replace(w.word, '\', '\\'), '%', '\%'), '_', '\_') || '%'), '{}')
   from (select word
-        from regexp_split_to_table(app.normalize_text(p_query), ' ') with ordinality as t (word, place)
+        from (select btrim(part, ',;:.()«»"''') as word, place
+              from regexp_split_to_table(app.normalize_text(p_query), ' ') with ordinality as s (part, place)) t
         where word <> '' order by place limit 5) w
 $$;
 comment on function app.search_patterns(text) is 'Motifs LIKE d''une recherche : un par mot, caractères spéciaux neutralisés.';
@@ -82,6 +83,7 @@ as $$
   select d.*
   from public.diagnoses d, input i
   where length(i.text) >= 2
+    and i.patterns <> '{}'
     and d.is_active
     and d.search_text like all (i.patterns)
   order by replace(lower(d.code), '.', '') = replace(i.text, '.', '') desc,
@@ -105,6 +107,7 @@ as $$
   select m.*
   from public.medications m, input i
   where length(i.text) >= 2
+    and i.patterns <> '{}'
     and m.is_active
     and m.search_text like all (i.patterns)
   order by starts_with(app.normalize_text(m.name), i.text) desc,
@@ -118,6 +121,7 @@ comment on function public.search_medications is
 revoke all on function app.is_loinc(text), app.search_patterns(text),
                        public.search_diagnoses(text, integer), public.search_medications(text, integer)
   from public, anon;
-grant execute on function app.search_patterns(text),
-                          public.search_diagnoses(text, integer), public.search_medications(text, integer)
-  to authenticated;
+-- is_loinc sert dans des contraintes CHECK : elles s'exécutent avec le rôle qui écrit.
+grant execute on function app.is_loinc(text), app.search_patterns(text) to authenticated, service_role;
+grant execute on function public.search_diagnoses(text, integer), public.search_medications(text, integer)
+  to authenticated, service_role;

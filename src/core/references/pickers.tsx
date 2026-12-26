@@ -4,7 +4,7 @@ import { searchDiagnoses, searchMedications, type DiagnosisRow, type MedicationR
 interface PickerProps<T, S> {
   label: string
   value: ReferenceValue
-  /** Ligne déjà enregistrée, lue avec le dossier. */
+  /** Ligne déjà enregistrée, lue avec le dossier (avec son id, pour ne jamais montrer un ancien choix). */
   selected?: S | null
   onChange: (choice: ReferenceChoice<T>) => void
   /** Texte tapé mais pas encore choisi (chaîne vide quand tout est choisi). */
@@ -15,17 +15,17 @@ interface PickerProps<T, S> {
 const diagnosisLabel = (d: Pick<DiagnosisRow, 'code' | 'name'>) => `${d.code} — ${d.name}`
 
 /** Diagnostic : recherche par nom, abréviation ou code CIM-10. */
-export function DiagnosisPicker({ selected, ...props }: PickerProps<DiagnosisRow, Pick<DiagnosisRow, 'code' | 'name'>>) {
+export function DiagnosisPicker({ selected, ...props }: PickerProps<DiagnosisRow, Pick<DiagnosisRow, 'id' | 'code' | 'name'>>) {
   return (
     <ReferencePicker {...props} kind="diagnoses" search={searchDiagnoses} labelOf={diagnosisLabel}
-      selectedLabel={selected ? diagnosisLabel(selected) : null} placeholder="Nom, abréviation ou code (ex. palu, HTA, B54)" />
+      selected={selected ? { id: selected.id, label: diagnosisLabel(selected) } : null} placeholder="Nom, abréviation ou code (ex. palu, HTA, B54)" />
   )
 }
 
 /** Médicament : recherche par nom ou DCI. Le nom contient déjà le dosage et la forme. */
-export function MedicationPicker({ selected, ...props }: PickerProps<MedicationRow, Pick<MedicationRow, 'name'>>) {
+export function MedicationPicker({ selected, ...props }: PickerProps<MedicationRow, Pick<MedicationRow, 'id' | 'name'>>) {
   return (
     <ReferencePicker {...props} kind="medications" search={searchMedications} labelOf={(m) => m.name}
-      selectedLabel={selected?.name ?? null} placeholder="Nom ou DCI (ex. amoxicilline 500)" />
+      selected={selected ? { id: selected.id, label: selected.name } : null} placeholder="Nom ou DCI (ex. amoxicilline 500)" />
   )
 }

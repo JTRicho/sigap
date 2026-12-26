@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(26);
+select plan(32);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -56,7 +56,17 @@ select is((select count(*)::int from public.search_medications('amoxicilline')),
 select is((select atc_code from public.search_medications('amoxicilline clavulanique')), 'J01CR02', 'association');
 select is((select code from public.search_medications('paracetamol 500') limit 1), 'PARA-500', 'nom et dosage');
 
+select is((select code from public.search_medications('paracetamol, 500') limit 1), 'PARA-500', 'la ponctuation ne gêne pas');
+select is_empty($$select code from public.search_diagnoses(',,,')$$, 'ponctuation seule : rien');
+select is((select code from public.search_diagnoses('IST') limit 1), 'A64', 'abréviation générale : forme non précisée');
+
 reset role;
+set local role service_role;
+select lives_ok($$update public.lab_tests set name = name where code = 'NFS'$$, 'le serveur peut écrire malgré la contrainte LOINC');
+reset role;
+select is((select strength from public.medications where code = 'NICAR-INJ'), '10 mg/10 ml', 'nicardipine : 1 mg/ml');
+select is_empty($$select code from public.diagnoses where synonyms like '%, %' and synonyms <> btrim(synonyms, ' ,')$$,
+                'autres noms bien séparés');
 select ok(not has_function_privilege('anon', 'public.search_diagnoses(text, integer)', 'execute'),
           'le visiteur ne cherche pas dans les diagnostics');
 select ok(not has_function_privilege('anon', 'public.search_medications(text, integer)', 'execute'),

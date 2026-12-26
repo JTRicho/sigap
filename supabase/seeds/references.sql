@@ -1,6 +1,7 @@
 -- =============================================================================
 -- Référentiels médicaux : diagnostics (CIM-10), médicaments (DCI, ATC), laboratoire (LOINC).
--- Chargé après seed.sql. Peut être rejoué sans doublon (aussi sur une base déjà en service).
+-- Chargé après seed.sql. Peut être rejoué sans doublon, aussi sur une base déjà en service :
+-- ce fichier fait foi, il remplace alors ce qui a été changé à la main sur ces lignes.
 -- LISTES À FAIRE RELIRE par un médecin, le pharmacien et le laborantin avant tout usage réel.
 --   * CIM-10 de l'Organisation mondiale de la Santé, codes vérifiés sur l'édition 2008 (sauf U07.1,
 --     plus récent). Les éditions suivantes ont changé quelques codes (appendicite K35.8, hémorroïdes
@@ -16,28 +17,44 @@ from (values
   -- Déjà dans seed.sql : on ajoute seulement les autres noms.
   ('B50.9', 'Paludisme à Plasmodium falciparum, sans précision', 'palu, malaria, paludisme simple'),
   ('B54',   'Paludisme, sans précision', 'palu, malaria'),
-  ('B50.0', 'Paludisme grave à Plasmodium falciparum avec complications cérébrales', 'neuropaludisme, palu grave, accès pernicieux'),
+  ('B50.0', 'Paludisme grave à Plasmodium falciparum avec complications cérébrales', 'neuropaludisme, accès pernicieux'),
   ('A09',   'Diarrhée et gastro-entérite d''origine présumée infectieuse', 'gastro, GEA'),
-  ('A01.0', 'Fièvre typhoïde', 'typhoïde, salmonellose'),
-  ('J00',   'Rhinopharyngite aiguë (rhume banal)', 'rhinite, coryza'),
+  ('A01.0', 'Fièvre typhoïde', 'typhoïde'),
+  ('J00',   'Rhinopharyngite aiguë (rhume banal)', 'rhinite aiguë, coryza'),
   ('J02.9', 'Pharyngite aiguë, sans précision', 'angine, mal de gorge'),
   ('J03.9', 'Amygdalite aiguë, sans précision', 'angine'),
   ('J18.9', 'Pneumopathie, sans précision', 'pneumonie, infection pulmonaire'),
-  ('I10',   'Hypertension essentielle (primitive)', 'HTA, tension'),
-  ('E11.9', 'Diabète de type 2, sans complication', 'DT2, diabète sucré'),
+  ('I10',   'Hypertension essentielle (primitive)', 'HTA'),
+  ('E11.9', 'Diabète de type 2, sans complication', 'DT2'),
   ('E10.9', 'Diabète de type 1, sans complication', 'DT1'),
   ('D57.1', 'Drépanocytose sans crise', 'SS, anémie falciforme'),
   ('D57.0', 'Drépanocytose avec crise', 'crise vaso-occlusive, CVO, anémie falciforme'),
   ('N39.0', 'Infection des voies urinaires, siège non précisé', 'infection urinaire, IU'),
-  ('A54.9', 'Infection gonococcique, sans précision', 'gonorrhée, blennorragie, IST'),
-  ('B20',   'Maladie due au VIH', 'sida, maladies infectieuses liées au VIH'),
+  ('A54.9', 'Infection gonococcique, sans précision', 'gonorrhée, blennorragie'),
+  ('B20',   'Maladie due au VIH', null),
   ('A15.0', 'Tuberculose pulmonaire, confirmée', 'TB, BK'),
   ('R51',   'Céphalée', 'maux de tête'),
   ('M54.5', 'Lombalgie basse', 'mal de dos, lumbago'),
+  ('B82.9', 'Parasitose intestinale, sans précision', 'vers intestinaux'),
+  ('L30.9', 'Dermatite, sans précision', 'eczéma'),
+  ('Z34.9', 'Surveillance d''une grossesse normale, sans précision', 'CPN, consultation prénatale'),
+  -- Formes non précisées : les abréviations générales mènent ici
+  ('A05.9', 'Intoxication alimentaire bactérienne, sans précision', 'toxi-infection alimentaire, TIAC'),
+  ('A64',   'Maladie sexuellement transmissible, sans précision', 'IST, MST'),
+  ('B24',   'Maladie due au VIH, sans précision', 'sida'),
+  ('C22.9', 'Tumeur maligne du foie, sans précision', 'cancer du foie'),
+  ('E14.9', 'Diabète sucré, sans précision, sans complication', 'diabète'),
+  ('E46',   'Malnutrition protéino-énergétique, sans précision', 'malnutrition'),
+  ('I49.9', 'Arythmie cardiaque, sans précision', 'arythmie, trouble du rythme'),
+  ('J22',   'Infections aiguës des voies respiratoires inférieures, sans précision', 'infection respiratoire basse'),
+  ('O72.0', 'Hémorragie de la délivrance (troisième période)', 'HPP, rétention placentaire'),
+  ('R03.0', 'Constatation d''une élévation de la tension artérielle, sans diagnostic d''hypertension', 'tension élevée isolée'),
+  ('S09.9', 'Lésion traumatique de la tête, sans précision', 'traumatisme crânien'),
+  ('T50.9', 'Intoxication par médicaments, autres et sans précision', 'surdosage, intoxication médicamenteuse'),
   -- Maladies infectieuses et parasitaires
   ('A00.9', 'Choléra, sans précision', null),
   ('A03.9', 'Shigellose, sans précision', 'dysenterie bacillaire'),
-  ('A16.2', 'Tuberculose pulmonaire, sans confirmation bactériologique ou histologique', 'TB, TPM négative'),
+  ('A16.2', 'Tuberculose pulmonaire, sans confirmation bactériologique ou histologique', 'TB'),
   ('A18.0', 'Tuberculose des os et des articulations', 'mal de Pott'),
   ('A30.9', 'Lèpre, sans précision', 'maladie de Hansen'),
   ('A31.1', 'Infection cutanée à mycobactéries', 'ulcère de Buruli'),
@@ -47,44 +64,44 @@ from (values
   ('A39.0', 'Méningite à méningocoques', null),
   ('A41.9', 'Septicémie, sans précision', 'sepsis'),
   ('A46',   'Érysipèle', null),
-  ('A53.9', 'Syphilis, sans précision', 'IST'),
-  ('A56.0', 'Infection à Chlamydia de la partie inférieure de l''appareil génito-urinaire', 'IST'),
-  ('A59.0', 'Trichomonase uro-génitale', 'IST, trichomonas'),
-  ('A60.0', 'Infection des organes génitaux par le virus de l''herpès', 'herpès génital, IST'),
-  ('A63.0', 'Condylomes ano-génitaux (vénériens)', 'verrues génitales, IST, HPV'),
+  ('A53.9', 'Syphilis, sans précision', null),
+  ('A56.0', 'Infection à Chlamydia de la partie inférieure de l''appareil génito-urinaire', null),
+  ('A59.0', 'Trichomonase uro-génitale', 'trichomonas'),
+  ('A60.0', 'Infection des organes génitaux par le virus de l''herpès', 'herpès génital'),
+  ('A63.0', 'Condylomes ano-génitaux (vénériens)', 'verrues génitales, HPV'),
   ('A82.9', 'Rage, sans précision', null),
   ('A90',   'Dengue (dengue classique)', null),
   ('A95.9', 'Fièvre jaune, sans précision', null),
-  ('A96.2', 'Fièvre de Lassa', 'fièvre hémorragique'),
+  ('A96.2', 'Fièvre de Lassa', null),
   ('B00.9', 'Infection due au virus de l''herpès, sans précision', null),
   ('B01.9', 'Varicelle, sans complication', null),
   ('B02.9', 'Zona, sans complication', 'herpès zoster'),
   ('B05.9', 'Rougeole, sans complication', null),
   ('B15.9', 'Hépatite aiguë A, sans coma hépatique', null),
-  ('B16.9', 'Hépatite aiguë B, sans agent delta et sans coma hépatique', 'HBV, VHB'),
+  ('B16.9', 'Hépatite aiguë B, sans agent delta et sans coma hépatique', null),
   ('B18.1', 'Hépatite virale chronique B, sans agent delta', 'HBV, VHB'),
   ('B18.2', 'Hépatite virale chronique C', 'HCV, VHC'),
   ('B26.9', 'Oreillons, sans complication', 'parotidite ourlienne'),
   ('B34.9', 'Infection virale, sans précision', 'virose'),
-  ('B35.0', 'Teigne de la barbe et du cuir chevelu', 'dermatophytose'),
-  ('B35.3', 'Dermatophytose du pied', 'pied d''athlète, mycose'),
-  ('B36.0', 'Pityriasis versicolor', 'mycose'),
+  ('B35.0', 'Teigne de la barbe et du cuir chevelu', null),
+  ('B35.3', 'Dermatophytose du pied', 'pied d''athlète, mycose du pied'),
+  ('B36.0', 'Pityriasis versicolor', null),
   ('B37.0', 'Stomatite à Candida', 'muguet, candidose buccale'),
   ('B37.3', 'Candidose de la vulve et du vagin', 'mycose vaginale'),
   ('B50.8', 'Autres formes graves et compliquées de paludisme à Plasmodium falciparum', 'paludisme grave anémique, palu grave'),
   ('B65.0', 'Schistosomiase due à Schistosoma haematobium', 'bilharziose urinaire'),
   ('B65.1', 'Schistosomiase due à Schistosoma mansoni', 'bilharziose intestinale'),
   ('B73',   'Onchocercose', 'cécité des rivières'),
-  ('B74.9', 'Filariose, sans précision', 'filariose lymphatique, éléphantiasis'),
+  ('B74.9', 'Filariose, sans précision', 'éléphantiasis'),
   ('B76.9', 'Ankylostomiase, sans précision', null),
-  ('B77.9', 'Ascaridiase, sans précision', 'ascaris, vers intestinaux'),
+  ('B77.9', 'Ascaridiase, sans précision', 'ascaris'),
   ('B80',   'Entérobiase', 'oxyurose, oxyures'),
   ('B86',   'Gale', null),
   ('U07.1', 'COVID-19, virus identifié', 'coronavirus, SARS-CoV-2'),
   -- Tumeurs
   ('C16.9', 'Tumeur maligne de l''estomac, sans précision', 'cancer de l''estomac'),
   ('C18.9', 'Tumeur maligne du côlon, sans précision', 'cancer du côlon'),
-  ('C22.0', 'Carcinome hépatocellulaire', 'cancer du foie, CHC'),
+  ('C22.0', 'Carcinome hépatocellulaire', 'CHC, hépatocarcinome'),
   ('C50.9', 'Tumeur maligne du sein, sans précision', 'cancer du sein'),
   ('C53.9', 'Tumeur maligne du col de l''utérus, sans précision', 'cancer du col'),
   ('C61',   'Tumeur maligne de la prostate', 'cancer de la prostate'),
@@ -105,8 +122,8 @@ from (values
   ('E11.0', 'Diabète de type 2, avec coma', 'coma hyperosmolaire'),
   ('E11.5', 'Diabète de type 2, avec complications vasculaires périphériques', 'pied diabétique'),
   ('E16.2', 'Hypoglycémie, sans précision', null),
-  ('E40',   'Kwashiorkor', 'malnutrition'),
-  ('E41',   'Marasme nutritionnel', 'malnutrition'),
+  ('E40',   'Kwashiorkor', null),
+  ('E41',   'Marasme nutritionnel', null),
   ('E43',   'Malnutrition protéino-énergétique grave, sans précision', 'malnutrition aiguë sévère, MAS'),
   ('E66.9', 'Obésité, sans précision', null),
   ('E78.0', 'Hypercholestérolémie essentielle', 'cholestérol'),
@@ -135,12 +152,12 @@ from (values
   ('H61.2', 'Bouchon de cérumen', null),
   ('H65.9', 'Otite moyenne non suppurée, sans précision', null),
   -- Appareil circulatoire
-  ('I11.0', 'Cardiopathie hypertensive, avec insuffisance cardiaque (congestive)', 'HTA'),
+  ('I11.0', 'Cardiopathie hypertensive, avec insuffisance cardiaque (congestive)', null),
   ('I20.9', 'Angine de poitrine, sans précision', 'angor'),
   ('I21.9', 'Infarctus aigu du myocarde, sans précision', 'IDM, crise cardiaque'),
   ('I26.9', 'Embolie pulmonaire, sans mention de cœur pulmonaire aigu', 'EP'),
   ('I42.9', 'Cardiomyopathie, sans précision', null),
-  ('I48',   'Fibrillation et flutter auriculaires', 'FA, arythmie'),
+  ('I48',   'Fibrillation et flutter auriculaires', 'FA'),
   ('I50.0', 'Insuffisance cardiaque congestive', 'IC'),
   ('I50.9', 'Insuffisance cardiaque, sans précision', 'IC'),
   ('I61.9', 'Hémorragie intracérébrale, sans précision', 'AVC hémorragique'),
@@ -154,9 +171,9 @@ from (values
   ('J01.9', 'Sinusite aiguë, sans précision', null),
   ('J04.0', 'Laryngite aiguë', null),
   ('J11.1', 'Grippe avec d''autres manifestations respiratoires, virus non identifié', 'syndrome grippal'),
-  ('J15.9', 'Pneumopathie bactérienne, sans précision', 'pneumonie'),
+  ('J15.9', 'Pneumopathie bactérienne, sans précision', null),
   ('J21.9', 'Bronchiolite aiguë, sans précision', null),
-  ('J30.4', 'Rhinite allergique, sans précision', 'allergie'),
+  ('J30.4', 'Rhinite allergique, sans précision', null),
   ('J35.0', 'Amygdalite chronique', null),
   ('J44.9', 'Maladie pulmonaire obstructive chronique, sans précision', 'BPCO'),
   ('J46',   'État de mal asthmatique', 'asthme aigu grave'),
@@ -184,9 +201,9 @@ from (values
   ('L01.0', 'Impétigo (toute localisation) (tout micro-organisme)', null),
   ('L02.9', 'Abcès cutané, furoncle et anthrax, sans précision', 'furoncle'),
   ('L03.9', 'Phlegmon, sans précision', 'cellulite infectieuse'),
-  ('L20.9', 'Dermite atopique, sans précision', 'eczéma'),
+  ('L20.9', 'Dermite atopique, sans précision', 'eczéma atopique'),
   ('L23.9', 'Dermite allergique de contact, de cause non précisée', 'eczéma de contact'),
-  ('L50.9', 'Urticaire, sans précision', 'allergie'),
+  ('L50.9', 'Urticaire, sans précision', null),
   ('L70.0', 'Acné vulgaire', null),
   ('L91.0', 'Cicatrice chéloïde', 'chéloïde'),
   -- Os, articulations, muscles
@@ -202,7 +219,7 @@ from (values
   -- Appareil génito-urinaire
   ('N04.9', 'Syndrome néphrotique, sans précision', null),
   ('N10',   'Néphrite tubulo-interstitielle aiguë', 'pyélonéphrite aiguë'),
-  ('N17.9', 'Insuffisance rénale aiguë, sans précision', 'IRA'),
+  ('N17.9', 'Insuffisance rénale aiguë, sans précision', null),
   ('N18.9', 'Maladie rénale chronique, sans précision', 'insuffisance rénale chronique, IRC'),
   ('N20.0', 'Calcul du rein', 'lithiase rénale'),
   ('N23',   'Colique néphrétique, sans précision', null),
@@ -234,7 +251,7 @@ from (values
   ('O44.1', 'Placenta praevia avec hémorragie', null),
   ('O45.9', 'Décollement prématuré du placenta, sans précision', 'hématome rétroplacentaire, HRP'),
   ('O47.9', 'Faux travail, sans précision', null),
-  ('O72.1', 'Autres hémorragies immédiates du post-partum', 'HPP, hémorragie de la délivrance'),
+  ('O72.1', 'Autres hémorragies immédiates du post-partum', 'HPP, hémorragie du post-partum'),
   ('O80.9', 'Accouchement unique et spontané, sans précision', null),
   ('O82.9', 'Accouchement par césarienne, sans précision', null),
   ('O85',   'Sepsis puerpéral', 'infection puerpérale'),
@@ -261,8 +278,8 @@ from (values
   ('R73.9', 'Hyperglycémie, sans précision', null),
   -- Traumatismes, intoxications
   ('S01.9', 'Plaie ouverte de la tête, partie non précisée', null),
-  ('S06.0', 'Commotion', 'traumatisme crânien'),
-  ('S06.9', 'Lésion traumatique intracrânienne, sans précision', 'traumatisme crânien, TCE'),
+  ('S06.0', 'Commotion', 'commotion cérébrale'),
+  ('S06.9', 'Lésion traumatique intracrânienne, sans précision', null),
   ('S42.0', 'Fracture de la clavicule', null),
   ('S42.3', 'Fracture de la diaphyse de l''humérus', 'fracture du bras'),
   ('S52.9', 'Fracture de l''avant-bras, partie non précisée', null),
@@ -271,23 +288,23 @@ from (values
   ('S72.3', 'Fracture de la diaphyse fémorale', 'fracture du fémur'),
   ('S82.2', 'Fracture de la diaphyse du tibia', 'fracture de la jambe'),
   ('S93.4', 'Entorse et foulure de la cheville', null),
-  ('T07',   'Lésions traumatiques multiples, sans précision', 'polytraumatisme, AVP'),
+  ('T07',   'Lésions traumatiques multiples, sans précision', 'polytraumatisme'),
   ('T30.0', 'Brûlure, partie du corps et degré non précisés', null),
   ('T63.0', 'Effet toxique : venin de serpent', 'morsure de serpent, envenimation'),
-  ('T65.9', 'Effet toxique d''une substance, sans précision', 'intoxication'),
+  ('T65.9', 'Effet toxique d''une substance, sans précision', null),
   ('T78.2', 'Choc anaphylactique, sans précision', 'anaphylaxie'),
   ('T78.4', 'Allergie, sans précision', null),
   -- Motifs de recours
   ('Z01.3', 'Mesure de la tension artérielle', 'prise de tension'),
   ('Z21',   'Infection asymptomatique par le virus de l''immunodéficience humaine', 'séropositivité VIH'),
   ('Z26.9', 'Nécessité d''une vaccination contre une maladie infectieuse, sans précision', 'vaccin'),
-  ('Z30.9', 'Prise en charge d''une contraception, sans précision', 'planification familiale, PF'),
-  ('Z35.9', 'Surveillance d''une grossesse à haut risque, sans précision', 'CPN, grossesse à risque'),
+  ('Z30.9', 'Prise en charge d''une contraception, sans précision', 'planification familiale'),
+  ('Z35.9', 'Surveillance d''une grossesse à haut risque, sans précision', 'grossesse à risque'),
   ('Z39.2', 'Suivi systématique du post-partum', 'consultation postnatale, CPoN'),
   ('Z48.0', 'Surveillance des pansements et des sutures', 'pansement, ablation des fils')
 ) as v (code, name, synonyms)
 on conflict (organization_id, classification_system, code) do update
-  set synonyms = coalesce(excluded.synonyms, diagnoses.synonyms);
+  set synonyms = excluded.synonyms;
 
 insert into public.medications (organization_id, code, name, generic_name, form, strength, atc_code, ingredients, source)
 select '00000000-0000-4000-8000-000000000001', v.code,
@@ -326,7 +343,7 @@ from (values
   -- Antibiotiques
   ('AMPI-INJ',    'Ampicilline', 'injectable', '1 g', 'J01CA01', array['ampicilline']),
   ('CLOXA-500',   'Cloxacilline', 'gélule', '500 mg', 'J01CF02', array['cloxacilline']),
-  ('BENZA-INJ',   'Benzathine benzylpénicilline', 'injectable', '1,2 million UI', 'J01CE08', array['benzathine benzylpenicilline']),
+  ('BENZA-INJ',   'Benzathine benzylpénicilline', 'injectable', '1,2 million UI', 'J01CE08', array['benzylpenicilline']),
   ('CEFIX-200',   'Céfixime', 'comprimé', '200 mg', 'J01DD08', array['cefixime']),
   ('CEFIX-SUSP',  'Céfixime', 'suspension buvable', '100 mg/5 ml', 'J01DD08', array['cefixime']),
   ('CEFOT-INJ',   'Céfotaxime', 'injectable', '1 g', 'J01DD01', array['cefotaxime']),
@@ -356,8 +373,8 @@ from (values
   ('BISO-5',      'Bisoprolol', 'comprimé', '5 mg', 'C07AB07', array['bisoprolol']),
   ('PROPRA-40',   'Propranolol', 'comprimé', '40 mg', 'C07AA05', array['propranolol']),
   ('MDOPA-250',   'Méthyldopa', 'comprimé', '250 mg', 'C02AB01', array['methyldopa']),
-  ('NICAR-INJ',   'Nicardipine', 'injectable', '10 mg/ml', 'C08CA04', array['nicardipine']),
-  ('NIFE-20',     'Nifédipine', 'comprimé', '20 mg', 'C08CA05', array['nifedipine']),
+  ('NICAR-INJ',   'Nicardipine', 'injectable', '10 mg/10 ml', 'C08CA04', array['nicardipine']),
+  ('NIFE-20',     'Nifédipine', 'comprimé à libération prolongée', '20 mg', 'C08CA05', array['nifedipine']),
   ('ENALA-5',     'Énalapril', 'comprimé', '5 mg', 'C09AA02', array['enalapril']),
   ('ENALA-20',    'Énalapril', 'comprimé', '20 mg', 'C09AA02', array['enalapril']),
   ('LOSAR-50',    'Losartan', 'comprimé', '50 mg', 'C09CA01', array['losartan']),
@@ -397,13 +414,34 @@ from (values
   -- Yeux, vitamines, solutés
   ('GENTA-COL',   'Gentamicine', 'collyre', '0,3 %', 'S01AA11', array['gentamicine']),
   ('TIMO-COL',    'Timolol', 'collyre', '0,5 %', 'S01ED01', array['timolol']),
-  ('VITA-100',    'Rétinol (vitamine A)', 'comprimé', '100 000 UI', 'A11CA01', array['retinol']),
+  ('VITA-100',    'Rétinol (vitamine A)', 'capsule', '100 000 UI', 'A11CA01', array['retinol']),
   ('NACL-500',    'Chlorure de sodium', 'soluté 500 ml', '0,9 %', 'B05BB01', array['chlorure de sodium']),
   ('GLUC5-500',   'Glucose', 'soluté 500 ml', '5 %', 'B05BA03', array['glucose']),
+  ('GLUC30-500',  'Glucose', 'soluté 500 ml', '30 %', 'B05BA03', array['glucose']),
   ('GLUC10-500',  'Glucose', 'soluté 500 ml', '10 %', 'B05BA03', array['glucose']),
-  ('RL-500',      'Ringer lactate', 'soluté 500 ml', null, 'B05BB01', array['ringer lactate'])
+  ('RL-500',      'Ringer lactate', 'soluté 500 ml', null, 'B05BB01', array['chlorure de sodium', 'chlorure de potassium', 'chlorure de calcium', 'lactate de sodium'])
 ) as v (code, generic_name, form, strength, atc_code, ingredients)
-on conflict (organization_id, code) do nothing;
+on conflict (organization_id, code) do update
+  set name = excluded.name, generic_name = excluded.generic_name, form = excluded.form, strength = excluded.strength,
+      atc_code = excluded.atc_code, ingredients = excluded.ingredients, source = excluded.source;
+
+-- Courants à l'hôpital, présence dans la liste nationale non vérifiée : source vide.
+insert into public.medications (organization_id, code, name, generic_name, form, strength, atc_code, ingredients)
+select '00000000-0000-4000-8000-000000000001', v.code, v.generic_name || ' ' || v.strength || ', ' || v.form,
+       v.generic_name, v.form, v.strength, v.atc_code, v.ingredients
+from (values
+  ('METRO-INJ',   'Métronidazole', 'injectable', '500 mg/100 ml', 'J01XD01', array['metronidazole']),
+  ('LIDO-INJ',    'Lidocaïne', 'injectable', '2 %', 'N01BB02', array['lidocaine']),
+  ('TXA-INJ',     'Acide tranexamique', 'injectable', '500 mg/5 ml', 'B02AA02', array['acide tranexamique']),
+  ('SALBU-NEB',   'Salbutamol', 'solution pour nébulisation', '5 mg/2,5 ml', 'R03AC02', array['salbutamol'])
+) as v (code, generic_name, form, strength, atc_code, ingredients)
+on conflict (organization_id, code) do update
+  set name = excluded.name, generic_name = excluded.generic_name, form = excluded.form, strength = excluded.strength,
+      atc_code = excluded.atc_code, ingredients = excluded.ingredients;
+
+-- « 1 g » cachait la part d'acide clavulanique.
+update public.medications set strength = '875/125 mg', name = 'Amoxicilline + acide clavulanique 875/125 mg, comprimé'
+where organization_id = '00000000-0000-4000-8000-000000000001' and code = 'AMOXCLAV';
 
 -- Médicaments déjà présents dans seed.sql : code ATC et principes actifs.
 update public.medications m
@@ -429,7 +467,7 @@ from (values
   ('GENTA-80', 'J01GB03', array['gentamicine']),
   ('ALBEN-400', 'P02CA03', array['albendazole']),
   ('MEBEN-100', 'P02CA01', array['mebendazole']),
-  ('SRO', 'A07CA', array['sels de rehydratation orale']),
+  ('SRO', 'A07CA', array['glucose', 'chlorure de sodium', 'chlorure de potassium', 'citrate de sodium']),
   ('ZINC-20', 'A12CB01', array['zinc']),
   ('OMEP-20', 'A02BC01', array['omeprazole']),
   ('HYDRO-AL', 'A02AD01', array['hydroxyde d''aluminium', 'hydroxyde de magnesium']),
