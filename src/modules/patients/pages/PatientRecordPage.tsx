@@ -19,9 +19,12 @@ import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequ
 import { PatientEncounterCard } from '@/modules/queue/components/PatientEncounterCard'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
 import { PatientInsuranceCard, type PendingCard } from '@/modules/insurance/components/PatientInsuranceCard'
+import { CurrentTreatments } from '../components/CurrentTreatments'
+import { DocumentsSection } from '../components/DocumentsSection'
 import { MedicalSummarySections } from '../components/MedicalSummarySections'
 import { PatientAllergiesLine } from '../components/PatientAllergiesLine'
 import { RecordTabs } from '../components/RecordTabs'
+import { TimelineSection } from '../components/TimelineSection'
 import { patientFullName, patientOpenRecord, patientSexAge } from '../components/patientDisplay'
 import { parseRecordTab, type RecordTab } from '../components/tabs'
 import { usePatient } from '../hooks/usePatients'
@@ -131,6 +134,8 @@ export function PatientRecordPage() {
           {show('resume') && patient.status === 'ACTIVE' && <PatientEncounterCard patientId={patient.id} />}
           {show('administratif') && <PatientAppointmentsCard patientId={patient.id} deceased={deceased} />}
           {show('resume') && <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />}
+          {canViewMedical && tab === 'chronologie' && <TimelineSection key={patient.id} patientId={patient.id} />}
+          {canViewMedical && tab === 'documents' && <DocumentsSection key={patient.id} patientId={patient.id} />}
           {show('consultations') && (
             <>
               <PatientConsultationsCard patientId={patient.id} />
@@ -141,12 +146,13 @@ export function PatientRecordPage() {
           )}
           {show('examens') && (
             <>
-              <LabOrdersCard patientId={patient.id} deceased={deceased} />
+              <LabOrdersCard patientId={patient.id} deceased={deceased} showResults={canViewMedical} />
               <ImagingOrdersCard patientId={patient.id} deceased={deceased} />
             </>
           )}
           {show('traitements') && (
             <>
+              {canViewMedical && <CurrentTreatments patientId={patient.id} />}
               <PharmacyRequestsCard patientId={patient.id} deceased={deceased} />
               <PharmacyAdministrationsCard patientId={patient.id} deceased={deceased} />
             </>

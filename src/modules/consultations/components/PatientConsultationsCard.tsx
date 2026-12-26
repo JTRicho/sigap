@@ -1,7 +1,8 @@
 import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
-import { formatDayTime } from '@/core/format/dates'
+import { formatFullDayTime } from '@/core/format/dates'
 import { usePatientConsultations } from '../hooks/useConsultations'
+import { PATIENT_CONSULTATIONS_LIMIT } from '../types'
 
 /** Encadré « Consultations » de la fiche patient (soignants seulement). */
 export function PatientConsultationsCard({ patientId }: { patientId: string }) {
@@ -23,7 +24,7 @@ export function PatientConsultationsCard({ patientId }: { patientId: string }) {
             <li key={c.id} className="py-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Link to={`/consultations/${c.id}`} className="font-mono text-(--mod) underline">{c.consultation_number}</Link>
-                <span className="text-slate-600">{formatDayTime(c.consultation_date)}</span>
+                <span className="text-slate-600">{formatFullDayTime(c.consultation_date)}</span>
                 {c.status === 'ABANDONED' && (
                   <span className="rounded-sm bg-slate-200 px-1.5 py-0.5 text-xs font-semibold text-slate-800">abandonnée</span>
                 )}
@@ -33,9 +34,13 @@ export function PatientConsultationsCard({ patientId }: { patientId: string }) {
                 <span className="ml-auto text-slate-600">{c.doctorName ?? '—'}</span>
               </div>
               <p className="text-slate-800">{c.primaryDiagnosis ?? c.reason ?? '—'}</p>
+              {c.otherDiagnoses.length > 0 && <p className="text-slate-600">Associés : {c.otherDiagnoses.join(', ')}</p>}
               {c.abandon_reason && <p className="text-slate-600">Motif de l’abandon : {c.abandon_reason}</p>}
             </li>
           ))}
+          {data.length >= PATIENT_CONSULTATIONS_LIMIT && (
+            <li className="py-1.5 text-xs text-slate-600">Seules les {PATIENT_CONSULTATIONS_LIMIT} dernières sont listées ici ; les plus anciennes sont dans la chronologie.</li>
+          )}
         </ul>
       )}
     </section>

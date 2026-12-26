@@ -11274,6 +11274,11 @@ isOneToOne: false
               "content": string,"document_number": string,"noted_at": string,"says_none": boolean,"source": string,"topic": string
             }[]
                            },
+"patient_timeline":
+{ Args: { "p_before"?: string,"p_kinds"?: (string)[],"p_limit"?: number,"p_patient_id": string }; Returns: {
+              "author_name": string,"details": Json,"kind": string,"occurred_at": string,"ref_id": string,"ref_number": string,"status": string
+            }[]
+                           },
 "pay_invoice_balance":
 { Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_invoice_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
                            },

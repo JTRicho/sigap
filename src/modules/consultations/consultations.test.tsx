@@ -364,9 +364,9 @@ describe('consultation', () => {
     loginAs(MEDECIN)
     service.listForPatient.mockResolvedValue([
       { id: 'c1', consultation_number: 'CON-2026-000001', consultation_date: '2026-12-13T09:00:00Z', status: 'SIGNED',
-        reason: 'Fièvre', abandon_reason: null, doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: 'B54 — Paludisme, sans précision' },
+        reason: 'Fièvre', abandon_reason: null, doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: 'B54 — Paludisme, sans précision', otherDiagnoses: [] },
       { id: 'c0', consultation_number: 'CON-2026-000000', consultation_date: '2026-12-12T09:00:00Z', status: 'ABANDONED',
-        reason: 'Toux', abandon_reason: 'Patient parti', doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: null },
+        reason: 'Toux', abandon_reason: 'Patient parti', doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: null, otherDiagnoses: [] },
     ])
     renderAt('/patients/p1')
     expect(await screen.findByRole('link', { name: 'CON-2026-000001' })).toHaveAttribute('href', '/consultations/c1')

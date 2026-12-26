@@ -68,8 +68,8 @@ const ORDER: LabOrder = {
   prescriber_name: 'Dr Mensah',
   critical: false,
   items: [
-    { id: 'i1', status: 'PENDING', test_name: 'Goutte épaisse', test_code: 'GE', not_done_reason: null },
-    { id: 'i2', status: 'PENDING', test_name: 'Numération formule sanguine', test_code: 'NFS', not_done_reason: null },
+    { id: 'i1', status: 'PENDING', test_name: 'Goutte épaisse', test_code: 'GE', not_done_reason: null, results: [] },
+    { id: 'i2', status: 'PENDING', test_name: 'Numération formule sanguine', test_code: 'NFS', not_done_reason: null, results: [] },
   ],
 }
 
