@@ -36,7 +36,11 @@ export function PrescriptionPrintPage() {
       ) : !data || !prescription ? (
         <p className="text-slate-700">Cette consultation n’a pas d’ordonnance.</p>
       ) : !printable ? (
-        <p className="text-slate-700">L’ordonnance sera imprimable une fois la consultation signée.</p>
+        <p className="text-slate-700">
+          {data.consultation.status === 'ABANDONED'
+            ? 'Cette consultation a été abandonnée : son ordonnance n’a pas été délivrée.'
+            : 'L’ordonnance sera imprimable une fois la consultation signée.'}
+        </p>
       ) : patientQuery.isError ? (
         <p role="alert" className="text-red-800">{patientQuery.error.message}</p>
       ) : !patient ? (

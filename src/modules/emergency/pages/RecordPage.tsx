@@ -125,7 +125,7 @@ function Record({ visitId }: { visitId: string }) {
   const v = record.visit
   const present = isPresent(v)
   const deceased = patient.status === 'DECEASED'
-  const consultation = record.consultations.find((c) => c.encounter_id === v.encounter_id)
+  const consultation = record.consultations.find((c) => c.encounter_id === v.encounter_id && c.status !== 'ABANDONED')
   const draft = consultation?.status === 'DRAFT'
   // Décès enregistré ailleurs après une autre décision : le médecin annule puis déclare le décès.
   const deathToDeclare = v.status === 'ORIENTED' && deceased && v.outcome !== 'DECEASED'
@@ -212,7 +212,7 @@ function Record({ visitId }: { visitId: string }) {
                     <li key={c.id} className="flex flex-wrap items-center gap-2 py-1.5">
                       <Link to={consultationPath(c.id, v.id)} className="font-mono text-(--mod) underline">{c.consultation_number}</Link>
                       <span className="text-slate-800">{c.doctorName ?? '—'}, le {formatDayTime(c.consultation_date)}</span>
-                      <span className="ml-auto text-slate-600">{c.status === 'SIGNED' ? 'signée' : 'en cours'}</span>
+                      <span className="ml-auto text-slate-600">{c.status === 'SIGNED' ? 'signée' : c.status === 'ABANDONED' ? 'abandonnée' : 'en cours'}</span>
                     </li>
                   ))}
                 </ul>

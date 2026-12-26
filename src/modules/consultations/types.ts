@@ -18,6 +18,9 @@ export type PrescriptionItem = PrescriptionItemRow & {
 }
 export type Prescription = PrescriptionRow & { items: PrescriptionItem[] }
 
+/** État d'une consultation, tel qu'on le montre dans les listes. */
+export const STATUS_LABELS: Record<string, string> = { DRAFT: 'Brouillon', SIGNED: 'Signée', ABANDONED: 'Abandonnée' }
+
 /** Une consultation avec ce qu'il faut pour l'afficher ou la modifier. */
 export interface ConsultationDetail {
   consultation: Consultation
@@ -35,6 +38,7 @@ export interface PatientConsultation {
   consultation_date: string
   status: string
   reason: string | null
+  abandon_reason: string | null
   doctorName: string | null
   primaryDiagnosis: string | null
 }
