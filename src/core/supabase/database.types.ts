@@ -4169,6 +4169,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"patient_allergies": {
+                  Row: {
+                    "atc_code": string | null,"category": string,"close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"created_at": string,"created_by": string | null,"id": string,"organization_id": string,"patient_id": string,"reaction": string | null,"recorded_at": string,"recorded_by": string,"severity": string | null,"status": string,"substance": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "atc_code"?: string | null,"category": string,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id": string,"patient_id": string,"reaction"?: string | null,"recorded_at"?: string,"recorded_by": string,"severity"?: string | null,"status"?: string,"substance": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "atc_code"?: string | null,"category"?: string,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id"?: string,"patient_id"?: string,"reaction"?: string | null,"recorded_at"?: string,"recorded_by"?: string,"severity"?: string | null,"status"?: string,"substance"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patient_allergies_closed_by_fkey"
+      columns: ["closed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_allergies_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_allergies_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "patient_allergies_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"patient_contacts": {
                   Row: {
                     "address": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"is_emergency_contact": boolean,"is_primary": boolean,"name": string,"organization_id": string,"patient_id": string,"phone": string | null,"relationship": string | null,"status": string,"updated_at": string,"updated_by": string | null
@@ -4193,6 +4231,50 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "patients"
       referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"patient_history_items": {
+                  Row: {
+                    "category": string,"close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"created_at": string,"created_by": string | null,"diagnosis_id": string | null,"id": string,"label": string,"notes": string | null,"onset_year": number | null,"organization_id": string,"patient_id": string,"recorded_at": string,"recorded_by": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "category": string,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"diagnosis_id"?: string | null,"id"?: string,"label": string,"notes"?: string | null,"onset_year"?: number | null,"organization_id": string,"patient_id": string,"recorded_at"?: string,"recorded_by": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "category"?: string,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"diagnosis_id"?: string | null,"id"?: string,"label"?: string,"notes"?: string | null,"onset_year"?: number | null,"organization_id"?: string,"patient_id"?: string,"recorded_at"?: string,"recorded_by"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patient_history_items_closed_by_fkey"
+      columns: ["closed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_history_items_diagnosis_same_org"
+      columns: ["diagnosis_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "diagnoses"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "patient_history_items_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_history_items_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "patient_history_items_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
     }
                   ]
                 },"patient_insurance_rates": {
@@ -4265,6 +4347,50 @@ isOneToOne: false
       referencedColumns: ["id","organization_id"]
     }
                   ]
+                },"patient_medical_summaries": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"no_current_treatments_at": string | null,"no_current_treatments_by": string | null,"no_known_allergies_at": string | null,"no_known_allergies_by": string | null,"no_known_history_at": string | null,"no_known_history_by": string | null,"organization_id": string,"patient_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"no_current_treatments_at"?: string | null,"no_current_treatments_by"?: string | null,"no_known_allergies_at"?: string | null,"no_known_allergies_by"?: string | null,"no_known_history_at"?: string | null,"no_known_history_by"?: string | null,"organization_id": string,"patient_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"no_current_treatments_at"?: string | null,"no_current_treatments_by"?: string | null,"no_known_allergies_at"?: string | null,"no_known_allergies_by"?: string | null,"no_known_history_at"?: string | null,"no_known_history_by"?: string | null,"organization_id"?: string,"patient_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patient_medical_summaries_no_current_treatments_by_fkey"
+      columns: ["no_current_treatments_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_medical_summaries_no_known_allergies_by_fkey"
+      columns: ["no_known_allergies_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_medical_summaries_no_known_history_by_fkey"
+      columns: ["no_known_history_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_medical_summaries_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_medical_summaries_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"patient_reminder_consents": {
                   Row: {
                     "accepts": boolean,"created_at": string,"created_by": string | null,"id": string,"organization_id": string,"patient_id": string,"phone": string | null,"source": string,"updated_at": string,"updated_by": string | null
@@ -4289,6 +4415,50 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "patients"
       referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"patient_treatments": {
+                  Row: {
+                    "close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"created_at": string,"created_by": string | null,"ended_on": string | null,"free_text": string | null,"id": string,"medication_id": string | null,"organization_id": string,"patient_id": string,"posology": string | null,"reason": string | null,"recorded_at": string,"recorded_by": string,"started_on": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"ended_on"?: string | null,"free_text"?: string | null,"id"?: string,"medication_id"?: string | null,"organization_id": string,"patient_id": string,"posology"?: string | null,"reason"?: string | null,"recorded_at"?: string,"recorded_by": string,"started_on"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"ended_on"?: string | null,"free_text"?: string | null,"id"?: string,"medication_id"?: string | null,"organization_id"?: string,"patient_id"?: string,"posology"?: string | null,"reason"?: string | null,"recorded_at"?: string,"recorded_by"?: string,"started_on"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patient_treatments_closed_by_fkey"
+      columns: ["closed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_treatments_medication_same_org"
+      columns: ["medication_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "medications"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "patient_treatments_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_treatments_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "patient_treatments_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
     }
                   ]
                 },"patients": {
@@ -7358,6 +7528,60 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"add_patient_allergy":
+{ Args: { "p_atc_code"?: string,"p_category": string,"p_patient_id": string,"p_reaction"?: string,"p_severity"?: string,"p_substance": string }; Returns: {
+              "atc_code": string | null,
+"category": string,
+"close_reason": string | null,
+"closed_at": string | null,
+"closed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"reaction": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"severity": string | null,
+"status": string,
+"substance": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patient_allergies"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"add_patient_history_item":
+{ Args: { "p_category": string,"p_diagnosis_id"?: string,"p_label"?: string,"p_notes"?: string,"p_onset_year"?: number,"p_patient_id": string }; Returns: {
+              "category": string,
+"close_reason": string | null,
+"closed_at": string | null,
+"closed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"diagnosis_id": string | null,
+"id": string,
+"label": string,
+"notes": string | null,
+"onset_year": number | null,
+"organization_id": string,
+"patient_id": string,
+"recorded_at": string,
+"recorded_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patient_history_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "add_patient_insurance":
 { Args: { "p_card_number": string,"p_insurer_id": string,"p_patient_id": string,"p_policy_number"?: string,"p_rates"?: Json,"p_replaces_id"?: string,"p_subscriber_name"?: string,"p_valid_from": string,"p_valid_to": string }; Returns: {
               "cancel_reason": string | null,
@@ -7384,6 +7608,34 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "patient_insurances"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"add_patient_treatment":
+{ Args: { "p_free_text"?: string,"p_medication_id"?: string,"p_patient_id": string,"p_posology"?: string,"p_reason"?: string,"p_started_on"?: string }; Returns: {
+              "close_reason": string | null,
+"closed_at": string | null,
+"closed_by": string | null,
+"created_at": string,
+"created_by": string | null,
+"ended_on": string | null,
+"free_text": string | null,
+"id": string,
+"medication_id": string | null,
+"organization_id": string,
+"patient_id": string,
+"posology": string | null,
+"reason": string | null,
+"recorded_at": string,
+"recorded_by": string,
+"started_on": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patient_treatments"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -8849,6 +9101,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"close_patient_medical_item":
+{ Args: { "p_item_id": string,"p_kind": string,"p_reason": string,"p_status": string }; Returns: undefined
+                           },
 "close_pharmacy_request":
 { Args: { "p_id": string,"p_reason": string }; Returns: {
               "close_reason": string | null,
@@ -10974,6 +11229,11 @@ isOneToOne: false
 "patient_insurance_status":
 { Args: { "p_patient_id": string }; Returns: {
               "card_number": string,"days_left": number,"insurance_type": string,"insurer_code": string,"insurer_id": string,"insurer_name": string,"next_valid_from": string,"patient_insurance_id": string,"state": string,"valid_from": string,"valid_to": string
+            }[]
+                           },
+"patient_medical_mentions":
+{ Args: { "p_patient_id": string }; Returns: {
+              "content": string,"document_number": string,"noted_at": string,"says_none": boolean,"source": string,"topic": string
             }[]
                            },
 "pay_invoice_balance":
@@ -14415,6 +14675,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"set_patient_none_known":
+{ Args: { "p_none": boolean,"p_patient_id": string,"p_topic": string }; Returns: undefined
+                           },
 "set_pharmacy_batch_status":
 { Args: { "p_batch_id": string,"p_expected_updated_at": string,"p_reason": string,"p_status": string }; Returns: {
               "batch_number": string,

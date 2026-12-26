@@ -6,6 +6,9 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import * as patientService from './services/patientService'
+import * as medicalService from './services/medicalService'
+import { allergyState, usefulMentions } from './components/medicalDisplay'
+import type { Allergy, MedicalMention, MedicalSummary } from './medicalTypes'
 import * as insuranceService from '@/modules/insurance/services/insuranceService'
 import type { InsuranceStatus, PatientCard } from '@/modules/insurance/types'
 import { validateCard } from '@/modules/insurance/components/validateCard'
@@ -30,6 +33,9 @@ vi.mock('./services/patientService', async (importOriginal) => {
   }
 })
 
+vi.mock('./services/medicalService', () => ({
+  getMedicalSummary: vi.fn(), addAllergy: vi.fn(), addHistoryItem: vi.fn(), addTreatment: vi.fn(), closeItem: vi.fn(), setNoneKnown: vi.fn(),
+}))
 vi.mock('@/modules/insurance/services/insuranceService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/insurance/services/insuranceService')>()
   return {
@@ -53,6 +59,7 @@ vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
 const auth = vi.mocked(authService)
 const insurance = vi.mocked(insuranceService)
 const service = vi.mocked(patientService)
+const medical = vi.mocked(medicalService)
 
 const ACCUEIL: UserContext = {
   userId: 'u-accueil',
@@ -415,5 +422,88 @@ describe('modification', () => {
     await userEvent.click(reload)
     expect(await screen.findByDisplayValue('Couturière')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Recharger la fiche' })).not.toBeInTheDocument()
+  })
+})
+
+describe('résumé médical', () => {
+  const INFIRMIER: UserContext = { ...ACCUEIL, userId: 'u-inf', permissions: ['patient.view', 'patient.view_medical', 'patient.edit_medical'] }
+  const EMPTY: MedicalSummary = { allergies: [], history: [], treatments: [], none: null, mentions: [] }
+  const allergy = (id: string, substance: string, severity: string | null, status = 'ACTIVE') => ({
+    id, substance, severity, status, category: 'MEDICATION', reaction: null, recorded_at: '2026-12-20T09:00:00Z',
+    recorder: { display_name: 'Dr Mensah' }, closer: null, closed_at: status === 'ACTIVE' ? null : '2026-12-21T09:00:00Z', close_reason: status === 'ACTIVE' ? null : 'test négatif',
+  }) as unknown as Allergy
+  const mention = (content: string, says_none = false) => ({
+    topic: 'ALLERGIES', content, source: 'EMERGENCY', document_number: 'URG-2026-000001', noted_at: '2026-12-19T09:00:00Z', says_none,
+  }) as MedicalMention
+
+  beforeEach(() => {
+    medical.getMedicalSummary.mockResolvedValue(EMPTY)
+    medical.setNoneKnown.mockResolvedValue(undefined)
+    medical.addAllergy.mockResolvedValue(undefined)
+    medical.closeItem.mockResolvedValue(undefined)
+  })
+
+  it('ne confond pas « non renseigné » et « aucune connue »', () => {
+    expect(allergyState(EMPTY).kind).toBe('UNKNOWN')
+    expect(allergyState({ ...EMPTY, none: { no_known_allergies_at: '2026-12-20T09:00:00Z' } as MedicalSummary['none'] }).kind).toBe('NONE')
+    expect(allergyState({ ...EMPTY, allergies: [allergy('a1', 'Iode', null, 'INACTIVE')] }).kind).toBe('UNKNOWN')
+  })
+
+  it('met les allergies graves en premier', () => {
+    const state = allergyState({ ...EMPTY, allergies: [allergy('a1', 'Iode', 'MILD'), allergy('a2', 'Pénicilline', 'SEVERE')] })
+    expect(state.kind === 'KNOWN' && state.allergies.map((a) => a.substance)).toEqual(['Pénicilline', 'Iode'])
+  })
+
+  it('ne montre que les textes d’ailleurs qui apportent quelque chose', () => {
+    const summary = {
+      ...EMPTY, allergies: [allergy('a1', 'Pénicilline', 'SEVERE')],
+      mentions: [mention('penicilline (grave)'), mention('Aucune connue', true), mention('Pénicilline, arachide'), mention('pénicilline, Arachide')],
+    }
+    expect(usefulMentions(summary, 'ALLERGIES').map((m) => m.content)).toEqual(['Pénicilline, arachide'])
+  })
+
+  it('note « aucune allergie connue » en un clic', async () => {
+    loginAs(INFIRMIER)
+    renderAt('/patients/p1')
+    expect(await screen.findByText(/Allergies non renseignées : posez la question/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Aucune allergie connue' }))
+    await waitFor(() => expect(medical.setNoneKnown).toHaveBeenCalledWith('p1', 'ALLERGIES', true))
+  })
+
+  it('reporte dans le dossier une allergie écrite aux urgences', async () => {
+    loginAs(INFIRMIER)
+    medical.getMedicalSummary.mockResolvedValue({ ...EMPTY, mentions: [mention('Pénicilline')] })
+    renderAt('/patients/p1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Reporter' }))
+    expect(screen.getByLabelText('Allergie à')).toHaveValue('Pénicilline')
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'MEDICATION')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(medical.addAllergy).toHaveBeenCalledWith('p1', { substance: 'Pénicilline', category: 'MEDICATION', reaction: '', severity: '' }))
+  })
+
+  it('demande un motif pour écarter une allergie', async () => {
+    loginAs(INFIRMIER)
+    medical.getMedicalSummary.mockResolvedValue({ ...EMPTY, allergies: [allergy('a1', 'Pénicilline', 'SEVERE')] })
+    renderAt('/patients/p1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Changer : Pénicilline' }))
+    await userEvent.type(screen.getByLabelText('Motif'), 'test négatif')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(medical.closeItem).toHaveBeenCalledWith('ALLERGY', 'a1', 'INACTIVE', 'test négatif'))
+  })
+
+  it('range le dossier en onglets pour un soignant, pas pour l’accueil', async () => {
+    loginAs(INFIRMIER)
+    renderAt('/patients/p1?onglet=administratif')
+    expect(await screen.findByRole('link', { name: 'Administratif' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { name: 'Coordonnées' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Antécédents' })).not.toBeInTheDocument()
+  })
+
+  it('laisse à l’accueil la fiche sur une page, sans contenu médical', async () => {
+    loginAs(ACCUEIL)
+    renderAt('/patients/p1')
+    expect(await screen.findByRole('heading', { name: 'Coordonnées' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Rubriques du dossier' })).not.toBeInTheDocument()
+    expect(medical.getMedicalSummary).not.toHaveBeenCalled()
   })
 })

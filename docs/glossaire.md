@@ -61,6 +61,20 @@ Recherche : `search_patients` (sans accents, mot par mot) ; doublons : `find_pat
 Le journal d'audit du module patient n'est visible qu'avec `audit.view` ET `patient.view`.
 `update_patient` remplace toute la fiche et refuse d'écraser une modification faite entre-temps.
 
+### Résumé médical du patient
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Allergie | `patient_allergies` | `category` `MEDICATION`, `FOOD`, `ENVIRONMENT`, `OTHER` ; gravité `MILD`, `MODERATE`, `SEVERE` ; `atc_code` facultatif (code ATC de l'OMS : principe actif ou classe) ; `ACTIVE` → `INACTIVE` (écartée) ou `ENTERED_IN_ERROR` |
+| Antécédent | `patient_history_items` | `MEDICAL`, `SURGICAL`, `OBSTETRIC`, `FAMILY`, `LIFESTYLE` (mode de vie) ; diagnostic du référentiel ou texte ; `ACTIVE` → `RESOLVED` (guéri) ou `ENTERED_IN_ERROR` |
+| Traitement au long cours | `patient_treatments` | prescrit ici ou ailleurs ; `ACTIVE` → `STOPPED` ou `ENTERED_IN_ERROR` ; une ordonnance n'y entre pas d'elle-même |
+| « Aucun connu » | `patient_medical_summaries` | allergies, antécédents ou traitements : dit, daté, signé. Ni ligne ni mention = NON RENSEIGNÉ, à ne pas confondre avec « aucun » |
+
+Vaut pour toute l'organisation. Lecture `patient.view_medical` (soignants, pharmacien, radiologie), écriture
+`patient.edit_medical` (médecins, sage-femme, infirmier). Rien ne se réécrit ni ne s'efface : on clôt avec un motif.
+Un nouveau séjour ou passage aux urgences reçoit les allergies du dossier ; celles écrites dans un autre
+document sont montrées à côté du résumé (`patient_medical_mentions`), à reporter à la main.
+
 ## Venues et files d'attente
 
 | Français | Table | Notes |
