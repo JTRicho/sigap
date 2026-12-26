@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,6 +42,7 @@ vi.mock('./services/consultationService', async (importOriginal) => {
     saveDraft: vi.fn(),
     signConsultation: vi.fn(),
     takeOver: vi.fn(),
+    abandonConsultation: vi.fn(),
     findByEncounter: vi.fn(),
     listForPatient: vi.fn(),
     addAddendum: vi.fn(),
@@ -81,7 +82,7 @@ const CONSULTATION = {
   id: 'c1', organization_id: 'o1', facility_id: 'f1', patient_id: 'p1', encounter_id: 'e1',
   consultation_number: 'CON-2026-000001', doctor_id: 'u-med', consultation_date: '2026-12-13T09:00:00Z',
   reason: 'Fièvre', clinical_notes: null, treatment_plan: null, follow_up_date: null, status: 'DRAFT',
-  signed_at: null, signed_by: null, takeover_reason: null, created_at: '', created_by: null, updated_at: VERSION,
+  signed_at: null, signed_by: null, takeover_reason: null, abandoned_at: null, abandoned_by: null, abandon_reason: null, created_at: '', created_by: null, updated_at: VERSION,
   updated_by: null,
 } as Consultation
 
@@ -363,11 +364,15 @@ describe('consultation', () => {
     loginAs(MEDECIN)
     service.listForPatient.mockResolvedValue([
       { id: 'c1', consultation_number: 'CON-2026-000001', consultation_date: '2026-12-13T09:00:00Z', status: 'SIGNED',
-        reason: 'Fièvre', doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: 'B54 — Paludisme, sans précision' },
+        reason: 'Fièvre', abandon_reason: null, doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: 'B54 — Paludisme, sans précision' },
+      { id: 'c0', consultation_number: 'CON-2026-000000', consultation_date: '2026-12-12T09:00:00Z', status: 'ABANDONED',
+        reason: 'Toux', abandon_reason: 'Patient parti', doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: null },
     ])
     renderAt('/patients/p1')
     expect(await screen.findByRole('link', { name: 'CON-2026-000001' })).toHaveAttribute('href', '/consultations/c1')
     expect(screen.getByText('B54 — Paludisme, sans précision')).toBeInTheDocument()
+    expect(screen.getByText('abandonnée')).toBeInTheDocument()
+    expect(screen.getByText('Motif de l’abandon : Patient parti')).toBeInTheDocument()
   })
 
   it('ordonnance d’un brouillon : pas encore imprimable', async () => {
@@ -381,6 +386,70 @@ describe('consultation', () => {
     renderAt('/consultations/c1/ordonnance')
     expect(await screen.findByText('L’ordonnance sera imprimable une fois la consultation signée.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
+  })
+
+  it('abandon : motif et suite obligatoires, la saisie est d’abord enregistrée, puis retour à la file', async () => {
+    loginAs(MEDECIN)
+    const saved = { ...CONSULTATION, updated_at: '2026-12-13T09:07:00.000001+00:00' }
+    service.saveDraft.mockResolvedValue(saved)
+    service.abandonConsultation.mockResolvedValue({ ...saved, status: 'ABANDONED' })
+    const router = renderAt('/consultations/c1?ticket=t1')
+    await userEvent.type(await screen.findByLabelText('Examen et observation'), 'Refuse l’examen')
+    await userEvent.click(screen.getByRole('button', { name: 'Abandonner' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Abandonner la consultation' }))
+    expect(dialog.getByLabelText('Motif de l’abandon')).toHaveFocus()
+    await userEvent.click(dialog.getByRole('button', { name: 'Abandonner la consultation' }))
+    expect(dialog.getByRole('alert')).toHaveTextContent('Indiquez le motif de l’abandon.')
+    await userEvent.type(dialog.getByLabelText('Motif de l’abandon'), ' Patient parti ')
+    await userEvent.click(dialog.getByRole('button', { name: 'Abandonner la consultation' }))
+    expect(dialog.getByRole('alert')).toHaveTextContent('Indiquez ce que devient le patient.')
+    expect(service.abandonConsultation).not.toHaveBeenCalled()
+    await userEvent.click(dialog.getByRole('radio', { name: /Il revient dans la file/ }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Abandonner la consultation' }))
+    await waitFor(() => expect(service.abandonConsultation).toHaveBeenCalledWith('c1', saved.updated_at, 'Patient parti', 'REQUEUE'))
+    expect(service.saveDraft.mock.calls[0][2].clinicalNotes).toBe('Refuse l’examen')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/file-attente'))
+  })
+
+  it('abandon : saisie refusée par la base, on peut abandonner sans elle ; Échap garde la consultation', async () => {
+    loginAs(MEDECIN)
+    service.saveDraft.mockRejectedValue(new ServiceError('Un seul diagnostic principal.', '22023'))
+    service.abandonConsultation.mockResolvedValue({ ...CONSULTATION, status: 'ABANDONED' })
+    renderAt('/consultations/c1')
+    await userEvent.type(await screen.findByLabelText('Examen et observation'), 'x')
+    await userEvent.click(screen.getByRole('button', { name: 'Abandonner' }))
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abandonner' })).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Abandonner' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await userEvent.type(dialog.getByLabelText('Motif de l’abandon'), 'Parti')
+    await userEvent.click(dialog.getByRole('radio', { name: /Il quitte la consultation/ }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Abandonner la consultation' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('n’ont pas pu être enregistrées')
+    expect(service.abandonConsultation).not.toHaveBeenCalled()
+    await userEvent.click(dialog.getByRole('button', { name: 'Abandonner sans ces saisies' }))
+    await waitFor(() => expect(service.abandonConsultation).toHaveBeenCalledWith('c1', VERSION, 'Parti', 'END'))
+  })
+
+  it('consultation abandonnée : motif visible, plus rien à modifier', async () => {
+    loginAs(MEDECIN)
+    service.getConsultation.mockResolvedValue(detail({
+      status: 'ABANDONED', abandoned_at: '2026-12-13T09:30:00Z', abandoned_by: 'u-med', abandon_reason: 'Patient parti fâché',
+    }))
+    renderAt('/consultations/c1')
+    expect(await screen.findByText('Patient parti fâché')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Consultation abandonnée' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abandonner' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Ajouter un avenant')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reprendre la consultation' })).not.toBeInTheDocument()
+  })
+
+  it('aux urgences : pas de bouton « Abandonner »', async () => {
+    loginAs(MEDECIN)
+    renderAt('/consultations/c1?urgence=v1')
+    expect(await screen.findByRole('button', { name: 'Signer' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abandonner' })).not.toBeInTheDocument()
   })
 
   it('fiche patient : pas d’historique des consultations pour l’aide-soignant', async () => {

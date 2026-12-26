@@ -2,8 +2,8 @@ import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { consultationStatusLabel } from '../components/consultationStatus'
 import { useTodayConsultations } from '../hooks/useConsultations'
+import { STATUS_LABELS } from '../types'
 
 /** Consultations du jour dans l'établissement. */
 export function ConsultationsTodayPage() {
@@ -38,7 +38,7 @@ export function ConsultationsTodayPage() {
                 </td>
                 <td>{c.reason ?? '—'}</td>
                 <td>{c.doctor?.display_name ?? '—'}</td>
-                <td>{consultationStatusLabel(c.status)}</td>
+                <td>{STATUS_LABELS[c.status] ?? c.status}</td>
               </tr>
             ))}
           </tbody>

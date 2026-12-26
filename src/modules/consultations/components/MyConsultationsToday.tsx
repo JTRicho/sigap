@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { formatTime } from '@/modules/appointments/components/appointmentDisplay'
 import { useMyConsultationsToday } from '../hooks/useConsultations'
-import { consultationStatusLabel } from './consultationStatus'
+import { STATUS_LABELS } from '../types'
 
 /** Accueil du médecin : les patients qu'il a vus aujourd'hui, pour rouvrir vite un dossier. */
 export function MyConsultationsToday({ facilityId, doctorId }: { facilityId: string; doctorId: string }) {
@@ -32,7 +32,7 @@ export function MyConsultationsToday({ facilityId, doctorId }: { facilityId: str
                       {c.patient && <span className="block font-mono text-xs text-slate-600">{c.patient.patient_number}</span>}
                     </td>
                     <td className="py-1.5 pr-3">{c.reason ?? '—'}</td>
-                    <td className="py-1.5 pr-3">{consultationStatusLabel(c.status)}</td>
+                    <td className="py-1.5 pr-3">{STATUS_LABELS[c.status] ?? c.status}</td>
                     <td className="py-1.5 text-right"><Link to={`/consultations/${c.id}`} aria-label={`Ouvrir la consultation de ${name}`} className="whitespace-nowrap text-(--mod) underline">Ouvrir la consultation</Link></td>
                   </tr>
                 )

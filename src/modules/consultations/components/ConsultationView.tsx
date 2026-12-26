@@ -25,8 +25,19 @@ export function ConsultationView({ detail }: { detail: ConsultationDetail }) {
         {' · '}
         {c.status === 'SIGNED'
           ? `Signée par ${detail.signerName ?? '—'} le ${formatDayTime(c.signed_at as string)}`
-          : `Brouillon en cours de rédaction par ${detail.doctorName ?? '—'}`}
+          : c.status === 'ABANDONED'
+            ? `Abandonnée par ${detail.doctorName ?? '—'} le ${formatDayTime(c.abandoned_at as string)}`
+            : `Brouillon en cours de rédaction par ${detail.doctorName ?? '—'}`}
       </p>
+      {c.status === 'ABANDONED' && (
+        <section className="rounded-sm border-l-4 border-slate-500 bg-slate-100 px-3 py-2">
+          <h3 className="text-sm font-semibold text-slate-900">Motif de l’abandon</h3>
+          <p className="whitespace-pre-line">{c.abandon_reason}</p>
+          {detail.prescription && (
+            <p className="mt-1 text-sm text-slate-700">L’ordonnance ci-dessous n’a jamais été délivrée.</p>
+          )}
+        </section>
+      )}
       <Block title="Motif">{c.reason ? <p>{c.reason}</p> : empty}</Block>
       <Block title="Examen et observation">
         {c.clinical_notes ? <p className="whitespace-pre-line">{c.clinical_notes}</p> : empty}
