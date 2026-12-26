@@ -1051,3 +1051,20 @@ join public.shift_types t on t.organization_id = e.organization_id
                     when e.pay_profile = 'PROVIDER' then case when d.n % 7 in (1, 3) then 'J' end
                     when d.n % 7 < 5 then 'J' end
 where e.organization_id = '00000000-0000-4000-8000-000000000001';
+
+-- -----------------------------------------------------------------------------
+-- Résumé médical de démonstration : une patiente renseignée ; les autres dossiers restent « non renseignés ».
+-- -----------------------------------------------------------------------------
+insert into public.patient_allergies (organization_id, patient_id, substance, atc_code, category, reaction, severity, recorded_by)
+select p.organization_id, p.id, 'Pénicilline', 'J01C', 'MEDICATION', 'Urticaire géante, gonflement du visage', 'SEVERE', '00000000-0000-4000-8000-000000001005'
+from public.patients p where p.last_name = 'ADJOVI' and p.first_name = 'Félicité';
+insert into public.patient_history_items (organization_id, patient_id, category, label, diagnosis_id, onset_year, recorded_by)
+select p.organization_id, p.id, v.category, coalesce(d.name, v.label), d.id, v.onset_year, '00000000-0000-4000-8000-000000001005'
+from (values ('MEDICAL', null, 'I10', 2012), ('MEDICAL', null, 'E11.9', 2018), ('SURGICAL', 'Césarienne', null, 1984)) as v (category, label, code, onset_year)
+join public.patients p on p.last_name = 'ADJOVI' and p.first_name = 'Félicité'
+left join public.diagnoses d on d.organization_id = p.organization_id and d.code = v.code;
+insert into public.patient_treatments (organization_id, patient_id, medication_id, posology, reason, started_on, recorded_by)
+select p.organization_id, p.id, m.id, v.posology, v.reason, v.started_on, '00000000-0000-4000-8000-000000001005'
+from (values ('AMLO-5', '1 comprimé le matin', 'Hypertension', date '2012-05-01'), ('METF-500', '1 comprimé matin et soir, pendant le repas', 'Diabète', date '2018-09-01')) as v (code, posology, reason, started_on)
+join public.patients p on p.last_name = 'ADJOVI' and p.first_name = 'Félicité'
+join public.medications m on m.organization_id = p.organization_id and m.code = v.code;

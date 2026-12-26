@@ -12,6 +12,7 @@ import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 import { patientOpenRecord } from '@/modules/patients/components/patientDisplay'
 import { PatientSurgeriesCard } from '@/modules/surgery/components/PatientSurgeriesCard'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { CaresSection } from '../components/CaresSection'
 import { ARRIVAL_LABELS, CONSCIOUSNESS_LABELS, identityPath, triagePath, visitName, visitSexAge } from '../components/emergencyDisplay'
 import { LevelBadge, UnknownBadge } from '../components/Parts'
@@ -161,6 +162,7 @@ function Record({ visitId }: { visitId: string }) {
           <p className={`text-sm ${v.allergies === null ? 'font-semibold text-amber-900' : isNoAllergy(v.allergies) ? 'text-slate-700' : 'font-bold text-red-800'}`}>
             {v.allergies === null ? 'Allergies pas encore demandées' : `Allergies : ${v.allergies}`}
           </p>
+          <PatientAllergiesLine patientId={patient.id} document={v.visit_number} />
         </div>
         <StaleNotice query={query} />
         <div role="status">{message && <Notice tone="info">{message}</Notice>}</div>

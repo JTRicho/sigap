@@ -5,6 +5,7 @@ import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { Notice, Section, TextAreaField, WriteError } from '@/modules/hospitalization/components/Parts'
 import { EMPTY_VITAL_FORM, type VitalFormValues } from '@/modules/vitals/types'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import {
   CATEGORY_LABELS, CONSCIOUSNESS_LABELS, formatMinutes, LEVEL_COLORS, LEVEL_TONES, signGroups, visitName,
 } from '../components/emergencyDisplay'
@@ -191,6 +192,7 @@ function TriageForm({ row }: { row: BoardRow }) {
             </div>
           </Section>
           <TextField label="Place (box, brancard…)" maxLength={50} value={location ?? row.location ?? ''} onChange={(e) => setLocation(e.target.value)} />
+          <PatientAllergiesLine patientId={row.patient_id} document={row.visit_number} />
           <TextField label="Allergies" maxLength={500} value={allergies ?? row.allergies ?? ''} onChange={(e) => setAllergies(e.target.value)} />
           <TextAreaField label="Remarques" rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
