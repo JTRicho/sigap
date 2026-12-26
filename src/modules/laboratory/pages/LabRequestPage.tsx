@@ -120,7 +120,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
   }
 
   return (
-    <ModulePage color="lab" title={external ? 'Examens sur ordonnance extérieure' : 'Demander des examens'} icon="flask">
+    <ModulePage color="lab" title={external ? 'Examens sur ordonnance extérieure' : 'Demander des examens de laboratoire'} icon="flask">
       {done ? (
         <div role="status" className="max-w-xl space-y-3">
           <p className="text-lg font-semibold text-(--mod)">Demande {done.order_number} enregistrée.</p>

@@ -85,8 +85,8 @@ export function useWorklist(facilityId: string, since: string) {
   })
 }
 
-export function useOrderDetail(orderId: string) {
-  return useQuery({ queryKey: labKeys.detail(orderId), queryFn: () => service.getOrderDetail(orderId), enabled: orderId !== '' })
+export function useOrderDetail(orderId: string, refetchInterval?: number) {
+  return useQuery({ queryKey: labKeys.detail(orderId), queryFn: () => service.getOrderDetail(orderId), enabled: orderId !== '', refetchInterval })
 }
 
 function useLabMutation<T, R = unknown>(fn: (input: T) => Promise<R>) {

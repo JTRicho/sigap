@@ -120,6 +120,23 @@ describe('résultats des examens demandés', () => {
     expect(radiology.getByRole('link', { name: 'Ouvrir la consultation du patient' })).toHaveAttribute('href', '/consultations/c2')
   })
 
+  it('signale un compte rendu annulé ou un résultat grave dès la liste', async () => {
+    imaging.listOwnResults.mockResolvedValue({ rows: [{ ...RAD_ROW, validated: [{ label: 'Radiographie du thorax', critical: true, corrected: false }], retracted: ['Échographie abdominale'] }], truncated: false })
+    open()
+    const radiology = within(await region(/Radiologie/))
+    expect(await radiology.findByText('Résultat grave')).toBeInTheDocument()
+    expect(radiology.getByText(/ANNULÉ/)).toHaveTextContent('Échographie abdominale')
+  })
+
+  it('dit qu’une demande a été faite hors consultation', async () => {
+    lab.getOrderDetail.mockResolvedValue({ ...LAB_DETAIL, order: { ...LAB_DETAIL.order, consultation_id: null } })
+    open()
+    const biology = within(await region(/Biologie/))
+    await userEvent.click(await biology.findByRole('button', { name: /DOSSOU Aïcha/ }))
+    expect(await biology.findByText('Demandé hors consultation')).toBeInTheDocument()
+    expect(biology.getByRole('link', { name: 'Dossier du patient' })).toHaveAttribute('href', '/patients/p1')
+  })
+
   it('retrouve les résultats déjà lus, à la demande', async () => {
     open()
     const biology = within(await region(/Biologie/))

@@ -13,6 +13,8 @@ import { patientFullName, patientSexAge } from '@/modules/patients/components/pa
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 
 const BACK = '/examens'
+/** Comme les listes : une valeur corrigée par le laboratoire remplace celle qui est ouverte. */
+const REFRESH_MS = 60_000
 const nothing = () => undefined
 
 /** Une seule chose à la fois : attente, erreur, ou le résultat. */
@@ -30,6 +32,7 @@ function Origin({ patientId, consultationId, surgeryId, orderPath, clinicalInfo 
       <p className="flex flex-wrap gap-x-5 gap-y-1">
         {consultationId && <Link to={`/consultations/${consultationId}`} className={`font-semibold ${link}`}>Ouvrir la consultation du patient</Link>}
         {surgeryId && <Link to={`/bloc/${surgeryId}`} className={link}>Ouvrir l’intervention</Link>}
+        {!consultationId && !surgeryId && <span className="text-slate-600">Demandé hors consultation</span>}
         <Link to={`/patients/${patientId}`} className={link}>Dossier du patient</Link>
         <Link to={orderPath} className={link}>Demande complète et impression</Link>
       </p>
@@ -43,7 +46,7 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
 
 /** Résultats de biologie d'une demande, avec « J'ai vu ». */
 export function LabDetail({ orderId }: { orderId: string }) {
-  const { data, error } = useOrderDetail(orderId)
+  const { data, error } = useOrderDetail(orderId, REFRESH_MS)
   const patient = usePatient(data?.order.patient_id ?? '')
   if (!data || !patient.data) return <Waiting error={error ?? patient.error} />
   const { order, items } = data
@@ -51,6 +54,8 @@ export function LabDetail({ orderId }: { orderId: string }) {
   const sampleTimes = new Map(data.samples.map((s) => [s.id, s.collected_at]))
   return (
     <Frame title={`${patientFullName(who)}, ${patientSexAge(who)} : demande ${order.order_number} du ${formatFullDayTime(order.requested_at)}`}>
+      <Origin patientId={order.patient_id} consultationId={order.consultation_id} surgeryId={order.surgery_id} orderPath={labOrderPath(order.id, BACK)} clinicalInfo={order.clinical_info} />
+      {error && <p role="alert" className="text-sm font-semibold text-red-800">Résultats non actualisés, ils ont peut-être changé : {error.message}</p>}
       <LabSeenPanel order={order} items={items} seenByName={data.seen_by_name} prescriberName={data.prescriber_name} />
       <ul className="divide-y divide-slate-200 rounded-sm border border-slate-200">
         {items.map((i) => (
@@ -58,19 +63,19 @@ export function LabDetail({ orderId }: { orderId: string }) {
             patient={{ name: patientFullName(who), number: who.patient_number, sexAge: patientSexAge(who), gender: who.gender, birthDate: who.birth_date, prescriberName: data.prescriber_name }} />
         ))}
       </ul>
-      <Origin patientId={order.patient_id} consultationId={order.consultation_id} surgeryId={order.surgery_id} orderPath={labOrderPath(order.id, BACK)} clinicalInfo={order.clinical_info} />
     </Frame>
   )
 }
 
 /** Comptes rendus et images d'une demande de radiologie, avec « J'ai vu ». */
 export function ImagingDetail({ orderId }: { orderId: string }) {
-  const { data: order, error } = useImagingOrder(orderId)
+  const { data: order, error } = useImagingOrder(orderId, REFRESH_MS)
   const patient = usePatient(order?.patient_id ?? '')
   if (!order || !patient.data) return <Waiting error={error ?? patient.error} />
   const who = patient.data.patient
   return (
     <Frame title={`${patientFullName(who)}, ${patientSexAge(who)} : demande ${order.order_number} du ${formatFullDayTime(order.requested_at)}`}>
+      <Origin patientId={order.patient_id} consultationId={order.consultation_id} surgeryId={order.surgery_id} orderPath={imagingOrderPath(order.id, BACK)} clinicalInfo={order.clinical_info} />
       {error && <p role="alert" className="text-sm font-semibold text-red-800">Demande non actualisée, elle a peut-être changé : {error.message}</p>}
       <ul className="divide-y divide-slate-200 rounded-sm border border-slate-200">
         {order.items.map((i) => (
@@ -79,7 +84,6 @@ export function ImagingDetail({ orderId }: { orderId: string }) {
         ))}
       </ul>
       <ImagingSeenPanel key={order.id} order={order} />
-      <Origin patientId={order.patient_id} consultationId={order.consultation_id} surgeryId={order.surgery_id} orderPath={imagingOrderPath(order.id, BACK)} clinicalInfo={order.clinical_info} />
     </Frame>
   )
 }

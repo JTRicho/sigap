@@ -49,10 +49,11 @@ export function usePatientImagingOrders(patientId: string, enabled: boolean) {
   })
 }
 
-export function useImagingOrder(orderId: string) {
+export function useImagingOrder(orderId: string, refetchInterval?: number) {
   return useQuery({
     queryKey: imagingKeys.detail(orderId),
     queryFn: () => service.getOrder(orderId),
+    refetchInterval,
     enabled: orderId !== '',
     staleTime: 0,
     // Hors ligne : une erreur visible, plutôt qu'une copie ancienne présentée comme à jour.

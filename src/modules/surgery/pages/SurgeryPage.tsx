@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
+import { visibleModules } from '@/core/navigation/modules'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
@@ -101,6 +102,8 @@ function Summary({ detail }: { detail: SurgeryDetail }) {
 export function SurgeryPage() {
   const { surgeryId = '' } = useParams()
   const { user } = useAuth()
+  // Qui n'a pas le bouton « Bloc » vient du dossier du patient : il y retourne.
+  const inTheatre = visibleModules(user?.permissions ?? [], user?.roleCodes).some((m) => m.key === 'surgery')
   const canSchedule = useCan('surgery.schedule')
   const canRequest = useCan('surgery.request')
   const canPerform = useCan('surgery.perform')
@@ -140,7 +143,9 @@ export function SurgeryPage() {
               </h2>
             )}
             <StatusBadge status={s.status as SurgeryStatus} />
-            <Link to="/bloc" className="ml-auto text-sm underline">Retour au bloc</Link>
+            {inTheatre || !data.patient
+              ? <Link to="/bloc" className="ml-auto text-sm underline">Retour au bloc</Link>
+              : <Link to={`/patients/${data.patient.id}`} className="ml-auto text-sm underline">Retour au dossier du patient</Link>}
           </div>
           {data.patient && <p className="-mt-3 font-mono text-sm text-slate-700">{data.patient.patient_number}</p>}
           <Summary detail={data} />

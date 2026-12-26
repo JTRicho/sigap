@@ -174,7 +174,7 @@ describe('textes', () => {
   })
   it('service', () => {
     const at = (starts_at: string, ends_at: string) => shiftText({ starts_at, ends_at }, now)
-    expect(at('2026-12-25T07:00:00Z', '2026-12-25T15:00:00Z')).toBe('en cours, jusqu’à 16:00')
+    expect(at('2026-12-25T07:00:00Z', '2026-12-25T15:00:00Z')).toBe('prévu en ce moment, jusqu’à 16:00')
     expect(at('2026-12-25T13:00:00Z', '2026-12-25T18:00:00Z')).toBe('aujourd’hui de 14:00 à 19:00')
     expect(at('2026-12-26T06:00:00Z', '2026-12-26T13:00:00Z')).toBe('demain de 07:00 à 14:00')
   })

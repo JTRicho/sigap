@@ -380,7 +380,7 @@ export const clock = (iso: string) => time.format(new Date(iso))
 export function shiftText(shift: { starts_at: string; ends_at: string }, now: Date = new Date()): string {
   const start = new Date(shift.starts_at)
   const hours = `de ${time.format(start)} à ${time.format(new Date(shift.ends_at))}`
-  if (start <= now) return `en cours, jusqu’à ${time.format(new Date(shift.ends_at))}`
+  if (start <= now) return `prévu en ce moment, jusqu’à ${time.format(new Date(shift.ends_at))}`
   if (todayIso(start) === todayIso(now)) return `aujourd’hui ${hours}`
   if (todayIso(start) === todayIso(new Date(now.getTime() + 86_400_000))) return `demain ${hours}`
   return `${day.format(start)} ${hours}`

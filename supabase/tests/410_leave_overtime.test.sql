@@ -185,7 +185,17 @@ select throws_ok($$select public.save_leave_type(id, name, null, true, true, upd
 select pg_temp.login(4);
 select is((select count(*)::int from public.absences(pg_temp.fac(), pg_temp.monday() + 7, pg_temp.monday() + 13) where employee_id = pg_temp.emp('Accueil')), 0, 'une collègue ne lit pas son absence');
 select pg_temp.login(21);
-select is((select start_date || ' ' || end_date from public.absences(pg_temp.fac(), pg_temp.monday() + 7, pg_temp.monday() + 13) where employee_id = pg_temp.emp('Accueil')), (pg_temp.monday() + 7) || ' ' || (pg_temp.monday() + 13), 'sa responsable la voit, bornée à la semaine demandée');
+select is((select start_date || ' ' || end_date from public.absences(pg_temp.fac(), pg_temp.monday() + 7, pg_temp.monday() + 13) where employee_id = pg_temp.emp('Accueil')), (pg_temp.monday() + 7) || ' ' || (pg_temp.monday() + 13), 'les RH la voient, bornée à la semaine demandée');
+-- Le responsable sans droit RH voit les absences de son équipe, pas celles des autres
+reset role;
+update public.leave_requests set status = 'APPROVED', decided_by = '00000000-0000-4000-8000-000000001021', decided_at = now() where id = (pg_temp.lv('Caisse')).id;
+set local role authenticated;
+select pg_temp.login(9);
+select ok(exists(select 1 from public.absences(pg_temp.fac(), current_date - 5, current_date) where employee_id = pg_temp.emp('Caisse')), 'le responsable voit l''absence de son équipe');
+select is((select count(*)::int from public.absences(pg_temp.fac(), pg_temp.monday() + 7, pg_temp.monday() + 13) where employee_id = pg_temp.emp('Accueil')), 0, 'mais pas celle d''un autre service');
+reset role;
+update public.leave_requests set status = 'MANAGER_OK', decided_by = null, decided_at = null where id = (pg_temp.lv('Caisse')).id;
+set local role authenticated;
 
 -- Compte non relié, compte détaché : aucune règle contournée
 select pg_temp.login(21);

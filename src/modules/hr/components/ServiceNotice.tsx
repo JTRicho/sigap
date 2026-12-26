@@ -20,7 +20,7 @@ function reminderText(r: Reminder): ReactNode {
   switch (r.kind) {
     case 'EXPECTED': return <>Vous êtes au planning : {shiftText(r.shift)}. Pensez à noter votre prise de service.</>
     case 'LATER': return <>Vous êtes au planning aujourd’hui : {shiftText(r.shift)}. Notez votre prise de service en arrivant.</>
-    case 'MISSED': return <>Vous étiez au planning aujourd’hui ({shiftText(r.shift)}), sans prise de service notée. Prévenez votre responsable, qui notera vos heures. Si vous prenez votre service maintenant, notez-le.</>
+    case 'MISSED': return <>Vous étiez au planning aujourd’hui ({shiftText(r.shift)}), mais votre prise de service n’a pas été notée. Prévenez votre responsable, ou notez-la si vous commencez maintenant.</>
     case 'STILL_OPEN': return <>Votre arrivée du <strong>{formatAppointmentAt(r.since)}</strong> est encore ouverte : notez votre départ, ou signalez un oubli.</>
     case 'NOT_PLANNED': return <>Vous n’êtes pas au planning aujourd’hui. Si l’administration vous a demandé de travailler, notez votre prise de service.</>
   }
@@ -46,7 +46,7 @@ function Notice({ userId }: { userId: string }) {
   const key = `prise-de-service:${today}`
   const [closed, setClosed] = useState<string | null>(() => (isDismissed(userId, key) ? key : null))
   const own = useOwnEmployee(userId)
-  const rows = useOwnAttendance({ from: addDays(today, -1), to: today })
+  const rows = useOwnAttendance({ from: addDays(today, -2), to: today })
   const clockIn = useClockIn()
   const [notedAt, setNotedAt] = useState<string | null>(null)
   // La confirmation s'efface seule : elle ne demande rien.

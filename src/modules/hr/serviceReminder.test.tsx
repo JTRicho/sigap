@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
@@ -78,6 +78,9 @@ describe('ce qu’il faut rappeler', () => {
     expect(kind([row({ work_date: '2026-12-23' })])).toBe('EXPECTED')
     expect(kind([row({ work_date: '2026-12-23', state: 'MISSING' })])).toBe('NOT_PLANNED')
     expect(kind([row({ work_date: '2026-12-23', state: 'OVERDUE', clocked_in_at: '2026-12-23T06:00:00Z' })])).toBe('STILL_OPEN')
+    const night = row({ work_date: '2026-12-23', state: 'DONE', clocked_in_at: '2026-12-23T20:00:00Z', clocked_out_at: '2026-12-24T06:05:00Z' })
+    expect(kind([night])).toBeNull()
+    expect(kind([{ ...night, clocked_out_at: '2026-12-23T22:30:00Z' }])).toBe('NOT_PLANNED')
   })
 })
 
@@ -117,6 +120,14 @@ describe('à la connexion', () => {
     await waitFor(() => expect(service.listOwnAttendance).toHaveBeenCalled())
     expect(screen.queryByText(/au planning/)).not.toBeInTheDocument()
   })
+
+  it('ne dit rien si le planning ne peut pas être lu', async () => {
+    service.listOwnAttendance.mockRejectedValue(new ServiceError('Réseau coupé.'))
+    open()
+    expect(await screen.findByRole('heading', { name: 'Tableau de bord' })).toBeInTheDocument()
+    await waitFor(() => expect(service.listOwnAttendance).toHaveBeenCalled())
+    expect(screen.queryByText(/au planning/)).not.toBeInTheDocument()
+  })
 })
 
 describe('à la déconnexion', () => {
@@ -143,6 +154,47 @@ describe('à la déconnexion', () => {
     await userEvent.click(await screen.findByRole('button', { name: /je reviens/ }))
     await waitFor(() => expect(auth.signOut).toHaveBeenCalledOnce())
     expect(service.clockOut).not.toHaveBeenCalled()
+  })
+
+  describe('sans réponse', () => {
+    beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
+    afterEach(() => { vi.useRealTimers() })
+    const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const press = async (name: RegExp) => user().click(await screen.findByRole('button', { name }))
+
+    it('de la personne : déconnecte au bout d’une minute, sans noter de départ', async () => {
+      service.listOwnAttendance.mockResolvedValue([PRESENT])
+      open()
+      await press(/Se déconnecter/)
+      await screen.findByRole('alertdialog')
+      await act(() => vi.advanceTimersByTimeAsync(50_000))
+      expect(auth.signOut).not.toHaveBeenCalled()
+      await act(() => vi.advanceTimersByTimeAsync(11_000))
+      expect(auth.signOut).toHaveBeenCalledOnce()
+      expect(service.clockOut).not.toHaveBeenCalled()
+    })
+
+    it('de la base à l’ouverture : part au bout de trois secondes', async () => {
+      open()
+      const button = await screen.findByRole('button', { name: 'Se déconnecter' })
+      service.listOwnAttendance.mockReturnValue(new Promise(() => {}))
+      await user().click(button)
+      await act(() => vi.advanceTimersByTimeAsync(3100))
+      expect(auth.signOut).toHaveBeenCalledOnce()
+    })
+
+    it('de la base à l’envoi du départ : rend la main et le dit', async () => {
+      service.listOwnAttendance.mockResolvedValue([PRESENT])
+      service.clockOut.mockReturnValue(new Promise(() => {}))
+      open()
+      await press(/Se déconnecter/)
+      await press(/Oui, noter mon départ/)
+      expect(screen.getByRole('button', { name: /je reviens/ })).toBeDisabled()
+      await act(() => vi.advanceTimersByTimeAsync(8100))
+      expect(screen.getByRole('alert')).toHaveTextContent('votre départ n’est peut-être pas noté')
+      await press(/je reviens/)
+      expect(auth.signOut).toHaveBeenCalledOnce()
+    })
   })
 
   it('un départ refusé laisse la personne choisir', async () => {
