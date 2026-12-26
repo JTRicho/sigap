@@ -1,0 +1,172 @@
+import { useEffect, useId, useState, type KeyboardEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Button } from '@/core/ui/Button'
+
+/** Choix enregistré : une ligne du référentiel (id) OU un texte écrit en clair, jamais les deux. */
+export interface ReferenceValue {
+  id: string | null
+  freeText: string
+}
+export interface ReferenceChoice<T> extends ReferenceValue {
+  /** Ligne choisie ; null pour un texte écrit en clair ou un champ vidé. */
+  row: T | null
+}
+
+interface ReferencePickerProps<T extends { id: string }> {
+  label: string
+  value: ReferenceValue
+  /** Libellé de la ligne déjà enregistrée (lu avec le dossier). */
+  selectedLabel: string | null
+  onChange: (choice: ReferenceChoice<T>) => void
+  /** Texte tapé mais pas encore choisi : à vérifier avant d'enregistrer, sinon il serait perdu. */
+  onPendingText?: (text: string) => void
+  /** Nom du référentiel, pour ne pas mélanger les résultats en mémoire. */
+  kind: string
+  search: (query: string) => Promise<T[]>
+  labelOf: (row: T) => string
+  placeholder?: string
+  maxLength?: number
+  className?: string
+}
+
+const MIN_LENGTH = 2
+const DELAY_MS = 250
+const BOX = 'w-full rounded-sm border border-slate-300 bg-[color-mix(in_oklab,var(--mod)_6%,white)] px-3 py-2 text-slate-900'
+
+function useDelayed(value: string): string {
+  const [delayed, setDelayed] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setDelayed(value), DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [value])
+  return delayed
+}
+
+/** Champ de recherche dans un référentiel, avec la possibilité d'écrire en clair ce qui n'y est pas. */
+export function ReferencePicker<T extends { id: string }>({
+  label, value, selectedLabel, onChange, onPendingText, kind, search, labelOf, placeholder, maxLength = 200, className = '',
+}: ReferencePickerProps<T>) {
+  const id = useId()
+  const [text, setText] = useState('')
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  // Libellé de la dernière ligne choisie ici (le parent n'a que l'ancien tant qu'il n'a pas relu).
+  const [picked, setPicked] = useState<{ id: string; label: string } | null>(null)
+
+  const typed = text.trim()
+  const query = useDelayed(typed)
+  const results = useQuery({
+    queryKey: ['references', kind, query],
+    queryFn: () => search(query),
+    enabled: query.length >= MIN_LENGTH,
+    staleTime: 5 * 60_000,
+  })
+  const ready = typed.length >= MIN_LENGTH
+  const waiting = ready && (query !== typed || results.isFetching)
+  const rows = ready && !waiting ? (results.data ?? []) : []
+  const optionCount = ready ? rows.length + 1 : 0
+
+  const type = (next: string) => {
+    setText(next)
+    setActive(-1)
+    setOpen(true)
+    onPendingText?.(next.trim())
+  }
+  const choose = (choice: ReferenceChoice<T>) => {
+    setPicked(choice.row && { id: choice.row.id, label: labelOf(choice.row) })
+    setText('')
+    setOpen(false)
+    setActive(-1)
+    onPendingText?.('')
+    onChange(choice)
+  }
+  const chooseAt = (index: number) => {
+    const row = rows[index]
+    choose(row ? { id: row.id, freeText: '', row } : { id: null, freeText: typed, row: null })
+  }
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      setOpen(false)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (open && active >= 0 && active < optionCount) chooseAt(active)
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && optionCount > 0) {
+      e.preventDefault()
+      setOpen(true)
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      setActive((i) => (i < 0 && step < 0 ? optionCount - 1 : (i + step + optionCount) % optionCount))
+    }
+  }
+
+  if (value.id || value.freeText) {
+    const shown = value.id ? (picked?.id === value.id ? picked.label : selectedLabel) ?? 'Choix enregistré' : value.freeText
+    return (
+      <div className={className} role="group" aria-labelledby={`${id}-label`}>
+        <span id={`${id}-label`} className="mb-1 block text-sm font-semibold text-(--mod)">{label}</span>
+        <div className="flex items-stretch gap-2">
+          <p className={BOX}>
+            {shown}
+            {!value.id && <span className="ml-2 text-sm text-slate-600">(écrit en clair)</span>}
+          </p>
+          <Button variant="outline" aria-label={`Changer : ${label}`}
+            onClick={() => choose({ id: null, freeText: '', row: null })}>
+            Changer
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  const option = (index: number) =>
+    `cursor-pointer px-3 py-2 text-slate-900 ${index === active ? 'bg-[color-mix(in_oklab,var(--mod)_15%,white)]' : 'hover:bg-slate-100'}`
+  const expanded = open && optionCount > 0
+  return (
+    <div className={`relative ${className}`}>
+      <label htmlFor={id} className="mb-1 block text-sm font-semibold text-(--mod)">{label}</label>
+      <input
+        id={id}
+        role="combobox"
+        autoComplete="off"
+        aria-autocomplete="list"
+        aria-expanded={expanded}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={expanded && active >= 0 ? `${id}-${active}` : undefined}
+        aria-describedby={`${id}-help`}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        value={text}
+        onChange={(e) => type(e.target.value)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKeyDown}
+        className={`${BOX} outline-none transition focus:border-(--mod) focus:bg-white focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)] disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`}
+      />
+      <p id={`${id}-help`} aria-live="polite" className={`mt-1 text-sm ${results.isError || (typed && !open) ? 'text-red-800' : 'text-slate-600'}`}>
+        {ready && results.isError && !waiting
+          ? `Recherche impossible : ${results.error.message} Vous pouvez écrire en clair.`
+          : typed && !open
+            ? 'Rien n’est encore choisi : prenez une ligne de la liste ou écrivez en clair.'
+            : waiting
+              ? 'Recherche…'
+              : ready && rows.length === 0
+                ? 'Aucun résultat.'
+                : ''}
+      </p>
+      {expanded && (
+        // onMouseDown : garder le curseur dans le champ, sinon la liste se ferme avant le clic.
+        <ul id={`${id}-list`} role="listbox" aria-label={label} onMouseDown={(e) => e.preventDefault()}
+          className="absolute z-20 max-h-72 w-full overflow-y-auto rounded-sm border border-slate-300 bg-white shadow-lg">
+          {rows.map((row, i) => (
+            <li key={row.id} id={`${id}-${i}`} role="option" aria-selected={i === active} className={option(i)} onClick={() => chooseAt(i)}>
+              {labelOf(row)}
+            </li>
+          ))}
+          <li id={`${id}-${rows.length}`} role="option" aria-selected={active === rows.length}
+            className={`${option(rows.length)} border-t border-slate-200 font-semibold`} onClick={() => chooseAt(rows.length)}>
+            Écrire en clair : « {typed} »
+          </li>
+        </ul>
+      )}
+    </div>
+  )
+}

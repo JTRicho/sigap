@@ -2011,14 +2011,14 @@ isOneToOne: false
                   ]
                 },"diagnoses": {
                   Row: {
-                    "classification_system": string,"code": string,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                    "classification_system": string,"code": string,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"search_text": string | null,"synonyms": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "classification_system"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                    "classification_system"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"search_text"?: never,"synonyms"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "classification_system"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "classification_system"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"search_text"?: never,"synonyms"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3753,14 +3753,14 @@ isOneToOne: false
                   ]
                 },"lab_test_parameters": {
                   Row: {
-                    "choices": (string)[] | null,"code": string,"created_at": string,"created_by": string | null,"decimals": number,"display_order": number,"id": string,"is_active": boolean,"is_required": boolean,"lab_test_id": string,"name": string,"normal_choices": (string)[] | null,"organization_id": string,"result_type": string,"unit": string | null,"updated_at": string,"updated_by": string | null
+                    "choices": (string)[] | null,"code": string,"created_at": string,"created_by": string | null,"decimals": number,"display_order": number,"id": string,"is_active": boolean,"is_required": boolean,"lab_test_id": string,"loinc_code": string | null,"name": string,"normal_choices": (string)[] | null,"organization_id": string,"result_type": string,"unit": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "choices"?: (string)[] | null,"code": string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id": string,"name": string,"normal_choices"?: (string)[] | null,"organization_id": string,"result_type": string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "choices"?: (string)[] | null,"code": string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id": string,"loinc_code"?: string | null,"name": string,"normal_choices"?: (string)[] | null,"organization_id": string,"result_type": string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "choices"?: (string)[] | null,"code"?: string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id"?: string,"name"?: string,"normal_choices"?: (string)[] | null,"organization_id"?: string,"result_type"?: string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "choices"?: (string)[] | null,"code"?: string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id"?: string,"loinc_code"?: string | null,"name"?: string,"normal_choices"?: (string)[] | null,"organization_id"?: string,"result_type"?: string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3779,14 +3779,14 @@ isOneToOne: false
                   ]
                 },"lab_tests": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
+                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"loinc_code": string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"loinc_code"?: string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"loinc_code"?: string | null,"name"?: string,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3945,14 +3945,14 @@ isOneToOne: false
                   ]
                 },"medications": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"form": string,"generic_name": string,"id": string,"is_active": boolean,"name": string,"organization_id": string,"requires_prescription": boolean,"strength": string | null,"updated_at": string,"updated_by": string | null
+                    "atc_code": string | null,"code": string,"created_at": string,"created_by": string | null,"form": string,"generic_name": string,"id": string,"ingredients": (string)[],"is_active": boolean,"name": string,"organization_id": string,"requires_prescription": boolean,"search_text": string | null,"source": string | null,"strength": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"form": string,"generic_name": string,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"requires_prescription"?: boolean,"strength"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "atc_code"?: string | null,"code": string,"created_at"?: string,"created_by"?: string | null,"form": string,"generic_name": string,"id"?: string,"ingredients"?: (string)[],"is_active"?: boolean,"name": string,"organization_id": string,"requires_prescription"?: boolean,"search_text"?: never,"source"?: string | null,"strength"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"form"?: string,"generic_name"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"requires_prescription"?: boolean,"strength"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "atc_code"?: string | null,"code"?: string,"created_at"?: string,"created_by"?: string | null,"form"?: string,"generic_name"?: string,"id"?: string,"ingredients"?: (string)[],"is_active"?: boolean,"name"?: string,"organization_id"?: string,"requires_prescription"?: boolean,"search_text"?: never,"source"?: string | null,"strength"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -13742,6 +13742,7 @@ isOneToOne: false
 "is_active": boolean,
 "is_required": boolean,
 "lab_test_id": string,
+"loinc_code": string | null,
 "name": string,
 "normal_choices": (string)[] | null,
 "organization_id": string,
@@ -13764,6 +13765,7 @@ isOneToOne: false
 "display_order": number,
 "id": string,
 "is_active": boolean,
+"loinc_code": string | null,
 "name": string,
 "organization_id": string,
 "sample_type": string,
@@ -14072,6 +14074,54 @@ isOneToOne: false
               "id": string,"name": string
             }[]
                            },
+"search_diagnoses":
+{ Args: { "p_limit"?: number,"p_query": string }; Returns: {
+              "classification_system": string,
+"code": string,
+"created_at": string,
+"created_by": string | null,
+"description": string | null,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"search_text": string | null,
+"synonyms": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "diagnoses"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
+"search_medications":
+{ Args: { "p_limit"?: number,"p_query": string }; Returns: {
+              "atc_code": string | null,
+"code": string,
+"created_at": string,
+"created_by": string | null,
+"form": string,
+"generic_name": string,
+"id": string,
+"ingredients": (string)[],
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"requires_prescription": boolean,
+"search_text": string | null,
+"source": string | null,
+"strength": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "medications"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "search_patients":
 { Args: { "p_limit"?: number,"p_query": string }; Returns: {
               "address": string | null,

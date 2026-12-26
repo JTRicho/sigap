@@ -99,11 +99,11 @@ function detail(over: Partial<Consultation> = {}, rest: Partial<Omit<Consultatio
 
 const DIAGNOSES = [
   { id: 'd-b54', organization_id: 'o1', code: 'B54', name: 'Paludisme, sans précision', description: null,
-    classification_system: 'CIM-10', is_active: true, created_at: '', created_by: null, updated_at: '', updated_by: null },
+    classification_system: 'CIM-10', synonyms: null, search_text: null, is_active: true, created_at: '', created_by: null, updated_at: '', updated_by: null },
 ]
 const MEDICATIONS = [
   { id: 'm-al', organization_id: 'o1', code: 'ACT-AL', name: 'Artéméther-luméfantrine', generic_name: 'artéméther',
-    form: 'comprimé', strength: '20/120 mg', requires_prescription: true, is_active: true, created_at: '',
+    form: 'comprimé', strength: '20/120 mg', atc_code: null, ingredients: [], source: null, search_text: null, requires_prescription: true, is_active: true, created_at: '',
     created_by: null, updated_at: '', updated_by: null },
 ]
 
