@@ -1068,3 +1068,14 @@ select p.organization_id, p.id, m.id, v.posology, v.reason, v.started_on, '00000
 from (values ('AMLO-5', '1 comprimé le matin', 'Hypertension', date '2012-05-01'), ('METF-500', '1 comprimé matin et soir, pendant le repas', 'Diabète', date '2018-09-01')) as v (code, posology, reason, started_on)
 join public.patients p on p.last_name = 'ADJOVI' and p.first_name = 'Félicité'
 join public.medications m on m.organization_id = p.organization_id and m.code = v.code;
+
+-- -----------------------------------------------------------------------------
+-- Supplément par enfant en plus (jumeaux, triplés…) ajouté au forfait d'accouchement par voie
+-- basse (réponse n°37 du registre). Prix FICTIF, à régler par le directeur financier.
+-- -----------------------------------------------------------------------------
+insert into public.service_catalog (organization_id, code, name, category, unit_price) values
+  ('00000000-0000-4000-8000-000000000001', 'ACC-SUPP', 'Supplément par enfant en plus (accouchement)', 'MATERNITY', 15000);
+insert into public.delivery_forfaits (organization_id, delivery_mode, service_catalog_id)
+select '00000000-0000-4000-8000-000000000001', 'EXTRA_BABY', sc.id
+from public.service_catalog sc
+where sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = 'ACC-SUPP';

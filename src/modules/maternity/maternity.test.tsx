@@ -24,10 +24,10 @@ vi.mock('./services/maternityService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/maternityService')>()
   return {
     ...original,
-    getBoard: vi.fn(), getPatientMaternity: vi.fn(), getPregnancy: vi.fn(), getDelivery: vi.fn(), getOngoingPregnancy: vi.fn(),
+    getBoard: vi.fn(), getPatientMaternity: vi.fn(), getPregnancy: vi.fn(), getDelivery: vi.fn(), getOngoingPregnancy: vi.fn(), getPregnancyElsewhere: vi.fn(),
     listRooms: vi.fn(), listStaff: vi.fn(), listCaesareans: vi.fn(), registerPregnancy: vi.fn(), updatePregnancy: vi.fn(),
     recordScreening: vi.fn(), closePregnancy: vi.fn(), recordVisit: vi.fn(), completeTicket: vi.fn(), admitForDelivery: vi.fn(),
-    updateLabor: vi.fn(), cancelAdmission: vi.fn(), recordDelivery: vi.fn(), dischargeDelivery: vi.fn(), addAddendum: vi.fn(),
+    updateLabor: vi.fn(), cancelAdmission: vi.fn(), recordDelivery: vi.fn(), dischargeDelivery: vi.fn(), addAddendum: vi.fn(), correctDeliveryMode: vi.fn(),
     getDeliveryBilling: vi.fn(),
   }
 })
@@ -125,6 +125,7 @@ beforeEach(() => {
   service.listRooms.mockResolvedValue([{ id: 'r1', name: 'Salle de naissance 1' }, { id: 'r2', name: 'Salle de naissance 2' }] as never)
   service.getBoard.mockResolvedValue({ inRoom: [], ongoing: [], recent: [] })
   service.getOngoingPregnancy.mockResolvedValue(null)
+  service.getPregnancyElsewhere.mockResolvedValue(null)
   service.getPregnancy.mockResolvedValue(pregnancyDetail())
   service.getDelivery.mockResolvedValue(deliveryDetail())
   service.getPatientMaternity.mockResolvedValue({ pregnancies: [], deliveries: [], birth: null })
@@ -340,6 +341,21 @@ describe('salle de naissance', () => {
     }))
   })
 
+  it('admission d’une patiente suivie sur un autre site : prévient, sans rouvrir de dossier', async () => {
+    loginAs(SAGE_FEMME)
+    service.getPregnancyElsewhere.mockResolvedValue({ pregnancy_number: 'GRO-2026-000004', facility_name: 'Site de Porto-Novo' })
+    service.admitForDelivery.mockResolvedValue({ ...DELIVERY, id: 'd9' })
+    const router = renderAt('/maternite/admission?patient=p1')
+    const user = userEvent.setup()
+    expect(await screen.findByText(/Sa grossesse \(GRO-2026-000004\) est suivie au site « Site de Porto-Novo »/)).toBeInTheDocument()
+    expect(screen.queryByText(/Pas de suivi de grossesse ici/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Dernières règles (DDR)')).not.toBeInTheDocument()
+    expect(service.getPregnancyElsewhere).toHaveBeenCalledWith('p1', 'f1')
+    await user.click(screen.getByRole('button', { name: 'Admettre la patiente' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maternite/accouchements/d9'))
+    expect(service.admitForDelivery).toHaveBeenCalledWith('p1', 'f1', expect.objectContaining({ lmpDate: null, estimatedWeeks: null }))
+  })
+
   it('enregistre des jumeaux (voie basse) avec la version du dossier', async () => {
     loginAs(SAGE_FEMME)
     service.recordDelivery.mockResolvedValue(DELIVERY)
@@ -425,6 +441,41 @@ describe('salle de naissance', () => {
     service.getDelivery.mockResolvedValue(deliveryDetail({ ...born, id: 'd2' }, { newborns: [baby()] }))
     await router.navigate('/maternite/accouchements/d2')
     expect(await screen.findByText(/Pas de forfait d’accouchement \(césarienne : forfait du bloc/)).toBeInTheDocument()
+  })
+
+  it('mode d’accouchement corrigé avant la facturation (motif obligatoire)', async () => {
+    loginAs(SAGE_FEMME)
+    service.getDelivery.mockResolvedValue(deliveryDetail(
+      { status: 'CLOSED', delivered_at: '2026-12-13T10:00:00Z', delivery_mode: 'VAGINAL', place_of_birth: 'FACILITY',
+        gestational_age_weeks: 39, delivered_by: 'u-sf', recorded_at: '2026-12-13T10:30:00Z' }, { newborns: [baby()] }))
+    service.correctDeliveryMode.mockResolvedValue(DELIVERY)
+    renderAt('/maternite/accouchements/d1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Corriger le mode d’accouchement…' }))
+    const submit = screen.getByRole('button', { name: /^Corriger en « Voie basse assistée/ })
+    await user.click(submit)
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez pourquoi le mode est corrigé.')
+    await user.type(screen.getByLabelText('Pourquoi corriger ?'), 'Ventouse oubliée à la saisie')
+    await user.click(submit)
+    await waitFor(() => expect(service.correctDeliveryMode).toHaveBeenCalledWith('d1', VERSION, 'ASSISTED', 'Ventouse oubliée à la saisie'))
+    // Le formulaire se referme : un second clic ne peut pas défaire la correction.
+    expect(await screen.findByRole('button', { name: 'Corriger le mode d’accouchement…' })).toBeInTheDocument()
+  })
+
+  it('forfait facturé ou césarienne : pas de correction du mode', async () => {
+    const born = { status: 'CLOSED', delivered_at: '2026-12-13T10:00:00Z', delivery_mode: 'VAGINAL', place_of_birth: 'FACILITY',
+                   gestational_age_weeks: 39, delivered_by: 'u-sf', recorded_at: '2026-12-13T10:30:00Z' }
+    loginAs(SAGE_FEMME)
+    service.getDelivery.mockResolvedValue(deliveryDetail(born, { newborns: [baby()] }))
+    service.getDeliveryBilling.mockResolvedValue({ status: 'PAID', invoice_number: 'FAC-2026-000008' })
+    const router = renderAt('/maternite/accouchements/d1')
+    expect(await screen.findByText('Payé (facture FAC-2026-000008)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Corriger le mode d’accouchement…' })).not.toBeInTheDocument()
+    service.getDeliveryBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
+    service.getDelivery.mockResolvedValue(deliveryDetail({ ...born, id: 'd2', delivery_mode: 'CESAREAN', surgery_id: 's1' }, { newborns: [baby()] }))
+    await router.navigate('/maternite/accouchements/d2')
+    expect(await screen.findByText('voir l’intervention')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Corriger le mode d’accouchement…' })).not.toBeInTheDocument()
   })
 
   it('libellés du forfait : dispense distinguée du paiement', () => {

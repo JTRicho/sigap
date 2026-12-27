@@ -6,7 +6,7 @@ import { PatientHospitalizationsCard } from '@/modules/hospitalization/component
 import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
 import { AddendaSection, type AddendumTarget } from '../components/AddendaSection'
 import { DeliveryForm } from '../components/DeliveryForm'
-import { CancelAdmissionSection, DischargeSection, LaborSection } from '../components/LaborSections'
+import { CancelAdmissionSection, CorrectModeSection, DischargeSection, LaborSection } from '../components/LaborSections'
 import {
   billingLabel, CANCEL_TYPE_LABELS, deliveryAlerts, DESTINATION_LABELS, formatGestationalAge, formatGravidaParity, formatYesNo,
   gestationalAgeDays, isLowBirthWeight, MODE_LABELS, NEWBORN_OUTCOME_LABELS, PERINEUM_LABELS, PLACE_LABELS,
@@ -16,7 +16,7 @@ import { DeliveryBadge, Field, HighRiskBadge, Notice, Section } from '../compone
 import { HivStatus } from '../components/HivBadge'
 import { useDelivery, useDeliveryBilling } from '../hooks/useMaternity'
 import type {
-  CancelType, DeliveryDetail, DeliveryMode, DeliveryStatus, DischargeDestination, NewbornOutcome, NewbornWithRecord,
+  CancelType, Delivery, DeliveryDetail, DeliveryMode, DeliveryStatus, DischargeDestination, NewbornOutcome, NewbornWithRecord,
   Perineum, PlaceOfBirth, Presentation, ScreeningResult, Sex, StillbirthType,
 } from '../types'
 
@@ -99,6 +99,13 @@ function UnpaidDischargeNotice({ deliveryId }: { deliveryId: string }) {
         : 'Forfait d’accouchement non réglé : orientez la famille vers la caisse avant la sortie.'}
     </p>
   )
+}
+
+/** Mode de voie basse corrigeable tant que le forfait n'est pas facturé (la césarienne est reliée au bloc). */
+function CorrectModeGate({ delivery, onDone }: { delivery: Delivery; onDone: () => void }) {
+  const billing = useDeliveryBilling(delivery.id, true)
+  if (billing.data?.status !== 'NOT_BILLED') return null
+  return <CorrectModeSection delivery={delivery} onDone={onDone} />
 }
 
 export function DeliveryPage() {
@@ -216,6 +223,9 @@ export function DeliveryPage() {
               <div className="sm:col-span-3"><Field label="Remarques" value={d.delivery_notes} /></div>
             </dl>
             <NewbornsTable newborns={data.newborns} />
+            {canDeliver && (d.delivery_mode === 'VAGINAL' || d.delivery_mode === 'ASSISTED') && (
+              <CorrectModeGate delivery={d} onDone={reload} />
+            )}
           </Section>
         )}
 

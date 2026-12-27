@@ -11,7 +11,7 @@ import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { HivStatus } from '../components/HivBadge'
 import { localInputToIso, parseOptionalInt, pregnancyFlagsLine } from '../components/maternityDisplay'
 import { HighRiskBadge, Notice, TextAreaField } from '../components/Parts'
-import { useAdmitForDelivery, useDeliveryRooms, useMaternityBoard, useOngoingPregnancy, usePatientMaternity } from '../hooks/useMaternity'
+import { useAdmitForDelivery, useDeliveryRooms, useMaternityBoard, useOngoingPregnancy, usePatientMaternity, usePregnancyElsewhere } from '../hooks/useMaternity'
 
 /** Admission d'une patiente en salle de naissance (?patient=…). */
 export function AdmissionPage() {
@@ -22,6 +22,7 @@ export function AdmissionPage() {
   const navigate = useNavigate()
   const patientQuery = usePatient(patientId)
   const ongoing = useOngoingPregnancy(patientId)
+  const elsewhere = usePregnancyElsewhere(patientId, user?.facilityId ?? '')
   const history = usePatientMaternity(patientId, true)
   const open = history.data?.deliveries.find((d) => d.status === 'IN_LABOR' || d.status === 'DELIVERED')
   const rooms = useDeliveryRooms(facilityId)
@@ -39,7 +40,8 @@ export function AdmissionPage() {
   const [parity, setParity] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const patient = patientQuery.data?.patient
-  const known = Boolean(ongoing.data)
+  const away = elsewhere.data ?? null
+  const known = Boolean(ongoing.data) || away !== null
   // Salles occupées : une patiente en travail y est déjà.
   const busyRooms = new Set((board.data?.inRoom ?? []).filter((d) => d.status === 'IN_LABOR').map((d) => d.roomName))
 
@@ -74,7 +76,7 @@ export function AdmissionPage() {
         <p className="text-slate-700">
           Ouvrez d’abord le dossier de la patiente (menu <Link to="/patients" className="underline">Patients</Link>).
         </p>
-      ) : patientQuery.isPending || ongoing.isPending || history.isPending ? (
+      ) : patientQuery.isPending || ongoing.isPending || elsewhere.isPending || history.isPending ? (
         <p className="text-slate-600">Chargement…</p>
       ) : patientQuery.isError ? (
         <p role="alert" className="text-red-800">{patientQuery.error.message}</p>
@@ -118,7 +120,14 @@ export function AdmissionPage() {
             </div>
             {rooms.isError && <Notice tone="error">{rooms.error.message}</Notice>}
             <TextAreaField label="Remarques d’admission" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
-            {known ? (
+            {elsewhere.isError && <Notice tone="error">{elsewhere.error.message}</Notice>}
+            {away ? (
+              <Notice tone="info">
+                Sa grossesse ({away.pregnancy_number}) est suivie au site « {away.facility_name} ». À l’admission, son
+                dossier de grossesse passe ici et vous en devenez la référente. Si elle repart sans accoucher (faux travail,
+                erreur d’admission), le dossier retourne à « {away.facility_name} ».
+              </Notice>
+            ) : known ? (
               <p className="text-sm text-slate-700">
                 Sa grossesse est suivie ici :{' '}
                 <Link to={`/maternite/grossesses/${ongoing.data?.id}`} className="underline">voir le dossier de grossesse</Link>.
