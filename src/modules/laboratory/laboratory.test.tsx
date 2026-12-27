@@ -29,7 +29,7 @@ vi.mock('./services/labService', async (importOriginal) => {
     getOrderDetail: vi.fn(), getLabOrderBilling: vi.fn(), getWorklist: vi.fn(), collectSamples: vi.fn(), rejectSample: vi.fn(),
     enterResults: vi.fn(), validateResults: vi.fn(), correctResults: vi.fn(), markNotDone: vi.fn(),
     listLabCatalog: vi.fn(), listLabServices: vi.fn(), saveLabTest: vi.fn(), saveLabParameter: vi.fn(), setLabReferenceRanges: vi.fn(),
-    listResultsToSee: vi.fn(), markResultsSeen: vi.fn(), requestExternalLabOrder: vi.fn(), listPendingTests: vi.fn(),
+    listOwnResults: vi.fn(), markResultsSeen: vi.fn(), requestExternalLabOrder: vi.fn(), listPendingTests: vi.fn(),
   }
 })
 
@@ -68,8 +68,8 @@ const ORDER: LabOrder = {
   prescriber_name: 'Dr Mensah',
   critical: false,
   items: [
-    { id: 'i1', status: 'PENDING', test_name: 'Goutte épaisse', test_code: 'GE', not_done_reason: null },
-    { id: 'i2', status: 'PENDING', test_name: 'Numération formule sanguine', test_code: 'NFS', not_done_reason: null },
+    { id: 'i1', status: 'PENDING', test_name: 'Goutte épaisse', test_code: 'GE', not_done_reason: null, results: [] },
+    { id: 'i2', status: 'PENDING', test_name: 'Numération formule sanguine', test_code: 'NFS', not_done_reason: null, results: [] },
   ],
 }
 
@@ -127,7 +127,7 @@ beforeEach(() => {
   service.listForPatient.mockResolvedValue([])
   service.getOrderDetail.mockResolvedValue(detail())
   service.getLabOrderBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
-  service.listResultsToSee.mockResolvedValue({ rows: [], truncated: false })
+  service.listOwnResults.mockResolvedValue({ rows: [], truncated: false })
   service.listPendingTests.mockResolvedValue([])
 })
 
@@ -152,7 +152,7 @@ describe('aides', () => {
 })
 
 describe('demande d’examens', () => {
-  it('le médecin coche des examens, voit le total indicatif et envoie la demande', async () => {
+  it('le médecin coche des examens, sans voir de prix, et envoie la demande', async () => {
     loginAs(MEDECIN)
     service.requestLabOrder.mockResolvedValue({ ...ORDER, id: 'lo9' })
     const router = renderAt('/laboratoire/demande?patient=p1&consultation=c1&retour=%2Fconsultations%2Fc1')
@@ -163,7 +163,8 @@ describe('demande d’examens', () => {
     await user.click(screen.getByRole('checkbox', { name: /Goutte épaisse/ }))
     await user.click(screen.getByRole('checkbox', { name: /Numération formule sanguine/ }))
     expect(screen.getByText('2 examens cochés')).toBeInTheDocument()
-    expect(screen.getByText('5 500 FCFA')).toBeInTheDocument()
+    expect(screen.queryByText(/FCFA|Total indicatif/)).not.toBeInTheDocument()
+    expect(service.listLabTests).toHaveBeenCalledWith(false)
     await user.click(screen.getByLabelText('Urgente'))
     expect(screen.getByText(/peut prélever tout de suite/)).toBeInTheDocument()
     await user.type(screen.getByLabelText('Renseignements cliniques (facultatif)'), 'Fièvre')
@@ -346,10 +347,11 @@ describe('laboratoire', () => {
     expect(screen.queryByText('LAB-2026-000001')).not.toBeInTheDocument()
   })
 
-  it('le prescripteur garde l’accueil (pas la liste de travail)', async () => {
+  it('le prescripteur va sur ses résultats (pas la liste de travail)', async () => {
     loginAs(MEDECIN)
-    renderAt('/laboratoire')
-    expect(await screen.findByText(/Pour demander des examens/)).toBeInTheDocument()
+    const router = renderAt('/laboratoire')
+    expect(await screen.findByRole('heading', { name: 'Examens : résultats de mes demandes' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/examens')
     expect(service.getWorklist).not.toHaveBeenCalled()
   })
 
@@ -633,26 +635,6 @@ describe('retour des résultats au médecin', () => {
              validated_at: '2026-12-16T10:00:00Z', validated_by_name: 'Inès Laboratoire' }),
     itemOf({ id: 'i1', status: 'NOT_DONE', not_done_reason: 'Réactif en rupture' }),
   ])
-
-  it('l’accueil liste les résultats à voir, valeurs critiques signalées', async () => {
-    loginAs(MEDECIN)
-    service.listResultsToSee.mockResolvedValue({ truncated: false, rows: [{
-      id: 'lo1', order_number: 'LAB-2026-000001', priority: 'ROUTINE', status: 'PARTIAL', requested_at: '2026-12-16T08:00:00Z',
-      updated_at: '2026-12-16T10:00:00Z', prescriber_id: 'u-med', prescriber_name: 'Dr Mensah',
-      patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Jean-Marc', patient_number: 'PAT-2026-000002' },
-      validated_tests: ['Numération formule sanguine'], not_done_tests: [], pending_count: 1, critical: true,
-    }] })
-    renderAt('/laboratoire')
-    const user = userEvent.setup()
-    expect(await screen.findByRole('link', { name: 'LAB-2026-000001' })).toHaveAttribute('href',
-      `/laboratoire/demandes/lo1?retour=${encodeURIComponent('/laboratoire')}`)
-    expect(screen.getByText('Valeur critique')).toBeInTheDocument()
-    expect(screen.getByText('1 examen encore en cours')).toBeInTheDocument()
-    expect(service.listResultsToSee).toHaveBeenCalledWith('f1', 'u-med')
-    await user.click(screen.getByRole('button', { name: 'Toute la clinique' }))
-    await waitFor(() => expect(service.listResultsToSee).toHaveBeenCalledWith('f1', null))
-    expect(await screen.findByRole('columnheader', { name: 'Prescripteur' })).toBeInTheDocument()
-  })
 
   it('le médecin indique qu’il a vu les résultats', async () => {
     loginAs(MEDECIN)

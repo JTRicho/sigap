@@ -15,6 +15,7 @@ import { fromDetail, toPayload } from './components/consultationForm'
 import * as referenceService from '@/core/references/referenceService'
 import * as consultationService from './services/consultationService'
 import * as careSheetService from './services/careSheetService'
+import * as reviewService from './services/reviewService'
 import { EMPTY_CARE, newDiagnosis, newItem, type CareBoardRow, type Consultation, type ConsultationDetail, type PastPrescription } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
@@ -63,6 +64,9 @@ vi.mock('./services/consultationService', async (importOriginal) => {
     addAddendum: vi.fn(),
   }
 })
+vi.mock('./services/reviewService', () => ({
+  isReviewEnabled: vi.fn().mockResolvedValue(false), getReviewState: vi.fn(), requestReview: vi.fn(), decideRemark: vi.fn(),
+}))
 
 const auth = vi.mocked(authService)
 const patients = vi.mocked(patientService)
@@ -323,6 +327,31 @@ describe('consultation', () => {
     await waitFor(() => expect(screen.getByLabelText('Motif de consultation')).toHaveValue('Toux'))
   })
 
+  it('relecture par l’IA : enregistre d’abord la saisie, puis fait relire cette version', async () => {
+    loginAs(MEDECIN)
+    const review = vi.mocked(reviewService)
+    review.isReviewEnabled.mockResolvedValueOnce(true)
+    review.getReviewState.mockResolvedValue({ last: null, pending: false })
+    review.requestReview.mockResolvedValue()
+    renderAt('/consultations/c1')
+    const button = await screen.findByRole('button', { name: 'Relire avec l’IA' })
+    await userEvent.click(button)
+    await waitFor(() => expect(review.requestReview).toHaveBeenCalledExactlyOnceWith('c1', VERSION))
+    expect(service.saveDraft).not.toHaveBeenCalled()
+
+    service.saveDraft.mockResolvedValueOnce({ ...CONSULTATION, updated_at: 'v2' })
+    await userEvent.type(screen.getByLabelText('Examen et observation'), 'T 39 °C')
+    await userEvent.click(button)
+    await waitFor(() => expect(review.requestReview).toHaveBeenLastCalledWith('c1', 'v2'))
+    expect(service.saveDraft).toHaveBeenCalledOnce()
+
+    service.saveDraft.mockRejectedValueOnce(new ServiceError('Enregistrement refusé.', '22023'))
+    await userEvent.type(screen.getByLabelText('Examen et observation'), ' toux')
+    await userEvent.click(button)
+    expect(await screen.findByText('Enregistrement refusé.')).toBeInTheDocument()
+    expect(review.requestReview).toHaveBeenCalledTimes(2)
+  })
+
   it('consultation signée : lecture seule, et fin du passage depuis la file', async () => {
     loginAs(MEDECIN)
     service.getConsultation.mockResolvedValue(detail(
@@ -394,9 +423,9 @@ describe('consultation', () => {
     loginAs(MEDECIN)
     service.listForPatient.mockResolvedValue([
       { id: 'c1', consultation_number: 'CON-2026-000001', consultation_date: '2026-12-13T09:00:00Z', status: 'SIGNED',
-        reason: 'Fièvre', abandon_reason: null, doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: 'B54 — Paludisme, sans précision' },
+        reason: 'Fièvre', abandon_reason: null, doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: 'B54 — Paludisme, sans précision', otherDiagnoses: [] },
       { id: 'c0', consultation_number: 'CON-2026-000000', consultation_date: '2026-12-12T09:00:00Z', status: 'ABANDONED',
-        reason: 'Toux', abandon_reason: 'Patient parti', doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: null },
+        reason: 'Toux', abandon_reason: 'Patient parti', doctorName: 'Dr Mensah Généraliste', primaryDiagnosis: null, otherDiagnoses: [] },
     ])
     renderAt('/patients/p1')
     expect(await screen.findByRole('link', { name: 'CON-2026-000001' })).toHaveAttribute('href', '/consultations/c1')
@@ -759,5 +788,28 @@ describe('contrôle de l’ordonnance et renouvellement', () => {
     renderAt('/consultations/c1')
     expect(await screen.findByText('Prescrit malgré une alerte')).toBeInTheDocument()
     expect(screen.getByText('Allergie écartée')).toBeInTheDocument()
+  })
+})
+
+describe('accueil du médecin', () => {
+  it('liste ses consultations du jour, pour rouvrir vite un dossier', async () => {
+    loginAs(MEDECIN)
+    service.listToday.mockResolvedValue([
+      { id: 'c1', consultation_number: 'CONS-1', status: 'SIGNED', consultation_date: '2026-12-26T08:05:00Z', reason: 'Fièvre', doctor_id: 'u-med', patient_id: 'p1', doctor: null, patient: { last_name: 'DOSSOU', first_name: 'Jean-Marc', patient_number: 'PAT-2026-000002' } },
+      { id: 'c2', consultation_number: 'CONS-2', status: 'ABANDONED', consultation_date: '2026-12-26T07:00:00Z', reason: null, doctor_id: 'u-med', patient_id: 'p2', doctor: null, patient: null },
+    ] as never)
+    renderAt('/')
+    expect(await screen.findByRole('link', { name: 'DOSSOU Jean-Marc' })).toHaveAttribute('href', '/patients/p1')
+    expect(screen.getByRole('link', { name: 'Ouvrir la consultation de DOSSOU Jean-Marc' })).toHaveAttribute('href', '/consultations/c1')
+    expect(screen.getByText('09:05')).toBeInTheDocument()
+    expect(screen.getByText('Abandonnée')).toBeInTheDocument()
+    expect(service.listToday).toHaveBeenCalledWith('f1', 'u-med')
+  })
+
+  it('ne la montre pas à qui ne consulte pas', async () => {
+    loginAs(ANESTHESISTE)
+    renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'Tableau de bord' })).toBeInTheDocument()
+    expect(service.listToday).not.toHaveBeenCalled()
   })
 })

@@ -9,9 +9,12 @@ import { treasuryRoutes } from '@/modules/treasury/routes'
 import { appointmentRoutes } from '@/modules/appointments/routes'
 import { cashRoutes } from '@/modules/cash/routes'
 import { careSheetRoutes, consultationRoutes } from '@/modules/consultations/routes'
+import { examRoutes } from '@/modules/exams/routes'
 import { financeRoutes } from '@/modules/finance/routes'
 import { emergencyRoutes } from '@/modules/emergency/routes'
 import { hospitalizationRoutes } from '@/modules/hospitalization/routes'
+import { ServiceNotice } from '@/modules/hr/components/ServiceNotice'
+import { SignOutCheck } from '@/modules/hr/components/SignOutCheck'
 import { hrRoutes } from '@/modules/hr/routes'
 import { imagingRoutes } from '@/modules/imaging/routes'
 import { labRoutes } from '@/modules/laboratory/routes'
@@ -19,6 +22,7 @@ import { maternityRoutes } from '@/modules/maternity/routes'
 import { patientRoutes } from '@/modules/patients/routes'
 import { pharmacyRoutes } from '@/modules/pharmacy/routes'
 import { purchasingRoutes } from '@/modules/purchasing/routes'
+import { requestRoutes } from '@/modules/requests/routes'
 import { surgeryRoutes } from '@/modules/surgery/routes'
 import { queueRoutes } from '@/modules/queue/routes'
 import { vitalsRoutes } from '@/modules/vitals/routes'
@@ -29,7 +33,7 @@ import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
 /** Modules qui ont déjà leurs propres routes. */
-const BUILT_MODULES = new Set(['patients', 'appointment', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'careSheet', 'waivers', 'surgery', 'maternity', 'lab', 'imaging', 'pharmacy', 'purchasing', 'accounting', 'treasury', 'assets', 'hr', 'hospitalization', 'emergency'])
+const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'careSheet', 'waivers', 'surgery', 'maternity', 'exams', 'lab', 'imaging', 'requests', 'pharmacy', 'purchasing', 'accounting', 'treasury', 'assets', 'hr', 'hospitalization', 'emergency'])
 
 /** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [
@@ -44,7 +48,7 @@ export const routes: RouteObject[] = [
       {
         element: (
           <RequireAuth>
-            <AppShell />
+            <AppShell notice={<ServiceNotice />} beforeSignOut={SignOutCheck} />
           </RequireAuth>
         ),
         children: [
@@ -60,10 +64,12 @@ export const routes: RouteObject[] = [
           waiverRoutes,
           surgeryRoutes,
           maternityRoutes,
+          examRoutes,
           labRoutes,
           imagingRoutes,
           pharmacyRoutes,
           purchasingRoutes,
+          requestRoutes,
           accountingRoutes,
           treasuryRoutes,
           assetRoutes,

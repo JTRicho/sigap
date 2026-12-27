@@ -22,6 +22,7 @@ export type ApprovalMark = Pick<ApprovalRow, 'capacity' | 'decision' | 'round' |
 export interface PurchaseRequest extends RequestRow {
   service_name: string | null
   requested_by_name: string | null
+  priced_by_name: string | null
   ended_by_name: string | null
   item_count: number
   approvals: ApprovalMark[]
@@ -47,15 +48,16 @@ export interface RequestDetail {
   approvals: Approval[]
 }
 
-/** Quelles demandes afficher : à valider, en cours, terminées. */
-export type RequestView = 'TO_DECIDE' | 'OPEN' | 'ENDED'
+/** Quelles demandes afficher : à valider, à chiffrer, en cours, terminées. */
+export type RequestView = 'TO_DECIDE' | 'TO_PRICE' | 'OPEN' | 'ENDED'
 
 export interface RequestLineInput {
   productId: string | null
   description: string
   unitLabel: string
   quantity: number
-  estimatedUnitPrice: number
+  /** Vide pour un matériel : le demandeur ne donne pas de prix. */
+  estimatedUnitPrice: number | null
   notes: string
 }
 
@@ -75,6 +77,19 @@ export interface SubmitRequestInput extends RequestInput {
 
 export interface UpdateRequestInput extends RequestInput {
   id: string
+  expectedUpdatedAt: string
+}
+
+/** Prix estimés saisis par les achats, un par article. */
+export interface PriceRequestInput {
+  id: string
+  prices: { itemId: string; unitPrice: number }[]
+  expectedUpdatedAt: string
+}
+
+export interface ReturnRequestInput {
+  id: string
+  reason: string
   expectedUpdatedAt: string
 }
 

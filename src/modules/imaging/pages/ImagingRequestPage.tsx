@@ -54,7 +54,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
   const navigate = useNavigate()
   const patientQuery = usePatient(patientId)
   const patient = patientQuery.data?.patient
-  const exams = useImagingExams()
+  const exams = useImagingExams(external)
   const internalRequest = useRequestImagingOrder()
   const externalRequest = useRequestExternalImagingOrder()
   const request = external ? externalRequest : internalRequest
@@ -218,7 +218,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
                             <label className="flex cursor-pointer items-start gap-2 rounded-sm px-1 py-0.5 text-sm hover:bg-slate-50">
                               <input type="checkbox" className="mt-1 size-4 accent-(--mod)" checked={choice !== undefined} onChange={() => toggle(e.id)} />
                               <span className="flex-1 text-slate-900">{e.name}</span>
-                              <span className="font-mono text-xs text-slate-700">{e.price === null ? '—' : formatFcfa(e.price)}</span>
+                              {external && <span className="font-mono text-xs text-slate-700">{e.price === null ? '—' : formatFcfa(e.price)}</span>}
                             </label>
                             {choice && e.requires_side && (
                               <div role="radiogroup" aria-label={`Côté : ${e.name}`} className="mb-1 ml-7 flex flex-wrap gap-x-4 gap-y-1">
@@ -292,7 +292,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
                   ))}
                 </ul>
               )}
-              {chosen.length > 0 && (
+              {external && chosen.length > 0 && (
                 <p className="mt-2 text-sm text-slate-700">
                   Total indicatif : <strong className="font-mono">{formatFcfa(total)}</strong>
                   <span className="block text-xs text-slate-600">

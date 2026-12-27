@@ -1,4 +1,5 @@
 export const REQUEST_STATUS_LABELS: Record<string, string> = {
+  TO_PRICE: 'Prix à indiquer',
   SUBMITTED: 'À valider',
   CHANGES_REQUESTED: 'À revoir par le demandeur',
   APPROVED: 'Validée',
@@ -9,12 +10,13 @@ export const REQUEST_STATUS_LABELS: Record<string, string> = {
 
 export const KIND_LABELS: Record<string, string> = {
   HEALTH: 'Produits de santé',
-  GENERAL: 'Autre achat',
+  GENERAL: 'Matériels et équipements',
 }
 
 export const CAPACITY_LABELS: Record<string, string> = {
   FINANCE: 'Directeur financier',
   DIRECTION: 'Directeur',
+  PURCHASING: 'Responsable des achats',
 }
 
 export const DECISION_LABELS: Record<string, string> = {
@@ -40,6 +42,11 @@ export function formatNumber(value: number): string {
 /** « 12 500 FCFA ». */
 export function formatFcfa(amount: number): string {
   return `${formatNumber(amount)} FCFA`
+}
+
+/** Total d'une demande ; un prix vaut au moins 1 FCFA, donc zéro veut dire « pas encore chiffrée ». */
+export function requestTotal(r: { estimated_total: number }): string {
+  return r.estimated_total > 0 ? formatFcfa(r.estimated_total) : 'Pas encore de prix'
 }
 
 /** Délai de paiement en toutes lettres. */

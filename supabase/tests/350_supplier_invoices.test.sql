@@ -33,7 +33,10 @@ declare v_req public.purchase_requests; v_total bigint := p_qty::bigint * p_pric
 begin
   perform pg_temp.login(2);
   v_req := public.submit_purchase_request(pg_temp.fac(), 'GENERAL', p_notes, jsonb_build_array(jsonb_build_object(
-    'description', 'Article ' || p_notes, 'unit_label', 'pièce', 'quantity', p_qty, 'estimated_unit_price', ceil(v_total::numeric / p_qty))));
+    'description', 'Article ' || p_notes, 'unit_label', 'pièce', 'quantity', p_qty)));
+  perform pg_temp.login(20);
+  v_req := public.price_purchase_request(v_req.id, (select jsonb_agg(jsonb_build_object('item_id', i.id, 'estimated_unit_price', ceil(v_total::numeric / p_qty)))
+    from public.purchase_request_items i where i.purchase_request_id = v_req.id), v_req.updated_at);
   perform pg_temp.login(9);
   v_req := public.decide_purchase_request(v_req.id, 'APPROVED', null, v_req.updated_at);
   if v_req.status = 'SUBMITTED' then

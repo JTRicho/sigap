@@ -123,12 +123,12 @@ describe('demandes des services', () => {
     loginAs(MEDECIN)
     const router = renderAt('/pharmacie')
     expect(await screen.findByRole('link', { name: 'DMP-2026-000002' })).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/pharmacie/demandes')
+    expect(router.state.location.pathname).toBe('/demandes')
     expect(screen.getByText('Urgent')).toBeInTheDocument()
     expect(screen.getByText('Le service')).toBeInTheDocument()
     expect(screen.queryByLabelText('Seulement mes demandes')).not.toBeInTheDocument()
     expect(service.getStock).not.toHaveBeenCalled()
-    expect(service.listRequests.mock.calls[0][0]).toMatchObject({ facilityId: 'f1', open: true, mineOnly: null })
+    expect(service.listRequests.mock.calls[0][0]).toMatchObject({ facilityId: 'f1', open: true, mineOnly: MEDECIN.userId })
   })
 
   it('le médecin ne voit ni le stock ni les fournisseurs', async () => {
@@ -170,6 +170,9 @@ describe('demandes des services', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('choisissez le produit')
     const l1 = within(form).getByRole('group', { name: 'Produit 1' })
+    // Une demande du service montre les consommables ; les médicaments s'ajoutent sur demande.
+    expect(l1).toHaveTextContent('Cochez « Montrer aussi les médicaments »')
+    await userEvent.click(within(form).getByLabelText(/Montrer aussi les médicaments/))
     await userEvent.type(within(l1).getByLabelText('Chercher'), 'parac')
     expect(within(within(l1).getByLabelText('Produit')).queryByRole('option', { name: /Amoxicilline/ })).not.toBeInTheDocument()
     await userEvent.selectOptions(within(l1).getByLabelText('Produit'), 'p-para')

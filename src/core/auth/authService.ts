@@ -7,6 +7,8 @@ export interface UserContext {
   displayName: string
   /** Libellés des rôles actifs (ex. « Caissier »). */
   roleLabels: string[]
+  /** Codes des rôles actifs (ex. « CAISSIER ») : servent à alléger le menu, jamais à accorder un droit. */
+  roleCodes?: string[]
   facilityId: string | null
   facilityName: string | null
   /** Codes `module.action` accordés. */
@@ -67,7 +69,7 @@ export async function loadUserContext(userId: string): Promise<UserContext> {
   const [rolesResult, permissionsResult, facilityResult] = await Promise.all([
     supabase
       .from('user_roles')
-      .select('roles!inner(name, is_active)')
+      .select('roles!inner(code, name, is_active)')
       .eq('user_id', userId)
       .eq('status', 'ACTIVE')
       .eq('roles.is_active', true)
@@ -94,6 +96,7 @@ export async function loadUserContext(userId: string): Promise<UserContext> {
     userId,
     displayName: profile.display_name,
     roleLabels,
+    roleCodes: [...new Set((rolesResult.data ?? []).map((row) => row.roles?.code).filter((code): code is string => Boolean(code)))],
     facilityId,
     facilityName: facilityResult.data?.name ?? null,
     permissions: permissionsResult.data ?? [],

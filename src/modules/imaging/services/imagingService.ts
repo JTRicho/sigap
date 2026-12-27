@@ -64,18 +64,22 @@ function toOrder({ prescriber, imaging_order_items, ...row }: OrderJoin): Imagin
   }
 }
 
-/** Examens actifs, avec le prix non assuré TTC de l'acte relié (indicatif pour le prescripteur). */
-export async function listExams(): Promise<ImagingExamChoice[]> {
+interface ExamJoin extends Omit<ImagingExamChoice, 'price' | 'uses_radiation'> {
+  uses_radiation: boolean | null
+  service_catalog?: { unit_price: number; tax_rate: number; is_active: boolean } | null
+}
+
+/** Examens actifs. Le prix non assuré TTC de l'acte relié n'est lu que pour une ordonnance extérieure : le prescripteur ne le voit pas. */
+export async function listExams(withPrices: boolean): Promise<ImagingExamChoice[]> {
   const { data, error } = await getSupabase()
     .from('imaging_exams')
-    .select('id, code, name, modality, uses_radiation, requires_side, uses_contrast, preparation, service_catalog(unit_price, tax_rate, is_active)')
+    .select(`id, code, name, modality, uses_radiation, requires_side, uses_contrast, preparation${withPrices ? ', service_catalog(unit_price, tax_rate, is_active)' : ''}`)
     .eq('is_active', true)
     .order('display_order')
     .order('name')
   if (error) throw toServiceError(error)
-  return data.map(({ service_catalog: c, ...e }) => ({
+  return (data as unknown as ExamJoin[]).map(({ service_catalog: c, ...e }) => ({
     ...e,
-    modality: e.modality as ImagingModality,
     uses_radiation: e.uses_radiation ?? true,
     price: c && c.is_active ? Math.round((c.unit_price * (100 + c.tax_rate)) / 100) : null,
   }))
@@ -400,6 +404,7 @@ const TO_READ_SELECT =
   + 'readable:imaging_order_items!inner(id), '
   + 'imaging_order_items(id, status, side, version, imaging_exams(name, display_order), reports:imaging_reports!imaging_reports_item(version, is_critical))'
 const TO_READ_LIMIT = 200
+const SEEN_LIMIT = 50
 
 interface ToReadJoin extends Pick<ImagingToRead, 'id' | 'order_number' | 'priority' | 'requested_at' | 'patient'> {
   prescriber: Named
@@ -414,18 +419,19 @@ interface ToReadJoin extends Pick<ImagingToRead, 'id' | 'order_number' | 'priori
 }
 
 /**
- * Demandes à lire : celles du médecin, ou toutes celles de l'établissement (prescriberId nul).
+ * Demandes du prescripteur avec au moins un compte rendu. Déjà vues (`seen`) : les dernières lues ; pas encore vues :
  * Résultats graves, puis comptes rendus annulés ou corrigés, puis urgences, puis les plus récentes.
  */
-export async function listToRead(facilityId: string, prescriberId: string | null): Promise<{ rows: ImagingToRead[]; truncated: boolean }> {
-  let query = getSupabase().from('imaging_orders').select(TO_READ_SELECT)
-    .eq('facility_id', facilityId).neq('status', 'CANCELLED').is('results_seen_at', null)
+export async function listOwnResults(facilityId: string, prescriberId: string, seen: boolean): Promise<{ rows: ImagingToRead[]; truncated: boolean }> {
+  const query = getSupabase().from('imaging_orders').select(TO_READ_SELECT)
+    .eq('facility_id', facilityId).eq('prescriber_id', prescriberId).neq('status', 'CANCELLED')
     .or('status.in.(VALIDATED,NOT_DONE),version.gt.1', { referencedTable: 'readable' })
-  // Ordonnances extérieures : aucun médecin de la clinique à prévenir (compte rendu remis au patient).
-  query = prescriberId === null ? query.not('prescriber_id', 'is', null) : query.eq('prescriber_id', prescriberId)
-  const { data, error } = await query.order('updated_at', { ascending: false }).limit(TO_READ_LIMIT + 1)
+  const limit = seen ? SEEN_LIMIT : TO_READ_LIMIT
+  const { data, error } = await (seen
+    ? query.not('results_seen_at', 'is', null).order('results_seen_at', { ascending: false })
+    : query.is('results_seen_at', null).order('updated_at', { ascending: false })).limit(limit + 1)
   if (error) throw toServiceError(error)
-  const rows = (data as unknown as ToReadJoin[]).slice(0, TO_READ_LIMIT).map((o): ImagingToRead => {
+  const rows = (data as unknown as ToReadJoin[]).slice(0, limit).map((o): ImagingToRead => {
     const items = [...o.imaging_order_items].sort((a, b) => a.imaging_exams.display_order - b.imaging_exams.display_order)
     const labels = (test: (i: (typeof items)[number]) => boolean) => items.filter(test).map((i) => examLabel(i.imaging_exams.name, i.side))
     return {
@@ -439,7 +445,7 @@ export async function listToRead(facilityId: string, prescriberId: string | null
     }
   })
   const rank = (r: ImagingToRead) => (r.validated.some((v) => v.critical) ? 4 : 0) + (r.retracted.length > 0 || r.validated.some((v) => v.corrected) ? 2 : 0) + (r.priority === 'URGENT' ? 1 : 0)
-  return { rows: rows.sort((a, b) => rank(b) - rank(a)), truncated: data.length > TO_READ_LIMIT }
+  return { rows: seen ? rows : rows.sort((a, b) => rank(b) - rank(a)), truncated: data.length > limit }
 }
 
 /** Le médecin renvoie ce qu'il a lu ; refus (40001) si la radiologie a changé quelque chose entre-temps. */

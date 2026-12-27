@@ -5,6 +5,7 @@ import type {
   Addendum, AddendumRow, Consultation, ConsultationCare, ConsultationDetail, ConsultationDiagnosis, ConsultationSummary, Diagnosis,
   Medication, PastPrescription, PatientConsultation, Prescription, SafetyCheck,
 } from '../types'
+import { PATIENT_CONSULTATIONS_LIMIT } from '../types'
 
 /** Ouvre (ou rend) la consultation de la venue du ticket. */
 export async function startConsultation(ticketId: string): Promise<Consultation> {
@@ -65,14 +66,16 @@ export async function getConsultation(id: string): Promise<ConsultationDetail | 
   }
 }
 
-/** Consultations du jour (heure du Bénin) dans l'établissement. */
-export async function listToday(facilityId: string): Promise<ConsultationSummary[]> {
-  const { data, error } = await getSupabase()
+/** Consultations du jour (heure du Bénin) dans l'établissement, ou celles d'un seul médecin. */
+export async function listToday(facilityId: string, doctorId?: string): Promise<ConsultationSummary[]> {
+  let query = getSupabase()
     .from('consultations')
     .select('id, consultation_number, status, consultation_date, reason, doctor_id, patient_id, '
       + 'doctor:profiles!consultations_doctor_id_fkey(display_name), patient:patients(last_name, first_name, patient_number)')
     .eq('facility_id', facilityId)
     .gte('consultation_date', `${todayIso()}T00:00:00+01:00`)
+  if (doctorId) query = query.eq('doctor_id', doctorId)
+  const { data, error } = await query
     .order('consultation_date', { ascending: false })
     .limit(100)
   if (error) throw toServiceError(error)
@@ -199,7 +202,7 @@ export async function findByEncounter(encounterId: string): Promise<Pick<Consult
 }
 
 /** Historique des consultations d'un patient (les plus récentes d'abord). */
-export async function listForPatient(patientId: string, limit = 20): Promise<PatientConsultation[]> {
+export async function listForPatient(patientId: string, limit = PATIENT_CONSULTATIONS_LIMIT): Promise<PatientConsultation[]> {
   const { data, error } = await getSupabase()
     .from('consultations')
     .select('id, consultation_number, consultation_date, status, reason, abandon_reason, '
@@ -209,16 +212,18 @@ export async function listForPatient(patientId: string, limit = 20): Promise<Pat
     .order('consultation_date', { ascending: false })
     .limit(limit)
   if (error) throw toServiceError(error)
-  type Row = Omit<PatientConsultation, 'doctorName' | 'primaryDiagnosis'> & {
+  type Row = Omit<PatientConsultation, 'doctorName' | 'primaryDiagnosis' | 'otherDiagnoses'> & {
     doctor: { display_name: string } | null
     diagnoses: { diagnosis_type: string; free_text: string | null; diagnosis: { code: string; name: string } | null }[]
   }
   return (data as unknown as Row[]).map(({ doctor, diagnoses, ...row }) => {
+    const label = (d: Row['diagnoses'][number]) => (d.diagnosis ? `${d.diagnosis.code} — ${d.diagnosis.name}` : d.free_text ?? '')
     const primary = diagnoses.find((d) => d.diagnosis_type === 'PRIMARY')
     return {
       ...row,
       doctorName: doctor?.display_name ?? null,
-      primaryDiagnosis: primary ? (primary.diagnosis ? `${primary.diagnosis.code} — ${primary.diagnosis.name}` : primary.free_text) : null,
+      primaryDiagnosis: primary ? label(primary) : null,
+      otherDiagnoses: diagnoses.filter((d) => d !== primary).map(label),
     }
   })
 }

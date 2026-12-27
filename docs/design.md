@@ -17,8 +17,9 @@ icônes copiées.
 └──────┴──────────────────────────────────────┴──────────────┘
 ```
 
-- **Menu de gauche** (`core/layout/AppShell`) : tuiles carrées grises. En haut le tableau de bord
-  et la tuile du jour, puis un module par tuile, filtrés selon les permissions. La tuile de l'écran
+- **Menu de gauche** (`core/layout/AppShell`) : tuiles carrées grises. En haut le tableau de bord,
+  « Mon dossier » et la tuile du jour (elle ouvre l'agenda pour qui y a droit), puis un module par tuile, filtrés selon les permissions
+  et allégés selon le rôle (`hiddenFor` dans `core/navigation/modules`). La tuile de l'écran
   ouvert prend la couleur du module. Déconnexion en bas.
 - **Carte centrale** (`core/ui/ModulePage`) : fond blanc, bandeau en haut dans la couleur du module,
   avec le titre et les actions (enregistrer, imprimer…). Pied de carte optionnel (totaux, bouton
@@ -44,13 +45,14 @@ bouton principal. On sait où on est d'un coup d'œil.
 | Finances | `--color-mod-finance` | violet `#6f4bb0` |
 | Bloc opératoire | `--color-mod-surgery` | indigo `#4352b0` |
 | Maternité | `--color-mod-maternity` | rose `#c42a78` |
+| Laboratoire, examens (résultats du prescripteur) | `--color-mod-lab` | brique `#a03b28` |
 | Radiologie | `--color-mod-imaging` | olive `#5c6414` |
-| Rendez-vous | `--color-mod-appointment` | brun `#7a4b32` |
+| Rendez-vous (tuile du jour) | `--color-mod-appointment` | brun `#7a4b32` |
 | Hospitalisation | `--color-mod-hospitalization` | prune `#8a3a8f` |
 | Comptabilité | `--color-mod-accounting` | bleu nuit `#2b4a8b` |
 | Trésorerie | `--color-mod-treasury` | bordeaux `#7b2d52` |
 | Immobilisations | `--color-mod-assets` | vert sapin `#3d5a45` |
-| Personnel | `--color-mod-hr` | mauve gris `#6b4e71` |
+| Personnel, mon dossier | `--color-mod-hr` | mauve gris `#6b4e71` |
 | Rapports | `--color-mod-report` | ocre `#8f6210` |
 | Administration | `--color-mod-admin` | ardoise `#55606b` |
 

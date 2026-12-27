@@ -573,6 +573,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"ai_settings": {
+                  Row: {
+                    "consultation_review_enabled": boolean,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "consultation_review_enabled"?: boolean,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "consultation_review_enabled"?: boolean,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "ai_settings_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "ai_settings_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"allowance_types": {
                   Row: {
                     "created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
@@ -1836,6 +1862,70 @@ isOneToOne: false
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"consultation_review_remarks": {
+                  Row: {
+                    "decided_at": string | null,"decided_by": string | null,"decision": string | null,"explanation": string,"facility_id": string,"id": string,"kind": string,"message": string,"organization_id": string,"position": number,"review_id": string,"section": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "decided_at"?: string | null,"decided_by"?: string | null,"decision"?: string | null,"explanation": string,"facility_id": string,"id"?: string,"kind": string,"message": string,"organization_id": string,"position": number,"review_id": string,"section": string
+                  }
+                  Update: {
+                    "decided_at"?: string | null,"decided_by"?: string | null,"decision"?: string | null,"explanation"?: string,"facility_id"?: string,"id"?: string,"kind"?: string,"message"?: string,"organization_id"?: string,"position"?: number,"review_id"?: string,"section"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "consultation_review_remarks_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultation_review_remarks_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultation_review_remarks_review"
+      columns: ["review_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "consultation_reviews"
+      referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
+                },"consultation_reviews": {
+                  Row: {
+                    "completed_at": string | null,"consultation_id": string,"consultation_updated_at": string,"facility_id": string,"id": string,"model": string | null,"organization_id": string,"problem": string | null,"requested_at": string,"requested_by": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "completed_at"?: string | null,"consultation_id": string,"consultation_updated_at": string,"facility_id": string,"id"?: string,"model"?: string | null,"organization_id": string,"problem"?: string | null,"requested_at"?: string,"requested_by": string,"status"?: string
+                  }
+                  Update: {
+                    "completed_at"?: string | null,"consultation_id"?: string,"consultation_updated_at"?: string,"facility_id"?: string,"id"?: string,"model"?: string | null,"organization_id"?: string,"problem"?: string | null,"requested_at"?: string,"requested_by"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "consultation_reviews_consultation"
+      columns: ["consultation_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
+      foreignKeyName: "consultation_reviews_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "consultation_reviews_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -6245,14 +6335,14 @@ isOneToOne: false
                   ]
                 },"purchase_request_items": {
                   Row: {
-                    "created_at": string,"description": string,"estimated_total": number | null,"estimated_unit_price": number,"facility_id": string,"id": string,"line_number": number,"notes": string | null,"organization_id": string,"product_id": string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit": number
+                    "created_at": string,"description": string,"estimated_total": number | null,"estimated_unit_price": number | null,"facility_id": string,"id": string,"line_number": number,"notes": string | null,"organization_id": string,"product_id": string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"description": string,"estimated_total"?: never,"estimated_unit_price": number,"facility_id": string,"id"?: string,"line_number": number,"notes"?: string | null,"organization_id": string,"product_id"?: string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit"?: number
+                    "created_at"?: string,"description": string,"estimated_total"?: never,"estimated_unit_price"?: number | null,"facility_id": string,"id"?: string,"line_number": number,"notes"?: string | null,"organization_id": string,"product_id"?: string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit"?: number
                   }
                   Update: {
-                    "created_at"?: string,"description"?: string,"estimated_total"?: never,"estimated_unit_price"?: number,"facility_id"?: string,"id"?: string,"line_number"?: number,"notes"?: string | null,"organization_id"?: string,"product_id"?: string | null,"purchase_request_id"?: string,"quantity"?: number,"unit_label"?: string,"units_per_unit"?: number
+                    "created_at"?: string,"description"?: string,"estimated_total"?: never,"estimated_unit_price"?: number | null,"facility_id"?: string,"id"?: string,"line_number"?: number,"notes"?: string | null,"organization_id"?: string,"product_id"?: string | null,"purchase_request_id"?: string,"quantity"?: number,"unit_label"?: string,"units_per_unit"?: number
                   }
                   Relationships: [
                     {
@@ -6289,14 +6379,14 @@ isOneToOne: false
                   ]
                 },"purchase_requests": {
                   Row: {
-                    "approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"estimated_total": number,"facility_id": string,"id": string,"kind": string,"needed_by": string | null,"organization_id": string,"priority": string,"reason": string,"request_number": string,"requested_at": string,"requested_by": string,"round": number,"service_id": string | null,"status": string,"submission_id": string | null,"updated_at": string,"updated_by": string | null
+                    "approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"estimated_total": number,"facility_id": string,"id": string,"kind": string,"needed_by": string | null,"organization_id": string,"priced_at": string | null,"priced_by": string | null,"pricers": (string)[],"priority": string,"reason": string,"request_number": string,"requested_at": string,"requested_by": string,"round": number,"service_id": string | null,"status": string,"submission_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total": number,"facility_id": string,"id"?: string,"kind": string,"needed_by"?: string | null,"organization_id": string,"priority"?: string,"reason": string,"request_number": string,"requested_at"?: string,"requested_by": string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total": number,"facility_id": string,"id"?: string,"kind": string,"needed_by"?: string | null,"organization_id": string,"priced_at"?: string | null,"priced_by"?: string | null,"pricers"?: (string)[],"priority"?: string,"reason": string,"request_number": string,"requested_at"?: string,"requested_by": string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total"?: number,"facility_id"?: string,"id"?: string,"kind"?: string,"needed_by"?: string | null,"organization_id"?: string,"priority"?: string,"reason"?: string,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total"?: number,"facility_id"?: string,"id"?: string,"kind"?: string,"needed_by"?: string | null,"organization_id"?: string,"priced_at"?: string | null,"priced_by"?: string | null,"pricers"?: (string)[],"priority"?: string,"reason"?: string,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -6316,6 +6406,12 @@ isOneToOne: false
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_requests_priced_by_fkey"
+      columns: ["priced_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "purchase_requests_requested_by_fkey"
@@ -8907,6 +9003,9 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -9410,6 +9509,9 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -9456,6 +9558,9 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"complete_consultation_review":
+{ Args: { "p_model": string,"p_problem"?: string,"p_remarks"?: Json,"p_review_id": string }; Returns: undefined
+                           },
 "complete_safety_check":
 { Args: { "p_completed_at"?: string,"p_items": Json,"p_notes"?: string,"p_phase": string,"p_surgery_id": string }; Returns: {
               "completed_at": string,
@@ -10389,6 +10494,9 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -10404,6 +10512,27 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "purchase_requests"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"decide_review_remark":
+{ Args: { "p_decision": string,"p_remark_id": string }; Returns: {
+              "decided_at": string | null,
+"decided_by": string | null,
+"decision": string | null,
+"explanation": string,
+"facility_id": string,
+"id": string,
+"kind": string,
+"message": string,
+"organization_id": string,
+"position": number,
+"review_id": string,
+"section": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "consultation_review_remarks"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -11493,6 +11622,11 @@ isOneToOne: false
               "content": string,"document_number": string,"noted_at": string,"says_none": boolean,"source": string,"topic": string
             }[]
                            },
+"patient_timeline":
+{ Args: { "p_before"?: string,"p_kinds"?: (string)[],"p_limit"?: number,"p_patient_id": string }; Returns: {
+              "author_name": string,"details": Json,"kind": string,"occurred_at": string,"ref_id": string,"ref_number": string,"status": string
+            }[]
+                           },
 "pay_invoice_balance":
 { Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_invoice_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
                            },
@@ -11774,6 +11908,42 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "care_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"price_purchase_request":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_prices": Json }; Returns: {
+              "approval_threshold": number,
+"approved_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"estimated_total": number,
+"facility_id": string,
+"id": string,
+"kind": string,
+"needed_by": string | null,
+"organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"pricers": (string)[],
+"priority": string,
+"reason": string,
+"request_number": string,
+"requested_at": string,
+"requested_by": string,
+"round": number,
+"service_id": string | null,
+"status": string,
+"submission_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "purchase_requests"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -13326,6 +13496,9 @@ isOneToOne: false
 "request_assets_in_service":
 { Args: { "p_date": string,"p_ids": (string)[] }; Returns: number
                            },
+"request_consultation_review":
+{ Args: { "p_consultation_id": string,"p_expected_updated_at": string }; Returns: Json
+                           },
 "request_delivery_waiver":
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
@@ -13778,6 +13951,42 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "imaging_order_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"return_purchase_request":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "approval_threshold": number,
+"approved_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"estimated_total": number,
+"facility_id": string,
+"id": string,
+"kind": string,
+"needed_by": string | null,
+"organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"pricers": (string)[],
+"priority": string,
+"reason": string,
+"request_number": string,
+"requested_at": string,
+"requested_by": string,
+"round": number,
+"service_id": string | null,
+"status": string,
+"submission_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "purchase_requests"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -15691,6 +15900,9 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -16335,6 +16547,9 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,

@@ -84,8 +84,8 @@ export const TASKS: Record<string, TaskText> = {
   consultation_waiting: { label: 'Patients en attente de consultation', one: 'Patient en attente de consultation', to: () => '/file-attente', alert: urgent },
   my_appointments: { label: 'Mes rendez-vous restants aujourd’hui', one: 'Mon rendez-vous restant aujourd’hui', to: () => '/rendez-vous' },
   drafts: { label: 'Mes consultations à signer', one: 'Ma consultation à signer', to: (id) => (id ? `/consultations/${id}` : '/consultations'), alert: old },
-  lab_results: { label: 'Résultats de laboratoire à lire', one: 'Résultat de laboratoire à lire', to: () => '/laboratoire', alert: urgent },
-  imaging_results: { label: 'Comptes rendus de radiologie à lire', one: 'Compte rendu de radiologie à lire', to: () => '/radiologie/a-voir', alert: urgent },
+  lab_results: { label: 'Résultats de laboratoire à lire', one: 'Résultat de laboratoire à lire', to: () => '/examens', alert: urgent },
+  imaging_results: { label: 'Comptes rendus de radiologie à lire', one: 'Compte rendu de radiologie à lire', to: () => '/examens', alert: urgent },
   emergency_waiting: { label: 'Patients en attente aux urgences', one: 'Patient en attente aux urgences', to: () => '/urgences', alert: (n) => `délai dépassé pour ${formatNumber(n)}` },
   verbal_orders: { label: 'Ordres oraux à confirmer', one: 'Ordre oral à confirmer', to: (id) => (id ? `/urgences/${id}` : '/urgences') },
   surgeries_to_schedule: { label: 'Interventions à programmer', one: 'Intervention à programmer', to: () => '/bloc', alert: urgentF },
@@ -124,6 +124,7 @@ export const TASKS: Record<string, TaskText> = {
     to: (code) => (code === 'STAFF' ? '/personnel/paiements?filtre=TO_PAY' : '/tresorerie/paiements?filtre=TO_PAY'),
   },
   sessions_left_open: { label: 'Caisses ouvertes depuis plus de 24 h', one: 'Caisse ouverte depuis plus de 24 h', to: () => '/finances', alert: () => 'à clôturer' },
+  requests_to_price: { label: 'Demandes dont le prix est à indiquer', one: 'Demande dont le prix est à indiquer', to: () => '/achats/demandes?vue=prix', alert: urgentF },
   requests_to_order: { label: 'Demandes validées à commander', one: 'Demande validée à commander', to: () => '/achats/demandes', alert: urgentF },
   orders_late: { label: 'Commandes en retard de livraison', one: 'Commande en retard de livraison', to: () => '/achats/commandes', alert: () => 'à relancer' },
   orders_waiting: { label: 'Commandes en attente d’accord', one: 'Commande en attente d’accord', to: () => '/achats/commandes' },
@@ -380,7 +381,7 @@ export const clock = (iso: string) => time.format(new Date(iso))
 export function shiftText(shift: { starts_at: string; ends_at: string }, now: Date = new Date()): string {
   const start = new Date(shift.starts_at)
   const hours = `de ${time.format(start)} à ${time.format(new Date(shift.ends_at))}`
-  if (start <= now) return `en cours, jusqu’à ${time.format(new Date(shift.ends_at))}`
+  if (start <= now) return `prévu en ce moment, jusqu’à ${time.format(new Date(shift.ends_at))}`
   if (todayIso(start) === todayIso(now)) return `aujourd’hui ${hours}`
   if (todayIso(start) === todayIso(new Date(now.getTime() + 86_400_000))) return `demain ${hours}`
   return `${day.format(start)} ${hours}`

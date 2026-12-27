@@ -135,7 +135,7 @@ function Week({ rows, absences, holidays, monday, onPlan, onRemove }: { rows: Sc
 
 type Open = { kind: 'PLAN'; employeeId: string; day: string } | { kind: 'REMOVE'; row: ScheduleRow; shift: PlannedShift }
 
-/** Planning de la semaine : tout le personnel le lit, chaque responsable remplit celui de son équipe. */
+/** Planning de la semaine : chacun lit le sien, un responsable celui de son équipe et le remplit, les RH et la direction celui de tous. */
 export function PlanningPage() {
   const { user } = useAuth()
   const facilityId = user?.facilityId ?? ''
@@ -167,7 +167,7 @@ export function PlanningPage() {
               <>
                 {canPlan && <Hint><p>Cliquez sur « + » pour placer quelqu’un, ou sur un horaire pour le retirer. Une case vide est un jour de repos. Un total en orange dépasse 40 heures : le reste compte en heures supplémentaires.</p></Hint>}
                 <div className="flex flex-wrap items-end gap-3">
-                  <SelectField label="Afficher" className="w-64" placeholder="Tout le personnel" value={service} options={[...(canPlan ? [{ value: 'TEAM', label: 'Les personnes que je place' }] : []), ...services]} onChange={(e) => setService(e.target.value)} />
+                  {all.length > 1 && <SelectField label="Afficher" className="w-64" placeholder="Tout le personnel" value={service} options={[...(canPlan ? [{ value: 'TEAM', label: 'Les personnes que je place' }] : []), ...services]} onChange={(e) => setService(e.target.value)} />}
                   {canPlan && !confirmCopy && monday >= mondayOf(todayIso()) && <Button variant="outline" onClick={() => { copy.reset(); setConfirmCopy(true) }}>Recopier la semaine d’avant</Button>}
                 </div>
                 {confirmCopy && (
@@ -184,7 +184,7 @@ export function PlanningPage() {
                 {open?.kind === 'PLAN' && <Reveal on={open}><PlanForm rows={all} monday={monday} start={open} onDone={() => setOpen(null)} /></Reveal>}
                 {open?.kind === 'REMOVE' && <Reveal on={open}><RemoveForm key={open.shift.id} row={open.row} shift={open.shift} onDone={() => setOpen(null)} /></Reveal>}
                 {(absences.error ?? holidays.error) && <ErrorText>{(absences.error ?? holidays.error)?.message}</ErrorText>}
-                {rows.length === 0 ? <p className="text-slate-600">Personne à afficher.</p>
+                {rows.length === 0 ? <p className="text-slate-600">Aucun planning à afficher. Si c’est le vôtre qui manque, demandez aux ressources humaines de relier votre compte à votre dossier.</p>
                   : <Week rows={rows} absences={absences.data ?? []} holidays={(holidays.data ?? []).filter((h) => h.is_active)} monday={monday} onPlan={(employeeId, day) => setOpen({ kind: 'PLAN', employeeId, day })} onRemove={(row, shift) => setOpen({ kind: 'REMOVE', row, shift })} />}
                 <p className="text-sm text-slate-700">{legend(rows.flatMap((r) => r.shifts)).join(' ; ')}</p>
               </>

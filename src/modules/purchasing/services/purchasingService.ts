@@ -3,8 +3,8 @@ import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
 import { OPEN_STATUSES, parseWhole } from '../components/purchasingChecks'
 import type {
-  Approval, ApprovalRow, Capacity, DecideRequestInput, GeneralSupplierInput, HealthProduct, PurchaseNeed, PurchaseRequest, PurchasingSettings,
-  RequestDetail, RequestItemRow, RequestLineInput, RequestRow, RequestView, ServiceOption, SubmitRequestInput, SupplierRow,
+  Approval, ApprovalRow, Capacity, DecideRequestInput, GeneralSupplierInput, HealthProduct, PriceRequestInput, PurchaseNeed, PurchaseRequest, PurchasingSettings,
+  RequestDetail, RequestItemRow, RequestLineInput, RequestRow, RequestView, ReturnRequestInput, ServiceOption, SubmitRequestInput, SupplierRow,
   UpdateRequestInput,
 } from '../types'
 
@@ -25,6 +25,7 @@ function opt(value: string): string | undefined {
 const REQUEST_SELECT = '*, '
   + 'service:services!purchase_requests_service_id_fkey(name), '
   + 'requester:profiles!purchase_requests_requested_by_fkey(display_name), '
+  + 'pricer:profiles!purchase_requests_priced_by_fkey(display_name), '
   + 'ender:profiles!purchase_requests_ended_by_fkey(display_name), '
   + 'items:purchase_request_items!purchase_request_items_facility(id), '
   + 'approvals:purchase_approvals!purchase_approvals_request(capacity, decision, round, decided_by, purchase_order_id)'
@@ -32,6 +33,7 @@ const REQUEST_SELECT = '*, '
 type RequestJoin = RequestRow & {
   service: { name: string } | null
   requester: { display_name: string } | null
+  pricer: { display_name: string } | null
   ender: { display_name: string } | null
   items: { id: string }[]
   approvals: PurchaseRequest['approvals']
@@ -39,11 +41,12 @@ type RequestJoin = RequestRow & {
 
 type Missing = Pick<PurchaseRequest, 'missing' | 'requested_by_direction'>
 
-function toRequest({ service, requester, ender, items, ...r }: RequestJoin, missing?: Missing): PurchaseRequest {
+function toRequest({ service, requester, pricer, ender, items, ...r }: RequestJoin, missing?: Missing): PurchaseRequest {
   return {
     ...r,
     service_name: service?.name ?? null,
     requested_by_name: requester?.display_name ?? null,
+    priced_by_name: pricer?.display_name ?? null,
     ended_by_name: ender?.display_name ?? null,
     item_count: items.length,
     missing: missing?.missing ?? [],
@@ -60,15 +63,16 @@ async function readMissing(ids: string[]): Promise<Map<string, Missing>> {
 }
 
 /** Demandes visibles de l'établissement (la base ne rend que celles que la personne peut lire). */
-export async function listRequests(input: { facilityId: string; view: RequestView; since: string }): Promise<PurchaseRequest[]> {
+export async function listRequests(input: { facilityId: string; view: RequestView; since: string; mineOnly: string | null }): Promise<PurchaseRequest[]> {
   let query = getSupabase().from('purchase_requests').select(REQUEST_SELECT).eq('facility_id', input.facilityId)
+  if (input.mineOnly) query = query.eq('requested_by', input.mineOnly)
   if (input.view === 'ENDED') {
     query = query.not('status', 'in', `(${OPEN_STATUSES.join(',')})`)
       // updated_at et non ended_at, vide sur un refus ; une demande terminée ne change plus. Heure du Bénin.
       .gte('updated_at', `${input.since}T00:00:00+01:00`).order('updated_at', { ascending: false })
   } else {
     // URGENT avant NORMAL (ordre alphabétique inverse), puis les plus anciennes.
-    query = query.in('status', input.view === 'TO_DECIDE' ? ['SUBMITTED'] : [...OPEN_STATUSES])
+    query = query.in('status', input.view === 'TO_DECIDE' ? ['SUBMITTED'] : input.view === 'TO_PRICE' ? ['TO_PRICE'] : [...OPEN_STATUSES])
       .order('priority', { ascending: false }).order('requested_at', { ascending: true })
   }
   const { data, error } = await query.limit(REQUESTS_LIMIT)
@@ -119,7 +123,7 @@ export async function listRelatedRequests(
   const same = [`requested_by.eq.${request.requested_by}`, ...(request.service_id ? [`service_id.eq.${request.service_id}`] : [])]
   const { data, error } = await getSupabase().from('purchase_requests').select(REQUEST_SELECT)
     .eq('facility_id', request.facility_id).eq('kind', request.kind).neq('id', request.id)
-    .in('status', ['SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'CLOSED', 'REFUSED']).gte('requested_at', since).or(same.join(','))
+    .in('status', ['TO_PRICE', 'SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'CLOSED', 'REFUSED']).gte('requested_at', since).or(same.join(','))
     .order('requested_at', { ascending: false }).limit(50)
   if (error) throw toServiceError(error)
   return (data as unknown as RequestJoin[]).map((r) => toRequest(r))
@@ -130,7 +134,7 @@ function toLines(lines: RequestLineInput[]): Json {
     ? { product_id: l.productId, quantity: l.quantity, estimated_unit_price: l.estimatedUnitPrice, notes: opt(l.notes) ?? null }
     : {
       description: l.description.trim(), unit_label: opt(l.unitLabel) ?? null, quantity: l.quantity,
-      estimated_unit_price: l.estimatedUnitPrice, notes: opt(l.notes) ?? null,
+      notes: opt(l.notes) ?? null,
     }))
 }
 
@@ -171,6 +175,22 @@ export async function cancelRequest(input: { id: string; reason: string }): Prom
 
 export async function closeRequest(input: { id: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('close_purchase_request', { p_id: input.id, p_reason: input.reason })
+  if (error) throw toServiceError(error)
+}
+
+export async function priceRequest(input: PriceRequestInput): Promise<RequestRow> {
+  const { data, error } = await getSupabase().rpc('price_purchase_request', {
+    p_id: input.id, p_expected_updated_at: input.expectedUpdatedAt,
+    p_prices: input.prices.map((p) => ({ item_id: p.itemId, estimated_unit_price: p.unitPrice })),
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function returnRequest(input: ReturnRequestInput): Promise<void> {
+  const { error } = await getSupabase().rpc('return_purchase_request', {
+    p_id: input.id, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
   if (error) throw toServiceError(error)
 }
 
