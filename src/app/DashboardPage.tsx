@@ -5,6 +5,7 @@ import { Icon } from '@/core/ui/Icon'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { MyConsultationsToday } from '@/modules/consultations/components/MyConsultationsToday'
 import { DashboardPanel } from '@/modules/dashboard/components/DashboardPanel'
+import { MyRequestsNews } from '@/modules/requests/components/MyRequestsNews'
 
 /** Tableau de bord : les indicateurs du profil, puis une tuile par module accessible. */
 export function DashboardPage() {
@@ -17,7 +18,12 @@ export function DashboardPage() {
     <ModulePage color="queue" title="Tableau de bord" icon="grid">
       <h2 className="text-2xl font-light text-slate-800">Bonjour{firstName ? `, ${firstName}` : ''}</h2>
       <DashboardPanel facilityId={user?.facilityId ?? ''}
-        afterTasks={user?.facilityId && user.permissions.includes('consultation.create') ? <MyConsultationsToday facilityId={user.facilityId} doctorId={user.userId} /> : undefined} />
+        afterTasks={user?.facilityId ? (
+          <>
+            <MyRequestsNews facilityId={user.facilityId} userId={user.userId} />
+            {user.permissions.includes('consultation.create') && <MyConsultationsToday facilityId={user.facilityId} doctorId={user.userId} />}
+          </>
+        ) : undefined} />
 
       {modules.length === 0 ? (
         <p className="mt-8 rounded-md border border-dashed border-slate-300 p-6 text-slate-600">

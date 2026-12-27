@@ -99,10 +99,18 @@ function capacityOf(r: Pick<PurchaseRequest, 'missing'>, me: Decider): Capacity 
   return me.direction && r.missing.includes('DIRECTION') ? 'DIRECTION' : null
 }
 
+/** Le directeur accepte le montant que les achats ont fixé pour sa propre demande, à partir du seuil ; les finances valident aussi. */
+export function acceptsOwnAmount(r: Omit<Decidable, 'created_by'>, me: Decider): boolean {
+  return r.requested_by === me.userId && me.direction && r.priced_by !== null && r.status === 'SUBMITTED' && needsBoth(r) && r.missing.includes('DIRECTION')
+}
+
 /** La personne peut-elle décider maintenant ? Confort d'affichage : la base refait le contrôle. */
 export function canDecide(r: Decidable, me: Decider): boolean {
-  if ([r.requested_by, r.created_by, r.priced_by].includes(me.userId)) return false
-  if (r.status === 'CHANGES_REQUESTED') return me.finance || me.direction
+  if (r.priced_by === me.userId) return false
+  if (acceptsOwnAmount(r, me)) return !r.approvals.some((a) => a.purchase_order_id === null && a.round === r.round && a.decision === 'APPROVED' && a.decided_by === me.userId)
+  if (r.requested_by === me.userId || r.created_by === me.userId) return false
+  // Renvoyée ou sans prix : elle peut déjà être refusée.
+  if (r.status === 'CHANGES_REQUESTED' || r.status === 'TO_PRICE') return me.finance || me.direction
   const already = r.approvals.some((a) => a.purchase_order_id === null && a.round === r.round && a.decision === 'APPROVED' && a.decided_by === me.userId)
   return r.status === 'SUBMITTED' && !already && capacityOf(r, me) !== null
 }

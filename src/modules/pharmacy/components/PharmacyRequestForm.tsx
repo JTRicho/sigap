@@ -54,6 +54,7 @@ function ProductLine({ index, line, products, disabled, canRemove, onChange, onR
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <span>
+          {options.length === 0 && 'Absent de la liste ? Demandez au pharmacien de l’ajouter. '}
           {product && (
             <>
               Disponible à la pharmacie : <strong>{formatQty(product.quantity_available, product.dispensing_unit)}</strong>
@@ -107,11 +108,11 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
   const [expectedUpdatedAt] = useState(existing?.request.updated_at ?? '')
   const conflict = save.error instanceof ServiceError && save.error.code === '40001'
 
-  // Pour le service, les consommables d'abord ; pour un patient, l'ordre de la pharmacie.
-  const available = useMemo(() => {
-    const all = products.data ?? []
-    return patientId ? all : [...all].sort((a, b) => Number(a.category === 'MEDICATION') - Number(b.category === 'MEDICATION'))
-  }, [products.data, patientId])
+  const available = useMemo(() => products.data ?? [], [products.data])
+  // Pour le service : les consommables. Les médicaments de l'armoire du service s'affichent sur demande.
+  const [withMedicines, setWithMedicines] = useState(false)
+  const shown = patientId || withMedicines ? available
+    : available.filter((a) => a.category !== 'MEDICATION' || lines.some((l) => l.productId === a.product_id))
   const busy = save.isPending
 
   function edited() {
@@ -165,7 +166,7 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
       <p className="text-sm">
         {p ? <>Pour le patient <strong>{patientLabel(p)}</strong>{context?.surgeryId ? ', pour son intervention' : context?.deliveryId ? ', pour son accouchement' : ''}.</>
           : <>Demande générale du service (réapprovisionnement), sans patient.</>}
-        {' '}Les produits remis restent à administrer et à noter au dossier.
+        {p && ' Les produits remis restent à administrer et à noter au dossier.'}
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         {existing ? (
@@ -181,9 +182,15 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
       <TextAreaField label="Motif" rows={2} maxLength={500} value={reason} disabled={busy}
         placeholder={p ? 'ex. antibiothérapie post-opératoire' : 'ex. réapprovisionnement de la semaine'} onChange={(e) => setReason(e.target.value)} />
 
+      {!patientId && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={withMedicines} disabled={busy} onChange={(e) => setWithMedicines(e.target.checked)} />
+          Montrer aussi les médicaments, pour l’armoire du service
+        </label>
+      )}
       <div className="space-y-3">
         {lines.map((l, i) => (
-          <ProductLine key={l.key} index={i} line={l} products={available} disabled={busy} canRemove={lines.length > 1}
+          <ProductLine key={l.key} index={i} line={l} products={shown} disabled={busy} canRemove={lines.length > 1}
             onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key ? { ...x, ...patch } : x)))}
             onRemove={() => { edited(); setLines((all) => all.filter((x) => x.key !== l.key)) }} />
         ))}

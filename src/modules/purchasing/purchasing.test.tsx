@@ -219,10 +219,14 @@ describe('demandes d’achat', () => {
     expect(screen.queryByRole('form')).not.toBeInTheDocument()
     await userEvent.selectOptions(type, 'equipements')
     expect(await screen.findByRole('form', { name: 'Nouvelle demande d’achat' })).toBeInTheDocument()
-    expect(screen.getByText(/Transmise au responsable des achats/)).toBeInTheDocument()
+    expect(screen.getByText(/le responsable des achats donnera le prix/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Pourquoi cette demande'), 'En panne')
     await userEvent.selectOptions(type, 'consommables')
     expect(await screen.findByRole('form', { name: 'Nouvelle demande' })).toHaveTextContent('Demande générale du service')
     expect(screen.getByText(/Transmise à la pharmacie/)).toBeInTheDocument()
+    // Revenir au premier type ne perd pas la saisie.
+    await userEvent.selectOptions(type, 'equipements')
+    expect(screen.getByLabelText('Pourquoi cette demande')).toHaveValue('En panne')
   })
 
   it('le responsable des achats indique les prix, puis la demande part à la validation', async () => {
@@ -240,6 +244,40 @@ describe('demandes d’achat', () => {
     await userEvent.dblClick(within(form).getByRole('button', { name: 'Envoyer à la validation' }))
     await waitFor(() => expect(service.priceRequest).toHaveBeenCalledTimes(1))
     expect(service.priceRequest.mock.calls[0][0]).toEqual({ id: 'r1', expectedUpdatedAt: 'v1', prices: [{ itemId: 'i1', unitPrice: 250000 }] })
+  })
+
+  it('articles changés pendant la saisie des prix : la saisie repart de zéro, et on le dit', async () => {
+    loginAs(ACHETEUR)
+    const bare = { status: 'TO_PRICE', estimated_total: 0 }
+    service.getRequest.mockResolvedValue(detail(bare, [item({ estimated_unit_price: null })]))
+    service.priceRequest.mockRejectedValue(new ServiceError('Cette demande a été modifiée entre-temps. Rechargez-la.', '40001'))
+    renderAt('/achats/demandes/r1')
+    await userEvent.type(await screen.findByLabelText(/Prix pour 1 pièce/), '5000')
+    service.getRequest.mockResolvedValue(detail({ ...bare, updated_at: 'v2' }, [item({ id: 'i2', quantity: 3, estimated_unit_price: null })]))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la validation' }))
+    expect(await screen.findByText(/vos prix n’ont pas été enregistrés/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Prix pour 1 pièce/)).toHaveValue('')
+  })
+
+  it('le directeur accepte le montant de sa propre demande, sans pouvoir la refuser', async () => {
+    loginAs(DIRECTEUR)
+    service.getRequest.mockResolvedValue(detail({
+      requested_by: 'u-dir', created_by: 'u-dir', priced_by: 'u-ach', priced_at: '2026-12-24T10:00:00Z', estimated_total: 900000, requested_by_direction: true,
+    }))
+    renderAt('/achats/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Décision sur la demande' })
+    expect(within(form).getAllByRole('radio')).toHaveLength(1)
+    expect(form).toHaveTextContent('Il faudra encore l’accord du directeur financier')
+  })
+
+  it('l’accueil signale une demande renvoyée et un refus récent', async () => {
+    loginAs(ACCUEIL)
+    service.listRequests.mockImplementation(async ({ view }) => (view === 'OPEN'
+      ? [request({ status: 'CHANGES_REQUESTED' }), request({ id: 'r2', request_number: 'DA-2026-000002' })]
+      : [request({ id: 'r3', request_number: 'DA-2026-000003', status: 'REFUSED' })]))
+    renderAt('/')
+    const news = await screen.findByRole('region', { name: 'Vos demandes' })
+    await waitFor(() => expect(within(news).getAllByRole('link').map((l) => l.textContent)).toEqual(['DA-2026-000001', 'DA-2026-000003']))
   })
 
   it('le responsable des achats renvoie une demande peu claire', async () => {

@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(16);
+select plan(17);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -71,7 +71,7 @@ select pg_temp.login(9);
 select is(pg_temp.miss('petite'), 'false FINANCE,DIRECTION', 'sous le seuil : l''un ou l''autre');
 select is(pg_temp.miss('grosse'), 'false FINANCE,DIRECTION', 'au seuil : les deux');
 select is(pg_temp.miss('directeur petite'), 'true FINANCE', 'demande du directeur : les finances seulement');
-select is(pg_temp.miss('directeur grosse'), 'true FINANCE', 'même au-dessus du seuil');
+select is(pg_temp.miss('directeur grosse'), 'true FINANCE,DIRECTION', 'au seuil : il accepte aussi le montant fixé par les achats');
 select is((select count(*)::int from purchase_missing_approvals(array[(pg_temp.da('petite')).id, (pg_temp.da('grosse')).id])), 2,
           'plusieurs demandes à la fois');
 select is((select count(*)::int from purchase_missing_approvals(array[]::uuid[])), 0, 'aucune demande : rien');
@@ -81,7 +81,8 @@ select is(pg_temp.decide(9, 'grosse'), 'SUBMITTED', 'premier des deux accords');
 select is(pg_temp.miss('grosse'), 'false DIRECTION', 'reste la direction');
 select is(pg_temp.decide(12, 'grosse'), 'APPROVED', 'second accord');
 select is(pg_temp.miss('grosse'), 'false ', 'validée : plus rien');
-select is(pg_temp.decide(9, 'directeur grosse'), 'APPROVED', 'l''accord des finances suffit, comme annoncé');
+select is(pg_temp.decide(9, 'directeur grosse'), 'SUBMITTED', 'les finances ne suffisent pas');
+select is(pg_temp.decide(12, 'directeur grosse'), 'APPROVED', 'le directeur accepte le montant');
 
 select pg_temp.login(2);
 select is(pg_temp.miss('petite'), 'false FINANCE,DIRECTION', 'le demandeur lit sa demande');

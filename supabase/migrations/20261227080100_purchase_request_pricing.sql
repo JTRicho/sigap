@@ -347,6 +347,7 @@ declare
   v_given jsonb;
   v_price bigint;
   v_total numeric := 0;
+  v_same  boolean := true;
 begin
   if not app.has_permission('purchasing.order', v_row.facility_id) then
     raise exception 'Seul le responsable des achats indique les prix.' using errcode = '42501';
@@ -374,12 +375,17 @@ begin
       raise exception 'Ligne % (%) : donnez un prix estimé, en FCFA entiers, taxes comprises (unité : %).',
         v_item.line_number, v_item.description, v_item.unit_label using errcode = '22023';
     end if;
+    v_same := v_same and v_item.estimated_unit_price is not distinct from v_price;
     update public.purchase_request_items set estimated_unit_price = v_price where id = v_item.id;
     v_total := v_total + v_item.quantity::numeric * v_price;
   end loop;
   if v_total > 100000000000 then
     raise exception 'Le total estimé (% FCFA) est trop grand : vérifiez les quantités et les prix.', app.fcfa(v_total)
       using errcode = '22023';
+  end if;
+  -- Renvoyer les mêmes prix annulerait pour rien les accords déjà donnés.
+  if v_same then
+    raise exception 'Aucun prix n''a changé.' using errcode = '22023';
   end if;
   update public.purchase_requests
      set estimated_total = v_total, round = round + case when status = 'SUBMITTED' then 1 else 0 end, status = 'SUBMITTED',
@@ -445,6 +451,43 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- Accords attendus : la demande du directeur ne vaut plus accord de la direction à partir du seuil quand
+-- ce sont les achats qui en ont fixé le montant.
+-- -----------------------------------------------------------------------------
+create or replace function app.purchase_missing_capacities(
+  p_request public.purchase_requests, p_order_id uuid, p_round integer, p_amount numeric
+)
+returns text[]
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_given        text[];
+  v_by_direction boolean := app.user_has_permission(p_request.requested_by, 'purchasing.approve_high', p_request.facility_id);
+  v_missing      text[] := array[]::text[];
+begin
+  select coalesce(array_agg(a.capacity::text), '{}') into v_given
+  from public.purchase_approvals a
+  where a.purchase_request_id = p_request.id and a.purchase_order_id is not distinct from p_order_id
+    and a.round = p_round and a.decision = 'APPROVED';
+  if p_amount < p_request.approval_threshold then
+    if 'FINANCE' = any (v_given) or (cardinality(v_given) > 0 and not v_by_direction) then
+      return v_missing;
+    end if;
+    return case when v_by_direction then array['FINANCE'] else array['FINANCE', 'DIRECTION'] end;
+  end if;
+  if not 'FINANCE' = any (v_given) then
+    v_missing := v_missing || 'FINANCE'::text;
+  end if;
+  if not 'DIRECTION' = any (v_given) and not (v_by_direction and p_order_id is null and p_request.priced_by is null) then
+    v_missing := v_missing || 'DIRECTION'::text;
+  end if;
+  return v_missing;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Validation et devis
 -- -----------------------------------------------------------------------------
 create or replace function public.decide_purchase_request(
@@ -459,13 +502,19 @@ declare
   v_row      public.purchase_requests := app.lock_purchase_request(p_id);
   v_reason   text := app.optional_text(p_reason, 300, 'Motif');
   v_capacity text;
+  v_missing  text[];
 begin
   if not (app.has_permission('purchasing.approve', v_row.facility_id)
           or app.has_permission('purchasing.approve_high', v_row.facility_id)) then
     raise exception 'Vous n''avez pas le droit de valider une demande d''achat.' using errcode = '42501';
   end if;
+  -- Exception : le directeur n'a pas fixé le prix de sa propre demande ; à partir du seuil, il donne
+  -- lui-même l'accord de la direction sur le montant, et les finances valident de toute façon.
   -- created_by : la demande d'un pharmacien reprise par un collègue reste aussi la sienne.
-  if auth.uid() in (v_row.requested_by, v_row.created_by) then
+  if auth.uid() in (v_row.requested_by, v_row.created_by)
+     and not (auth.uid() = v_row.requested_by and v_row.priced_by is not null and v_row.status = 'SUBMITTED'
+              and p_decision is not distinct from 'APPROVED' and v_row.estimated_total >= v_row.approval_threshold
+              and app.has_permission('purchasing.approve_high', v_row.facility_id)) then
     raise exception 'Personne ne valide sa propre demande d''achat.' using errcode = '42501';
   end if;
   if auth.uid() = v_row.priced_by then
@@ -477,8 +526,8 @@ begin
   if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
     raise exception 'Cette demande a été modifiée entre-temps. Rechargez-la.' using errcode = '40001';
   end if;
-  -- Une demande renvoyée dont l'auteur ne répond plus peut encore être refusée.
-  if v_row.status <> 'SUBMITTED' and not (v_row.status = 'CHANGES_REQUESTED' and p_decision = 'REFUSED') then
+  -- Une demande renvoyée dont l'auteur ne répond plus, ou sans prix, peut déjà être refusée.
+  if v_row.status <> 'SUBMITTED' and not (v_row.status in ('TO_PRICE', 'CHANGES_REQUESTED') and p_decision = 'REFUSED') then
     raise exception 'Cette demande n''est pas à valider.' using errcode = '22023';
   end if;
   if p_decision <> 'APPROVED' and v_reason is null then
@@ -490,10 +539,12 @@ begin
                and a.decision = 'APPROVED' and a.decided_by = auth.uid()) then
     raise exception 'Vous avez déjà validé cette demande : une autre personne doit la valider.' using errcode = '22023';
   end if;
-  v_capacity := app.purchase_decider_capacity(
-    v_row.facility_id,
-    case when v_row.status = 'CHANGES_REQUESTED' then array['FINANCE', 'DIRECTION']
-         else app.purchase_missing_capacities(v_row, null, v_row.round, v_row.estimated_total) end);
+  v_missing := case when v_row.status <> 'SUBMITTED' then array['FINANCE', 'DIRECTION']
+                    else app.purchase_missing_capacities(v_row, null, v_row.round, v_row.estimated_total) end;
+  if auth.uid() = v_row.requested_by then
+    v_missing := array_remove(v_missing, 'FINANCE');
+  end if;
+  v_capacity := app.purchase_decider_capacity(v_row.facility_id, v_missing);
   insert into public.purchase_approvals (organization_id, facility_id, purchase_request_id, round, capacity, decision,
                                          amount, reason, decided_by)
   values (v_row.organization_id, v_row.facility_id, p_id, v_row.round, v_capacity, p_decision, v_row.estimated_total,
@@ -580,6 +631,123 @@ $$;
 comment on function public.record_purchase_quote is
   'Note le devis d''un fournisseur sur une demande à chiffrer, à valider ou validée ; remplace son devis précédent (purchasing.order).';
 
+-- Commande qui dépasse : qui a indiqué les prix ne la valide pas non plus.
+create or replace function public.decide_purchase_order(
+  p_id uuid, p_decision text, p_reason text, p_expected_updated_at timestamptz
+)
+returns public.purchase_orders
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row      public.purchase_orders := app.lock_purchase_order(p_id);
+  v_req      public.purchase_requests;
+  v_reason   text := app.optional_text(p_reason, 300, 'Motif');
+  v_capacity text;
+  v_missing  text[];
+begin
+  if not (app.has_permission('purchasing.approve', v_row.facility_id)
+          or app.has_permission('purchasing.approve_high', v_row.facility_id)) then
+    raise exception 'Vous n''avez pas le droit de valider une commande.' using errcode = '42501';
+  end if;
+  -- Exception : le directeur qui a fait la demande donne lui-même l'accord de la direction sur un
+  -- dépassement ; les finances valident de toute façon.
+  select r.* into v_req from public.purchase_requests r where r.id = v_row.purchase_request_id;
+  if auth.uid() = v_req.priced_by then
+    raise exception 'La personne qui a indiqué les prix ne valide pas la commande.' using errcode = '42501';
+  end if;
+  if auth.uid() = v_row.ordered_by
+     or (auth.uid() = v_req.created_by and auth.uid() <> v_row.requested_by)
+     or (auth.uid() = v_row.requested_by and not app.has_permission('purchasing.approve_high', v_row.facility_id)) then
+    raise exception 'Ni le demandeur ni celui qui passe la commande ne la valident.' using errcode = '42501';
+  end if;
+  if p_decision is null or p_decision not in ('APPROVED', 'REFUSED') then
+    raise exception 'Décision : valider ou refuser.' using errcode = '22023';
+  end if;
+  if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
+    raise exception 'Cette commande a été modifiée entre-temps. Rechargez-la.' using errcode = '40001';
+  end if;
+  if v_row.status <> 'TO_APPROVE' then
+    raise exception 'Cette commande n''est pas à valider.' using errcode = '22023';
+  end if;
+  if p_decision = 'REFUSED' and v_reason is null then
+    raise exception 'Indiquez le motif du refus.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.purchase_approvals a where a.purchase_order_id = p_id
+             and a.decision = 'APPROVED' and a.decided_by = auth.uid()) then
+    raise exception 'Vous avez déjà validé cette commande : une autre personne doit la valider.' using errcode = '22023';
+  end if;
+  v_missing := app.purchase_missing_capacities(v_req, p_id, 1, v_row.approval_amount);
+  if auth.uid() = v_row.requested_by then
+    v_missing := array_remove(v_missing, 'FINANCE');
+    if cardinality(v_missing) = 0 then
+      raise exception 'Vous avez fait la demande : le directeur financier valide cette commande.' using errcode = '42501';
+    end if;
+  end if;
+  v_capacity := app.purchase_decider_capacity(v_row.facility_id, v_missing);
+  if p_decision = 'APPROVED' then
+    perform app.check_purchase_supplier(v_row.organization_id, v_row.supplier_id, v_row.kind);
+  end if;
+  insert into public.purchase_approvals (organization_id, facility_id, purchase_request_id, purchase_order_id, round,
+                                         capacity, decision, amount, reason, decided_by)
+  values (v_row.organization_id, v_row.facility_id, v_row.purchase_request_id, p_id, 1, v_capacity, p_decision,
+          v_row.approval_amount, v_reason, auth.uid());
+  if p_decision = 'REFUSED' then
+    update public.purchase_orders set status = 'REFUSED', ended_at = now(), ended_by = auth.uid(), end_reason = v_reason
+    where id = p_id returning * into v_row;
+  elsif cardinality(app.purchase_missing_capacities(v_req, p_id, 1, v_row.approval_amount)) = 0 then
+    update public.purchase_orders set status = 'ISSUED', issued_at = now() where id = p_id returning * into v_row;
+  else
+    update public.purchase_orders set updated_at = now() where id = p_id returning * into v_row;
+  end if;
+  perform app.emit_event('purchasing.order_decided', 'purchase_order', v_row.id, v_row.facility_id,
+                         jsonb_build_object('decision', p_decision, 'status', v_row.status));
+  return v_row;
+end;
+$$;
+
+create or replace function public.purchase_order_follow_up(p_order_ids uuid[])
+returns table (order_id uuid, missing text[], can_decide boolean, delivery text, correctable boolean)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'Connectez-vous pour lire les commandes.' using errcode = '42501';
+  end if;
+  if cardinality(p_order_ids) > 500 then
+    raise exception 'Trop de commandes lues à la fois.' using errcode = '22023';
+  end if;
+  return query
+  select o.id, m.missing,
+         -- Mêmes règles que decide_purchase_order, qui refait le contrôle.
+         o.status = 'TO_APPROVE' and v_me <> o.ordered_by and v_me is distinct from r.priced_by
+           and (v_me = o.requested_by or v_me is distinct from r.created_by)
+           and not exists (select 1 from public.purchase_approvals a
+                           where a.purchase_order_id = o.id and a.decision = 'APPROVED' and a.decided_by = v_me)
+           and (('FINANCE' = any (m.missing) and v_me <> o.requested_by and app.has_permission('purchasing.approve', o.facility_id))
+                or ('DIRECTION' = any (m.missing) and app.has_permission('purchasing.approve_high', o.facility_id))),
+         d.delivery,
+         coalesce(app.purchase_order_correctable(o.id), false)
+  from public.purchase_orders o
+  join public.purchase_requests r on r.id = o.purchase_request_id
+  cross join lateral (select case when o.status = 'TO_APPROVE' then app.purchase_missing_capacities(r, o.id, 1, o.approval_amount)
+                                  else array[]::text[] end as missing) m
+  cross join lateral (
+    select case when bool_and(x.received >= x.ordered) then 'COMPLETE' when bool_or(x.received > 0) then 'PARTIAL' else 'NONE' end as delivery
+    from (select i.quantity::bigint * i.units_per_unit as ordered, app.purchase_item_received(i.id) as received
+          from public.purchase_order_items i where i.purchase_order_id = o.id) x) d
+  where o.id = any (p_order_ids) and o.organization_id = app.current_organization_id()
+    and app.can_read_purchase(o.facility_id, o.requested_by, o.kind);
+end;
+$$;
+
 -- -----------------------------------------------------------------------------
 -- Tableau de bord du responsable des achats : les demandes à chiffrer d'abord
 -- -----------------------------------------------------------------------------
@@ -645,3 +813,39 @@ begin
             group by 1, 2) y));
 end;
 $$;
+
+create or replace function app.dash_purchases_to_decide(p_facility_id uuid)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select app.dash_parts('purchases_to_decide', jsonb_build_array(
+    (select app.dash_task('REQUESTS', count(*), count(*) filter (where r.priority = 'URGENT'))
+     from public.purchase_requests r
+     cross join lateral (select app.purchase_missing_capacities(r, null, r.round, r.estimated_total) as missing) m
+     where r.facility_id = p_facility_id and r.status = 'SUBMITTED' and auth.uid() is distinct from r.priced_by
+       and ((auth.uid() <> r.requested_by and auth.uid() is distinct from r.created_by)
+            -- Le directeur demandeur accepte le montant que les achats ont indiqué.
+            or (auth.uid() = r.requested_by and r.priced_by is not null and 'DIRECTION' = any (m.missing)
+                and r.estimated_total >= r.approval_threshold and app.has_permission('purchasing.approve_high', p_facility_id)))
+       and not exists (select 1 from public.purchase_approvals a
+                       where a.purchase_request_id = r.id and a.purchase_order_id is null and a.round = r.round
+                         and a.decision = 'APPROVED' and a.decided_by = auth.uid())
+       and (('FINANCE' = any (m.missing) and auth.uid() <> r.requested_by and app.has_permission('purchasing.approve', p_facility_id))
+            or ('DIRECTION' = any (m.missing) and app.has_permission('purchasing.approve_high', p_facility_id)))),
+    (select app.dash_task('ORDERS', count(*))
+     from public.purchase_order_follow_up((select coalesce(array_agg(o.id), '{}') from (
+       select z.id from public.purchase_orders z where z.facility_id = p_facility_id and z.status = 'TO_APPROVE' order by z.ordered_at limit 500) o)) f
+     where f.can_decide),
+    (select app.dash_task('INVOICES', count(*)) from public.supplier_invoices i
+     where i.facility_id = p_facility_id and i.status = 'TO_APPROVE' and app.supplier_invoice_capacity(i) is not null)))
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Consommables pour le service : la radiologie et le médecin-chef en demandent aussi
+-- -----------------------------------------------------------------------------
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r cross join public.permissions p
+where r.code in ('RADIOLOGUE', 'MANIPULATEUR_RADIO', 'MEDECIN_CHEF') and p.code = 'pharmacy.request'
+on conflict do nothing;

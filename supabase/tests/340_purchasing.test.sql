@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(292);
+select plan(303);
 
 -- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -228,7 +228,11 @@ select pg_temp.ask(12, 'Directeur petit', 1, 50000);
 select throws_ok($$select pg_temp.decide(12, 'Directeur petit')$$, '42501', null, 'le directeur ne valide pas la sienne');
 select is(pg_temp.decide(9, 'Directeur petit'), 'APPROVED', 'demande du directeur : le DF');
 select pg_temp.ask(12, 'Directeur grand', 1, 900000);
-select is(pg_temp.decide(9, 'Directeur grand'), 'APPROVED', 'même au-dessus du seuil');
+select throws_ok($$select pg_temp.decide(12, 'Directeur grand', 'REFUSED', 'x')$$, '42501', null, 'il ne refuse pas la sienne : il la retire');
+select is(pg_temp.decide(12, 'Directeur grand'), 'SUBMITTED', 'au-dessus du seuil : il accepte le montant fixé par les achats');
+select is((select capacity::text from purchase_approvals where purchase_request_id = (pg_temp.da('Directeur grand')).id), 'DIRECTION', 'au titre de la direction');
+select throws_ok($$select pg_temp.decide(12, 'Directeur grand')$$, '22023', null, 'une seule fois');
+select is(pg_temp.decide(9, 'Directeur grand'), 'APPROVED', 'et le DF valide toujours');
 select pg_temp.ask(16, 'Petit directeur', 1, 1000);
 select is(pg_temp.decide(12, 'Petit directeur'), 'APPROVED', 'sous le seuil : le directeur suffit aussi');
 select pg_temp.ask(16, 'Refus', 1, 1000);
@@ -269,6 +273,7 @@ select ok((select status = 'SUBMITTED' and estimated_total = 4000 and round = 1 
            from pg_temp.set_prices(pg_temp.prices('Chiffrage', '1000', '500'))), 'chiffrée, à valider');
 select throws_ok($$select return_purchase_request((pg_temp.da('Chiffrage')).id, 'x', (pg_temp.da('Chiffrage')).updated_at)$$, '22023', null, 'chiffrée : plus de renvoi par les achats');
 select ok((select estimated_total = 1002000 and round = 2 from pg_temp.set_prices(pg_temp.prices('Chiffrage', '500000', '500'))), 'prix corrigé : nouvelle version');
+select throws_ok($$select pg_temp.set_prices(pg_temp.prices('Chiffrage', '500000', '500'))$$, '22023', 'Aucun prix n''a changé.', 'mêmes prix : refusé');
 select is(pg_temp.decide(9, 'Chiffrage'), 'SUBMITTED', 'un premier accord');
 select pg_temp.login(20);
 select ok((select round = 3 from pg_temp.set_prices(pg_temp.prices('Chiffrage', '450000', '500'))), 'prix corrigé après un accord');
@@ -291,6 +296,10 @@ select ok((select status = 'TO_PRICE' and round = 2 from update_purchase_request
            null, null, 'NORMAL', (pg_temp.da('Floue')).updated_at)), 'précisée : à chiffrer');
 select is((cancel_purchase_request((pg_temp.da('Floue')).id, 'Trouvé')).status::text, 'CANCELLED', 'retrait avant les prix');
 
+select pg_temp.login(16);
+select lives_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Inutile', '[{"description":"Fontaine","quantity":1}]')$$, 'demande inutile');
+select is(pg_temp.decide(9, 'Inutile', 'REFUSED', 'Pas maintenant'), 'REFUSED', 'refusée avant même les prix');
+
 -- Qui chiffre ne valide pas, qui demande ne chiffre pas, même en cumulant les droits
 select pg_temp.ask(16, 'Cumul', 1, 1000);
 reset role;
@@ -299,6 +308,23 @@ select r.id, p.id from public.roles r, public.permissions p
 where (r.code = 'ACHETEUR' and p.code in ('purchasing.approve', 'purchasing.request')) on conflict do nothing;
 set local role authenticated;
 select throws_ok($$select pg_temp.decide(20, 'Cumul')$$, '42501', 'La personne qui a indiqué les prix ne valide pas la demande.', 'qui a chiffré ne valide pas');
+-- Dépassement commandé par un autre acheteur : l'auteur des prix ne l'accepte pas non plus.
+select pg_temp.ask(16, 'Dépassement', 1, 1000);
+select is(pg_temp.decide(9, 'Dépassement'), 'APPROVED', 'petite demande validée');
+reset role;
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p where r.code = 'COMPTABLE' and p.code = 'purchasing.order' on conflict do nothing;
+set local role authenticated;
+select pg_temp.login(11);
+select is(pg_temp.buy('Dépassement', 'DEP', 1, 400000, p_why => 'x'), 'TO_APPROVE', 'dépassement à valider');
+select pg_temp.login(20);
+select is((select can_decide from purchase_order_follow_up(array[(pg_temp.bc('DEP')).id])), false, 'l''écran ne le lui propose pas');
+select throws_ok($$select decide_purchase_order((pg_temp.bc('DEP')).id, 'APPROVED', null, (pg_temp.bc('DEP')).updated_at)$$, '42501',
+                 'La personne qui a indiqué les prix ne valide pas la commande.', 'et la base le refuse');
+reset role;
+delete from public.role_permissions rp using public.roles r, public.permissions p
+where rp.role_id = r.id and rp.permission_id = p.id and r.code = 'COMPTABLE' and p.code = 'purchasing.order';
+set local role authenticated;
 select pg_temp.login(20);
 select lives_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Soi-même', '[{"description":"A","quantity":1}]')$$, 'l''acheteur demande aussi');
 select throws_ok($$select pg_temp.price(20, 'Soi-même', 5)$$, '42501', 'Personne n''indique les prix de sa propre demande.', 'mais ne chiffre pas la sienne');

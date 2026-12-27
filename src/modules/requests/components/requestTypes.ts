@@ -14,19 +14,19 @@ const TYPES: RequestTypeOption[] = [
   {
     value: 'consommables',
     label: 'Fournitures et consommables médicaux du service',
-    hint: 'Transmise à la pharmacie. Pour les besoins du service, sans facturation aux patients.',
+    hint: 'Gants, compresses, seringues… Transmise à la pharmacie, sans facturation aux patients.',
     allOf: ['pharmacy.request'],
   },
   {
     value: 'equipements',
     label: 'Matériels et équipements du service',
-    hint: 'Transmise au responsable des achats, qui indiquera le prix. Indiquez seulement la quantité voulue.',
+    hint: 'Tensiomètre, imprimante, mobilier, papeterie… Indiquez seulement la quantité : le responsable des achats donnera le prix, puis la direction donnera son accord.',
     allOf: ['purchasing.request'],
   },
   {
     value: 'sante',
     label: 'Produits de santé pour le stock de la pharmacie',
-    hint: 'Transmise au directeur financier et au directeur pour accord, puis au responsable des achats.',
+    hint: 'Transmise à la direction pour accord, puis au responsable des achats.',
     allOf: ['purchasing.request', 'pharmacy.manage_stock'],
   },
 ]

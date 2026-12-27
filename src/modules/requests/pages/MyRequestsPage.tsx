@@ -71,7 +71,7 @@ function PharmacyRequests({ facilityId, userId, view, since }: ListProps) {
                       {r.patient ? patientLabel(r.patient) : 'Le service'}
                       <div className="text-xs text-slate-600">{r.item_count} produit{r.item_count > 1 ? 's' : ''}</div>
                     </td>
-                    <td className="py-1.5"><PharmacyStatusBadge status={r.status} /></td>
+                    <td className="py-1.5"><PharmacyStatusBadge status={r.status} mine /></td>
                   </tr>
                 ))}
               </tbody>

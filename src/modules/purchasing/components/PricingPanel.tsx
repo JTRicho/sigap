@@ -8,18 +8,35 @@ import { checkPrices, lineTotal, numberInput, parseWhole } from './purchasingChe
 import { formatFcfa, formatNumber } from './purchasingDisplay'
 import { ReasonForm } from './ReasonForm'
 
-/**
- * Prix estimés, saisis par le responsable des achats. À monter avec la version de la demande en clé : si le
- * demandeur la modifie, les articles changent et la saisie repart de zéro.
- */
-export function PricingPanel({ request, items, partlyApproved, onDone }: {
+interface Props {
   request: PurchaseRequest
   items: RequestItem[]
   /** Un accord a déjà été donné sur les prix actuels. */
   partlyApproved: boolean
   /** Correction de prix déjà envoyés : referme le panneau. */
   onDone?: () => void
-}) {
+}
+
+/**
+ * Prix estimés, saisis par le responsable des achats. Si le demandeur change ses articles entre-temps, la
+ * saisie repart de zéro, et on le dit ; un simple accord donné entre-temps la laisse en place.
+ */
+export function PricingPanel(props: Props) {
+  const articles = props.items.map((i) => i.id).join()
+  const [opened] = useState(articles)
+  return (
+    <>
+      {opened !== articles && (
+        <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          Le demandeur vient de modifier sa demande : vos prix n’ont pas été enregistrés. Relisez les articles puis indiquez les prix.
+        </p>
+      )}
+      <PricingForm key={articles} {...props} />
+    </>
+  )
+}
+
+function PricingForm({ request, items, partlyApproved, onDone }: Props) {
   const save = usePriceRequest()
   const back = useReturnRequest()
   const inFlight = useRef(false)
@@ -43,6 +60,8 @@ export function PricingPanel({ request, items, partlyApproved, onDone }: {
     }).then(() => onDone?.(), () => { inFlight.current = false })
   }
 
+  // Enregistrés : l'écran se relit ; si la relecture échoue, on ne laisse pas croire que rien n'est parti.
+  if (save.isSuccess) return <p role="status" className="text-sm">Prix enregistrés : la demande est partie à la validation.</p>
   if (returning) {
     return (
       <ReasonForm title="Renvoyer la demande" label="Ce que le demandeur doit préciser" placeholder="ex. quel modèle, quelles dimensions ?"

@@ -77,8 +77,8 @@ function ArticleLine({ index, kind, line, products, lastPrice, disabled, canRemo
             placeholder="FCFA estimé" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
         )}
       </div>
-      <TextField label="Précision pour le fournisseur, imprimée sur le bon (facultative)" value={line.notes} maxLength={300} disabled={disabled}
-        placeholder="modèle, marque, dimensions, référence…" onChange={(e) => onChange({ notes: e.target.value })} />
+      <TextField label="Précisions : modèle, taille, marque (facultatives)" value={line.notes} maxLength={300} disabled={disabled}
+        placeholder="ex. brassard adulte, 220 volts" onChange={(e) => onChange({ notes: e.target.value })} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <span>
           {product && product.units_per_purchase_unit > 1 && qty != null && (

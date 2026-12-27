@@ -61,9 +61,9 @@ grant all on t to authenticated;
 select is((select array_agg(r.code::text order by r.code) from public.role_permissions rp
            join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
            where p.code = 'pharmacy.request'),
-          array['ANESTHESISTE', 'CHIRURGIEN', 'GYNECOLOGUE', 'INFIRMIER', 'LABORANTIN', 'MEDECIN_GENERALISTE', 'SAGE_FEMME',
-                'URGENTISTE'],
-          'les soignants qui prescrivent ou prélèvent demandent à la pharmacie');
+          array['ANESTHESISTE', 'CHIRURGIEN', 'GYNECOLOGUE', 'INFIRMIER', 'LABORANTIN', 'MANIPULATEUR_RADIO', 'MEDECIN_CHEF',
+                'MEDECIN_GENERALISTE', 'RADIOLOGUE', 'SAGE_FEMME', 'URGENTISTE'],
+          'les soignants, le laboratoire et la radiologie demandent à la pharmacie');
 select is((select array_agg(r.code::text order by r.code) from public.role_permissions rp
            join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
            where p.code = 'pharmacy.dispense'),

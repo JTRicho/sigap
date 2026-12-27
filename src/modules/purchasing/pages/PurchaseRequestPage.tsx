@@ -141,12 +141,12 @@ function RequestScreen({ requestId }: { requestId: string }) {
           <RequestStatusBadge status={r.status} mine={mine} />
           {r.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
           {r.status === 'SUBMITTED' && (
-            <span>Attend {awaitingText(r)}{mine && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
+            <span>Attend {awaitingText(r)}{mine && !decides && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
           )}
           {r.status === 'TO_PRICE' && <span>Le responsable des achats doit indiquer les prix, puis la demande partira à la validation.</span>}
           {r.status === 'APPROVED' && <span>{allOrdered ? 'Tout est commandé.' : 'Le responsable des achats peut passer la commande.'}</span>}
         </div>
-        {r.requested_by_direction ? (
+        {r.requested_by_direction && !(needsBoth(r) && r.priced_by) ? (
           <p className="text-xs text-slate-600">La demande du directeur vaut son accord : seul le directeur financier la valide.</p>
         ) : needsBoth(r) && (
           <p className="text-xs text-slate-600">
@@ -183,9 +183,9 @@ function RequestScreen({ requestId }: { requestId: string }) {
 
         <Items detail={detail.data as RequestDetail} />
         <Decisions detail={detail.data as RequestDetail} />
-        {canPrice && r.status === 'TO_PRICE' && <PricingPanel key={r.updated_at} request={r} items={items} partlyApproved={false} />}
+        {canPrice && r.status === 'TO_PRICE' && <PricingPanel request={r} items={items} partlyApproved={false} />}
         {canPrice && r.status === 'SUBMITTED' && action === 'price' && (
-          <PricingPanel key={r.updated_at} request={r} items={items} partlyApproved={partlyApproved} onDone={() => setAction(null)} />
+          <PricingPanel request={r} items={items} partlyApproved={partlyApproved} onDone={() => setAction(null)} />
         )}
         {canView && (
           <QuotesSection requestId={r.id} kind={r.kind as PurchaseKind} open={['TO_PRICE', 'SUBMITTED', 'APPROVED'].includes(r.status)}
@@ -210,7 +210,12 @@ function RequestScreen({ requestId }: { requestId: string }) {
             {canPrice && r.status === 'SUBMITTED' && <Button variant="outline" onClick={() => setAction('price')}>Corriger les prix…</Button>}
             {canCancel && <Button variant="outline" onClick={() => { cancel.reset(); setAction('cancel') }}>Retirer la demande…</Button>}
             {canClose && <Button variant="outline" onClick={() => { close.reset(); setAction('close') }}>Clore la demande…</Button>}
-            {canEdit && partlyApproved && <span className="text-xs text-slate-600">La modifier annule l’accord déjà donné.</span>}
+            {canEdit && r.priced_at && (
+              <span className="text-xs text-slate-600">
+                La modifier la renvoie au responsable des achats, qui indiquera de nouveau les prix{partlyApproved && ', et annule l’accord déjà donné'}.
+              </span>
+            )}
+            {canEdit && !r.priced_at && partlyApproved && <span className="text-xs text-slate-600">La modifier annule l’accord déjà donné.</span>}
           </div>
         )}
         {action === 'cancel' && (
