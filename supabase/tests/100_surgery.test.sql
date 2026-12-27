@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(130);
+select plan(138);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -442,6 +442,46 @@ select throws_ok($$delete from public.surgery_team_members where surgery_id = pg
                  'L''équipe d''une intervention terminée ne change plus.', 'équipe figée après l''intervention');
 select throws_ok($$truncate public.surgical_safety_checks cascade$$, '22023',
                  'Les données du bloc opératoire ne s''effacent pas en masse.', 'pas d''effacement en masse');
+
+-- ---------------------------------------------------------------------------
+-- Décès déclaré par erreur : corrigé par le chirurgien ou l'anesthésiste de l'intervention
+-- ---------------------------------------------------------------------------
+create function pg_temp.dead() returns uuid language sql security definer as $$
+  select s.id from public.surgeries s where s.patient_id = pg_temp.pid('TOSSOU') and s.aborted_reason is not null
+$$;
+grant execute on function pg_temp.dead() to authenticated;
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-8000-000000001006');
+select throws_ok($$select public.correct_surgery_death(pg_temp.dead(), 'Erreur', 'ICU')$$, '42501',
+                 'Seuls le chirurgien et l''anesthésiste de l''intervention corrigent un décès.', 'un autre chirurgien ne corrige pas');
+select pg_temp.login('00000000-0000-4000-8000-000000001007');
+select throws_ok($$select public.correct_surgery_death(pg_temp.dead(), ' ', 'ICU')$$, '22023',
+                 'Indiquez le motif de la correction (200 caractères au plus).', 'motif obligatoire');
+select throws_ok($$select public.correct_surgery_death(pg_temp.dead(), 'Erreur', 'DECEASED')$$, '22023',
+                 'Indiquez où est allé le patient à la sortie de salle.', 'vraie destination obligatoire');
+-- Intervention close : tout reste figé, sauf cette correction.
+reset role;
+update public.surgeries set status = 'CLOSED', closed_at = now() where id = pg_temp.dead();
+select throws_ok($$update public.surgeries set outcome_destination = 'ICU' where id = pg_temp.dead()$$, '22023',
+                 'Cette intervention est close ou annulée : ajoutez un avenant.', 'close : pas de changement sans correction tracée');
+-- Décès aussi déclaré ailleurs : il ne s'efface pas d'ici.
+update public.surgeries set outcome_destination = 'DECEASED' where patient_id = pg_temp.pid('TOSSOU') and status = 'SCHEDULED';
+set local role authenticated;
+select throws_ok($$select public.correct_surgery_death(pg_temp.dead(), 'Erreur', 'ICU')$$, '22023',
+                 'Le décès est aussi déclaré sur une autre intervention : il ne se corrige pas seulement ici.', 'décès déclaré à deux endroits');
+reset role;
+update public.surgeries set outcome_destination = null where patient_id = pg_temp.pid('TOSSOU') and status = 'SCHEDULED';
+set local role authenticated;
+select lives_ok($$select public.correct_surgery_death(pg_temp.dead(), 'Patient réanimé, erreur de saisie', 'ICU')$$,
+                'l''anesthésiste corrige, même intervention close');
+reset role;
+select is((select array[s.outcome_destination::text, s.death_corrected_by::text, s.death_correction_reason::text, s.status::text,
+                        pg_temp.patient_status('TOSSOU')] from public.surgeries s where s.id = pg_temp.dead()),
+          array['ICU', '00000000-0000-4000-8000-000000001007', 'Patient réanimé, erreur de saisie', 'CLOSED', 'ACTIVE'],
+          'destination, auteur et motif gardés ; dossier de nouveau actif');
+set local role authenticated;
+select throws_ok($$select public.correct_surgery_death(pg_temp.dead(), 'Encore', 'WARD')$$, '22023',
+                 'Aucun décès n''est déclaré sur cette intervention.', 'une seule correction');
 
 select * from finish();
 rollback;

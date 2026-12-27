@@ -3,7 +3,7 @@ import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
-import { useAbortSurgery, useCompleteSafetyCheck, useRecordTime, useStartSurgery } from '../hooks/useSurgery'
+import { useAbortSurgery, useCompleteSafetyCheck, useCorrectDeath, useRecordTime, useStartSurgery } from '../hooks/useSurgery'
 import type { Destination, SafetyPhase, SurgeryDetail } from '../types'
 import { Notice, Section, TextAreaField } from './Parts'
 import {
@@ -260,6 +260,54 @@ export function AbortPanel({ detail, canDeclareDeath }: { detail: SurgeryDetail;
         {(formError || abort.error) && <Notice tone="error">{formError ?? abort.error?.message}</Notice>}
         <div className="flex gap-2">
           <Button type="submit" variant="module" disabled={abort.isPending}>Confirmer l’interruption</Button>
+          <Button variant="outline" onClick={() => setOpen(false)}>Retour</Button>
+        </div>
+      </form>
+    </Section>
+  )
+}
+
+/** Décès déclaré par erreur : correction par le chirurgien ou l'anesthésiste, et trace de la correction. */
+export function DeathCorrectionPanel({ detail, canCorrect }: { detail: SurgeryDetail; canCorrect: boolean }) {
+  const s = detail.surgery
+  const correct = useCorrectDeath(s.id)
+  const inFlight = useRef(false)
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [destination, setDestination] = useState<Destination | ''>('')
+  const [formError, setFormError] = useState<string | null>(null)
+  if (s.death_corrected_at) {
+    return (
+      <Notice tone="info">
+        Décès déclaré par erreur, corrigé le {formatDayTime(s.death_corrected_at)} par {detail.deathCorrectedByName ?? '—'} : {s.death_correction_reason}
+      </Notice>
+    )
+  }
+  if (s.outcome_destination !== 'DECEASED' || !canCorrect) return null
+  if (!open) return <Button variant="outline" onClick={() => setOpen(true)}>Corriger un décès déclaré par erreur…</Button>
+  function submit() {
+    if (inFlight.current) return
+    if (reason.trim() === '') return setFormError('Indiquez le motif de la correction.')
+    if (!destination) return setFormError('Indiquez où est allé le patient.')
+    setFormError(null)
+    inFlight.current = true
+    correct.mutateAsync({ reason, destination }).then(() => setOpen(false), () => undefined).finally(() => { inFlight.current = false })
+  }
+  return (
+    <Section title="Corriger un décès déclaré par erreur">
+      <p className="text-sm text-slate-700">
+        Le dossier du patient redevient actif. Votre nom, l’heure et le motif restent notés sur l’intervention.
+        Un compte rendu déjà signé se complète par un avenant.
+      </p>
+      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <fieldset disabled={correct.isPending} className="space-y-2">
+          <TextField label="Motif de la correction" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <SelectField className="max-w-sm" label="Vraie destination à la sortie de salle" value={destination}
+            onChange={(e) => setDestination(e.target.value as Destination | '')} options={destinationOptions(false)} />
+        </fieldset>
+        {(formError || correct.error) && <Notice tone="error">{formError ?? correct.error?.message}</Notice>}
+        <div className="flex gap-2">
+          <Button type="submit" variant="module" disabled={correct.isPending}>Confirmer la correction</Button>
           <Button variant="outline" onClick={() => setOpen(false)}>Retour</Button>
         </div>
       </form>

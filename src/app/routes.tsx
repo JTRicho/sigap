@@ -3,6 +3,7 @@ import { AuthProvider } from '@/core/auth/AuthProvider'
 import { RequireAuth } from '@/core/auth/RequireAuth'
 import { AppShell } from '@/core/layout/AppShell'
 import { APP_MODULES } from '@/core/navigation/modules'
+import { adminRoutes } from '@/modules/admin/routes'
 import { accountingRoutes } from '@/modules/accounting/routes'
 import { assetRoutes } from '@/modules/assets/routes'
 import { treasuryRoutes } from '@/modules/treasury/routes'
@@ -33,7 +34,7 @@ import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
 /** Modules qui ont déjà leurs propres routes. */
-const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'careSheet', 'waivers', 'surgery', 'maternity', 'exams', 'lab', 'imaging', 'requests', 'pharmacy', 'purchasing', 'accounting', 'treasury', 'assets', 'hr', 'hospitalization', 'emergency'])
+const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'careSheet', 'waivers', 'surgery', 'maternity', 'exams', 'lab', 'imaging', 'requests', 'pharmacy', 'purchasing', 'accounting', 'treasury', 'assets', 'hr', 'hospitalization', 'emergency', 'admin'])
 
 /** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [
@@ -76,6 +77,7 @@ export const routes: RouteObject[] = [
           hrRoutes,
           hospitalizationRoutes,
           emergencyRoutes,
+          adminRoutes,
           // Modules pas encore construits : écran provisoire.
           ...APP_MODULES.filter((m) => !BUILT_MODULES.has(m.key)).map((m) => ({
             path: `${m.path.slice(1)}/*`,

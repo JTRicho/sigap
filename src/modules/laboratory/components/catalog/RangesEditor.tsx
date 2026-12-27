@@ -73,9 +73,9 @@ function RangeTester({ ranges }: { ranges: LabRangeInput[] }) {
     <div className="flex flex-wrap items-center gap-2 rounded-sm border border-slate-200 bg-white p-2 text-sm">
       <span className="font-semibold">Essayer :</span>
       <select aria-label="Essai : sexe" value={sex} onChange={(e) => setSex(e.target.value)} className={`${box} w-auto`}>
-        <option value="">sexe non renseigné</option>
-        <option value="M">homme</option>
-        <option value="F">femme</option>
+        <option value="">Sexe non renseigné</option>
+        <option value="M">Homme</option>
+        <option value="F">Femme</option>
       </select>
       <input aria-label="Essai : âge" value={age} inputMode="numeric" maxLength={3} placeholder="âge" onChange={(e) => setAge(e.target.value)} className={`${box} w-16`} />
       <select aria-label="Essai : unité de l’âge" value={unit} onChange={(e) => setUnit(e.target.value as AgeUnit)} className={`${box} w-[4.5rem]`}>

@@ -7357,14 +7357,14 @@ isOneToOne: false
                   ]
                 },"surgeries": {
                   Row: {
-                    "aborted_reason": string | null,"anesthesia_start_at": string | null,"anesthetist_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"closed_at": string | null,"closure_at": string | null,"created_at": string,"created_by": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"incision_at": string | null,"indication": string,"operating_room_id": string | null,"organization_id": string,"outcome_destination": string | null,"patient_id": string,"patient_in_room_at": string | null,"patient_out_room_at": string | null,"planned_duration_minutes": number | null,"planned_start_at": string | null,"procedure_id": string,"request_notes": string | null,"requested_at": string,"requested_by": string,"scheduled_at": string | null,"scheduled_by": string | null,"status": string,"surgeon_id": string | null,"surgery_number": string,"updated_at": string,"updated_by": string | null,"urgency": string
+                    "aborted_reason": string | null,"anesthesia_start_at": string | null,"anesthetist_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"closed_at": string | null,"closure_at": string | null,"created_at": string,"created_by": string | null,"death_corrected_at": string | null,"death_corrected_by": string | null,"death_correction_reason": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"incision_at": string | null,"indication": string,"operating_room_id": string | null,"organization_id": string,"outcome_destination": string | null,"patient_id": string,"patient_in_room_at": string | null,"patient_out_room_at": string | null,"planned_duration_minutes": number | null,"planned_start_at": string | null,"procedure_id": string,"request_notes": string | null,"requested_at": string,"requested_by": string,"scheduled_at": string | null,"scheduled_by": string | null,"status": string,"surgeon_id": string | null,"surgery_number": string,"updated_at": string,"updated_by": string | null,"urgency": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "aborted_reason"?: string | null,"anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"incision_at"?: string | null,"indication": string,"operating_room_id"?: string | null,"organization_id": string,"outcome_destination"?: string | null,"patient_id": string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id": string,"request_notes"?: string | null,"requested_at"?: string,"requested_by": string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number": string,"updated_at"?: string,"updated_by"?: string | null,"urgency": string
+                    "aborted_reason"?: string | null,"anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"death_corrected_at"?: string | null,"death_corrected_by"?: string | null,"death_correction_reason"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"incision_at"?: string | null,"indication": string,"operating_room_id"?: string | null,"organization_id": string,"outcome_destination"?: string | null,"patient_id": string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id": string,"request_notes"?: string | null,"requested_at"?: string,"requested_by": string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number": string,"updated_at"?: string,"updated_by"?: string | null,"urgency": string
                   }
                   Update: {
-                    "aborted_reason"?: string | null,"anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"incision_at"?: string | null,"indication"?: string,"operating_room_id"?: string | null,"organization_id"?: string,"outcome_destination"?: string | null,"patient_id"?: string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id"?: string,"request_notes"?: string | null,"requested_at"?: string,"requested_by"?: string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number"?: string,"updated_at"?: string,"updated_by"?: string | null,"urgency"?: string
+                    "aborted_reason"?: string | null,"anesthesia_start_at"?: string | null,"anesthetist_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"closed_at"?: string | null,"closure_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"death_corrected_at"?: string | null,"death_corrected_by"?: string | null,"death_correction_reason"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"incision_at"?: string | null,"indication"?: string,"operating_room_id"?: string | null,"organization_id"?: string,"outcome_destination"?: string | null,"patient_id"?: string,"patient_in_room_at"?: string | null,"patient_out_room_at"?: string | null,"planned_duration_minutes"?: number | null,"planned_start_at"?: string | null,"procedure_id"?: string,"request_notes"?: string | null,"requested_at"?: string,"requested_by"?: string,"scheduled_at"?: string | null,"scheduled_by"?: string | null,"status"?: string,"surgeon_id"?: string | null,"surgery_number"?: string,"updated_at"?: string,"updated_by"?: string | null,"urgency"?: string
                   }
                   Relationships: [
                     {
@@ -7376,6 +7376,12 @@ isOneToOne: false
     },{
       foreignKeyName: "surgeries_cancelled_by_fkey"
       columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "surgeries_death_corrected_by_fkey"
+      columns: ["death_corrected_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -7704,6 +7710,9 @@ isOneToOne: false
 "closure_at": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "encounter_id": string | null,
 "facility_id": string,
 "id": string,
@@ -9169,6 +9178,9 @@ isOneToOne: false
 "closure_at": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "encounter_id": string | null,
 "facility_id": string,
 "id": string,
@@ -9781,6 +9793,11 @@ isOneToOne: false
               "activated_at": string,"birth_date": string,"care_id": string,"care_type": string,"consultation_id": string,"doctor_name": string,"dose": string,"due_at": string,"first_name": string,"gender": string,"instructions": string,"interval_hours": number,"label": string,"last_done_at": string,"last_name": string,"last_not_done_at": string,"last_not_done_reason": string,"patient_id": string,"patient_number": string,"phone": string,"product_id": string,"route": string,"sessions_done": number,"sessions_planned": number,"ward_name": string
             }[]
                            },
+"consultation_journal":
+{ Args: { "p_before"?: string,"p_facility_id": string,"p_from": string,"p_search"?: string,"p_to": string }; Returns: {
+              "action": string,"consultation_number": string,"occurred_at": string,"patient_number": string,"user_name": string
+            }[]
+                           },
 "consultation_unlinked_administrations":
 { Args: { "p_facility_id": string,"p_patient_id": string }; Returns: {
               "administered_at": string,"administered_by_name": string,"administration_id": string,"batch_number": string,"note": string,"product_id": string,"product_name": string,"quantity": number
@@ -9965,6 +9982,53 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "pharmacy_batches"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"correct_surgery_death":
+{ Args: { "p_destination": string,"p_reason": string,"p_surgery_id": string }; Returns: {
+              "aborted_reason": string | null,
+"anesthesia_start_at": string | null,
+"anesthetist_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"closed_at": string | null,
+"closure_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
+"encounter_id": string | null,
+"facility_id": string,
+"id": string,
+"incision_at": string | null,
+"indication": string,
+"operating_room_id": string | null,
+"organization_id": string,
+"outcome_destination": string | null,
+"patient_id": string,
+"patient_in_room_at": string | null,
+"patient_out_room_at": string | null,
+"planned_duration_minutes": number | null,
+"planned_start_at": string | null,
+"procedure_id": string,
+"request_notes": string | null,
+"requested_at": string,
+"requested_by": string,
+"scheduled_at": string | null,
+"scheduled_by": string | null,
+"status": string,
+"surgeon_id": string | null,
+"surgery_number": string,
+"updated_at": string,
+"updated_by": string | null,
+"urgency": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "surgeries"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -12904,6 +12968,9 @@ isOneToOne: false
 "closure_at": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "encounter_id": string | null,
 "facility_id": string,
 "id": string,
@@ -13803,6 +13870,9 @@ isOneToOne: false
 "closure_at": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "encounter_id": string | null,
 "facility_id": string,
 "id": string,
@@ -14850,6 +14920,9 @@ isOneToOne: false
 "closure_at": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "encounter_id": string | null,
 "facility_id": string,
 "id": string,
@@ -15693,6 +15766,9 @@ isOneToOne: false
 "closure_at": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "encounter_id": string | null,
 "facility_id": string,
 "id": string,

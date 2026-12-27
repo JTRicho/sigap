@@ -56,12 +56,12 @@ export function AppShell({ notice, beforeSignOut: BeforeSignOut }: AppShellProps
               to="/"
               end
               label="Tableau de bord"
-              shortLabel="accueil"
+              shortLabel="Accueil"
               icon="grid"
               activeColor={moduleColorVar('queue')}
             />
             {can(['hr.self']) && (
-              <RailTile to={OWN_SPACE} label="Mon dossier" shortLabel="mon dossier" icon="user" activeColor={moduleColorVar('hr')} active={inOwnSpace} />
+              <RailTile to={OWN_SPACE} label="Mon dossier" shortLabel="Mon dossier" icon="user" activeColor={moduleColorVar('hr')} active={inOwnSpace} />
             )}
             <DateTile agenda={can(AGENDA_PERMISSIONS)} />
             <div className="my-0.5 h-px w-12 shrink-0 bg-shell-tile" aria-hidden="true" />
@@ -89,7 +89,7 @@ export function AppShell({ notice, beforeSignOut: BeforeSignOut }: AppShellProps
               className="flex h-14 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-sm bg-shell-deep text-shell-text transition hover:bg-shell-tile focus-visible:outline-2 focus-visible:outline-white"
             >
               <Icon name="logout" className="size-5" />
-              <span className="text-[11.5px] leading-none">quitter</span>
+              <span className="text-[11.5px] leading-none">Quitter</span>
             </button>
           </nav>
 

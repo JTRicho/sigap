@@ -60,7 +60,7 @@ export const EMPTY_CARD_DRAFT: CardDraft = {
 }
 
 export const CARD_STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'en cours',
-  REPLACED: 'remplacée',
-  CANCELLED: 'annulée',
+  ACTIVE: 'En cours',
+  REPLACED: 'Remplacée',
+  CANCELLED: 'Annulée',
 }
