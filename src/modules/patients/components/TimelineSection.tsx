@@ -5,7 +5,7 @@ import { formatFullDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { eventKey, useTimelinePages } from '../hooks/useTimeline'
 import type { TimelineEvent } from '../timelineTypes'
-import { TIMELINE_GROUPS, byDay, describeEvent } from './timelineDisplay'
+import { TIMELINE_GROUPS, byDay, describeEvent, missingGroups } from './timelineDisplay'
 
 const PAGE = 100
 
@@ -35,7 +35,7 @@ export function TimelineSection({ patientId }: { patientId: string }) {
   const here = `${location.pathname}${location.search}`
   const [groupKey, setGroupKey] = useState<string | null>(null)
   const readable = TIMELINE_GROUPS.filter((g) => g.anyOf.some((code) => user?.permissions.includes(code)))
-  const hidden = TIMELINE_GROUPS.filter((g) => !readable.includes(g))
+  const hidden = missingGroups((code) => user?.permissions.includes(code) ?? false)
   const group = readable.find((g) => g.key === groupKey) ?? null
   const { data: events, isPending, isError, error, hasNextPage, fetchNextPage, isFetchingNextPage } = useTimelinePages(patientId, group?.kinds ?? null, PAGE)
 
@@ -52,7 +52,7 @@ export function TimelineSection({ patientId }: { patientId: string }) {
         ))}
       </div>
       {hidden.length > 0 && (
-        <p className="text-xs text-slate-600">Votre profil ne permet pas de lire ici : {hidden.map((g) => g.label.toLowerCase()).join(', ')}.</p>
+        <p className="text-xs text-slate-600">Votre profil ne permet pas de lire ici : {hidden.map((label) => label.toLowerCase()).join(', ')}.</p>
       )}
       {isPending ? (
         <p className="text-sm text-slate-600">Chargement…</p>

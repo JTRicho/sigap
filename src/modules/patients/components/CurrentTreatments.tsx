@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { formatDate, formatFullDayTime, formatTimestampDate } from '@/core/format/dates'
+import { PatientCareSheet } from '@/modules/consultations/components/PatientCareSheet'
 import { recordPath } from '@/modules/emergency/components/recordDisplay'
 import { CARE_LABELS, scheduleText } from '@/modules/hospitalization/components/careDisplay'
 import { stayPath } from '@/modules/hospitalization/components/hospitalizationDisplay'
@@ -118,8 +119,8 @@ function RecentPrescriptions({ patientId }: { patientId: string }) {
   )
 }
 
-/** Ce que le patient reçoit en ce moment : traitements au long cours, soins du séjour, dernières ordonnances. */
-export function CurrentTreatments({ patientId }: { patientId: string }) {
+/** Ce que le patient reçoit en ce moment : traitements au long cours, soins du séjour et de la consultation, dernières ordonnances. */
+export function CurrentTreatments({ patientId, patientName }: { patientId: string; patientName: string }) {
   const canViewStay = useCan('hospitalization.view_record')
   const canViewConsultations = useCan('consultation.view')
   const canViewEmergency = useCan('emergency.view_record')
@@ -127,7 +128,7 @@ export function CurrentTreatments({ patientId }: { patientId: string }) {
   const stay = admissions.data?.find((a) => a.status === 'ADMITTED' || a.status === 'DISCHARGE_ORDERED')
   const hidden = [
     !canViewStay && 'les soins prescrits en hospitalisation', !canViewEmergency && 'les soins prescrits aux urgences',
-    !canViewConsultations && 'les ordonnances',
+    !canViewConsultations && 'les ordonnances et les soins prescrits en consultation',
   ].filter(Boolean)
   return (
     <>
@@ -145,6 +146,7 @@ export function CurrentTreatments({ patientId }: { patientId: string }) {
       ) : (
         <p className="text-sm text-slate-600">Pas de séjour d’hospitalisation en cours.</p>
       ))}
+      {canViewConsultations && <PatientCareSheet patientId={patientId} patientName={patientName} />}
       {canViewConsultations && <RecentPrescriptions patientId={patientId} />}
     </>
   )

@@ -94,6 +94,9 @@ de même les examens sans résultat validé et les établissements non couverts 
 en cours est dite en tête. Le fichier est fabriqué dans le navigateur ;
 `patient_record_exports` garde qui l'a sorti, quand, pourquoi et pour qui, sans modification possible. Sans trace, pas de fichier.
 
+Les soins prescrits en consultation (feuille de soins) sont dans l'onglet « Traitements et soins », dans la chronologie (une ligne par
+consultation et par jour) et dans l'export : séances à faire dans les traitements en cours, tous les soins avec leur consultation.
+
 ## Venues et files d'attente
 
 | Français | Table | Notes |

@@ -1,4 +1,5 @@
 import { formatDate, formatFullDayTime, formatTimestampDate } from '@/core/format/dates'
+import { careText as sheetCareText, dueGroup, nextDue, rhythmText } from '@/modules/consultations/components/careSheetDisplay'
 import { CARE_LABELS, scheduleText } from '@/modules/hospitalization/components/careDisplay'
 import { DISCHARGE_LABELS } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import { examLabel } from '@/modules/imaging/components/imagingDisplay'
@@ -7,10 +8,10 @@ import { FLAG_LABELS, formatBounds, formatNumber } from '@/modules/laboratory/co
 import type { LabResultFlag } from '@/modules/laboratory/types'
 import { linesOf, noneSince, type MedicalLine } from '../components/medicalLines'
 import { usefulMentions } from '../components/medicalDisplay'
-import { describeEvent, pendingText, prescribedText, TIMELINE_GROUPS } from '../components/timelineDisplay'
+import { describeEvent, missingGroups, pendingText, prescribedText } from '../components/timelineDisplay'
 import { MENTION_SOURCES, type MedicalTopic } from '../medicalTypes'
 import type { Addendum, TimelineEvent } from '../timelineTypes'
-import type { ExportCare, ExportLabResult, ExportLabTest, ExportSource } from './exportTypes'
+import type { ExportCare, ExportConsultationCare, ExportLabResult, ExportLabTest, ExportSource } from './exportTypes'
 
 /** Le même contenu sert au PDF et à la partie lisible du fichier FHIR : les deux disent la même chose. */
 export type Block =
@@ -63,6 +64,25 @@ export const careText = (c: ExportCare) => [
   c.schedule_type !== 'ONCE' && `à partir du ${formatFullDayTime(c.start_at)}`, c.end_at && `jusqu’au ${formatFullDayTime(c.end_at)}`, c.instructions,
 ].filter(Boolean).join(' · ')
 
+/** Soin prescrit en consultation : rythme, séances déjà faites et, s'il est arrêté, pourquoi. */
+export const consultationCareText = (c: ExportConsultationCare) => [
+  sheetCareText(c), CARE_LABELS[c.care_type], rhythmText(c), c.starts_on && `à partir du ${formatDate(c.starts_on)}`,
+  `${c.done} séance(s) faite(s) sur ${c.sessions_planned}`, c.instructions,
+  c.status === 'STOPPED' && `arrêté le ${formatTimestampDate(c.stopped_at)} : ${c.stop_reason}`,
+].filter(Boolean).join(' · ')
+
+/** Soins de la feuille de soins qui ont encore des séances à faire. */
+export const openConsultationCares = (source: ExportSource) =>
+  source.data.consultations.flatMap((c) => c.cares).filter((c) => c.status === 'ACTIVE' && c.done < c.sessions_planned)
+
+/** Séance attendue depuis plusieurs jours : le patient n'est sans doute pas revenu, le traitement n'est plus « en cours » avec certitude. */
+export const isInterrupted = (c: ExportConsultationCare, at: string) => dueGroup(nextDue(c, c.last_done_at), c.interval_hours, Date.parse(at)) === 'missed'
+
+/** Pourquoi il n'y a aucun médicament en cours : « aucun » ne se dit que si l'auteur a pu tout lire. */
+export const noTreatmentReason = (source: ExportSource): NonNullable<Section['empty']> =>
+  !['consultation.view', 'hospitalization.view_record', 'emergency.view_record'].every(source.can) ? 'HIDDEN'
+    : summaryBlocks(source, 'TREATMENTS').empty ?? 'UNKNOWN'
+
 /** Soins prescrits aux urgences et pas encore faits : le patient y est encore. */
 export const pendingEmergencyCares = (events: TimelineEvent[]) =>
   events.flatMap((e) => (e.kind === 'EMERGENCY' ? e.details.pending_cares ?? [] : []))
@@ -71,17 +91,24 @@ function treatments(source: ExportSource): Pick<Section, 'blocks' | 'empty'> {
   const longTerm = summaryBlocks(source, 'TREATMENTS')
   const cares = source.data.active_cares
   const pending = pendingEmergencyCares(source.events)
+  const sheet = openConsultationCares(source)
   return {
     blocks: [
       ...longTerm.blocks,
       ...(cares.length > 0 ? [{ kind: 'title', text: `Séjour en cours ${cares[0].admission_number}` } as Block, ...cares.flatMap((c) => text(careText(c)))] : []),
       ...(pending.length > 0 ? [{ kind: 'title', text: 'Prescrits aux urgences, pas encore faits' } as Block, ...pending.flatMap((c) => text(pendingText(c)))] : []),
+      ...(sheet.length > 0 ? [{ kind: 'title', text: 'Prescrits en consultation, séances à faire' } as Block,
+        ...sheet.flatMap((c) => [
+          ...text(`${consultationCareText(c)} · prescrit le ${formatTimestampDate(c.activated_at)}${by(c.doctor)}`),
+          ...text(isInterrupted(c, source.data.generated_at) && `${c.label} : ${c.last_done_at ? `dernière séance le ${formatTimestampDate(c.last_done_at)}` : 'aucune séance faite'}, soin sans doute interrompu, à vérifier avec le patient.`, true),
+        ])] : []),
+      ...(source.can('consultation.view') ? [] : text('Ordonnances et soins prescrits en consultation, s’il y en a : non lisibles par l’auteur de cet export.', true)),
       ...(source.can('hospitalization.view_record') ? [] : text('Soins du séjour en cours, s’il y en a un : non lisibles par l’auteur de cet export.', true)),
       ...(source.can('emergency.view_record') ? [] : text('Soins prescrits aux urgences, s’il y en a : non lisibles par l’auteur de cet export.', true)),
     ],
     // « Aucun traitement » ne se dit que si l'auteur a pu tout lire.
-    empty: cares.length > 0 || pending.length > 0 || !longTerm.empty ? undefined
-      : source.can('hospitalization.view_record') && source.can('emergency.view_record') ? longTerm.empty : 'HIDDEN',
+    empty: cares.length > 0 || pending.length > 0 || sheet.length > 0 || !longTerm.empty ? undefined
+      : noTreatmentReason(source),
   }
 }
 
@@ -133,10 +160,12 @@ export function consultationBlocks(c: ExportSource['data']['consultations'][numb
     { kind: 'title', text: `${formatFullDayTime(c.at)} · ${c.number}${by(c.doctor)}${c.status === 'ABANDONED' ? ' · Abandonnée' : ''}` },
     ...(c.status === 'ABANDONED' ? text(`Consultation abandonnée : ${c.abandon_reason ?? 'motif non précisé'}`) : []),
     ...labelled('Motif', c.reason),
+    ...labelled('Histoire de la maladie', c.history),
     ...labelled('Observations', c.notes),
     ...labelled('Diagnostic', primary.join(' ; ')),
     ...labelled('Diagnostics associés', others.join(' ; ')),
     ...labelled('Conduite à tenir', c.plan),
+    ...c.cares.flatMap((k) => text(`Soin prescrit : ${consultationCareText(k)}`)),
     ...labelled('À revoir le', formatDate(c.follow_up_date)),
     ...addendaBlocks(c.addenda),
   ]
@@ -229,13 +258,11 @@ function timeline(events: TimelineEvent[]): Block[] {
   }]
 }
 
-export const hiddenGroups = (can: ExportSource['can']) => TIMELINE_GROUPS.filter((g) => !g.anyOf.some(can)).map((g) => g.label)
-
 /** Limites de l'export, écrites dans le document lui-même : le lecteur ne voit pas l'écran. */
 export function limits(source: ExportSource): string[] {
-  const hidden = hiddenGroups(source.can)
+  const hidden = missingGroups(source.can)
   const n = source.data.unsigned_consultations
-  const partial = TIMELINE_GROUPS.filter((g) => !hidden.includes(g.label) && !g.anyOf.some((p) => source.data.access[p] === 'ALL')).map((g) => g.label)
+  const partial = missingGroups((p) => source.data.access[p] === 'ALL').filter((label) => !hidden.includes(label))
   const results = (['LAB', 'IMAGING'] as const).flatMap((k) => Object.values(waiting(source, k)).flat()).length
   return [
     hidden.length > 0 ? `Rubriques que l’auteur de l’export n’a pas le droit de lire, donc absentes : ${hidden.join(', ')}.` : '',

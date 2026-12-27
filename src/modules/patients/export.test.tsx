@@ -85,6 +85,10 @@ const LAB_WAITING = {
     tests: [{ name: 'Ionogramme', status: 'ENTERED', validated_at: null, version: 2, correction_reason: 'Tube' }, { name: 'VS', status: 'COLLECTED', validated_at: null, version: 1, correction_reason: null }],
   },
 }
+const sheetCare = (n: number, label: string, more: object = {}) => ({
+  id: uuid(n), care_type: 'MEDICATION', label, dose: '1 g', route: 'Intraveineuse', instructions: null, sessions_planned: 6, interval_hours: 12, starts_on: null,
+  status: 'ACTIVE', activated_at: AT, stopped_at: null, stop_reason: null, doctor: 'Dr Mensah', doctor_id: uuid(2), done: 2, last_done_at: AT, ...more,
+})
 /** Un dossier avec chaque sorte de fiche. */
 const FULL = make({
   contact: { name: 'ADJOVI Kossi', relationship: 'Fils', phone: '+229 0196000000' },
@@ -107,11 +111,12 @@ const FULL = make({
     ...EMPTY_DATA, unsigned_consultations: 1,
     consultations: [
       {
-        id: uuid(20), number: 'CS-1', at: AT, status: 'SIGNED', doctor: 'Dr Mensah', doctor_id: uuid(2), reason: 'Fièvre', notes: 'Saturation <95 % & fièvre\nPas de raideur',
+        id: uuid(20), number: 'CS-1', at: AT, status: 'SIGNED', doctor: 'Dr Mensah', doctor_id: uuid(2), reason: 'Fièvre', history: 'Début il y a trois jours', notes: 'Saturation <95 % & fièvre\nPas de raideur',
         plan: 'Repos', follow_up_date: null, abandon_reason: null, addenda: [{ at: AT, content: 'Typhoïde' }],
         diagnoses: [{ id: uuid(21), label: 'Paludisme', code: 'B54', system: 'CIM-10', type: 'PRIMARY', notes: null }],
+        cares: [sheetCare(26, 'Ceftriaxone'), sheetCare(27, 'Pansement', { care_type: 'DRESSING', dose: null }), sheetCare(28, 'Vitamine K', { done: 6 }), sheetCare(29, 'Quinine', { status: 'STOPPED', stopped_at: AT, stop_reason: 'Vertiges' })],
       },
-      { id: uuid(22), number: 'CS-2', at: AT, status: 'ABANDONED', doctor: 'Dr Mensah', doctor_id: uuid(2), reason: null, notes: null, plan: null, follow_up_date: null, abandon_reason: 'Partie', addenda: [], diagnoses: [] },
+      { id: uuid(22), number: 'CS-2', at: AT, status: 'ABANDONED', doctor: 'Dr Mensah', doctor_id: uuid(2), reason: null, history: null, notes: null, plan: null, follow_up_date: null, abandon_reason: 'Partie', addenda: [], diagnoses: [], cares: [] },
     ],
     prescriptions: [{
       id: uuid(23), number: 'OR-1', at: AT, consultation_id: uuid(20), doctor: 'Dr Mensah', doctor_id: uuid(2), instructions: null,
@@ -155,7 +160,9 @@ const FULL = make({
     LAB_WAITING,
     {
       kind: 'EMERGENCY', status: 'IN_CARE', occurred_at: AT, ref_id: uuid(42), ref_number: 'URG-1', author_name: null,
-      details: { reason: 'Malaise', triage_level: 2, outcome: null, outcome_at: null, outcome_notes: null, destination: null, cancel_reason: null, triage: null, pending_cares: [{ label: 'Perfusion', dose: null, route: null, instructions: null }] },
+      details: { reason: 'Malaise', triage_level: 2, outcome: null, outcome_at: null, outcome_notes: null, destination: null, cancel_reason: null, triage: null, pending_cares: [
+        { care_type: 'INFUSION', label: 'Perfusion', dose: null, route: null, instructions: null }, { care_type: 'DRESSING', label: 'Suture', dose: null, route: null, instructions: null },
+      ] },
     },
   ],
 })
@@ -196,6 +203,18 @@ describe('contenu de l’export', () => {
     expect(text).toContain('Perfusion')
   })
 
+  it('reprend les soins prescrits en consultation : à faire dans les traitements, tous dans la consultation', () => {
+    const now = textOf(FULL, 'treatments')
+    expect(now).toContain('Ceftriaxone, dose : 1 g, Intraveineuse · Médicament · 6 fois, toutes les 12 heures · 2 séance(s) faite(s) sur 6 · prescrit le 20/12/2026, Dr Mensah')
+    expect(now).toContain('Pansement')
+    expect(now).not.toContain('Vitamine K')
+    expect(now).not.toContain('Quinine')
+    const consultation = textOf(FULL, 'consultations')
+    expect(consultation).toContain('Histoire de la maladie : Début il y a trois jours')
+    expect(consultation).toContain('Vitamine K')
+    expect(consultation).toContain('arrêté le 20/12/2026 : Vertiges')
+  })
+
   it('dit une grossesse en cours et son risque, ou qu’on n’a pas pu le lire', () => {
     expect(textOf(FULL, 'pregnancy')).toContain('Grossesse en cours. Grossesse à risque : Pré-éclampsie')
     expect(textOf(make({ can: () => false }), 'pregnancy')).toContain('à demander à la patiente')
@@ -210,7 +229,7 @@ describe('contenu de l’export', () => {
     expect(sectionOf(bundle(source), '30954-2')?.emptyReason?.coding[0].code).toBe('unavailable')
   })
 
-  it.each(['hospitalization.view_record', 'emergency.view_record'])('sans %s, ne dit pas « aucun traitement »', (missing) => {
+  it.each(['consultation.view', 'hospitalization.view_record', 'emergency.view_record'])('sans %s, ne dit pas « aucun traitement »', (missing) => {
     const source = make({ summary: { ...NONE, none: { no_current_treatments_at: AT } }, can: (p: string) => p !== missing })
     expect(textOf(source, 'treatments')).toContain('non lisibles par l’auteur')
     expect(sectionOf(bundle(source), '10160-0')?.emptyReason?.coding[0].code).toBe('withheld')
@@ -272,6 +291,25 @@ describe('fichier d’échange FHIR', () => {
     expect(find(21).note).toEqual([{ text: 'Avenant du 20/12/2026 10:00 : Typhoïde' }])
     const allergy = { id: uuid(10), substance: 'Iode', category: 'OTHER', atc_code: null, reaction: null, severity: 'MODERATE', status: 'ACTIVE', ...recorded }
     expect(all(bundle(make({ summary: { ...NONE, allergies: [allergy] } })), 'AllergyIntolerance')).toMatchObject([{ note: [{ text: 'Gravité : modérée' }] }])
+  })
+
+  it('ne donne en médicaments que des médicaments à prendre encore', () => {
+    const labels = all(b, 'MedicationRequest').map((m) => (m.medicationCodeableConcept as { text: string }).text)
+    expect(labels).toEqual(expect.arrayContaining(['Nicardipine', 'Perfusion', 'Ceftriaxone']))
+    for (const absent of ['Suture', 'Pansement', 'Vitamine K', 'Quinine']) expect(labels).not.toContain(absent)
+  })
+
+  it('un soin que le patient ne vient plus recevoir n’est pas donné comme en cours', () => {
+    const source = make({ data: { ...FULL.data, generated_at: '2027-06-20T09:00:00+00:00' } })
+    expect(JSON.stringify(buildSections(source).find((s) => s.key === 'treatments'))).toContain('Ceftriaxone : dernière séance le 20/12/2026, soin sans doute interrompu')
+    const status = (label: string, x: FhirBundle) => all(x, 'MedicationRequest').find((m) => (m.medicationCodeableConcept as { text: string }).text === label)?.status
+    expect([status('Ceftriaxone', bundle(source)), status('Ceftriaxone', b)]).toEqual(['unknown', 'active'])
+  })
+
+  it('« aucun traitement » reste dit quand seul un pansement est en cours', () => {
+    const consultations = [{ ...FULL.data.consultations[0], cares: [sheetCare(27, 'Pansement', { care_type: 'DRESSING' })] }]
+    const x = bundle(make({ summary: { ...NONE, none: { no_current_treatments_at: AT } }, data: { ...EMPTY_DATA, consultations } }))
+    expect(sectionOf(x, '10160-0')?.emptyReason?.coding[0].code).toBe('nilknown')
   })
 
   it('donne la grossesse en cours, son terme, et le groupe sanguin déclaré', () => {

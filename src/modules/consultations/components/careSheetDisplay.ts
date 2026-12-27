@@ -45,10 +45,14 @@ export function dueText(dueAt: string, intervalHours: number | null, formatTime:
 export const doneCount = (c: Pick<SheetCare, 'sessions'>) =>
   c.sessions.filter((s) => s.status === 'RECORDED' && s.outcome === 'DONE').length
 
-/** Prochaine séance prévue, comme dans la base : dernière séance faite + rythme, sinon le premier jour demandé. */
-export function nextDue(c: SheetCare): string {
+export function lastDone(c: Pick<SheetCare, 'sessions'>): string | null {
   const done = c.sessions.filter((s) => s.status === 'RECORDED' && s.outcome === 'DONE').map((s) => Date.parse(s.performed_at))
-  if (done.length > 0 && c.interval_hours !== null) return new Date(Math.max(...done) + c.interval_hours * 3_600_000).toISOString()
+  return done.length > 0 ? new Date(Math.max(...done)).toISOString() : null
+}
+
+/** Prochaine séance prévue, comme dans la base : dernière séance faite + rythme, sinon le premier jour demandé. */
+export function nextDue(c: Pick<SheetCare, 'interval_hours' | 'starts_on' | 'activated_at'>, lastDoneAt: string | null): string {
+  if (lastDoneAt !== null && c.interval_hours !== null) return new Date(Date.parse(lastDoneAt) + c.interval_hours * 3_600_000).toISOString()
   const start = c.starts_on ? Date.parse(`${c.starts_on}T00:00:00+01:00`) : 0
   return new Date(Math.max(start, Date.parse(c.activated_at as string))).toISOString()
 }

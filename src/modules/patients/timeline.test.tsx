@@ -4,8 +4,9 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
-import { byDay, describeEvent, documentOf, prescribedText } from './components/timelineDisplay'
+import { byDay, describeEvent, documentOf, prescribedText, missingGroups, TIMELINE_GROUPS } from './components/timelineDisplay'
 import { eventKey } from './hooks/useTimeline'
+import { listPatientCares } from '@/modules/consultations/services/careSheetService'
 import * as medicalService from './services/medicalService'
 import * as patientService from './services/patientService'
 import * as timelineService from './services/timelineService'
@@ -20,6 +21,9 @@ vi.mock('./services/patientService', async (importOriginal) => ({
 }))
 vi.mock('./services/medicalService', () => ({ getMedicalSummary: vi.fn() }))
 vi.mock('./services/timelineService', () => ({ getTimeline: vi.fn() }))
+vi.mock('@/modules/consultations/services/careSheetService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/modules/consultations/services/careSheetService')>()), listPatientCares: vi.fn(),
+}))
 
 const auth = vi.mocked(authService)
 const timeline = vi.mocked(timelineService)
@@ -128,11 +132,26 @@ describe('un événement dit en français', () => {
     const care: TimelineEvent = {
       ...base, kind: 'CARE', status: 'HOSPITALIZATION',
       details: { items: [{ label: 'Glycémie', dose: null, done: 1, not_done: 1, remarks: [
-        { at: '2026-12-20T07:00:00Z', result: '0,45 g/L', not_done_reason: null, note: null },
-        { at: '2026-12-20T11:00:00Z', result: null, not_done_reason: 'Refus', note: null },
+        { at: '2026-12-20T07:00:00Z', result: '0,45 g/L', not_done_reason: null, note: null, products: null },
+        { at: '2026-12-20T11:00:00Z', result: null, not_done_reason: 'Refus', note: null, products: null },
       ] }] },
     }
     expect(describeEvent(care, HERE).lines).toEqual(['Glycémie : fait 1 fois, non fait 1 fois ; 08:00 : 0,45 g/L ; 12:00 : non fait, Refus'])
+    expect(describeEvent({ ...care, status: 'CONSULTATION' }, HERE)).toMatchObject({ title: 'Soins prescrits en consultation', to: `/consultations/${care.ref_id}` })
+  })
+
+  it('nomme le produit donné quand il n’est pas celui de la prescription', () => {
+    const care: TimelineEvent = {
+      ...base, kind: 'CARE', status: 'CONSULTATION',
+      details: { items: [{ label: 'Pansement', dose: null, done: 1, not_done: 0, remarks: [{ at: '2026-12-20T07:00:00Z', result: null, not_done_reason: null, note: null, products: 'Lidocaïne : 1 flacon' }] }] },
+    }
+    expect(describeEvent(care, HERE).lines).toEqual(['Pansement : fait 1 fois ; 08:00 : produit donné : Lidocaïne : 1 flacon'])
+  })
+
+  it('nomme la partie des soins qui ne se lit pas', () => {
+    const all = TIMELINE_GROUPS.flatMap((g) => g.anyOf)
+    expect(missingGroups((p) => all.includes(p))).toEqual([])
+    expect(missingGroups((p) => p !== 'hospitalization.view_record')).toEqual(['Hospitalisation', 'Soins d’hospitalisation'])
   })
 
   it('garde deux transmissions de la même minute', () => {
@@ -220,5 +239,19 @@ describe('onglet Chronologie', () => {
     open('documents')
     expect(await screen.findByRole('link', { name: 'Résultats de laboratoire, partiels' })).toHaveAttribute('href', expect.stringContaining('/compte-rendu'))
     expect(screen.queryByText('Compte rendu opératoire')).not.toBeInTheDocument()
+  })
+
+  it('montre la feuille de soins dans les traitements, ou dit que le profil ne la lit pas', async () => {
+    vi.mocked(listPatientCares).mockResolvedValue([])
+    const permissions = ['patient.view', 'patient.view_medical', 'consultation.view']
+    const context = await auth.loadUserContext('u1')
+    auth.loadUserContext.mockResolvedValue({ ...context!, permissions })
+    const view = open('traitements')
+    expect(await screen.findByRole('heading', { name: 'Feuille de soins' })).toBeInTheDocument()
+    view.unmount()
+    auth.loadUserContext.mockResolvedValue({ ...context!, permissions: permissions.slice(0, 2) })
+    open('traitements')
+    expect(await screen.findByText(/les ordonnances et les soins prescrits en consultation/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Feuille de soins' })).not.toBeInTheDocument()
   })
 })

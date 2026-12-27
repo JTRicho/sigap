@@ -57,7 +57,7 @@ export interface TimelineDetails {
     destination: string | null; cancel_reason: string | null
     triage: { consciousness: string | null; pain_score: number | null; notes: string | null } | null
     /** Soins prescrits pas encore faits, tant que le patient est aux urgences. */
-    pending_cares: { label: string; dose: string | null; route: string | null; instructions: string | null }[] | null
+    pending_cares: { care_type: string; label: string; dose: string | null; route: string | null; instructions: string | null }[] | null
   }
   PREGNANCY: {
     lmp_date: string | null; expected_due_date: string | null; due_date_is_estimated: boolean; gravida: number | null; parity: number | null
@@ -84,8 +84,8 @@ export interface TimelineDetails {
   CARE: {
     items: {
       label: string; dose: string | null; done: number; not_done: number
-      /** Valeur mesurée, raison d'un soin non fait, remarque. */
-      remarks: { at: string; result: string | null; not_done_reason: string | null; note: string | null }[] | null
+      /** Valeur mesurée, raison d'un soin non fait, remarque, produit donné s'il n'est pas celui prescrit. */
+      remarks: { at: string; result: string | null; not_done_reason: string | null; note: string | null; products: string | null }[] | null
     }[]
   }
   MEDICATION: { product: string; quantity: number; unit: string; note: string | null }
