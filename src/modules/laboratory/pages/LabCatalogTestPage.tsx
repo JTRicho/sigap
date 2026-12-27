@@ -134,7 +134,7 @@ export function LabCatalogTestPage() {
                       )
                     )}
                     {panel.kind === 'param' && panel.id === p.id && (
-                      <ParameterForm key={formKey} testId={test.id} parameter={p} nextOrder={nextOrder} onDone={close} />
+                      <ParameterForm key={formKey} testId={test.id} parameter={p} nextOrder={nextOrder} allowDefault={test.section === 'URINE'} onDone={close} />
                     )}
                     {panel.kind === 'ranges' && panel.id === p.id && <RangesEditor key={formKey} parameter={p} onDone={close} />}
                   </li>
@@ -142,7 +142,7 @@ export function LabCatalogTestPage() {
               </ul>
             )}
             {panel.kind === 'newParam' ? (
-              <ParameterForm testId={test.id} parameter={null} nextOrder={nextOrder} onDone={close} />
+              <ParameterForm testId={test.id} parameter={null} nextOrder={nextOrder} allowDefault={test.section === 'URINE'} onDone={close} />
             ) : panel.kind === 'none' && (
               <Button variant="module" onClick={() => setPanel({ kind: 'newParam' })}>Ajouter un paramètre</Button>
             )}

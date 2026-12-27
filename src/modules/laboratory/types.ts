@@ -109,9 +109,10 @@ export interface LabItemDetail {
     name: string
     sample_type: string
     display_order: number
-    method: string | null
-    interpretation: string | null
   }
+  /** Méthode et commentaire d'interprétation figés à la validation. */
+  method: string | null
+  interpretation: string | null
   parameters: LabParameterWithRanges[]
   /** Toutes les versions lisibles (le prescripteur ne voit que les versions validées). */
   results: LabResult[]

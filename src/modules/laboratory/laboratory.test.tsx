@@ -74,8 +74,8 @@ const ORDER: LabOrder = {
   ],
 }
 
-const GE_TEST = { id: 't-ge', code: 'GE', name: 'Goutte épaisse', sample_type: 'CAPILLARY', display_order: 1, method: null, interpretation: null }
-const NFS_TEST = { id: 't-nfs', code: 'NFS', name: 'Numération formule sanguine', sample_type: 'BLOOD_EDTA', display_order: 2, method: null, interpretation: null }
+const GE_TEST = { id: 't-ge', code: 'GE', name: 'Goutte épaisse', sample_type: 'CAPILLARY', display_order: 1 }
+const NFS_TEST = { id: 't-nfs', code: 'NFS', name: 'Numération formule sanguine', sample_type: 'BLOOD_EDTA', display_order: 2 }
 const PARAM_BASE = {
   organization_id: 'o1', unit: null, decimals: 0, choices: null, normal_choices: null, default_choice: null, is_required: true, is_active: true,
   created_at: '', created_by: null, updated_at: '', updated_by: null,
@@ -95,7 +95,7 @@ function itemOf(over: Partial<LabItemDetail> = {}): LabItemDetail {
   return {
     id: 'i1', status: 'PENDING', version: 1, updated_at: '2026-12-16T09:00:00.123456+00:00', sample_id: null,
     entered_at: null, entered_by_name: null, validated_at: null, validated_by_name: null, correction_reason: null,
-    not_done_reason: null, test: GE_TEST, parameters: GE_PARAMS, results: [], notes: [], ...over,
+    not_done_reason: null, method: null, interpretation: null, test: GE_TEST, parameters: GE_PARAMS, results: [], notes: [], ...over,
   } as LabItemDetail
 }
 
@@ -392,8 +392,17 @@ describe('laboratoire', () => {
     await user.click(await screen.findByRole('button', { name: /Saisir les résultats/ }))
     expect(screen.getByLabelText('Résultat')).toHaveValue('Négatif')
     expect(screen.getByText('Proposé d’avance : vérifiez')).toBeInTheDocument()
+    // Modifiée, la valeur n'est plus « proposée » ; revenue à Négatif, elle l'est de nouveau.
     await user.selectOptions(screen.getByLabelText('Résultat'), 'Positif')
     expect(screen.queryByText('Proposé d’avance : vérifiez')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Résultat'), 'Négatif')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer sans valider' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Cochez la case : vous avez vérifié les valeurs proposées d’avance.')
+    expect(service.enterResults).not.toHaveBeenCalled()
+    await user.click(screen.getByLabelText(/J’ai lu le résultat et vérifié les valeurs proposées d’avance \(Résultat\)/))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer sans valider' }))
+    await waitFor(() => expect(service.enterResults).toHaveBeenCalledWith('i1', [{ parameter_id: 'pa-res', value: 'Négatif' },
+      { parameter_id: 'pa-dens', value: '' }], '', expect.anything()))
   })
 
   it('saisit et valide dans la foulée, avec la norme du patient affichée', async () => {

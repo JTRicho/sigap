@@ -21,6 +21,7 @@ function ItemReport({ item, sample }: { item: LabItemDetail; sample: LabSample |
   return (
     <section className="break-inside-avoid space-y-1">
       <h3 className="border-b border-slate-400 font-semibold">{item.test.name}</h3>
+      {item.status === 'VALIDATED' && item.method && <p className="text-xs text-slate-700">Méthode : {item.method}</p>}
       {sample && item.status !== 'NOT_DONE' && (
         <p className="text-xs text-slate-700">
           Prélèvement {sample.sample_number} : {SAMPLE_LABELS[sample.sample_type] ?? sample.sample_type}, le {formatDayTime(sample.collected_at)}
@@ -59,9 +60,10 @@ function ItemReport({ item, sample }: { item: LabItemDetail; sample: LabSample |
               })}
             </tbody>
           </table>
-          {item.test.method && <p className="text-xs text-slate-700">Méthode : {item.test.method}</p>}
           {note && <p><span className="font-semibold">Commentaire :</span> {note.comment}</p>}
-          {item.test.interpretation && <p className="whitespace-pre-line text-sm">{item.test.interpretation}</p>}
+          {item.interpretation && (
+            <p className="whitespace-pre-line border-l-2 border-slate-400 pl-2 text-sm"><span className="font-semibold">Interprétation :</span> {item.interpretation}</p>
+          )}
           <p className="text-xs text-slate-700">
             Validé le {item.validated_at ? formatDayTime(item.validated_at) : ''}{item.validated_by_name ? ` par ${item.validated_by_name}` : ''}
             {item.version > 1 ? ` — résultat corrigé (version ${item.version})${item.correction_reason ? ` : ${item.correction_reason}` : ''}` : ''}

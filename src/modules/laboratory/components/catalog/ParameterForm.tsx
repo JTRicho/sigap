@@ -11,11 +11,13 @@ interface Props {
   testId: string
   parameter: LabCatalogParameter | null
   nextOrder: number
+  /** Valeur proposée d'avance : seulement pour les examens d'urines (jamais un dépistage). */
+  allowDefault: boolean
   onDone: () => void
 }
 
 /** Paramètre d'un examen : nom, type de résultat (nombre, liste, texte), unité, choix, obligatoire. */
-export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
+export function ParameterForm({ testId, parameter, nextOrder, allowDefault, onDone }: Props) {
   const save = useSaveLabParameter()
   const [code, setCode] = useState(parameter?.code ?? '')
   const [name, setName] = useState(parameter?.name ?? '')
@@ -65,7 +67,7 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
       decimals: type === 'NUMERIC' ? Number(decimals) : 0,
       choices: type === 'CHOICE' ? choices : null,
       normalChoices: type === 'CHOICE' && keptNormal.length > 0 ? keptNormal : null,
-      defaultChoice: type === 'CHOICE' && choices.includes(defaultChoice) ? defaultChoice : null,
+      defaultChoice: allowDefault && type === 'CHOICE' && choices.includes(defaultChoice) ? defaultChoice : null,
       isRequired,
       displayOrder: orderValue,
       isActive,
@@ -107,7 +109,7 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
               ) : (
                 <p className="mt-0.5 text-xs text-slate-600">Les autres choix seront signalés « Anormal ».</p>
               )}
-              {choices.length > 0 && (
+              {allowDefault && choices.length > 0 && (
                 <div className="mt-2">
                   <SelectField label="Proposé d’avance à la saisie (facultatif)" value={choices.includes(defaultChoice) ? defaultChoice : ''}
                     onChange={(e) => setDefaultChoice(e.target.value)} placeholder="— aucun —"

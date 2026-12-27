@@ -10,6 +10,7 @@ const list = (v: unknown) => (Array.isArray(v) ? v.join(' / ') : String(v))
 const TEST_FIELDS: Record<string, Field> = {
   code: { label: 'Code' },
   name: { label: 'Nom' },
+  loinc_code: { label: 'Code LOINC' },
   section: { label: 'Rubrique', format: (v) => SECTION_LABELS[v as LabSection] ?? String(v) },
   sample_type: { label: 'Prélèvement', format: (v) => SAMPLE_LABELS[String(v)] ?? String(v) },
   service_catalog_id: { label: 'Acte relié (prix)', format: () => 'changé' },
@@ -23,6 +24,7 @@ const TEST_FIELDS: Record<string, Field> = {
 const PARAM_FIELDS: Record<string, Field> = {
   code: { label: 'Code' },
   name: { label: 'Nom' },
+  loinc_code: { label: 'Code LOINC' },
   result_type: { label: 'Type', format: (v) => RESULT_TYPE_LABELS[v as LabResultType] ?? String(v) },
   unit: { label: 'Unité' },
   decimals: { label: 'Décimales' },

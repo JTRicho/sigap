@@ -191,9 +191,9 @@ export async function getWorklist(facilityId: string, since?: string): Promise<L
 const DETAIL_SELECT =
   '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), seen_by:profiles!lab_orders_results_seen_by_fkey(display_name), '
   + 'lab_samples(*, collector:profiles!lab_samples_collected_by_fkey(display_name)), '
-  + 'lab_order_items(id, status, version, updated_at, sample_id, entered_at, validated_at, correction_reason, not_done_reason, '
+  + 'lab_order_items(id, status, version, updated_at, sample_id, entered_at, validated_at, correction_reason, not_done_reason, method, interpretation, '
   + 'enterer:profiles!lab_order_items_entered_by_fkey(display_name), validator:profiles!lab_order_items_validated_by_fkey(display_name), '
-  + 'lab_tests(id, code, name, sample_type, display_order, method, interpretation, lab_test_parameters(*, lab_reference_ranges(*))))'
+  + 'lab_tests(id, code, name, sample_type, display_order, lab_test_parameters(*, lab_reference_ranges(*))))'
 
 interface DetailJoin extends LabOrderRow {
   prescriber: { display_name: string } | null
@@ -209,6 +209,8 @@ interface DetailJoin extends LabOrderRow {
     validated_at: string | null
     correction_reason: string | null
     not_done_reason: string | null
+    method: string | null
+    interpretation: string | null
     enterer: { display_name: string } | null
     validator: { display_name: string } | null
     lab_tests: {
@@ -217,8 +219,6 @@ interface DetailJoin extends LabOrderRow {
       name: string
       sample_type: string
       display_order: number
-      method: string | null
-      interpretation: string | null
       lab_test_parameters: (LabParameter & { lab_reference_ranges: LabRange[] })[]
     }
   }[]
@@ -258,9 +258,9 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
         name: i.lab_tests.name,
         sample_type: i.lab_tests.sample_type,
         display_order: i.lab_tests.display_order,
-        method: i.lab_tests.method,
-        interpretation: i.lab_tests.interpretation,
       },
+      method: i.method,
+      interpretation: i.interpretation,
       parameters: [...i.lab_tests.lab_test_parameters]
         .sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name, 'fr'))
         .map(({ lab_reference_ranges, ...p }) => ({ ...p, ranges: lab_reference_ranges })),

@@ -176,6 +176,9 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
   const [comment, setComment] = useState(() => item.notes.find((n) => n.version === item.version)?.comment ?? '')
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [checkedDefaults, setCheckedDefaults] = useState(false)
+  // Valeurs encore telles que proposées d'avance : le laborantin atteste les avoir lues.
+  const untouched = params.filter((p) => prefilled.has(p.id) && values[p.id] === p.default_choice)
 
   const ranges = new Map(params.map((p) => [p.id, p.result_type === 'NUMERIC' ? pickRange(p.ranges, patient.gender, ageDays) : null]))
   const flagOf = (p: LabParameterWithRanges): LabResultFlag | null => {
@@ -197,6 +200,10 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
     }
     if (params.every((p) => !(values[p.id] ?? '').trim())) { setError('Saisissez au moins un résultat.'); return false }
     if (mode === 'correct' && !reason.trim()) { setError('Indiquez le motif de la correction.'); return false }
+    if (untouched.length > 0 && !checkedDefaults) {
+      setError('Cochez la case : vous avez vérifié les valeurs proposées d’avance.')
+      return false
+    }
     setError(null)
     return true
   }
@@ -259,6 +266,13 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
           )
         })}
       </fieldset>
+      {untouched.length > 0 && (
+        <label className="flex items-start gap-2 rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          <input type="checkbox" className="mt-0.5 size-4 accent-(--mod)" checked={checkedDefaults}
+            onChange={(e) => setCheckedDefaults(e.target.checked)} />
+          J’ai lu le résultat et vérifié les valeurs proposées d’avance ({untouched.map((p) => p.name).join(', ')}).
+        </label>
+      )}
       {retired.length > 0 && (
         <p className="text-xs text-slate-600">
           Plus utilisé{retired.length > 1 ? 's' : ''} au laboratoire, non repris : {retired.map((p) => p.name).join(', ')}.

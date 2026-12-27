@@ -9,7 +9,8 @@
 -- -----------------------------------------------------------------------------
 -- n°72 : BLOOD_CITRATE devient BLOOD_CITRATE_ESR (1:4, VS) ou BLOOD_CITRATE_COAG (1:9).
 -- Un examen existant est classé VS s'il s'agit de la vitesse de sédimentation, sinon
--- coagulation ; un tube déjà prélevé prend le type de ses examens.
+-- coagulation ; un tube déjà prélevé prend le type de ses examens (un ancien tube qui portait à la
+-- fois une VS et une coagulation est classé 1:9 : seul l'étiquetage des anciennes données change).
 -- -----------------------------------------------------------------------------
 alter table public.lab_tests drop constraint lab_tests_sample_type_check;
 alter table public.lab_samples drop constraint lab_samples_sample_type_check;
@@ -18,7 +19,7 @@ alter table public.lab_tests disable trigger guard_lab;
 alter table public.lab_samples disable trigger guard_lab;
 
 update public.lab_tests
-   set sample_type = case when code = 'VS' or name ilike '%sédimentation%' then 'BLOOD_CITRATE_ESR'
+   set sample_type = case when code = 'VS' or name ~* 's[ée]dimentation' then 'BLOOD_CITRATE_ESR'
                           else 'BLOOD_CITRATE_COAG' end
  where sample_type = 'BLOOD_CITRATE';
 
@@ -53,7 +54,39 @@ alter table public.lab_test_parameters
   add constraint lab_test_parameters_default_in_choices
     check (default_choice is null or (result_type = 'CHOICE' and default_choice = any (choices)));
 comment on column public.lab_test_parameters.default_choice is
-  'Valeur de la liste proposée d''avance à la première saisie (le laborantin la vérifie avant d''enregistrer).';
+  'Valeur de la liste proposée d''avance à la première saisie (le laborantin la vérifie avant d''enregistrer). '
+  'Réservée aux examens d''urines (bandelette) : jamais sur un examen de dépistage (paludisme, VIH, groupe…).';
+
+-- Méthode et commentaire d'interprétation figés à la validation (un ancien compte rendu se réimprime
+-- tel qu'il a été rendu, même si l'automate change ensuite).
+alter table public.lab_order_items
+  add column method         varchar(100),
+  add column interpretation varchar(1000);
+comment on column public.lab_order_items.method is 'Méthode du catalogue au moment de la validation.';
+comment on column public.lab_order_items.interpretation is 'Commentaire d''interprétation du catalogue au moment de la validation.';
+
+create or replace function app.freeze_lab_item_method()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.status = 'VALIDATED' and (old.status is distinct from 'VALIDATED' or new.version <> old.version) then
+    select t.method, t.interpretation into new.method, new.interpretation
+    from public.lab_tests t where t.id = new.lab_test_id;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.freeze_lab_item_method() from public;
+create trigger freeze_method before update of status, version on public.lab_order_items
+  for each row execute function app.freeze_lab_item_method();
+
+-- Examens déjà validés : on reprend le catalogue actuel (vide jusqu'ici).
+alter table public.lab_order_items disable trigger guard_lab;
+update public.lab_order_items i set method = t.method, interpretation = t.interpretation
+from public.lab_tests t where t.id = i.lab_test_id and i.status = 'VALIDATED' and (t.method is not null or t.interpretation is not null);
+alter table public.lab_order_items enable trigger guard_lab;
 
 drop function public.save_lab_test(uuid, uuid, text, text, text, text, integer, integer, boolean, timestamptz);
 drop function public.save_lab_parameter(uuid, uuid, text, text, text, text, integer, text[], text[], boolean,
@@ -123,6 +156,10 @@ begin
            method = v_method, interpretation = v_interp
      where id = p_id
     returning * into v_row;
+    if v_row.section <> 'URINE' then
+      update public.lab_test_parameters set default_choice = null
+       where lab_test_id = v_row.id and default_choice is not null;
+    end if;
   end if;
   return v_row;
 exception
@@ -134,7 +171,8 @@ exception
     raise exception 'Choisissez l''acte du catalogue des prix qui porte le prix de l''examen.' using errcode = '22023';
 end;
 $$;
-comment on function public.save_lab_test is 'Crée ou modifie un examen de laboratoire (lab.manage_catalog).';
+comment on function public.save_lab_test is
+  'Crée ou modifie un examen de laboratoire (lab.manage_catalog). Méthode et interprétation : la valeur envoyée remplace (vide = effacée).';
 revoke all on function public.save_lab_test from public, anon;
 grant execute on function public.save_lab_test to authenticated, service_role;
 
@@ -200,6 +238,11 @@ begin
     end if;
     if v_default is not null and not (v_default = any (coalesce(v_choices, array[]::text[]))) then
       raise exception 'La valeur proposée par défaut doit faire partie des choix.' using errcode = '22023';
+    end if;
+    if v_default is not null and not exists (select 1 from public.lab_tests t
+                                             where t.id = p_lab_test_id and t.section = 'URINE') then
+      raise exception 'Une valeur proposée d''avance n''est permise que pour les examens d''urines (bandelette) : jamais pour un dépistage (paludisme, VIH, groupe sanguin…).'
+        using errcode = '22023';
     end if;
   else
     v_default := null;

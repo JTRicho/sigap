@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(19);
+select plan(23);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true)
@@ -43,12 +43,16 @@ select throws_ok($$select public.save_lab_test(t.id, t.service_catalog_id, t.cod
 
 -- n°86 : valeur par défaut d'une liste ------------------------------------------------------
 select throws_ok($$select public.save_lab_parameter(p.id, p.lab_test_id, p.code, p.name, p.result_type, null, 0, p.choices,
-                     p.normal_choices, true, p.display_order, true, p.updated_at, 'Peut-être') from pg_temp.par('TDR', 'RES') p$$,
+                     p.normal_choices, true, p.display_order, true, p.updated_at, 'Peut-être') from pg_temp.par('BU', 'GLU') p$$,
                  '22023', 'La valeur proposée par défaut doit faire partie des choix.', 'défaut hors de la liste refusé');
-select lives_ok($$select public.save_lab_parameter(p.id, p.lab_test_id, p.code, p.name, p.result_type, null, 0, p.choices,
+select throws_ok($$select public.save_lab_parameter(p.id, p.lab_test_id, p.code, p.name, p.result_type, null, 0, p.choices,
                      p.normal_choices, true, p.display_order, true, p.updated_at, 'Négatif') from pg_temp.par('TDR', 'RES') p$$,
-                'défaut pris dans la liste');
-select is((pg_temp.par('TDR', 'RES')).default_choice::text, 'Négatif', 'défaut enregistré');
+                 '22023', 'Une valeur proposée d''avance n''est permise que pour les examens d''urines (bandelette) : jamais pour un dépistage (paludisme, VIH, groupe sanguin…).',
+                 'jamais de valeur d''avance sur un dépistage (TDR paludisme)');
+select lives_ok($$select public.save_lab_parameter(p.id, p.lab_test_id, p.code, p.name, p.result_type, null, 0, p.choices,
+                     p.normal_choices, true, p.display_order, true, p.updated_at, 'Traces') from pg_temp.par('BU', 'GLU') p$$,
+                'défaut pris dans la liste, examen d''urines');
+select is((pg_temp.par('BU', 'GLU')).default_choice::text, 'Traces', 'défaut enregistré');
 select lives_ok($$select public.save_lab_parameter(p.id, p.lab_test_id, p.code, p.name, p.result_type, p.unit, p.decimals, null,
                      null, true, p.display_order, true, p.updated_at, 'Négatif') from pg_temp.par('GLY', 'GLY') p$$,
                 'un nombre ignore la valeur par défaut');
@@ -60,6 +64,24 @@ select is(public.lab_test_open_orders((pg_temp.test('TP')).id), 0, 'aucune deman
 select public.request_external_lab_order(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
          array[(pg_temp.test('TP')).id], 'Dr Agbo');
 select is(public.lab_test_open_orders((pg_temp.test('TP')).id), 1, 'une demande en cours avec le TP');
+
+-- Méthode figée à la validation ------------------------------------------------------------
+create function pg_temp.vs_item() returns public.lab_order_items language sql security definer as $$
+  select i.* from public.lab_order_items i join public.lab_tests t on t.id = i.lab_test_id where t.code = 'VS'
+  order by i.created_at desc limit 1
+$$;
+grant execute on function pg_temp.vs_item() to authenticated;
+select o.id as vs_order from public.request_external_lab_order(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+         array[(pg_temp.test('VS')).id], 'Dr Agbo', null, null, 'URGENT') o \gset
+select public.collect_lab_samples(:'vs_order', '[{"sample_type": "BLOOD_CITRATE_ESR"}]');
+select public.enter_lab_results(i.id, jsonb_build_array(jsonb_build_object('parameter_id', (pg_temp.par('VS', 'VS1')).id, 'value', '12')),
+         null, i.updated_at) from pg_temp.vs_item() i;
+select public.validate_lab_results(i.id, i.updated_at) from pg_temp.vs_item() i;
+select is((pg_temp.vs_item()).method::text, 'Westergren', 'méthode figée sur l''examen validé');
+select public.save_lab_test(t.id, t.service_catalog_id, t.code, t.name, t.section, t.sample_type,
+         t.turnaround_minutes, t.display_order, true, t.updated_at, 'Automate VS', null) from pg_temp.test('VS') t;
+select is((pg_temp.vs_item()).method::text, 'Westergren', 'changer le catalogue ne change pas un résultat rendu');
+select is((pg_temp.vs_item()).interpretation::text, 'Normale < 20 mm.', 'interprétation figée aussi');
 
 -- n°86 : historique -------------------------------------------------------------------------
 select public.set_lab_reference_ranges(p.id, '[{"age_min_days": 0, "low": 70, "high": 100}]', p.updated_at)

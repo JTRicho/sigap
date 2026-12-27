@@ -540,8 +540,8 @@ insert into seed_lab_ranges values
   ('NFS', 'EOS',   null, 5479, null, 1,    6,    null, null),
   ('NFS', 'BASO',  null, 5479, null, 0,    1,    null, null),
   ('NFS', 'PLQ',   null,    0, null, 150,  400,  20,   1000),
-  ('TP',  'TP',    null,    0, null, 70,   100,  20,   null),
-  ('TP',  'INR',   null,    0, null, 0.8,  1.2,  null, 5),
+  ('TP',  'TP',    null,    0, null, 70,   null, 20,   null),
+  ('TP',  'INR',   null,    0, null, 0.8,  null, null, 5),
   ('VS',  'VS1',   'M',  5479, null, null, 15,   null, null),
   ('VS',  'VS1',   'F',  5479, null, null, 20,   null, null),
   ('VS',  'VS1',   null, 5479, null, null, 20,   null, null),
@@ -582,7 +582,7 @@ where t.id = p.lab_test_id and t.organization_id = '00000000-0000-4000-8000-0000
 
 update public.lab_tests set method = 'Automate d''hématologie (démo)'
 where organization_id = '00000000-0000-4000-8000-000000000001' and code = 'NFS';
-update public.lab_tests set interpretation = 'Un INR entre 2 et 3 est la cible habituelle d''un traitement anticoagulant par AVK (sauf avis contraire du prescripteur).'
+update public.lab_tests set interpretation = 'L''INR n''est validé que pour la surveillance des AVK. Cible habituelle sous AVK : INR entre 2 et 3 (sauf avis contraire du prescripteur).'
 where organization_id = '00000000-0000-4000-8000-000000000001' and code = 'TP';
 
 -- -----------------------------------------------------------------------------

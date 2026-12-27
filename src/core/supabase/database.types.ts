@@ -3699,14 +3699,14 @@ isOneToOne: false
                   ]
                 },"lab_order_items": {
                   Row: {
-                    "correction_reason": string | null,"created_at": string,"created_by": string | null,"entered_at": string | null,"entered_by": string | null,"facility_id": string,"id": string,"lab_order_id": string,"lab_test_id": string,"not_done_at": string | null,"not_done_by": string | null,"not_done_reason": string | null,"organization_id": string,"sample_id": string | null,"status": string,"updated_at": string,"updated_by": string | null,"validated_at": string | null,"validated_by": string | null,"version": number
+                    "correction_reason": string | null,"created_at": string,"created_by": string | null,"entered_at": string | null,"entered_by": string | null,"facility_id": string,"id": string,"interpretation": string | null,"lab_order_id": string,"lab_test_id": string,"method": string | null,"not_done_at": string | null,"not_done_by": string | null,"not_done_reason": string | null,"organization_id": string,"sample_id": string | null,"status": string,"updated_at": string,"updated_by": string | null,"validated_at": string | null,"validated_by": string | null,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id": string,"id"?: string,"lab_order_id": string,"lab_test_id": string,"not_done_at"?: string | null,"not_done_by"?: string | null,"not_done_reason"?: string | null,"organization_id": string,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
+                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id": string,"id"?: string,"interpretation"?: string | null,"lab_order_id": string,"lab_test_id": string,"method"?: string | null,"not_done_at"?: string | null,"not_done_by"?: string | null,"not_done_reason"?: string | null,"organization_id": string,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
                   }
                   Update: {
-                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id"?: string,"id"?: string,"lab_order_id"?: string,"lab_test_id"?: string,"not_done_at"?: string | null,"not_done_by"?: string | null,"not_done_reason"?: string | null,"organization_id"?: string,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
+                    "correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"entered_at"?: string | null,"entered_by"?: string | null,"facility_id"?: string,"id"?: string,"interpretation"?: string | null,"lab_order_id"?: string,"lab_test_id"?: string,"method"?: string | null,"not_done_at"?: string | null,"not_done_by"?: string | null,"not_done_reason"?: string | null,"organization_id"?: string,"sample_id"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"validated_at"?: string | null,"validated_by"?: string | null,"version"?: number
                   }
                   Relationships: [
                     {
@@ -9918,8 +9918,10 @@ isOneToOne: false
 "entered_by": string | null,
 "facility_id": string,
 "id": string,
+"interpretation": string | null,
 "lab_order_id": string,
 "lab_test_id": string,
+"method": string | null,
 "not_done_at": string | null,
 "not_done_by": string | null,
 "not_done_reason": string | null,
@@ -10807,8 +10809,10 @@ isOneToOne: false
 "entered_by": string | null,
 "facility_id": string,
 "id": string,
+"interpretation": string | null,
 "lab_order_id": string,
 "lab_test_id": string,
+"method": string | null,
 "not_done_at": string | null,
 "not_done_by": string | null,
 "not_done_reason": string | null,
@@ -11332,8 +11336,10 @@ isOneToOne: false
 "entered_by": string | null,
 "facility_id": string,
 "id": string,
+"interpretation": string | null,
 "lab_order_id": string,
 "lab_test_id": string,
+"method": string | null,
 "not_done_at": string | null,
 "not_done_by": string | null,
 "not_done_reason": string | null,
@@ -16695,8 +16701,10 @@ isOneToOne: false
 "entered_by": string | null,
 "facility_id": string,
 "id": string,
+"interpretation": string | null,
 "lab_order_id": string,
 "lab_test_id": string,
+"method": string | null,
 "not_done_at": string | null,
 "not_done_by": string | null,
 "not_done_reason": string | null,
