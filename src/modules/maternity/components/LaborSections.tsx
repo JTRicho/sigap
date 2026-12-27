@@ -3,10 +3,11 @@ import { useAuth } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
-import { useCancelAdmission, useDeliveryRooms, useDischargeDelivery, useUpdateLabor } from '../hooks/useMaternity'
+import { useCancelAdmission, useCorrectDeliveryMode, useDeliveryRooms, useDischargeDelivery, useUpdateLabor } from '../hooks/useMaternity'
 import type { CancelType, Delivery, DischargeDestination, NewbornOutcome, NewbornWithRecord } from '../types'
 import {
-  CANCEL_TYPE_LABELS, DESTINATION_LABELS, isoToLocalInput, localInputToIso, NEWBORN_OUTCOME_LABELS, options, SEX_LABELS,
+  CANCEL_TYPE_LABELS, DESTINATION_LABELS, isoToLocalInput, localInputToIso, MODE_LABELS, NEWBORN_OUTCOME_LABELS, options,
+  SEX_LABELS,
 } from './maternityDisplay'
 import { Notice, Section, TextAreaField } from './Parts'
 import type { Sex } from '../types'
@@ -104,7 +105,7 @@ export function CancelAdmissionSection({ deliveryId, onDone }: { deliveryId: str
           <div className="space-y-2">
             <Notice tone="info">
               {type === 'MATERNAL_DEATH'
-                ? 'La patiente sera enregistrée comme décédée. Cette action est définitive.'
+                ? 'La patiente sera enregistrée comme décédée. En cas d’erreur, vous ou le médecin-chef pourrez corriger.'
                 : type === 'REFERRED'
                   ? 'L’admission sera close et le suivi de grossesse noté « suivi ailleurs ».'
                   : 'L’admission sera close. Cette action est définitive.'}
@@ -204,6 +205,53 @@ export function DischargeSection({ delivery, newborns, onDone }: { delivery: Del
         ) : (
           <Button type="submit" variant="module">Enregistrer la sortie</Button>
         )}
+      </form>
+    </Section>
+  )
+}
+
+type VaginalMode = 'VAGINAL' | 'ASSISTED'
+
+/**
+ * Correction du mode d'accouchement (voie basse simple ou assistée), tant que le forfait n'est pas
+ * facturé : le mode fixe le prix du forfait. Un avenant automatique garde la trace de la correction.
+ */
+export function CorrectModeSection({ delivery, onDone }: { delivery: Delivery; onDone: () => void }) {
+  const correct = useCorrectDeliveryMode(delivery.id)
+  const inFlight = useRef(false)
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+  const current = delivery.delivery_mode as VaginalMode
+  const next: VaginalMode = current === 'VAGINAL' ? 'ASSISTED' : 'VAGINAL'
+
+  if (!open) {
+    return <Button variant="outline" onClick={() => setOpen(true)}>Corriger le mode d’accouchement…</Button>
+  }
+  return (
+    <Section title="Corriger le mode d’accouchement">
+      <form className="space-y-3" onSubmit={(e) => {
+        e.preventDefault()
+        if (inFlight.current) return
+        if (reason.trim() === '') return setFormError('Indiquez pourquoi le mode est corrigé.')
+        setFormError(null)
+        inFlight.current = true
+        correct.mutateAsync({ version: delivery.updated_at, mode: next, reason: reason.trim() })
+          .then(() => { setOpen(false); setReason(''); onDone() }, () => undefined)
+          .finally(() => { inFlight.current = false })
+      }}>
+        <p className="text-sm text-slate-700">
+          Mode enregistré : <strong>{MODE_LABELS[current]}</strong>. Nouveau mode : <strong>{MODE_LABELS[next]}</strong>.
+          Le forfait facturé à la caisse suivra ce mode. La correction est gardée dans les avenants.
+        </p>
+        <fieldset disabled={correct.isPending} className="space-y-3">
+          <TextAreaField label="Pourquoi corriger ?" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </fieldset>
+        {(formError || correct.error) && <Notice tone="error">{formError ?? correct.error?.message}</Notice>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="module" disabled={correct.isPending}>Corriger en « {MODE_LABELS[next]} »</Button>
+          <Button type="button" variant="outline" onClick={() => setOpen(false)}>Annuler</Button>
+        </div>
       </form>
     </Section>
   )

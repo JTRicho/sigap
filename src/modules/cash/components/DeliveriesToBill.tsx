@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { formatDayTime } from '@/core/format/dates'
 import { useDeliveriesToBill } from '../hooks/useCash'
+import { deliveryProblem, deliveryTotal, extraBabies } from './deliveryBilling'
 import { formatFcfa } from './money'
 
 const MODE_LABELS: Record<string, string> = {
@@ -54,12 +55,19 @@ export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
                   {t.patient_name}
                   <span className="block font-mono text-xs text-slate-600">{t.patient_number}</span>
                 </td>
-                <td className="py-1.5 pr-3">{t.service_name ?? 'Aucun forfait au catalogue'}</td>
+                <td className="py-1.5 pr-3">
+                  {t.service_name ?? 'Aucun forfait au catalogue'}
+                  {extraBabies(t) > 0 && (
+                    <span className="block text-xs text-slate-600">
+                      + {extraBabies(t)} supplément{extraBabies(t) > 1 ? 's' : ''} enfant en plus : {extraBabies(t) + 1} enfants nés
+                    </span>
+                  )}
+                </td>
                 <td className="py-1.5 pr-3 text-right font-mono">
-                  {t.unit_price === null ? '—' : formatFcfa(Math.round((t.unit_price * (100 + (t.tax_rate ?? 0))) / 100))}
+                  {deliveryTotal(t) === null ? '—' : formatFcfa(deliveryTotal(t) ?? 0)}
                 </td>
                 <td className="py-1.5 text-right">
-                  {t.service_active ? (
+                  {deliveryProblem(t) === null ? (
                     <Link
                       to={`/caisse/facturer?patient=${t.patient_id}&accouchement=${t.delivery_id}`}
                       className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 text-sm font-medium text-white hover:brightness-95"
@@ -67,9 +75,7 @@ export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
                       Facturer<span className="sr-only"> {t.delivery_number}</span>
                     </Link>
                   ) : (
-                    <span className="text-xs text-slate-700">
-                      {t.service_id === null ? 'Forfait absent du catalogue' : 'Forfait désactivé au catalogue'} : prévenir le directeur financier
-                    </span>
+                    <span className="text-xs text-slate-700">{deliveryProblem(t)} : prévenir le directeur financier</span>
                   )}
                 </td>
               </tr>

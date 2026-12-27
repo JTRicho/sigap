@@ -9,6 +9,7 @@ export const maternityKeys = {
   delivery: (id: string) => ['maternity', 'delivery', id] as const,
   patient: (patientId: string) => ['maternity', 'patient', patientId] as const,
   ongoing: (patientId: string) => ['maternity', 'ongoing', patientId] as const,
+  elsewhere: (patientId: string, facilityId: string) => ['maternity', 'elsewhere', patientId, facilityId] as const,
   rooms: (facilityId: string) => ['maternity', 'rooms', facilityId] as const,
   staff: (facilityId: string, permission: string) => ['maternity', 'staff', facilityId, permission] as const,
   billing: (deliveryId: string) => ['maternity', 'billing', deliveryId] as const,
@@ -45,6 +46,15 @@ export function useOngoingPregnancy(patientId: string) {
     queryKey: maternityKeys.ongoing(patientId),
     queryFn: () => service.getOngoingPregnancy(patientId),
     enabled: patientId !== '',
+  })
+}
+
+/** Admission : grossesse suivie sur un autre site de la clinique (son dossier passera ici). */
+export function usePregnancyElsewhere(patientId: string, facilityId: string) {
+  return useQuery({
+    queryKey: maternityKeys.elsewhere(patientId, facilityId),
+    queryFn: () => service.getPregnancyElsewhere(patientId, facilityId),
+    enabled: patientId !== '' && facilityId !== '',
   })
 }
 
@@ -155,10 +165,27 @@ export function useRecordDelivery(id: string) {
   })
 }
 
+export function useCorrectDeath(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (v: { version: string; reason: string; outcome: string; newbornId?: string }) => service.correctDeath(id, v),
+    onSuccess: invalidate,
+  })
+}
+
 export function useDischargeDelivery(id: string) {
   const invalidate = useInvalidate()
   return useMutation({
     mutationFn: (v: { version: string; input: service.DischargeInput }) => service.dischargeDelivery(id, v.version, v.input),
+    onSuccess: invalidate,
+  })
+}
+
+export function useCorrectDeliveryMode(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (v: { version: string; mode: 'VAGINAL' | 'ASSISTED'; reason: string }) =>
+      service.correctDeliveryMode(id, v.version, v.mode, v.reason),
     onSuccess: invalidate,
   })
 }

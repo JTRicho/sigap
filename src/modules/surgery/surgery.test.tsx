@@ -29,7 +29,7 @@ vi.mock('./services/surgeryService', async (importOriginal) => {
     getBoard: vi.fn(), listForPatient: vi.fn(), getSurgery: vi.fn(), listProcedures: vi.fn(), listRooms: vi.fn(),
     listStaff: vi.fn(), requestSurgery: vi.fn(), scheduleSurgery: vi.fn(), cancelSurgery: vi.fn(),
     recordAssessment: vi.fn(), startSurgery: vi.fn(), completeSafetyCheck: vi.fn(), recordTime: vi.fn(),
-    abortSurgery: vi.fn(), saveAnesthesiaRecord: vi.fn(), signAnesthesiaRecord: vi.fn(), saveOperativeReport: vi.fn(),
+    abortSurgery: vi.fn(), correctDeath: vi.fn(), saveAnesthesiaRecord: vi.fn(), signAnesthesiaRecord: vi.fn(), saveOperativeReport: vi.fn(),
     signOperativeReport: vi.fn(), addAddendum: vi.fn(), getSurgeryBilling: vi.fn(),
   }
 })
@@ -90,7 +90,7 @@ function detail(over: Partial<Surgery> = {}, rest: Partial<SurgeryDetail> = {}):
     patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Jean-Marc', patient_number: 'PAT-2026-000002', gender: 'M' },
     procedure: { code: 'APPEND', name: 'Appendicectomie', specialty: 'Chirurgie viscérale', is_caesarean: false,
                  default_duration_minutes: 60 },
-    roomName: null, requesterName: 'Dr Mensah', surgeonName: null, anesthetistName: null, cancelledByName: null,
+    roomName: null, requesterName: 'Dr Mensah', surgeonName: null, anesthetistName: null, cancelledByName: null, deathCorrectedByName: null,
     team: [], assessments: [], checks: [], anesthesiaRecord: null, operativeReport: null, addenda: [],
     ...rest,
   }
@@ -366,6 +366,35 @@ describe('pendant l’intervention', () => {
     await user.selectOptions(select, 'DECEASED')
     await user.click(screen.getByRole('button', { name: 'Confirmer l’interruption' }))
     await waitFor(() => expect(service.abortSurgery).toHaveBeenCalledWith('s1', 'Arrêt cardiaque', 'DECEASED', undefined))
+  })
+})
+
+describe('décès déclaré par erreur', () => {
+  const DEAD = { ...IN_ROOM, status: 'CLOSED', closed_at: '2026-12-14T09:00:00Z', patient_out_room_at: '2026-12-14T08:10:00Z', outcome_destination: 'DECEASED' } as Partial<Surgery>
+
+  it('le chirurgien de l’intervention corrige : motif et vraie destination obligatoires', async () => {
+    loginAs(CHIRURGIEN)
+    service.correctDeath.mockResolvedValue({ still_declared: null })
+    service.getSurgery.mockResolvedValue(detail(DEAD, { team: TEAM, anesthesiaRecord: RECORD }))
+    renderAt('/bloc/s1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Corriger un décès déclaré par erreur…' }))
+    await user.type(screen.getByLabelText('Motif de la correction'), 'Erreur de saisie')
+    await user.click(screen.getByRole('button', { name: 'Confirmer la correction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez où est allé le patient.')
+    const destination = screen.getByLabelText('Vraie destination à la sortie de salle')
+    expect(within(destination).queryByText('Décédé')).not.toBeInTheDocument()
+    await user.selectOptions(destination, 'ICU')
+    await user.click(screen.getByRole('button', { name: 'Confirmer la correction' }))
+    await waitFor(() => expect(service.correctDeath).toHaveBeenCalledWith('s1', 'Erreur de saisie', 'ICU'))
+  })
+
+  it('le reste de l’équipe ne corrige pas', async () => {
+    loginAs(AIDE)
+    service.getSurgery.mockResolvedValue(detail(DEAD, { team: TEAM, anesthesiaRecord: RECORD }))
+    renderAt('/bloc/s1')
+    expect(await screen.findByText('Décédé')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Corriger un décès/ })).not.toBeInTheDocument()
   })
 })
 

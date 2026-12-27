@@ -22,7 +22,7 @@ import { PharmacySuppliersPage } from './pages/PharmacySuppliersPage'
 export const pharmacyRoutes: RouteObject = {
   path: 'pharmacie',
   element: (
-    <RequirePermission anyOf={['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'pharmacy.reports', 'admin.manage_users']} what="la pharmacie">
+    <RequirePermission anyOf={['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'pharmacy.reports', 'pharmacy.supplier_approve', 'pharmacy.supplier_confirm', 'admin.manage_users']} what="la pharmacie">
       <Outlet />
     </RequirePermission>
   ),
@@ -40,7 +40,14 @@ export const pharmacyRoutes: RouteObject = {
       ),
     },
     { path: 'receptions/:receiptId', element: <StockOnly><PharmacyReceiptPage /></StockOnly> },
-    { path: 'fournisseurs', element: <StockOnly><PharmacySuppliersPage /></StockOnly> },
+    {
+      path: 'fournisseurs',
+      element: (
+        <RequirePermission anyOf={['pharmacy.view', 'pharmacy.supplier_approve', 'pharmacy.supplier_confirm']} what="les fournisseurs de la pharmacie">
+          <PharmacySuppliersPage />
+        </RequirePermission>
+      ),
+    },
     {
       path: 'responsable',
       element: (

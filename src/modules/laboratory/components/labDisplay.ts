@@ -15,16 +15,16 @@ export const SECTION_ORDER: LabSection[] = [
 ]
 
 export const SAMPLE_LABELS: Record<string, string> = {
-  BLOOD_EDTA: 'tube violet (EDTA)',
-  BLOOD_DRY: 'tube sec',
-  BLOOD_CITRATE_ESR: 'tube citrate 1:4, bouchon noir (VS)',
-  BLOOD_CITRATE_COAG: 'tube citrate 1:9, bouchon bleu (coagulation)',
-  BLOOD_FLUORIDE: 'tube fluorure',
-  CAPILLARY: 'sang capillaire (doigt)',
-  URINE: 'urines',
-  STOOL: 'selles',
-  SWAB: 'écouvillon',
-  OTHER: 'autre',
+  BLOOD_EDTA: 'Tube violet (EDTA)',
+  BLOOD_DRY: 'Tube sec',
+  BLOOD_CITRATE_ESR: 'Tube citrate 1:4, bouchon noir (VS)',
+  BLOOD_CITRATE_COAG: 'Tube citrate 1:9, bouchon bleu (coagulation)',
+  BLOOD_FLUORIDE: 'Tube fluorure',
+  CAPILLARY: 'Sang capillaire (doigt)',
+  URINE: 'Urines',
+  STOOL: 'Selles',
+  SWAB: 'Écouvillon',
+  OTHER: 'Autre',
 }
 
 export const ORDER_STATUS_LABELS: Record<LabOrderStatus, string> = {

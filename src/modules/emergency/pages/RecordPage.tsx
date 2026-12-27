@@ -5,6 +5,8 @@ import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
+import { CorrectedDeathNotice } from '@/modules/hospitalization/components/DeathCorrection'
+import { useCanCorrectDeath } from '@/modules/hospitalization/components/deathCorrectionRules'
 import { isNoAllergy, stayPath } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import { DeceasedBadge, Field, Notice, Section, StaleNotice } from '@/modules/hospitalization/components/Parts'
 import { ImagingOrdersCard } from '@/modules/imaging/components/ImagingOrdersCard'
@@ -17,12 +19,12 @@ import { CaresSection } from '../components/CaresSection'
 import { ARRIVAL_LABELS, CONSCIOUSNESS_LABELS, identityPath, triagePath, visitName, visitSexAge } from '../components/emergencyDisplay'
 import { LevelBadge, UnknownBadge } from '../components/Parts'
 import { billingText, consultationPath, isPresent, OUTCOME_LABELS, VISIT_STATUS_LABELS } from '../components/recordDisplay'
-import { DeparturePanel, OpenConsultationButton, OutcomePanel, RevokePanel, UpdatePanel } from '../components/RecordPanels'
+import { CorrectDeathPanel, DeparturePanel, OpenConsultationButton, OutcomePanel, RevokePanel, UpdatePanel } from '../components/RecordPanels'
 import { useLevels } from '../hooks/useEmergency'
 import { useBilling, useRecord } from '../hooks/useRecord'
 import type { VisitRecord } from '../types'
 
-type Panel = 'update' | 'outcome' | 'revoke' | 'departure'
+type Panel = 'update' | 'outcome' | 'revoke' | 'departure' | 'death'
 const LINK = 'inline-flex min-h-9 items-center rounded-sm px-3 py-2 text-sm font-medium'
 const OUTLINE = `${LINK} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`
 
@@ -51,7 +53,7 @@ function Summary({ record }: { record: VisitRecord }) {
           {admission && <p className="text-sm"><Link to={stayPath(admission.id)} className="underline">Hospitalisation {admission.admission_number}</Link></p>}
         </div>
       )}
-      {v.status === 'IN_CARE' && v.revoke_reason && <div className="sm:col-span-3"><Field label="Décision précédente annulée" value={v.revoke_reason} /></div>}
+      {v.status === 'IN_CARE' && v.revoke_reason && v.revoke_reason !== v.death_correction_reason && <div className="sm:col-span-3"><Field label="Décision précédente annulée" value={v.revoke_reason} /></div>}
       {v.departed_at && <Field label="Parti" value={`${formatDayTime(v.departed_at)}, noté par ${record.departedByName ?? '—'}`} />}
       {v.cancelled_at && <div className="sm:col-span-3"><Field label="Annulée" value={`${formatDayTime(v.cancelled_at)} par ${record.cancelledByName ?? '—'} : ${v.cancel_reason ?? ''}`} /></div>}
     </dl>
@@ -99,6 +101,7 @@ function Record({ visitId }: { visitId: string }) {
   const { user } = useAuth()
   const canTreat = useCan('emergency.treat')
   const canTriage = useCan('emergency.triage')
+  const canCorrectDeath = useCanCorrectDeath()
   const canSeeConsultations = useCan('consultation.view')
   const canRecordVitals = useCan('vitals.create')
   const levels = useLevels()
@@ -135,6 +138,7 @@ function Record({ visitId }: { visitId: string }) {
     outcome: v.status === 'IN_CARE' && canTreat && consultation?.status === 'SIGNED',
     revoke: v.status === 'ORIENTED' && canTreat && v.outcome !== 'DECEASED',
     departure: v.status === 'ORIENTED' && (canTriage || canTreat) && v.outcome !== 'HOSPITALIZED' && !deathToDeclare,
+    death: v.outcome === 'DECEASED' && canCorrectDeath(v.outcome_by),
   }
   // On relit le dossier avant d'ouvrir : le panneau part de la dernière version.
   const open = (p: Panel) => {
@@ -189,6 +193,9 @@ function Record({ visitId }: { visitId: string }) {
             {v.identity_pending && (canTriage || canTreat) && <Link to={identityPath(v.id)} className={OUTLINE}>Compléter l’identité</Link>}
           </div>
         )}
+        {!panel && allowed.death && (
+          <Button variant="outline" disabled={opening} onClick={() => open('death')}>Corriger un décès déclaré par erreur…</Button>
+        )}
         {!panel && v.status === 'IN_CARE' && draft && canTreat && (
           <p className="text-sm text-slate-700">La suite se décide une fois la consultation signée.</p>
         )}
@@ -202,6 +209,8 @@ function Record({ visitId }: { visitId: string }) {
         {panel === 'outcome' && <OutcomePanel {...panelProps} />}
         {panel === 'revoke' && <RevokePanel {...panelProps} />}
         {panel === 'departure' && <DeparturePanel {...panelProps} />}
+        {panel === 'death' && <CorrectDeathPanel {...panelProps} />}
+        <CorrectedDeathNotice row={v} name={record.deathCorrectedByName} />
         <Summary record={record} />
         {v.status !== 'CANCELLED' && <CaresSection record={record} />}
         <div className="grid items-start gap-4 lg:grid-cols-2">

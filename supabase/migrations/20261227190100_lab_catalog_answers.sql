@@ -474,3 +474,7 @@ comment on function public.lab_test_open_orders is
   'Nombre de demandes en cours avec cet examen encore à rendre (lab.manage_catalog), avant de le retirer.';
 revoke all on function public.lab_test_open_orders(uuid) from public, anon;
 grant execute on function public.lab_test_open_orders(uuid) to authenticated, service_role;
+
+-- Majuscule en tête des libellés saisis (règle du registre n°10).
+create trigger a_capitalize_method before insert or update on public.lab_tests
+  for each row execute function app.capitalize_columns('method', 'interpretation');

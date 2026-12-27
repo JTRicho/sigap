@@ -244,3 +244,9 @@ $$;
 comment on function public.record_lab_report_handover is 'Trace la remise du compte rendu d''examens (lab.collect).';
 revoke all on function public.record_lab_report_handover(uuid, text, text, boolean, text, text) from public, anon;
 grant execute on function public.record_lab_report_handover(uuid, text, text, boolean, text, text) to authenticated, service_role;
+
+-- Majuscule en tête des noms saisis (règle du registre n°10).
+create trigger a_capitalize before insert on public.lab_critical_calls
+  for each row execute function app.capitalize_columns('contacted_name');
+create trigger a_capitalize before insert on public.lab_report_handovers
+  for each row execute function app.capitalize_columns('recipient_name');

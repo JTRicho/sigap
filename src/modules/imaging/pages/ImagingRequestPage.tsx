@@ -226,7 +226,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
                                   <label key={side} className="flex min-h-8 cursor-pointer items-center gap-1.5 text-sm">
                                     <input type="radio" name={`side-${e.id}`} className="size-4 accent-(--mod)" checked={choice.side === side}
                                       onChange={() => chooseSide(e.id, side)} />
-                                    {SIDE_LABELS[side]}
+                                    <span className="inline-block first-letter:uppercase">{SIDE_LABELS[side]}</span>
                                   </label>
                                 ))}
                               </div>

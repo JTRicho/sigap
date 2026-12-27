@@ -47,6 +47,7 @@ vi.mock('@/modules/insurance/services/insuranceService', async (importOriginal) 
     updateCard: vi.fn(),
     cancelCard: vi.fn(),
     setInsuranceType: vi.fn(),
+    getPolicyRates: vi.fn(),
   }
 })
 
@@ -128,6 +129,7 @@ beforeEach(() => {
   insurance.getInsuranceStatus.mockResolvedValue(UNINSURED_STATUS)
   insurance.listPatientCards.mockResolvedValue([])
   insurance.addCard.mockResolvedValue(undefined)
+  insurance.getPolicyRates.mockResolvedValue(null)
 })
 
 const UNINSURED_STATUS: InsuranceStatus = {
@@ -149,6 +151,8 @@ const EXPIRED_CARD = {
 async function fillCard() {
   await userEvent.selectOptions(screen.getByLabelText('Compagnie d’assurance *'), 'ins1')
   await userEvent.type(screen.getByLabelText('N° de carte *'), 'ASD-777')
+  await userEvent.type(screen.getByLabelText('N° de police *'), 'POL-1')
+  await userEvent.type(screen.getByLabelText('Entité souscriptrice *'), 'SONEB')
   await userEvent.type(screen.getByLabelText('Date d’effet *'), '2026-01-01')
   await userEvent.type(screen.getByLabelText('Fin de validité *'), '2030-12-31')
 }
@@ -252,7 +256,32 @@ describe('création d’un patient assuré', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/patients/p1'))
     const [patientId, card] = insurance.addCard.mock.calls[0]
     expect(patientId).toBe('p1')
-    expect(card).toMatchObject({ insurerId: 'ins1', cardNumber: 'ASD-777', validFrom: '2026-01-01', validTo: '2030-12-31' })
+    expect(card).toMatchObject({ insurerId: 'ins1', cardNumber: 'ASD-777', policyNumber: 'POL-1', subscriberName: 'SONEB',
+                                 validFrom: '2026-01-01', validTo: '2030-12-31' })
+  })
+
+  it('police déjà connue : l’accueil peut reprendre ses taux', async () => {
+    loginAs(ACCUEIL)
+    insurance.getPolicyRates.mockResolvedValue({ patientCount: 3, rates: { CONSULTATION: 100, MATERNITY: 90.5 }, subscriberName: 'SONEB' })
+    renderAt('/patients/nouveau')
+    await fillPatient()
+    await userEvent.click(screen.getByRole('radio', { name: 'Assuré(e)' }))
+    await screen.findByRole('option', { name: 'Assurances Santé Démo (ASD)' })
+    await userEvent.selectOptions(screen.getByLabelText('Compagnie d’assurance *'), 'ins1')
+    await userEvent.type(screen.getByLabelText('N° de police *'), 'pol 77')
+    await userEvent.tab()
+    expect(await screen.findByText(/Police déjà connue \(3 patients couverts\) : Consultation 100 % · Maternité 90,5 %/)).toBeInTheDocument()
+    expect(insurance.getPolicyRates).toHaveBeenCalledWith('ins1', 'pol 77')
+    await userEvent.click(screen.getByRole('button', { name: 'Reprendre les taux de cette police' }))
+    expect(screen.getByLabelText('Consultation')).toHaveValue('100')
+    expect(screen.getByLabelText('Laboratoire')).toHaveValue('')
+    expect(screen.getByLabelText('Maternité')).toHaveValue('90.5')
+    expect(screen.getByLabelText('Entité souscriptrice *')).toHaveValue('SONEB')
+    expect(screen.getByText(/Les taux saisis sont les mêmes/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Taux repris' })).toBeDisabled()
+    // Un autre n° de police en cours de saisie : l'ancienne information disparaît.
+    await userEvent.type(screen.getByLabelText('N° de police *'), '8')
+    expect(screen.queryByText(/Police déjà connue/)).not.toBeInTheDocument()
   })
 
   it('carte incomplète : rien n’est enregistré, le curseur va sur le champ', async () => {
@@ -360,14 +389,18 @@ describe('assurance : confirmations et cas particuliers', () => {
 
 describe('validateCard', () => {
   it('refuse plus de 2 décimales', () =>
-    expect(validateCard({ insurerId: 'i', cardNumber: 'C', policyNumber: '', subscriberName: '', validFrom: '2026-01-01',
+    expect(validateCard({ insurerId: 'i', cardNumber: 'C', policyNumber: 'P', subscriberName: 'S', validFrom: '2026-01-01',
                           validTo: '2027-01-01', rates: { CONSULTATION: '80.555' } }, '2026-12-16')?.field).toBe('rate.CONSULTATION'))
-  const ok = { insurerId: 'i', cardNumber: 'C1', policyNumber: '', subscriberName: '', validFrom: '2026-01-01',
+  const ok = { insurerId: 'i', cardNumber: 'C1', policyNumber: 'P', subscriberName: 'S', validFrom: '2026-01-01',
                validTo: '2026-12-31', rates: { CONSULTATION: '80', LABORATORY: '' } }
   it('accepte une carte complète', () => expect(validateCard(ok, '2026-12-16')).toBeNull())
   it('refuse une carte déjà expirée', () => expect(validateCard({ ...ok, validTo: '2026-12-15' }, '2026-12-16')?.field).toBe('validTo'))
   it('refuse une fin avant l’effet', () => expect(validateCard({ ...ok, validFrom: '2027-01-01' }, '2026-12-16')?.field).toBe('validTo'))
   it('exige au moins un taux', () => expect(validateCard({ ...ok, rates: { CONSULTATION: '0' } }, '2026-12-16')?.message).toMatch(/au moins un taux/))
+  it('exige le n° de police et l’entité souscriptrice', () => {
+    expect(validateCard({ ...ok, policyNumber: '  ' }, '2026-12-16')?.field).toBe('policyNumber')
+    expect(validateCard({ ...ok, subscriberName: '' }, '2026-12-16')?.field).toBe('subscriberName')
+  })
   it('refuse un taux au-delà de 100 %', () =>
     expect(validateCard({ ...ok, rates: { CONSULTATION: '120' } }, '2026-12-16')?.field).toBe('rate.CONSULTATION'))
 })

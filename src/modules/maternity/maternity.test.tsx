@@ -24,10 +24,10 @@ vi.mock('./services/maternityService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/maternityService')>()
   return {
     ...original,
-    getBoard: vi.fn(), getPatientMaternity: vi.fn(), getPregnancy: vi.fn(), getDelivery: vi.fn(), getOngoingPregnancy: vi.fn(),
+    getBoard: vi.fn(), getPatientMaternity: vi.fn(), getPregnancy: vi.fn(), getDelivery: vi.fn(), getOngoingPregnancy: vi.fn(), getPregnancyElsewhere: vi.fn(),
     listRooms: vi.fn(), listStaff: vi.fn(), listCaesareans: vi.fn(), registerPregnancy: vi.fn(), updatePregnancy: vi.fn(),
     recordScreening: vi.fn(), closePregnancy: vi.fn(), recordVisit: vi.fn(), completeTicket: vi.fn(), admitForDelivery: vi.fn(),
-    updateLabor: vi.fn(), cancelAdmission: vi.fn(), recordDelivery: vi.fn(), dischargeDelivery: vi.fn(), addAddendum: vi.fn(),
+    updateLabor: vi.fn(), cancelAdmission: vi.fn(), recordDelivery: vi.fn(), dischargeDelivery: vi.fn(), addAddendum: vi.fn(), correctDeliveryMode: vi.fn(), correctDeath: vi.fn(),
     getDeliveryBilling: vi.fn(),
   }
 })
@@ -78,7 +78,7 @@ const DELIVERY = {
   surgery_id: null, blood_loss_ml: null, perineum: null, oxytocin_given: null, placenta_complete: null, complications: null,
   delivery_notes: null, delivered_by: null, recorded_at: null, discharged_at: null, discharge_destination: null,
   discharge_notes: null, discharged_by: null, cancel_type: null, cancel_reason: null, cancelled_at: null, cancelled_by: null,
-  created_at: '', created_by: null, updated_at: VERSION, updated_by: null,
+  death_corrected_at: null, death_corrected_by: null, death_correction_reason: null, created_at: '', created_by: null, updated_at: VERSION, updated_by: null,
 } as Delivery
 
 function baby(over: Partial<NewbornWithRecord> = {}): NewbornWithRecord {
@@ -86,7 +86,7 @@ function baby(over: Partial<NewbornWithRecord> = {}): NewbornWithRecord {
     id: 'n1', organization_id: 'o1', facility_id: 'f1', delivery_id: 'd1', patient_id: 'p9', birth_order: 1,
     born_at: '2026-12-13T10:00:00Z', sex: 'F', outcome: 'LIVE_BIRTH', stillbirth_type: null, presentation: 'CEPHALIC',
     birth_weight_g: 3100, length_cm: null, head_circumference_cm: null, apgar_1: 8, apgar_5: 9, apgar_10: null,
-    resuscitation: false, notes: null, discharge_outcome: null, discharge_at: null, created_at: '', created_by: null,
+    resuscitation: false, notes: null, death_corrected_at: null, death_corrected_by: null, death_correction_reason: null, discharge_outcome: null, discharge_at: null, created_at: '', created_by: null,
     updated_at: '', updated_by: null, record: { id: 'p9', patient_number: 'PAT-2026-000009', last_name: 'AGOSSOU', first_name: 'Bébé de Rachidatou' },
     ...over,
   }
@@ -98,7 +98,7 @@ function deliveryDetail(over: Partial<Delivery> = {}, rest: Partial<DeliveryDeta
     pregnancy: { id: 'g1', pregnancy_number: 'GRO-2026-000001', status: 'ONGOING', lmp_date: null, expected_due_date: null,
                  gravida: 2, parity: 1, risk_level: 'LOW', risk_factors: null, hiv_status: 'POSITIVE', hbsag_status: null,
                  syphilis_status: 'NEGATIVE' },
-    patient: PATIENT_REF, roomName: 'Salle de naissance 1', admittedByName: 'Rita Sage-femme', deliveredByName: null,
+    patient: PATIENT_REF, roomName: 'Salle de naissance 1', admittedByName: 'Rita Sage-femme', deliveredByName: null, deathCorrectedByName: null,
     newborns: [], addenda: [], ...rest,
   }
 }
@@ -125,6 +125,7 @@ beforeEach(() => {
   service.listRooms.mockResolvedValue([{ id: 'r1', name: 'Salle de naissance 1' }, { id: 'r2', name: 'Salle de naissance 2' }] as never)
   service.getBoard.mockResolvedValue({ inRoom: [], ongoing: [], recent: [] })
   service.getOngoingPregnancy.mockResolvedValue(null)
+  service.getPregnancyElsewhere.mockResolvedValue(null)
   service.getPregnancy.mockResolvedValue(pregnancyDetail())
   service.getDelivery.mockResolvedValue(deliveryDetail())
   service.getPatientMaternity.mockResolvedValue({ pregnancies: [], deliveries: [], birth: null })
@@ -340,6 +341,21 @@ describe('salle de naissance', () => {
     }))
   })
 
+  it('admission d’une patiente suivie sur un autre site : prévient, sans rouvrir de dossier', async () => {
+    loginAs(SAGE_FEMME)
+    service.getPregnancyElsewhere.mockResolvedValue({ pregnancy_number: 'GRO-2026-000004', facility_name: 'Site de Porto-Novo' })
+    service.admitForDelivery.mockResolvedValue({ ...DELIVERY, id: 'd9' })
+    const router = renderAt('/maternite/admission?patient=p1')
+    const user = userEvent.setup()
+    expect(await screen.findByText(/Sa grossesse \(GRO-2026-000004\) est suivie au site « Site de Porto-Novo »/)).toBeInTheDocument()
+    expect(screen.queryByText(/Pas de suivi de grossesse ici/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Dernières règles (DDR)')).not.toBeInTheDocument()
+    expect(service.getPregnancyElsewhere).toHaveBeenCalledWith('p1', 'f1')
+    await user.click(screen.getByRole('button', { name: 'Admettre la patiente' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/maternite/accouchements/d9'))
+    expect(service.admitForDelivery).toHaveBeenCalledWith('p1', 'f1', expect.objectContaining({ lmpDate: null, estimatedWeeks: null }))
+  })
+
   it('enregistre des jumeaux (voie basse) avec la version du dossier', async () => {
     loginAs(SAGE_FEMME)
     service.recordDelivery.mockResolvedValue(DELIVERY)
@@ -427,6 +443,41 @@ describe('salle de naissance', () => {
     expect(await screen.findByText(/Pas de forfait d’accouchement \(césarienne : forfait du bloc/)).toBeInTheDocument()
   })
 
+  it('mode d’accouchement corrigé avant la facturation (motif obligatoire)', async () => {
+    loginAs(SAGE_FEMME)
+    service.getDelivery.mockResolvedValue(deliveryDetail(
+      { status: 'CLOSED', delivered_at: '2026-12-13T10:00:00Z', delivery_mode: 'VAGINAL', place_of_birth: 'FACILITY',
+        gestational_age_weeks: 39, delivered_by: 'u-sf', recorded_at: '2026-12-13T10:30:00Z' }, { newborns: [baby()] }))
+    service.correctDeliveryMode.mockResolvedValue(DELIVERY)
+    renderAt('/maternite/accouchements/d1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Corriger le mode d’accouchement…' }))
+    const submit = screen.getByRole('button', { name: /^Corriger en « Voie basse assistée/ })
+    await user.click(submit)
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez pourquoi le mode est corrigé.')
+    await user.type(screen.getByLabelText('Pourquoi corriger ?'), 'Ventouse oubliée à la saisie')
+    await user.click(submit)
+    await waitFor(() => expect(service.correctDeliveryMode).toHaveBeenCalledWith('d1', VERSION, 'ASSISTED', 'Ventouse oubliée à la saisie'))
+    // Le formulaire se referme : un second clic ne peut pas défaire la correction.
+    expect(await screen.findByRole('button', { name: 'Corriger le mode d’accouchement…' })).toBeInTheDocument()
+  })
+
+  it('forfait facturé ou césarienne : pas de correction du mode', async () => {
+    const born = { status: 'CLOSED', delivered_at: '2026-12-13T10:00:00Z', delivery_mode: 'VAGINAL', place_of_birth: 'FACILITY',
+                   gestational_age_weeks: 39, delivered_by: 'u-sf', recorded_at: '2026-12-13T10:30:00Z' }
+    loginAs(SAGE_FEMME)
+    service.getDelivery.mockResolvedValue(deliveryDetail(born, { newborns: [baby()] }))
+    service.getDeliveryBilling.mockResolvedValue({ status: 'PAID', invoice_number: 'FAC-2026-000008' })
+    const router = renderAt('/maternite/accouchements/d1')
+    expect(await screen.findByText('Payé (facture FAC-2026-000008)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Corriger le mode d’accouchement…' })).not.toBeInTheDocument()
+    service.getDeliveryBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
+    service.getDelivery.mockResolvedValue(deliveryDetail({ ...born, id: 'd2', delivery_mode: 'CESAREAN', surgery_id: 's1' }, { newborns: [baby()] }))
+    await router.navigate('/maternite/accouchements/d2')
+    expect(await screen.findByText('voir l’intervention')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Corriger le mode d’accouchement…' })).not.toBeInTheDocument()
+  })
+
   it('libellés du forfait : dispense distinguée du paiement', () => {
     expect(billingLabel({ status: 'WAIVED', invoice_number: 'F1', waived_in_full: true })).toBe('Dispensé (facture F1)')
     expect(billingLabel({ status: 'WAIVED', invoice_number: 'F1', waived_in_full: false })).toBe('Réglé, en partie par dispense (facture F1)')
@@ -501,5 +552,45 @@ describe('fiche patient', () => {
     await screen.findByText('AGOSSOU Rachidatou')
     await waitFor(() => expect(service.getPatientMaternity).toHaveBeenCalled())
     expect(screen.queryByRole('heading', { name: 'Maternité' })).not.toBeInTheDocument()
+  })
+})
+
+describe('décès déclaré par erreur', () => {
+  const CLOSED: Partial<Delivery> = {
+    status: 'CLOSED', delivered_at: '2026-12-13T10:00:00Z', delivery_mode: 'VAGINAL', place_of_birth: 'FACILITY', gestational_age_weeks: 39,
+    delivered_by: 'u-sf', recorded_at: '2026-12-13T10:30:00Z', discharged_at: '2026-12-14T10:00:00Z', discharged_by: 'u-sf', discharge_destination: 'HOME',
+  }
+  const deadBaby = () => baby({ discharge_outcome: 'DECEASED', discharge_at: '2026-12-14T10:00:00Z' })
+
+  it('l’auteur corrige le décès d’un enfant, avec motif et vrai devenir', async () => {
+    loginAs(SAGE_FEMME)
+    service.getDelivery.mockResolvedValue(deliveryDetail(CLOSED, { newborns: [deadBaby()] }))
+    service.correctDeath.mockResolvedValue({ still_declared: null })
+    renderAt('/maternite/accouchements/d1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Corriger le décès de l’enfant 1/ }))
+    await user.type(screen.getByLabelText('Motif de la correction'), 'Mauvais enfant')
+    await user.click(screen.getByRole('button', { name: 'Confirmer la correction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Choisissez : vrai devenir de l’enfant.')
+    await user.selectOptions(screen.getByLabelText('Vrai devenir de l’enfant'), 'WITH_MOTHER')
+    await user.click(screen.getByRole('button', { name: 'Confirmer la correction' }))
+    expect(await screen.findByText(/le dossier du patient est de nouveau actif/)).toBeInTheDocument()
+    expect(service.correctDeath).toHaveBeenCalledWith('d1', expect.objectContaining({ version: VERSION, reason: 'Mauvais enfant', outcome: 'WITH_MOTHER', newbornId: 'n1' }))
+  })
+
+  it('un autre soignant ne voit pas le bouton ; le médecin-chef le voit', async () => {
+    loginAs({ ...SAGE_FEMME, userId: 'u-autre' })
+    service.getDelivery.mockResolvedValue(deliveryDetail({ ...CLOSED, discharge_destination: 'DECEASED' }, { newborns: [deadBaby()] }))
+    const { unmount } = render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/maternite/accouchements/d1'] })} />)
+    await screen.findByText('Rita Sage-femme')
+    expect(screen.queryByRole('button', { name: /Corriger le décès/ })).not.toBeInTheDocument()
+    unmount()
+    loginAs({ ...MEDECIN, roleCodes: ['MEDECIN_CHEF'] })
+    renderAt('/maternite/accouchements/d1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Corriger le décès de l’enfant 1/ }))
+    // Mère déclarée décédée : l'enfant ne peut pas être « avec sa mère ».
+    expect(within(screen.getByLabelText('Vrai devenir de l’enfant')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['', 'TRANSFERRED'])
+    expect(screen.getByRole('button', { name: /Corriger le décès de la mère/ })).toBeInTheDocument()
   })
 })

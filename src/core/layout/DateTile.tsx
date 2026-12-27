@@ -31,7 +31,7 @@ export function DateTile({ date, agenda = false }: { date?: Date; agenda?: boole
         active ? 'bg-(--tile) shadow-md' : 'bg-shell-tile hover:bg-shell-tile-hover'}`}>
       <span className="text-xl leading-none font-semibold">{day}</span>
       <span className="mt-0.5 text-[11.5px] leading-none">{month}</span>
-      <span className="mt-1 text-[11.5px] leading-none">agenda</span>
+      <span className="mt-1 text-[11.5px] leading-none">Agenda</span>
     </Link>
   )
 }

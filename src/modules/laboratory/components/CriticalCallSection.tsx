@@ -71,7 +71,7 @@ export function CriticalCallSection({ item, defaultName, canRecord }: {
           <fieldset disabled={record.isPending} className="grid gap-2 sm:grid-cols-2">
             <TextField label="Personne prévenue" value={name} maxLength={150} onChange={(e) => setName(e.target.value)} />
             <SelectField label="Comment" value={method} onChange={(e) => setMethod(e.target.value)} placeholder={null}
-              options={(Object.keys(CONTACT_METHOD_LABELS) as LabContactMethod[]).map((m) => ({ value: m, label: CONTACT_METHOD_LABELS[m] }))} />
+              options={(Object.keys(CONTACT_METHOD_LABELS) as LabContactMethod[]).map((m) => ({ value: m, label: CONTACT_METHOD_LABELS[m].charAt(0).toUpperCase() + CONTACT_METHOD_LABELS[m].slice(1) }))} />
             <label className="block text-sm">
               <span className="mb-1 block font-semibold text-(--mod)">Heure de l’appel, si ce n’est pas maintenant</span>
               <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)}

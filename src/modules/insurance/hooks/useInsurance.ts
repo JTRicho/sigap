@@ -8,6 +8,22 @@ export const insuranceKeys = {
   cards: (patientId: string) => ['insurance', 'cards', patientId] as const,
 }
 
+/** N° de police comparé sans espaces, tirets ni casse (comme la base). */
+export function policyKey(policyNumber: string): string {
+  return policyNumber.toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+/** Taux d'une police déjà connue (lus quand l'accueil quitte le champ « N° de police »). */
+export function usePolicyRates(insurerId: string, policyNumber: string) {
+  const key = policyNumber.trim()
+  return useQuery({
+    queryKey: ['insurance', 'policy', insurerId, policyKey(key)],
+    queryFn: () => service.getPolicyRates(insurerId, key),
+    enabled: insurerId !== '' && key !== '',
+    staleTime: 60_000,
+  })
+}
+
 export function useInsurers(enabled = true) {
   return useQuery({ queryKey: insuranceKeys.insurers, queryFn: service.listInsurers, enabled })
 }

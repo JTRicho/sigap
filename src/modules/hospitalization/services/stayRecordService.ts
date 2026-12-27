@@ -1,5 +1,6 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
+import type { DeathCorrectionResult } from '../components/deathCorrectionRules'
 import type { Discharge, DischargeType, NursingNote, StayRecord, Visit } from '../types'
 import type { Versioned } from './hospitalizationService'
 
@@ -105,6 +106,25 @@ export async function revokeDischarge(a: Versioned, reason: string): Promise<voi
     p_admission_id: a.id, p_expected_updated_at: a.updatedAt, p_reason: reason,
   })
   if (error) throw toServiceError(error)
+}
+
+/** Décès déclaré par erreur : les autres champs seulement si le patient a déjà quitté son lit. */
+export async function correctDeath(a: Versioned, input: DischargeCorrection): Promise<DeathCorrectionResult> {
+  const { data, error } = await getSupabase().rpc('correct_discharge_death', {
+    p_admission_id: a.id, p_expected_updated_at: a.updatedAt, p_reason: input.reason, p_discharge_type: opt(input.outcome),
+    p_final_diagnosis: opt(input.diagnosis), p_summary: opt(input.summary), p_follow_up_instructions: opt(input.followUp),
+    p_destination: opt(input.destination),
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as DeathCorrectionResult
+}
+export interface DischargeCorrection {
+  reason: string
+  outcome: string
+  destination: string
+  diagnosis: string
+  summary: string
+  followUp: string
 }
 
 export async function confirmDeparture(a: Versioned, at?: string): Promise<void> {
