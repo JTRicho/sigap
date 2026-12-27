@@ -7,7 +7,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName } from '../components/patientDisplay'
-import { hiddenGroups } from '../export/content'
+import { missingGroups } from '../components/timelineDisplay'
 import { EXPORT_FORMAT_LABELS, EXPORT_REASON_LABELS, type ExportFormat, type ExportReason } from '../export/exportTypes'
 import { useExportRecord, useExports } from '../hooks/useExport'
 import { usePatient } from '../hooks/usePatients'
@@ -54,7 +54,7 @@ function ExportForm({ patientId }: { patientId: string }) {
   const [recipient, setRecipient] = useState('')
   const exportRecord = useExportRecord(patientId)
   const patient = data?.patient
-  const hidden = hiddenGroups((code) => user?.permissions.includes(code) ?? false)
+  const hidden = missingGroups((code) => user?.permissions.includes(code) ?? false)
 
   function submit(e: FormEvent) {
     e.preventDefault()

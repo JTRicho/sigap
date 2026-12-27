@@ -1,3 +1,4 @@
+import type { SheetCare } from '@/modules/consultations/types'
 import type { CareOrder } from '@/modules/hospitalization/types'
 import type { MedicalSummary } from '../medicalTypes'
 import type { Addendum, PrescribedItem, TimelineEvent } from '../timelineTypes'
@@ -34,10 +35,16 @@ export interface ExportData {
 
 export interface ExportConsultation {
   id: string; number: string; at: string; status: 'SIGNED' | 'ABANDONED'; doctor: string | null; doctor_id: string
-  reason: string | null; notes: string | null; plan: string | null; follow_up_date: string | null; abandon_reason: string | null
+  reason: string | null; history: string | null; notes: string | null; plan: string | null; follow_up_date: string | null; abandon_reason: string | null
   diagnoses: { id: string; label: string | null; code: string | null; system: string | null; type: string; notes: string | null }[]
   addenda: Addendum[]
+  cares: ExportConsultationCare[]
 }
+/** Soin prescrit en consultation ; `done` : séances déjà faites. */
+export type ExportConsultationCare = Pick<SheetCare,
+  'id' | 'care_type' | 'label' | 'dose' | 'route' | 'instructions' | 'sessions_planned' | 'interval_hours' | 'starts_on' | 'status'
+  | 'activated_at' | 'stopped_at' | 'stop_reason'>
+  & { doctor: string | null; doctor_id: string; done: number; last_done_at: string | null }
 export interface ExportPrescription {
   id: string; number: string; at: string; consultation_id: string; doctor: string | null; doctor_id: string; instructions: string | null
   items: (PrescribedItem & { id: string; atc_code: string | null })[]

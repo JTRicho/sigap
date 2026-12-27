@@ -7,7 +7,7 @@ import { pendingText, prescribedText } from '../components/timelineDisplay'
 import { ALLERGY_SEVERITIES } from '../medicalTypes'
 import { MARITAL_STATUS_LABELS } from '../types'
 import {
-  bloodGroup, buildSections, careText, consultationBlocks, imagingBlocks, labBlocks, limits, ongoingPregnancies, pendingEmergencyCares, stayBlocks, summaryBlocks, surgeryBlocks,
+  bloodGroup, buildSections, careText, consultationBlocks, consultationCareText, imagingBlocks, isInterrupted, labBlocks, limits, noTreatmentReason, ongoingPregnancies, openConsultationCares, pendingEmergencyCares, stayBlocks, summaryBlocks, surgeryBlocks,
   type Block, type Section, type SectionKey,
 } from './content'
 import type { ExportLabResult, ExportSource } from './exportTypes'
@@ -62,6 +62,8 @@ const coded = (system: string, code: string, display?: string) => ({ coding: [{ 
 const profile = (name: string) => ({ profile: [`${IPS}${name}-uv-ips`] })
 const cim10 = (label: string | null, code: string | null) => concept(label, ICD10, code)
 const category = (code: string, system = 'observation-category') => [coded(`${TERMINOLOGY}${system}`, code)]
+
+const isDrug = (c: { care_type: string }) => c.care_type === 'MEDICATION' || c.care_type === 'INFUSION'
 
 export function buildBundle(source: ExportSource, newId: () => string = () => crypto.randomUUID()): FhirBundle {
   const { patient, contact, summary, data, events } = source
@@ -165,17 +167,25 @@ export function buildBundle(source: ExportSource, newId: () => string = () => cr
     ...(t.started_on ? { effectivePeriod: { start: t.started_on } } : { _effectiveDateTime: UNKNOWN }),
     reasonCode: t.reason ? [{ text: t.reason }] : [], dosage: t.posology ? [{ text: t.posology }] : [],
   }))
-  for (const c of data.active_cares.filter((k) => k.care_type === 'MEDICATION' || k.care_type === 'INFUSION')) {
+  for (const c of data.active_cares.filter(isDrug)) {
     medications.push(add(c.id, {
       resourceType: 'MedicationRequest', meta: profile('MedicationRequest'), status: 'active', intent: 'order',
       medicationCodeableConcept: { text: c.label }, subject, authoredOn: c.start_at, requester: practitioner(c.doctor_id, c.doctor),
       dosageInstruction: [{ text: careText(c), timing: c.schedule_type === 'ONCE' ? undefined : { repeat: { boundsPeriod: { start: c.start_at, end: c.end_at } } } }],
     }))
   }
-  pendingEmergencyCares(events).forEach((c) => medications.push(add(newId(), {
+  // Un pansement ou une surveillance se lit dans le texte : ce n'est pas un médicament.
+  pendingEmergencyCares(events).filter(isDrug).forEach((c) => medications.push(add(newId(), {
     resourceType: 'MedicationRequest', meta: profile('MedicationRequest'), status: 'active', intent: 'order',
     medicationCodeableConcept: { text: c.label }, subject, dosageInstruction: [{ text: pendingText(c) }], note: [{ text: 'Prescrit aux urgences, pas encore fait.' }],
   })))
+  for (const c of openConsultationCares(source).filter(isDrug)) {
+    medications.push(add(c.id, {
+      resourceType: 'MedicationRequest', meta: profile('MedicationRequest'), status: isInterrupted(c, data.generated_at) ? 'unknown' : 'active', intent: 'order',
+      medicationCodeableConcept: { text: c.label }, subject, authoredOn: c.activated_at, requester: practitioner(c.doctor_id, c.doctor),
+      dosageInstruction: [{ text: consultationCareText(c) }],
+    }))
+  }
   const prescriptions = data.prescriptions.flatMap((p) => p.items.map((i) => add(i.id, {
     // « unknown » : la clinique ne sait pas si le patient suit encore cette ordonnance.
     resourceType: 'MedicationRequest', meta: profile('MedicationRequest'), status: 'unknown', intent: 'order',
@@ -330,7 +340,8 @@ export function buildBundle(source: ExportSource, newId: () => string = () => cr
       ...(contents.pregnancy ? [from('pregnancy', '10162-6', pregnancies)] : []),
       // Ces trois rubriques sont obligatoires : sans fiche, la norme veut une raison.
       from('allergies', '48765-2', allergies, 'UNKNOWN'),
-      from('treatments', '10160-0', medications, 'UNKNOWN'),
+      // Un pansement en cours n'est pas un médicament : la raison du vide ne porte que sur les médicaments.
+      part(contents.treatments.title, '10160-0', contents.treatments.blocks, medications, noTreatmentReason(source)),
       // La rubrique lisible reprend TOUS les antécédents, avec ce qui est écrit dans d'autres documents.
       part('Problèmes de santé et antécédents', '11450-4', contents.history.blocks, history.problems, contents.history.empty ?? 'UNKNOWN'),
       ...optional('Antécédents passés', '11348-0', history.past, (h) => h.category === 'OBSTETRIC' || (h.category === 'MEDICAL' && h.status !== 'ACTIVE')),

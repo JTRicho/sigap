@@ -157,7 +157,7 @@ export function PatientRecordPage() {
           )}
           {show('traitements') && (
             <>
-              {canViewMedical && <CurrentTreatments patientId={patient.id} />}
+              {canViewMedical && <CurrentTreatments key={patient.id} patientId={patient.id} patientName={patientFullName(patient)} />}
               <PharmacyRequestsCard patientId={patient.id} deceased={deceased} />
               <PharmacyAdministrationsCard patientId={patient.id} deceased={deceased} />
             </>

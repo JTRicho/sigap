@@ -32,6 +32,8 @@ function useWrite<V>(write: (v: V) => Promise<void>) {
     onSuccess: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: ['careSheet'] }),
       queryClient.invalidateQueries({ queryKey: ['pharmacy'] }),
+      // La chronologie du dossier montre les séances.
+      queryClient.invalidateQueries({ queryKey: ['patients', 'timeline'] }),
     ]),
     // Écran dépassé (un collègue a noté, le médecin a arrêté) : on relit.
     onError: () => queryClient.invalidateQueries({ queryKey: ['careSheet'] }),

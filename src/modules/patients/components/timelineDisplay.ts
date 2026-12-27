@@ -22,6 +22,8 @@ export interface TimelineGroup {
   kinds: TimelineKind[]
   /** Un de ces droits suffit pour y lire quelque chose (la base décide ligne par ligne). */
   anyOf: string[]
+  /** Sources lues avec des droits différents : ce qui manque est nommé, même si le reste se lit. */
+  parts?: { label: string; permission: string }[]
 }
 export const TIMELINE_GROUPS: TimelineGroup[] = [
   { key: 'consultations', label: 'Consultations', kinds: ['CONSULTATION'], anyOf: ['consultation.view'] },
@@ -33,13 +35,21 @@ export const TIMELINE_GROUPS: TimelineGroup[] = [
   { key: 'bloc', label: 'Bloc opératoire', kinds: ['SURGERY'], anyOf: ['surgery.view'] },
   { key: 'maternite', label: 'Maternité', kinds: ['PREGNANCY', 'ANTENATAL', 'PREGNANCY_END', 'DELIVERY', 'BIRTH'], anyOf: ['maternity.view'] },
   {
-    key: 'soins', label: 'Soins', kinds: ['CARE'], anyOf: ['hospitalization.view_record', 'emergency.view_record'],
+    key: 'soins', label: 'Soins', kinds: ['CARE'], anyOf: ['consultation.view', 'hospitalization.view_record', 'emergency.view_record'],
+    parts: [
+      { label: 'Soins prescrits en consultation', permission: 'consultation.view' }, { label: 'Soins d’hospitalisation', permission: 'hospitalization.view_record' },
+      { label: 'Soins des urgences', permission: 'emergency.view_record' },
+    ],
   },
   {
     key: 'produits', label: 'Produits donnés', kinds: ['MEDICATION'], anyOf: ['pharmacy.administer', 'pharmacy.dispense', 'pharmacy.view'],
   },
   { key: 'constantes', label: 'Constantes', kinds: ['VITALS'], anyOf: ['vitals.view'] },
 ]
+
+/** Rubriques, ou parties de rubrique, qui ne passent pas ce contrôle de droit. */
+export const missingGroups = (can: (permission: string) => boolean): string[] => TIMELINE_GROUPS.flatMap((g) =>
+  !g.anyOf.some(can) ? [g.label] : (g.parts ?? []).filter((p) => !can(p.permission)).map((p) => p.label))
 
 export interface EventText {
   title: string
@@ -82,7 +92,7 @@ function newbornText(n: { sex: string; outcome: string; weight_g: number | null 
 function careText(i: TimelineDetails['CARE']['items'][number]): string {
   const counts = [i.done > 0 && `fait ${i.done} fois`, i.not_done > 0 && `non fait ${i.not_done} fois`].filter(Boolean).join(', ')
   const remarks = (i.remarks ?? []).map((r) =>
-    ` ; ${formatDayTime(r.at).split(' ').at(-1)} : ${[r.result, r.not_done_reason && `non fait, ${r.not_done_reason}`, r.note].filter(Boolean).join(', ')}`)
+    ` ; ${formatDayTime(r.at).split(' ').at(-1)} : ${[r.result, r.not_done_reason && `non fait, ${r.not_done_reason}`, r.products && `produit donné : ${r.products}`, r.note].filter(Boolean).join(', ')}`)
   return `${i.label}${i.dose ? ` ${i.dose}` : ''} : ${counts}${remarks.join('')}`
 }
 
@@ -310,8 +320,8 @@ export function describeEvent(e: TimelineEvent, here: string): EventText {
       }
     case 'CARE':
       return {
-        title: e.status === 'EMERGENCY' ? 'Soins aux urgences' : 'Soins d’hospitalisation',
-        to: e.status === 'EMERGENCY' ? recordPath(e.ref_id) : stayPath(e.ref_id), lines: e.details.items.map(careText),
+        title: e.status === 'EMERGENCY' ? 'Soins aux urgences' : e.status === 'CONSULTATION' ? 'Soins prescrits en consultation' : 'Soins d’hospitalisation',
+        to: e.status === 'EMERGENCY' ? recordPath(e.ref_id) : e.status === 'CONSULTATION' ? `/consultations/${e.ref_id}` : stayPath(e.ref_id), lines: e.details.items.map(careText),
       }
     case 'MEDICATION':
       return {

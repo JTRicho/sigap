@@ -7,7 +7,7 @@ import { CARE_LABELS, SOURCE_LABELS } from '@/modules/hospitalization/components
 import { Notice, StaleNotice, WriteError } from '@/modules/hospitalization/components/Parts'
 import { useMarkSessionError, usePatientCares, useStopCare } from '../hooks/useCareSheet'
 import type { CareSession, SheetCare } from '../types'
-import { careText, doneCount, dueText, isOpen, nextDue, rhythmText } from './careSheetDisplay'
+import { careText, doneCount, dueText, isOpen, lastDone, nextDue, rhythmText } from './careSheetDisplay'
 import { NoteSessionForm } from './NoteSessionForm'
 
 /** Arrêter un soin, ou signaler une séance notée par erreur : un motif, puis l'envoi. */
@@ -91,7 +91,7 @@ function CareLine({ care: c, patientName, onDone, onHold }: {
           <p className="text-xs text-slate-600">
             Prescrit le {formatDayTime(c.activated_at as string)} par {c.orderedByName ?? '—'} · {count} sur {c.sessions_planned} fait{count > 1 ? 's' : ''}
           </p>
-          {open && <p className="text-sm font-medium text-slate-900">Prochaine séance : {dueText(nextDue(c), c.interval_hours, formatDayTime)}</p>}
+          {open && <p className="text-sm font-medium text-slate-900">Prochaine séance : {dueText(nextDue(c, lastDone(c)), c.interval_hours, formatDayTime)}</p>}
           {c.instructions && <p className="text-sm text-slate-700">Consignes : {c.instructions}</p>}
           {c.status === 'STOPPED' && (
             <p className="text-sm font-medium text-amber-900">Arrêté le {formatDayTime(c.stopped_at as string)} par {c.stoppedByName ?? '—'} : {c.stop_reason}</p>
