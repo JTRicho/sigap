@@ -193,10 +193,10 @@ describe('session de caisse', () => {
     service.listSessionPayments.mockResolvedValue([
       { id: 'y1', payment_number: 'PAY-2026-000001', amount: 7000, status: 'COMPLETED', paid_at: '2026-12-13T08:00:00Z', received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null,
         method_name: 'Espèces', method_type: 'CASH', patient_name: 'DOSSOU Jean-Marc', invoice_id: 'i1',
-        invoice_number: 'FAC-2026-000001' },
+        invoice_number: 'FAC-2026-000001', invoice_cancelled: false },
       { id: 'y2', payment_number: 'PAY-2026-000002', amount: 3000, status: 'COMPLETED', paid_at: '2026-12-13T08:10:00Z', received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null,
         method_name: 'MTN Mobile Money', method_type: 'MOBILE_MONEY', patient_name: 'AGOSSOU Rachidatou', invoice_id: 'i2',
-        invoice_number: 'FAC-2026-000002' },
+        invoice_number: 'FAC-2026-000002', invoice_cancelled: false },
     ])
     service.closeSession.mockResolvedValue({ ...SESSION, status: 'CLOSED', cash_difference: -500 })
     renderAt('/caisse')
@@ -580,8 +580,8 @@ describe('dispense de paiement à la caisse', () => {
     await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '2000')
     await userEvent.click(screen.getByRole('button', { name: /Encaisser 2.000 FCFA et envoyer à : Consultation/ }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i9'))
-    expect(service.payInvoiceBalance).toHaveBeenCalledWith({ invoiceId: 'i9', paymentMethodId: 'm1', amountReceived: 2000,
-      reference: undefined, ticketId: 't1' })
+    expect(service.payInvoiceBalance.mock.calls[0][0]).toMatchObject({ invoiceId: 'i9', paymentMethodId: 'm1', amountReceived: 2000,
+      reference: undefined, ticketId: 't1', expectedBalance: 2000, installment: undefined, requestId: expect.any(String) })
   })
 
   it('passage impossible à terminer : encaisse sans toucher à la file', async () => {
@@ -643,7 +643,7 @@ const FORFAIT = { ...item('c9', 'CHIR-APPEND', 'Forfait appendicectomie', 200000
 const TO_BILL: SurgeryToBill = {
   surgery_id: 'sg1', surgery_number: 'INT-2026-000001', status: 'SCHEDULED', planned_start_at: '2026-12-15T07:00:00Z',
   patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc', service_id: 'c9',
-  service_name: 'Forfait appendicectomie', unit_price: 200000, tax_rate: 0, service_active: true,
+  service_name: 'Forfait appendicectomie', unit_price: 200000, tax_rate: 0, service_active: true, interrupted: false,
 }
 
 describe('forfaits du bloc', () => {

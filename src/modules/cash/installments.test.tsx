@@ -46,7 +46,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listSurgeriesToBill: vi.fn(), listDeliveriesToBill: vi.fn(), listLabOrdersToBill: none(), listImagingOrdersToBill: none(),
     listStaysToBill: none(), listStaysToCheck: none(), listEmergenciesToBill: none(), listEmergenciesToCheck: none(),
     getForfaitAdvance: vi.fn(), billForfait: vi.fn(), listForfaitsToComplete: vi.fn(), listDeliveryAdvances: vi.fn(), takeDeliveryAdvance: vi.fn(),
-    listRefunds: vi.fn(), orderRefund: vi.fn(), cancelRefund: vi.fn(), payRefund: vi.fn(),
+    getAdvance: vi.fn(), listRefundsToOrder: vi.fn(async () => []), isMaternalDeath: vi.fn(async () => false), listRefunds: vi.fn(), orderRefund: vi.fn(), cancelRefund: vi.fn(), payRefund: vi.fn(),
   }
 })
 
@@ -110,6 +110,8 @@ beforeEach(() => {
   service.listForfaitsToComplete.mockResolvedValue([])
   service.listDeliveryAdvances.mockResolvedValue([])
   service.listRefunds.mockResolvedValue([])
+  service.listRefundsToOrder.mockResolvedValue([])
+  service.isMaternalDeath.mockResolvedValue(false)
   service.getReceipt.mockResolvedValue(null)
 })
 
@@ -214,9 +216,58 @@ describe('accueil de la caisse', () => {
   })
 })
 
+describe('après une coupure du réseau', () => {
+  it('renvoie la même saisie : l’avance n’est pas encaissée deux fois', async () => {
+    loginAs(CAISSIER)
+    service.listDeliveryAdvances.mockResolvedValueOnce([LABOR]).mockResolvedValue([{ ...LABOR, advance_paid: 15000 }])
+    service.takeDeliveryAdvance.mockRejectedValueOnce(new Error('Connexion perdue')).mockResolvedValueOnce({ id: 'y9', payment_number: 'PAY-9' })
+    renderAt('/caisse')
+    await userEvent.click(await screen.findByRole('button', { name: 'Encaisser une avance pour HOUNKPÈ Aïcha' }))
+    const form = screen.getByRole('form', { name: 'Avance de HOUNKPÈ Aïcha' })
+    await userEvent.type(within(form).getByLabelText(/^Avance versée aujourd’hui/), '10000')
+    await userEvent.type(within(form).getByLabelText('Montant remis (FCFA)'), '10000')
+    await userEvent.click(within(form).getByRole('button', { name: 'Encaisser l’avance' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Connexion perdue')
+    await userEvent.click(within(form).getByRole('button', { name: 'Encaisser l’avance' }))
+    expect(await screen.findByRole('link', { name: 'Imprimer le reçu PAY-9' })).toHaveAttribute('href', '/caisse/avances/y9')
+    const [first, second] = service.takeDeliveryAdvance.mock.calls.map(([input]) => input)
+    expect(second).toEqual(first)
+  })
+})
+
+describe('intervention annulée', () => {
+  it('la caisse n’encaisse pas le reste du forfait', async () => {
+    loginAs(CAISSIER)
+    service.listForfaitsToComplete.mockResolvedValue([{ invoice_id: 'i6', invoice_number: 'FAC-6', invoice_date: '2026-12-13', patient_id: 'p1', patient_name: 'DOSSOU Jean', patient_number: 'PAT-1',
+      service_name: 'Forfait appendicectomie', patient_amount: 200000, balance_due: 150000, surgery_cancelled: true }])
+    renderAt('/caisse')
+    expect(await screen.findByText(/Intervention annulée : n’encaissez rien/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Encaisser le reste/ })).not.toBeInTheDocument()
+  })
+
+  it('le directeur financier la trouve dans les remboursements', async () => {
+    loginAs(DF)
+    service.listRefundsToOrder.mockResolvedValue([{ invoice_id: 'i6', invoice_number: 'FAC-6', surgery_number: 'INT-1', patient_name: 'DOSSOU Jean', patient_number: 'PAT-1', paid: 50000 }])
+    renderAt('/finances/remboursements')
+    expect(await screen.findByRole('link', { name: /Ouvrir la facture.*FAC-6/ })).toHaveAttribute('href', '/caisse/recu/i6?retour=/finances/remboursements')
+  })
+})
+
+describe('reçu d’avance', () => {
+  it('montre la somme à déduire du forfait', async () => {
+    loginAs(CAISSIER)
+    service.getAdvance.mockResolvedValue({ number: 'PAY-9', status: 'COMPLETED', amount: 10000, amountReceived: 10000, changeGiven: 0, methodName: 'Espèces', reference: null,
+      paidAt: '2026-12-13T09:00:00Z', deliveryNumber: 'ACC-1', patient: { last_name: 'HOUNKPÈ', first_name: 'Aïcha', middle_name: null, patient_number: 'PAT-2' }, receivedByName: 'Bénédicte' })
+    renderAt('/caisse/avances/y9')
+    expect(await screen.findByText('À déduire du forfait d’accouchement')).toBeInTheDocument()
+    expect(flat(screen.getByText('Montant versé').nextElementSibling)).toBe('10 000 FCFA')
+  })
+})
+
 describe('accouchement : mère décédée', () => {
   it('garde la consigne de voir avec la direction', async () => {
     loginAs(CAISSIER)
+    service.isMaternalDeath.mockResolvedValue(true)
     vi.mocked(patientService).getPatient.mockResolvedValue({ patient: { ...PATIENT, status: 'DECEASED' }, contact: null })
     service.listDeliveriesToBill.mockResolvedValue([{ delivery_id: 'ac1', delivery_number: 'ACC-1', patient_id: 'p1', service_id: 'c9', service_active: true, extra_babies: 0 } as DeliveryToBill])
     renderAt('/caisse/facturer?patient=p1&accouchement=ac1')

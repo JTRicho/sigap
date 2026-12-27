@@ -64,6 +64,14 @@ export function useOrderDischarge() {
 export function useRevokeDischarge() {
   return useWrite((v: { admission: Versioned; reason: string }) => service.revokeDischarge(v.admission, v.reason))
 }
+export function useCorrectDeath() {
+  const queryClient = useQueryClient()
+  return useWrite(async (v: { admission: Versioned; input: service.DischargeCorrection }) => {
+    const result = await service.correctDeath(v.admission, v.input)
+    void queryClient.invalidateQueries({ queryKey: ['patients'] })
+    return result
+  })
+}
 export function useConfirmDeparture() {
   return useWrite((v: { admission: Versioned; at?: string }) => service.confirmDeparture(v.admission, v.at))
 }

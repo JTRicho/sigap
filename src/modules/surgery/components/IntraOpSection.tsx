@@ -3,6 +3,8 @@ import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
+import { CorrectedDeathNotice } from '@/modules/hospitalization/components/DeathCorrection'
+import { correctionMessage } from '@/modules/hospitalization/components/deathCorrectionRules'
 import { useAbortSurgery, useCompleteSafetyCheck, useCorrectDeath, useRecordTime, useStartSurgery } from '../hooks/useSurgery'
 import type { Destination, SafetyPhase, SurgeryDetail } from '../types'
 import { Notice, Section, TextAreaField } from './Parts'
@@ -278,9 +280,10 @@ export function DeathCorrectionPanel({ detail, canCorrect }: { detail: SurgeryDe
   const [formError, setFormError] = useState<string | null>(null)
   if (s.death_corrected_at) {
     return (
-      <Notice tone="info">
-        Décès déclaré par erreur, corrigé le {formatDayTime(s.death_corrected_at)} par {detail.deathCorrectedByName ?? '—'} : {s.death_correction_reason}
-      </Notice>
+      <>
+        {correct.data && <Notice tone="info">{correctionMessage(correct.data)}</Notice>}
+        <CorrectedDeathNotice row={s} name={detail.deathCorrectedByName} />
+      </>
     )
   }
   if (s.outcome_destination !== 'DECEASED' || !canCorrect) return null

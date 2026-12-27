@@ -6,7 +6,7 @@ import type {
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
   ActConsumptionRow, BatchReportRow, DashboardRow, InventoryReportRow, MovementReportRow, PatientConsumptionRow, ReceiptReportRow, ReportPeriod, ServiceIssueRow,
   Inventory, InventoryCountInput, InventoryDetail, InventoryLine, InventoryRow, StartInventoryInput,
-  ReceiptDetail, ReceiptInput, ReceiptLineInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow,
+  ReceiptDetail, ReceiptInput, ReceiptLineInput, ReceiptRow, Responsible, ResponsibleRow, StockExitInput, StockRow, SupplierInput, SupplierRow, SupplierWithApprovers,
 } from '../types'
 
 /** État du stock de l'établissement : un produit par ligne, avec ses alertes. */
@@ -126,12 +126,45 @@ export async function setExpiryAlertDays(days: number): Promise<void> {
 }
 
 /** Fournisseurs de produits de santé ; les autres fournisseurs sont tenus par les achats. */
-export async function listSuppliers(): Promise<SupplierRow[]> {
+export async function listSuppliers(): Promise<SupplierWithApprovers[]> {
   const { data, error } = await getSupabase()
     .from('pharmacy_suppliers')
-    .select('*')
+    .select('*, first_approver:profiles!pharmacy_suppliers_first_approved_by_fkey(display_name), approver:profiles!pharmacy_suppliers_approved_by_fkey(display_name)')
     .eq('supplies_health_products', true)
     .order('name')
+  if (error) throw toServiceError(error)
+  return data.map(({ first_approver, approver, ...s }) => ({
+    ...(s as SupplierRow),
+    first_approver_name: first_approver?.display_name ?? null,
+    approver_name: approver?.display_name ?? null,
+  }))
+}
+
+/** Premier accord : le médecin-chef agrée (ou renouvelle) avec le numéro d'agrément et sa date de fin. */
+export async function approveSupplier(input: { id: string; reference: string; expiresOn: string; expectedUpdatedAt: string }): Promise<SupplierRow> {
+  const { data, error } = await getSupabase().rpc('approve_pharmacy_supplier', {
+    p_id: input.id, p_authorization_reference: input.reference.trim(), p_authorization_expires_on: input.expiresOn,
+    p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Second accord du directeur (confirm), ou renvoi du dossier avec un motif. */
+export async function decideSupplier(input: { id: string; confirm: boolean; reason?: string; expectedUpdatedAt: string }): Promise<SupplierRow> {
+  const { data, error } = await getSupabase().rpc('decide_pharmacy_supplier', {
+    p_id: input.id, p_confirm: input.confirm, p_reason: input.confirm ? undefined : opt(input.reason ?? ''),
+    p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Suspension par le médecin-chef ou le directeur. */
+export async function suspendSupplier(input: { id: string; reason: string; expectedUpdatedAt: string }): Promise<SupplierRow> {
+  const { data, error } = await getSupabase().rpc('suspend_pharmacy_supplier', {
+    p_id: input.id, p_reason: input.reason.trim(), p_expected_updated_at: input.expectedUpdatedAt,
+  })
   if (error) throw toServiceError(error)
   return data
 }

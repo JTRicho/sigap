@@ -134,7 +134,7 @@ describe('demandes des services', () => {
   it('le médecin ne voit ni le stock ni les fournisseurs', async () => {
     loginAs(MEDECIN)
     renderAt('/pharmacie/fournisseurs')
-    expect(await screen.findByText(/ne donne pas accès au stock de la pharmacie/)).toBeInTheDocument()
+    expect(await screen.findByText(/ne donne pas accès aux fournisseurs de la pharmacie/)).toBeInTheDocument()
   })
 
   it('demande pour un patient depuis son dossier', async () => {

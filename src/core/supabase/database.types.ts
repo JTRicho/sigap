@@ -2075,14 +2075,14 @@ isOneToOne: false
                   ]
                 },"deliveries": {
                   Row: {
-                    "admission_notes": string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml": number | null,"cancel_reason": string | null,"cancel_type": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"complications": string | null,"created_at": string,"created_by": string | null,"delivered_at": string | null,"delivered_by": string | null,"delivery_mode": string | null,"delivery_notes": string | null,"delivery_number": string,"delivery_room_id": string | null,"discharge_destination": string | null,"discharge_notes": string | null,"discharged_at": string | null,"discharged_by": string | null,"facility_id": string,"gestational_age_weeks": number | null,"id": string,"labor_started_at": string | null,"organization_id": string,"oxytocin_given": boolean | null,"patient_id": string,"perineum": string | null,"place_of_birth": string | null,"placenta_complete": boolean | null,"pregnancy_from_facility_id": string | null,"pregnancy_from_referent_id": string | null,"pregnancy_id": string,"recorded_at": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
+                    "admission_notes": string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml": number | null,"cancel_reason": string | null,"cancel_type": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"complications": string | null,"created_at": string,"created_by": string | null,"death_corrected_at": string | null,"death_corrected_by": string | null,"death_correction_reason": string | null,"delivered_at": string | null,"delivered_by": string | null,"delivery_mode": string | null,"delivery_notes": string | null,"delivery_number": string,"delivery_room_id": string | null,"discharge_destination": string | null,"discharge_notes": string | null,"discharged_at": string | null,"discharged_by": string | null,"facility_id": string,"gestational_age_weeks": number | null,"id": string,"labor_started_at": string | null,"organization_id": string,"oxytocin_given": boolean | null,"patient_id": string,"perineum": string | null,"place_of_birth": string | null,"placenta_complete": boolean | null,"pregnancy_from_facility_id": string | null,"pregnancy_from_referent_id": string | null,"pregnancy_id": string,"recorded_at": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_notes"?: string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml"?: number | null,"cancel_reason"?: string | null,"cancel_type"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivered_at"?: string | null,"delivered_by"?: string | null,"delivery_mode"?: string | null,"delivery_notes"?: string | null,"delivery_number": string,"delivery_room_id"?: string | null,"discharge_destination"?: string | null,"discharge_notes"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"facility_id": string,"gestational_age_weeks"?: number | null,"id"?: string,"labor_started_at"?: string | null,"organization_id": string,"oxytocin_given"?: boolean | null,"patient_id": string,"perineum"?: string | null,"place_of_birth"?: string | null,"placenta_complete"?: boolean | null,"pregnancy_from_facility_id"?: string | null,"pregnancy_from_referent_id"?: string | null,"pregnancy_id": string,"recorded_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_notes"?: string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml"?: number | null,"cancel_reason"?: string | null,"cancel_type"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"death_corrected_at"?: string | null,"death_corrected_by"?: string | null,"death_correction_reason"?: string | null,"delivered_at"?: string | null,"delivered_by"?: string | null,"delivery_mode"?: string | null,"delivery_notes"?: string | null,"delivery_number": string,"delivery_room_id"?: string | null,"discharge_destination"?: string | null,"discharge_notes"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"facility_id": string,"gestational_age_weeks"?: number | null,"id"?: string,"labor_started_at"?: string | null,"organization_id": string,"oxytocin_given"?: boolean | null,"patient_id": string,"perineum"?: string | null,"place_of_birth"?: string | null,"placenta_complete"?: boolean | null,"pregnancy_from_facility_id"?: string | null,"pregnancy_from_referent_id"?: string | null,"pregnancy_id": string,"recorded_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admission_notes"?: string | null,"admitted_at"?: string,"admitted_by"?: string,"blood_loss_ml"?: number | null,"cancel_reason"?: string | null,"cancel_type"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivered_at"?: string | null,"delivered_by"?: string | null,"delivery_mode"?: string | null,"delivery_notes"?: string | null,"delivery_number"?: string,"delivery_room_id"?: string | null,"discharge_destination"?: string | null,"discharge_notes"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"facility_id"?: string,"gestational_age_weeks"?: number | null,"id"?: string,"labor_started_at"?: string | null,"organization_id"?: string,"oxytocin_given"?: boolean | null,"patient_id"?: string,"perineum"?: string | null,"place_of_birth"?: string | null,"placenta_complete"?: boolean | null,"pregnancy_from_facility_id"?: string | null,"pregnancy_from_referent_id"?: string | null,"pregnancy_id"?: string,"recorded_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_notes"?: string | null,"admitted_at"?: string,"admitted_by"?: string,"blood_loss_ml"?: number | null,"cancel_reason"?: string | null,"cancel_type"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"death_corrected_at"?: string | null,"death_corrected_by"?: string | null,"death_correction_reason"?: string | null,"delivered_at"?: string | null,"delivered_by"?: string | null,"delivery_mode"?: string | null,"delivery_notes"?: string | null,"delivery_number"?: string,"delivery_room_id"?: string | null,"discharge_destination"?: string | null,"discharge_notes"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"facility_id"?: string,"gestational_age_weeks"?: number | null,"id"?: string,"labor_started_at"?: string | null,"organization_id"?: string,"oxytocin_given"?: boolean | null,"patient_id"?: string,"perineum"?: string | null,"place_of_birth"?: string | null,"placenta_complete"?: boolean | null,"pregnancy_from_facility_id"?: string | null,"pregnancy_from_referent_id"?: string | null,"pregnancy_id"?: string,"recorded_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -2094,6 +2094,12 @@ isOneToOne: false
     },{
       foreignKeyName: "deliveries_cancelled_by_fkey"
       columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "deliveries_death_corrected_by_fkey"
+      columns: ["death_corrected_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -2529,14 +2535,14 @@ isOneToOne: false
                   ]
                 },"emergency_visits": {
                   Row: {
-                    "accompanied_by": string | null,"admission_id": string | null,"allergies": string | null,"arrival_mode": string,"arrived_at": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"care_started_at": string | null,"care_started_by": string | null,"client_request_id": string | null,"created_at": string,"created_by": string | null,"departed_at": string | null,"departed_by": string | null,"destination": string | null,"died_at": string | null,"encounter_id": string,"facility_id": string,"id": string,"identity_pending": boolean,"location": string | null,"observation_since": string | null,"organization_id": string,"outcome": string | null,"outcome_at": string | null,"outcome_by": string | null,"outcome_notes": string | null,"patient_id": string,"previous_encounter_ids": (string)[],"previous_priority": string | null,"reason": string,"registered_by": string,"resumed_encounter": boolean,"revoke_reason": string | null,"status": string,"triage_level": number | null,"triaged_at": string | null,"updated_at": string,"updated_by": string | null,"visit_number": string,"withdrawn_ticket_id": string | null
+                    "accompanied_by": string | null,"admission_id": string | null,"allergies": string | null,"arrival_mode": string,"arrived_at": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"care_started_at": string | null,"care_started_by": string | null,"client_request_id": string | null,"created_at": string,"created_by": string | null,"death_corrected_at": string | null,"death_corrected_by": string | null,"death_correction_reason": string | null,"departed_at": string | null,"departed_by": string | null,"destination": string | null,"died_at": string | null,"encounter_id": string,"facility_id": string,"id": string,"identity_pending": boolean,"location": string | null,"observation_since": string | null,"organization_id": string,"outcome": string | null,"outcome_at": string | null,"outcome_by": string | null,"outcome_notes": string | null,"patient_id": string,"previous_encounter_ids": (string)[],"previous_priority": string | null,"reason": string,"registered_by": string,"resumed_encounter": boolean,"revoke_reason": string | null,"status": string,"triage_level": number | null,"triaged_at": string | null,"updated_at": string,"updated_by": string | null,"visit_number": string,"withdrawn_ticket_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "accompanied_by"?: string | null,"admission_id"?: string | null,"allergies"?: string | null,"arrival_mode": string,"arrived_at": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"care_started_at"?: string | null,"care_started_by"?: string | null,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"departed_at"?: string | null,"departed_by"?: string | null,"destination"?: string | null,"died_at"?: string | null,"encounter_id": string,"facility_id": string,"id"?: string,"identity_pending"?: boolean,"location"?: string | null,"observation_since"?: string | null,"organization_id": string,"outcome"?: string | null,"outcome_at"?: string | null,"outcome_by"?: string | null,"outcome_notes"?: string | null,"patient_id": string,"previous_encounter_ids"?: (string)[],"previous_priority"?: string | null,"reason": string,"registered_by": string,"resumed_encounter"?: boolean,"revoke_reason"?: string | null,"status"?: string,"triage_level"?: number | null,"triaged_at"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"visit_number": string,"withdrawn_ticket_id"?: string | null
+                    "accompanied_by"?: string | null,"admission_id"?: string | null,"allergies"?: string | null,"arrival_mode": string,"arrived_at": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"care_started_at"?: string | null,"care_started_by"?: string | null,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"death_corrected_at"?: string | null,"death_corrected_by"?: string | null,"death_correction_reason"?: string | null,"departed_at"?: string | null,"departed_by"?: string | null,"destination"?: string | null,"died_at"?: string | null,"encounter_id": string,"facility_id": string,"id"?: string,"identity_pending"?: boolean,"location"?: string | null,"observation_since"?: string | null,"organization_id": string,"outcome"?: string | null,"outcome_at"?: string | null,"outcome_by"?: string | null,"outcome_notes"?: string | null,"patient_id": string,"previous_encounter_ids"?: (string)[],"previous_priority"?: string | null,"reason": string,"registered_by": string,"resumed_encounter"?: boolean,"revoke_reason"?: string | null,"status"?: string,"triage_level"?: number | null,"triaged_at"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"visit_number": string,"withdrawn_ticket_id"?: string | null
                   }
                   Update: {
-                    "accompanied_by"?: string | null,"admission_id"?: string | null,"allergies"?: string | null,"arrival_mode"?: string,"arrived_at"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"care_started_at"?: string | null,"care_started_by"?: string | null,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"departed_at"?: string | null,"departed_by"?: string | null,"destination"?: string | null,"died_at"?: string | null,"encounter_id"?: string,"facility_id"?: string,"id"?: string,"identity_pending"?: boolean,"location"?: string | null,"observation_since"?: string | null,"organization_id"?: string,"outcome"?: string | null,"outcome_at"?: string | null,"outcome_by"?: string | null,"outcome_notes"?: string | null,"patient_id"?: string,"previous_encounter_ids"?: (string)[],"previous_priority"?: string | null,"reason"?: string,"registered_by"?: string,"resumed_encounter"?: boolean,"revoke_reason"?: string | null,"status"?: string,"triage_level"?: number | null,"triaged_at"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"visit_number"?: string,"withdrawn_ticket_id"?: string | null
+                    "accompanied_by"?: string | null,"admission_id"?: string | null,"allergies"?: string | null,"arrival_mode"?: string,"arrived_at"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"care_started_at"?: string | null,"care_started_by"?: string | null,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"death_corrected_at"?: string | null,"death_corrected_by"?: string | null,"death_correction_reason"?: string | null,"departed_at"?: string | null,"departed_by"?: string | null,"destination"?: string | null,"died_at"?: string | null,"encounter_id"?: string,"facility_id"?: string,"id"?: string,"identity_pending"?: boolean,"location"?: string | null,"observation_since"?: string | null,"organization_id"?: string,"outcome"?: string | null,"outcome_at"?: string | null,"outcome_by"?: string | null,"outcome_notes"?: string | null,"patient_id"?: string,"previous_encounter_ids"?: (string)[],"previous_priority"?: string | null,"reason"?: string,"registered_by"?: string,"resumed_encounter"?: boolean,"revoke_reason"?: string | null,"status"?: string,"triage_level"?: number | null,"triaged_at"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"visit_number"?: string,"withdrawn_ticket_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -2554,6 +2560,12 @@ isOneToOne: false
     },{
       foreignKeyName: "emergency_visits_care_started_by_fkey"
       columns: ["care_started_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emergency_visits_death_corrected_by_fkey"
+      columns: ["death_corrected_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -4279,17 +4291,23 @@ isOneToOne: false
                   ]
                 },"newborns": {
                   Row: {
-                    "apgar_1": number | null,"apgar_10": number | null,"apgar_5": number | null,"birth_order": number,"birth_weight_g": number | null,"born_at": string,"created_at": string,"created_by": string | null,"delivery_id": string,"discharge_at": string | null,"discharge_outcome": string | null,"facility_id": string,"head_circumference_cm": number | null,"id": string,"length_cm": number | null,"notes": string | null,"organization_id": string,"outcome": string,"patient_id": string | null,"presentation": string | null,"resuscitation": boolean,"sex": string,"stillbirth_type": string | null,"updated_at": string,"updated_by": string | null
+                    "apgar_1": number | null,"apgar_10": number | null,"apgar_5": number | null,"birth_order": number,"birth_weight_g": number | null,"born_at": string,"created_at": string,"created_by": string | null,"death_corrected_at": string | null,"death_corrected_by": string | null,"death_correction_reason": string | null,"delivery_id": string,"discharge_at": string | null,"discharge_outcome": string | null,"facility_id": string,"head_circumference_cm": number | null,"id": string,"length_cm": number | null,"notes": string | null,"organization_id": string,"outcome": string,"patient_id": string | null,"presentation": string | null,"resuscitation": boolean,"sex": string,"stillbirth_type": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "apgar_1"?: number | null,"apgar_10"?: number | null,"apgar_5"?: number | null,"birth_order": number,"birth_weight_g"?: number | null,"born_at": string,"created_at"?: string,"created_by"?: string | null,"delivery_id": string,"discharge_at"?: string | null,"discharge_outcome"?: string | null,"facility_id": string,"head_circumference_cm"?: number | null,"id"?: string,"length_cm"?: number | null,"notes"?: string | null,"organization_id": string,"outcome": string,"patient_id"?: string | null,"presentation"?: string | null,"resuscitation"?: boolean,"sex": string,"stillbirth_type"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "apgar_1"?: number | null,"apgar_10"?: number | null,"apgar_5"?: number | null,"birth_order": number,"birth_weight_g"?: number | null,"born_at": string,"created_at"?: string,"created_by"?: string | null,"death_corrected_at"?: string | null,"death_corrected_by"?: string | null,"death_correction_reason"?: string | null,"delivery_id": string,"discharge_at"?: string | null,"discharge_outcome"?: string | null,"facility_id": string,"head_circumference_cm"?: number | null,"id"?: string,"length_cm"?: number | null,"notes"?: string | null,"organization_id": string,"outcome": string,"patient_id"?: string | null,"presentation"?: string | null,"resuscitation"?: boolean,"sex": string,"stillbirth_type"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "apgar_1"?: number | null,"apgar_10"?: number | null,"apgar_5"?: number | null,"birth_order"?: number,"birth_weight_g"?: number | null,"born_at"?: string,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string,"discharge_at"?: string | null,"discharge_outcome"?: string | null,"facility_id"?: string,"head_circumference_cm"?: number | null,"id"?: string,"length_cm"?: number | null,"notes"?: string | null,"organization_id"?: string,"outcome"?: string,"patient_id"?: string | null,"presentation"?: string | null,"resuscitation"?: boolean,"sex"?: string,"stillbirth_type"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "apgar_1"?: number | null,"apgar_10"?: number | null,"apgar_5"?: number | null,"birth_order"?: number,"birth_weight_g"?: number | null,"born_at"?: string,"created_at"?: string,"created_by"?: string | null,"death_corrected_at"?: string | null,"death_corrected_by"?: string | null,"death_correction_reason"?: string | null,"delivery_id"?: string,"discharge_at"?: string | null,"discharge_outcome"?: string | null,"facility_id"?: string,"head_circumference_cm"?: number | null,"id"?: string,"length_cm"?: number | null,"notes"?: string | null,"organization_id"?: string,"outcome"?: string,"patient_id"?: string | null,"presentation"?: string | null,"resuscitation"?: boolean,"sex"?: string,"stillbirth_type"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "newborns_death_corrected_by_fkey"
+      columns: ["death_corrected_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "newborns_delivery"
       columns: ["delivery_id","facility_id","organization_id"]
 isOneToOne: false
@@ -5743,19 +5761,25 @@ isOneToOne: false
                   ]
                 },"pharmacy_suppliers": {
                   Row: {
-                    "address": string | null,"approved_at": string | null,"approved_by": string | null,"authorization_expires_on": string | null,"authorization_reference": string | null,"contact_name": string | null,"contact_phone": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"name": string,"notes": string | null,"organization_id": string,"payment_days": number | null,"phone": string | null,"status": string,"status_reason": string | null,"supplier_type": string,"supplies_health_products": boolean,"tax_id": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"approved_at": string | null,"approved_by": string | null,"authorization_expires_on": string | null,"authorization_reference": string | null,"contact_name": string | null,"contact_phone": string | null,"created_at": string,"created_by": string | null,"email": string | null,"first_approved_at": string | null,"first_approved_by": string | null,"id": string,"name": string,"notes": string | null,"organization_id": string,"payment_days": number | null,"phone": string | null,"status": string,"status_reason": string | null,"supplier_type": string,"supplies_health_products": boolean,"tax_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"name": string,"notes"?: string | null,"organization_id": string,"payment_days"?: number | null,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type": string,"supplies_health_products"?: boolean,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"first_approved_at"?: string | null,"first_approved_by"?: string | null,"id"?: string,"name": string,"notes"?: string | null,"organization_id": string,"payment_days"?: number | null,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type": string,"supplies_health_products"?: boolean,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"name"?: string,"notes"?: string | null,"organization_id"?: string,"payment_days"?: number | null,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type"?: string,"supplies_health_products"?: boolean,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"first_approved_at"?: string | null,"first_approved_by"?: string | null,"id"?: string,"name"?: string,"notes"?: string | null,"organization_id"?: string,"payment_days"?: number | null,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type"?: string,"supplies_health_products"?: boolean,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "pharmacy_suppliers_approved_by_fkey"
       columns: ["approved_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pharmacy_suppliers_first_approved_by_fkey"
+      columns: ["first_approved_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -8005,6 +8029,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
 "id": string,
 "name": string,
 "notes": string | null,
@@ -8255,6 +8281,9 @@ isOneToOne: false
 "complications": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "delivered_at": string | null,
 "delivered_by": string | null,
 "delivery_mode": string | null,
@@ -8343,6 +8372,40 @@ isOneToOne: false
               "absent": boolean,"ends_at": string,"starts_at": string,"taken": boolean
             }[]
                            },
+"approve_pharmacy_supplier":
+{ Args: { "p_authorization_expires_on": string,"p_authorization_reference": string,"p_expected_updated_at": string,"p_id": string }; Returns: {
+              "address": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"authorization_expires_on": string | null,
+"authorization_reference": string | null,
+"contact_name": string | null,
+"contact_phone": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
+"id": string,
+"name": string,
+"notes": string | null,
+"organization_id": string,
+"payment_days": number | null,
+"phone": string | null,
+"status": string,
+"status_reason": string | null,
+"supplier_type": string,
+"supplies_health_products": boolean,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "asset_account_check":
 { Args: { "p_facility_id": string }; Returns: {
               "account_id": string,"account_name": string,"account_number": string,"difference": number,"ledger_balance": number,"register_balance": number
@@ -8716,6 +8779,9 @@ isOneToOne: false
 "complications": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "delivered_at": string | null,
 "delivered_by": string | null,
 "delivery_mode": string | null,
@@ -10067,6 +10133,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"correct_delivery_death":
+{ Args: { "p_delivery_id": string,"p_expected_updated_at": string,"p_newborn_id"?: string,"p_outcome": string,"p_reason": string }; Returns: Json
+                           },
 "correct_delivery_mode":
 { Args: { "p_delivery_id": string,"p_delivery_mode": string,"p_expected_updated_at": string,"p_reason": string }; Returns: {
               "admission_notes": string | null,
@@ -10080,6 +10149,9 @@ isOneToOne: false
 "complications": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "delivered_at": string | null,
 "delivered_by": string | null,
 "delivery_mode": string | null,
@@ -10115,6 +10187,12 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"correct_discharge_death":
+{ Args: { "p_admission_id": string,"p_destination"?: string,"p_discharge_type"?: string,"p_expected_updated_at": string,"p_final_diagnosis"?: string,"p_follow_up_instructions"?: string,"p_reason": string,"p_summary"?: string }; Returns: Json
+                           },
+"correct_emergency_death":
+{ Args: { "p_destination"?: string,"p_expected_updated_at": string,"p_outcome"?: string,"p_reason": string,"p_visit_id": string }; Returns: Json
+                           },
 "correct_hire_date":
 { Args: { "p_date": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "accounting_id": string,
@@ -10246,52 +10324,8 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "correct_surgery_death":
-{ Args: { "p_destination": string,"p_reason": string,"p_surgery_id": string }; Returns: {
-              "aborted_reason": string | null,
-"anesthesia_start_at": string | null,
-"anesthetist_id": string | null,
-"cancel_reason": string | null,
-"cancelled_at": string | null,
-"cancelled_by": string | null,
-"closed_at": string | null,
-"closure_at": string | null,
-"created_at": string,
-"created_by": string | null,
-"death_corrected_at": string | null,
-"death_corrected_by": string | null,
-"death_correction_reason": string | null,
-"encounter_id": string | null,
-"facility_id": string,
-"id": string,
-"incision_at": string | null,
-"indication": string,
-"operating_room_id": string | null,
-"organization_id": string,
-"outcome_destination": string | null,
-"patient_id": string,
-"patient_in_room_at": string | null,
-"patient_out_room_at": string | null,
-"planned_duration_minutes": number | null,
-"planned_start_at": string | null,
-"procedure_id": string,
-"request_notes": string | null,
-"requested_at": string,
-"requested_by": string,
-"scheduled_at": string | null,
-"scheduled_by": string | null,
-"status": string,
-"surgeon_id": string | null,
-"surgery_number": string,
-"updated_at": string,
-"updated_by": string | null,
-"urgency": string
-            }
-                          SetofOptions: {
-        from: "*"
-        to: "surgeries"
-        isOneToOne: true
-        isSetofReturn: false
-      } },
+{ Args: { "p_destination": string,"p_reason": string,"p_surgery_id": string }; Returns: Json
+                           },
 "correct_vital_signs":
 { Args: { "p_diastolic_bp"?: number,"p_entered_in_error"?: boolean,"p_expected_updated_at": string,"p_heart_rate"?: number,"p_height"?: number,"p_notes"?: string,"p_oxygen_saturation"?: number,"p_respiratory_rate"?: number,"p_systolic_bp"?: number,"p_temperature"?: number,"p_vital_signs_id": string,"p_weight"?: number }; Returns: {
               "bmi": number | null,
@@ -10790,6 +10824,40 @@ isOneToOne: false
 "decide_payroll":
 { Args: { "p_decision": string,"p_net_total"?: number,"p_note"?: string,"p_run_id": string,"p_submitted_at"?: string }; Returns: undefined
                            },
+"decide_pharmacy_supplier":
+{ Args: { "p_confirm": boolean,"p_expected_updated_at"?: string,"p_id": string,"p_reason"?: string }; Returns: {
+              "address": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"authorization_expires_on": string | null,
+"authorization_reference": string | null,
+"contact_name": string | null,
+"contact_phone": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
+"id": string,
+"name": string,
+"notes": string | null,
+"organization_id": string,
+"payment_days": number | null,
+"phone": string | null,
+"status": string,
+"status_reason": string | null,
+"supplier_type": string,
+"supplies_health_products": boolean,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "decide_purchase_order":
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "approval_amount": number | null,
@@ -10997,6 +11065,9 @@ isOneToOne: false
 "complications": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "delivered_at": string | null,
 "delivered_by": string | null,
 "delivery_mode": string | null,
@@ -12728,6 +12799,9 @@ isOneToOne: false
 "complications": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "delivered_at": string | null,
 "delivered_by": string | null,
 "delivery_mode": string | null,
@@ -14917,6 +14991,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
 "id": string,
 "name": string,
 "notes": string | null,
@@ -15178,6 +15254,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
 "id": string,
 "name": string,
 "notes": string | null,
@@ -15886,6 +15964,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
 "id": string,
 "name": string,
 "notes": string | null,
@@ -16522,6 +16602,40 @@ isOneToOne: false
               "display_name": string,"is_anesthetist": boolean,"is_surgeon": boolean,"user_id": string
             }[]
                            },
+"suspend_pharmacy_supplier":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "address": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"authorization_expires_on": string | null,
+"authorization_reference": string | null,
+"contact_name": string | null,
+"contact_phone": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
+"id": string,
+"name": string,
+"notes": string | null,
+"organization_id": string,
+"payment_days": number | null,
+"phone": string | null,
+"status": string,
+"status_reason": string | null,
+"supplier_type": string,
+"supplies_health_products": boolean,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "take_delivery_advance":
 { Args: { "p_amount": number,"p_amount_received"?: number,"p_delivery_id": string,"p_expected_paid": number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: {
               "advance_delivery_id": string | null,
@@ -16957,6 +17071,9 @@ isOneToOne: false
 "complications": string | null,
 "created_at": string,
 "created_by": string | null,
+"death_corrected_at": string | null,
+"death_corrected_by": string | null,
+"death_correction_reason": string | null,
 "delivered_at": string | null,
 "delivered_by": string | null,
 "delivery_mode": string | null,

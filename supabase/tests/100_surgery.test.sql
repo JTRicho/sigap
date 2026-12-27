@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(138);
+select plan(137);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -464,13 +464,6 @@ reset role;
 update public.surgeries set status = 'CLOSED', closed_at = now() where id = pg_temp.dead();
 select throws_ok($$update public.surgeries set outcome_destination = 'ICU' where id = pg_temp.dead()$$, '22023',
                  'Cette intervention est close ou annulée : ajoutez un avenant.', 'close : pas de changement sans correction tracée');
--- Décès aussi déclaré ailleurs : il ne s'efface pas d'ici.
-update public.surgeries set outcome_destination = 'DECEASED' where patient_id = pg_temp.pid('TOSSOU') and status = 'SCHEDULED';
-set local role authenticated;
-select throws_ok($$select public.correct_surgery_death(pg_temp.dead(), 'Erreur', 'ICU')$$, '22023',
-                 'Le décès est aussi déclaré sur une autre intervention : il ne se corrige pas seulement ici.', 'décès déclaré à deux endroits');
-reset role;
-update public.surgeries set outcome_destination = null where patient_id = pg_temp.pid('TOSSOU') and status = 'SCHEDULED';
 set local role authenticated;
 select lives_ok($$select public.correct_surgery_death(pg_temp.dead(), 'Patient réanimé, erreur de saisie', 'ICU')$$,
                 'l''anesthésiste corrige, même intervention close');

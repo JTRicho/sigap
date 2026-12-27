@@ -122,7 +122,7 @@ describe('contrôles', () => {
     expect(numbers(receivingAccounts(ACCOUNTS))).toEqual(['513', '5211', '552'])
     expect(awaitingSignature(payment({ direction_required: true, finance_at: 'x' }))).toBe('la signature du directeur')
     expect(awaitingSignature(payment({ direction_required: true }))).toMatch(/les signatures/)
-    expect(payoutsTotal([{ status: 'PAID', amount: 3000 }, { status: 'CANCELLED', amount: 2000 }] as CashPayout[])).toBe(3000)
+    expect(payoutsTotal([{ status: 'PAID', amount: 3000, method_type: 'CASH' }, { status: 'CANCELLED', amount: 2000, method_type: 'CASH' }, { status: 'PAID', amount: 700, method_type: 'MOBILE_MONEY' }] as CashPayout[])).toBe(3000)
   })
 })
 

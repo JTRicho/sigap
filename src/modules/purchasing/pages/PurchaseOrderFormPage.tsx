@@ -181,7 +181,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
           {supplier && <p className="text-xs text-slate-600">Délai de paiement convenu : {paymentDaysLabel(supplier.payment_days).toLowerCase()}.</p>}
           {usable.length === 0 && (
             <p className="text-sm">
-              {kind === 'HEALTH' ? 'Aucun fournisseur n’est agréé par le pharmacien pour les produits de santé.' : 'Aucun fournisseur utilisable : ajoutez-le dans « Fournisseurs ».'}
+              {kind === 'HEALTH' ? 'Aucun fournisseur n’est agréé pour les produits de santé (accord du médecin-chef, puis du directeur).' : 'Aucun fournisseur utilisable : ajoutez-le dans « Fournisseurs ».'}
             </p>
           )}
           <p className="text-sm">Recopiez les prix du devis, hors taxes et remise déduite. Les précisions du demandeur sont imprimées sur le bon. Laissez la quantité vide pour un article que vous commanderez plus tard ou ailleurs.</p>
