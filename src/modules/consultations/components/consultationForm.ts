@@ -53,6 +53,10 @@ export function isEmptyItem(i: ItemInput): boolean {
   return Object.entries(i).every(([field, value]) => field === 'key' || blank(value))
 }
 
+/** Le médicament d'une ligne envoyée, pour rattacher ses alertes à la bonne ligne même si l'ordre change. */
+export const drugOf = (json: Record<string, string>): string => json.medication_id ?? json.free_text ?? ''
+export const drugOfItem = (i: ItemInput): string => i.medicationId || i.freeText.trim()
+
 /** Un médicament ou un diagnostic tapé sans être choisi : le premier trouvé, ou null. */
 export function pendingText(values: ConsultationFormValues): string | null {
   return [values.primary, ...values.secondary, ...values.items].find((x) => !blank(x.pending))?.pending ?? null

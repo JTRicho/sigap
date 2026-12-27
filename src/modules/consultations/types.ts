@@ -154,8 +154,9 @@ export const EMPTY_CARE: CareInput = { what: NO_CARE, instructions: '', sessions
 
 /** Une alerte du contrôle de l'ordonnance (check_prescription). */
 export interface SafetyAlert {
-  kind: 'ITEM' | 'CARE'
-  /** Rang de la ligne envoyée, à partir de 1. */
+  /** PATIENT : ce que le contrôle n'a pas pu lire dans le dossier. */
+  kind: 'ITEM' | 'CARE' | 'PATIENT'
+  /** Rang de la ligne envoyée, à partir de 1 (0 pour PATIENT). */
   index: number
   rule: string
   type: 'ALLERGY' | 'PREGNANCY' | 'CHILDBEARING' | 'AGE' | 'CONDITION' | 'INTERACTION' | 'DUPLICATE' | 'UNKNOWN'

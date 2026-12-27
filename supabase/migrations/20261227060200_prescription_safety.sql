@@ -27,6 +27,7 @@ create table public.medication_safety_rules (
   range_from  smallint,
   range_to    smallint,
   -- CONDITION : ancienneté maximale d'un diagnostic de consultation (une dengue ne dure pas, un asthme si).
+  -- 32767 : maladie de toute la vie.
   lookback_days smallint   not null default 730,
   message     varchar(300) not null,
   source      varchar(200),
@@ -56,7 +57,7 @@ create table public.prescription_safety_checks (
   patient_id      uuid         not null,
   consultation_id uuid         not null unique,
   alerts          jsonb        not null check (jsonb_typeof(alerts) = 'array'),
-  override_reason varchar(500),
+  override_reason varchar(500) check (char_length(btrim(override_reason)) >= 5),
   checked_by      uuid         not null references public.profiles (id),
   checked_at      timestamptz  not null default now(),
   constraint prescription_safety_checks_consultation
@@ -90,7 +91,11 @@ create policy medication_safety_rules_select on public.medication_safety_rules f
 create policy medication_known_names_select on public.medication_known_names for select to authenticated using (true);
 create policy prescription_safety_checks_select on public.prescription_safety_checks
   for select to authenticated
-  using (organization_id = (select app.current_organization_id()) and app.has_permission('consultation.view', facility_id));
+  -- Les alertes citent les allergies, les traitements et la grossesse : mêmes droits que ces données. Elles peuvent
+  -- aussi nommer un médicament prescrit dans un autre établissement que le médecin pouvait lire (choix assumé : la
+  -- raison de prescrire malgré une alerte ne se comprend pas sans elle).
+  using (organization_id = (select app.current_organization_id()) and app.has_permission('consultation.view', facility_id)
+         and app.has_permission('patient.view_medical', facility_id) and app.has_permission('maternity.view', facility_id));
 revoke all on public.medication_safety_rules, public.medication_known_names, public.prescription_safety_checks from anon;
 revoke insert, update, delete, truncate, references, trigger, maintain
   on public.medication_safety_rules, public.medication_known_names, public.prescription_safety_checks from authenticated;
@@ -101,49 +106,52 @@ grant select on public.medication_safety_rules, public.medication_known_names, p
 -- -----------------------------------------------------------------------------
 insert into public.medication_safety_rules
   (code, kind, severity, atc_a, atc_b, icd, terms, range_from, range_to, lookback_days, message, source) values
-  ('ALL-01', 'ALLERGY', 'STRONG', '{J01C}', '{J01C}', null, '{penicil,amoxicil,ampicil,cloxacil,augmentin,clamoxyl}', null, null, 730, 'Pénicilline : même famille.', null),
-  ('ALL-02', 'ALLERGY', 'CAUTION', '{J01D}', '{J01C}', null, '{penicil,amoxicil,ampicil,cloxacil,augmentin,clamoxyl}', null, null, 730, 'Céphalosporine chez un patient allergique aux pénicillines : réaction croisée possible.', null),
-  ('ALL-03', 'ALLERGY', 'STRONG', '{J01D}', '{J01D}', null, '{cephalospor,ceftriax,cefixim,cefotax,cefalex,cefadrox}', null, null, 730, 'Céphalosporine : même famille.', null),
-  ('ALL-04', 'ALLERGY', 'CAUTION', '{J01C}', '{J01D}', null, '{cephalospor,ceftriax,cefixim,cefotax,cefalex,cefadrox}', null, null, 730, 'Pénicilline chez un patient allergique aux céphalosporines : réaction croisée possible.', null),
+  ('ALL-01', 'ALLERGY', 'STRONG', '{J01C}', '{J01C}', null, '{betalactam,"beta lactam","peni ",penicil,amoxicil,ampicil,cloxacil,augmentin,clamoxyl}', null, null, 730, 'Pénicilline : même famille.', null),
+  ('ALL-02', 'ALLERGY', 'CAUTION', '{J01D}', '{J01C}', null, '{betalactam,"beta lactam","peni ",penicil,amoxicil,ampicil,cloxacil,augmentin,clamoxyl}', null, null, 730, 'Céphalosporine chez un patient allergique aux pénicillines : réaction croisée possible.', null),
+  ('ALL-03', 'ALLERGY', 'STRONG', '{J01D}', '{J01D}', null, '{betalactam,"beta lactam",cephalospor,ceftriax,cefixim,cefotax,cefalex,cefadrox}', null, null, 730, 'Céphalosporine : même famille.', null),
+  ('ALL-04', 'ALLERGY', 'CAUTION', '{J01C}', '{J01D}', null, '{betalactam,"beta lactam",cephalospor,ceftriax,cefixim,cefotax,cefalex,cefadrox}', null, null, 730, 'Pénicilline chez un patient allergique aux céphalosporines : réaction croisée possible.', null),
   ('ALL-05', 'ALLERGY', 'STRONG', '{J01E,P01BD}', '{J01E,P01BD}', null, '{sulfamid,sulfam,"sulfa ",sulfadox,bactrim,cotrimox,fansidar}', null, null, 730, 'Sulfamide antibactérien ou antipaludique : même famille.', null),
   ('ALL-06', 'ALLERGY', 'CAUTION', '{C03A,C03C,A10BB}', '{J01E,P01BD}', null, '{sulfamid,sulfam,"sulfa ",sulfadox,bactrim,cotrimox,fansidar}', null, null, 730, 'Médicament apparenté aux sulfamides : réaction croisée rare.', null),
   ('ALL-07', 'ALLERGY', 'STRONG', '{M01A,N02BA,B01AC06}', '{M01A,N02BA,B01AC06}', null, '{"ains ","anti inflammatoire",aspirin,ibuprof,diclofen,ketoprof,naprox,"acide acetylsal"}', null, null, 730, 'Anti-inflammatoire ou aspirine : allergie croisée fréquente.', null),
-  ('ALL-08', 'ALLERGY', 'STRONG', '{J01M}', '{J01M}', null, '{quinolon,ciproflox,levoflox,norflox}', null, null, 730, 'Quinolone : même famille.', null),
+  ('ALL-08', 'ALLERGY', 'STRONG', '{J01M}', '{J01M}', null, '{quinolon,fluoroquinolon,"cipro ",ciproflox,levoflox,norflox}', null, null, 730, 'Quinolone : même famille.', null),
   ('ALL-09', 'ALLERGY', 'STRONG', '{J01FA}', '{J01FA}', null, '{macrolid,erythromyc,azithromyc,clarithromyc}', null, null, 730, 'Macrolide : même famille.', null),
   ('ALL-10', 'ALLERGY', 'STRONG', '{J01XD,P01AB}', '{J01XD,P01AB}', null, '{metronidaz,tinidaz,flagyl,imidazol}', null, null, 730, 'Imidazolé : même famille.', null),
-  ('ALL-11', 'ALLERGY', 'STRONG', '{J01AA,S01AA09}', '{J01AA,S01AA09}', null, '{tetracyclin,doxycyclin,cyclines}', null, null, 730, 'Cycline : même famille.', null),
-  ('ALL-12', 'ALLERGY', 'STRONG', '{J01GB,S01AA11}', '{J01GB,S01AA11}', null, '{aminosid,gentamic,amikac}', null, null, 730, 'Aminoside : même famille.', null),
+  ('ALL-11', 'ALLERGY', 'STRONG', '{J01AA,S01AA09}', '{J01AA,S01AA09}', null, '{tetracyclin,doxycyclin,"cycline "}', null, null, 730, 'Cycline : même famille.', null),
+  ('ALL-12', 'ALLERGY', 'STRONG', '{J01G,S01AA11}', '{J01G,S01AA11}', null, '{aminosid,aminoglycosid,gentamic,amikac,streptomyc}', null, null, 730, 'Aminoside : même famille.', null),
   ('ALL-13', 'ALLERGY', 'STRONG', '{N02A}', '{N02A}', null, '{morphin,codein,tramadol,opiac,opioid}', null, null, 730, 'Morphinique : même famille.', null),
   ('ALL-14', 'ALLERGY', 'STRONG', '{N05AA,R06AD}', '{N05AA,R06AD}', null, '{phenothiaz,chlorpromaz,promethaz}', null, null, 730, 'Phénothiazine : même famille.', null),
   ('ALL-15', 'ALLERGY', 'STRONG', '{N03AA,N03AB,N03AF}', '{N03AA,N03AB,N03AF}', null, '{phenobarb,carbamaz,phenyto,tegretol,gardenal}', null, null, 730, 'Antiépileptique de structure proche : allergie croisée grave possible.', null),
   ('ALL-16', 'ALLERGY', 'STRONG', '{B01AB}', '{B01AB}', null, '{heparin,enoxapar,lovenox}', null, null, 730, 'Héparine : même famille.', null),
-  ('ALL-17', 'ALLERGY', 'STRONG', '{P01BC}', '{P01BC}', null, '{quinine,quinidine}', null, null, 730, 'Quinine : même famille.', null),
+  ('ALL-17', 'ALLERGY', 'STRONG', '{P01BC}', '{P01BC}', null, '{quinine,quinidine,quinimax}', null, null, 730, 'Quinine : même famille.', null),
+  ('ALL-18', 'ALLERGY', 'STRONG', '{P01BE,P01BF}', '{P01BE,P01BF}', null, '{artemis,artemeth,artesun,coartem}', null, null, 730, 'Dérivé de l''artémisinine : même famille.', null),
+  ('ALL-19', 'ALLERGY', 'STRONG', '{N01BB}', '{N01BB}', null, '{lidocain,xylocain,"anesthesique local"}', null, null, 730, 'Anesthésique local : même famille.', null),
   ('GRO-01', 'PREGNANCY', 'STRONG', '{M01A,N02BA}', null, null, null, 24, null, 730, 'Anti-inflammatoire ou aspirine : interdit à partir du début du 6e mois (24 semaines), même en une prise (cœur et reins du bébé).', 'CRAT et La Revue du praticien, 2019'),
   ('GRO-02', 'PREGNANCY', 'CAUTION', '{M01A,N02BA}', null, null, null, null, 24, 730, 'Anti-inflammatoire ou aspirine : à éviter pendant la grossesse, interdit à partir de 24 semaines.', 'CRAT et La Revue du praticien, 2019'),
   ('GRO-03', 'PREGNANCY', 'STRONG', '{C09}', null, null, null, null, null, 730, 'Inhibiteur de l''enzyme de conversion ou sartan : contre-indiqué pendant la grossesse (reins du bébé).', 'CRAT et La Revue du praticien, 2019'),
   ('GRO-04', 'PREGNANCY', 'STRONG', '{N03AG}', null, null, null, null, null, 730, 'Valproate : malformations et troubles du développement.', 'CRAT et La Revue du praticien, 2019'),
   ('GRO-05', 'PREGNANCY', 'STRONG', '{G02AD06}', null, null, null, null, null, 730, 'Misoprostol : fausse couche et malformations. Réservé aux indications obstétricales.', 'CRAT et La Revue du praticien, 2019'),
   ('GRO-06', 'PREGNANCY', 'STRONG', '{B01AA}', null, null, null, null, null, 730, 'Antivitamine K : malformations et hémorragies chez le bébé.', 'CRAT et La Revue du praticien, 2019'),
-  ('GRO-07', 'PREGNANCY', 'STRONG', '{J01AA}', null, null, null, null, null, 730, 'Cycline : atteinte des dents et des os du bébé.', 'CRAT et La Revue du praticien, 2019'),
-  ('GRO-08', 'PREGNANCY', 'CAUTION', '{N03AA,N03AF}', null, null, null, null, null, 730, 'Antiépileptique à risque de malformation : seulement sans autre choix, avec avis spécialisé.', 'CRAT et La Revue du praticien, 2019'),
-  ('GRO-09', 'PREGNANCY', 'CAUTION', '{H03BB}', null, null, null, null, null, 730, 'Antithyroïdien de synthèse : seulement sans autre choix, surtout au 1er trimestre.', 'CRAT et La Revue du praticien, 2019'),
-  ('GRO-10', 'PREGNANCY', 'STRONG', '{P01BD}', null, null, null, null, 13, 730, 'Sulfadoxine-pyriméthamine : pas avant le 2e trimestre.', 'Recommandations OMS, revue PMC7825227'),
-  ('GRO-11', 'PREGNANCY', 'CAUTION', '{P01BF03,P01BF05}', null, null, null, null, 13, 730, 'Cette combinaison est moins bien connue au 1er trimestre : préférer artéméther-luméfantrine.', null),
-  ('GRO-12', 'PREGNANCY', 'CAUTION', '{P02CA}', null, null, null, null, 13, 730, 'Albendazole ou mébendazole : à éviter au 1er trimestre.', null),
-  ('GRO-13', 'PREGNANCY', 'CAUTION', '{P02CF01}', null, null, null, null, null, 730, 'Ivermectine : à éviter pendant la grossesse.', null),
-  ('GRO-14', 'PREGNANCY', 'STRONG', '{D01BA01}', null, null, null, null, null, 730, 'Griséofulvine : contre-indiquée pendant la grossesse.', null),
-  ('GRO-15', 'PREGNANCY', 'STRONG', '{A11CA01}', null, null, null, null, null, 730, 'Vitamine A à forte dose : malformations.', null),
-  ('GRO-16', 'PREGNANCY', 'STRONG', '{L04AX03,L01BA01}', null, null, null, null, null, 730, 'Méthotrexate : fausse couche et malformations.', null),
-  ('GRO-17', 'PREGNANCY', 'STRONG', '{G02AB}', null, null, null, null, null, 730, 'Ergométrine : contre-indiquée avant la naissance.', null),
-  ('GRO-18', 'PREGNANCY', 'STRONG', '{G03A}', null, null, null, null, null, 730, 'Contraceptif : sans objet pendant la grossesse.', null),
-  ('GRO-19', 'PREGNANCY', 'CAUTION', '{J01E}', null, null, null, null, null, 730, 'Cotrimoxazole : à éviter au 1er trimestre et près du terme.', null),
-  ('GRO-20', 'PREGNANCY', 'CAUTION', '{J01M}', null, null, null, null, null, 730, 'Quinolone : à éviter, préférer un autre antibiotique.', null),
-  ('GRO-21', 'PREGNANCY', 'CAUTION', '{J01GB}', null, null, null, null, null, 730, 'Aminoside : risque pour l''audition du bébé, traitement court seulement.', null),
-  ('GRO-22', 'PREGNANCY', 'CAUTION', '{J02AC}', null, null, null, null, null, 730, 'Antifongique azolé : à éviter, préférer un traitement local.', null),
-  ('GRO-23', 'PREGNANCY', 'CAUTION', '{C10AA}', null, null, null, null, null, 730, 'Statine : à arrêter pendant la grossesse.', null),
-  ('GRO-24', 'PREGNANCY', 'CAUTION', '{C03}', null, null, null, null, null, 730, 'Diurétique : ne traite pas les œdèmes de la grossesse.', null),
-  ('GRO-25', 'PREGNANCY', 'CAUTION', '{C07AB03}', null, null, null, null, null, 730, 'Aténolol : retard de croissance possible.', null),
-  ('GRO-26', 'PREGNANCY', 'CAUTION', '{N02A,N05B}', null, null, null, null, null, 730, 'Prise prolongée ou proche du terme : somnolence et sevrage du nouveau-né.', null),
+  ('GRO-07', 'PREGNANCY', 'STRONG', '{J01AA}', null, null, null, 14, null, 730, 'Cycline : atteinte des dents du bébé à partir du 2e trimestre.', null),
+  ('GRO-08', 'PREGNANCY', 'CAUTION', '{J01AA}', null, null, null, null, 14, 730, 'Cycline : préférer un autre antibiotique pendant la grossesse.', null),
+  ('GRO-09', 'PREGNANCY', 'CAUTION', '{N03AA,N03AF}', null, null, null, null, null, 730, 'Antiépileptique à risque de malformation : seulement sans autre choix, avec avis spécialisé.', 'CRAT et La Revue du praticien, 2019'),
+  ('GRO-10', 'PREGNANCY', 'CAUTION', '{H03BB}', null, null, null, null, null, 730, 'Antithyroïdien de synthèse : seulement sans autre choix, surtout au 1er trimestre.', 'CRAT et La Revue du praticien, 2019'),
+  ('GRO-11', 'PREGNANCY', 'STRONG', '{P01BD}', null, null, null, null, 13, 730, 'Sulfadoxine-pyriméthamine : pas avant le 2e trimestre.', 'Recommandations OMS, revue PMC7825227'),
+  ('GRO-12', 'PREGNANCY', 'CAUTION', '{P01BF03,P01BF05}', null, null, null, null, 13, 730, 'Cette combinaison est moins bien connue au 1er trimestre : préférer artéméther-luméfantrine.', null),
+  ('GRO-13', 'PREGNANCY', 'CAUTION', '{P02CA}', null, null, null, null, 13, 730, 'Albendazole ou mébendazole : à éviter au 1er trimestre.', null),
+  ('GRO-14', 'PREGNANCY', 'CAUTION', '{P02CF01}', null, null, null, null, null, 730, 'Ivermectine : à éviter pendant la grossesse.', null),
+  ('GRO-15', 'PREGNANCY', 'STRONG', '{D01BA01}', null, null, null, null, null, 730, 'Griséofulvine : contre-indiquée pendant la grossesse.', null),
+  ('GRO-16', 'PREGNANCY', 'STRONG', '{A11CA01}', null, null, null, null, null, 730, 'Vitamine A à forte dose : malformations.', null),
+  ('GRO-17', 'PREGNANCY', 'STRONG', '{L04AX03,L01BA01}', null, null, null, null, null, 730, 'Méthotrexate : fausse couche et malformations.', null),
+  ('GRO-18', 'PREGNANCY', 'STRONG', '{G02AB}', null, null, null, null, null, 730, 'Ergométrine : contre-indiquée avant la naissance.', null),
+  ('GRO-19', 'PREGNANCY', 'STRONG', '{G03A}', null, null, null, null, null, 730, 'Contraceptif : sans objet pendant la grossesse.', null),
+  ('GRO-20', 'PREGNANCY', 'CAUTION', '{J01E}', null, null, null, null, null, 730, 'Cotrimoxazole : à éviter au 1er trimestre et près du terme.', null),
+  ('GRO-21', 'PREGNANCY', 'CAUTION', '{J01M}', null, null, null, null, null, 730, 'Quinolone : à éviter, préférer un autre antibiotique.', null),
+  ('GRO-22', 'PREGNANCY', 'CAUTION', '{J01G}', null, null, null, null, null, 730, 'Aminoside : risque pour l''audition du bébé, traitement court seulement.', null),
+  ('GRO-23', 'PREGNANCY', 'CAUTION', '{J02AC}', null, null, null, null, null, 730, 'Antifongique azolé : à éviter, préférer un traitement local.', null),
+  ('GRO-24', 'PREGNANCY', 'CAUTION', '{C10AA}', null, null, null, null, null, 730, 'Statine : à arrêter pendant la grossesse.', null),
+  ('GRO-25', 'PREGNANCY', 'CAUTION', '{C03}', null, null, null, null, null, 730, 'Diurétique : ne traite pas les œdèmes de la grossesse.', null),
+  ('GRO-26', 'PREGNANCY', 'CAUTION', '{C07AB03}', null, null, null, null, null, 730, 'Aténolol : retard de croissance possible.', null),
+  ('GRO-27', 'PREGNANCY', 'CAUTION', '{N02A,N05B}', null, null, null, null, null, 730, 'Prise prolongée ou proche du terme : somnolence et sevrage du nouveau-né.', null),
   ('FER-01', 'CHILDBEARING', 'STRONG', '{N03AG}', null, null, null, 144, 600, 730, 'Valproate chez une femme en âge d''avoir des enfants : contraception efficace et avis spécialisé nécessaires.', null),
   ('FER-02', 'CHILDBEARING', 'CAUTION', '{G02AD06,A11CA01,L04AX03,L01BA01}', null, null, null, 144, 600, 730, 'Vérifier l''absence de grossesse avant ce traitement.', null),
   ('AGE-01', 'AGE', 'STRONG', '{J01AA}', null, null, null, null, 96, 730, 'Cycline avant 8 ans : coloration définitive des dents.', null),
@@ -151,7 +159,7 @@ insert into public.medication_safety_rules
   ('AGE-03', 'AGE', 'CAUTION', '{A03FA}', null, null, null, 12, 216, 730, 'Métoclopramide chez l''enfant : mouvements anormaux possibles, seulement en 2e intention.', null),
   ('AGE-04', 'AGE', 'STRONG', '{R06AD}', null, null, null, null, 24, 730, 'Prométhazine avant 2 ans : risque d''arrêt respiratoire.', null),
   ('AGE-05', 'AGE', 'STRONG', '{A07DA03}', null, null, null, null, 24, 730, 'Lopéramide avant 2 ans : contre-indiqué.', null),
-  ('AGE-06', 'AGE', 'CAUTION', '{A07DA03}', null, null, null, 24, 96, 730, 'Lopéramide chez le jeune enfant : préférer la réhydratation et le zinc.', null),
+  ('AGE-06', 'AGE', 'CAUTION', '{A07DA03}', null, null, null, 24, 180, 730, 'Lopéramide chez l''enfant : préférer la réhydratation et le zinc.', null),
   ('AGE-07', 'AGE', 'STRONG', '{M01A}', null, null, null, null, 3, 730, 'Anti-inflammatoire avant 3 mois : contre-indiqué.', null),
   ('AGE-08', 'AGE', 'CAUTION', '{M01AB05}', null, null, null, 3, 180, 730, 'Diclofénac 50 mg : dosage réservé à l''adulte et au grand enfant.', null),
   ('AGE-09', 'AGE', 'CAUTION', '{N02BA}', null, null, null, null, 192, 730, 'Aspirine chez l''enfant : risque de syndrome de Reye en cas de fièvre virale.', null),
@@ -165,41 +173,49 @@ insert into public.medication_safety_rules
   ('AGE-17', 'AGE', 'CAUTION', '{P02CF01}', null, null, null, null, 60, 730, 'Ivermectine : pas en dessous de 15 kg, vérifier le poids.', null),
   ('AGE-18', 'AGE', 'CAUTION', '{M01A}', null, null, null, 780, null, 730, 'Anti-inflammatoire après 65 ans : dose la plus faible, durée la plus courte.', null),
   ('AGE-19', 'AGE', 'CAUTION', '{N05BA}', null, null, null, 780, null, 730, 'Benzodiazépine après 65 ans : risque de chute et de confusion.', null),
-  ('MAL-01', 'CONDITION', 'STRONG', '{C07A,S01ED}', null, '{J45,J46}', '{asthm}', null, null, 730, 'Bêtabloquant (même en collyre) et asthme : crise grave possible.', null),
-  ('MAL-02', 'CONDITION', 'CAUTION', '{M01A,N02BA,B01AC06}', null, '{J45,J46}', '{asthm}', null, null, 730, 'Anti-inflammatoire ou aspirine et asthme : crise possible.', null),
-  ('MAL-03', 'CONDITION', 'STRONG', '{M01A,N02BA}', null, '{K25,K26,K27,K28,K92.0,K92.1,K92.2}', '{"ulcere gastr","ulcere duod","ulcere de l estomac","ulcere peptique","hemorragie digestive"}', null, null, 730, 'Anti-inflammatoire ou aspirine et ulcère : risque d''hémorragie digestive.', null),
-  ('MAL-04', 'CONDITION', 'CAUTION', '{H02AB,B01A}', null, '{K25,K26,K27,K28,K92.0,K92.1,K92.2}', '{"ulcere gastr","ulcere duod","ulcere de l estomac","ulcere peptique","hemorragie digestive"}', null, null, 730, 'Ulcère ou hémorragie digestive : saignement possible.', null),
-  ('MAL-05', 'CONDITION', 'STRONG', '{M01A,N02BA}', null, '{N17,N18,N19}', '{"insuffisance renal","maladie renale",nephropath,dialys}', null, null, 730, 'Anti-inflammatoire et maladie des reins : aggravation.', null),
-  ('MAL-06', 'CONDITION', 'STRONG', '{A10BA}', null, '{N17,N18,N19}', '{"insuffisance renal","maladie renale",nephropath,dialys}', null, null, 730, 'Metformine et maladie des reins : acidose lactique, contre-indiquée si l''insuffisance est sévère.', null),
-  ('MAL-07', 'CONDITION', 'CAUTION', '{C09,C03DA,J01GB,J01E,J05AB,C01AA,B01AB05,A10BB,N02AA}', null, '{N17,N18,N19}', '{"insuffisance renal","maladie renale",nephropath,dialys}', null, null, 730, 'Maladie des reins : adapter la dose et surveiller (créatinine, potassium).', null),
-  ('MAL-08', 'CONDITION', 'STRONG', '{M01A,N02BA,C10AA,A10BA}', null, '{K70,K71,K72,K73,K74,K76.7}', '{cirrhos,"insuffisance hepat"}', null, null, 730, 'Maladie grave du foie : contre-indiqué.', null),
-  ('MAL-09', 'CONDITION', 'STRONG', '{N03AG}', null, '{K70,K71,K72,K73,K74,B15,B16,B17,B18,B19}', '{cirrhos,"insuffisance hepat",hepatite}', null, null, 730, 'Valproate et maladie du foie : contre-indiqué.', null),
-  ('MAL-10', 'CONDITION', 'CAUTION', '{N02BE,B01AA,N05B,N02A,J02AC}', null, '{K70,K71,K72,K73,K74,K76.7}', '{cirrhos,"insuffisance hepat"}', null, null, 730, 'Maladie du foie : réduire la dose et surveiller.', null),
-  ('MAL-11', 'CONDITION', 'STRONG', '{M01A,N02BA,C08D}', null, '{I50,I11.0,I13.0,I42}', '{"insuffisance cardiaque"}', null, null, 730, 'Insuffisance cardiaque : aggravation.', null),
-  ('MAL-12', 'CONDITION', 'CAUTION', '{H02AB}', null, '{I50,I11.0,I13.0,I42}', '{"insuffisance cardiaque"}', null, null, 730, 'Corticoïde et insuffisance cardiaque : rétention d''eau et de sel.', null),
-  ('MAL-13', 'CONDITION', 'CAUTION', '{P01BF05,P01BC,N05AD,A04AA}', null, '{I44,I45,I47,I48,I49}', '{arythmi,"trouble du rythme","qt long"}', null, null, 730, 'Trouble du rythme : ce médicament peut l''aggraver (allongement du QT), faire un ECG.', null),
-  ('MAL-14', 'CONDITION', 'STRONG', '{N02AX02}', null, '{G40,G41}', '{epilep}', null, null, 730, 'Tramadol et épilepsie : contre-indiqué si elle n''est pas contrôlée.', null),
-  ('MAL-15', 'CONDITION', 'STRONG', '{P01BC02}', null, '{G40,G41}', '{epilep}', null, null, 730, 'Méfloquine et épilepsie : contre-indiquée.', null),
-  ('MAL-16', 'CONDITION', 'CAUTION', '{J01MA,N06AA,N05AA}', null, '{G40,G41}', '{epilep}', null, null, 730, 'Épilepsie : ce médicament favorise les crises.', null),
-  ('MAL-17', 'CONDITION', 'STRONG', '{P01BA03,J01E,J01XE,N02BB}', null, '{D55.0}', '{g6pd,"glucose 6 phosphate",favisme}', null, null, 730, 'Déficit en G6PD : destruction des globules rouges.', null),
-  ('MAL-18', 'CONDITION', 'CAUTION', '{J01M,P01BC,P01BD,B02BA}', null, '{D55.0}', '{g6pd,"glucose 6 phosphate",favisme}', null, null, 730, 'Déficit en G6PD : surveiller une anémie brutale.', null),
-  ('MAL-19', 'CONDITION', 'CAUTION', '{C03,H02AB}', null, '{D57.0,D57.1,D57.2,D57.8}', '{drepanocytose}', null, null, 730, 'Drépanocytose : ce médicament peut déclencher une crise.', null),
-  ('MAL-20', 'CONDITION', 'STRONG', '{M01A,N02BA,B01AC}', null, '{A90,A91,A97,A96,A95}', '{dengue,lassa,"fievre hemorragique"}', null, null, 30, 'Dengue ou fièvre hémorragique : risque de saignement, préférer le paracétamol.', null),
-  ('MAL-21', 'CONDITION', 'STRONG', '{M01A,N02BA,B01A}', null, '{D65,D66,D67,D68,D69.3,D69.4,D69.5,D69.6}', '{hemophil,thrombopen}', null, null, 730, 'Trouble de la coagulation ou manque de plaquettes : risque de saignement.', null),
-  ('MAL-22', 'CONDITION', 'STRONG', '{B01A,N02BA,M01A}', null, '{I60,I61,I62}', '{"hemorragie cerebrale","avc hemorragique"}', null, null, 730, 'Hémorragie cérébrale : risque de nouveau saignement.', null),
-  ('MAL-23', 'CONDITION', 'CAUTION', '{N06AA,A03B,R06AB,R06AD}', null, '{H40}', '{glaucom}', null, null, 730, 'Glaucome : contre-indiqué si l''angle est fermé, demander un avis.', null),
-  ('MAL-24', 'CONDITION', 'CAUTION', '{N06AA,A03B,R06AB,R06AD}', null, '{N40}', '{prostat}', null, null, 730, 'Prostate augmentée : risque de blocage des urines.', null),
-  ('MAL-25', 'CONDITION', 'CAUTION', '{C03A,C03C,B01AC06}', null, '{M10}', '{"crise de goutte",hyperuric}', null, null, 730, 'Goutte : ce médicament augmente l''acide urique.', null),
-  ('MAL-26', 'CONDITION', 'CAUTION', '{H02AB}', null, '{E10,E11,E12,E13,E14,O24}', '{diabet}', null, null, 730, 'Corticoïde et diabète : la glycémie monte, renforcer la surveillance.', null),
-  ('MAL-27', 'CONDITION', 'STRONG', '{J01GB,P01BC,J01MA,N05BA}', null, '{G70}', '{myasthen}', null, null, 730, 'Myasthénie : aggravation, jusqu''à l''arrêt respiratoire.', null),
-  ('MAL-28', 'CONDITION', 'STRONG', '{G03AA}', null, '{I26,I80.1,I80.2,I80.3,I82,I63,I64,I20,I21,I22,I24,I25}', '{phlebite,"embolie pulm",infarctus,"avc ","angine de poitrine","thrombose vein"}', null, null, 730, 'Contraceptif avec œstrogène : risque de caillot, contre-indiqué.', null),
-  ('MAL-29', 'CONDITION', 'STRONG', '{B02AA}', null, '{I26,I80.1,I80.2,I80.3,I82}', '{phlebite,"embolie pulm","thrombose vein"}', null, null, 730, 'Acide tranexamique et caillot : contre-indiqué.', null),
-  ('MAL-30', 'CONDITION', 'STRONG', '{M01AB05}', null, '{I20,I21,I22,I24,I25,I63}', '{infarctus,"angine de poitrine","avc ",coronar}', null, null, 730, 'Diclofénac et maladie des artères : contre-indiqué.', null),
-  ('MAL-31', 'CONDITION', 'STRONG', '{G02AB}', null, '{I10,I11,I12,I13,I15,O10,O11,O13,O14,O15,O16}', '{"hta ","hypertension art",hypertendu,preeclamps}', null, null, 730, 'Ergométrine et hypertension : poussée de tension dangereuse.', null),
-  ('MAL-32', 'CONDITION', 'CAUTION', '{G03AA,M01A}', null, '{I10,I11,I12,I13,I15,O10,O11,O13,O14,O15,O16}', '{"hta ","hypertension art",hypertendu,preeclamps}', null, null, 730, 'Hypertension : ce médicament peut faire monter la tension.', null),
-  ('MAL-33', 'CONDITION', 'CAUTION', '{G03AA}', null, '{G43}', '{"migraine avec aura"}', null, null, 730, 'Contraceptif avec œstrogène : contre-indiqué en cas de migraine avec aura.', null),
-  ('MAL-34', 'CONDITION', 'STRONG', '{N05A,A03FA}', null, '{G20,F02.3}', '{parkinson}', null, null, 730, 'Maladie de Parkinson : aggravation.', null),
-  ('MAL-35', 'CONDITION', 'STRONG', '{C09,C03DA}', null, '{E87.5}', '{hyperkali}', null, null, 30, 'Potassium élevé : ce médicament l''augmente encore.', null),
+  ('MAL-01', 'CONDITION', 'STRONG', '{C07A,S01ED}', null, '{J45,J46}', '{asthm}', null, null, 32767, 'Bêtabloquant (même en collyre) et asthme : crise grave possible.', null),
+  ('MAL-02', 'CONDITION', 'CAUTION', '{C07A,S01ED}', null, '{J44}', '{bpco,"bronchite chronique"}', null, null, 730, 'Bêtabloquant et bronchite chronique obstructive : crise possible.', null),
+  ('MAL-03', 'CONDITION', 'CAUTION', '{M01A,N02BA,B01AC06}', null, '{J45,J46}', '{asthm}', null, null, 32767, 'Anti-inflammatoire ou aspirine et asthme : crise possible.', null),
+  ('MAL-04', 'CONDITION', 'STRONG', '{M01A,N02BA}', null, '{K25,K26,K27,K28,K92.0,K92.1,K92.2}', '{"ulcere gastr","ulcere duod","ulcere de l estomac","ulcere peptique","hemorragie digestive"}', null, null, 730, 'Anti-inflammatoire ou aspirine et ulcère : risque d''hémorragie digestive.', null),
+  ('MAL-05', 'CONDITION', 'CAUTION', '{H02AB,B01A}', null, '{K25,K26,K27,K28,K92.0,K92.1,K92.2}', '{"ulcere gastr","ulcere duod","ulcere de l estomac","ulcere peptique","hemorragie digestive"}', null, null, 730, 'Ulcère ou hémorragie digestive : saignement possible.', null),
+  ('MAL-06', 'CONDITION', 'CAUTION', '{M01A,N02BA}', null, '{K29}', '{gastrite}', null, null, 30, 'Gastrite : ce médicament l''aggrave, préférer le paracétamol.', null),
+  ('MAL-07', 'CONDITION', 'STRONG', '{M01A,N02BA}', null, '{N17,N18,N19}', '{"insuffisance renal","maladie renale",nephropath,dialys}', null, null, 730, 'Anti-inflammatoire et maladie des reins : aggravation.', null),
+  ('MAL-08', 'CONDITION', 'STRONG', '{A10BA}', null, '{N17,N18.4,N18.5}', '{dialys,"insuffisance renale severe","insuffisance renale termin"}', null, null, 730, 'Metformine et insuffisance rénale sévère : acidose lactique, contre-indiqué.', null),
+  ('MAL-09', 'CONDITION', 'CAUTION', '{A10BA}', null, '{N18.1,N18.2,N18.3,N18.9,N19}', '{"insuffisance renal","maladie renale",nephropath}', null, null, 730, 'Metformine et maladie des reins : contre-indiquée si le débit de filtration (DFG) est sous 30 ; au plus 1 g par jour entre 30 et 44, 2 g par jour entre 45 et 59.', null),
+  ('MAL-10', 'CONDITION', 'CAUTION', '{C09,C03DA,J01GB,J01E,J05AB,C01AA,B01AB05,A10BB,N02AA}', null, '{N17,N18,N19}', '{"insuffisance renal","maladie renale",nephropath,dialys}', null, null, 730, 'Maladie des reins : adapter la dose et surveiller (créatinine, potassium).', null),
+  ('MAL-11', 'CONDITION', 'STRONG', '{M01A,N02BA,C10AA,A10BA}', null, '{K70,K71,K72,K73,K74,K76.7}', '{cirrhos,"insuffisance hepat"}', null, null, 730, 'Maladie grave du foie : contre-indiqué.', null),
+  ('MAL-12', 'CONDITION', 'STRONG', '{N03AG}', null, '{K70,K71,K72,K73,K74,B15,B16,B17,B18,B19}', '{cirrhos,"insuffisance hepat",hepatite}', null, null, 730, 'Valproate et maladie du foie : contre-indiqué.', null),
+  ('MAL-13', 'CONDITION', 'CAUTION', '{N02BE,B01AA,N05B,N02A,J02AC}', null, '{K70,K71,K72,K73,K74,K76.7}', '{cirrhos,"insuffisance hepat"}', null, null, 730, 'Maladie du foie : réduire la dose et surveiller.', null),
+  ('MAL-14', 'CONDITION', 'STRONG', '{M01A,N02BA,C08D}', null, '{I50,I11.0,I13.0,I42}', '{"insuffisance cardiaque"}', null, null, 730, 'Insuffisance cardiaque : aggravation.', null),
+  ('MAL-15', 'CONDITION', 'CAUTION', '{H02AB}', null, '{I50,I11.0,I13.0,I42}', '{"insuffisance cardiaque"}', null, null, 730, 'Corticoïde et insuffisance cardiaque : rétention d''eau et de sel.', null),
+  ('MAL-16', 'CONDITION', 'CAUTION', '{P01BF05,P01BC,N05AD,A04AA}', null, '{I44,I45,I47,I48,I49}', '{arythmi,"trouble du rythme","qt long"}', null, null, 730, 'Trouble du rythme : ce médicament peut l''aggraver (allongement du QT), faire un ECG.', null),
+  ('MAL-17', 'CONDITION', 'STRONG', '{N02AX02}', null, '{G40,G41}', '{epilep}', null, null, 32767, 'Tramadol et épilepsie : contre-indiqué si elle n''est pas contrôlée.', null),
+  ('MAL-18', 'CONDITION', 'STRONG', '{P01BC02}', null, '{G40,G41}', '{epilep}', null, null, 32767, 'Méfloquine et épilepsie : contre-indiquée.', null),
+  ('MAL-19', 'CONDITION', 'CAUTION', '{J01MA,N06AA,N05AA}', null, '{G40,G41}', '{epilep}', null, null, 32767, 'Épilepsie : ce médicament favorise les crises.', null),
+  ('MAL-20', 'CONDITION', 'STRONG', '{P01BA03,J01E,J01XE,N02BB}', null, '{D55.0}', '{g6pd,"glucose 6 phosphate",favisme}', null, null, 32767, 'Déficit en G6PD : destruction des globules rouges.', null),
+  ('MAL-21', 'CONDITION', 'CAUTION', '{J01M,P01BC,P01BD,B02BA}', null, '{D55.0}', '{g6pd,"glucose 6 phosphate",favisme}', null, null, 32767, 'Déficit en G6PD : surveiller une anémie brutale.', null),
+  ('MAL-22', 'CONDITION', 'CAUTION', '{C03,H02AB}', null, '{D57.0,D57.1,D57.2,D57.8}', '{drepanocytose,drepanocytaire,"hemoglobinose s"}', null, null, 32767, 'Drépanocytose : ce médicament peut déclencher une crise.', null),
+  ('MAL-23', 'CONDITION', 'STRONG', '{M01A,N02BA,B01AC}', null, '{A90,A91,A97,A96,A95,A98,A99}', '{dengue,lassa,ebola,marburg,"fievre hemorragique"}', null, null, 30, 'Dengue ou fièvre hémorragique : risque de saignement, préférer le paracétamol.', null),
+  ('MAL-24', 'CONDITION', 'STRONG', '{M01A,N02BA,B01A}', null, '{D66,D67,D68.0,D68.1,D68.2}', '{hemophil,willebrand}', null, null, 32767, 'Maladie du saignement de naissance : risque d''hémorragie.', null),
+  ('MAL-25', 'CONDITION', 'STRONG', '{M01A,N02BA,B01A}', null, '{D65,D68.3,D68.4,D68.9,D69.3,D69.4,D69.5,D69.6}', '{thrombopen,"trouble de la coagulation"}', null, null, 730, 'Trouble de la coagulation ou manque de plaquettes : risque de saignement.', null),
+  ('MAL-26', 'CONDITION', 'STRONG', '{B01A,N02BA,M01A}', null, '{I60,I61,I62}', '{"hemorragie cerebrale","avc hemorragique"}', null, null, 730, 'Hémorragie cérébrale : risque de nouveau saignement.', null),
+  ('MAL-27', 'CONDITION', 'CAUTION', '{N06AA,A03B,R06AB,R06AD}', null, '{H40}', '{glaucom}', null, null, 32767, 'Glaucome : contre-indiqué si l''angle est fermé, demander un avis.', null),
+  ('MAL-28', 'CONDITION', 'CAUTION', '{N06AA,A03B,R06AB,R06AD}', null, '{N40}', '{prostat}', null, null, 730, 'Prostate augmentée : risque de blocage des urines.', null),
+  ('MAL-29', 'CONDITION', 'CAUTION', '{C03A,C03C,B01AC06}', null, '{M10}', '{"crise de goutte",hyperuric}', null, null, 730, 'Goutte : ce médicament augmente l''acide urique.', null),
+  ('MAL-30', 'CONDITION', 'CAUTION', '{H02AB}', null, '{E10,E11,E12,E13,E14,O24}', '{diabet}', null, null, 730, 'Corticoïde et diabète : la glycémie monte, renforcer la surveillance.', null),
+  ('MAL-31', 'CONDITION', 'STRONG', '{J01G,P01BC,J01MA,N05BA,B05XA05,J01FA,C07A}', null, '{G70}', '{myasthen}', null, null, 32767, 'Myasthénie : aggravation, jusqu''à l''arrêt respiratoire.', null),
+  ('MAL-32', 'CONDITION', 'STRONG', '{C09A,C09B}', null, '{T78.3}', '{"angio oedem",angioedem,"oedeme de quincke"}', null, null, 32767, 'Inhibiteur de l''enzyme de conversion après un angio-œdème : contre-indiqué, gonflement mortel possible.', null),
+  ('MAL-33', 'CONDITION', 'STRONG', '{A07DA03}', null, '{A01,A02,A03,A04,A06.0,K51}', '{dysenter,"sang dans les selles",shigell}', null, null, 30, 'Lopéramide et diarrhée infectieuse ou avec du sang : contre-indiqué.', null),
+  ('MAL-34', 'CONDITION', 'STRONG', '{G03AA}', null, '{I26,I80.1,I80.2,I80.3,I82,I63,I64,I20,I21,I22,I24,I25}', '{phlebite,"embolie pulm",infarctus,"avc ","angine de poitrine","thrombose vein"}', null, null, 730, 'Contraceptif avec œstrogène : risque de caillot, contre-indiqué.', null),
+  ('MAL-35', 'CONDITION', 'STRONG', '{B02AA}', null, '{I26,I80.1,I80.2,I80.3,I82}', '{phlebite,"embolie pulm","thrombose vein"}', null, null, 730, 'Acide tranexamique et caillot : contre-indiqué.', null),
+  ('MAL-36', 'CONDITION', 'STRONG', '{M01AB05}', null, '{I20,I21,I22,I24,I25,I63}', '{infarctus,"angine de poitrine","avc ",coronar}', null, null, 730, 'Diclofénac et maladie des artères : contre-indiqué.', null),
+  ('MAL-37', 'CONDITION', 'STRONG', '{G02AB}', null, '{I10,I11,I12,I13,I15,O10,O11,O13,O14,O15,O16}', '{"hta ","hypertension art",hypertendu,preeclamps}', null, null, 730, 'Ergométrine et hypertension : poussée de tension dangereuse.', null),
+  ('MAL-38', 'CONDITION', 'STRONG', '{G03AA}', null, '{I10,I11,I12,I13,I15,O10,O11,O13,O14,O15,O16}', '{"hta ","hypertension art",hypertendu,preeclamps}', null, null, 730, 'Contraceptif avec œstrogène et hypertension : déconseillé, préférer un progestatif seul.', null),
+  ('MAL-39', 'CONDITION', 'CAUTION', '{M01A}', null, '{I10,I11,I12,I13,I15,O10,O11,O13,O14,O15,O16}', '{"hta ","hypertension art",hypertendu,preeclamps}', null, null, 730, 'Hypertension : ce médicament peut faire monter la tension.', null),
+  ('MAL-40', 'CONDITION', 'STRONG', '{G03AA}', null, '{G43.1}', '{"migraine avec aura"}', null, null, 730, 'Contraceptif avec œstrogène et migraine avec aura : contre-indiqué (accident vasculaire).', null),
+  ('MAL-41', 'CONDITION', 'CAUTION', '{G03AA}', null, '{G43.0,G43.8,G43.9}', '{migraine}', null, null, 730, 'Contraceptif avec œstrogène : contre-indiqué si la migraine s''accompagne d''une aura.', null),
+  ('MAL-42', 'CONDITION', 'STRONG', '{N05A,A03FA}', null, '{G20,F02.3}', '{parkinson}', null, null, 730, 'Maladie de Parkinson : aggravation.', null),
+  ('MAL-43', 'CONDITION', 'STRONG', '{C09,C03DA}', null, '{E87.5}', '{hyperkali}', null, null, 30, 'Potassium élevé : ce médicament l''augmente encore.', null),
   ('INT-01', 'INTERACTION', 'STRONG', '{B01AA}', '{M01A,N02BA}', null, null, null, null, 730, 'Antivitamine K et anti-inflammatoire ou aspirine : risque d''hémorragie.', 'ANSM, thésaurus des interactions, septembre 2023'),
   ('INT-02', 'INTERACTION', 'STRONG', '{B01AA}', '{J01E}', null, null, null, null, 730, 'Antivitamine K et cotrimoxazole : fort risque d''hémorragie.', null),
   ('INT-03', 'INTERACTION', 'CAUTION', '{B01AA}', '{B01AC,B01AB}', null, null, null, null, 730, 'Deux médicaments contre les caillots : risque d''hémorragie, surveiller.', null),
@@ -208,34 +224,45 @@ insert into public.medication_safety_rules
   ('INT-06', 'INTERACTION', 'CAUTION', '{M01A}', '{B01AC}', null, null, null, null, 730, 'Anti-inflammatoire et antiagrégant : risque de saignement digestif.', 'ANSM, thésaurus des interactions, septembre 2023'),
   ('INT-07', 'INTERACTION', 'CAUTION', '{M01A,N02BA}', '{C09,C03}', null, null, null, null, 730, 'Anti-inflammatoire et traitement de la tension ou diurétique : risque pour les reins, tension moins bien contrôlée.', 'ANSM, thésaurus des interactions, septembre 2023'),
   ('INT-08', 'INTERACTION', 'STRONG', '{M01A}', '{N05AN}', null, null, null, null, 730, 'Anti-inflammatoire et lithium : surdosage en lithium.', null),
-  ('INT-09', 'INTERACTION', 'CAUTION', '{M01A,N02BA}', '{H02AB}', null, null, null, null, 730, 'Anti-inflammatoire et corticoïde : risque d''ulcère.', null),
-  ('INT-10', 'INTERACTION', 'CAUTION', '{B01AA}', '{J02AC,J01FA,J01M,J01XD,P01AB}', null, null, null, null, 730, 'Antivitamine K : effet augmenté, contrôler l''INR.', 'ANSM, thésaurus des interactions, septembre 2023'),
-  ('INT-11', 'INTERACTION', 'CAUTION', '{B01AA}', '{N03AA,N03AF,D01BA01,J04AB02}', null, null, null, null, 730, 'Antivitamine K : effet diminué, contrôler l''INR.', null),
-  ('INT-12', 'INTERACTION', 'CAUTION', '{C09A,C09B}', '{C09C,C09D}', null, null, null, null, 730, 'Inhibiteur de l''enzyme de conversion et sartan ensemble : reins et potassium à surveiller.', 'ANSM, thésaurus des interactions, septembre 2023'),
-  ('INT-13', 'INTERACTION', 'CAUTION', '{C09}', '{C03DA}', null, null, null, null, 730, 'Risque de potassium trop élevé, surveiller.', 'ANSM, thésaurus des interactions, septembre 2023'),
-  ('INT-14', 'INTERACTION', 'CAUTION', '{C09,C03DA}', '{J01E}', null, null, null, null, 730, 'Cotrimoxazole : risque de potassium trop élevé.', null),
-  ('INT-15', 'INTERACTION', 'CAUTION', '{J01GB}', '{C03C}', null, null, null, null, 730, 'Aminoside et furosémide : risque pour les reins et l''audition.', 'ANSM, thésaurus des interactions, septembre 2023'),
-  ('INT-16', 'INTERACTION', 'STRONG', '{P01BF05}', '{A04AA,C01BD,J01FA,J01MA,J02AC,N05AA,N05AD,N06AB04,N06AB10,P01BA,P01BC,P01BF01}', null, null, null, null, 730, 'Pipéraquine avec un autre médicament qui allonge le QT : trouble du rythme grave possible.', null),
-  ('INT-17', 'INTERACTION', 'CAUTION', '{A04AA,C01BD,J01FA,J01MA,J02AC,N05AA,N05AD,N06AB04,N06AB10,P01BA,P01BC,P01BF01}', '{A04AA,C01BD,J01FA,J01MA,J02AC,N05AA,N05AD,N06AB04,N06AB10,P01BA,P01BC,P01BF01}', null, null, null, null, 730, 'Deux médicaments qui allongent le QT : trouble du rythme possible, faire un ECG.', null),
-  ('INT-18', 'INTERACTION', 'STRONG', '{C10AA01}', '{J01FA01,J01FA09,J02AC02}', null, null, null, null, 730, 'Simvastatine : destruction musculaire (rhabdomyolyse) possible.', null),
-  ('INT-19', 'INTERACTION', 'CAUTION', '{C10AA05}', '{J01FA01,J01FA09,J02AC}', null, null, null, null, 730, 'Atorvastatine : risque musculaire augmenté.', null),
-  ('INT-20', 'INTERACTION', 'CAUTION', '{C10AA01}', '{C08CA01,J02AC01}', null, null, null, null, 730, 'Simvastatine : ne pas dépasser 20 mg, risque musculaire.', null),
-  ('INT-21', 'INTERACTION', 'STRONG', '{G03AA,G03AC03,G03AD}', '{N03AA,N03AB,N03AF,D01BA01,J04AB02}', null, null, null, null, 730, 'La contraception hormonale perd son efficacité.', null),
-  ('INT-22', 'INTERACTION', 'CAUTION', '{N02A}', '{N05B,N05C,N03AA}', null, null, null, null, 730, 'Morphinique et sédatif : dépression respiratoire possible.', null),
-  ('INT-23', 'INTERACTION', 'CAUTION', '{N02AX02}', '{N06A}', null, null, null, null, 730, 'Tramadol et antidépresseur : convulsions et syndrome sérotoninergique possibles.', null),
-  ('INT-24', 'INTERACTION', 'STRONG', '{N02AX02}', '{N03AF01}', null, null, null, null, 730, 'Carbamazépine : le tramadol perd son efficacité.', null),
-  ('INT-25', 'INTERACTION', 'CAUTION', '{A03FA}', '{N05A}', null, null, null, null, 730, 'Métoclopramide et neuroleptique : mouvements anormaux.', null),
-  ('INT-26', 'INTERACTION', 'CAUTION', '{B01AC04}', '{A02BC01}', null, null, null, null, 730, 'Oméprazole : le clopidogrel est moins efficace.', null),
-  ('INT-27', 'INTERACTION', 'CAUTION', '{C01AA}', '{C03A,C03C,J01FA,P01BC,C01BD}', null, null, null, null, 730, 'Digoxine : risque de surdosage ou de trouble du rythme, surveiller le potassium.', null),
-  ('INT-28', 'INTERACTION', 'STRONG', '{C07A}', '{C08D}', null, null, null, null, 730, 'Bêtabloquant et vérapamil ou diltiazem : cœur trop lent.', null),
-  ('INT-29', 'INTERACTION', 'CAUTION', '{C07A}', '{A10A,A10BB}', null, null, null, null, 730, 'Bêtabloquant : cache les signes d''hypoglycémie.', null),
-  ('INT-30', 'INTERACTION', 'CAUTION', '{A10BB}', '{J02AC,J01E}', null, null, null, null, 730, 'Sulfamide hypoglycémiant : hypoglycémie possible.', null),
-  ('INT-31', 'INTERACTION', 'STRONG', '{N03AF01}', '{J01FA01,J01FA09}', null, null, null, null, 730, 'Carbamazépine et macrolide : surdosage en carbamazépine.', null),
-  ('INT-32', 'INTERACTION', 'STRONG', '{P01BD}', '{J01E}', null, null, null, null, 730, 'Deux sulfamides ensemble : réactions graves, contre-indiqué (y compris en prévention).', 'Recommandations OMS, revue PMC7825227'),
-  ('INT-33', 'INTERACTION', 'CAUTION', '{P01BD}', '{B03BB01}', null, null, null, null, 730, 'Acide folique 5 mg : diminue l''effet de la sulfadoxine-pyriméthamine.', 'Recommandations OMS, revue PMC7825227'),
-  ('INT-34', 'INTERACTION', 'CAUTION', '{J01AA,J01MA,H03AA}', '{B03A,A02A,A12AA}', null, null, null, null, 730, 'Le fer, le calcium et les pansements de l''estomac empêchent l''absorption : espacer de 2 à 4 heures.', null),
-  ('INT-35', 'INTERACTION', 'CAUTION', '{J01DD04}', '{A12AA03}', null, null, null, null, 730, 'Ceftriaxone et calcium injectable : ne jamais mélanger dans la même voie.', null),
-  ('INT-36', 'INTERACTION', 'CAUTION', '{G02AD06}', '{H01BB}', null, null, null, null, 730, 'Misoprostol et oxytocine : contractions excessives.', null);
+  ('INT-09', 'INTERACTION', 'CAUTION', '{C09,C03}', '{N05AN}', null, null, null, null, 730, 'Lithium : risque de surdosage, contrôler la lithiémie.', null),
+  ('INT-10', 'INTERACTION', 'STRONG', '{L04AX03,L01BA01}', '{J01E}', null, null, null, null, 730, 'Méthotrexate et cotrimoxazole : contre-indiqué, toxicité grave pour le sang.', null),
+  ('INT-11', 'INTERACTION', 'STRONG', '{L04AX03,L01BA01}', '{M01A,N02BA}', null, null, null, null, 730, 'Méthotrexate et anti-inflammatoire ou aspirine : déconseillé, toxicité pour le sang.', null),
+  ('INT-12', 'INTERACTION', 'CAUTION', '{J04AB02}', '{J05A}', null, null, null, null, 730, 'Rifampicine et traitement du VIH : interactions fréquentes, demander un avis.', null),
+  ('INT-13', 'INTERACTION', 'CAUTION', '{M01A,N02BA}', '{H02AB}', null, null, null, null, 730, 'Anti-inflammatoire et corticoïde : risque d''ulcère.', null),
+  ('INT-14', 'INTERACTION', 'CAUTION', '{B01AA}', '{J02AC,J01FA,J01M,J01XD,P01AB}', null, null, null, null, 730, 'Antivitamine K : effet augmenté, contrôler l''INR.', 'ANSM, thésaurus des interactions, septembre 2023'),
+  ('INT-15', 'INTERACTION', 'CAUTION', '{B01AA}', '{N03AA,N03AF,D01BA01,J04AB02}', null, null, null, null, 730, 'Antivitamine K : effet diminué, contrôler l''INR.', null),
+  ('INT-16', 'INTERACTION', 'CAUTION', '{C09A,C09B}', '{C09C,C09D}', null, null, null, null, 730, 'Inhibiteur de l''enzyme de conversion et sartan ensemble : association déconseillée sans avis spécialisé (reins, potassium).', 'ANSM, thésaurus des interactions, septembre 2023'),
+  ('INT-17', 'INTERACTION', 'CAUTION', '{C09}', '{C03DA}', null, null, null, null, 730, 'Risque de potassium trop élevé, surveiller.', 'ANSM, thésaurus des interactions, septembre 2023'),
+  ('INT-18', 'INTERACTION', 'CAUTION', '{C09,C03DA}', '{J01E}', null, null, null, null, 730, 'Cotrimoxazole : risque de potassium trop élevé.', null),
+  ('INT-19', 'INTERACTION', 'CAUTION', '{J01G}', '{C03C}', null, null, null, null, 730, 'Aminoside et furosémide : risque pour les reins et l''audition.', 'ANSM, thésaurus des interactions, septembre 2023'),
+  ('INT-20', 'INTERACTION', 'STRONG', '{P01BF05}', '{A03FA03,A04AA,C01BD,J01FA,J01MA,J02AC,N05AA,N05AD,N06AB04,N06AB10,P01BA,P01BC,P01BF01,P01BF03}', null, null, null, null, 730, 'Pipéraquine avec un autre médicament qui allonge le QT : trouble du rythme grave possible.', null),
+  ('INT-21', 'INTERACTION', 'CAUTION', '{A03FA03,A04AA,C01BD,J01FA,J01MA,J02AC,N05AA,N05AD,N06AB04,N06AB10,P01BA,P01BC,P01BF01,P01BF03}', '{A03FA03,A04AA,C01BD,J01FA,J01MA,J02AC,N05AA,N05AD,N06AB04,N06AB10,P01BA,P01BC,P01BF01,P01BF03}', null, null, null, null, 730, 'Deux médicaments qui allongent le QT : trouble du rythme possible. ECG si cœur malade, potassium bas ou autre facteur de risque.', null),
+  ('INT-22', 'INTERACTION', 'CAUTION', '{C09A,C09B}', '{C09A,C09B}', null, null, null, null, 730, 'Deux inhibiteurs de l''enzyme de conversion : même effet deux fois.', null),
+  ('INT-23', 'INTERACTION', 'CAUTION', '{C09C,C09D}', '{C09C,C09D}', null, null, null, null, 730, 'Deux sartans : même effet deux fois.', null),
+  ('INT-24', 'INTERACTION', 'CAUTION', '{C07A}', '{C07A}', null, null, null, null, 730, 'Deux bêtabloquants : même effet deux fois.', null),
+  ('INT-25', 'INTERACTION', 'CAUTION', '{C10AA}', '{C10AA}', null, null, null, null, 730, 'Deux statines : même effet deux fois.', null),
+  ('INT-26', 'INTERACTION', 'CAUTION', '{N05BA}', '{N05BA}', null, null, null, null, 730, 'Deux benzodiazépines : somnolence et dépendance.', null),
+  ('INT-27', 'INTERACTION', 'CAUTION', '{C08CA}', '{C08CA}', null, null, null, null, 730, 'Deux inhibiteurs calciques : même effet deux fois.', null),
+  ('INT-28', 'INTERACTION', 'CAUTION', '{A10BB}', '{A10BB}', null, null, null, null, 730, 'Deux sulfamides hypoglycémiants : hypoglycémie.', null),
+  ('INT-29', 'INTERACTION', 'STRONG', '{C10AA01}', '{J01FA01,J01FA09,J02AC02}', null, null, null, null, 730, 'Simvastatine : destruction musculaire (rhabdomyolyse) possible.', null),
+  ('INT-30', 'INTERACTION', 'CAUTION', '{C10AA05}', '{J01FA01,J01FA09,J02AC}', null, null, null, null, 730, 'Atorvastatine : risque musculaire augmenté.', null),
+  ('INT-31', 'INTERACTION', 'CAUTION', '{C10AA01}', '{C08CA01,J02AC01}', null, null, null, null, 730, 'Simvastatine : ne pas dépasser 20 mg, risque musculaire.', null),
+  ('INT-32', 'INTERACTION', 'STRONG', '{G03AA,G03AC03,G03AC08,G03AD}', '{N03AA,N03AB,N03AF,D01BA01,J04AB02,J05AG01,J05AG03}', null, null, null, null, 730, 'La contraception hormonale perd son efficacité.', null),
+  ('INT-33', 'INTERACTION', 'CAUTION', '{N02A}', '{N05B,N05C,N03AA}', null, null, null, null, 730, 'Morphinique et sédatif : dépression respiratoire possible.', null),
+  ('INT-34', 'INTERACTION', 'CAUTION', '{N02AX02}', '{N06A}', null, null, null, null, 730, 'Tramadol et antidépresseur : convulsions et syndrome sérotoninergique possibles.', null),
+  ('INT-35', 'INTERACTION', 'STRONG', '{N02AX02}', '{N03AF01}', null, null, null, null, 730, 'Carbamazépine : le tramadol perd son efficacité.', null),
+  ('INT-36', 'INTERACTION', 'CAUTION', '{A03FA}', '{N05A}', null, null, null, null, 730, 'Métoclopramide et neuroleptique : mouvements anormaux.', null),
+  ('INT-37', 'INTERACTION', 'CAUTION', '{B01AC04}', '{A02BC01}', null, null, null, null, 730, 'Oméprazole : le clopidogrel est moins efficace.', null),
+  ('INT-38', 'INTERACTION', 'CAUTION', '{C01AA}', '{C03A,C03C,J01FA,P01BC,C01BD}', null, null, null, null, 730, 'Digoxine : risque de surdosage ou de trouble du rythme, surveiller le potassium.', null),
+  ('INT-39', 'INTERACTION', 'STRONG', '{C07A}', '{C08D}', null, null, null, null, 730, 'Bêtabloquant et vérapamil ou diltiazem : cœur trop lent.', null),
+  ('INT-40', 'INTERACTION', 'CAUTION', '{C07A}', '{A10A,A10BB}', null, null, null, null, 730, 'Bêtabloquant : cache les signes d''hypoglycémie.', null),
+  ('INT-41', 'INTERACTION', 'CAUTION', '{A10BB}', '{J02AC,J01E}', null, null, null, null, 730, 'Sulfamide hypoglycémiant : hypoglycémie possible.', null),
+  ('INT-42', 'INTERACTION', 'STRONG', '{N03AF01}', '{J01FA01,J01FA09}', null, null, null, null, 730, 'Carbamazépine et macrolide : surdosage en carbamazépine.', null),
+  ('INT-43', 'INTERACTION', 'STRONG', '{P01BD}', '{J01E}', null, null, null, null, 730, 'Deux sulfamides ensemble : réactions graves, contre-indiqué (y compris en prévention).', 'Recommandations OMS, revue PMC7825227'),
+  ('INT-44', 'INTERACTION', 'CAUTION', '{P01BD}', '{B03BB01}', null, null, null, null, 730, 'Acide folique 5 mg : diminue l''effet de la sulfadoxine-pyriméthamine.', 'Recommandations OMS, revue PMC7825227'),
+  ('INT-45', 'INTERACTION', 'CAUTION', '{J01AA,J01MA,H03AA,J05AJ}', '{B03A,A02A,A12AA,A12CB}', null, null, null, null, 730, 'Le fer, le zinc, le calcium et les pansements de l''estomac empêchent l''absorption : espacer de 2 à 4 heures.', null),
+  ('INT-46', 'INTERACTION', 'CAUTION', '{J01DD04}', '{A12AA03}', null, null, null, null, 730, 'Ceftriaxone et calcium injectable : ne jamais mélanger dans la même voie.', null),
+  ('INT-47', 'INTERACTION', 'CAUTION', '{G02AD06}', '{H01BB}', null, null, null, null, 730, 'Misoprostol et oxytocine : contractions excessives.', null);
 
 insert into public.medication_known_names (term, atc_code) values
   ('aspirine', 'N02BA01'),
@@ -342,7 +369,34 @@ insert into public.medication_known_names (term, atc_code) values
   ('phenergan', 'R06AD02'),
   ('ventoline', 'R03AC02'),
   ('imodium', 'A07DA03'),
-  ('mopral', 'A02BC01');
+  ('mopral', 'A02BC01'),
+  ('quinimax', 'P01BC01'),
+  ('nivaquine', 'P01BA01'),
+  ('paluther', 'P01BE02'),
+  ('malarone', 'P01BB51'),
+  ('ixprim', 'N02AX02'),
+  ('ixprim', 'N02BE01'),
+  ('codoliprane', 'N02BE01'),
+  ('spasfon', 'A03AX12'),
+  ('amlor', 'C08CA01'),
+  ('brufen', 'M01AE01'),
+  ('tenofovir', 'J05AF07'),
+  ('tdf', 'J05AF07'),
+  ('lamivudine', 'J05AF05'),
+  ('3tc', 'J05AF05'),
+  ('zidovudine', 'J05AF01'),
+  ('abacavir', 'J05AF06'),
+  ('efavirenz', 'J05AG03'),
+  ('efv', 'J05AG03'),
+  ('nevirapine', 'J05AG01'),
+  ('dolutegravir', 'J05AJ03'),
+  ('dtg', 'J05AJ03'),
+  ('lopinavir', 'J05AR10'),
+  ('isoniazide', 'J04AC01'),
+  ('pyrazinamide', 'J04AK01'),
+  ('ethambutol', 'J04AK02'),
+  ('etonogestrel', 'G03AC08'),
+  ('implanon', 'G03AC08');
 
 -- -----------------------------------------------------------------------------
 -- Reconnaître un médicament
@@ -357,6 +411,18 @@ set search_path = ''
 as $$ select ' ' || btrim(regexp_replace(app.normalize_text(p_text), '[^a-z0-9]+', ' ', 'g')) || ' ' $$;
 revoke all on function app.words(text) from public;
 
+-- Ce que le texte affirme : « pas d'asthme », « sans dialyse », « trait drépanocytaire » ne comptent pas.
+create or replace function app.affirmed_words(p_text text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select regexp_replace(app.words(p_text),
+    ' (pas|absence|sans|jamais)( d| de)?( antecedents?( d| de)?| notion( d| de)?)? [a-z0-9]+| trait drepanocytaire| (drepanocytaire|drepanocytose) as\M', ' ', 'g')
+$$;
+revoke all on function app.affirmed_words(text) from public;
+
 create or replace function app.atc_in(p_atc text, p_prefixes text[])
 returns boolean
 language sql
@@ -365,6 +431,7 @@ set search_path = ''
 as $$ select exists (select 1 from unnest(p_prefixes) x where starts_with(p_atc, x)) $$;
 revoke all on function app.atc_in(text, text[]) from public;
 
+-- Quatre au plus (une ligne porte un médicament ; au-delà, le contrôle le dit et demande de séparer).
 -- Médicaments reconnus dans un texte : ceux du référentiel dont TOUS les principes actifs sont écrits, puis les noms connus.
 create or replace function app.recognize_drugs(p_organization_id uuid, p_text text)
 returns table (atc_code text, ingredients text[])
@@ -381,19 +448,22 @@ as $$
   select k.atc_code::text, array[k.term::text]
   from public.medication_known_names k, t
   where strpos(t.w, ' ' || k.term || ' ') > 0
+  order by 1, 2 limit 4
 $$;
 revoke all on function app.recognize_drugs(uuid, text) from public;
 
--- « 5 jours », « 3 mois » → jours ; 30 si la durée ne se lit pas (on préfère une alerte de trop).
+-- « 5 jours », « 3 mois » → jours ; « à vie » → 730 ; 30 si la durée ne se lit pas (on préfère une alerte de trop).
 create or replace function app.duration_days(p_text text)
 returns integer
 language sql
 immutable
 set search_path = ''
 as $$
-  select case when m is null then 30
+  select case when n ~ '\m(vie|continu|chronique|permanent|long cours|long terme)' then 730
+              when m is null then 30
               else least(m[1]::integer * case left(m[2], 1) when 'j' then 1 when 's' then 7 when 'm' then 30 else 365 end, 730) end
-  from (select regexp_match(app.normalize_text(p_text), '(\d{1,3})\s*(jour|jr|j\M|semaine|sem|mois|an\M|ans\M)') as m) x
+  from (select n, regexp_match(n, '(\d{1,3})\s*(jour|jr|j\M|semaine|sem|mois|annee|ans?\M)') as m
+        from (select app.normalize_text(p_text) as n) y) x
 $$;
 revoke all on function app.duration_days(text) from public;
 
@@ -401,7 +471,8 @@ revoke all on function app.duration_days(text) from public;
 -- Le contrôle
 -- -----------------------------------------------------------------------------
 
--- p_lines : [{"kind": "ITEM" | "CARE", "index": 1, "medication_id"? , "text"?}] ; p_diagnoses : [{"code"?, "text"}].
+-- p_lines : [{"kind": "ITEM" | "CARE", "index": 1, "medication_id"?, "text"?, "other"? (soin qui n'est pas un médicament)}] ; p_diagnoses : [{"code"?, "text"}].
+-- « PATIENT » (rang 0) : ce que le contrôle n'a pas pu lire dans le dossier.
 -- Rend [{"kind", "index", "rule", "type", "severity", "message", "source"}], les plus graves d'abord.
 create or replace function app.prescription_alerts(p_consultation public.consultations, p_lines jsonb, p_diagnoses jsonb)
 returns jsonb
@@ -419,29 +490,34 @@ as $$
   lines as (
     select l ->> 'kind' as kind, (l ->> 'index')::integer as idx,
            (l ->> 'index')::integer + case when l ->> 'kind' = 'CARE' then 100 else 0 end as rank,
-           m.id as medication_id, m.atc_code::text as atc, m.ingredients, coalesce(m.name, l ->> 'text') as name, l ->> 'text' as text
+           m.id as medication_id, m.atc_code::text as atc, m.ingredients,
+           case when l ->> 'kind' = 'CARE' then coalesce(l ->> 'text', m.name) else coalesce(m.name, l ->> 'text') end as name,
+           coalesce((l ->> 'other')::boolean, false) as other
     from jsonb_array_elements(p_lines) l
     left join public.medications m on m.id = (l ->> 'medication_id')::uuid and m.organization_id = p_consultation.organization_id
   ),
   drugs as (
     select l.kind, l.idx, l.rank, l.name, l.atc, l.ingredients from lines l where l.atc is not null
-    union all
+    union
+    -- Le nom d'un soin compte aussi, même quand un produit est choisi.
     select l.kind, l.idx, l.rank, l.name, r.atc_code, r.ingredients
     from lines l cross join lateral app.recognize_drugs(p_consultation.organization_id, l.name) r
-    where l.atc is null
+    where l.atc is null or l.kind = 'CARE'
   ),
   -- Ce que le patient prend déjà.
   taken as (
-    select m.atc_code::text as atc, m.ingredients, m.name::text as name, 'traitement en cours' as origin, false as ordered
+    select m.atc_code::text as atc, m.ingredients, m.name::text as name, 'traitement en cours' as origin, null::integer as too_early
     from public.patient_treatments x join public.medications m on m.id = x.medication_id
     where x.patient_id = p_consultation.patient_id and x.status = 'ACTIVE' and m.atc_code is not null
     union all
-    select r.atc_code, r.ingredients, x.free_text, 'traitement en cours', false
+    select r.atc_code, r.ingredients, x.free_text, 'traitement en cours', null
     from public.patient_treatments x cross join lateral app.recognize_drugs(p_consultation.organization_id, x.free_text) r
     where x.patient_id = p_consultation.patient_id and x.status = 'ACTIVE'
     union all
     select coalesce(m.atc_code, r.atc_code), coalesce(m.ingredients, r.ingredients), coalesce(m.name, i.free_text),
-           'ordonnance du ' || to_char(app.org_date(o.organization_id, o.prescription_date), 'DD/MM/YYYY'), true
+           'ordonnance du ' || to_char(app.org_date(o.organization_id, o.prescription_date), 'DD/MM/YYYY'),
+           app.org_date(o.organization_id, o.prescription_date) + app.duration_days(i.duration)
+             - least(7, app.duration_days(i.duration) / 4) - t.d
     from public.prescriptions o
     join public.prescription_items i on i.prescription_id = o.id
     left join public.medications m on m.id = i.medication_id
@@ -453,7 +529,7 @@ as $$
       and app.org_date(o.organization_id, o.prescription_date) + app.duration_days(i.duration) >= t.d
       and coalesce(m.atc_code, r.atc_code) is not null
     union all
-    select coalesce(m.atc_code, r.atc_code), coalesce(m.ingredients, r.ingredients), c.label, 'feuille de soins', true
+    select coalesce(m.atc_code, r.atc_code), coalesce(m.ingredients, r.ingredients), c.label, 'feuille de soins', 999
     from public.consultation_cares c
     left join public.pharmacy_products x on x.id = c.product_id
     left join public.medications m on m.id = x.medication_id
@@ -467,22 +543,25 @@ as $$
       and coalesce(m.atc_code, r.atc_code) is not null
   ),
   allergies as (
-    select a.substance, a.atc_code::text as atc, app.words(a.substance) as w,
+    select a.substance, a.category, a.atc_code::text as atc, app.words(a.substance) as w,
            array(select r.atc_code from app.recognize_drugs(p_consultation.organization_id, a.substance) r) as known
     from public.patient_allergies a
     where a.patient_id = p_consultation.patient_id and a.status = 'ACTIVE'
   ),
   -- Maladies : ce qui est posé aujourd'hui, les antécédents (sauf familiaux), les consultations passées.
   conditions as (
-    select d ->> 'code' as code, app.words(d ->> 'text') as w, d ->> 'text' as label, 0 as days, true as now
+    select d ->> 'code' as code, app.affirmed_words(d ->> 'text') as w, d ->> 'text' as label, 0 as days, true as now, false as history
     from jsonb_array_elements(p_diagnoses) d
     union all
-    select g.code, app.words(h.label), h.label, 0, false
-    from public.patient_history_items h left join public.diagnoses g on g.id = h.diagnosis_id
+    -- Un antécédent vaut pour toujours, sauf pour les maladies qui passent : clos, ou daté d'une autre année, il ne compte plus.
+    select g.code, app.affirmed_words(h.label), h.label,
+           case when h.status <> 'ACTIVE' or coalesce(h.onset_year, substring(h.label from '(?:19|20)\d\d')::integer) < extract(year from t.d)
+                then 9999 else t.d - app.org_date(h.organization_id, h.recorded_at) end, false, true
+    from public.patient_history_items h left join public.diagnoses g on g.id = h.diagnosis_id cross join today t
     where h.patient_id = p_consultation.patient_id and h.status <> 'ENTERED_IN_ERROR' and h.category <> 'FAMILY'
     union all
-    select g.code, app.words(coalesce(d.free_text, g.name)), coalesce(d.free_text, g.name),
-           t.d - app.org_date(c.organization_id, c.consultation_date), false
+    select g.code, app.affirmed_words(coalesce(d.free_text, g.name)), coalesce(d.free_text, g.name),
+           t.d - app.org_date(c.organization_id, c.consultation_date), false, false
     from public.consultations c
     join public.consultation_diagnoses d on d.consultation_id = c.id
     left join public.diagnoses g on g.id = d.diagnosis_id
@@ -491,17 +570,23 @@ as $$
       and c.status = 'SIGNED' and c.id <> p_consultation.id
       and app.has_permission('consultation.view', c.facility_id)
   ),
-  -- Grossesse suivie, ou posée comme diagnostic aujourd'hui (terme alors inconnu).
+  -- Grossesse suivie, ou posée comme diagnostic, codé ou écrit en clair (terme alors inconnu).
   pregnancy as (
     select min(x.weeks) as weeks, bool_or(x.pregnant) as pregnant
     from (
-      select (t.d - coalesce(g.lmp_date, g.expected_due_date - 280)) / 7 as weeks, true as pregnant
+      select app.gestational_age_days(g, t.d) / 7 as weeks, true as pregnant
       from public.pregnancies g, today t
       where g.patient_id = p_consultation.patient_id and g.status = 'ONGOING'
         and coalesce(g.expected_due_date, g.lmp_date + 280, app.org_date(g.organization_id, g.created_at) + 280) >= t.d - 21
       union all
       select null, true from conditions c
-      where c.now and c.code ~ '^(Z3[345]|Z32\.1|O1|O2|O3|O4[0-8]|O98|O99)'
+      where (c.now and c.code is null and c.w ~ ' (grossesse|enceinte|gravid)' and c.w !~ '(extra uterine|desir|negati|contracept|arret|post partum)')
+         or (c.now and c.code ~ '^(Z3[345]|Z32\.1|O1|O2|O3|O4[0-8]|O98|O99)')
+         -- Vue enceinte à une consultation des neuf derniers mois, sans suivi ouvert puis clos ni issue notée depuis.
+         or (not c.history and not c.now and c.days <= 250 and c.code ~ '^(Z3[45]|Z32\.1|O1[0-6]|O2|O3|O4[0-8])'
+             and not exists (select 1 from conditions e where not e.history and e.days <= c.days and e.code ~ '^(O0|O7|O8|Z39|Z37)')
+             and not exists (select 1 from public.pregnancies g where g.patient_id = p_consultation.patient_id and g.status <> 'ONGOING'
+                             and g.created_at > now() - interval '300 days'))
     ) x
   ),
   raw as (
@@ -519,21 +604,23 @@ as $$
       or exists (select 1 from unnest(a.known) k where app.atc_in(k, r.atc_b))
       or exists (select 1 from unnest(r.terms) x where strpos(a.w, ' ' || x) > 0)
     union
-    select d.kind, d.idx, r.code, r.kind, r.severity,
-           'Grossesse' || coalesce(' (' || g.weeks || ' semaines)', ' (terme inconnu)') || '. ' || r.message, r.source
+    select d.kind, d.idx, r.code, r.kind,
+           -- Règle du début de grossesse et terme inconnu : à vérifier, sans exiger une raison.
+           case when g.weeks is null and r.range_to is not null then 'CAUTION' else r.severity end,
+           d.name || ', grossesse' || coalesce(' (' || g.weeks || ' semaines)', ' (terme inconnu, à préciser)') || '. ' || r.message, r.source
     from drugs d
     join public.medication_safety_rules r on r.kind = 'PREGNANCY' and app.atc_in(d.atc, r.atc_a)
     join pregnancy g on g.pregnant
       -- Terme inconnu : toutes les règles s'appliquent.
       and (g.weeks is null or (g.weeks >= coalesce(r.range_from, 0) and g.weeks < coalesce(r.range_to, 99)))
     union
-    select d.kind, d.idx, r.code, r.kind, r.severity, r.message, r.source
+    select d.kind, d.idx, r.code, r.kind, r.severity, d.name || '. ' || r.message, r.source
     from drugs d
     join public.medication_safety_rules r on r.kind = 'CHILDBEARING' and app.atc_in(d.atc, r.atc_a)
     join patient p on p.gender = 'F' and p.months >= r.range_from and p.months < r.range_to
     where not exists (select 1 from pregnancy g where g.pregnant)
     union
-    select d.kind, d.idx, r.code, r.kind, r.severity, r.message, r.source
+    select d.kind, d.idx, r.code, r.kind, r.severity, d.name || '. ' || r.message, r.source
     from drugs d
     join public.medication_safety_rules r on r.kind = 'AGE' and app.atc_in(d.atc, r.atc_a)
     join patient p on p.months >= coalesce(r.range_from, 0) and p.months < coalesce(r.range_to, 9999)
@@ -541,40 +628,68 @@ as $$
     select d.kind, d.idx, r.code, r.kind, r.severity, d.name || ', patient avec « ' || min(c.label) || ' ». ' || r.message, r.source
     from drugs d
     join public.medication_safety_rules r on r.kind = 'CONDITION' and app.atc_in(d.atc, r.atc_a)
-    join conditions c on c.days <= r.lookback_days
+    join conditions c on (c.days <= r.lookback_days or (c.history and r.lookback_days > 31))
       and (exists (select 1 from unnest(r.icd) x where starts_with(c.code, x))
            or (c.code is null and exists (select 1 from unnest(r.terms) x where strpos(c.w, ' ' || x) > 0)))
     group by d.kind, d.idx, r.code, r.kind, r.severity, d.name, r.message, r.source
     union
-    -- Entre deux lignes : l'alerte est portée par la seconde.
-    select d.kind, d.idx, r.code, r.kind, r.severity, d.name || ' avec ' || o.name || '. ' || r.message, r.source
+    -- Associations, une seule alerte par règle : avec les lignes d'avant (ou un autre médicament écrit sur la même ligne)…
+    select d.kind, d.idx, r.code, r.kind, r.severity,
+           d.name || case when bool_and(o.same_line) then '. ' else ' avec ' || string_agg(distinct o.label, ', ') filter (where not o.same_line) || '. ' end
+             || r.message, r.source
     from drugs d
-    join drugs o on o.rank < d.rank and o.atc <> d.atc and not o.ingredients && d.ingredients
+    cross join lateral (
+      select x.atc, x.ingredients, x.name as label, x.rank = d.rank as same_line from drugs x
+      where x.rank < d.rank or (x.rank = d.rank and x.atc < d.atc)
+      union all
+      -- … et avec ce que le patient prend déjà, sauf ce qui est renouvelé ici (déjà comparé entre les lignes).
+      select k.atc, k.ingredients, k.name || ' (' || k.origin || ')', false from taken k
+      where not exists (select 1 from drugs x where x.atc = k.atc)
+    ) o
     join public.medication_safety_rules r on r.kind = 'INTERACTION'
       and ((app.atc_in(d.atc, r.atc_a) and app.atc_in(o.atc, r.atc_b)) or (app.atc_in(d.atc, r.atc_b) and app.atc_in(o.atc, r.atc_a)))
-    union
-    select d.kind, d.idx, r.code, r.kind, r.severity, d.name || ' avec ' || o.name || ' (' || o.origin || '). ' || r.message, r.source
-    from drugs d
-    join taken o on o.atc <> d.atc and not o.ingredients && d.ingredients
-    join public.medication_safety_rules r on r.kind = 'INTERACTION'
-      and ((app.atc_in(d.atc, r.atc_a) and app.atc_in(o.atc, r.atc_b)) or (app.atc_in(d.atc, r.atc_b) and app.atc_in(o.atc, r.atc_a)))
-    -- Déjà signalé entre deux lignes quand ce traitement est aussi renouvelé ici.
-    where not exists (select 1 from drugs x where x.atc = o.atc)
+    where o.atc <> d.atc and not o.ingredients && d.ingredients
+    group by d.kind, d.idx, r.code, r.kind, r.severity, d.name, r.message, r.source
     union
     -- Même principe actif deux fois (les solutés de perfusion se répètent sans danger).
     select d.kind, d.idx, 'DOUBLON', 'DUPLICATE', 'CAUTION',
            d.name || ' et ' || o.name || ' contiennent le même principe actif : vérifier la dose totale.', null
     from drugs d join drugs o on o.rank < d.rank and (o.ingredients && d.ingredients or o.atc = d.atc)
-    where not app.atc_in(d.atc, '{B05,A07CA}') and not app.atc_in(o.atc, '{B05,A07CA}')
+    -- Deux insulines, ou l'artésunate injectable puis son relais en comprimés : habituels.
+    where not app.atc_in(d.atc, '{B05,A07CA,A10A}') and not app.atc_in(o.atc, '{B05,A07CA,A10A}')
+      and not (d.atc <> o.atc and app.atc_in(d.atc, '{P01BE,P01BF}') and app.atc_in(o.atc, '{P01BE,P01BF}'))
     union
     select d.kind, d.idx, 'DOUBLON', 'DUPLICATE', 'CAUTION',
            d.name || ' : déjà prescrit (' || o.origin || ') et encore en cours. Vérifier la dose totale.', null
-    from drugs d join taken o on o.ordered and (o.ingredients && d.ingredients or o.atc = d.atc)
-    where not app.atc_in(d.atc, '{B05,A07CA}')
+    -- Renouveler à la fin (dernier quart, une semaine au plus) est normal.
+    from drugs d join taken o on o.too_early > 0 and (o.ingredients && d.ingredients or o.atc = d.atc)
+    where not app.atc_in(d.atc, '{B05,A07CA,A10A}')
+      and not (d.atc <> o.atc and app.atc_in(d.atc, '{P01BE,P01BF}') and app.atc_in(o.atc, '{P01BE,P01BF}'))
     union
     select l.kind, l.idx, 'NON_VERIFIE', 'UNKNOWN', 'UNKNOWN',
            l.name || ' : médicament non reconnu, aucune vérification automatique n''a été faite.', null
-    from lines l where l.name is not null and not exists (select 1 from drugs d where d.rank = l.rank)
+    from lines l where l.name is not null and not l.other and not exists (select 1 from drugs d where d.rank = l.rank)
+    union
+    select l.kind, l.idx, 'NON_VERIFIE', 'UNKNOWN', 'UNKNOWN',
+           l.name || ' : trop de médicaments sur une seule ligne, tous n''ont pas été vérifiés. Écrivez-en un par ligne.', null
+    from lines l where (select count(*) from drugs d where d.rank = l.rank) >= 4
+    union
+    select 'PATIENT', 0, 'NON_VERIFIE', 'UNKNOWN', 'UNKNOWN',
+           'Traitement en cours « ' || coalesce(m.name, x.free_text) || ' » non reconnu : ses interactions n''ont pas été vérifiées.', null
+    from public.patient_treatments x left join public.medications m on m.id = x.medication_id
+    where x.patient_id = p_consultation.patient_id and x.status = 'ACTIVE' and m.atc_code is null
+      and not exists (select 1 from app.recognize_drugs(p_consultation.organization_id, coalesce(m.name, x.free_text)))
+      and exists (select 1 from lines l where not l.other)
+    union
+    select 'PATIENT', 0, 'NON_VERIFIE', 'UNKNOWN', 'UNKNOWN',
+           'Allergie « ' || a.substance || ' » non reconnue : comparez vous-même avec l''ordonnance.', null
+    from allergies a
+    where a.category in ('MEDICATION', 'OTHER') and a.atc is null and cardinality(a.known) = 0
+      and not exists (select 1 from public.medication_safety_rules r, unnest(r.terms) x where r.kind = 'ALLERGY' and strpos(a.w, ' ' || x) > 0)
+      and exists (select 1 from lines l where not l.other)
+    union
+    select 'PATIENT', 0, 'NON_VERIFIE', 'UNKNOWN', 'UNKNOWN', 'Date de naissance inconnue : les règles liées à l''âge n''ont pas été vérifiées.', null
+    from patient p where p.months is null and exists (select 1 from lines l where not l.other)
   ),
   -- Une famille déjà signalée pour la substance même n'est pas répétée ; la précaution s'efface devant l'alerte forte.
   kept as (
@@ -625,9 +740,10 @@ as $$
     from public.prescriptions o join public.prescription_items i on i.prescription_id = o.id
     where o.consultation_id = p_consultation_id
     union all
-    select jsonb_build_object('kind', 'CARE', 'index', c.position, 'medication_id', p.medication_id, 'text', c.label), 100 + c.position
+    select jsonb_build_object('kind', 'CARE', 'index', c.position, 'medication_id', p.medication_id, 'text', c.label,
+                              'other', c.care_type not in ('MEDICATION', 'INFUSION')), 100 + c.position
     from public.consultation_cares c left join public.pharmacy_products p on p.id = c.product_id
-    where c.consultation_id = p_consultation_id and c.care_type in ('MEDICATION', 'INFUSION')
+    where c.consultation_id = p_consultation_id
   ) x
 $$;
 revoke all on function app.consultation_drug_lines(uuid) from public;
@@ -668,8 +784,8 @@ begin
      or not app.has_permission('consultation.create', v_row.facility_id) or v_row.doctor_id <> auth.uid() then
     raise exception 'Seul le médecin qui rédige la consultation peut contrôler son ordonnance.' using errcode = '42501';
   end if;
-  if v_row.status <> 'DRAFT' then
-    raise exception 'Cette consultation n''est plus un brouillon.' using errcode = '22023';
+  if v_row.status <> 'DRAFT' or not exists (select 1 from public.encounters e where e.id = v_row.encounter_id and e.status = 'OPEN') then
+    raise exception 'Cette consultation n''est plus en cours.' using errcode = '22023';
   end if;
   if coalesce(jsonb_typeof(p_items), '') <> 'array' or coalesce(jsonb_typeof(p_cares), '') <> 'array'
      or coalesce(jsonb_typeof(p_diagnoses), '') <> 'array' then
@@ -689,9 +805,9 @@ begin
                               'medication_id', (select p.medication_id from public.pharmacy_products p
                                                 where p.id = app.json_uuid(c, 'product_id', 'Produit')
                                                   and p.organization_id = v_row.organization_id),
-                              'text', app.json_text(c, 'label', 200, 'Soin'))
+                              'text', app.json_text(c, 'label', 200, 'Soin'),
+                              'other', coalesce(c ->> 'care_type', '') not in ('MEDICATION', 'INFUSION'))
     from jsonb_array_elements(p_cares) with ordinality as b (c, n)
-    where c ->> 'care_type' in ('MEDICATION', 'INFUSION')
   ) x;
   select coalesce(jsonb_agg(jsonb_build_object('code', g.code, 'text', coalesce(y.free, g.name))), '[]'::jsonb) into v_diag
   from (select app.json_uuid(d, 'diagnosis_id', 'Diagnostic') as id, app.json_text(d, 'free_text', 200, 'Diagnostic libre') as free
@@ -768,7 +884,7 @@ begin
   if v_lines <> '[]'::jsonb then
     v_alerts := app.prescription_alerts(v_row, v_lines, app.consultation_diagnosis_list(v_row.id));
     if app.has_strong_alert(v_alerts) then
-      if v_reason is null then
+      if v_reason is null or char_length(v_reason) < 5 then
         raise exception 'Cette ordonnance ou ce plan de soins a une contre-indication : corrigez-la, ou écrivez pourquoi vous la gardez.'
           using errcode = '22023', hint = 'OVERRIDE_REASON';
       end if;

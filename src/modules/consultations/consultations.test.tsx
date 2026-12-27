@@ -705,6 +705,21 @@ describe('contrôle de l’ordonnance et renouvellement', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('ont changé')
   })
 
+  it('laisse les alertes sous le bon médicament quand une ligne est retirée', async () => {
+    loginAs(MEDECIN)
+    const item = SIGNED_DETAIL().prescription!.items[0]
+    service.getConsultation.mockResolvedValue(detail({}, { prescription: { ...SIGNED_DETAIL().prescription!, status: 'DRAFT', items: [
+      item, { ...item, id: 'i2', line_number: 2, medication_id: null, medication: null, free_text: 'Sirop' },
+    ] } }))
+    service.checkPrescription.mockResolvedValueOnce({ alerts: [STRONG], fingerprint: 'f1' })
+    service.checkPrescription.mockReturnValue(new Promise(() => {}))
+    renderAt('/consultations/c1')
+    expect(await screen.findByText(/allergie notée au dossier/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer le médicament 1' }))
+    expect(screen.getByRole('group', { name: 'Médicament 1' })).toHaveTextContent('Sirop')
+    expect(screen.queryByText(/allergie notée au dossier/)).not.toBeInTheDocument()
+  })
+
   it('dit quand le contrôle n’a pas pu être fait', async () => {
     loginAs(MEDECIN)
     service.getConsultation.mockResolvedValue(withItem())

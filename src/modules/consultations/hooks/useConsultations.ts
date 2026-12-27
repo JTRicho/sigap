@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/consultationService'
+import { drugOf } from '../components/consultationForm'
 
 export const consultationKeys = {
   all: ['consultations'] as const,
@@ -70,13 +71,20 @@ export function usePrescriptionCheck(id: string, payload: Pick<service.DraftPayl
   const query = useQuery({
     // Hors de « consultations » : un enregistrement ou une signature ne relance pas le contrôle.
     queryKey: ['prescription-safety', id, asked],
-    queryFn: () => service.checkPrescription(id, JSON.parse(asked) as typeof payload),
+    queryFn: async () => {
+      const sent = JSON.parse(asked) as typeof payload
+      const check = await service.checkPrescription(id, sent)
+      return { ...check, drugs: sent.items.map(drugOf) }
+    },
     enabled: needed,
     placeholderData: keepPreviousData,
     staleTime: 0,
   })
   return {
     alerts: needed ? query.data?.alerts ?? [] : [],
+    /** Médicament de chaque ligne contrôlée, dans l'ordre des alertes. */
+    drugs: query.data?.drugs ?? [],
+    needed,
     fingerprint: query.data?.fingerprint ?? '',
     current: !needed || (asked === wanted && query.isSuccess && !query.isFetching && !query.isPlaceholderData),
     error: needed ? query.error : null,

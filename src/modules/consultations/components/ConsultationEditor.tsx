@@ -3,7 +3,7 @@ import { DiagnosisPicker, MedicationPicker } from '@/core/references/pickers'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { CaresFields } from './CaresFields'
-import { isEmptyCare, isEmptyItem, medicationName, renewItems } from './consultationForm'
+import { drugOfItem, medicationName, renewItems } from './consultationForm'
 import { PastPrescriptions } from './PastPrescriptions'
 import { SafetyAlerts } from './SafetyAlerts'
 import {
@@ -106,8 +106,8 @@ interface ConsultationEditorProps {
   disabled?: boolean
   facilityId: string
   patientId: string
-  /** Contre-indications ; `index` compte les lignes non vides, à partir de 1. */
-  alerts: SafetyAlert[]
+  /** Contrôle des contre-indications ; `drugs` : le médicament de chaque ligne contrôlée. */
+  safety: { alerts: SafetyAlert[]; drugs: string[]; needed: boolean; current: boolean }
   /** Constantes du patient, à compléter sur place. */
   vitals: ReactNode
   /** Demandes d'examens et d'hospitalisation. */
@@ -121,14 +121,15 @@ interface ConsultationEditorProps {
 
 /** Formulaire du brouillon, dans l'ordre d'une consultation : de l'anamnèse à la conduite à tenir. */
 export function ConsultationEditor({
-  values, onChange, footer, disabled = false, facilityId, patientId, alerts, vitals, requests, withCares, showCareIssues, onPreview,
+  values, onChange, footer, disabled = false, facilityId, patientId, safety, vitals, requests, withCares, showCareIssues, onPreview,
 }: ConsultationEditorProps) {
   const [renewed, setRenewed] = useState('')
   const set = <K extends keyof ConsultationFormValues>(key: K, value: ConsultationFormValues[K]) => onChange({ ...values, [key]: value })
-  const filledItems = values.items.filter((i) => !isEmptyItem(i))
-  const alertsOf = (item: ItemInput) => alerts.filter((a) => a.kind === 'ITEM' && filledItems[a.index - 1]?.key === item.key)
-  const filledCares = values.cares.filter((x) => !isEmptyCare(x))
-  const careAlerts = alerts.filter((a) => a.kind === 'CARE' && filledCares[a.index - 1])
+  // Par médicament et non par rang : les alertes affichées peuvent dater d'avant le retrait d'une ligne.
+  const alertsOf = (item: ItemInput) => {
+    const drug = drugOfItem(item)
+    return drug === '' ? [] : safety.alerts.filter((a) => a.kind === 'ITEM' && safety.drugs[a.index - 1] === drug)
+  }
 
   function renew(past: PastPrescription) {
     const { items, added, skipped } = renewItems(values.items, past)
@@ -172,7 +173,7 @@ export function ConsultationEditor({
       {withCares && (
         <Section title="Plan de traitement : soins à faire">
           <CaresFields cares={values.cares} facilityId={facilityId} showIssues={showCareIssues} onChange={(v) => set('cares', v)} />
-          <SafetyAlerts alerts={careAlerts} />
+          <SafetyAlerts alerts={safety.alerts.filter((a) => a.kind === 'CARE')} />
         </Section>
       )}
 
@@ -201,6 +202,14 @@ export function ConsultationEditor({
         {values.items.length > 0 && (
           <TextArea label="Consignes de l’ordonnance" rows={2} maxLength={1000} value={values.prescriptionInstructions}
             onChange={(v) => set('prescriptionInstructions', v)} />
+        )}
+        <SafetyAlerts alerts={safety.alerts.filter((a) => a.kind === 'PATIENT')} />
+        {safety.needed && (
+          <p className="text-sm text-slate-600">
+            {!safety.current ? 'Contrôle des contre-indications…'
+              : safety.alerts.length === 0 ? 'Contrôle fait : aucune alerte connue.' : 'Contrôle fait : lisez les alertes.'}
+            {' '}Aide encore à valider par le pharmacien ; l’allaitement n’est pas contrôlé.
+          </p>
         )}
         {values.items.length > 0 && <Button variant="outline" onClick={onPreview}>Voir l’ordonnance</Button>}
       </Section>

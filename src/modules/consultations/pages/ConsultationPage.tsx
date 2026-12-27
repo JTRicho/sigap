@@ -88,6 +88,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
   async function saveNow(toAbandon = false): Promise<string | null> {
     // Un soin incomplet n'empêche pas d'abandonner : il part avec la consultation.
     const cares = toAbandon ? values.cares.filter((x) => careIssue(x) === null) : values.cares
+    const items = toAbandon ? values.items.filter((i) => i.medicationId !== '' || i.freeText.trim() !== '') : values.items
     if (cares.some((x) => careIssue(x) !== null)) {
       setShowCareIssues(true)
       return null
@@ -99,7 +100,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
     if (forgotten) return null
     try {
       // La saisie est figée pendant l'envoi (disabled) : ce qui est enregistré = ce qui est affiché.
-      const saved = await save.mutateAsync({ expectedUpdatedAt: version, payload: toPayload({ ...values, cares }) })
+      const saved = await save.mutateAsync({ expectedUpdatedAt: version, payload: toPayload({ ...values, cares, items }) })
       setVersion(saved.updated_at)
       setDirty(false)
       return saved.updated_at
@@ -167,6 +168,9 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
 
   const caresCount = values.cares.filter((x) => !isEmptyCare(x)).length
   const careMissing = showCareIssues && values.cares.some((x) => careIssue(x) !== null)
+  const withoutPosology = values.items
+    .filter((i) => (i.name || i.freeText) !== '' && [i.dosage, i.frequency, i.duration].some((x) => x.trim() === ''))
+    .map((i) => i.name || i.freeText)
   const deceased = patient.status === 'DECEASED'
   return (
     <ConsultationEditor
@@ -174,7 +178,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
       onChange={change}
       facilityId={detail.consultation.facility_id}
       patientId={patient.id}
-      alerts={safety.alerts}
+      safety={{ ...safety, current: safety.current && !safety.error }}
       withCares={!emergency || values.cares.length > 0}
       showCareIssues={showCareIssues}
       onPreview={() => setPreviewing(true)}
@@ -220,6 +224,9 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
               {caresCount > 0 && ` ${caresCount > 1 ? `Les ${caresCount} soins du plan de traitement partiront` : 'Le soin du plan de traitement partira'} dans la feuille de soins des infirmiers.`}
             </Notice>
           )}
+          {confirmSign && withoutPosology.length > 0 && (
+            <Notice tone="info">Dose, fréquence ou durée non indiquée : {withoutPosology.join(' ; ')}.</Notice>
+          )}
           {confirmSign && strong.length > 0 && (
             <div className="space-y-2">
               <div className="max-h-40 overflow-y-auto"><SafetyAlerts alerts={strong} /></div>
@@ -231,7 +238,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
             {confirmSign ? (
               <>
                 <Button key="confirm" variant="module"
-                  disabled={busy || (!safety.current && !safety.error) || (strong.length > 0 && reason.trim() === '')} onClick={() => void handleSign()}>
+                  disabled={busy || (!safety.current && !safety.error) || (strong.length > 0 && reason.trim().length < 5)} onClick={() => void handleSign()}>
                   {completeTicket ? 'Confirmer : signer et terminer le passage' : 'Confirmer la signature'}
                 </Button>
                 <Button key="back" variant="outline" onClick={() => setConfirmSign(false)}>Retour</Button>

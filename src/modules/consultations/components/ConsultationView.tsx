@@ -92,10 +92,12 @@ export function ConsultationView({ detail }: { detail: ConsultationDetail }) {
           </>
         )}
       </Block>
-      {detail.safety?.override_reason && (
-        <Block title="Prescrit malgré une alerte">
-          <SafetyAlerts alerts={detail.safety.alerts.filter((a) => a.severity === 'STRONG')} />
-          <p><span className="font-semibold">Raison du médecin :</span> {detail.safety.override_reason}</p>
+      {detail.safety && detail.safety.alerts.length > 0 && (
+        <Block title={detail.safety.override_reason ? 'Prescrit malgré une alerte' : 'Alertes à la signature'}>
+          <SafetyAlerts alerts={detail.safety.alerts} />
+          {detail.safety.override_reason && (
+            <p><span className="font-semibold">Raison du médecin :</span> {detail.safety.override_reason}</p>
+          )}
         </Block>
       )}
       <Block title="Conduite à tenir">

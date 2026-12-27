@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(60);
+select plan(81);
 
 create function pg_temp.login(p_n integer) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-4000-8000-00000000' || lpad((1000 + p_n)::text, 4, '0'),
@@ -71,6 +71,9 @@ exception when others then
   return v_hint;
 end;
 $$;
+create function pg_temp.rules(p_last_name text, p_drugs text[], p_diags text[] default '{}', p_cares jsonb default '[]') returns text language sql as $$
+  select coalesce(string_agg(distinct a ->> 'message', E'\n'), '') from jsonb_array_elements(pg_temp.chk(p_last_name, p_drugs, p_diags, p_cares) -> 'alerts') a
+$$;
 create function pg_temp.finish(p_last_name text) returns void language sql as $$
   select public.complete_ticket(t.id) from public.queue_tickets t where t.patient_id = pg_temp.pid(p_last_name) and t.status = 'IN_SERVICE'
 $$;
@@ -88,7 +91,15 @@ select is((select count(*)::integer from public.medication_known_names k where '
 select is(app.duration_days('3 mois'), 90, 'durée : mois');
 select is(app.duration_days('10 Jours'), 10, 'durée : jours');
 select is(app.duration_days('2 semaines'), 14, 'durée : semaines');
+select is(app.duration_days('à vie'), 730, 'durée : à vie');
+select is(app.duration_days('2 années'), 730, 'durée : années');
 select is(app.duration_days(null), 30, 'durée inconnue : 30 jours');
+
+select is((select count(*)::integer from public.roles r
+           where exists (select 1 from public.role_permissions x join public.permissions p on p.id = x.permission_id where x.role_id = r.id and p.code = 'consultation.create')
+             and (select count(*) from public.role_permissions x join public.permissions p on p.id = x.permission_id
+                  where x.role_id = r.id and p.code in ('patient.view_medical', 'maternity.view', 'consultation.view')) < 3), 0,
+          'qui rédige une consultation lit déjà les allergies, les traitements et la grossesse que les alertes citent');
 
 set local role authenticated;
 select pg_temp.arrive('DOSSOU');
@@ -116,6 +127,18 @@ select is(pg_temp.al('DOSSOU', '{PROPRA-40}', '{J45.9}'), '1 CONDITION STRONG', 
 select is(pg_temp.al('DOSSOU', '{IBU-400}', '{"=Suspicion de dengue"}'), '1 CONDITION STRONG', 'diagnostic écrit en clair');
 select is(pg_temp.al('DOSSOU', '{HCTZ-25}', '{D57.3}'), '', 'le trait drépanocytaire n''est pas la drépanocytose');
 
+select is(pg_temp.al('DOSSOU', '{PROPRA-40}', '{"=Pas d''asthme"}'), '', 'une maladie niée ne compte pas');
+select is(pg_temp.al('DOSSOU', '{"=Warfarine et ibuprofène"}'), '1 INTERACTION STRONG', 'deux médicaments écrits sur une même ligne');
+select is(pg_temp.al('DOSSOU', '{INSUL-R,INSUL-NPH}'), '', 'deux insulines : habituel');
+select is(pg_temp.al('DOSSOU', '{CAPTO-25,ENALA-5}'), '2 INTERACTION CAUTION', 'deux médicaments de la même classe');
+select is(pg_temp.al('DOSSOU', '{IBU-400,ENALA-5,HCTZ-25}'), '2 INTERACTION CAUTION, 3 INTERACTION CAUTION', 'une seule alerte par ligne et par règle');
+select is(pg_temp.al('DOSSOU', '{LOPER-2}', '{A03.9}'), '1 CONDITION STRONG', 'lopéramide et dysenterie');
+select is(pg_temp.al('DOSSOU', '{METF-500}', '{N18.9}'), '1 CONDITION CAUTION', 'metformine et maladie des reins sans précision');
+select is(pg_temp.al('DOSSOU', '{}', '{Z34.9}', '[{"care_type": "OTHER", "label": "Injection doxycycline 100"}]'), 'soin 1 PREGNANCY STRONG',
+          'un médicament écrit dans un autre type de soin est contrôlé');
+select ok(position('trop de médicaments' in pg_temp.rules('DOSSOU', '{"=ibuprofene warfarine digoxine morphine tramadol quinine diazepam"}')) > 0,
+          'trop de médicaments sur une ligne : dit');
+
 -- Dossier : allergies, antécédents, traitements
 select lives_ok($$select public.add_patient_allergy(pg_temp.pid('DOSSOU'), 'Pénicilline', 'MEDICATION')$$, 'allergie notée');
 select is(pg_temp.al('DOSSOU', '{AMOX-500}'), '1 ALLERGY STRONG', 'pénicilline écrite en clair : toute la famille');
@@ -125,16 +148,22 @@ select lives_ok($$select public.add_patient_allergy(pg_temp.pid('DOSSOU'), 'Fluc
 select is(pg_temp.al('DOSSOU', '{FLUCO-150}'), '1 ALLERGY STRONG', 'allergie à la substance même');
 select lives_ok($$select public.add_patient_history_item(pg_temp.pid('DOSSOU'), 'MEDICAL', 'Ulcère gastrique ancien')$$, 'antécédent noté');
 select is(pg_temp.al('DOSSOU', '{DICLO-50}'), '1 CONDITION STRONG', 'antécédent d''ulcère et AINS');
+select lives_ok($$select public.add_patient_history_item(pg_temp.pid('DOSSOU'), 'MEDICAL', 'Dengue en 2012')$$, 'maladie ancienne notée');
+select ok(position('Dengue' in pg_temp.rules('DOSSOU', '{IBU-400}')) = 0, 'une dengue de 2012 ne compte plus');
 select lives_ok($$select public.add_patient_history_item(pg_temp.pid('DOSSOU'), 'FAMILY', 'Père épileptique')$$, 'antécédent familial noté');
 select is(pg_temp.al('DOSSOU', '{TRAM-50}'), '', 'un antécédent familial n''est pas une maladie du patient');
 select lives_ok($$select public.add_patient_treatment(pg_temp.pid('DOSSOU'), p_free_text => 'Warfarine 5 mg')$$, 'traitement noté');
 select is(pg_temp.al('DOSSOU', '{COTRI-960}'), '1 INTERACTION STRONG', 'association avec un traitement en cours');
 select is(pg_temp.al('DOSSOU', '{WARF-5}'), '1 CONDITION CAUTION', 'renouveler son traitement n''est pas un doublon');
 
+select lives_ok($$select public.add_patient_treatment(pg_temp.pid('DOSSOU'), p_free_text => 'Gélule du tradithérapeute')$$, 'traitement inconnu noté');
+select is(pg_temp.al('DOSSOU', '{PARA-500}'), '0 UNKNOWN UNKNOWN', 'traitement en cours non reconnu : dit');
+
 -- Signature
 select lives_ok($$select pg_temp.save('DOSSOU', '{AMOX-500:7 jours}')$$, 'le brouillon s''enregistre malgré l''alerte');
 select is(pg_temp.hint($$select pg_temp.sign('DOSSOU')$$), 'OVERRIDE_REASON', 'signer sans raison : refusé');
 select is(pg_temp.hint($$select pg_temp.sign('DOSSOU', 'Allergie non confirmée', 'autre')$$), 'OVERRIDE_REASON', 'alertes non relues : refusé');
+select is(pg_temp.hint($$select pg_temp.sign('DOSSOU', '.', pg_temp.chk('DOSSOU', '{AMOX-500}') ->> 'fingerprint')$$), 'OVERRIDE_REASON', 'une raison vide de sens : refusée');
 select lives_ok($$select pg_temp.sign('DOSSOU', 'Allergie non confirmée par le test', pg_temp.chk('DOSSOU', '{AMOX-500}') ->> 'fingerprint')$$,
                 'signer avec la raison et les alertes lues');
 select is((select override_reason from public.prescription_safety_checks where consultation_id = (pg_temp.cons('DOSSOU')).id),
@@ -151,11 +180,13 @@ set local role authenticated;
 -- L'ordonnance signée court encore
 select pg_temp.finish('DOSSOU');
 select pg_temp.arrive('DOSSOU');
-select is(pg_temp.al('DOSSOU', '{AMOXCLAV}'), '1 ALLERGY STRONG, 1 DUPLICATE CAUTION', 'déjà prescrit et encore en cours');
+select is(pg_temp.al('DOSSOU', '{AMOXCLAV}'), '0 UNKNOWN UNKNOWN, 1 ALLERGY STRONG, 1 DUPLICATE CAUTION', 'déjà prescrit et encore en cours');
 
 -- Autre médecin, autres métiers
 select pg_temp.login(6);
 select throws_ok($$select pg_temp.chk('DOSSOU', '{AMOX-500}')$$, '42501', null, 'un confrère ne contrôle pas le brouillon d''un autre');
+select pg_temp.login(16);
+select is((select count(*)::integer from public.prescription_safety_checks), 0, 'l''infirmier ne lit pas les alertes (il ne lit pas les grossesses)');
 select pg_temp.login(4);
 select is((select count(*)::integer from public.prescription_safety_checks), 0, 'la caisse ne lit pas les contrôles');
 select throws_ok($$select pg_temp.chk('DOSSOU', '{AMOX-500}')$$, '42501', null, 'la caisse ne contrôle pas une ordonnance');
@@ -176,11 +207,17 @@ select pg_temp.arrive('AGOSSOU');
 select is(pg_temp.al('AGOSSOU', '{VALP-500}'), '1 CHILDBEARING STRONG', 'valproate sans grossesse connue');
 select is(pg_temp.al('AGOSSOU', '{IBU-400}'), '', 'anti-inflammatoire sans grossesse : permis');
 select is(pg_temp.al('AGOSSOU', '{IBU-400}', '{Z34.9}'), '1 PREGNANCY STRONG', 'grossesse posée aujourd''hui, terme inconnu : le plus prudent');
+select is(pg_temp.al('AGOSSOU', '{IBU-400}', '{"=Grossesse de 3 mois"}'), '1 PREGNANCY STRONG', 'grossesse écrite en clair');
+select is(pg_temp.al('AGOSSOU', '{SP-500}', '{Z34.9}'), '1 PREGNANCY CAUTION', 'terme inconnu : vérifier le 1er trimestre, sans bloquer');
 select pg_temp.login(8);
 select public.register_pregnancy(pg_temp.pid('AGOSSOU'), pg_temp.fac(), current_date - 70, null, 1, 0);
 select pg_temp.login(5);
 select is(pg_temp.al('AGOSSOU', '{IBU-400}'), '1 PREGNANCY CAUTION', '10 semaines : précaution');
 select is(pg_temp.al('AGOSSOU', '{SP-500}'), '1 PREGNANCY STRONG', 'sulfadoxine-pyriméthamine au 1er trimestre');
+reset role;
+update public.pregnancies set lmp_date = current_date - 154, expected_due_date = current_date + 98 where patient_id = pg_temp.pid('AGOSSOU');
+set local role authenticated;
+select is(pg_temp.al('AGOSSOU', '{IBU-400}'), '1 PREGNANCY STRONG', 'le terme corrigé par l''échographie l''emporte (26 semaines)');
 select is(pg_temp.al('AGOSSOU', '{ACT-AL,PARA-500}'), '', 'traitement recommandé : aucune alerte');
 
 select * from finish();
