@@ -40,6 +40,8 @@ vi.mock('./services/financeService', async (importOriginal) => {
     saveInsurer: vi.fn(),
     insurerHistory: vi.fn(),
     insurerReceivables: vi.fn(),
+    listRenewalAttestations: vi.fn(),
+    withdrawAttestation: vi.fn(),
     getHospitalRates: vi.fn(),
     setEmergencyRate: vi.fn(),
     setRoomRate: vi.fn(),
@@ -456,6 +458,32 @@ describe('assureurs', () => {
 
   beforeEach(() => {
     service.insurerReceivables.mockResolvedValue([])
+    service.listRenewalAttestations.mockResolvedValue([])
+  })
+
+  it('dérogations sur attestation : liste et retrait avec motif', async () => {
+    loginAs(MANAGER)
+    service.listInsurers.mockResolvedValue([ASD])
+    const att = {
+      id: 'att1', status: 'ACTIVE' as const, reference: 'ATT-77', attested_on: '2026-12-20', grace_until: '2027-01-23',
+      patient_id: 'p1', patient_name: 'HOUNSOU Aïcha', patient_number: 'PAT-000001', insurer_code: 'ASD', card_number: 'ASD-000123',
+      card_valid_to: '2026-12-24', recorded_at: '2026-12-27T09:00:00Z', recorded_by_name: 'Accueil Démo', withdrawn_at: null,
+      withdrawn_by_name: null, withdraw_reason: null, invoice_count: 1, insurer_amount: 4800,
+    }
+    service.listRenewalAttestations.mockResolvedValueOnce([att]).mockResolvedValue([])
+    service.withdrawAttestation.mockResolvedValue()
+    renderAt('/finances/assureurs')
+    expect(await screen.findByText(/Tarif assuré jusqu’au/)).toHaveTextContent('23/01/2027')
+    expect(screen.getByText(/1 facture sous dérogation, part assureur/)).toHaveTextContent(/4\s800/)
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer la dérogation de HOUNSOU Aïcha' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer la dérogation' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Indiquez le motif')
+    expect(service.withdrawAttestation).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByLabelText('Motif du retrait *'), 'Attestation non confirmée par l’assureur')
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer la dérogation' }))
+    await waitFor(() => expect(service.withdrawAttestation).toHaveBeenCalledWith('att1', 'Attestation non confirmée par l’assureur'))
+    expect(await screen.findByText('Dérogation de HOUNSOU Aïcha retirée.')).toBeInTheDocument()
+    expect(await screen.findByText('Aucune dérogation en cours.')).toBeInTheDocument()
   })
 
   it('un rôle qui ne gère que les assureurs arrive sur la liste des assureurs', async () => {

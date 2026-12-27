@@ -3239,6 +3239,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"insurance_renewal_attestations": {
+                  Row: {
+                    "attested_on": string,"created_at": string,"created_by": string | null,"grace_until": string,"id": string,"organization_id": string,"patient_insurance_id": string,"reference": string,"status": string,"updated_at": string,"updated_by": string | null,"withdraw_reason": string | null,"withdrawn_at": string | null,"withdrawn_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attested_on": string,"created_at"?: string,"created_by"?: string | null,"grace_until": string,"id"?: string,"organization_id": string,"patient_insurance_id": string,"reference": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"withdraw_reason"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Update: {
+                    "attested_on"?: string,"created_at"?: string,"created_by"?: string | null,"grace_until"?: string,"id"?: string,"organization_id"?: string,"patient_insurance_id"?: string,"reference"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"withdraw_reason"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "insurance_renewal_attestations_card_same_org"
+      columns: ["patient_insurance_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patient_insurances"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "insurance_renewal_attestations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurance_renewal_attestations_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"insurer_default_rates": {
                   Row: {
                     "category": string,"coverage_rate": number,"created_at": string,"created_by": string | null,"insurer_id": string,"organization_id": string,"updated_at": string,"updated_by": string | null
@@ -11713,7 +11745,7 @@ isOneToOne: false
                            },
 "patient_insurance_status":
 { Args: { "p_patient_id": string }; Returns: {
-              "card_number": string,"days_left": number,"insurance_type": string,"insurer_code": string,"insurer_id": string,"insurer_name": string,"next_valid_from": string,"patient_insurance_id": string,"state": string,"valid_from": string,"valid_to": string
+              "attestation_id": string,"attestation_reference": string,"attestation_withdrawn": boolean,"card_number": string,"days_left": number,"grace_until": string,"insurance_type": string,"insurer_code": string,"insurer_id": string,"insurer_name": string,"next_valid_from": string,"patient_insurance_id": string,"state": string,"valid_from": string,"valid_to": string
             }[]
                            },
 "patient_medical_mentions":
@@ -12863,6 +12895,29 @@ isOneToOne: false
 "record_reminder_status":
 { Args: { "p_error"?: string,"p_provider_message_id"?: string,"p_reminder_id": string,"p_status": string }; Returns: undefined
                            },
+"record_renewal_attestation":
+{ Args: { "p_attested_on": string,"p_insurance_id": string,"p_reference": string }; Returns: {
+              "attested_on": string,
+"created_at": string,
+"created_by": string | null,
+"grace_until": string,
+"id": string,
+"organization_id": string,
+"patient_insurance_id": string,
+"reference": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"withdraw_reason": string | null,
+"withdrawn_at": string | null,
+"withdrawn_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "insurance_renewal_attestations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "record_staff_payment":
 { Args: { "p_facility_id": string,"p_kind": string,"p_method": string,"p_notes"?: string,"p_reference": string,"p_submission_id"?: string,"p_targets": (string)[],"p_treasury_account_id": string }; Returns: string
                            },
@@ -13380,6 +13435,11 @@ isOneToOne: false
                            },
 "remove_shift":
 { Args: { "p_id": string,"p_reason"?: string }; Returns: undefined
+                           },
+"renewal_attestations":
+{ Args: { "p_active_only"?: boolean }; Returns: {
+              "attested_on": string,"card_number": string,"card_valid_to": string,"grace_until": string,"id": string,"insurer_amount": number,"insurer_code": string,"invoice_count": number,"patient_id": string,"patient_name": string,"patient_number": string,"recorded_at": string,"recorded_by_name": string,"reference": string,"status": string,"withdraw_reason": string,"withdrawn_at": string,"withdrawn_by_name": string
+            }[]
                            },
 "reopen_accounting_period":
 { Args: { "p_period_id": string,"p_reason": string }; Returns: {
@@ -16872,6 +16932,29 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "purchase_quotes"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"withdraw_renewal_attestation":
+{ Args: { "p_attestation_id": string,"p_reason": string }; Returns: {
+              "attested_on": string,
+"created_at": string,
+"created_by": string | null,
+"grace_until": string,
+"id": string,
+"organization_id": string,
+"patient_insurance_id": string,
+"reference": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null,
+"withdraw_reason": string | null,
+"withdrawn_at": string | null,
+"withdrawn_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "insurance_renewal_attestations"
         isOneToOne: true
         isSetofReturn: false
       } }

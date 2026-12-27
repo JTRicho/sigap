@@ -21,14 +21,25 @@ export function insuranceMessage(s: InsuranceStatus): { tone: keyof typeof TONES
       if (s.next_valid_from) {
         return { tone: 'ok', text: `${card} : expire le ${formatDate(s.valid_to)}.${next}` }
       }
+      if (s.attestation_reference && s.grace_until) {
+        return {
+          tone: 'warn',
+          text: `${card} : expire le ${formatDate(s.valid_to)}. Attestation de renouvellement n° ${s.attestation_reference} notée : tarif assuré maintenu jusqu’au ${formatDate(s.grace_until)}. Demandez la nouvelle carte.`,
+        }
+      }
       return {
         tone: 'warn',
         text: `${card} : expire le ${formatDate(s.valid_to)} (dans ${s.days_left} jour${s.days_left === 1 ? '' : 's'}). Demandez la nouvelle carte au patient.`,
       }
+    case 'RENEWAL_PENDING':
+      return {
+        tone: 'warn',
+        text: `Carte expirée le ${formatDate(s.valid_to)} (${card}), tarif assuré maintenu sur attestation de renouvellement n° ${s.attestation_reference} jusqu’au ${formatDate(s.grace_until)} (encore ${s.days_left} jour${s.days_left === 1 ? '' : 's'}).${next || ' Saisissez la nouvelle carte dès que le patient l’apporte.'}`,
+      }
     case 'EXPIRED':
       return {
         tone: 'bad',
-        text: `Carte expirée depuis le ${formatDate(s.valid_to)} (${card}). Mettez-la à jour : sans nouvelle carte, le patient paie le tarif non assuré.`,
+        text: `Carte expirée depuis le ${formatDate(s.valid_to)} (${card}).${s.attestation_withdrawn ? ' La dérogation sur attestation a été retirée par le directeur financier.' : ''} Mettez-la à jour : sans nouvelle carte, le patient paie le tarif non assuré.`,
       }
     case 'NOT_YET':
       return { tone: 'warn', text: `${card} : valable seulement à partir du ${formatDate(s.valid_from)}. Tarif non assuré d’ici là.` }

@@ -65,3 +65,25 @@ export interface InsurerReceivable {
   settled_amount: number
   remaining_amount: number
 }
+
+/** Dérogation sur attestation de renouvellement (tarif assuré maintenu après la fin de la carte). */
+export interface RenewalAttestation {
+  id: string
+  status: 'ACTIVE' | 'WITHDRAWN'
+  reference: string
+  attested_on: string
+  grace_until: string
+  patient_id: string
+  patient_name: string
+  patient_number: string
+  insurer_code: string
+  card_number: string
+  card_valid_to: string
+  recorded_at: string
+  recorded_by_name: string | null
+  withdrawn_at: string | null
+  withdrawn_by_name: string | null
+  withdraw_reason: string | null
+  invoice_count: number
+  insurer_amount: number
+}

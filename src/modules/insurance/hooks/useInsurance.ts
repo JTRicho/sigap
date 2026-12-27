@@ -93,3 +93,13 @@ export function useSetInsuranceType(patientId: string) {
     onError: invalidate,
   })
 }
+
+export function useRecordAttestation(patientId: string) {
+  const invalidate = useInvalidate(patientId)
+  return useMutation({
+    mutationFn: ({ insuranceId, reference, attestedOn }: { insuranceId: string; reference: string; attestedOn: string }) =>
+      service.recordAttestation(insuranceId, reference, attestedOn),
+    onSuccess: invalidate,
+    onError: invalidate,
+  })
+}
