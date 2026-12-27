@@ -2,6 +2,7 @@ import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { PatientCreatePage } from './pages/PatientCreatePage'
 import { PatientEditPage } from './pages/PatientEditPage'
+import { PatientExportPage } from './pages/PatientExportPage'
 import { PatientListPage } from './pages/PatientListPage'
 import { PatientRecordPage } from './pages/PatientRecordPage'
 
@@ -24,6 +25,14 @@ export const patientRoutes: RouteObject = {
       ),
     },
     { path: ':patientId', element: <PatientRecordPage /> },
+    {
+      path: ':patientId/exporter',
+      element: (
+        <RequirePermission anyOf={['patient.export_medical']} what="l'export des dossiers médicaux">
+          <PatientExportPage />
+        </RequirePermission>
+      ),
+    },
     {
       path: ':patientId/modifier',
       element: (

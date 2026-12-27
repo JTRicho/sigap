@@ -34,11 +34,11 @@ select ok(
 select is(
   (select array_agg(p.code::text order by p.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
-   where r.code = 'GYNECOLOGUE' and p.module <> 'hospitalization'),
+   where r.code = 'GYNECOLOGUE' and p.module <> 'hospitalization' and p.code <> 'patient.export_medical'),
   (select array_agg(p.code::text order by p.code) from public.role_permissions rp
    join public.roles r on r.id = rp.role_id join public.permissions p on p.id = rp.permission_id
    where r.code = 'SAGE_FEMME' and p.module <> 'hospitalization'),
-  'le gynécologue a les mêmes droits que la sage-femme (CPN, accouchement, demande au bloc), hors hospitalisation : lui décide la sortie'
+  'le gynécologue a les mêmes droits que la sage-femme (CPN, accouchement, demande au bloc), hors hospitalisation (lui décide la sortie) et export du dossier (médecins seulement)'
 );
 select ok(
   not exists (select 1 from public.role_permissions rp join public.roles r on r.id = rp.role_id

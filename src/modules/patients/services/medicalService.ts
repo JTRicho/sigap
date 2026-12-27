@@ -16,7 +16,7 @@ export async function getMedicalSummary(patientId: string): Promise<MedicalSumma
       .eq('patient_id', patientId).neq('status', 'ENTERED_IN_ERROR').order('recorded_at'),
     supabase.from('patient_history_items').select(`*, diagnosis:diagnoses(code), ${people('patient_history_items')}`)
       .eq('patient_id', patientId).neq('status', 'ENTERED_IN_ERROR').order('recorded_at'),
-    supabase.from('patient_treatments').select(`*, medication:medications(name), ${people('patient_treatments')}`)
+    supabase.from('patient_treatments').select(`*, medication:medications(name, atc_code), ${people('patient_treatments')}`)
       .eq('patient_id', patientId).neq('status', 'ENTERED_IN_ERROR').order('recorded_at'),
     supabase.from('patient_medical_summaries').select('*').eq('patient_id', patientId).maybeSingle(),
     supabase.rpc('patient_medical_mentions', { p_patient_id: patientId }),
