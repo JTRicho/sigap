@@ -6077,14 +6077,14 @@ isOneToOne: false
                   ]
                 },"purchase_request_items": {
                   Row: {
-                    "created_at": string,"description": string,"estimated_total": number | null,"estimated_unit_price": number,"facility_id": string,"id": string,"line_number": number,"notes": string | null,"organization_id": string,"product_id": string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit": number
+                    "created_at": string,"description": string,"estimated_total": number | null,"estimated_unit_price": number | null,"facility_id": string,"id": string,"line_number": number,"notes": string | null,"organization_id": string,"product_id": string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"description": string,"estimated_total"?: never,"estimated_unit_price": number,"facility_id": string,"id"?: string,"line_number": number,"notes"?: string | null,"organization_id": string,"product_id"?: string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit"?: number
+                    "created_at"?: string,"description": string,"estimated_total"?: never,"estimated_unit_price"?: number | null,"facility_id": string,"id"?: string,"line_number": number,"notes"?: string | null,"organization_id": string,"product_id"?: string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit"?: number
                   }
                   Update: {
-                    "created_at"?: string,"description"?: string,"estimated_total"?: never,"estimated_unit_price"?: number,"facility_id"?: string,"id"?: string,"line_number"?: number,"notes"?: string | null,"organization_id"?: string,"product_id"?: string | null,"purchase_request_id"?: string,"quantity"?: number,"unit_label"?: string,"units_per_unit"?: number
+                    "created_at"?: string,"description"?: string,"estimated_total"?: never,"estimated_unit_price"?: number | null,"facility_id"?: string,"id"?: string,"line_number"?: number,"notes"?: string | null,"organization_id"?: string,"product_id"?: string | null,"purchase_request_id"?: string,"quantity"?: number,"unit_label"?: string,"units_per_unit"?: number
                   }
                   Relationships: [
                     {
@@ -6121,14 +6121,14 @@ isOneToOne: false
                   ]
                 },"purchase_requests": {
                   Row: {
-                    "approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"estimated_total": number,"facility_id": string,"id": string,"kind": string,"needed_by": string | null,"organization_id": string,"priority": string,"reason": string,"request_number": string,"requested_at": string,"requested_by": string,"round": number,"service_id": string | null,"status": string,"submission_id": string | null,"updated_at": string,"updated_by": string | null
+                    "approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"estimated_total": number,"facility_id": string,"id": string,"kind": string,"needed_by": string | null,"organization_id": string,"priced_at": string | null,"priced_by": string | null,"priority": string,"reason": string,"request_number": string,"requested_at": string,"requested_by": string,"round": number,"service_id": string | null,"status": string,"submission_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total": number,"facility_id": string,"id"?: string,"kind": string,"needed_by"?: string | null,"organization_id": string,"priority"?: string,"reason": string,"request_number": string,"requested_at"?: string,"requested_by": string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total": number,"facility_id": string,"id"?: string,"kind": string,"needed_by"?: string | null,"organization_id": string,"priced_at"?: string | null,"priced_by"?: string | null,"priority"?: string,"reason": string,"request_number": string,"requested_at"?: string,"requested_by": string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total"?: number,"facility_id"?: string,"id"?: string,"kind"?: string,"needed_by"?: string | null,"organization_id"?: string,"priority"?: string,"reason"?: string,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total"?: number,"facility_id"?: string,"id"?: string,"kind"?: string,"needed_by"?: string | null,"organization_id"?: string,"priced_at"?: string | null,"priced_by"?: string | null,"priority"?: string,"reason"?: string,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -6148,6 +6148,12 @@ isOneToOne: false
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_requests_priced_by_fkey"
+      columns: ["priced_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "purchase_requests_requested_by_fkey"
@@ -8732,6 +8738,8 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -9232,6 +9240,8 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -10201,6 +10211,8 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -11555,6 +11567,41 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "care_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"price_purchase_request":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_prices": Json }; Returns: {
+              "approval_threshold": number,
+"approved_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"estimated_total": number,
+"facility_id": string,
+"id": string,
+"kind": string,
+"needed_by": string | null,
+"organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"priority": string,
+"reason": string,
+"request_number": string,
+"requested_at": string,
+"requested_by": string,
+"round": number,
+"service_id": string | null,
+"status": string,
+"submission_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "purchase_requests"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -13531,6 +13578,41 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"return_purchase_request":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "approval_threshold": number,
+"approved_at": string | null,
+"created_at": string,
+"created_by": string | null,
+"end_reason": string | null,
+"ended_at": string | null,
+"ended_by": string | null,
+"estimated_total": number,
+"facility_id": string,
+"id": string,
+"kind": string,
+"needed_by": string | null,
+"organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
+"priority": string,
+"reason": string,
+"request_number": string,
+"requested_at": string,
+"requested_by": string,
+"round": number,
+"service_id": string | null,
+"status": string,
+"submission_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "purchase_requests"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "return_staff_payment_line":
 { Args: { "p_line_id": string,"p_reason": string,"p_returned_on": string }; Returns: undefined
                            },
@@ -15404,6 +15486,8 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -16047,6 +16131,8 @@ isOneToOne: false
 "kind": string,
 "needed_by": string | null,
 "organization_id": string,
+"priced_at": string | null,
+"priced_by": string | null,
 "priority": string,
 "reason": string,
 "request_number": string,
