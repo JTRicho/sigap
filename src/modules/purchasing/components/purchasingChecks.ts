@@ -1,7 +1,7 @@
 import type { Capacity, GeneralSupplierInput, HealthProduct, PurchaseKind, PurchaseOrder, PurchaseRequest } from '../types'
 
-export const OPEN_STATUSES: readonly string[] = ['SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED']
-export const EDITABLE_STATUSES: readonly string[] = ['SUBMITTED', 'CHANGES_REQUESTED']
+export const OPEN_STATUSES: readonly string[] = ['TO_PRICE', 'SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED']
+export const EDITABLE_STATUSES: readonly string[] = ['TO_PRICE', 'SUBMITTED', 'CHANGES_REQUESTED']
 
 /** Texte sans accents ni majuscules, pour chercher. */
 export function fold(text: string): string {
@@ -43,6 +43,18 @@ export function lineTotal(line: Pick<LineDraft, 'quantity' | 'price'>): number |
   return q == null || p == null ? null : q * p
 }
 
+function isPrice(text: string): boolean {
+  const price = parseWhole(text)
+  return price != null && price >= 1 && price <= 1_000_000_000
+}
+
+/** Prix saisis par les achats, dans l'ordre des articles. Renvoie le premier problème, ou null. */
+export function checkPrices(items: { description: string }[], prices: string[]): string | null {
+  const missing = items.findIndex((_, i) => !isPrice(prices[i] ?? ''))
+  if (missing < 0) return null
+  return `Article ${missing + 1} (${items[missing].description}) : donnez un prix estimé, en FCFA entiers (sans virgule ni point), même approximatif.`
+}
+
 /** Ce que la base refuserait, dit avant l'envoi. Renvoie le premier problème, ou null. */
 export function checkLines(kind: PurchaseKind, lines: LineDraft[], products: Pick<HealthProduct, 'id' | 'name'>[]): string | null {
   if (lines.length === 0) return 'Ajoutez au moins un article.'
@@ -58,18 +70,17 @@ export function checkLines(kind: PurchaseKind, lines: LineDraft[], products: Pic
       if (seen.has(l.productId)) return `${label} : ce produit figure deux fois, regroupez les quantités.`
       seen.add(l.productId)
     } else if (!l.description.trim()) {
-      return `${label} : écrivez ce qu’il faut acheter.`
+      return `${label} : écrivez le matériel ou l’équipement demandé.`
     }
     const qty = parseWhole(l.quantity)
     if (qty == null || qty < 1 || qty > 1_000_000) return `${label} : la quantité est un nombre entier de 1 à 1 000 000, sans virgule ni point.`
-    const price = parseWhole(l.price)
-    if (price == null || price < 1 || price > 1_000_000_000) return `${label} : donnez un prix estimé, en FCFA entiers (sans virgule ni point), même approximatif.`
+    if (kind === 'HEALTH' && !isPrice(l.price)) return `${label} : donnez un prix estimé, en FCFA entiers (sans virgule ni point), même approximatif.`
   }
   return null
 }
 
 type Decidable = Pick<PurchaseRequest, 'status' | 'round' | 'estimated_total' | 'approval_threshold' | 'approvals' | 'missing'
-  | 'requested_by' | 'created_by'>
+  | 'requested_by' | 'created_by' | 'priced_by'>
 
 /** Montant à partir duquel les finances ET la direction s'engagent. */
 export function needsBoth(r: Pick<PurchaseRequest, 'estimated_total' | 'approval_threshold'>): boolean {
@@ -90,7 +101,7 @@ function capacityOf(r: Pick<PurchaseRequest, 'missing'>, me: Decider): Capacity 
 
 /** La personne peut-elle décider maintenant ? Confort d'affichage : la base refait le contrôle. */
 export function canDecide(r: Decidable, me: Decider): boolean {
-  if (r.requested_by === me.userId || r.created_by === me.userId) return false
+  if ([r.requested_by, r.created_by, r.priced_by].includes(me.userId)) return false
   if (r.status === 'CHANGES_REQUESTED') return me.finance || me.direction
   const already = r.approvals.some((a) => a.purchase_order_id === null && a.round === r.round && a.decision === 'APPROVED' && a.decided_by === me.userId)
   return r.status === 'SUBMITTED' && !already && capacityOf(r, me) !== null

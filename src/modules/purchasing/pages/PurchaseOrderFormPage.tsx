@@ -35,7 +35,7 @@ function OrderLine({ line, item, disabled, onChange }: {
   const price = parseWhole(line.price)
   const rate = parseRate(line.rate)
   const withTax = price != null && rate != null ? price + taxOf(price, rate) : null
-  const gap = withTax != null && item.estimated_unit_price > 0 ? Math.round((withTax / item.estimated_unit_price - 1) * 100) : 0
+  const gap = withTax != null && item.estimated_unit_price ? Math.round((withTax / item.estimated_unit_price - 1) * 100) : 0
   return (
     <fieldset aria-label={line.description} className="space-y-2 rounded-sm border border-slate-200 p-3">
       <legend className="px-1 text-sm font-semibold text-slate-700">{line.description}</legend>
@@ -51,7 +51,7 @@ function OrderLine({ line, item, disabled, onChange }: {
       <p className="text-xs text-slate-600">
         Reste à commander : {formatNumber(line.left)}.
         {item.units_per_unit > 1 && <> 1 {line.unitLabel} = {formatNumber(item.units_per_unit)} unités de stock.</>}
-        {' '}Prix estimé dans la demande : {formatFcfa(item.estimated_unit_price)}, taxes comprises.
+        {' '}Prix estimé dans la demande : {formatFcfa(item.estimated_unit_price ?? 0)}, taxes comprises.
         {!isOrdered(line) ? <> <strong>Pas commandé cette fois.</strong></> : withTax != null && (
           <>
             {' '}Ici : <strong>{formatFcfa(withTax)}</strong> taxes comprises{gap !== 0 && ` (${gap > 0 ? '+' : ''}${gap} %)`}

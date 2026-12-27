@@ -22,6 +22,7 @@ import { maternityRoutes } from '@/modules/maternity/routes'
 import { patientRoutes } from '@/modules/patients/routes'
 import { pharmacyRoutes } from '@/modules/pharmacy/routes'
 import { purchasingRoutes } from '@/modules/purchasing/routes'
+import { requestRoutes } from '@/modules/requests/routes'
 import { surgeryRoutes } from '@/modules/surgery/routes'
 import { queueRoutes } from '@/modules/queue/routes'
 import { vitalsRoutes } from '@/modules/vitals/routes'
@@ -32,7 +33,7 @@ import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
 /** Modules qui ont déjà leurs propres routes. */
-const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'waivers', 'surgery', 'maternity', 'exams', 'lab', 'imaging', 'pharmacy', 'purchasing', 'accounting', 'treasury', 'assets', 'hr', 'hospitalization', 'emergency'])
+const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'waivers', 'surgery', 'maternity', 'exams', 'lab', 'imaging', 'requests', 'pharmacy', 'purchasing', 'accounting', 'treasury', 'assets', 'hr', 'hospitalization', 'emergency'])
 
 /** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [
@@ -67,6 +68,7 @@ export const routes: RouteObject[] = [
           imagingRoutes,
           pharmacyRoutes,
           purchasingRoutes,
+          requestRoutes,
           accountingRoutes,
           treasuryRoutes,
           assetRoutes,

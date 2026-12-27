@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { Badge, ErrorText, PurchasingPage, RequestStatusBadge, ViewSwitch } from '../components/Parts'
 import { addDays, awaitingText, canDecide } from '../components/purchasingChecks'
-import { KIND_LABELS, formatFcfa } from '../components/purchasingDisplay'
+import { KIND_LABELS, requestTotal } from '../components/purchasingDisplay'
 import { useRequests } from '../hooks/usePurchasing'
 import { REQUESTS_LIMIT } from '../services/purchasingService'
 import type { RequestView } from '../types'
@@ -19,13 +19,14 @@ const PERIODS = [
 
 const EMPTY: Record<RequestView, string> = {
   TO_DECIDE: 'Aucune demande n’attend votre décision.',
+  TO_PRICE: 'Aucune demande n’attend de prix.',
   OPEN: 'Aucune demande en cours.',
   ENDED: 'Aucune demande terminée sur cette période.',
 }
 
 /**
- * Demandes d'achat. Le demandeur voit les siennes, le pharmacien aussi celles de produits de santé,
- * les achats et la direction toutes ; celui qui valide arrive sur ce qui l'attend.
+ * Toutes les demandes d'achat, pour les achats et la direction ; celui qui valide arrive sur ce qui
+ * l'attend (?vue=prix : demandes à chiffrer). Un simple demandeur a les siennes dans « Demandes ».
  */
 export function PurchaseRequestsPage() {
   const { user } = useAuth()
@@ -34,39 +35,30 @@ export function PurchaseRequestsPage() {
   const canView = useCan('purchasing.view')
   const finance = useCan('purchasing.approve')
   const direction = useCan('purchasing.approve_high')
-  const pharmacist = useCan('pharmacy.manage_stock')
+  const canPrice = useCan('purchasing.order')
+  const [params] = useSearchParams()
   const decider = finance || direction
-  const [view, setView] = useState<RequestView>(decider ? 'TO_DECIDE' : 'OPEN')
+  const [view, setView] = useState<RequestView>(canPrice && params.get('vue') === 'prix' ? 'TO_PRICE' : decider ? 'TO_DECIDE' : 'OPEN')
   const [days, setDays] = useState('30')
-  const list = useRequests(user?.facilityId ?? '', view, addDays(todayIso(), -Number(days || 30)))
+  const list = useRequests(canView ? user?.facilityId ?? '' : '', view, addDays(todayIso(), -Number(days || 30)))
   const me = { userId: user?.userId ?? '', finance, direction }
   const rows = view === 'TO_DECIDE' ? list.data?.filter((r) => canDecide(r, me)) : list.data
   const views: { value: RequestView; label: string }[] = [
     ...(decider ? [{ value: 'TO_DECIDE' as const, label: 'À valider par moi' }] : []),
+    ...(canPrice ? [{ value: 'TO_PRICE' as const, label: 'À chiffrer' }] : []),
     { value: 'OPEN', label: 'En cours' },
     { value: 'ENDED', label: 'Terminées' },
   ]
 
+  if (!canView) return <Navigate to="/demandes" replace />
   return (
     <PurchasingPage title="Achats : demandes d’achat">
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-3">
-          {canRequest && pharmacist && (
-            <Button variant="module" icon="plus" onClick={() => navigate('/achats/demandes/nouvelle?type=sante')}>Produits de santé</Button>
-          )}
-          {canRequest && (
-            <Button variant="module" icon="plus" onClick={() => navigate('/achats/demandes/nouvelle')}>
-              {pharmacist ? 'Autre achat' : 'Nouvelle demande d’achat'}
-            </Button>
-          )}
+          {canRequest && <Button variant="module" icon="plus" onClick={() => navigate('/demandes/nouvelle')}>Nouvelle demande</Button>}
           <ViewSwitch label="Demandes à afficher" value={view} options={views} onChange={setView} />
           {view === 'ENDED' && <SelectField label="Période" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />}
         </div>
-        {!canView && (
-          <p className="text-xs text-slate-600">
-            {pharmacist ? 'Vous voyez vos demandes et toutes celles de produits de santé.' : 'Vous voyez les demandes que vous avez faites.'}
-          </p>
-        )}
         {list.isPending ? (
           <p className="text-slate-600">Chargement…</p>
         ) : list.isError ? (
@@ -104,7 +96,7 @@ export function PurchaseRequestsPage() {
                     </div>
                   </td>
                   <td className="py-1.5 pr-3">{r.service_name ?? '—'}</td>
-                  <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(r.estimated_total)}</td>
+                  <td className="py-1.5 pr-3 text-right whitespace-nowrap">{requestTotal(r)}</td>
                   <td className="py-1.5">
                     <RequestStatusBadge status={r.status} mine={r.requested_by === me.userId} />
                     {r.status === 'SUBMITTED' && <div className="text-xs text-slate-600">attend {awaitingText(r)}</div>}

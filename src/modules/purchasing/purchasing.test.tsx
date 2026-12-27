@@ -7,7 +7,7 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as pharmacyService from '@/modules/pharmacy/services/pharmacyService'
-import { awaitingText, canDecide, checkLines, checkSupplier, lineTotal, parseWhole, stillNeededAfter, type LineDraft } from './components/purchasingChecks'
+import { awaitingText, canDecide, checkLines, checkPrices, checkSupplier, lineTotal, parseWhole, stillNeededAfter, type LineDraft } from './components/purchasingChecks'
 import * as invoicesService from './services/invoicesService'
 import * as ordersService from './services/ordersService'
 import * as purchasingService from './services/purchasingService'
@@ -22,7 +22,7 @@ vi.mock('./services/purchasingService', async (importOriginal) => {
   return {
     ...original,
     listRequests: vi.fn(), getRequest: vi.fn(), listRelatedRequests: vi.fn(), submitRequest: vi.fn(), updateRequest: vi.fn(),
-    cancelRequest: vi.fn(), closeRequest: vi.fn(), decideRequest: vi.fn(), listServices: vi.fn(), listHealthProducts: vi.fn(),
+    priceRequest: vi.fn(), returnRequest: vi.fn(), cancelRequest: vi.fn(), closeRequest: vi.fn(), decideRequest: vi.fn(), listServices: vi.fn(), listHealthProducts: vi.fn(),
     listPurchaseNeeds: vi.fn(), getSettings: vi.fn(), saveSettings: vi.fn(), listSuppliers: vi.fn(), saveSupplier: vi.fn(), setPaymentDays: vi.fn(),
   }
 })
@@ -32,7 +32,7 @@ vi.mock('./services/ordersService', async (importOriginal) => {
 })
 vi.mock('@/modules/pharmacy/services/pharmacyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/pharmacy/services/pharmacyService')>()
-  return { ...original, listSuppliers: vi.fn(), listPurchasingSuppliers: vi.fn(), addHealthSupplier: vi.fn() }
+  return { ...original, getAvailability: vi.fn(), listCareServices: vi.fn(), listSuppliers: vi.fn(), listPurchasingSuppliers: vi.fn(), addHealthSupplier: vi.fn() }
 })
 vi.mock('./services/invoicesService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/invoicesService')>()
@@ -66,7 +66,7 @@ function request(over: Partial<PurchaseRequest> = {}): PurchaseRequest {
   return {
     id: 'r1', organization_id: 'o1', facility_id: 'f1', request_number: 'DA-2026-000001', kind: 'GENERAL', service_id: 's1',
     reason: 'Imprimante en panne', priority: 'NORMAL', needed_by: null, estimated_total: 236000, status: 'SUBMITTED', round: 1,
-    approval_threshold: 500000, requested_by: 'u-acc', requested_at: '2026-12-24T09:00:00Z', approved_at: null, ended_at: null,
+    approval_threshold: 500000, requested_by: 'u-acc', requested_at: '2026-12-24T09:00:00Z', approved_at: null, ended_at: null, priced_by: null, priced_at: null, priced_by_name: null,
     ended_by: null, end_reason: null, submission_id: null, created_at: '', created_by: 'u-acc', updated_at: 'v1', updated_by: null,
     service_name: 'Accueil', requested_by_name: 'Awa', ended_by_name: null, item_count: 1, approvals: [],
     missing: ['FINANCE', 'DIRECTION'], requested_by_direction: false,
@@ -177,9 +177,12 @@ describe('règles de validation', () => {
     const l: LineDraft = { key: 'a', productId: '', description: 'Papier', unitLabel: '', quantity: '1 000', price: '14 000', notes: '' }
     expect(lineTotal(l)).toBe(14_000_000)
     expect(checkLines('GENERAL', [l], [])).toBeNull()
-    expect(checkLines('GENERAL', [{ ...l, description: ' ' }], [])).toMatch(/écrivez ce qu’il faut/)
+    expect(checkLines('GENERAL', [{ ...l, description: ' ' }], [])).toMatch(/écrivez le matériel/)
     expect(checkLines('GENERAL', [{ ...l, quantity: '0' }], [])).toMatch(/quantité/)
-    expect(checkLines('GENERAL', [{ ...l, price: '0' }], [])).toMatch(/prix estimé/)
+    expect(checkLines('GENERAL', [{ ...l, price: '' }], [])).toBeNull()
+    expect(checkLines('HEALTH', [{ ...l, productId: 'p', price: '0' }], [{ id: 'p', name: 'X' }])).toMatch(/prix estimé/)
+    expect(checkPrices([{ description: 'Lit' }, { description: 'Potence' }], ['1 000', '10,5'])).toMatch(/Article 2 \(Potence\)/)
+    expect(checkPrices([{ description: 'Lit' }], ['1 000'])).toBeNull()
     const p = { ...l, productId: 'p' }
     expect(checkLines('HEALTH', [p, { ...p, key: 'b' }], [{ id: 'p', name: 'X' }])).toMatch(/deux fois/)
     expect(checkLines('HEALTH', [p], [])).toMatch(/suspendu ou retiré/)
@@ -201,10 +204,63 @@ describe('demandes d’achat', () => {
     loginAs(ACCUEIL)
     const router = renderAt('/achats')
     expect(await screen.findByRole('link', { name: 'DA-2026-000001' })).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/achats/demandes')
-    expect(within(screen.getByRole('navigation', { name: 'Achats' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Demandes d’achat', 'Livraisons'])
-    expect(screen.queryByRole('button', { name: 'Produits de santé' })).not.toBeInTheDocument()
-    expect(service.listRequests.mock.calls[0][0]).toMatchObject({ view: 'OPEN' })
+    expect(router.state.location.pathname).toBe('/demandes')
+    expect(within(screen.getByRole('navigation', { name: 'Demandes' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Mes demandes', 'Livraisons'])
+    expect(screen.queryByRole('heading', { name: 'Demandes à la pharmacie' })).not.toBeInTheDocument()
+    expect(service.listRequests.mock.calls[0][0]).toMatchObject({ view: 'OPEN', mineOnly: 'u-acc' })
+  })
+
+  it('le type choisi décide du formulaire et de qui reçoit la demande', async () => {
+    loginAs({ ...ACCUEIL, permissions: ['purchasing.request', 'pharmacy.request'] })
+    pharmacy.getAvailability.mockResolvedValue([])
+    pharmacy.listCareServices.mockResolvedValue([])
+    renderAt('/demandes/nouvelle')
+    const type = await screen.findByLabelText('Type de demande')
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+    await userEvent.selectOptions(type, 'equipements')
+    expect(await screen.findByRole('form', { name: 'Nouvelle demande d’achat' })).toBeInTheDocument()
+    expect(screen.getByText(/Transmise au responsable des achats/)).toBeInTheDocument()
+    await userEvent.selectOptions(type, 'consommables')
+    expect(await screen.findByRole('form', { name: 'Nouvelle demande' })).toHaveTextContent('Demande générale du service')
+    expect(screen.getByText(/Transmise à la pharmacie/)).toBeInTheDocument()
+  })
+
+  it('le responsable des achats indique les prix, puis la demande part à la validation', async () => {
+    loginAs(ACHETEUR)
+    const bare = { status: 'TO_PRICE', estimated_total: 0, missing: [] }
+    service.getRequest.mockResolvedValue(detail(bare, [item({ quantity: 2, estimated_unit_price: null, estimated_total: null })]))
+    service.priceRequest.mockResolvedValue(request())
+    renderAt('/achats/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Prix de la demande' })
+    expect(screen.queryByRole('columnheader', { name: /Prix estimé/ })).not.toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer à la validation' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Article 1 (Imprimante laser)')
+    await userEvent.type(within(form).getByLabelText(/Prix pour 1 pièce/), '250 000')
+    expect(form).toHaveTextContent(/500\s000 FCFA/)
+    await userEvent.dblClick(within(form).getByRole('button', { name: 'Envoyer à la validation' }))
+    await waitFor(() => expect(service.priceRequest).toHaveBeenCalledTimes(1))
+    expect(service.priceRequest.mock.calls[0][0]).toEqual({ id: 'r1', expectedUpdatedAt: 'v1', prices: [{ itemId: 'i1', unitPrice: 250000 }] })
+  })
+
+  it('le responsable des achats renvoie une demande peu claire', async () => {
+    loginAs(ACHETEUR)
+    service.getRequest.mockResolvedValue(detail({ status: 'TO_PRICE', estimated_total: 0 }, [item({ estimated_unit_price: null })]))
+    service.returnRequest.mockResolvedValue()
+    renderAt('/achats/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Renvoyer au demandeur…' }))
+    await userEvent.type(screen.getByLabelText('Ce que le demandeur doit préciser'), 'Quel modèle ?')
+    await userEvent.click(screen.getByRole('button', { name: 'Renvoyer au demandeur' }))
+    await waitFor(() => expect(service.returnRequest.mock.calls[0][0]).toEqual({ id: 'r1', reason: 'Quel modèle ?', expectedUpdatedAt: 'v1' }))
+  })
+
+  it('le demandeur suit sa demande à chiffrer sans pouvoir donner de prix', async () => {
+    loginAs(ACCUEIL)
+    service.getRequest.mockResolvedValue(detail({ status: 'TO_PRICE', estimated_total: 0 }, [item({ estimated_unit_price: null })]))
+    renderAt('/achats/demandes/r1')
+    expect(await screen.findByText(/doit indiquer les prix/)).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Prix de la demande' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Modifier la demande' })).toBeInTheDocument()
+    expect(screen.queryByText(/FCFA/)).not.toBeInTheDocument()
   })
 
   it('le directeur financier arrive sur ce qui attend sa décision', async () => {
@@ -223,17 +279,17 @@ describe('demandes d’achat', () => {
     const form = await screen.findByRole('form', { name: 'Nouvelle demande d’achat' })
     await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Expliquez pourquoi')
-    await userEvent.type(within(form).getByLabelText('Pourquoi cet achat'), 'Imprimante en panne')
-    await userEvent.type(within(form).getByLabelText('Quoi acheter'), 'Imprimante')
+    await userEvent.type(within(form).getByLabelText('Pourquoi cette demande'), 'Imprimante en panne')
+    await userEvent.type(within(form).getByLabelText('Matériel ou équipement'), 'Imprimante')
     await userEvent.type(within(form).getByLabelText('Quantité'), '2')
-    await userEvent.type(within(form).getByLabelText('Prix pour 1 unité'), '250 000')
-    expect(form).toHaveTextContent('il faudra l’accord du directeur financier et celui du directeur')
+    expect(form).not.toHaveTextContent(/FCFA/)
+    expect(within(form).queryByLabelText(/Prix/)).not.toBeInTheDocument()
     await userEvent.dblClick(within(form).getByRole('button', { name: 'Envoyer la demande' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/achats/demandes/r-new'))
     expect(service.submitRequest).toHaveBeenCalledTimes(1)
     expect(service.submitRequest.mock.calls[0][0]).toMatchObject({
       facilityId: 'f1', kind: 'GENERAL', serviceId: null, neededBy: null, priority: 'NORMAL',
-      lines: [{ productId: null, description: 'Imprimante', quantity: 2, estimatedUnitPrice: 250000 }],
+      lines: [{ productId: null, description: 'Imprimante', quantity: 2, estimatedUnitPrice: null }],
     })
   })
 
@@ -248,7 +304,7 @@ describe('demandes d’achat', () => {
     const line = screen.getByRole('group', { name: 'Article 1' })
     expect(within(line).getByLabelText('Produit')).toHaveValue('p-para')
     expect(line).toHaveTextContent('Soit 1 000 × comprimé')
-    await userEvent.type(screen.getByLabelText('Pourquoi cet achat'), 'Stock bas')
+    await userEvent.type(screen.getByLabelText('Pourquoi cette demande'), 'Stock bas')
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande' }))
     await waitFor(() => expect(service.submitRequest).toHaveBeenCalled())
     expect(service.submitRequest.mock.calls[0][0]).toMatchObject({ kind: 'HEALTH', lines: [{ productId: 'p-para', quantity: 10, estimatedUnitPrice: 1500 }] })
@@ -256,8 +312,10 @@ describe('demandes d’achat', () => {
 
   it('les produits de santé sont réservés au pharmacien', async () => {
     loginAs(ACCUEIL)
-    renderAt('/achats/demandes/nouvelle?type=sante')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Seul le pharmacien')
+    renderAt('/demandes/nouvelle?type=sante')
+    const type = await screen.findByLabelText('Type de demande')
+    expect(within(type).queryByRole('option', { name: /Produits de santé/ })).not.toBeInTheDocument()
+    expect(await screen.findByLabelText('Matériel ou équipement')).toBeInTheDocument()
   })
 
   it('modifie sur la version lue et garde la saisie après un conflit', async () => {

@@ -206,13 +206,23 @@ export const APP_MODULES: AppModule[] = [
     description: 'Radios, échographies et scanners : demandes, réalisation et comptes rendus.',
   },
   {
+    key: 'requests',
+    label: 'Demandes',
+    shortLabel: 'demandes',
+    path: '/demandes',
+    color: 'purchasing',
+    icon: 'edit',
+    anyOf: ['pharmacy.request', 'purchasing.request', 'purchasing.receive'],
+    description: 'Fournitures, consommables, matériels et équipements dont votre service a besoin.',
+  },
+  {
     key: 'pharmacy',
     label: 'Pharmacie',
     shortLabel: 'pharmacie',
     path: '/pharmacie',
     color: 'pharmacy',
     icon: 'pill',
-    anyOf: ['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'pharmacy.reports', 'admin.manage_users'],
+    anyOf: ['pharmacy.view', 'pharmacy.dispense', 'pharmacy.reports', 'admin.manage_users'],
     description: 'Pharmacie à usage intérieur : demandes des services, stock, réceptions, fournisseurs.',
   },
   {
@@ -222,7 +232,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/achats',
     color: 'purchasing',
     icon: 'cart',
-    anyOf: ['purchasing.view', 'purchasing.request', 'purchasing.receive'],
+    anyOf: ['purchasing.view'],
     description: 'Demandes d’achat, validations et fournisseurs.',
   },
   {

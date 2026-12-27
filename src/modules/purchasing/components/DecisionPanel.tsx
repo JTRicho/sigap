@@ -7,7 +7,7 @@ import { useDecideRequest, useRelatedRequests } from '../hooks/usePurchasing'
 import type { Decision, PurchaseRequest } from '../types'
 import { ErrorText, RequestStatusBadge } from './Parts'
 import { needsBoth, stillNeededAfter, type Decider } from './purchasingChecks'
-import { formatFcfa } from './purchasingDisplay'
+import { formatFcfa, requestTotal } from './purchasingDisplay'
 
 const RELATED_DAYS = 30
 
@@ -29,7 +29,7 @@ function RelatedRequests({ request }: { request: PurchaseRequest }) {
         {related.data.map((r) => (
           <li key={r.id}>
             <Link className="text-(--mod) underline" to={`/achats/demandes/${r.id}`}>{r.request_number}</Link>
-            {' '}du {formatTimestampDate(r.requested_at)}, {formatFcfa(r.estimated_total)} : {r.reason} <RequestStatusBadge status={r.status} />
+            {' '}du {formatTimestampDate(r.requested_at)}, {requestTotal(r)} : {r.reason} <RequestStatusBadge status={r.status} />
           </li>
         ))}
       </ul>

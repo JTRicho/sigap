@@ -140,6 +140,7 @@ export function PharmacyRequestPage() {
   const { user } = useAuth()
   const canRequest = useCan('pharmacy.request')
   const canDispense = useCan('pharmacy.dispense')
+  const worksThere = useCan('pharmacy.view') || canDispense
   const detail = useRequest(requestId)
   const [cancelling, setCancelling] = useState(false)
   const r = detail.data?.request
@@ -209,7 +210,7 @@ export function PharmacyRequestPage() {
           )}
           {cancelling && <CancelForm request={r} onDone={() => setCancelling(false)} />}
 
-          <p><Link className="text-sm underline" to="/pharmacie/demandes">← Toutes les demandes</Link></p>
+          <p><Link className="text-sm underline" to={worksThere ? '/pharmacie/demandes' : '/demandes'}>← Toutes les demandes</Link></p>
         </div>
       )}
     </ModulePage>

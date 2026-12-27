@@ -3,8 +3,8 @@ import { useCan } from '@/core/auth/useAuth'
 import { PharmacyStockPage } from './PharmacyStockPage'
 
 /**
- * Accueil : le stock pour qui le suit ; les demandes pour les soignants et qui sert sans voir le
- * stock ; le pharmacien responsable pour l'administrateur.
+ * Accueil : le stock pour qui le suit ; les demandes des services pour qui les sert sans voir le
+ * stock ; ses propres demandes pour un soignant ; le pharmacien responsable pour l'administrateur.
  */
 export function PharmacyHome() {
   const canView = useCan('pharmacy.view')
@@ -12,7 +12,8 @@ export function PharmacyHome() {
   const canDispense = useCan('pharmacy.dispense')
   const canReports = useCan('pharmacy.reports')
   if (canView) return <PharmacyStockPage />
-  if (canRequests || canDispense) return <Navigate to="/pharmacie/demandes" replace />
+  if (canDispense) return <Navigate to="/pharmacie/demandes" replace />
+  if (canRequests) return <Navigate to="/demandes" replace />
   if (canReports) return <Navigate to="/pharmacie/tableau-de-bord" replace />
   return <Navigate to="/pharmacie/responsable" replace />
 }

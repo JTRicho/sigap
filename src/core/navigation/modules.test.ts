@@ -34,8 +34,13 @@ describe('visibleModules', () => {
     ])
   })
 
-  it('montre les achats à qui demande un achat ou suit les achats', () => {
-    expect(keys(['purchasing.request'])).toEqual(['purchasing'])
+  it('réunit les demandes à la pharmacie et aux achats : un seul bouton pour qui demande', () => {
+    expect(keys(['purchasing.request', 'pharmacy.request'])).toEqual(['requests'])
+    expect(keys(['purchasing.request'])).toEqual(['requests'])
+    expect(keys(['purchasing.request', 'pharmacy.view', 'pharmacy.manage_stock'])).toEqual(['requests', 'pharmacy'])
+  })
+
+  it('réserve les achats à qui les suit', () => {
     expect(keys(['purchasing.view', 'purchasing.order'])).toEqual(['purchasing'])
   })
 

@@ -124,6 +124,7 @@ export const TASKS: Record<string, TaskText> = {
     to: (code) => (code === 'STAFF' ? '/personnel/paiements?filtre=TO_PAY' : '/tresorerie/paiements?filtre=TO_PAY'),
   },
   sessions_left_open: { label: 'Caisses ouvertes depuis plus de 24 h', one: 'Caisse ouverte depuis plus de 24 h', to: () => '/finances', alert: () => 'à clôturer' },
+  requests_to_price: { label: 'Demandes dont le prix est à indiquer', one: 'Demande dont le prix est à indiquer', to: () => '/achats/demandes?vue=prix', alert: urgentF },
   requests_to_order: { label: 'Demandes validées à commander', one: 'Demande validée à commander', to: () => '/achats/demandes', alert: urgentF },
   orders_late: { label: 'Commandes en retard de livraison', one: 'Commande en retard de livraison', to: () => '/achats/commandes', alert: () => 'à relancer' },
   orders_waiting: { label: 'Commandes en attente d’accord', one: 'Commande en attente d’accord', to: () => '/achats/commandes' },
