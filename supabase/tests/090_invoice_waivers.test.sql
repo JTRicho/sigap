@@ -254,7 +254,7 @@ select is((pg_temp.invoice('AGOSSOU')).status::text, 'ISSUED', 'dispense partiel
 select is((pg_temp.balance('AGOSSOU')).balance_due, 2000, 'reste à payer : 2 000 FCFA');
 select throws_ok(
   $$select public.pay_invoice_balance((pg_temp.invoice('AGOSSOU')).id, pg_temp.mid('CASH'), 1500)$$,
-  '22023', 'Le montant remis doit couvrir le reste à payer (2000 FCFA).', 'espèces insuffisantes refusées'
+  '22023', 'Le montant remis doit couvrir la somme encaissée (2000 FCFA).', 'espèces insuffisantes refusées'
 );
 select throws_ok(
   $$select public.pay_invoice_balance((pg_temp.invoice('AGOSSOU')).id, pg_temp.mid('CASH'), 2000, null,

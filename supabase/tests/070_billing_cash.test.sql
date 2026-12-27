@@ -355,8 +355,8 @@ select throws_ok($$select public.validate_cash_session(pg_temp.session(), 'ok')$
 
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select throws_ok($$select public.cancel_invoice((pg_temp.invoice('DOSSOU')).id, 'erreur')$$,
-                 '22023', 'La session de caisse de ce paiement est clôturée : l''annulation n''est plus possible.',
-                 'pas d''annulation après la clôture');
+                 '22023', 'La caisse de ce paiement est clôturée : ordonnez plutôt son remboursement, un caissier dont la caisse est ouverte rendra l''argent.',
+                 'pas d''annulation simple après la clôture : un remboursement s''ordonne');
 select throws_ok($$select public.validate_cash_session(pg_temp.session())$$,
                  '22023', 'Il y a un écart de caisse : indiquez un commentaire.', 'commentaire obligatoire si écart');
 select lives_ok($$select public.validate_cash_session(pg_temp.session(), 'Écart expliqué par le caissier')$$,

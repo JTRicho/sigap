@@ -4811,17 +4811,23 @@ isOneToOne: false
                   ]
                 },"payments": {
                   Row: {
-                    "amount": number,"amount_received": number | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"change_given": number | null,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"paid_at": string,"patient_id": string,"payment_method_id": string,"payment_number": string,"received_by": string,"reference": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                    "advance_delivery_id": string | null,"amount": number,"amount_received": number | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string,"change_given": number | null,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"paid_at": string,"patient_id": string,"payment_method_id": string,"payment_number": string,"received_by": string,"reference": string | null,"status": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"amount_received"?: number | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"change_given"?: never,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"paid_at"?: string,"patient_id": string,"payment_method_id": string,"payment_number": string,"received_by": string,"reference"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "advance_delivery_id"?: string | null,"amount": number,"amount_received"?: number | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id": string,"change_given"?: never,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"paid_at"?: string,"patient_id": string,"payment_method_id": string,"payment_number": string,"received_by": string,"reference"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "amount"?: number,"amount_received"?: number | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"change_given"?: never,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"paid_at"?: string,"patient_id"?: string,"payment_method_id"?: string,"payment_number"?: string,"received_by"?: string,"reference"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "advance_delivery_id"?: string | null,"amount"?: number,"amount_received"?: number | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string,"change_given"?: never,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"paid_at"?: string,"patient_id"?: string,"payment_method_id"?: string,"payment_number"?: string,"received_by"?: string,"reference"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "payments_advance_delivery"
+      columns: ["advance_delivery_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "deliveries"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
       foreignKeyName: "payments_cancelled_by_fkey"
       columns: ["cancelled_by"]
 isOneToOne: false
@@ -6573,6 +6579,86 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"refunds": {
+                  Row: {
+                    "amount": number,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_session_id": string | null,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"invoice_id": string | null,"ordered_at": string,"ordered_by": string,"organization_id": string,"paid_at": string | null,"paid_by": string | null,"patient_id": string,"payment_id": string | null,"payment_method_id": string | null,"reason": string,"received_by": string | null,"reference": string | null,"refund_number": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"invoice_id"?: string | null,"ordered_at"?: string,"ordered_by": string,"organization_id": string,"paid_at"?: string | null,"paid_by"?: string | null,"patient_id": string,"payment_id"?: string | null,"payment_method_id"?: string | null,"reason": string,"received_by"?: string | null,"reference"?: string | null,"refund_number": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_session_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"invoice_id"?: string | null,"ordered_at"?: string,"ordered_by"?: string,"organization_id"?: string,"paid_at"?: string | null,"paid_by"?: string | null,"patient_id"?: string,"payment_id"?: string | null,"payment_method_id"?: string | null,"reason"?: string,"received_by"?: string | null,"reference"?: string | null,"refund_number"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "refunds_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "refunds_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "refunds_invoice"
+      columns: ["invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "invoice_balances"
+      referencedColumns: ["invoice_id","facility_id"]
+    },{
+      foreignKeyName: "refunds_invoice"
+      columns: ["invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "invoices"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "refunds_method"
+      columns: ["payment_method_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "payment_methods"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "refunds_ordered_by_fkey"
+      columns: ["ordered_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "refunds_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "refunds_paid_by_fkey"
+      columns: ["paid_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "refunds_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "refunds_payment"
+      columns: ["payment_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "payments"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "refunds_session"
+      columns: ["cash_session_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "cash_sessions"
+      referencedColumns: ["id","facility_id"]
+    }
+                  ]
                 },"reminder_channel_health": {
                   Row: {
                     "channel": string,"last_run_at": string,"problem": string | null
@@ -8255,6 +8341,9 @@ isOneToOne: false
 "bill_emergency":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_until"?: string,"p_visit_id": string }; Returns: Json
                            },
+"bill_forfait":
+{ Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_advance": number,"p_expected_patient_amount": number,"p_expected_total": number,"p_installment"?: number,"p_payment_method_id"?: string,"p_reference"?: string,"p_request_id": string,"p_surgery_id": string }; Returns: Json
+                           },
 "bill_imaging_order":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_order_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
@@ -9053,6 +9142,40 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "purchase_requests"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"cancel_refund":
+{ Args: { "p_reason": string,"p_refund_id": string }; Returns: {
+              "amount": number,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"cash_session_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"invoice_id": string | null,
+"ordered_at": string,
+"ordered_by": string,
+"organization_id": string,
+"paid_at": string | null,
+"paid_by": string | null,
+"patient_id": string,
+"payment_id": string | null,
+"payment_method_id": string | null,
+"reason": string,
+"received_by": string | null,
+"reference": string | null,
+"refund_number": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "refunds"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -10628,6 +10751,11 @@ isOneToOne: false
               "delivered_at": string,"delivery_id": string,"delivery_mode": string,"delivery_number": string,"discharge_destination": string,"discharged_at": string,"patient_id": string,"patient_name": string,"patient_number": string,"service_active": boolean,"service_id": string,"service_name": string,"tax_rate": number,"unit_price": number
             }[]
                            },
+"delivery_advances":
+{ Args: { "p_facility_id": string }; Returns: {
+              "admitted_at": string,"advance_limit": number,"advance_paid": number,"delivery_id": string,"delivery_number": string,"patient_id": string,"patient_name": string,"patient_number": string,"payments": Json,"status": string
+            }[]
+                           },
 "delivery_billing":
 { Args: { "p_delivery_id": string }; Returns: Json
                            },
@@ -10902,6 +11030,14 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"forfait_advance":
+{ Args: { "p_delivery_id"?: string,"p_surgery_id"?: string }; Returns: number
+                           },
+"forfaits_to_complete":
+{ Args: { "p_facility_id": string }; Returns: {
+              "balance_due": number,"invoice_date": string,"invoice_id": string,"invoice_number": string,"patient_amount": number,"patient_id": string,"patient_name": string,"patient_number": string,"service_name": string
+            }[]
+                           },
 "general_ledger":
 { Args: { "p_account_id": string,"p_auxiliary_id"?: string,"p_facility_id"?: string,"p_from": string,"p_to": string }; Returns: {
               "auxiliary_name": string,"balance": number,"credit": number,"debit": number,"description": string,"document_reference": string,"entry_date": string,"entry_id": string,"entry_number": string,"journal_code": string
@@ -11107,6 +11243,11 @@ isOneToOne: false
 "list_insurer_settlements":
 { Args: { "p_facility_id": string }; Returns: {
               "account_name": string,"amount": number,"confirmed_at": string,"confirmed_by_name": string,"end_reason": string,"ended_at": string,"ended_by_name": string,"fees": number,"id": string,"insurer_name": string,"lines": Json,"loss_amount": number,"notes": string,"other_amount": number,"other_note": string,"received_on": string,"recorded_at": string,"recorded_by": string,"recorded_by_name": string,"reference": string,"settlement_number": string,"status": string
+            }[]
+                           },
+"list_refunds":
+{ Args: { "p_facility_id": string,"p_pending_only"?: boolean }; Returns: {
+              "amount": number,"cancel_reason": string,"cancelled_at": string,"cancelled_by_name": string,"cash_session_id": string,"id": string,"invoice_id": string,"invoice_number": string,"method_name": string,"ordered_at": string,"ordered_by": string,"ordered_by_name": string,"paid_at": string,"paid_by_name": string,"paid_with": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment_number": string,"reason": string,"received_by": string,"reference": string,"refund_number": string,"status": string
             }[]
                            },
 "list_salary_advances":
@@ -11565,6 +11706,40 @@ isOneToOne: false
 "open_payroll":
 { Args: { "p_facility_id": string,"p_month": string }; Returns: string
                            },
+"order_advance_refund":
+{ Args: { "p_payment_id": string,"p_reason": string }; Returns: {
+              "amount": number,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"cash_session_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"invoice_id": string | null,
+"ordered_at": string,
+"ordered_by": string,
+"organization_id": string,
+"paid_at": string | null,
+"paid_by": string | null,
+"patient_id": string,
+"payment_id": string | null,
+"payment_method_id": string | null,
+"reason": string,
+"received_by": string | null,
+"reference": string | null,
+"refund_number": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "refunds"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "order_discharge":
 { Args: { "p_admission_id": string,"p_destination"?: string,"p_died_at"?: string,"p_discharge_type": string,"p_expected_updated_at": string,"p_final_diagnosis": string,"p_follow_up_instructions"?: string,"p_summary": string }; Returns: {
               "admission_id": string,
@@ -11639,6 +11814,40 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"order_refund":
+{ Args: { "p_invoice_id": string,"p_reason": string }; Returns: {
+              "amount": number,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"cash_session_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"invoice_id": string | null,
+"ordered_at": string,
+"ordered_by": string,
+"organization_id": string,
+"paid_at": string | null,
+"paid_by": string | null,
+"patient_id": string,
+"payment_id": string | null,
+"payment_method_id": string | null,
+"reason": string,
+"received_by": string | null,
+"reference": string | null,
+"refund_number": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "refunds"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "own_attendance":
 { Args: { "p_from": string,"p_to": string }; Returns: {
               "attendance_id": string,"clocked_in_at": string,"clocked_out_at": string,"continued": boolean,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_id": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
@@ -11663,7 +11872,7 @@ isOneToOne: false
             }[]
                            },
 "pay_invoice_balance":
-{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_invoice_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
+{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_expected_balance"?: number,"p_installment"?: number,"p_invoice_id": string,"p_payment_method_id": string,"p_reference"?: string }; Returns: Json
                            },
 "pay_out_cash":
 { Args: { "p_id": string,"p_received_by": string }; Returns: {
@@ -11711,6 +11920,40 @@ isOneToOne: false
 "pay_out_staff_cash":
 { Args: { "p_id": string,"p_received_by": string }; Returns: undefined
                            },
+"pay_refund":
+{ Args: { "p_payment_method_id": string,"p_received_by": string,"p_reference"?: string,"p_refund_id": string }; Returns: {
+              "amount": number,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"cash_session_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"invoice_id": string | null,
+"ordered_at": string,
+"ordered_by": string,
+"organization_id": string,
+"paid_at": string | null,
+"paid_by": string | null,
+"patient_id": string,
+"payment_id": string | null,
+"payment_method_id": string | null,
+"reason": string,
+"received_by": string | null,
+"reference": string | null,
+"refund_number": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "refunds"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "payroll_gaps":
 { Args: { "p_run_id": string }; Returns: {
               "employee_id": string,"employee_name": string,"reason": string
@@ -16009,6 +16252,37 @@ isOneToOne: false
               "display_name": string,"is_anesthetist": boolean,"is_surgeon": boolean,"user_id": string
             }[]
                            },
+"take_delivery_advance":
+{ Args: { "p_amount": number,"p_amount_received"?: number,"p_delivery_id": string,"p_expected_paid": number,"p_payment_method_id": string,"p_reference"?: string }; Returns: {
+              "advance_delivery_id": string | null,
+"amount": number,
+"amount_received": number | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"cash_session_id": string,
+"change_given": number | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"id": string,
+"organization_id": string,
+"paid_at": string,
+"patient_id": string,
+"payment_method_id": string,
+"payment_number": string,
+"received_by": string,
+"reference": string | null,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "payments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "take_over_consultation":
 { Args: { "p_consultation_id": string,"p_reason": string }; Returns: {
               "abandon_reason": string | null,
