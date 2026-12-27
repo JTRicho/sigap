@@ -3,7 +3,13 @@ import type { WaiverReason } from '../types'
 import { WAIVER_COMMENT_MAX, WAIVER_REASON_LABELS, type WaiverDraft } from './waiverDisplay'
 
 /** Motif (urgence / sans ressources) et explication pour le responsable. */
-export function WaiverFields({ draft, onChange, disabled }: { draft: WaiverDraft; onChange: (d: WaiverDraft) => void; disabled?: boolean }) {
+export function WaiverFields({ draft, onChange, disabled, forSurgery = false }: {
+  draft: WaiverDraft
+  onChange: (d: WaiverDraft) => void
+  disabled?: boolean
+  /** Forfait du bloc : l'intervention a pu être interrompue. */
+  forSurgery?: boolean
+}) {
   const commentId = useId()
   return (
     <fieldset disabled={disabled} className="space-y-3">
@@ -11,7 +17,7 @@ export function WaiverFields({ draft, onChange, disabled }: { draft: WaiverDraft
       <fieldset>
         <legend className="mb-1 text-sm font-semibold text-(--mod)">Motif de la dispense</legend>
         <div className="space-y-1">
-          {(Object.keys(WAIVER_REASON_LABELS) as WaiverReason[]).map((r) => (
+          {(Object.keys(WAIVER_REASON_LABELS) as WaiverReason[]).filter((r) => forSurgery || r !== 'ABORTED_SURGERY').map((r) => (
             <label key={r} className="flex items-center gap-2 text-sm">
               <input type="radio" name="waiver-reason" value={r} checked={draft.reason === r}
                 onChange={() => onChange({ ...draft, reason: r })} className="accent-(--mod)" />

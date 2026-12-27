@@ -1,7 +1,7 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import { toWaiver, WAIVER_SELECT } from '@/modules/cash/services/cashService'
-import type { WaiverCase } from '../types'
+import type { WaiverCase, WaiverReport } from '../types'
 
 type Row = Parameters<typeof toWaiver>[0] & {
   invoice: {
@@ -83,4 +83,11 @@ export async function decideWaiver(input: DecisionInput): Promise<void> {
     p_note: input.note,
   })
   if (error) throw toServiceError(error)
+}
+
+/** Dispenses accordées pendant un mois (AAAA-MM), pour le directeur et le directeur financier. */
+export async function getWaiverReport(facilityId: string, month: string): Promise<WaiverReport> {
+  const { data, error } = await getSupabase().rpc('waiver_report', { p_facility_id: facilityId, p_month: `${month}-01` })
+  if (error) throw toServiceError(error)
+  return data as unknown as WaiverReport
 }

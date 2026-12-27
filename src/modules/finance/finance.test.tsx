@@ -7,7 +7,7 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as cashService from '@/modules/cash/services/cashService'
-import type { CatalogItem, SessionPayment } from '@/modules/cash/types'
+import type { CatalogItem, Receipt, SessionPayment } from '@/modules/cash/types'
 import { ROOM_TYPE_LABELS } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import * as financeService from './services/financeService'
 import * as suppliesPricesService from './services/suppliesPricesService'
@@ -24,7 +24,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 })
 vi.mock('@/modules/cash/services/cashService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/cash/services/cashService')>()
-  return { ...original, listSessionPayments: vi.fn(), listStaysToCheck: vi.fn(async () => []) }
+  return { ...original, listSessionPayments: vi.fn(), getReceipt: vi.fn(), listStaysToCheck: vi.fn(async () => []) }
 })
 vi.mock('./services/financeService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/financeService')>()
@@ -97,10 +97,10 @@ const OPEN = session({})
 const PAYMENTS: SessionPayment[] = [
   { id: 'y1', payment_number: 'PAY-2026-000004', amount: 5000, status: 'COMPLETED', paid_at: '2026-12-13T08:00:00Z',
     received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null, method_name: 'Espèces', method_type: 'CASH', patient_name: 'HOUNKPÈ Afi', invoice_id: 'i4',
-    invoice_number: 'FAC-2026-000004' },
+    invoice_number: 'FAC-2026-000004', invoice_cancelled: false, refund_ordered: false },
   { id: 'y2', payment_number: 'PAY-2026-000005', amount: 3000, status: 'COMPLETED', paid_at: '2026-12-13T08:10:00Z',
     received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null, method_name: 'MTN Mobile Money', method_type: 'MOBILE_MONEY', patient_name: 'ADJOVI Paul',
-    invoice_id: 'i5', invoice_number: 'FAC-2026-000005' },
+    invoice_id: 'i5', invoice_number: 'FAC-2026-000005', invoice_cancelled: false, refund_ordered: false },
 ]
 
 function item(id: string, code: string, name: string, price: number, active = true): CatalogItem {
@@ -122,9 +122,18 @@ function renderAt(path: string) {
   return router
 }
 
+/** Versements de la facture, tels que l'annulation les rend. */
+function receiptOf(invoiceId: string): Receipt {
+  return {
+    payments: PAYMENTS.filter((p) => p.invoice_id === invoiceId).map((p) => ({ id: p.id, number: p.payment_number, methodName: p.method_name, reference: null, paidAt: p.paid_at,
+      amount: p.amount, isAdvance: false, fullAmount: p.amount, isCash: p.method_type === 'CASH', sessionId: 's1', sessionOpen: true })),
+  } as unknown as Receipt
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   cash.listSessionPayments.mockResolvedValue(PAYMENTS)
+  cash.getReceipt.mockImplementation(async (id) => receiptOf(id))
 })
 
 describe('sessions de caisse', () => {
@@ -201,7 +210,7 @@ describe('session ouverte', () => {
     await userEvent.type(screen.getByLabelText('Motif de l’annulation'), 'Facturé deux fois')
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer l’annulation' }))
     await waitFor(() => expect(service.cancelInvoice).toHaveBeenCalledWith('i4', 'Facturé deux fois'))
-    expect(await screen.findByText(/FAC-2026-000004 annulée\. Rendez 5 000 FCFA en espèces au patient, pris dans le tiroir/)).toBeInTheDocument()
+    expect(await screen.findByText(/FAC-2026-000004 annulée\. À rendre au patient : 5.000 FCFA en espèces, pris dans le tiroir de cette caisse/)).toBeInTheDocument()
   })
 
   it('mobile money : le remboursement se fait hors tiroir', async () => {
@@ -212,7 +221,17 @@ describe('session ouverte', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Annuler la facture FAC-2026-000005' }))
     await userEvent.type(screen.getByLabelText('Motif de l’annulation'), 'Erreur')
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer l’annulation' }))
-    expect(await screen.findByText(/Remboursez 3 000 FCFA au patient par MTN Mobile Money \(hors tiroir\)/)).toBeInTheDocument()
+    expect(await screen.findByText(/annulée\. À rendre au patient : 3.000 FCFA par MTN Mobile Money \(hors tiroir\)/)).toBeInTheDocument()
+  })
+
+  it('forfait en plusieurs versements : tout ce qui est à rendre est annoncé', async () => {
+    loginAs(DF)
+    service.getSession.mockResolvedValue(OPEN)
+    const one = receiptOf('i4')
+    cash.getReceipt.mockResolvedValue({ ...one, payments: [...one.payments, { ...receiptOf('i5').payments[0], sessionId: 's2' }] })
+    renderAt('/finances/sessions/s1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler la facture FAC-2026-000004' }))
+    expect(await screen.findByText(/À rendre au patient \(8.000 FCFA\) : 5.000 FCFA en espèces.* ; 3.000 FCFA par MTN Mobile Money/)).toBeInTheDocument()
   })
 
   it('montre le refus de la base', async () => {

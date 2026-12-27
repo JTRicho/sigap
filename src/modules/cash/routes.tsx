@@ -1,6 +1,7 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { CareSuppliesBillPage } from './pages/CareSuppliesBillPage'
+import { AdvanceReceiptPage } from './pages/AdvanceReceiptPage'
 import { CashHomePage } from './pages/CashHomePage'
 import { InvoiceDuePage } from './pages/InvoiceDuePage'
 import { InvoiceNewPage } from './pages/InvoiceNewPage'
@@ -48,6 +49,14 @@ export const cashRoutes: RouteObject = {
           ),
         },
       ],
+    },
+    {
+      path: 'avances/:paymentId',
+      element: (
+        <RequirePermission anyOf={['payment.view']} what="les reçus d’avance">
+          <AdvanceReceiptPage />
+        </RequirePermission>
+      ),
     },
     // Le reçu se consulte (et se réimprime) avec le droit de voir les factures.
     {

@@ -298,6 +298,96 @@ function useInvalidateBilling() {
     ])
 }
 
+/** Forfait : avance déjà versée, toujours relue à l'ouverture de l'écran. */
+export function useForfaitAdvance(kind: 'surgery' | 'delivery' | undefined, id: string) {
+  return useQuery({
+    queryKey: ['cash', 'forfait-advance', kind, id],
+    queryFn: () => service.getForfaitAdvance(kind ?? 'surgery', id),
+    enabled: kind !== undefined && id !== '',
+    staleTime: 0,
+  })
+}
+
+export function useBillForfait() {
+  const invalidate = useInvalidateBilling()
+  return useMutation({ mutationFn: service.billForfait, onSuccess: invalidate, onError: invalidate })
+}
+
+export function useForfaitsToComplete(facilityId: string) {
+  return useQuery({
+    queryKey: ['cash', 'forfaits-to-complete', facilityId],
+    queryFn: () => service.listForfaitsToComplete(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Accouchements en cours et avances pas encore utilisées. */
+export function useDeliveryAdvances(facilityId: string) {
+  return useQuery({
+    queryKey: ['cash', 'delivery-advances', facilityId],
+    queryFn: () => service.listDeliveryAdvances(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+export function useTakeDeliveryAdvance() {
+  const invalidate = useInvalidateBilling()
+  return useMutation({ mutationFn: service.takeDeliveryAdvance, onSuccess: invalidate, onError: invalidate })
+}
+
+/** Remboursements : à rendre (caisse), ou suivi complet (directeur financier). */
+export function useRefunds(facilityId: string, pendingOnly = false) {
+  return useQuery({
+    queryKey: ['cash', 'refunds', facilityId, pendingOnly],
+    queryFn: () => service.listRefunds(facilityId, pendingOnly),
+    enabled: facilityId !== '',
+    refetchInterval: 30_000,
+  })
+}
+
+/** Un remboursement change la caisse, les factures, les finances et les sorties d'espèces. */
+function useRefundAction<I, O>(mutationFn: (input: I) => Promise<O>) {
+  const invalidate = useInvalidateBilling()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ['finance'] }), queryClient.invalidateQueries({ queryKey: ['treasury'] })]),
+  })
+}
+
+export function useOrderRefund() {
+  return useRefundAction(({ target, reason }: { target: { invoiceId: string } | { advanceId: string }; reason: string }) => service.orderRefund(target, reason))
+}
+
+/** Reçu d'une avance de maternité. */
+export function useAdvance(paymentId: string) {
+  return useQuery({ queryKey: ['cash', 'advance', paymentId], queryFn: () => service.getAdvance(paymentId), enabled: paymentId !== '' })
+}
+
+/** Interventions annulées dont le forfait est payé. */
+export function useRefundsToOrder(facilityId: string) {
+  return useQuery({ queryKey: ['cash', 'refunds-to-order', facilityId], queryFn: () => service.listRefundsToOrder(facilityId), enabled: facilityId !== '', refetchInterval: 60_000 })
+}
+
+export function useMaternalDeath(patientId: string) {
+  return useQuery({ queryKey: ['billing', 'maternal-death', patientId], queryFn: () => service.isMaternalDeath(patientId), enabled: patientId !== '' })
+}
+
+export function useCancelRefund() {
+  return useRefundAction(({ refundId, reason }: { refundId: string; reason: string }) => service.cancelRefund(refundId, reason))
+}
+
+export function usePayRefund() {
+  return useRefundAction(service.payRefund)
+}
+
+/** Reste dû par un patient sur ses factures (rappel après un décès). */
+export function usePatientDue(patientId: string, enabled: boolean) {
+  return useQuery({ queryKey: ['billing', 'patient-due', patientId], queryFn: () => service.getPatientDue(patientId), enabled: enabled && patientId !== '' })
+}
+
 export function useRequestWaiver() {
   const invalidate = useInvalidateBilling()
   const queryClient = useQueryClient()

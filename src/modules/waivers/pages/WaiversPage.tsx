@@ -6,6 +6,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '@/modules/cash/components/money'
 import { WAIVER_REASON_LABELS } from '@/modules/cash/components/waiverDisplay'
+import { WaiverTabs } from '../components/WaiverTabs'
 import { useDecideWaiver, usePendingWaivers, useRecentDecisions } from '../hooks/useWaivers'
 import type { WaiverCase } from '../types'
 
@@ -175,6 +176,7 @@ export function WaiversPage() {
   return (
     <ModulePage color="finance" title="Dispenses de paiement" icon="shield-check">
       <div className="space-y-5">
+        <WaiverTabs />
         {notice && (
           <p role={notice.tone === 'error' ? 'alert' : 'status'}
             className={`rounded-sm border p-2 text-sm ${notice.tone === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>

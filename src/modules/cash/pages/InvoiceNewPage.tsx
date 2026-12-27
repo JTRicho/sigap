@@ -15,9 +15,12 @@ import { nightsText } from '../components/nights'
 import { deliveryToForfait } from '../components/deliveryBilling'
 import { emergencyToForfait } from '../components/emergencyBilling'
 import { stayNights, stayToForfait } from '../components/stayBilling'
+import { DeceasedNotice } from '../components/DeceasedNotice'
+import { InstallmentChoice } from '../components/InstallmentChoice'
+import { installmentError } from '../components/paymentDraft'
 import { WaiverFields } from '../components/WaiverFields'
 import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
-import { useCatalog, useDeliveriesToBill, useEmergenciesToBill, useImagingOrdersToBill, useLabOrdersToBill, useEncounterOpenInvoice, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useStaysToBill, useSurgeriesToBill } from '../hooks/useCash'
+import { useBillForfait, useCatalog, useDeliveriesToBill, useEmergenciesToBill, useImagingOrdersToBill, useLabOrdersToBill, useEncounterOpenInvoice, useForfaitAdvance, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useStaysToBill, useSurgeriesToBill } from '../hooks/useCash'
 import type { CatalogItem, DraftLine, EmergencyToBill, ForfaitToBill, PaymentMethod, StayToBill } from '../types'
 
 const FORFAIT_TITLES: Record<ForfaitToBill['kind'], (n: string) => string> = {
@@ -125,6 +128,19 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const insured = q?.insurance ?? null
   const total = q?.total_amount ?? 0
   const toPay = q?.patient_amount ?? 0
+  // Forfait du bloc ou d'accouchement : avance déjà versée déduite, et paiement possible en plusieurs fois.
+  const splitKind = forfait?.kind === 'surgery' || forfait?.kind === 'delivery' ? forfait.kind : undefined
+  const billForfait = useBillForfait()
+  const advanceQuery = useForfaitAdvance(splitKind, forfait?.id ?? '')
+  const [split, setSplit] = useState(false)
+  const [splitText, setSplitText] = useState('')
+  const advance = Math.min(advanceQuery.data ?? 0, toPay)
+  const due = toPay - advance
+  const payNow = split ? (parseAmount(splitText) ?? 0) : due
+  const ready = quoteReady && (!splitKind || (advanceQuery.isSuccess && !advanceQuery.isFetching))
+  const sending = pay.isPending || billForfait.isPending
+  // L'assurance prend tout alors qu'une avance a été versée : l'avance doit d'abord être rendue.
+  const advanceToReturn = ready && toPay === 0 && (advanceQuery.data ?? 0) > 0
   const received = parseAmount(receivedText)
   // Les forfaits et les examens se facturent seulement depuis leur intervention, accouchement ou demande.
   const available = forfait ? [] : catalog.filter((c) => !c.forfait && !lines.some((l) => l.serviceId === c.id))
@@ -144,14 +160,35 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
     }
     if (lines.length === 0) return setLocalError('Ajoutez au moins un acte.')
     if (!quoteReady) return setLocalError('Calcul du montant en cours : réessayez dans un instant.')
+    if (!ready) return setLocalError('Lecture de l’avance en cours : réessayez dans un instant.')
     if (!method) return setLocalError('Choisissez le mode de paiement.')
-    if (toPay > 0 && isCash && (received === null || received < toPay)) {
-      return setLocalError(`Saisissez le montant remis par le patient (au moins ${formatFcfa(toPay)}).`)
+    const splitError = split && due > 0 ? installmentError(splitText, due) : null
+    if (splitError) return setLocalError(splitError)
+    if (payNow > 0 && isCash && (received === null || received < payNow)) {
+      return setLocalError(`Saisissez le montant remis par le patient (au moins ${formatFcfa(payNow)}).`)
     }
-    if (toPay > 0 && method.requires_reference && !reference.trim()) {
+    if (payNow > 0 && method.requires_reference && !reference.trim()) {
       return setLocalError(`Saisissez la référence de la transaction ${method.name}.`)
     }
     setLocalError(null)
+    if (forfait && splitKind && (split || advance > 0)) {
+      billForfait
+        .mutateAsync({
+          kind: splitKind,
+          id: forfait.id,
+          expectedTotal: total,
+          expectedPatientAmount: toPay,
+          expectedAdvance: advance,
+          requestId,
+          paymentMethodId: method.id,
+          installment: payNow,
+          amountReceived: isCash && payNow > 0 ? (received ?? undefined) : undefined,
+          reference: method.requires_reference && payNow > 0 ? reference : undefined,
+        })
+        .then((r) => navigate(`/caisse/recu/${r.invoice_id}?retour=${encodeURIComponent(backTo)}`, { replace: true }))
+        .catch(() => undefined) // le refus s'affiche via billForfait.error
+      return
+    }
     // mutateAsync : le reçu s'affiche même si l'écran a été rafraîchi pendant l'envoi.
     pay
       .mutateAsync({
@@ -220,6 +257,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   function switchMode(next: 'pay' | 'waiver') {
     setLocalError(null)
     pay.reset()
+    billForfait.reset()
     askWaiver.reset()
     setMode(next)
   }
@@ -230,7 +268,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
     setToAdd('')
   }
 
-  const serverError = pay.error?.message ?? quote.error?.message
+  const serverError = pay.error?.message ?? billForfait.error?.message ?? quote.error?.message ?? advanceQuery.error?.message
   const refused = pay.error ?? askWaiver.error
   // Un autre soin noté, corrigé ou déjà facturé : la liste gardée à l'écran est dépassée.
   const reload = onReload && refused instanceof ServiceError && (refused.code === '40001' || /^(Rien à facturer|Aucun prix|Tous les examens)/.test(refused.message)) && (
@@ -346,11 +384,12 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
             <p className="text-sm text-slate-600">{insured ? 'Part du patient' : 'Montant de la facture'}</p>
             <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{quoteReady ? formatFcfa(toPay) : 'Calcul…'}</p>
           </div>
+          {advance > 0 && <p className="text-sm text-slate-700">L’avance de {formatFcfa(advance)} déjà versée est déduite : la dispense porte sur {formatFcfa(due)}.</p>}
           <p className="text-sm text-slate-700">
             La facture est enregistrée sans encaissement. Un responsable (directeur ou directeur
             financier) accorde tout ou partie, ou refuse. Le patient attend sa décision.
           </p>
-          <WaiverFields draft={waiver} onChange={setWaiver} disabled={askWaiver.isPending} />
+          <WaiverFields draft={waiver} onChange={setWaiver} disabled={askWaiver.isPending} forSurgery={forfait?.kind === 'surgery'} />
           {(localError ?? askWaiver.error?.message) && (
             <p role="alert" className="text-sm text-red-800">{localError ?? askWaiver.error?.message}</p>
           )}
@@ -371,14 +410,27 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
             <dt>Part assureur ({insured.insurer_code})</dt><dd className="text-right font-mono">− {formatFcfa(q.insurer_amount)}</dd>
           </dl>
         )}
+        {advance > 0 && ready && (
+          <dl className="grid grid-cols-[1fr_auto] gap-y-0.5 text-sm">
+            <dt>{insured ? 'Part du patient' : 'Total du forfait'}</dt><dd className="text-right font-mono">{formatFcfa(toPay)}</dd>
+            <dt>Avance déjà versée</dt><dd className="text-right font-mono">− {formatFcfa(advance)}</dd>
+          </dl>
+        )}
         <div>
-          <p className="text-sm text-slate-600">{insured ? 'Part du patient à payer' : 'Total à payer'}</p>
-          <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{lines.length === 0 ? formatFcfa(0) : quoteReady ? formatFcfa(toPay) : 'Calcul…'}</p>
+          <p className="text-sm text-slate-600">{advance > 0 ? 'Reste à payer' : insured ? 'Part du patient à payer' : 'Total à payer'}</p>
+          <p className="text-3xl font-semibold text-slate-900" aria-live="polite">{lines.length === 0 ? formatFcfa(0) : ready ? formatFcfa(due) : 'Calcul…'}</p>
         </div>
-        {quoteReady && toPay === 0 && lines.length > 0 ? (
+        {advanceToReturn ? (
+          <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            L’assurance prend tout en charge, mais une avance de {formatFcfa(advanceQuery.data)} a été versée. Demandez au directeur financier de la faire rembourser, puis revenez facturer.
+          </p>
+        ) : ready && toPay === 0 && lines.length > 0 ? (
           <p className="text-sm text-slate-700">Prise en charge à 100 % : rien à encaisser. Validez pour enregistrer la facture.</p>
+        ) : ready && due === 0 && lines.length > 0 ? (
+          <p className="text-sm text-slate-700">L’avance couvre tout : rien à encaisser. Validez pour enregistrer la facture.</p>
         ) : (
         <>
+        {splitKind && ready && due > 1 && <InstallmentChoice due={due} split={split} amountText={splitText} onSplit={(s) => { setSplit(s); setLocalError(null) }} onAmount={setSplitText} />}
         <fieldset>
           <legend className="mb-1 text-sm font-semibold text-(--mod)">Mode de paiement</legend>
           <div className="space-y-1">
@@ -395,8 +447,8 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
           <div className="space-y-1">
             <TextField label="Montant remis (FCFA)" inputMode="numeric" autoComplete="off" value={receivedText}
               onChange={(e) => setReceivedText(e.target.value)} />
-            <p aria-live="polite" className={`min-h-5 text-sm font-semibold ${received === null || received >= toPay ? 'text-slate-900' : 'text-amber-900'}`}>
-              {received === null || !quoteReady ? '' : received >= toPay ? `Monnaie à rendre : ${formatFcfa(received - toPay)}` : `Il manque ${formatFcfa(toPay - received)}.`}
+            <p aria-live="polite" className={`min-h-5 text-sm font-semibold ${received === null || received >= payNow ? 'text-slate-900' : 'text-amber-900'}`}>
+              {received === null || !ready || (split && payNow === 0) ? '' : received >= payNow ? `Monnaie à rendre : ${formatFcfa(received - payNow)}` : `Il manque ${formatFcfa(payNow - received)}.`}
             </p>
           </div>
         ) : method?.requires_reference ? (
@@ -409,17 +461,17 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         {(localError ?? serverError) && <p role="alert" className="text-sm text-red-800">{localError ?? serverError}</p>}
         <div className="flex flex-col gap-2">
           {reload}
-          <Button type="submit" variant="module" disabled={pay.isPending || lines.length === 0 || !quoteReady}>
-            {pay.isPending ? 'Encaissement en cours…' : submitLabel}
+          <Button type="submit" variant="module" disabled={sending || lines.length === 0 || !ready || advanceToReturn}>
+            {sending ? 'Encaissement en cours…' : submitLabel}
           </Button>
           {/* Le passage n'a pas pu être terminé (patient remis en attente…) : on peut encaisser sans toucher à la file. */}
           {useTicket && isTicketError(serverError) && (
             <Button variant="outline" onClick={() => { pay.reset(); setWithoutTicket(true) }}>Encaisser sans terminer le passage</Button>
           )}
-          {!pay.isPending && !(quoteReady && toPay === 0) && (
+          {!sending && !(ready && due === 0) && (
             <Button variant="outline" onClick={() => switchMode('waiver')}>{forfait?.kind === 'delivery' ? 'La patiente' : 'Le patient'} ne peut pas payer : demander une dispense</Button>
           )}
-          {!pay.isPending && <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>}
+          {!sending && <Link to={backTo} className="text-center text-sm text-slate-700 underline">Annuler</Link>}
         </div>
       </section>
       )}
@@ -587,6 +639,7 @@ export function InvoiceNewPage() {
               <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
             </p>
           </div>
+          {patient.status === 'DECEASED' && <DeceasedNotice patientId={patientId} />}
           {nights.length > 1 && (
             <SelectField label="Nuits à payer maintenant" className="max-w-md" value={stayUntil && nights.includes(stayUntil) ? stayUntil : nights.at(-1)}
               options={nights.map((n, i) => ({ value: n, label: `${i + 1} nuit${i > 0 ? 's' : ''} sur ${nights.length}, ${nightsText(nights.slice(0, i + 1))}` }))}

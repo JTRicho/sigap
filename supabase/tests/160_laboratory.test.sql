@@ -206,8 +206,8 @@ select is(pg_temp.to_bill(), array[pg_temp.pnum('ADJOVI')], 'il ne reste que la 
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select throws_ok($$select public.collect_lab_samples((pg_temp.ord('DOSSOU')).id, '[{"sample_type":"BLOOD_EDTA"}]')$$,
                  '42501', 'Vous n''avez pas le droit d''enregistrer un prélèvement.', 'le médecin ne prélève pas ici');
-select is(public.lab_order_billing((pg_temp.ord('KPADONOU')).id) ->> 'status', 'WAIVER_PENDING',
-          'le médecin voit que la dispense attend une décision');
+select is(public.lab_order_billing((pg_temp.ord('KPADONOU')).id) ->> 'status', 'DUE',
+          'le médecin voit que c''est à payer, pas la dispense demandée');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001014');
 select throws_ok($$select public.collect_lab_samples((pg_temp.ord('ADJOVI')).id, '[{"sample_type":"BLOOD_DRY"}]')$$,

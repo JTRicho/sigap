@@ -181,8 +181,8 @@ select is(pg_temp.to_bill(), '{}'::text[], 'plus rien à facturer');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001006');
 select is(public.surgery_billing(pg_temp.sid('DOSSOU')),
-          jsonb_build_object('status', 'PAID', 'invoice_number', (pg_temp.inv('DOSSOU')).invoice_number),
-          'le chirurgien voit que le forfait est payé');
+          jsonb_build_object('status', 'PAID', 'invoice_number', null),
+          'le chirurgien voit que le forfait est payé, sans le numéro de la facture');
 select is(public.surgery_billing(pg_temp.sid('HOUNKPÈ')) ->> 'status', 'DUE', 'forfait en attente de dispense : à payer');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001012');

@@ -15,7 +15,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 })
 vi.mock('./services/waiverService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/waiverService')>()
-  return { ...original, listPendingWaivers: vi.fn(), listRecentDecisions: vi.fn(), decideWaiver: vi.fn() }
+  return { ...original, listPendingWaivers: vi.fn(), listRecentDecisions: vi.fn(), decideWaiver: vi.fn(), getWaiverReport: vi.fn() }
 })
 
 const auth = vi.mocked(authService)
@@ -182,5 +182,32 @@ describe('dispenses à décider', () => {
     renderAt('/dispenses')
     expect(await screen.findByText(/accès aux dispenses de paiement/)).toBeInTheDocument()
     expect(service.listPendingWaivers).not.toHaveBeenCalled()
+  })
+})
+
+describe('Rapport mensuel des dispenses', () => {
+  it('montre le total, le détail et charge un autre mois', async () => {
+    loginAs(DIRECTEUR)
+    service.getWaiverReport.mockResolvedValue({
+      month: '2026-12-01', granted_count: 1, granted_amount: 3000, refused_count: 2, cancelled_count: 1, cancelled_amount: 500, previous_amount: 0,
+      by_reason: [{ reason_type: 'INDIGENT', count: 1, amount: 3000 }], by_decider: [{ name: 'Awa Directrice', count: 1, amount: 3000 }],
+      lines: [{ id: 'w1', decided_at: '2026-12-13T09:00:00Z', invoice_number: 'FAC-2026-000001', patient_name: 'DOSSOU Jean-Marc', patient_number: 'PAT-2026-000002',
+        reason_type: 'INDIGENT', patient_amount: 5000, amount: 3000, requested_by_name: 'Bella Caisse', decided_by_name: 'Awa Directrice', decision_note: 'Sans revenus' }],
+    })
+    renderAt('/dispenses/rapport')
+    expect(await screen.findByText(/dispensés sur 1 facture/)).toBeInTheDocument()
+    expect(screen.getByText('DOSSOU Jean-Marc')).toBeInTheDocument()
+    expect(screen.getByText(/dont la facture a été annulée depuis/)).toBeInTheDocument()
+    const month = screen.getByLabelText('Mois')
+    await userEvent.clear(month)
+    await userEvent.type(month, '2026-11')
+    await waitFor(() => expect(service.getWaiverReport).toHaveBeenLastCalledWith('f1', '2026-11'))
+  })
+
+  it('reste fermé à qui n’accorde pas de dispense', async () => {
+    loginAs({ ...DIRECTEUR, permissions: ['consultation.view'] })
+    renderAt('/dispenses/rapport')
+    await waitFor(() => expect(auth.loadUserContext).toHaveBeenCalled())
+    expect(service.getWaiverReport).not.toHaveBeenCalled()
   })
 })

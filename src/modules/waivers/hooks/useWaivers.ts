@@ -5,6 +5,7 @@ export const waiverKeys = {
   all: ['waivers'] as const,
   pending: ['waivers', 'pending'] as const,
   recent: ['waivers', 'recent'] as const,
+  report: (facilityId: string, month: string) => ['waivers', 'report', facilityId, month] as const,
 }
 
 /** Demandes en attente : rafraîchies toutes les 20 s (le caissier attend avec le patient). */
@@ -14,6 +15,15 @@ export function usePendingWaivers() {
 
 export function useRecentDecisions() {
   return useQuery({ queryKey: waiverKeys.recent, queryFn: service.listRecentDecisions })
+}
+
+/** Rapport d'un mois ; `month` = AAAA-MM. */
+export function useWaiverReport(facilityId: string, month: string) {
+  return useQuery({
+    queryKey: waiverKeys.report(facilityId, month),
+    queryFn: () => service.getWaiverReport(facilityId, month),
+    enabled: facilityId !== '' && /^\d{4}-\d{2}$/.test(month),
+  })
 }
 
 export function useDecideWaiver() {

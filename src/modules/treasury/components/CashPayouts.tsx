@@ -78,13 +78,13 @@ export function CashPaymentsToMake({ facilityId, sessionId }: { facilityId: stri
   )
 }
 
-/** Espèces remises aux fournisseurs et au personnel pendant une session. Rien ne s'affiche s'il n'y en a pas. */
+/** Argent remis aux fournisseurs, au personnel et aux patients remboursés pendant une session. Rien ne s'affiche s'il n'y en a pas. */
 export function SessionPayouts({ sessionId, payouts, printable = false }: { sessionId: string; payouts: ReturnType<typeof useSessionPayouts>; printable?: boolean }) {
-  if (payouts.isError) return <ErrorText>Espèces remises : {payouts.error.message}</ErrorText>
+  if (payouts.isError) return <ErrorText>Argent sorti : {payouts.error.message}</ErrorText>
   if (!payouts.data || payouts.data.length === 0) return null
   return (
     <section aria-labelledby="sorties">
-      <h2 id="sorties" className="mb-2 font-semibold text-(--mod)">Espèces remises aux fournisseurs et au personnel</h2>
+      <h2 id="sorties" className="mb-2 font-semibold text-(--mod)">Argent sorti (fournisseurs, personnel, remboursements)</h2>
       <table className="w-full text-left text-sm">
         <thead className="border-b border-slate-200 text-slate-600">
           <tr>
@@ -92,6 +92,7 @@ export function SessionPayouts({ sessionId, payouts, printable = false }: { sess
             <th className="py-1.5 pr-3 font-medium">Bon</th>
             <th className="py-1.5 pr-3 font-medium">Payé à</th>
             <th className="py-1.5 pr-3 font-medium">Reçu par</th>
+            <th className="py-1.5 pr-3 font-medium">Mode</th>
             <th className="py-1.5 text-right font-medium">Montant</th>
           </tr>
         </thead>
@@ -104,6 +105,7 @@ export function SessionPayouts({ sessionId, payouts, printable = false }: { sess
               </td>
               <td className="py-1.5 pr-3">{p.supplier_name}{p.status === 'CANCELLED' && <span className="block text-xs">Annulé : {p.end_reason}. L’argent est revenu dans le tiroir.</span>}</td>
               <td className="py-1.5 pr-3">{p.beneficiary}</td>
+              <td className="py-1.5 pr-3">{p.method_name}</td>
               <td className="py-1.5 text-right font-mono">{p.status === 'CANCELLED' ? <s>{formatFcfa(p.amount)}</s> : formatFcfa(p.amount)}</td>
             </tr>
           ))}

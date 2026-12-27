@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(87);
+select plan(88);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -224,6 +224,7 @@ select is(pg_temp.task('waivers_to_decide'), '1/1', 'dispenses : pas celle qu''i
 select is(pg_temp.parts('staff_to_decide'), 'CONTRACTS=1 ADVANCES=2 LEAVES=2 → CONTRACTS', 'personnel : ni son contrat, ni son congé, ni la paie');
 select is(pg_temp.fig('billed_month'), '30000/7000/-', 'facturé : hors annulée, comparé au mois passé');
 select is(pg_temp.fig('collected_month'), '15000/7000/-', 'encaissé : patients et assureurs confirmés, sans le paiement annulé');
+select is(pg_temp.fig('waived_amount_month'), '1000/0/1', 'dispensé ce mois : montant, mois passé, nombre');
 select is(pg_temp.fig('encounters_month'), '2/1/-', 'venues du mois');
 select is(pg_temp.fig('bed_occupancy'), (select round(100.0 / (count(*) - 1)) || '/-/' || count(*) - 1 from public.beds), 'occupation : un lit pris, sans celui en maintenance');
 select is(pg_temp.fig('treasury_bank'), '-/-/-', 'aucune écriture validée : pas de zéro trompeur');

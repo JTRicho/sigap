@@ -223,9 +223,9 @@ select throws_ok($$select pg_temp.pay('ZUN', 10300, 10300, null, now() - interva
 select lives_ok($$select public.request_emergency_waiver((pg_temp.v('ZUN')).id, 'INDIGENT', 'Famille sans ressources', 10300)$$, 'dispense demandée');
 select is(pg_temp.state('ZUN'), 'WAIVER_PENDING:false:0:10300:0', 'dispense en attente');
 select pg_temp.login(13);
-select is(b ->> 'status' || ':' || coalesce(b ->> 'amount_due', 'cachée'), 'WAIVER_PENDING:cachée', 'le médecin-chef voit l''état du paiement, pas la somme') from public.emergency_billing((pg_temp.v('ZUN')).id) b;
+select is(b ->> 'status' || ':' || coalesce(b ->> 'amount_due', 'cachée'), 'DUE:cachée', 'le médecin-chef voit que c''est à payer, ni la somme ni la dispense') from public.emergency_billing((pg_temp.v('ZUN')).id) b;
 select pg_temp.login(5);
-select ok((public.emergency_billing((pg_temp.v('ZUN')).id) ->> 'amount_due')::int > 0, 'un autre médecin voit la somme');
+select is(b ->> 'status' || ':' || coalesce(b ->> 'amount_due', 'cachée'), 'DUE:cachée', 'un autre médecin non plus') from public.emergency_billing((pg_temp.v('ZUN')).id) b;
 select pg_temp.login(4);
 select throws_ok($$select public.bill_emergency((pg_temp.v('ZUN')).id, pg_temp.mid('CASH'), 100)$$, '22023', 'Indiquez le total affiché.', 'total obligatoire');
 
