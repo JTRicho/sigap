@@ -3,6 +3,7 @@ import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { useDiagnoses, useMedications } from '../hooks/useConsultations'
+import { CaresFields } from './CaresFields'
 import { medicationName } from './consultationForm'
 import {
   EMPTY_DIAGNOSIS, EMPTY_ITEM, FREE_TEXT,
@@ -105,10 +106,22 @@ interface ConsultationEditorProps {
   footer: ReactNode
   /** Vrai pendant un enregistrement : la saisie est figée pour ne rien perdre. */
   disabled?: boolean
+  facilityId: string
+  /** Constantes du patient, à compléter sur place. */
+  vitals: ReactNode
+  /** Demandes d'examens et d'hospitalisation. */
+  requests: ReactNode
+  /** Faux aux urgences : les soins s'y prescrivent dans le dossier du passage. */
+  withCares: boolean
+  showCareIssues: boolean
+  /** Montre l'ordonnance telle que le patient la recevra. */
+  onPreview: () => void
 }
 
-/** Formulaire du brouillon : observation, diagnostics, ordonnance. */
-export function ConsultationEditor({ values, onChange, footer, disabled = false }: ConsultationEditorProps) {
+/** Formulaire du brouillon, dans l'ordre d'une consultation : de l'anamnèse à la conduite à tenir. */
+export function ConsultationEditor({
+  values, onChange, footer, disabled = false, facilityId, vitals, requests, withCares, showCareIssues, onPreview,
+}: ConsultationEditorProps) {
   const diagnoses = useDiagnoses()
   const medications = useMedications()
   const [diagOptions, medOptions] = [diagnosisOptions(diagnoses.data ?? []), medicationOptions(medications.data ?? [])]
@@ -121,8 +134,14 @@ export function ConsultationEditor({ values, onChange, footer, disabled = false 
   return (
     <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
       <fieldset disabled={disabled} className="space-y-4">
-      <Section title="Observation">
-        <TextField label="Motif de consultation" maxLength={500} value={values.reason} onChange={(e) => set('reason', e.target.value)} />
+      <Section title="Anamnèse">
+        <TextArea label="Motif de consultation" rows={2} maxLength={500} value={values.reason} onChange={(v) => set('reason', v)} />
+        <TextArea label="Histoire de la maladie" rows={5} maxLength={10000} value={values.historyOfIllness} onChange={(v) => set('historyOfIllness', v)} />
+      </Section>
+
+      <Section title="Constantes">{vitals}</Section>
+
+      <Section title="Examen clinique">
         <TextArea label="Examen et observation" rows={6} maxLength={10000} value={values.clinicalNotes} onChange={(v) => set('clinicalNotes', v)} />
       </Section>
 
@@ -131,7 +150,7 @@ export function ConsultationEditor({ values, onChange, footer, disabled = false 
         {values.secondary.map((d, i) => (
           <DiagnosisField
             key={i}
-            label={`Diagnostic secondaire ${i + 1}`}
+            label={`Diagnostic associé ${i + 1}`}
             value={d}
             options={diagOptions}
             onChange={(v) => set('secondary', values.secondary.map((x, j) => (j === i ? v : x)))}
@@ -140,10 +159,16 @@ export function ConsultationEditor({ values, onChange, footer, disabled = false 
         ))}
         {values.secondary.length < 9 && (
           <Button variant="dark" icon="plus" onClick={() => set('secondary', [...values.secondary, EMPTY_DIAGNOSIS])}>
-            Ajouter un diagnostic secondaire
+            Ajouter un diagnostic associé
           </Button>
         )}
       </Section>
+
+      {withCares && (
+        <Section title="Plan de traitement : soins à faire">
+          <CaresFields cares={values.cares} facilityId={facilityId} showIssues={showCareIssues} onChange={(v) => set('cares', v)} />
+        </Section>
+      )}
 
       <Section title="Ordonnance">
         {values.items.length === 0 && <p className="text-sm text-slate-600">Aucun médicament prescrit.</p>}
@@ -168,7 +193,10 @@ export function ConsultationEditor({ values, onChange, footer, disabled = false 
           <TextArea label="Consignes de l’ordonnance" rows={2} maxLength={1000} value={values.prescriptionInstructions}
             onChange={(v) => set('prescriptionInstructions', v)} />
         )}
+        {values.items.length > 0 && <Button variant="outline" onClick={onPreview}>Voir l’ordonnance</Button>}
       </Section>
+
+      <Section title="Examens et hospitalisation">{requests}</Section>
 
       <Section title="Conduite à tenir">
         <TextArea label="Conduite à tenir" rows={3} maxLength={4000} value={values.treatmentPlan} onChange={(v) => set('treatmentPlan', v)} />

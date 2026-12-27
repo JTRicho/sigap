@@ -169,6 +169,10 @@ et personne n'annule un paiement qu'il a encaissé lui-même.
 | Diagnostic posé | `consultation_diagnoses` | code CIM-10 OU texte libre ; un seul `PRIMARY` (principal) |
 | Médicament (référentiel) | `medications` | DCI, forme, dosage ; servira à la pharmacie |
 | Ordonnance, ligne d'ordonnance | `prescriptions`, `prescription_items` | une ordonnance par consultation ; numéro ORD à la signature ; médicament du référentiel OU texte libre |
+| Anamnèse | `consultations.reason`, `consultations.history_of_illness` | motif de consultation, puis histoire de la maladie |
+| Soin prescrit en consultation | `consultation_cares` | plan de traitement : type, dose, voie, nombre de fois (1 à 60), rythme, jour de la première séance (`starts_on`) ; `PLANNED` (brouillon) → `ACTIVE` à la signature → `STOPPED` (arrêté par un médecin, avec motif) |
+| Séance de soin | `consultation_care_sessions` | `DONE` (fait) ou `NOT_DONE` (pas fait, avec motif) ; `ENTERED_IN_ERROR` = saisie erronée, signalée par son auteur |
+| Produit utilisé pour une séance | `consultation_care_products` | lié à l'administration de la pharmacie quand il en vient |
 | Avenant | `consultation_addenda` | seule façon de compléter une consultation signée ; jamais modifié ni effacé |
 
 Décisions du 13/12/2026 : verrouillée après signature (avenant ensuite) ; lecture réservée aux soignants
@@ -179,6 +183,10 @@ le refuse sinon : « Consulter »). Écarts assumés avec le dictionnaire (§27 
 Abandon (26/12/2026, `abandon_consultation`) : par l'auteur, avec un motif ; la venue se termine (`END`) ou le patient
 revient dans la file (`REQUEUE`). Refusé aux urgences, qui ont leurs propres suites. Toute lecture « la consultation
 de la venue » doit écarter `ABANDONED`.
+
+Feuille de soins (27/12/2026) : soins prescrits en consultation (`consultation_care_board`). Noter une séance demande
+`consultation.care` (infirmier, sage-femme, gynécologue) ; prescrire et arrêter, `consultation.sign`. Aux urgences et en
+hospitalisation, les soins restent dans le dossier du passage ou du séjour. Pas encore facturés.
 
 ## Bloc opératoire
 

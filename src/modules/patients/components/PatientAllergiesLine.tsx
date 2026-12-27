@@ -14,7 +14,7 @@ export function PatientAllergiesLine({ patientId, document }: { patientId: strin
   const { data, isPending, isError } = useMedicalSummary(patientId, canView)
   if (!canView) return null
   if (isPending) return <p className="text-sm text-slate-600">Allergies : chargement…</p>
-  if (isError) return <p role="alert" className="text-sm font-semibold text-red-800">Allergies illisibles : vérifiez avant de prescrire.</p>
+  if (isError) return <p role="alert" className="text-sm font-semibold text-red-800">Allergies illisibles : vérifiez avant de prescrire ou de soigner.</p>
   const state = allergyState(data)
   const mentions = usefulMentions(data, 'ALLERGIES').filter((m) => m.document_number !== document)
   if (document && state.kind !== 'KNOWN' && mentions.length === 0) return null
@@ -27,7 +27,7 @@ export function PatientAllergiesLine({ patientId, document }: { patientId: strin
       ) : document ? null : state.kind === 'NONE' ? (
         <p className="text-slate-700">Aucune allergie connue (demandé le {formatTimestampDate(state.since)}).</p>
       ) : (
-        <p className="font-semibold text-amber-900">Allergies non renseignées : posez la question avant de prescrire.</p>
+        <p className="font-semibold text-amber-900">Allergies non renseignées : posez la question avant de prescrire ou de soigner.</p>
       )}
       {mentions.length > 0 && (
         <p className="font-semibold text-amber-900">

@@ -3,11 +3,12 @@ import { useAuth } from '@/core/auth/useAuth'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
+import { safeReturn } from '@/modules/laboratory/components/labPaths'
 import { AdmissionForm } from '../components/AdmissionForm'
 import { stayPath } from '../components/hospitalizationDisplay'
 import { useRequestAdmission } from '../hooks/useHospitalization'
 
-/** Demande d'hospitalisation (?patient=…, et l'intervention ou l'accouchement d'où elle vient). */
+/** Demande d'hospitalisation (?patient=…, et l'intervention ou l'accouchement d'où elle vient ; ?retour=… : écran où revenir). */
 export function AdmissionRequestPage() {
   const [params] = useSearchParams()
   const patientId = params.get('patient') ?? ''
@@ -20,7 +21,8 @@ export function AdmissionRequestPage() {
   const request = useRequestAdmission()
   const patient = data?.patient
   const facilityId = user?.facilityId ?? ''
-  const back = surgeryId ? `/bloc/${surgeryId}` : deliveryId ? `/maternite/accouchements/${deliveryId}` : `/patients/${patientId}`
+  const returnTo = safeReturn(params.get('retour'), '')
+  const back = returnTo ? returnTo : surgeryId ? `/bloc/${surgeryId}` : deliveryId ? `/maternite/accouchements/${deliveryId}` : `/patients/${patientId}`
 
   return (
     <ModulePage color="hospitalization" title="Demander une hospitalisation" icon="bed">
@@ -53,7 +55,7 @@ export function AdmissionRequestPage() {
           <AdmissionForm facilityId={facilityId} pending={request.isPending} error={request.error?.message}
             submitLabel="Envoyer la demande"
             onSubmit={(fields) => request.mutate({ ...fields, patientId: patient.id, facilityId, encounterId, surgeryId, deliveryId },
-              { onSuccess: (a) => void navigate(stayPath(a.id), { replace: true }) })}>
+              { onSuccess: (a) => void navigate(returnTo || stayPath(a.id), { replace: true }) })}>
             <Link to={back} className="ml-auto text-sm underline">Annuler</Link>
           </AdmissionForm>
         </div>

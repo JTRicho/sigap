@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { formatTimestampDate } from '@/core/format/dates'
 import { usePatientAdmissions } from '../hooks/useHospitalization'
@@ -14,6 +14,9 @@ export function PatientHospitalizationsCard({ patientId, deceased, origin }: {
   deceased: boolean
   origin?: AdmissionOrigin
 }) {
+  const location = useLocation()
+  // Demandée pendant une consultation : on y revient pour la signer.
+  const fromConsultation = !!origin?.encounterId
   const canView = useCan('hospitalization.view_record')
   const canRequest = useCan('hospitalization.request')
   const { data, isPending, isError, error } = usePatientAdmissions(patientId, canView)
@@ -25,7 +28,7 @@ export function PatientHospitalizationsCard({ patientId, deceased, origin }: {
       <div className="flex flex-wrap items-center gap-2">
         <h3 id="hospitalizations-title" className="text-base font-semibold text-slate-800">Hospitalisation</h3>
         {canRequest && !deceased && free && (
-          <Link to={requestPath(patientId, origin)} className="ml-auto text-sm text-(--mod) underline">Demander une hospitalisation</Link>
+          <Link to={requestPath(patientId, origin, fromConsultation ? `${location.pathname}${location.search}` : undefined)} className="ml-auto text-sm text-(--mod) underline">Demander une hospitalisation</Link>
         )}
       </div>
       {isPending ? (

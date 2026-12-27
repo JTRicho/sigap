@@ -2,7 +2,7 @@ import { toServiceError } from '@/core/data/serviceError'
 import { todayIso } from '@/core/format/dates'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  Addendum, AddendumRow, Consultation, ConsultationDetail, ConsultationDiagnosis, ConsultationSummary, Diagnosis,
+  Addendum, AddendumRow, Consultation, ConsultationCare, ConsultationDetail, ConsultationDiagnosis, ConsultationSummary, Diagnosis,
   Medication, PatientConsultation, Prescription,
 } from '../types'
 import { PATIENT_CONSULTATIONS_LIMIT } from '../types'
@@ -16,7 +16,7 @@ export async function startConsultation(ticketId: string): Promise<Consultation>
 
 export async function getConsultation(id: string): Promise<ConsultationDetail | null> {
   const supabase = getSupabase()
-  const [consultation, diagnoses, prescription, addenda] = await Promise.all([
+  const [consultation, diagnoses, prescription, addenda, cares] = await Promise.all([
     supabase
       .from('consultations')
       .select('*, doctor:profiles!consultations_doctor_id_fkey(display_name), signer:profiles!consultations_signed_by_fkey(display_name)')
@@ -38,11 +38,13 @@ export async function getConsultation(id: string): Promise<ConsultationDetail | 
       .select('*, author:profiles!consultation_addenda_author_id_fkey(display_name)')
       .eq('consultation_id', id)
       .order('created_at'),
+    supabase.from('consultation_cares').select('*').eq('consultation_id', id).order('position'),
   ])
   if (consultation.error) throw toServiceError(consultation.error)
   if (diagnoses.error) throw toServiceError(diagnoses.error)
   if (prescription.error) throw toServiceError(prescription.error)
   if (addenda.error) throw toServiceError(addenda.error)
+  if (cares.error) throw toServiceError(cares.error)
   if (!consultation.data) return null
   const { doctor, signer, ...row } = consultation.data as Consultation & {
     doctor: { display_name: string } | null
@@ -54,6 +56,7 @@ export async function getConsultation(id: string): Promise<ConsultationDetail | 
     signerName: signer?.display_name ?? null,
     diagnoses: diagnoses.data as ConsultationDiagnosis[],
     prescription: (prescription.data as Prescription | null) ?? null,
+    cares: cares.data as ConsultationCare[],
     addenda: (addenda.data as (AddendumRow & { author: { display_name: string } | null })[]).map(
       ({ author, ...row }): Addendum => ({ ...row, author_name: author?.display_name ?? null }),
     ),
@@ -91,11 +94,13 @@ export async function listMedications(): Promise<Medication[]> {
 /** Données prêtes pour save_consultation_draft (voir consultationForm.ts). */
 export interface DraftPayload {
   reason: string | null
+  historyOfIllness: string | null
   clinicalNotes: string | null
   treatmentPlan: string | null
   followUpDate: string | null
   diagnoses: Record<string, string>[]
   items: Record<string, string>[]
+  cares: Record<string, string | number>[]
   prescriptionInstructions: string | null
 }
 
@@ -113,6 +118,9 @@ export async function saveDraft(id: string, expectedUpdatedAt: string, payload: 
     p_follow_up_date: payload.followUpDate ?? undefined,
     p_diagnoses: payload.diagnoses,
     p_items: payload.items,
+    // Texte vide : efface. (Absent voudrait dire « ne change pas ».)
+    p_history_of_illness: payload.historyOfIllness ?? '',
+    p_cares: payload.cares,
     p_prescription_instructions: payload.prescriptionInstructions ?? undefined,
   })
   if (error) throw toServiceError(error)

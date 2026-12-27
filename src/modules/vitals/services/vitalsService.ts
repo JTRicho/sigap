@@ -3,11 +3,13 @@ import { todayIso } from '@/core/format/dates'
 import { getSupabase } from '@/core/supabase/client'
 import type { VitalMeasures, VitalSigns, VitalSignsWithAuthor } from '../types'
 
-const SELECT_WITH_AUTHOR = '*, author:profiles!vital_signs_recorded_by_fkey(display_name)'
+const SELECT_WITH_AUTHOR = '*, author:profiles!vital_signs_recorded_by_fkey(display_name), corrector:profiles!vital_signs_updated_by_fkey(display_name)'
 
-type RowWithAuthor = VitalSigns & { author: { display_name: string } | null }
-function withAuthor({ author, ...row }: RowWithAuthor): VitalSignsWithAuthor {
-  return { ...row, recorded_by_name: author?.display_name ?? null }
+type RowWithAuthor = VitalSigns & { author: { display_name: string } | null; corrector?: { display_name: string } | null }
+function withAuthor({ author, corrector, ...row }: RowWithAuthor): VitalSignsWithAuthor {
+  // Corrigée après coup : on nomme aussi la personne qui l'a fait.
+  const corrected = row.updated_by !== null && row.updated_at !== row.created_at
+  return { ...row, recorded_by_name: author?.display_name ?? null, corrected_by_name: corrected ? (corrector?.display_name ?? null) : null }
 }
 
 function toArgs(m: VitalMeasures) {
