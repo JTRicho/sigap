@@ -106,7 +106,7 @@ as $$
     union all
     select coalesce(a.admitted_at, a.requested_at), 'ADMISSION', a.id, a.admission_number, a.status, a.attending_doctor_id,
            jsonb_build_object('service', s.name, 'reason', a.reason, 'admitted_at', a.admitted_at, 'discharged_at', a.discharged_at,
-                              'cancel_reason', a.cancel_reason)
+                              'cancel_reason', a.cancel_reason, 'notes', a.notes)
     from public.admissions a
     left join public.services s on s.id = a.service_id
     where a.patient_id = p_patient_id and (p_kinds is null or 'ADMISSION' = any (p_kinds))
@@ -139,6 +139,9 @@ as $$
     select v.arrived_at, 'EMERGENCY', v.id, v.visit_number, v.status, coalesce(v.care_started_by, v.registered_by),
            jsonb_build_object('reason', v.reason, 'triage_level', v.triage_level, 'outcome', v.outcome, 'outcome_at', v.outcome_at,
                               'outcome_notes', v.outcome_notes, 'destination', v.destination, 'cancel_reason', v.cancel_reason,
+                              -- Ce que le dernier tri a constaté.
+                              'triage', (select jsonb_build_object('consciousness', t.consciousness, 'pain_score', t.pain_score, 'notes', t.notes)
+                                         from public.emergency_triages t where t.visit_id = v.id order by t.triaged_at desc limit 1),
                               'pending_cares', case when v.status in ('WAITING', 'IN_CARE', 'ORIENTED') then (
                                 select jsonb_agg(jsonb_build_object('label', ec.label, 'dose', ec.dose, 'route', ec.route,
                                                                     'instructions', ec.instructions) order by ec.ordered_at)
@@ -150,12 +153,23 @@ as $$
     select v.visited_at, 'ANTENATAL', v.pregnancy_id, g.pregnancy_number, null, v.author_id,
            jsonb_build_object('visit_number', v.visit_number, 'gestational_age_days', v.gestational_age_days, 'weight', v.weight_kg,
                               'systolic_bp', v.systolic_bp, 'diastolic_bp', v.diastolic_bp, 'fetal_heart_rate', v.fetal_heart_rate,
+                              'fundal_height_cm', v.fundal_height_cm, 'fetal_presentation', v.fetal_presentation,
+                              'fetal_movements', v.fetal_movements, 'edema', v.edema, 'urine_protein', v.urine_protein,
                               'notes', v.notes, 'next_visit_date', v.next_visit_date,
                               'addenda', (select jsonb_agg(jsonb_build_object('at', x.created_at, 'content', x.content) order by x.created_at)
                          from public.maternity_addenda x where x.document = 'ANTENATAL_VISIT' and x.document_id = v.id))
     from public.antenatal_visits v
     join public.pregnancies g on g.id = v.pregnancy_id
     where v.patient_id = p_patient_id and (p_kinds is null or 'ANTENATAL' = any (p_kinds))
+
+    union all
+    -- Grossesse suivie ici : une grossesse en cours change ce qu'on peut prescrire, même sans visite prénatale.
+    select g.created_at, 'PREGNANCY', g.id, g.pregnancy_number, g.status, g.registered_by,
+           jsonb_build_object('lmp_date', g.lmp_date, 'expected_due_date', g.expected_due_date, 'due_date_is_estimated', g.due_date_is_estimated,
+                              'gravida', g.gravida, 'parity', g.parity, 'risk_level', g.risk_level, 'risk_factors', g.risk_factors,
+                              'notes', g.notes)
+    from public.pregnancies g
+    where g.patient_id = p_patient_id and g.status <> 'CANCELLED' and (p_kinds is null or 'PREGNANCY' = any (p_kinds))
 
     union all
     -- Grossesse terminée sans accouchement (fausse couche, grossesse extra-utérine…).
@@ -168,6 +182,7 @@ as $$
     select coalesce(d.delivered_at, d.admitted_at), 'DELIVERY', d.id, d.delivery_number, d.status, coalesce(d.delivered_by, d.admitted_by),
            jsonb_build_object(
              'mode', d.delivery_mode, 'gestational_age_weeks', d.gestational_age_weeks, 'complications', d.complications,
+             'blood_loss_ml', d.blood_loss_ml, 'perineum', d.perineum, 'placenta_complete', d.placenta_complete, 'notes', d.delivery_notes,
              'cancel_type', d.cancel_type, 'cancel_reason', d.cancel_reason,
              'destination', d.discharge_destination, 'discharged_at', d.discharged_at,
              'addenda', (select jsonb_agg(jsonb_build_object('at', x.created_at, 'content', x.content) order by x.created_at)
@@ -184,7 +199,7 @@ as $$
     -- Dossier d'un enfant né ici : sa propre naissance.
     select n.born_at, 'BIRTH', n.delivery_id, d.delivery_number, n.outcome, d.delivered_by,
            jsonb_build_object('mode', d.delivery_mode, 'gestational_age_weeks', d.gestational_age_weeks, 'weight_g', n.birth_weight_g,
-                              'apgar_1', n.apgar_1, 'apgar_5', n.apgar_5, 'apgar_10', n.apgar_10, 'resuscitation', n.resuscitation,
+                              'apgar_1', n.apgar_1, 'apgar_5', n.apgar_5, 'apgar_10', n.apgar_10, 'resuscitation', n.resuscitation, 'notes', n.notes,
                               'discharge_outcome', n.discharge_outcome, 'discharge_at', n.discharge_at,
                               'addenda', (select jsonb_agg(jsonb_build_object('at', x.created_at, 'content', x.content) order by x.created_at)
                          from public.maternity_addenda x where x.document = 'NEWBORN' and x.document_id = n.id))
@@ -210,12 +225,15 @@ as $$
     union all
     -- Soins d'hospitalisation : une ligne par séjour et par jour, sinon la chronologie serait illisible.
     select max(x.last_at), 'CARE', x.admission_id, x.admission_number, 'HOSPITALIZATION', null::uuid,
-           jsonb_build_object('items', jsonb_agg(jsonb_build_object('label', x.label, 'dose', x.dose, 'done', x.done, 'not_done', x.not_done)
+           jsonb_build_object('items', jsonb_agg(jsonb_build_object('label', x.label, 'dose', x.dose, 'done', x.done, 'not_done', x.not_done,
+                                                                    'remarks', x.remarks)
                                                  order by x.label))
     from (
       select a.id as admission_id, a.admission_number, (cp.performed_at at time zone 'Africa/Porto-Novo')::date as care_day,
              co.label, co.dose, max(cp.performed_at) as last_at,
-             count(*) filter (where cp.outcome = 'DONE') as done, count(*) filter (where cp.outcome = 'NOT_DONE') as not_done
+             count(*) filter (where cp.outcome = 'DONE') as done, count(*) filter (where cp.outcome = 'NOT_DONE') as not_done,
+             jsonb_agg(jsonb_build_object('at', cp.performed_at, 'result', cp.result, 'not_done_reason', cp.not_done_reason, 'note', cp.note)
+                       order by cp.performed_at) filter (where num_nonnulls(cp.result, cp.not_done_reason, cp.note) > 0) as remarks
       from public.admissions a
       join public.care_orders co on co.admission_id = a.id and co.status <> 'ENTERED_IN_ERROR'
       join public.care_performances cp on cp.care_order_id = co.id and cp.status = 'RECORDED'
@@ -227,12 +245,15 @@ as $$
     union all
     -- Soins faits aux urgences : une ligne par passage et par jour.
     select max(x.last_at), 'CARE', x.visit_id, x.visit_number, 'EMERGENCY', null::uuid,
-           jsonb_build_object('items', jsonb_agg(jsonb_build_object('label', x.label, 'dose', x.dose, 'done', x.done, 'not_done', x.not_done)
+           jsonb_build_object('items', jsonb_agg(jsonb_build_object('label', x.label, 'dose', x.dose, 'done', x.done, 'not_done', x.not_done,
+                                                                    'remarks', x.remarks)
                                                  order by x.label))
     from (
       select v.id as visit_id, v.visit_number, (ec.performed_at at time zone 'Africa/Porto-Novo')::date as care_day,
              ec.label, coalesce(ec.dose_given, ec.dose) as dose, max(ec.performed_at) as last_at,
-             count(*) filter (where ec.status = 'DONE') as done, count(*) filter (where ec.status = 'NOT_DONE') as not_done
+             count(*) filter (where ec.status = 'DONE') as done, count(*) filter (where ec.status = 'NOT_DONE') as not_done,
+             jsonb_agg(jsonb_build_object('at', ec.performed_at, 'result', ec.result, 'not_done_reason', ec.not_done_reason, 'note', ec.note)
+                       order by ec.performed_at) filter (where num_nonnulls(ec.result, ec.not_done_reason, ec.note) > 0) as remarks
       from public.emergency_visits v
       join public.emergency_cares ec on ec.visit_id = v.id and ec.status in ('DONE', 'NOT_DONE')
       where v.patient_id = p_patient_id and (p_kinds is null or 'CARE' = any (p_kinds))

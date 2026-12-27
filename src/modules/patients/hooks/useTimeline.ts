@@ -10,8 +10,8 @@ export function useTimeline(patientId: string, kinds: TimelineKind[] | null, lim
   })
 }
 
-/** Un séjour a une ligne de soins par jour : la date fait partie de l'identité d'un événement. */
-export const eventKey = (e: TimelineEvent) => `${e.kind}-${e.ref_id}-${e.occurred_at}-${e.author_name ?? ''}`
+/** `ref_id` est le document à ouvrir, pas l'événement : deux notes de la même minute ne diffèrent que par leur texte. */
+export const eventKey = (e: TimelineEvent) => JSON.stringify([e.kind, e.ref_id, e.occurred_at, e.author_name, e.details])
 
 /** Chronologie par pages, en remontant le temps ; chaque page repart de la dernière heure lue. */
 export function useTimelinePages(patientId: string, kinds: TimelineKind[] | null, size: number) {

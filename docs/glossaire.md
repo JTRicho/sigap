@@ -78,7 +78,7 @@ dans un séjour, aux urgences ou au bloc sont montrées à côté du résumé (`
 ### Chronologie et documents
 
 `patient_timeline` rassemble tous les événements médicaux du patient : consultations avec diagnostics, ordonnances signées,
-constantes, laboratoire, radiologie, urgences, hospitalisation (avec visites et transmissions), bloc, maternité, naissance, soins (une ligne par séjour et par
+constantes, laboratoire, radiologie, urgences, hospitalisation (avec visites et transmissions), bloc, maternité (grossesse en cours comprise), naissance, soins (une ligne par séjour et par
 jour) et produits donnés. Elle suit les règles d'accès de chaque table : chaque profil n'y voit que ce qu'il peut déjà lire, et
 l'écran dit ce qui lui est fermé. Les saisies par erreur et les sorties annulées n'y sont pas ; une demande annulée y reste, avec
 son état. L'onglet Documents en tire les ordonnances signées et les comptes rendus validés, sans rien copier.

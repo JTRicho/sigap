@@ -1,7 +1,7 @@
 /** Sortes d'événements de la chronologie (fonction patient_timeline). */
 export type TimelineKind =
   | 'CONSULTATION' | 'PRESCRIPTION' | 'VITALS' | 'LAB' | 'IMAGING' | 'ADMISSION' | 'DISCHARGE' | 'SURGERY' | 'EMERGENCY'
-  | 'ANTENATAL' | 'PREGNANCY_END' | 'DELIVERY' | 'BIRTH' | 'CARE' | 'MEDICATION' | 'WARD_VISIT' | 'NURSING_NOTE'
+  | 'PREGNANCY' | 'ANTENATAL' | 'PREGNANCY_END' | 'DELIVERY' | 'BIRTH' | 'CARE' | 'MEDICATION' | 'WARD_VISIT' | 'NURSING_NOTE'
 
 export interface PrescribedItem {
   label: string | null
@@ -45,7 +45,7 @@ export interface TimelineDetails {
       name: string; side: string | null; status: string; version: number; validated_at: string | null; conclusion: string | null; critical: boolean; files: number
     }[]
   }
-  ADMISSION: { service: string | null; reason: string; admitted_at: string | null; discharged_at: string | null; cancel_reason: string | null }
+  ADMISSION: { service: string | null; reason: string; admitted_at: string | null; discharged_at: string | null; cancel_reason: string | null; notes: string | null }
   DISCHARGE: { final_diagnosis: string; destination: string | null; signed_at: string; died_at: string | null; departed: boolean; addenda: Addendum[] | null }
   SURGERY: {
     procedure: string; indication: string; started_at: string | null; planned_at: string | null; destination: string | null
@@ -55,26 +55,39 @@ export interface TimelineDetails {
   EMERGENCY: {
     reason: string; triage_level: number | null; outcome: string | null; outcome_at: string | null; outcome_notes: string | null
     destination: string | null; cancel_reason: string | null
+    triage: { consciousness: string | null; pain_score: number | null; notes: string | null } | null
     /** Soins prescrits pas encore faits, tant que le patient est aux urgences. */
     pending_cares: { label: string; dose: string | null; route: string | null; instructions: string | null }[] | null
   }
+  PREGNANCY: {
+    lmp_date: string | null; expected_due_date: string | null; due_date_is_estimated: boolean; gravida: number | null; parity: number | null
+    risk_level: string | null; risk_factors: string | null; notes: string | null
+  }
   ANTENATAL: {
+    fundal_height_cm: number | null; fetal_presentation: string | null; fetal_movements: boolean | null; edema: boolean | null; urine_protein: string | null
     visit_number: number; gestational_age_days: number | null; weight: number | null; systolic_bp: number | null; diastolic_bp: number | null
     fetal_heart_rate: number | null; notes: string | null; next_visit_date: string | null
     addenda: Addendum[] | null
   }
   PREGNANCY_END: { reason: string | null }
   DELIVERY: {
+    blood_loss_ml: number | null; perineum: string | null; placenta_complete: boolean | null; notes: string | null
     mode: string | null; gestational_age_weeks: number | null; complications: string | null; cancel_type: string | null; cancel_reason: string | null
     destination: string | null; discharged_at: string | null; addenda: Addendum[] | null
     newborns: { sex: string; outcome: string; weight_g: number | null; discharge_outcome: string | null; discharge_at: string | null }[]
   }
   BIRTH: {
     mode: string | null; gestational_age_weeks: number | null; weight_g: number | null
-    apgar_1: number | null; apgar_5: number | null; apgar_10: number | null; resuscitation: boolean
+    apgar_1: number | null; apgar_5: number | null; apgar_10: number | null; resuscitation: boolean; notes: string | null
     discharge_outcome: string | null; discharge_at: string | null; addenda: Addendum[] | null
   }
-  CARE: { items: { label: string; dose: string | null; done: number; not_done: number }[] }
+  CARE: {
+    items: {
+      label: string; dose: string | null; done: number; not_done: number
+      /** Valeur mesurée, raison d'un soin non fait, remarque. */
+      remarks: { at: string; result: string | null; not_done_reason: string | null; note: string | null }[] | null
+    }[]
+  }
   MEDICATION: { product: string; quantity: number; unit: string; note: string | null }
   WARD_VISIT: { observations: string; plan: string | null }
   NURSING_NOTE: { topic: string | null; content: string; important: boolean }

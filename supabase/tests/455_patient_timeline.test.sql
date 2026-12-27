@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(37);
+select plan(41);
 
 -- Un dossier rempli directement (sans les parcours, déjà testés ailleurs) : un événement de chaque sorte.
 set local session_replication_role = replica;
@@ -100,9 +100,12 @@ begin
   values (pg_temp.id(60), v_org, v_fac, v_mother, 'BLO-TEST-1', (select p.id from public.surgical_procedures p where p.code = 'APPEND' and p.organization_id = v_org), 'Douleur abdominale', 'ELECTIVE', 'CANCELLED',
           pg_temp.u(6), v_day - interval '6 days', 'Douleur disparue', v_day - interval '5 days', pg_temp.u(6));
 
-  insert into public.pregnancies (id, organization_id, facility_id, patient_id, pregnancy_number, referent_id, registered_by, status, end_type, end_reason, ended_at, ended_by)
-  values (pg_temp.id(70), v_org, v_fac, v_mother, 'GRO-TEST-1', pg_temp.u(8), pg_temp.u(8), 'DELIVERED', null, null, null, null),
-         (pg_temp.id(71), v_org, v_fac, v_mother, 'GRO-TEST-0', pg_temp.u(8), pg_temp.u(8), 'ENDED', 'MISCARRIAGE', 'Fausse couche à 9 semaines', v_day - interval '900 days', pg_temp.u(10));
+  insert into public.pregnancies (id, organization_id, facility_id, patient_id, pregnancy_number, referent_id, registered_by, status, end_type, end_reason, ended_at, ended_by, created_at, risk_level, risk_factors)
+  values (pg_temp.id(70), v_org, v_fac, v_mother, 'GRO-TEST-1', pg_temp.u(8), pg_temp.u(8), 'DELIVERED', null, null, null, null, v_day - interval '400 days', 'LOW', null),
+         (pg_temp.id(71), v_org, v_fac, v_mother, 'GRO-TEST-0', pg_temp.u(8), pg_temp.u(8), 'ENDED', 'MISCARRIAGE', 'Fausse couche à 9 semaines', v_day - interval '900 days', pg_temp.u(10), v_day - interval '910 days', 'LOW', null);
+  -- Grossesse en cours, sans aucune visite prénatale (autre patiente).
+  insert into public.pregnancies (organization_id, facility_id, patient_id, pregnancy_number, referent_id, registered_by, status, risk_level, risk_factors)
+  values (v_org, v_fac, v_child, 'GRO-TEST-2', pg_temp.u(8), pg_temp.u(8), 'ONGOING', 'HIGH', 'Pré-éclampsie antérieure');
   insert into public.antenatal_visits (organization_id, facility_id, pregnancy_id, patient_id, visit_number, visited_at, gestational_age_days, systolic_bp, diastolic_bp, author_id)
   values (v_org, v_fac, pg_temp.id(70), v_mother, 1, v_day - interval '400 days', 90, 120, 70, pg_temp.u(8));
   insert into public.deliveries (id, organization_id, facility_id, pregnancy_id, patient_id, delivery_number, status, admitted_at, admitted_by, delivered_at, place_of_birth, gestational_age_weeks, delivery_mode, delivered_by, recorded_at)
@@ -115,7 +118,8 @@ begin
   values (v_org, v_fac, pg_temp.id(40), v_day - interval '9 days', pg_temp.u(5), 'Fièvre en baisse', 'Continuer', 'RECORDED', null, null),
          (v_org, v_fac, pg_temp.id(40), v_day - interval '9 days', pg_temp.u(5), 'Autre patient', null, 'ENTERED_IN_ERROR', 'Erreur', now());
   insert into public.nursing_notes (organization_id, facility_id, admission_id, noted_at, author_id, content, is_important)
-  values (v_org, v_fac, pg_temp.id(40), v_day - interval '9 days', pg_temp.u(16), 'Refuse de manger', true);
+  values (v_org, v_fac, pg_temp.id(40), v_day - interval '9 days', pg_temp.u(16), 'Refuse de manger', true),
+         (v_org, v_fac, pg_temp.id(40), v_day - interval '9 days', pg_temp.u(16), 'Famille prévenue', false);
   insert into public.consultation_addenda (organization_id, facility_id, consultation_id, author_id, content)
   values (v_org, v_fac, pg_temp.id(1), pg_temp.u(5), 'Diagnostic corrigé : typhoïde');
   -- Admission en salle de naissance notée par erreur, et décès du nouveau-né avant la sortie.
@@ -156,8 +160,8 @@ set local role authenticated;
 select pg_temp.login(5);
 select is(pg_temp.kinds(),
           array['ADMISSION', 'ANTENATAL', 'CARE', 'CONSULTATION', 'DELIVERY', 'DISCHARGE', 'EMERGENCY', 'IMAGING', 'LAB', 'MEDICATION',
-                'NURSING_NOTE', 'PREGNANCY_END', 'PRESCRIPTION', 'SURGERY', 'VITALS', 'WARD_VISIT'], 'le médecin voit toutes les sortes d''événements');
-select is((select count(*)::int from public.patient_timeline(pg_temp.pid('ADJOVI'))), 20, 'vingt événements');
+                'NURSING_NOTE', 'PREGNANCY', 'PREGNANCY_END', 'PRESCRIPTION', 'SURGERY', 'VITALS', 'WARD_VISIT'], 'le médecin voit toutes les sortes d''événements');
+select is((select count(*)::int from public.patient_timeline(pg_temp.pid('ADJOVI'))), 23, 'vingt-trois événements');
 select ok((select bool_and(x.ok) from (select t.occurred_at <= lag(t.occurred_at) over () or lag(t.occurred_at) over () is null as ok
            from public.patient_timeline(pg_temp.pid('ADJOVI')) t) x), 'du plus récent au plus ancien');
 select is((select count(*)::int from public.patient_timeline(pg_temp.pid('ADJOVI'), null, 3)), 3, 'nombre d''événements limité à la demande');
@@ -194,7 +198,14 @@ select is((select count(*)::int from public.patient_timeline(pg_temp.pid('ADJOVI
 select is((select count(*)::int from public.patient_timeline(pg_temp.pid('ADJOVI'), array['DELIVERY'])), 1, 'une admission en salle de naissance saisie par erreur n''y est pas');
 select is(pg_temp.event('DELIVERY') #>> '{details,newborns,0,discharge_outcome}', 'DECEASED', 'le décès du nouveau-né se lit dans le dossier de la mère');
 select is((select t.details ->> 'discharge_outcome' from public.patient_timeline(pg_temp.pid('TOSSOU')) t where t.kind = 'BIRTH'), 'DECEASED', 'et dans le sien');
-select ok((select count(*) = 1 from public.patient_timeline(pg_temp.pid('ADJOVI'), null, 200, date_trunc('day', now()) - interval '500 days')), 'page suivante : seulement ce qui est plus ancien');
+select ok((select count(*) = 2 from public.patient_timeline(pg_temp.pid('ADJOVI'), null, 200, date_trunc('day', now()) - interval '500 days')), 'page suivante : seulement ce qui est plus ancien');
+
+select is((select t.details ->> 'risk_factors' from public.patient_timeline(pg_temp.pid('TOSSOU'), array['PREGNANCY']) t where t.status = 'ONGOING'),
+          'Pré-éclampsie antérieure', 'une grossesse en cours est dite, même sans visite prénatale');
+select is((select count(*)::int from public.patient_timeline(pg_temp.pid('ADJOVI'), array['NURSING_NOTE'])), 2, 'deux transmissions de la même minute');
+select is((select count(*)::int from public.patient_timeline(pg_temp.pid('ADJOVI'), array['PREGNANCY'])), 2, 'grossesses déclarées');
+select is((select t.details #>> '{items,0,remarks,0,not_done_reason}' from public.patient_timeline(pg_temp.pid('ADJOVI'), array['CARE']) t
+           where t.details #>> '{items,0,not_done}' = '1'), 'Patiente absente', 'la raison d''un soin non fait est rendue');
 
 -- Chaque profil ne voit que ce que ses droits ouvrent ----------------------------------------------
 select pg_temp.login(16);

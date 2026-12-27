@@ -1,5 +1,5 @@
-import { formatDate, formatFullDayTime, formatTimestampDate } from '@/core/format/dates'
-import { LEVEL_COLORS } from '@/modules/emergency/components/emergencyDisplay'
+import { formatDate, formatDayTime, formatFullDayTime, formatTimestampDate } from '@/core/format/dates'
+import { CONSCIOUSNESS_LABELS, LEVEL_COLORS } from '@/modules/emergency/components/emergencyDisplay'
 import { OUTCOME_LABELS, VISIT_STATUS_LABELS, recordPath } from '@/modules/emergency/components/recordDisplay'
 import { DISCHARGE_LABELS, reportPath, stayPath } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import { ORDER_STATUS_LABELS as IMAGING_STATUS_LABELS, examLabel } from '@/modules/imaging/components/imagingDisplay'
@@ -10,9 +10,11 @@ import { ORDER_STATUS_LABELS as LAB_STATUS_LABELS } from '@/modules/laboratory/c
 import { labOrderPath, labReportPath } from '@/modules/laboratory/components/labPaths'
 import { FLAG_LABELS, formatNumber, isCritical } from '@/modules/laboratory/components/labResults'
 import type { LabResultFlag } from '@/modules/laboratory/types'
-import { CANCEL_TYPE_LABELS, END_TYPE_LABELS, MODE_LABELS, SEX_LABELS } from '@/modules/maternity/components/maternityDisplay'
+import {
+  CANCEL_TYPE_LABELS, END_TYPE_LABELS, MODE_LABELS, PERINEUM_LABELS, PREGNANCY_STATUS_LABELS, PRESENTATION_LABELS, SEX_LABELS, URINE_PROTEIN_LABELS,
+} from '@/modules/maternity/components/maternityDisplay'
 import { DESTINATION_LABELS, STATUS_LABELS as SURGERY_STATUS_LABELS } from '@/modules/surgery/components/surgeryDisplay'
-import type { Addendum, PrescribedItem, TimelineEvent, TimelineKind } from '../timelineTypes'
+import type { Addendum, PrescribedItem, TimelineDetails, TimelineEvent, TimelineKind } from '../timelineTypes'
 
 export interface TimelineGroup {
   key: string
@@ -29,7 +31,7 @@ export const TIMELINE_GROUPS: TimelineGroup[] = [
   { key: 'urgences', label: 'Urgences', kinds: ['EMERGENCY'], anyOf: ['emergency.view_record'] },
   { key: 'hospitalisation', label: 'Hospitalisation', kinds: ['ADMISSION', 'WARD_VISIT', 'NURSING_NOTE', 'DISCHARGE'], anyOf: ['hospitalization.view_record'] },
   { key: 'bloc', label: 'Bloc opératoire', kinds: ['SURGERY'], anyOf: ['surgery.view'] },
-  { key: 'maternite', label: 'Maternité', kinds: ['ANTENATAL', 'PREGNANCY_END', 'DELIVERY', 'BIRTH'], anyOf: ['maternity.view'] },
+  { key: 'maternite', label: 'Maternité', kinds: ['PREGNANCY', 'ANTENATAL', 'PREGNANCY_END', 'DELIVERY', 'BIRTH'], anyOf: ['maternity.view'] },
   {
     key: 'soins', label: 'Soins', kinds: ['CARE'], anyOf: ['hospitalization.view_record', 'emergency.view_record'],
   },
@@ -77,9 +79,11 @@ function newbornText(n: { sex: string; outcome: string; weight_g: number | null 
   return [who, lookup(SEX_LABELS, n.sex)?.toLowerCase(), n.weight_g !== null && `${formatNumber(n.weight_g)} g`].filter(Boolean).join(', ')
 }
 
-function careText(i: { label: string; dose: string | null; done: number; not_done: number }): string {
+function careText(i: TimelineDetails['CARE']['items'][number]): string {
   const counts = [i.done > 0 && `fait ${i.done} fois`, i.not_done > 0 && `non fait ${i.not_done} fois`].filter(Boolean).join(', ')
-  return `${i.label}${i.dose ? ` ${i.dose}` : ''} : ${counts}`
+  const remarks = (i.remarks ?? []).map((r) =>
+    ` ; ${formatDayTime(r.at).split(' ').at(-1)} : ${[r.result, r.not_done_reason && `non fait, ${r.not_done_reason}`, r.note].filter(Boolean).join(', ')}`)
+  return `${i.label}${i.dose ? ` ${i.dose}` : ''} : ${counts}${remarks.join('')}`
 }
 
 export const pendingText = (c: { label: string; dose: string | null; route: string | null; instructions: string | null }) =>
@@ -170,7 +174,7 @@ export function describeEvent(e: TimelineEvent, here: string): EventText {
       return {
         title: d.admitted_at ? 'Entrée en hospitalisation' : 'Hospitalisation demandée', to: stayPath(e.ref_id),
         badge: cancelled ? 'Annulée' : e.status === 'REQUESTED' ? 'Attend un lit' : e.status === 'DISCHARGED' ? undefined : 'Séjour en cours',
-        lines: only([d.service, `Motif : ${d.reason}`, d.cancel_reason && `Annulée : ${d.cancel_reason}`]),
+        lines: only([d.service, `Motif : ${d.reason}`, d.notes, d.cancel_reason && `Annulée : ${d.cancel_reason}`]),
       }
     }
     case 'DISCHARGE': {
@@ -213,10 +217,25 @@ export function describeEvent(e: TimelineEvent, here: string): EventText {
         lines: only([
           `Motif : ${d.reason}`,
           d.triage_level !== null && `Tri : niveau ${d.triage_level} (${(LEVEL_COLORS[d.triage_level] ?? '').toLowerCase()})`,
+          d.triage && joined(lookup(CONSCIOUSNESS_LABELS, d.triage.consciousness), d.triage.pain_score !== null && `douleur ${d.triage.pain_score}/10`, d.triage.notes),
           d.outcome && d.outcome !== 'DECEASED' && `Suite : ${joined(lookup(OUTCOME_LABELS, d.outcome), d.destination)}`,
           d.outcome_notes,
           d.pending_cares && `Soins prescrits, pas encore faits : ${d.pending_cares.map(pendingText).join(' ; ')}`,
           d.cancel_reason && `Annulée : ${d.cancel_reason}`,
+        ]),
+      }
+    }
+    case 'PREGNANCY': {
+      const d = e.details
+      const risk = d.risk_level === 'HIGH' && `Grossesse à risque${d.risk_factors ? ` : ${d.risk_factors}` : ''}`
+      return {
+        title: 'Grossesse déclarée', to: `/maternite/grossesses/${e.ref_id}`, badge: lookup(PREGNANCY_STATUS_LABELS, e.status) ?? undefined,
+        alert: e.status === 'ONGOING' ? only(['Grossesse en cours', risk]).join('. ') : undefined,
+        lines: only([
+          joined(d.lmp_date && `dernières règles le ${formatDate(d.lmp_date)}`,
+            d.expected_due_date && `terme prévu le ${formatDate(d.expected_due_date)}${d.due_date_is_estimated ? ' (estimé)' : ''}`,
+            d.gravida !== null && `${d.gravida}e grossesse`.replace(/^1e/, '1re'), d.parity !== null && `${d.parity} accouchement${d.parity > 1 ? 's' : ''} avant`),
+          e.status !== 'ONGOING' && risk, d.risk_level !== 'HIGH' && d.risk_factors && `Facteurs de risque : ${d.risk_factors}`, d.notes,
         ]),
       }
     }
@@ -226,7 +245,11 @@ export function describeEvent(e: TimelineEvent, here: string): EventText {
         title: `Consultation prénatale n° ${d.visit_number}`, to: `/maternite/grossesses/${e.ref_id}`,
         lines: only([
           joined(weeks(d.gestational_age_days), pressure(d.systolic_bp, d.diastolic_bp), d.weight !== null && `${formatNumber(d.weight)} kg`,
-            d.fetal_heart_rate !== null && `cœur du bébé ${d.fetal_heart_rate}/min`),
+            d.fetal_heart_rate !== null && `cœur du bébé ${d.fetal_heart_rate}/min`,
+            d.fundal_height_cm !== null && `hauteur utérine ${d.fundal_height_cm} cm`,
+            d.fetal_presentation && `présentation : ${lookup(PRESENTATION_LABELS, d.fetal_presentation)?.toLowerCase()}`,
+            d.fetal_movements === false && 'ne sent pas le bébé bouger', d.edema && 'œdèmes',
+            d.urine_protein && `protéines dans les urines : ${lookup(URINE_PROTEIN_LABELS, d.urine_protein)?.toLowerCase()}`),
           d.notes, d.next_visit_date && `Prochaine visite le ${formatDate(d.next_visit_date)}`,
           ...addendaText(d.addenda),
         ]),
@@ -253,7 +276,9 @@ export function describeEvent(e: TimelineEvent, here: string): EventText {
         ]).join('\n') || undefined,
         lines: only([
           joined(lookup(MODE_LABELS, d.mode), d.gestational_age_weeks !== null && `${d.gestational_age_weeks} semaines`),
-          ...d.newborns.map(newbornText),
+          joined(d.blood_loss_ml !== null && `saignement ${formatNumber(d.blood_loss_ml)} ml`, d.perineum && `périnée : ${lookup(PERINEUM_LABELS, d.perineum)?.toLowerCase()}`,
+            d.placenta_complete === false && 'placenta incomplet'),
+          ...d.newborns.map(newbornText), d.notes,
           d.cancel_type && joined(lookup(CANCEL_TYPE_LABELS, d.cancel_type), d.cancel_reason),
           ...addendaText(d.addenda),
         ]),
@@ -268,7 +293,7 @@ export function describeEvent(e: TimelineEvent, here: string): EventText {
         lines: only([
           joined(lookup(MODE_LABELS, d.mode), d.gestational_age_weeks !== null && `${d.gestational_age_weeks} semaines`,
             d.weight_g !== null && `${formatNumber(d.weight_g)} g`, apgar.length > 0 && `Apgar ${apgar.join(' / ')}`),
-          d.resuscitation && 'Réanimation à la naissance',
+          d.resuscitation && 'Réanimation à la naissance', d.notes,
           ...addendaText(d.addenda),
         ]),
       }

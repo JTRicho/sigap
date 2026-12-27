@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import { byDay, describeEvent, documentOf, prescribedText } from './components/timelineDisplay'
+import { eventKey } from './hooks/useTimeline'
 import * as medicalService from './services/medicalService'
 import * as patientService from './services/patientService'
 import * as timelineService from './services/timelineService'
@@ -100,12 +101,43 @@ describe('un événement dit en français', () => {
     const delivery: TimelineEvent = {
       ...base, kind: 'DELIVERY', status: 'CLOSED',
       details: {
-        mode: 'VAGINAL', gestational_age_weeks: 39, complications: null, cancel_type: null, cancel_reason: null, destination: 'DECEASED',
+        blood_loss_ml: 1500, perineum: null, placenta_complete: false, notes: null, mode: 'VAGINAL', gestational_age_weeks: 39, complications: null, cancel_type: null, cancel_reason: null, destination: 'DECEASED',
         discharged_at: '2026-12-21T09:00:00Z', addenda: null,
         newborns: [{ sex: 'F', outcome: 'LIVE_BIRTH', weight_g: 3000, discharge_outcome: 'DECEASED', discharge_at: '2026-12-21T10:00:00Z' }],
       },
     }
+    expect(describeEvent(delivery, HERE).lines).toContain('saignement 1500 ml · placenta incomplet')
     expect(describeEvent(delivery, HERE).alert).toBe('Décès de la mère le 21/12/2026 10:00\nDécès du nouveau-né le 21/12/2026 11:00')
+  })
+
+  it('signale une grossesse en cours et son risque', () => {
+    const pregnancy: TimelineEvent = {
+      ...base, kind: 'PREGNANCY', status: 'ONGOING',
+      details: {
+        lmp_date: '2026-06-01', expected_due_date: '2027-03-08', due_date_is_estimated: false, gravida: 3, parity: 2, risk_level: 'HIGH',
+        risk_factors: 'Pré-éclampsie antérieure', notes: null,
+      },
+    }
+    const text = describeEvent(pregnancy, HERE)
+    expect(text.alert).toBe('Grossesse en cours. Grossesse à risque : Pré-éclampsie antérieure')
+    expect(text.lines).toEqual(['dernières règles le 01/06/2026 · terme prévu le 08/03/2027 · 3e grossesse · 2 accouchements avant'])
+    expect(describeEvent({ ...pregnancy, status: 'DELIVERED' }, HERE).alert).toBeUndefined()
+  })
+
+  it('donne la mesure et la raison d’un soin non fait', () => {
+    const care: TimelineEvent = {
+      ...base, kind: 'CARE', status: 'HOSPITALIZATION',
+      details: { items: [{ label: 'Glycémie', dose: null, done: 1, not_done: 1, remarks: [
+        { at: '2026-12-20T07:00:00Z', result: '0,45 g/L', not_done_reason: null, note: null },
+        { at: '2026-12-20T11:00:00Z', result: null, not_done_reason: 'Refus', note: null },
+      ] }] },
+    }
+    expect(describeEvent(care, HERE).lines).toEqual(['Glycémie : fait 1 fois, non fait 1 fois ; 08:00 : 0,45 g/L ; 12:00 : non fait, Refus'])
+  })
+
+  it('garde deux transmissions de la même minute', () => {
+    const note = (content: string): TimelineEvent => ({ ...base, kind: 'NURSING_NOTE', status: null, details: { topic: null, content, important: false } })
+    expect(eventKey(note('Refuse de manger'))).not.toBe(eventKey(note('Famille prévenue')))
   })
 
   it('montre l’avenant d’une consultation signée', () => {
