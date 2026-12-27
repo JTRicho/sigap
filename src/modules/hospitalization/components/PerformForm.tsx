@@ -3,6 +3,7 @@ import { ServiceError } from '@/core/data/serviceError'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { usePerformCare, useUnlinked } from '../hooks/useCare'
 import { useRequestId } from '../hooks/useStayRecord'
 import { useUsedProducts } from '../hooks/useUsedProducts'
@@ -97,6 +98,7 @@ export function PerformForm({ row, facilityId, serviceId, gone, onClose }: Props
         {need && <span className={`block font-semibold ${need.ok ? 'text-emerald-900' : 'text-red-800'}`}>{need.text}</span>}
         {row.last_done_at && <span className="block font-semibold">Dernière fois : {formatDayTime(row.last_done_at)}</span>}
       </p>
+      <PatientAllergiesLine patientId={row.patient_id} document={row.admission_number} />
       {allergic
         ? <Notice tone="error"><strong>Allergie : {row.allergies}</strong></Notice>
         : row.allergies === null && <p className="text-sm font-semibold text-amber-900">Allergies pas encore demandées : posez la question avant le soin.</p>}
