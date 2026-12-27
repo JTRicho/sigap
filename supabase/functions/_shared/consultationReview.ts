@@ -56,7 +56,14 @@ export interface Remark { kind: string; section: string; message: string; explan
 export interface Answer { model: string; stopReason: string | null; text: string }
 export type AskModel = (instructions: string, content: string) => Promise<Answer>
 
-export interface Identifiers { names: string[]; numbers: string[] }
+export interface Identifiers {
+  names: string[]
+  /** Champ libre « Accompagné par » des urgences. */
+  companions: string[]
+  numbers: string[]
+  /** Date de naissance, chiffres seulement, dans les ordres d'écriture courants. */
+  dates: string[]
+}
 
 const LETTERS: Record<string, string> = { ɔ: 'o', ɛ: 'e', ɖ: 'd', ŋ: 'n', ƒ: 'f', ʋ: 'v', œ: 'oe', æ: 'ae' }
 const foldLetter = (c: string) => {
@@ -100,13 +107,14 @@ const NOT_NAMES = new Set((
   'pere mere papa maman mari epoux epouse femme homme frere soeur fils fille enfant bebe oncle tante cousin cousine neveu niece '
   + 'voisin voisine tuteur tutrice parent parents famille collegue patron police pompiers '
   + 'monsieur madame mademoiselle mme mlle docteur dame inconnu inconnue urgence urgences patient patiente '
-  + 'de du des la le les un une et ou au aux en'
+  + 'sans aucun aucune non seul seule personne avec apres avant par pour telephone tel accompagnant accompagnante amene amenee accident '
+  + 'taxi moto ambulance service transfert de du des la le les un une et ou au aux en'
 ).split(' '))
 // Mots courants qui sont aussi des noms : masqués seulement avec une majuscule.
 const COMMON_WORDS = new Set((
-  'donne donnee bien aime aimee dieu fer rose grace sel eau main dos sein oeil nez cou bras pied pas est ans non oui plus bon bonne '
+  'donne donnee bien aime aimee dieu fer rose grace sel eau main dos sein oeil nez cou bras pied pas est ans oui plus bon bonne '
   + 'blanc noir rouge fort juste constant constante clement marche lait riz ble vie mort jour nuit mois age don don doux douce prudence '
-  + 'grand grande petit petite beau belle ami amie son ses sur par pour avec chez elle lui qui que '
+  + 'grand grande petit petite beau belle ami amie son ses sur bio modeste desire chez elle lui qui que '
   + 'fleur perle reine roi sain saine pur pure parfait innocent victoire esperance merci'
 ).split(' '))
 
@@ -114,36 +122,39 @@ const SEPARATOR = '[^\\p{L}\\p{N}]{0,3}'
 /** Un numéro connu, quels que soient les espaces, points ou tirets entre ses signes. */
 const numberPattern = (signs: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])${[...signs].join(SEPARATOR)}(?![\\p{L}\\p{N}])`, 'gu')
-// Un téléphone inconnu : numéro international, ou numéro du Bénin (8 chiffres par paires, avec ou sans 01).
+// Entre les chiffres d'un téléphone : ni virgule ni barre, qui séparent des mesures (« 120/80, 97… »).
+const PHONE_SEPARATOR = '[ .()\\-–—]{0,3}'
+/** Un téléphone connu : ses 8 derniers chiffres, avec ou sans indicatif, du Bénin ou d'ailleurs. */
+const phonePattern = (digits: string) =>
+  new RegExp(`(?:(?<![\\d/,])\\+?\\d(?:${PHONE_SEPARATOR}\\d){0,6}${PHONE_SEPARATOR}|(?<!\\d))${[...digits.slice(-8)].join(SEPARATOR)}(?!\\d)`, 'gu')
+// Un téléphone inconnu : numéro international, ou du Bénin (4 paires séparées de la même façon, avec ou sans 01).
+// Une série de mesures y ressemble (« FC 96 88 92 84 ») : on la garde si le nom de la mesure la précède.
 const UNKNOWN_PHONE = new RegExp(
-  `(?<!\\d)(?:\\+${SEPARATOR}\\d(?:${SEPARATOR}\\d){7,14}|(?:00${SEPARATOR}229${SEPARATOR}|229${SEPARATOR})?(?:01${SEPARATOR})?[24569]\\d(?:[^\\p{L}\\p{N},]{0,3}\\d\\d){3})(?!\\d)`, 'gu')
-const isDate = (found: string) => {
-  const n = found.split(/\D+/).filter(Boolean).map(Number)
-  if (n.length !== 3) return false
-  const [day, month, year] = n[0] > 31 ? [n[2], n[1], n[0]] : n
-  return day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 1900 && year <= 2100
-}
+  '(?<!\\d)(?<!(?<!\\p{L})(?:ta|pa|fc|fr|pouls|spo2|sao2|sat|crp|temp|glycemie|poids)[ :=]*)'
+  + `(?:\\+\\d(?:${PHONE_SEPARATOR}\\d){9,14}`
+  + `|(?:(?:00)?229${PHONE_SEPARATOR})?(?:01${PHONE_SEPARATOR})?[24569]\\d(?<same>[ .\\-–—]{0,3})\\d\\d(?:\\k<same>\\d\\d){2})(?!\\d)`, 'gu')
 
 /** Masque dans un texte libre les noms et numéros connus du dossier, les adresses électroniques et les téléphones. */
-export function maskIdentity(input: string, { names, numbers }: Identifiers): string {
+export function maskIdentity(input: string, { names, companions, numbers, dates }: Identifiers): string {
   let text = input.normalize('NFC').replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, MASK)
   for (const number of numbers) {
     const signs = foldLetter(number).replace(/[^a-z0-9]/g, '')
     if (signs.length < 4) continue
-    // Un téléphone s'écrit avec ou sans indicatif : ses 8 derniers chiffres suffisent.
-    const isPhone = /^\d{8,15}$/.test(signs)
-    text = mask(text, isPhone
-      ? new RegExp(`(?<!\\d)(?:(?:(?:\\+|00)${SEPARATOR})?229${SEPARATOR})?(?:01${SEPARATOR})?${[...signs.slice(-8)].join(SEPARATOR)}(?!\\d)`, 'gu')
-      : numberPattern(signs))
+    text = mask(text, /^\d{8,15}$/.test(signs) ? phonePattern(signs) : numberPattern(signs))
   }
-  const words = new Set(names.flatMap((name) => fold(name.normalize('NFC')).folded.match(/\p{L}+/gu) ?? []))
-  for (const word of words) {
+  for (const date of dates) text = mask(text, numberPattern(date))
+  const wordsOf = (list: string[], pattern: RegExp) =>
+    new Set(list.flatMap((name) => name.normalize('NFC').match(pattern) ?? []).map((word) => fold(word).folded))
+  const known = wordsOf(names, /[\p{L}\p{M}]+/gu)
+  // « Accompagné par » est une phrase libre : seuls ses mots à majuscule peuvent être des noms.
+  const maybe = wordsOf(companions, /(?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}]*/gu)
+  for (const word of new Set([...known, ...maybe])) {
     if (word.length < 2 || NOT_NAMES.has(word)) continue
-    const needsCapital = word.length === 2 || COMMON_WORDS.has(word)
+    const needsCapital = !known.has(word) || word.length === 2 || COMMON_WORDS.has(word)
     text = mask(text, new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, 'gu'),
       (found) => needsCapital && found.charAt(0) === found.charAt(0).toLowerCase())
   }
-  return mask(text, UNKNOWN_PHONE, isDate)
+  return mask(text, UNKNOWN_PHONE)
 }
 
 // Valeurs des listes de SIGAP : elles ne peuvent pas contenir d'identité, et l'IA doit les lire entières.

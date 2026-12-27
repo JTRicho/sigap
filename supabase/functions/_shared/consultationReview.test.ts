@@ -10,7 +10,9 @@ const answer = (over: Partial<Answer> = {}): Answer =>
 describe('masquage de l’identité', () => {
   const ids = {
     names: ['HOUNGBÉDJI', 'Jean-Marc', 'Sa', 'Rose Adjovi 97001122', 'Mère', 'INCONNU', 'ali', 'Adétɔ́kpé', 'DONNÉ'],
-    numbers: ['PAT-2026-000002', '+229 01 97 00 11 22', 'NSIA/4471-B', '14051980'],
+    numbers: ['PAT-2026-000002', '+229 01 97 00 11 22', 'NSIA/4471-B', '+234 803 123 4567', '+33612345678'],
+    companions: ['Sa mère Afi, sans téléphone', 'Amené par un taxi après Accident de moto'],
+    dates: ['14051980', '1451980', '19800514', '140580'],
   }
 
   it.each([
@@ -24,7 +26,10 @@ describe('masquage de l’identité', () => {
     ['autre numéro : 01 66 12 34 56', 'autre numéro : [masqué]'],
     ['autre numéro : 66–12–34–56', 'autre numéro : [masqué]'],
     ['carte nsia 4471 b', 'carte [masqué]'],
-    ['né le 14/05/1980', 'né le [masqué]'],
+    ['né le 14/05/1980 ou 14/5/1980 ou 1980-05-14', 'né le [masqué] ou [masqué] ou [masqué]'],
+    ['08031234567, 803 123 4567, 2348031234567, 06 12 34 56 78', '[masqué], [masqué], [masqué], [masqué]'],
+    ['TA 120/80, 97001122', 'TA 120/80, [masqué]'],
+    ['Afi est partie', '[masqué] est partie'],
     ['écrire à jean@exemple.bj demain', 'écrire à [masqué] demain'],
     ['Sa toux persiste, sa fille aussi', '[masqué] toux persiste, sa fille aussi'],
     ['adjovi et ali l’accompagnent', '[masqué] et [masqué] l’accompagnent'],
@@ -36,10 +41,12 @@ describe('masquage de l’identité', () => {
   it.each([
     'DDR 26.12.2026, TA 120/80, T 39,5 °C', 'le 2026-12-26', 'parasites 12 000 000', 'Jeannette et marché', 'œdème, 3 x 500 mg',
     'T 38.5 39.2 40.1', 'TA 120 80 130 85', 'Mère diabétique, contage inconnu', 'depuis 2026',
+    'Patient sans fièvre, sans dyspnée', 'Accident de moto', 'TA 90/60 - 95/65', 'SpO2 92/94/95/97', 'FC 96 88 92 84', 'CRP 96→48→24→12',
+    'vu le 24/12/26 14:30', 'TA 24/12/26 : 12/8', 'GE + 45 000 000', 'TDR + 24/12/2026 10h',
   ])('laisse le contenu médical : %s', (text) => expect(maskIdentity(text, ids)).toBe(text))
 
   it('ne touche pas aux valeurs des listes', () => {
-    const fer = { names: ['FER'], numbers: [] }
+    const fer = { names: ['FER'], companions: [], numbers: [], dates: [] }
     expect(maskAll({ medication: 'Fer 200 mg', free_text: 'M. Fer' }, fer)).toEqual({ medication: 'Fer 200 mg', free_text: 'M. [masqué]' })
   })
 
@@ -79,7 +86,7 @@ describe('demande de relecture', () => {
   const rpc = vi.fn<(name: string, args: Record<string, unknown>) => Promise<unknown>>()
   const connect = () => rpc as unknown as Rpc
   const base = (body: unknown, status = 200) => vi.fn<typeof fetch>().mockImplementation(async () => Response.json(body, { status }))
-  const REQUESTED = { review_id: 'r1', identifiers: { names: ['DOSSOU'], numbers: [] }, content: { consultation: { reason: 'Dossou tousse' } } }
+  const REQUESTED = { review_id: 'r1', identifiers: { names: ['DOSSOU'], companions: [], numbers: [], dates: [] }, content: { consultation: { reason: 'Dossou tousse' } } }
 
   beforeEach(() => {
     rpc.mockReset().mockResolvedValue(null)

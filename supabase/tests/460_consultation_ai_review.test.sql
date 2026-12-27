@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(46);
+select plan(47);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -62,6 +62,13 @@ insert into public.imaging_reports (organization_id, facility_id, imaging_order_
                                     is_critical, critical_notice, correction_reason, written_by, validated_at, validated_by)
 select c.organization_id, c.facility_id, '00000000-0000-4000-8000-0000000460b1', gen_random_uuid(), v, 'Image', 'Conclusion ' || v,
        true, 'Appel', case when v > 1 then 'Erreur' end, c.doctor_id, now(), c.doctor_id from pg_temp.cons() c, generate_series(1, 2) v;
+-- Consultation reprise aux urgences : le pouls a été pris pendant le passage d'avant.
+insert into public.vital_signs (organization_id, facility_id, patient_id, encounter_id, heart_rate, recorded_at, recorded_by)
+select organization_id, facility_id, patient_id, '00000000-0000-4000-8000-0000000460c1', 96, now() - interval '1 hour', doctor_id from pg_temp.cons();
+insert into public.emergency_visits (organization_id, facility_id, patient_id, encounter_id, visit_number, status, arrival_mode, reason,
+                                     accompanied_by, registered_by, arrived_at, care_started_at, care_started_by, previous_encounter_ids)
+select organization_id, facility_id, patient_id, encounter_id, 'URG-460', 'IN_CARE', 'WALK_IN', 'Toux', 'Sa mère Afi', doctor_id, now(), now(), doctor_id,
+       array['00000000-0000-4000-8000-0000000460c1'::uuid] from pg_temp.cons();
 set local session_replication_role = origin;
 set local role authenticated;
 select pg_temp.login(1005);
@@ -95,7 +102,7 @@ select is((select body #>> '{content,long_term_treatments,state}' from asked), '
 select is((select body #>> '{content,pregnancy,state}' from asked), 'NOT_RECORDED', 'aucune grossesse notée');
 select is((select string_agg(v ->> 'measure' || ' ' || (v ->> 'reading') || ' ' || (v ->> 'hours_ago'), ', ' order by v ->> 'measure')
            from asked, jsonb_array_elements(body #> '{content,vital_signs,items}') v),
-          'blood_pressure 120/80 2, temperature_celsius 38.1 0', 'dernière valeur de chaque constante, avec son ancienneté');
+          'blood_pressure 120/80 2, heart_rate 96 1, temperature_celsius 38.1 0', 'dernière valeur de chaque constante, avec son ancienneté');
 select is((select jsonb_array_length(body #> '{content,imaging_exams,items}') from asked), 1, 'une radio, une ligne');
 select is((select body #>> '{content,imaging_exams,items,0,conclusion}' from asked), 'Conclusion 2', 'conclusion du dernier compte rendu validé');
 select is((select body #>> '{content,imaging_exams,items,0,critical}' from asked), 'true', 'résultat critique signalé');
@@ -108,6 +115,7 @@ select ok(not exists (select 1 from asked, public.patients p
                              or body ->> 'content' like '%' || p.id || '%')),
           'ni nom, ni numéro de dossier, ni date de naissance, ni identifiant');
 select ok((select body #> '{identifiers,names}' ? 'DOSSOU' from asked), 'le nom est rendu à part, pour le masquer dans les textes');
+select is((select body #>> '{identifiers,companions,0}' from asked), 'Sa mère Afi', 'l''accompagnant aussi est rendu à part');
 select throws_ok('select pg_temp.ask()', '22023', 'Une relecture est déjà en cours. Attendez sa réponse.', 'une seule relecture à la fois');
 
 -- Réponse : réservée au serveur.

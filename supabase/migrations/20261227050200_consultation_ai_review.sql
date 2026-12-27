@@ -138,11 +138,15 @@ as $$
   none as (select s.no_known_allergies_at is not null as allergies, s.no_known_history_at is not null as history,
                   s.no_current_treatments_at is not null as treatments
            from c left join public.patient_medical_summaries s on s.patient_id = c.patient_id),
+  -- Une consultation reprise aux urgences change de passage : les examens du passage d'avant comptent encore.
+  visit as (select array[c.encounter_id] || coalesce((
+              select v.previous_encounter_ids from public.emergency_visits v
+              where v.encounter_id = c.encounter_id and v.status <> 'CANCELLED' limit 1), '{}') as encounters from c),
   -- Un relevé peut ne porter qu'une mesure : on garde la dernière valeur de chacune.
   vitals as (
     select distinct on (x.name) x.name, x.value, round(extract(epoch from now() - v.recorded_at) / 3600)::int as hours_ago
-    from c
-    join public.vital_signs v on v.encounter_id = c.encounter_id and v.status = 'ACTIVE'
+    from visit
+    join public.vital_signs v on v.encounter_id = any (visit.encounters) and v.status = 'ACTIVE'
     cross join lateral (values
       ('temperature_celsius', v.temperature::text), ('heart_rate', v.heart_rate::text), ('respiratory_rate', v.respiratory_rate::text),
       ('blood_pressure', v.systolic_bp || '/' || v.diastolic_bp), ('oxygen_saturation', v.oxygen_saturation::text),
@@ -193,8 +197,8 @@ as $$
       join public.lab_order_items i on i.lab_order_id = o.id
       join public.lab_tests lt on lt.id = i.lab_test_id
       where o.status <> 'CANCELLED'
-        and (o.encounter_id = c.encounter_id
-             or o.consultation_id in (select k.id from public.consultations k where k.encounter_id = c.encounter_id)))),
+        and (o.encounter_id = any (visit.encounters)
+             or o.consultation_id in (select k.id from public.consultations k where k.encounter_id = any (visit.encounters))))),
     'imaging_exams', app.review_section(app.has_permission('imaging.view', c.facility_id), false, (
       select jsonb_agg(jsonb_build_object('exam', e.name, 'side', i.side, 'status', i.status,
                                           'conclusion', r.conclusion, 'critical', r.is_critical) order by e.name)
@@ -204,8 +208,8 @@ as $$
       left join public.imaging_reports r on r.imaging_order_item_id = i.id and r.version = i.version
                                         and r.validated_at is not null and i.status = 'VALIDATED'
       where o.status <> 'CANCELLED'
-        and (o.encounter_id = c.encounter_id
-             or o.consultation_id in (select k.id from public.consultations k where k.encounter_id = c.encounter_id)))),
+        and (o.encounter_id = any (visit.encounters)
+             or o.consultation_id in (select k.id from public.consultations k where k.encounter_id = any (visit.encounters))))),
     'consultation', jsonb_build_object(
       'reason', c.reason, 'clinical_notes', c.clinical_notes, 'treatment_plan', c.treatment_plan,
       'follow_up_in_days', c.follow_up_date - today.day,
@@ -223,7 +227,7 @@ as $$
                        left join public.medications m on m.id = i.medication_id
                        where p.consultation_id = c.id),
       'prescription_instructions', (select p.instructions from public.prescriptions p where p.consultation_id = c.id)))
-  from c, today, medical, none
+  from c, today, medical, none, visit
 $$;
 revoke all on function app.consultation_review_content(public.consultations) from public;
 
@@ -276,14 +280,18 @@ begin
       select jsonb_build_object(
         'names', to_jsonb(array_remove(array[p.last_name, p.first_name, p.middle_name]::text[]
           || array(select k.name::text from public.patient_contacts k where k.patient_id = p.id)
-          || array(select n.subscriber_name::text from public.patient_insurances n where n.patient_id = p.id)
-          || array(select v.accompanied_by::text from public.emergency_visits v where v.patient_id = p.id), null)),
-        'numbers', to_jsonb(array_remove(array[p.patient_number, p.phone,
-            -- Pour un bébé, elle se confond avec les dates des soins.
-            case when p.birth_date < current_date - 365 and not p.birth_date_is_estimated then to_char(p.birth_date, 'DDMMYYYY') end]::text[]
+          || array(select n.subscriber_name::text from public.patient_insurances n where n.patient_id = p.id), null)),
+        'companions', to_jsonb(array(select v.accompanied_by::text from public.emergency_visits v
+                                     where v.patient_id = p.id and v.accompanied_by is not null)),
+        'numbers', to_jsonb(array_remove(array[p.patient_number, p.phone]::text[]
           || array(select k.phone::text from public.patient_contacts k where k.patient_id = p.id)
           || array(select unnest(array[n.card_number, n.policy_number]::text[]) from public.patient_insurances n
-                   where n.patient_id = p.id), null)))
+                   where n.patient_id = p.id), null)),
+        -- Pour un bébé, sa date de naissance se confond avec les dates des soins.
+        'dates', case when p.birth_date < current_date - 365 and not p.birth_date_is_estimated
+                      then jsonb_build_array(to_char(p.birth_date, 'DDMMYYYY'), to_char(p.birth_date, 'FMDDFMMMYYYY'),
+                                             to_char(p.birth_date, 'YYYYMMDD'), to_char(p.birth_date, 'DDMMYY'))
+                      else '[]' end)
       from public.patients p where p.id = v_row.patient_id));
 end;
 $$;
