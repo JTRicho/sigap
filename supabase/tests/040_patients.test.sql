@@ -22,6 +22,13 @@ select col_is_unique('public', 'patients', array['organization_id', 'patient_num
 delete from public.patient_contacts;
 delete from public.patient_insurance_rates;
 delete from public.patient_insurances;
+-- Le résumé médical ne s'efface pas : son verrou est levé pour ce nettoyage seulement.
+set local session_replication_role = replica;
+delete from public.patient_allergies;
+delete from public.patient_history_items;
+delete from public.patient_treatments;
+delete from public.patient_medical_summaries;
+set local session_replication_role = origin;
 delete from public.patients;
 
 set local role authenticated;

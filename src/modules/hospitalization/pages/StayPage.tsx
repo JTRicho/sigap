@@ -6,6 +6,7 @@ import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { patientFullName, patientOpenRecord, patientSexAge } from '@/modules/patients/components/patientDisplay'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { canCorrectTime, canStillUndo, installPath, TYPE_LABELS } from '../components/hospitalizationDisplay'
 import { CareSection } from '../components/CareSection'
 import { CorrectTimePanel, DeparturePanel, OrderDischargePanel, RevokeDischargePanel } from '../components/DischargePanels'
@@ -152,6 +153,7 @@ function Stay({ admissionId }: { admissionId: string }) {
               </p>
             )}
             {status !== 'CANCELLED' && <Allergies admission={a} />}
+            {data.patient && <PatientAllergiesLine patientId={data.patient.id} document={a.admission_number} />}
           </div>
           <StaleNotice query={query} />
           <div role="status">
