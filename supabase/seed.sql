@@ -677,14 +677,17 @@ values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000
         '00000000-0000-4000-8000-000000001015', 'ONPB-DEMO-0001 (fictif)', 'Docteur en pharmacie',
         app.org_today('00000000-0000-4000-8000-000000000001') - 20, '00000000-0000-4000-8000-000000001001');
 
+-- Grossiste agréé par le médecin-chef (1er accord) puis confirmé par la directrice (2nd accord).
 insert into public.pharmacy_suppliers (organization_id, name, supplier_type, address, phone, contact_name,
-                                       authorization_reference, authorization_expires_on, status, approved_by, approved_at)
+                                       authorization_reference, authorization_expires_on, status,
+                                       first_approved_by, first_approved_at, approved_by, approved_at)
 values
   ('00000000-0000-4000-8000-000000000001', 'Grossiste Démo (fictif)', 'WHOLESALER', 'Cotonou (adresse fictive)',
    '+229 00 00 00 00', 'M. Représentant Démo', 'AGR-DEMO-2026-01 (fictif)', app.org_today('00000000-0000-4000-8000-000000000001') + 365, 'APPROVED',
-   '00000000-0000-4000-8000-000000001015', now() - interval '60 days'),
+   '00000000-0000-4000-8000-000000001013', now() - interval '61 days',
+   '00000000-0000-4000-8000-000000001012', now() - interval '60 days'),
   ('00000000-0000-4000-8000-000000000001', 'Centrale Démo (fictive)', 'CENTRAL_PURCHASING', null, null, null,
-   null, null, 'PENDING', null, null);
+   null, null, 'PENDING', null, null, null, null);
 
 create temporary table seed_pharmacy (code text, name text, category text, inn text, form text, strength text,
   unit text, medication text, rx boolean, storage text, min_stock int, max_stock int);

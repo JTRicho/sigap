@@ -61,7 +61,9 @@ export type ResponsibleRow = Tables['pharmacy_responsibles']['Row']
 export type ProductCategory = 'MEDICATION' | 'MEDICAL_DEVICE' | 'CONSUMABLE' | 'REAGENT' | 'LAB_PRODUCT' | 'OTHER'
 export type ProductStatus = 'ACTIVE' | 'SUSPENDED' | 'WITHDRAWN'
 export type SupplierType = 'WHOLESALER' | 'MANUFACTURER' | 'CENTRAL_PURCHASING' | 'OTHER'
-export type SupplierStatus = 'APPROVED' | 'PENDING' | 'SUSPENDED'
+export type SupplierStatus = 'APPROVED' | 'TO_CONFIRM' | 'PENDING' | 'SUSPENDED'
+/** Fournisseur avec le nom de qui a donné chaque accord (médecin-chef, puis directeur). */
+export type SupplierWithApprovers = SupplierRow & { first_approver_name: string | null; approver_name: string | null }
 
 /** Fiche produit telle que la saisit le pharmacien (champs vides = non renseignés). */
 export interface ProductInput {

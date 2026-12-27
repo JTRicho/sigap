@@ -10,7 +10,7 @@ const LINKS: { to: string; label: string; anyOf: string[]; end?: boolean }[] = [
   { to: '/pharmacie/inventaires', label: 'Inventaires', anyOf: ['pharmacy.inventory', 'pharmacy.inventory_approve'] },
   { to: '/pharmacie/tableau-de-bord', label: 'Tableau de bord', anyOf: ['pharmacy.reports'] },
   { to: '/pharmacie/etats', label: 'États', anyOf: ['pharmacy.reports'] },
-  { to: '/pharmacie/fournisseurs', label: 'Fournisseurs', anyOf: ['pharmacy.view'] },
+  { to: '/pharmacie/fournisseurs', label: 'Fournisseurs', anyOf: ['pharmacy.view', 'pharmacy.supplier_approve', 'pharmacy.supplier_confirm'] },
   { to: '/pharmacie/responsable', label: 'Pharmacien responsable', anyOf: ['pharmacy.view', 'admin.manage_users'] },
 ]
 
