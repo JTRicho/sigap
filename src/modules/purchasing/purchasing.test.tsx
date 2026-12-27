@@ -66,7 +66,7 @@ function request(over: Partial<PurchaseRequest> = {}): PurchaseRequest {
   return {
     id: 'r1', organization_id: 'o1', facility_id: 'f1', request_number: 'DA-2026-000001', kind: 'GENERAL', service_id: 's1',
     reason: 'Imprimante en panne', priority: 'NORMAL', needed_by: null, estimated_total: 236000, status: 'SUBMITTED', round: 1,
-    approval_threshold: 500000, requested_by: 'u-acc', requested_at: '2026-12-24T09:00:00Z', approved_at: null, ended_at: null, priced_by: null, priced_at: null, priced_by_name: null,
+    approval_threshold: 500000, requested_by: 'u-acc', requested_at: '2026-12-24T09:00:00Z', approved_at: null, ended_at: null, priced_by: null, pricers: [], priced_at: null, priced_by_name: null,
     ended_by: null, end_reason: null, submission_id: null, created_at: '', created_by: 'u-acc', updated_at: 'v1', updated_by: null,
     service_name: 'Accueil', requested_by_name: 'Awa', ended_by_name: null, item_count: 1, approvals: [],
     missing: ['FINANCE', 'DIRECTION'], requested_by_direction: false,
@@ -262,7 +262,7 @@ describe('demandes d’achat', () => {
   it('le directeur accepte le montant de sa propre demande, sans pouvoir la refuser', async () => {
     loginAs(DIRECTEUR)
     service.getRequest.mockResolvedValue(detail({
-      requested_by: 'u-dir', created_by: 'u-dir', priced_by: 'u-ach', priced_at: '2026-12-24T10:00:00Z', estimated_total: 900000, requested_by_direction: true,
+      requested_by: 'u-dir', created_by: 'u-dir', priced_by: 'u-ach', pricers: ['u-ach'], priced_at: '2026-12-24T10:00:00Z', estimated_total: 900000, requested_by_direction: true,
     }))
     renderAt('/achats/demandes/r1')
     const form = await screen.findByRole('form', { name: 'Décision sur la demande' })

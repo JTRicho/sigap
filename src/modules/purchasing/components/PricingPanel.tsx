@@ -13,8 +13,8 @@ interface Props {
   items: RequestItem[]
   /** Un accord a déjà été donné sur les prix actuels. */
   partlyApproved: boolean
-  /** Correction de prix déjà envoyés : referme le panneau. */
-  onDone?: () => void
+  /** Prix enregistrés, ou correction abandonnée. */
+  onDone: () => void
 }
 
 /**
@@ -57,7 +57,7 @@ function PricingForm({ request, items, partlyApproved, onDone }: Props) {
       id: request.id, expectedUpdatedAt: request.updated_at,
       prices: items.map((i, n) => ({ itemId: i.id, unitPrice: parseWhole(prices[n]) ?? 0 })),
       // Seulement après un échec : enregistrés, les prix ne repartent pas pendant la relecture.
-    }).then(() => onDone?.(), () => { inFlight.current = false })
+    }).then(onDone, () => { inFlight.current = false })
   }
 
   // Enregistrés : l'écran se relit ; si la relecture échoue, on ne laisse pas croire que rien n'est parti.
@@ -99,7 +99,7 @@ function PricingForm({ request, items, partlyApproved, onDone }: Props) {
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="module" disabled={save.isPending}>{save.isPending ? 'Envoi…' : 'Envoyer à la validation'}</Button>
           {first && !save.isPending && <Button variant="outline" onClick={() => { back.reset(); setReturning(true) }}>Renvoyer au demandeur…</Button>}
-          {onDone && !save.isPending && <Button variant="outline" onClick={onDone}>Revenir</Button>}
+          {!first && !save.isPending && <Button variant="outline" onClick={onDone}>Revenir</Button>}
         </div>
       </form>
     </section>

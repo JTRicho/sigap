@@ -80,7 +80,7 @@ export function checkLines(kind: PurchaseKind, lines: LineDraft[], products: Pic
 }
 
 type Decidable = Pick<PurchaseRequest, 'status' | 'round' | 'estimated_total' | 'approval_threshold' | 'approvals' | 'missing'
-  | 'requested_by' | 'created_by' | 'priced_by'>
+  | 'requested_by' | 'created_by' | 'priced_by' | 'pricers'>
 
 /** Montant à partir duquel les finances ET la direction s'engagent. */
 export function needsBoth(r: Pick<PurchaseRequest, 'estimated_total' | 'approval_threshold'>): boolean {
@@ -106,7 +106,7 @@ export function acceptsOwnAmount(r: Omit<Decidable, 'created_by'>, me: Decider):
 
 /** La personne peut-elle décider maintenant ? Confort d'affichage : la base refait le contrôle. */
 export function canDecide(r: Decidable, me: Decider): boolean {
-  if (r.priced_by === me.userId) return false
+  if (r.pricers.includes(me.userId)) return false
   if (acceptsOwnAmount(r, me)) return !r.approvals.some((a) => a.purchase_order_id === null && a.round === r.round && a.decision === 'APPROVED' && a.decided_by === me.userId)
   if (r.requested_by === me.userId || r.created_by === me.userId) return false
   // Renvoyée ou sans prix : elle peut déjà être refusée.

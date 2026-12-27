@@ -171,7 +171,7 @@ describe('demandes des services', () => {
     expect(within(form).getByRole('alert')).toHaveTextContent('choisissez le produit')
     const l1 = within(form).getByRole('group', { name: 'Produit 1' })
     // Une demande du service montre les consommables ; les médicaments s'ajoutent sur demande.
-    expect(l1).toHaveTextContent('Demandez au pharmacien')
+    expect(l1).toHaveTextContent('Cochez « Montrer aussi les médicaments »')
     await userEvent.click(within(form).getByLabelText(/Montrer aussi les médicaments/))
     await userEvent.type(within(l1).getByLabelText('Chercher'), 'parac')
     expect(within(within(l1).getByLabelText('Produit')).queryByRole('option', { name: /Amoxicilline/ })).not.toBeInTheDocument()

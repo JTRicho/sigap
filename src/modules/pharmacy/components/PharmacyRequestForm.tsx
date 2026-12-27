@@ -23,10 +23,12 @@ function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
-function ProductLine({ index, line, products, disabled, canRemove, onChange, onRemove }: {
+function ProductLine({ index, line, products, medicinesHidden, disabled, canRemove, onChange, onRemove }: {
   index: number
   line: LineDraft
   products: AvailabilityRow[]
+  /** Les médicaments existent peut-être, mais ne sont pas montrés. */
+  medicinesHidden: boolean
   disabled: boolean
   canRemove: boolean
   onChange: (patch: Partial<LineDraft>) => void
@@ -54,7 +56,9 @@ function ProductLine({ index, line, products, disabled, canRemove, onChange, onR
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <span>
-          {options.length === 0 && 'Absent de la liste ? Demandez au pharmacien de l’ajouter. '}
+          {options.length === 0 && (medicinesHidden
+            ? 'C’est un médicament ? Cochez « Montrer aussi les médicaments ». Sinon, demandez au pharmacien de l’ajouter. '
+            : 'Absent de la liste ? Demandez au pharmacien de l’ajouter. ')}
           {product && (
             <>
               Disponible à la pharmacie : <strong>{formatQty(product.quantity_available, product.dispensing_unit)}</strong>
@@ -190,7 +194,7 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
       )}
       <div className="space-y-3">
         {lines.map((l, i) => (
-          <ProductLine key={l.key} index={i} line={l} products={shown} disabled={busy} canRemove={lines.length > 1}
+          <ProductLine key={l.key} index={i} line={l} products={shown} medicinesHidden={!patientId && !withMedicines} disabled={busy} canRemove={lines.length > 1}
             onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key ? { ...x, ...patch } : x)))}
             onRemove={() => { edited(); setLines((all) => all.filter((x) => x.key !== l.key)) }} />
         ))}

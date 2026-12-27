@@ -13,9 +13,11 @@ alter table public.purchase_requests add constraint purchase_requests_status_che
 alter table public.purchase_requests
   add column priced_by uuid references public.profiles (id),
   add column priced_at timestamptz,
-  add constraint purchase_requests_priced check ((priced_by is null) = (priced_at is null)),
+  add column pricers uuid[] not null default '{}',
+  add constraint purchase_requests_priced check ((priced_by is null) = (priced_at is null) and (priced_by is null) = (pricers = '{}')),
   add constraint purchase_requests_to_price check (status <> 'TO_PRICE' or (kind = 'GENERAL' and priced_by is null));
-comment on column public.purchase_requests.priced_by is 'Responsable des achats qui a saisi les prix estimés ; ne valide pas la demande.';
+comment on column public.purchase_requests.priced_by is 'Responsable des achats qui a saisi les prix en dernier.';
+comment on column public.purchase_requests.pricers is 'Tous ceux qui ont saisi des prix depuis le dernier envoi du demandeur ; aucun ne valide la demande.';
 
 alter table public.purchase_request_items alter column estimated_unit_price drop not null;
 comment on column public.purchase_request_items.estimated_unit_price is 'Vide tant que les achats n''ont pas chiffré la demande.';
@@ -283,7 +285,7 @@ begin
   update public.purchase_requests
      set reason = v_reason, service_id = p_service_id, needed_by = p_needed_by, priority = p_priority,
          estimated_total = v_total, status = case when kind = 'GENERAL' then 'TO_PRICE' else 'SUBMITTED' end,
-         round = round + 1, requested_by = auth.uid(), priced_by = null, priced_at = null,
+         round = round + 1, requested_by = auth.uid(), priced_by = null, priced_at = null, pricers = '{}',
          approval_threshold = (select s.high_value_threshold from app.get_purchasing_settings(v_row.organization_id) s)
    where id = p_id returning * into v_row;
   -- Les devis portaient sur l'ancien contenu.
@@ -389,7 +391,7 @@ begin
   end if;
   update public.purchase_requests
      set estimated_total = v_total, round = round + case when status = 'SUBMITTED' then 1 else 0 end, status = 'SUBMITTED',
-         priced_by = auth.uid(), priced_at = now(),
+         priced_by = auth.uid(), priced_at = now(), pricers = array_append(array_remove(pricers, auth.uid()), auth.uid()),
          approval_threshold = (select s.high_value_threshold from app.get_purchasing_settings(v_row.organization_id) s)
    where id = p_id returning * into v_row;
   perform app.emit_event('purchasing.request_priced', 'purchase_request', v_row.id, v_row.facility_id, '{}'::jsonb);
@@ -517,7 +519,7 @@ begin
               and app.has_permission('purchasing.approve_high', v_row.facility_id)) then
     raise exception 'Personne ne valide sa propre demande d''achat.' using errcode = '42501';
   end if;
-  if auth.uid() = v_row.priced_by then
+  if auth.uid() = any (v_row.pricers) then
     raise exception 'La personne qui a indiqué les prix ne valide pas la demande.' using errcode = '42501';
   end if;
   if p_decision is null or p_decision not in ('APPROVED', 'REFUSED', 'CHANGES_REQUESTED') then
@@ -654,7 +656,7 @@ begin
   -- Exception : le directeur qui a fait la demande donne lui-même l'accord de la direction sur un
   -- dépassement ; les finances valident de toute façon.
   select r.* into v_req from public.purchase_requests r where r.id = v_row.purchase_request_id;
-  if auth.uid() = v_req.priced_by then
+  if auth.uid() = any (v_req.pricers) then
     raise exception 'La personne qui a indiqué les prix ne valide pas la commande.' using errcode = '42501';
   end if;
   if auth.uid() = v_row.ordered_by
@@ -727,7 +729,7 @@ begin
   return query
   select o.id, m.missing,
          -- Mêmes règles que decide_purchase_order, qui refait le contrôle.
-         o.status = 'TO_APPROVE' and v_me <> o.ordered_by and v_me is distinct from r.priced_by
+         o.status = 'TO_APPROVE' and v_me <> o.ordered_by and v_me <> all (r.pricers)
            and (v_me = o.requested_by or v_me is distinct from r.created_by)
            and not exists (select 1 from public.purchase_approvals a
                            where a.purchase_order_id = o.id and a.decision = 'APPROVED' and a.decided_by = v_me)
@@ -824,7 +826,7 @@ as $$
     (select app.dash_task('REQUESTS', count(*), count(*) filter (where r.priority = 'URGENT'))
      from public.purchase_requests r
      cross join lateral (select app.purchase_missing_capacities(r, null, r.round, r.estimated_total) as missing) m
-     where r.facility_id = p_facility_id and r.status = 'SUBMITTED' and auth.uid() is distinct from r.priced_by
+     where r.facility_id = p_facility_id and r.status = 'SUBMITTED' and auth.uid() <> all (r.pricers)
        and ((auth.uid() <> r.requested_by and auth.uid() is distinct from r.created_by)
             -- Le directeur demandeur accepte le montant que les achats ont indiqué.
             or (auth.uid() = r.requested_by and r.priced_by is not null and 'DIRECTION' = any (m.missing)

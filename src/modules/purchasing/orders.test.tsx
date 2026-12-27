@@ -94,7 +94,7 @@ function requestDetail(over: Partial<PurchaseRequest> = {}, items: Partial<Reque
   return {
     request: {
       id: 'r1', facility_id: 'f1', request_number: 'DA-2026-000001', kind: 'GENERAL', reason: 'Imprimante en panne', priority: 'NORMAL', needed_by: null,
-      estimated_total: 236000, status: 'APPROVED', round: 1, approval_threshold: 500000, requested_by: 'u-acc', created_by: 'u-acc',
+      estimated_total: 236000, status: 'APPROVED', round: 1, pricers: [], approval_threshold: 500000, requested_by: 'u-acc', created_by: 'u-acc',
       requested_at: '2026-12-19T09:00:00Z', ended_at: null, updated_at: 'v1', service_name: null, requested_by_name: 'Awa', approvals: [], missing: [],
       requested_by_direction: false, ...over,
     } as unknown as PurchaseRequest,

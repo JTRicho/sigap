@@ -141,12 +141,12 @@ function RequestScreen({ requestId }: { requestId: string }) {
           <RequestStatusBadge status={r.status} mine={mine} />
           {r.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
           {r.status === 'SUBMITTED' && (
-            <span>Attend {awaitingText(r)}{mine && !decides && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
+            <span>Attend {awaitingText(r)}{mine && !decides && !approvedByMe && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
           )}
           {r.status === 'TO_PRICE' && <span>Le responsable des achats doit indiquer les prix, puis la demande partira à la validation.</span>}
           {r.status === 'APPROVED' && <span>{allOrdered ? 'Tout est commandé.' : 'Le responsable des achats peut passer la commande.'}</span>}
         </div>
-        {r.requested_by_direction && !(needsBoth(r) && r.priced_by) ? (
+        {r.requested_by_direction && r.status !== 'TO_PRICE' && !(needsBoth(r) && r.priced_by) ? (
           <p className="text-xs text-slate-600">La demande du directeur vaut son accord : seul le directeur financier la valide.</p>
         ) : needsBoth(r) && (
           <p className="text-xs text-slate-600">
@@ -183,8 +183,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
 
         <Items detail={detail.data as RequestDetail} />
         <Decisions detail={detail.data as RequestDetail} />
-        {canPrice && r.status === 'TO_PRICE' && <PricingPanel request={r} items={items} partlyApproved={false} />}
-        {canPrice && r.status === 'SUBMITTED' && action === 'price' && (
+        {canPrice && (r.status === 'TO_PRICE' || (r.status === 'SUBMITTED' && action === 'price')) && (
           <PricingPanel request={r} items={items} partlyApproved={partlyApproved} onDone={() => setAction(null)} />
         )}
         {canView && (

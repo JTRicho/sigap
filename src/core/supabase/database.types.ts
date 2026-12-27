@@ -6121,14 +6121,14 @@ isOneToOne: false
                   ]
                 },"purchase_requests": {
                   Row: {
-                    "approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"estimated_total": number,"facility_id": string,"id": string,"kind": string,"needed_by": string | null,"organization_id": string,"priced_at": string | null,"priced_by": string | null,"priority": string,"reason": string,"request_number": string,"requested_at": string,"requested_by": string,"round": number,"service_id": string | null,"status": string,"submission_id": string | null,"updated_at": string,"updated_by": string | null
+                    "approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"estimated_total": number,"facility_id": string,"id": string,"kind": string,"needed_by": string | null,"organization_id": string,"priced_at": string | null,"priced_by": string | null,"pricers": (string)[],"priority": string,"reason": string,"request_number": string,"requested_at": string,"requested_by": string,"round": number,"service_id": string | null,"status": string,"submission_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total": number,"facility_id": string,"id"?: string,"kind": string,"needed_by"?: string | null,"organization_id": string,"priced_at"?: string | null,"priced_by"?: string | null,"priority"?: string,"reason": string,"request_number": string,"requested_at"?: string,"requested_by": string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total": number,"facility_id": string,"id"?: string,"kind": string,"needed_by"?: string | null,"organization_id": string,"priced_at"?: string | null,"priced_by"?: string | null,"pricers"?: (string)[],"priority"?: string,"reason": string,"request_number": string,"requested_at"?: string,"requested_by": string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total"?: number,"facility_id"?: string,"id"?: string,"kind"?: string,"needed_by"?: string | null,"organization_id"?: string,"priced_at"?: string | null,"priced_by"?: string | null,"priority"?: string,"reason"?: string,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total"?: number,"facility_id"?: string,"id"?: string,"kind"?: string,"needed_by"?: string | null,"organization_id"?: string,"priced_at"?: string | null,"priced_by"?: string | null,"pricers"?: (string)[],"priority"?: string,"reason"?: string,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -8740,6 +8740,7 @@ isOneToOne: false
 "organization_id": string,
 "priced_at": string | null,
 "priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -9242,6 +9243,7 @@ isOneToOne: false
 "organization_id": string,
 "priced_at": string | null,
 "priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -10213,6 +10215,7 @@ isOneToOne: false
 "organization_id": string,
 "priced_at": string | null,
 "priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -11587,6 +11590,7 @@ isOneToOne: false
 "organization_id": string,
 "priced_at": string | null,
 "priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -13595,6 +13599,7 @@ isOneToOne: false
 "organization_id": string,
 "priced_at": string | null,
 "priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -15488,6 +15493,7 @@ isOneToOne: false
 "organization_id": string,
 "priced_at": string | null,
 "priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,
@@ -16133,6 +16139,7 @@ isOneToOne: false
 "organization_id": string,
 "priced_at": string | null,
 "priced_by": string | null,
+"pricers": (string)[],
 "priority": string,
 "reason": string,
 "request_number": string,

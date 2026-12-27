@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(303);
+select plan(305);
 
 -- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -315,6 +315,11 @@ reset role;
 insert into public.role_permissions (role_id, permission_id)
 select r.id, p.id from public.roles r, public.permissions p where r.code = 'COMPTABLE' and p.code = 'purchasing.order' on conflict do nothing;
 set local role authenticated;
+-- Un autre acheteur qui corrige ensuite un prix ne rend pas ce droit au premier.
+select pg_temp.login(11);
+select is((price_purchase_request((pg_temp.da('Cumul')).id, jsonb_build_array(jsonb_build_object('item_id', pg_temp.dai('Cumul'), 'estimated_unit_price', 1001)),
+           (pg_temp.da('Cumul')).updated_at)).status::text, 'SUBMITTED', 'prix corrigé par un autre acheteur');
+select throws_ok($$select pg_temp.decide(20, 'Cumul')$$, '42501', 'La personne qui a indiqué les prix ne valide pas la demande.', 'le premier auteur des prix ne valide toujours pas');
 select pg_temp.login(11);
 select is(pg_temp.buy('Dépassement', 'DEP', 1, 400000, p_why => 'x'), 'TO_APPROVE', 'dépassement à valider');
 select pg_temp.login(20);
