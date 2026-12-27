@@ -57,7 +57,9 @@ interface VitalSignsFormProps {
   /** Patient de 15 ans ou plus : on signale les valeurs hors repères adultes. */
   isAdult: boolean
   submitLabel: string
-  cancelTo: string
+  /** Écran où mène « Annuler » ; dans une fenêtre, utiliser `onCancel`. */
+  cancelTo?: string
+  onCancel?: () => void
   submitting: boolean
   serverError: string | null
   onSubmit: (measures: VitalMeasures) => void
@@ -70,7 +72,8 @@ export function VitalSignsForm({
   initialValues = EMPTY_VITAL_FORM,
   isAdult,
   submitLabel,
-  cancelTo,
+  cancelTo = '/constantes',
+  onCancel,
   submitting,
   serverError,
   onSubmit,
@@ -181,7 +184,9 @@ export function VitalSignsForm({
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="module" disabled={submitting}>{submitting ? 'Enregistrement…' : submitLabel}</Button>
-        <Link to={cancelTo} className="rounded-sm px-3 py-2 text-sm font-medium text-slate-700 underline hover:bg-slate-100">Annuler</Link>
+        {onCancel
+          ? <Button variant="outline" disabled={submitting} onClick={onCancel}>Annuler</Button>
+          : <Link to={cancelTo} className="rounded-sm px-3 py-2 text-sm font-medium text-slate-700 underline hover:bg-slate-100">Annuler</Link>}
         {extraActions}
       </div>
     </form>

@@ -324,7 +324,7 @@ set local role authenticated;
 select is((select count(*)::int from public.unlinked_administrations((select id from public.admissions where patient_id = pg_temp.pid('ZSIX')))), 0, 'et ne la propose pas au rattachement');
 reset role;
 select throws_ok($$insert into public.care_performance_products (organization_id, facility_id, care_performance_id, pharmacy_administration_id, was_linked)
-  select '00000000-0000-4000-8000-000000000001', pg_temp.fac(), gen_random_uuid(), v, true from t where k = 'A6'$$, '22023', 'Ce produit a déjà été noté pour un soin des urgences.', 'jamais rattachée des deux côtés');
+  select '00000000-0000-4000-8000-000000000001', pg_temp.fac(), gen_random_uuid(), v, true from t where k = 'A6'$$, '22023', 'Ce produit a déjà été noté pour un soin des urgences ou de la feuille de soins.', 'jamais rattachée des deux côtés');
 set local role authenticated;
 
 -- Consultation des urgences et facture ordinaire ---------------------------------------------------

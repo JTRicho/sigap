@@ -6,12 +6,15 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
+import { NO_CARE } from '@/modules/hospitalization/components/careDisplay'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
+import * as vitalsService from '@/modules/vitals/services/vitalsService'
 import * as queueService from '@/modules/queue/services/queueService'
 import { fromDetail, toPayload } from './components/consultationForm'
 import * as consultationService from './services/consultationService'
-import { EMPTY_ITEM, FREE_TEXT, type Consultation, type ConsultationDetail } from './types'
+import * as careSheetService from './services/careSheetService'
+import { EMPTY_CARE, EMPTY_ITEM, FREE_TEXT, type CareBoardRow, type Consultation, type ConsultationDetail } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -23,13 +26,21 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
 })
 vi.mock('@/modules/vitals/services/vitalsService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/vitals/services/vitalsService')>()
-  return { ...original, listForPatient: vi.fn().mockResolvedValue([]) }
+  return { ...original, listForPatient: vi.fn().mockResolvedValue([]), recordVitalSigns: vi.fn(), correctVitalSigns: vi.fn() }
 })
 vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/queue/services/queueService')>()
   return { ...original, ticketAction: vi.fn(), subscribeToTickets: vi.fn(() => () => {}),
            listQueues: vi.fn().mockResolvedValue([]), getBoard: vi.fn().mockResolvedValue([]) }
 })
+vi.mock('@/modules/hospitalization/services/hospitalizationService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/hospitalization/services/hospitalizationService')>()
+  return { ...original, listForPatient: vi.fn().mockResolvedValue([]) }
+})
+vi.mock('./services/careSheetService', () => ({
+  listBoard: vi.fn(), listPatientCares: vi.fn(), listUnlinked: vi.fn().mockResolvedValue([]), recordSession: vi.fn(),
+  markSessionError: vi.fn(), stopCare: vi.fn(),
+}))
 vi.mock('./services/consultationService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/consultationService')>()
   return {
@@ -53,6 +64,9 @@ const auth = vi.mocked(authService)
 const patients = vi.mocked(patientService)
 const queue = vi.mocked(queueService)
 const service = vi.mocked(consultationService)
+
+const sheet = vi.mocked(careSheetService)
+const vitals = vi.mocked(vitalsService)
 
 const MEDECIN: UserContext = {
   userId: 'u-med',
@@ -82,7 +96,7 @@ const CONSULTATION = {
   id: 'c1', organization_id: 'o1', facility_id: 'f1', patient_id: 'p1', encounter_id: 'e1',
   consultation_number: 'CON-2026-000001', doctor_id: 'u-med', consultation_date: '2026-12-13T09:00:00Z',
   reason: 'Fièvre', clinical_notes: null, treatment_plan: null, follow_up_date: null, status: 'DRAFT',
-  signed_at: null, signed_by: null, takeover_reason: null, abandoned_at: null, abandoned_by: null, abandon_reason: null, created_at: '', created_by: null, updated_at: VERSION,
+  signed_at: null, signed_by: null, takeover_reason: null, abandoned_at: null, abandoned_by: null, abandon_reason: null, history_of_illness: null, created_at: '', created_by: null, updated_at: VERSION,
   updated_by: null,
 } as Consultation
 
@@ -93,6 +107,7 @@ function detail(over: Partial<Consultation> = {}, rest: Partial<Omit<Consultatio
     signerName: null,
     diagnoses: [],
     prescription: null,
+    cares: [],
     addenda: [],
     ...rest,
   }
@@ -157,7 +172,7 @@ beforeEach(() => {
 describe('saisie → données envoyées', () => {
   it('ignore les lignes vides et distingue liste et texte libre', () => {
     const payload = toPayload({
-      reason: ' Fièvre ', clinicalNotes: '', treatmentPlan: '', followUpDate: '',
+      reason: ' Fièvre ', historyOfIllness: '', cares: [EMPTY_CARE], clinicalNotes: '', treatmentPlan: '', followUpDate: '',
       primary: { diagnosisId: 'd-b54', freeText: '' },
       secondary: [{ diagnosisId: FREE_TEXT, freeText: 'Suspicion de typhoïde' }, { diagnosisId: '', freeText: '' }],
       items: [{ ...EMPTY_ITEM, medicationId: 'm-al', dosage: '4 cp' }, EMPTY_ITEM,
@@ -165,12 +180,13 @@ describe('saisie → données envoyées', () => {
       prescriptionInstructions: '',
     })
     expect(payload).toEqual({
-      reason: 'Fièvre', clinicalNotes: null, treatmentPlan: null, followUpDate: null,
+      reason: 'Fièvre', historyOfIllness: null, clinicalNotes: null, treatmentPlan: null, followUpDate: null,
       diagnoses: [
         { diagnosis_id: 'd-b54', diagnosis_type: 'PRIMARY' },
         { free_text: 'Suspicion de typhoïde', diagnosis_type: 'SECONDARY' },
       ],
       items: [{ medication_id: 'm-al', dosage: '4 cp' }, { free_text: 'Sirop' }],
+      cares: [],
       prescriptionInstructions: null,
     })
   })
@@ -458,5 +474,143 @@ describe('consultation', () => {
     expect(await screen.findByText('DOSSOU Jean-Marc')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Consultations' })).not.toBeInTheDocument()
     expect(service.listForPatient).not.toHaveBeenCalled()
+  })
+})
+
+describe('formulaire complet', () => {
+  it('envoie l’histoire de la maladie et le plan de soins', async () => {
+    loginAs(MEDECIN)
+    service.saveDraft.mockResolvedValue(CONSULTATION)
+    renderAt('/consultations/c1')
+    await userEvent.type(await screen.findByLabelText('Histoire de la maladie'), 'Depuis 3 jours')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter un soin' }))
+    await userEvent.selectOptions(screen.getByLabelText('Type de soin'), 'MEDICATION')
+    await userEvent.type(screen.getByLabelText('Médicament'), 'Artésunate')
+    // Soin incomplet : rien ne part, le manque est dit sur la ligne.
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
+    expect(await screen.findByText('Indiquez la dose.')).toBeInTheDocument()
+    expect(service.saveDraft).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByLabelText('Dose à chaque fois'), '120 mg')
+    await userEvent.type(screen.getByLabelText('Voie'), 'Intraveineuse')
+    await userEvent.clear(screen.getByLabelText('Nombre de fois'))
+    await userEvent.type(screen.getByLabelText('Nombre de fois'), '3')
+    await userEvent.selectOptions(screen.getByLabelText('Rythme'), '12')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
+    await waitFor(() => expect(service.saveDraft).toHaveBeenCalledTimes(1))
+    const payload = service.saveDraft.mock.calls[0][2]
+    expect(payload.historyOfIllness).toBe('Depuis 3 jours')
+    expect(payload.cares).toEqual([
+      { care_type: 'MEDICATION', label: 'Artésunate', dose: '120 mg', route: 'Intraveineuse', sessions_planned: 3, interval_hours: 12 },
+    ])
+  })
+
+  it('un soin fait une fois n’a pas de rythme', () => {
+    const values = fromDetail(detail())
+    const care = { ...EMPTY_CARE, what: { ...NO_CARE, type: 'OTHER' as const, label: 'Lavage de nez' }, interval: '24' }
+    expect(toPayload({ ...values, cares: [care] }).cares).toEqual([{ care_type: 'OTHER', label: 'Lavage de nez', sessions_planned: 1 }])
+  })
+
+  it('montre l’ordonnance sans quitter la consultation ni perdre la saisie', async () => {
+    loginAs(MEDECIN)
+    renderAt('/consultations/c1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter un médicament' }))
+    await userEvent.selectOptions(screen.getByLabelText('Médicament 1'), 'm-al')
+    await userEvent.type(screen.getByLabelText('Dose 1'), '4 comprimés')
+    await userEvent.click(screen.getByRole('button', { name: 'Voir l’ordonnance' }))
+    const preview = screen.getByRole('dialog', { name: 'Aperçu de l’ordonnance' })
+    expect(preview).toHaveTextContent('Aperçu, pas encore signée')
+    expect(preview).toHaveTextContent('4 comprimés')
+    expect(preview).toHaveTextContent('DOSSOU')
+    await userEvent.click(within(preview).getByRole('button', { name: 'Revenir à la consultation' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Dose 1')).toHaveValue('4 comprimés')
+    expect(service.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('complète les constantes de la venue sans quitter la consultation', async () => {
+    loginAs({ ...MEDECIN, permissions: [...MEDECIN.permissions, 'vitals.create', 'vitals.update'] })
+    const row = { id: 'v1', patient_id: 'p1', encounter_id: 'e1', status: 'ACTIVE', recorded_at: '2026-12-13T08:30:00Z', updated_at: 'V1',
+                  temperature: 39, systolic_bp: null, diastolic_bp: null, heart_rate: null, respiratory_rate: null, oxygen_saturation: null,
+                  weight: null, height: null, bmi: null, recorded_by_name: 'Aide', notes: null }
+    vitals.listForPatient.mockResolvedValue([row as never])
+    vitals.correctVitalSigns.mockResolvedValue(row as never)
+    renderAt('/consultations/c1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Compléter ou corriger' }))
+    const box = screen.getByRole('dialog', { name: 'Compléter ou corriger les constantes' })
+    expect(within(box).getByLabelText('Température')).toHaveValue('39')
+    await userEvent.type(within(box).getByLabelText('Pouls'), '100')
+    await userEvent.click(within(box).getByRole('button', { name: 'Enregistrer les constantes' }))
+    await waitFor(() => expect(vitals.correctVitalSigns).toHaveBeenCalledWith('v1', 'V1', expect.objectContaining({ temperature: 39, heartRate: 100 })))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    vitals.listForPatient.mockResolvedValue([])
+  })
+
+  it('enregistre la saisie avant d’aller demander une hospitalisation', async () => {
+    loginAs({ ...MEDECIN, permissions: [...MEDECIN.permissions, 'hospitalization.view_record', 'hospitalization.request'] })
+    service.saveDraft.mockRejectedValueOnce(new ServiceError('Refusé.', '22023')).mockResolvedValue(CONSULTATION)
+    const router = renderAt('/consultations/c1')
+    await userEvent.type(await screen.findByLabelText('Examen et observation'), 'T 39')
+    const link = await screen.findByRole('link', { name: 'Demander une hospitalisation' })
+    await userEvent.click(link)
+    expect(await screen.findByText('Refusé.')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/consultations/c1')
+    await userEvent.click(link)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/hospitalisation/demande'))
+    expect(service.saveDraft.mock.calls[1][2].clinicalNotes).toBe('T 39')
+  })
+})
+
+describe('feuille de soins', () => {
+  const INFIRMIER: UserContext = { ...MEDECIN, userId: 'u-inf', permissions: ['patient.view', 'consultation.view', 'consultation.care'] }
+  const ROW: CareBoardRow = {
+    care_id: 'k1', patient_id: 'p1', patient_number: 'PAT-2026-000002', last_name: 'DOSSOU', first_name: 'Jean-Marc', birth_date: '1985-01-01',
+    gender: 'M', consultation_id: 'c1', doctor_name: 'Dr Mensah', care_type: 'DRESSING', label: 'Pansement du genou', product_id: null,
+    dose: null, route: null, instructions: 'Compresses sèches', sessions_planned: 3, interval_hours: 48, activated_at: new Date().toISOString(),
+    sessions_done: 0, last_done_at: null, last_not_done_at: null, last_not_done_reason: null, due_at: new Date().toISOString(),
+  }
+
+  it('l’infirmier voit le soin à faire et le note', async () => {
+    loginAs(INFIRMIER)
+    sheet.listBoard.mockResolvedValue([ROW])
+    renderAt('/feuille-de-soins')
+    expect(await screen.findByRole('heading', { name: 'À faire aujourd’hui (1)' })).toBeInTheDocument()
+    expect(screen.getByText('· 3 fois, un jour sur deux')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Noter : Pansement du genou, DOSSOU Jean-Marc' }))
+    sheet.recordSession.mockRejectedValueOnce(new ServiceError('Attention : la séance précédente est trop proche pour le rythme prescrit.', '22023', 'OVERRIDE_REASON'))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : soin fait' }))
+    await userEvent.type(await screen.findByLabelText('Explication de l’écart (le médecin la verra)'), 'Pansement mouillé')
+    sheet.recordSession.mockResolvedValue(undefined)
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : soin fait' }))
+    expect(await screen.findByText('Noté pour DOSSOU Jean-Marc : Pansement du genou.')).toBeInTheDocument()
+    const [first, second] = sheet.recordSession.mock.calls.map((c) => c[0])
+    expect(second).toMatchObject({ careId: 'k1', done: true, overrideReason: 'Pansement mouillé' })
+    expect(second.requestId).not.toBe(first.requestId)
+  })
+
+  it('pas fait : le motif est obligatoire', async () => {
+    loginAs(INFIRMIER)
+    sheet.listBoard.mockResolvedValue([ROW])
+    renderAt('/feuille-de-soins')
+    await userEvent.click(await screen.findByRole('button', { name: /^Noter : / }))
+    await userEvent.click(screen.getByLabelText('Pas fait'))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : pas fait' }))
+    expect(await screen.findByText('Indiquez pourquoi le soin n’est pas fait.')).toBeInTheDocument()
+    expect(sheet.recordSession).not.toHaveBeenCalled()
+  })
+
+  it('sur la feuille d’un patient, le médecin arrête un soin avec un motif', async () => {
+    loginAs(MEDECIN)
+    sheet.listPatientCares.mockResolvedValue([{
+      ...ROW, id: 'k1', organization_id: 'o1', facility_id: 'f1', position: 1, status: 'ACTIVE', ordered_by: 'u-med', stopped_at: null, stopped_by: null,
+      stop_reason: null, created_at: '', created_by: null, updated_at: 'V7', updated_by: null, orderedByName: 'Dr Mensah', stoppedByName: null,
+      sessions: [],
+    }])
+    sheet.stopCare.mockResolvedValue(undefined)
+    renderAt('/feuille-de-soins/p1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Arrêter : Pansement du genou' }))
+    expect(screen.queryByRole('button', { name: /Noter/ })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Pourquoi arrêter ce soin'), 'Plaie fermée')
+    await userEvent.click(screen.getByRole('button', { name: 'Arrêter le soin' }))
+    await waitFor(() => expect(sheet.stopCare).toHaveBeenCalledWith(expect.objectContaining({ id: 'k1', updated_at: 'V7' }), 'Plaie fermée'))
   })
 })

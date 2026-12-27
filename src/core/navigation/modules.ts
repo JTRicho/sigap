@@ -98,6 +98,16 @@ export const APP_MODULES: AppModule[] = [
     description: "Fiche d'observation, diagnostic et prescriptions.",
   },
   {
+    key: 'careSheet',
+    label: 'Feuille de soins',
+    shortLabel: 'soins',
+    path: '/feuille-de-soins',
+    color: 'consultation',
+    icon: 'clipboard-check',
+    anyOf: ['consultation.care'],
+    description: 'Soins prescrits en consultation : injections, pansements, lavages, à faire et à noter.',
+  },
+  {
     key: 'cash',
     label: 'Caisse',
     shortLabel: 'caisse',

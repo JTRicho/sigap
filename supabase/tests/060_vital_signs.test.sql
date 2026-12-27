@@ -160,10 +160,11 @@ select lives_ok(
   'le médecin saisit une tension hors circuit'
 );
 select is((select count(*)::int from public.vital_signs), 2, 'le médecin voit les constantes');
+select pg_temp.login('00000000-0000-4000-8000-000000001007');
 select throws_ok(
   $$select public.correct_vital_signs(v.id, v.updated_at, p_weight => 70)
     from public.vital_signs v where v.patient_id = pg_temp.pid('HOUNKPÈ')$$,
-  '42501', 'Vous n''avez pas le droit de corriger des constantes.', 'le médecin ne corrige pas (pas vitals.update)'
+  '42501', 'Vous n''avez pas le droit de corriger des constantes.', 'l''anesthésiste ne corrige pas (pas vitals.update)'
 );
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is((select count(*)::int from public.vital_signs), 0, 'le caissier ne voit pas les constantes');

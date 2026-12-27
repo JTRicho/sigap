@@ -1,5 +1,8 @@
+import { Link } from 'react-router'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import type { ConsultationDetail } from '../types'
+import { CARE_LABELS } from '@/modules/hospitalization/components/careDisplay'
+import { careText, rhythmText } from './careSheetDisplay'
 import { diagnosisLabel, medicationLabel, posology } from './consultationForm'
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
@@ -38,7 +41,10 @@ export function ConsultationView({ detail }: { detail: ConsultationDetail }) {
           )}
         </section>
       )}
-      <Block title="Motif">{c.reason ? <p>{c.reason}</p> : empty}</Block>
+      <Block title="Motif">{c.reason ? <p className="whitespace-pre-line">{c.reason}</p> : empty}</Block>
+      {c.history_of_illness && (
+        <Block title="Histoire de la maladie"><p className="whitespace-pre-line">{c.history_of_illness}</p></Block>
+      )}
       <Block title="Examen et observation">
         {c.clinical_notes ? <p className="whitespace-pre-line">{c.clinical_notes}</p> : empty}
       </Block>
@@ -50,6 +56,23 @@ export function ConsultationView({ detail }: { detail: ConsultationDetail }) {
           </ul>
         )}
       </Block>
+      {detail.cares.length > 0 && (
+        <Block title="Plan de traitement : soins à faire">
+          <ol className="list-decimal pl-5">
+            {detail.cares.map((x) => (
+              <li key={x.id}>
+                <span className="font-medium">{careText(x)}</span>
+                <span className="text-slate-700"> ({CARE_LABELS[x.care_type].toLowerCase()}), {rhythmText(x)}</span>
+                {x.instructions && <span className="block text-sm text-slate-700">{x.instructions}</span>}
+                {x.status === 'STOPPED' && <span className="block text-sm font-medium text-amber-900">Arrêté : {x.stop_reason}</span>}
+              </li>
+            ))}
+          </ol>
+          {c.status === 'SIGNED' && (
+            <Link to={`/feuille-de-soins/${c.patient_id}`} className="text-sm text-(--mod) underline">Voir la feuille de soins</Link>
+          )}
+        </Block>
+      )}
       <Block title="Ordonnance">
         {!detail.prescription ? <p className="text-sm text-slate-500">Aucun médicament prescrit.</p> : (
           <>

@@ -1,4 +1,6 @@
 import type { Database } from '@/core/supabase/database.types'
+import { NO_CARE, type CareWhat } from '@/modules/hospitalization/components/careDisplay'
+import type { CareType, ProductSource } from '@/modules/hospitalization/types'
 
 type Tables = Database['public']['Tables']
 export type Consultation = Tables['consultations']['Row']
@@ -8,6 +10,36 @@ export type ConsultationDiagnosisRow = Tables['consultation_diagnoses']['Row']
 export type PrescriptionRow = Tables['prescriptions']['Row']
 export type PrescriptionItemRow = Tables['prescription_items']['Row']
 export type AddendumRow = Tables['consultation_addenda']['Row']
+/** Soin prévu par le médecin ; il part dans la feuille de soins à la signature. */
+export type ConsultationCare = Omit<Tables['consultation_cares']['Row'], 'care_type' | 'status'> & {
+  care_type: CareType
+  status: 'PLANNED' | 'ACTIVE' | 'STOPPED'
+}
+export type CareSession = Omit<Tables['consultation_care_sessions']['Row'], 'outcome' | 'status' | 'product_source'> & {
+  outcome: 'DONE' | 'NOT_DONE'
+  status: 'RECORDED' | 'ENTERED_IN_ERROR'
+  product_source: ProductSource | null
+  performerName: string | null
+}
+/** Un soin de la feuille de soins d'un patient, avec ses séances. */
+export type SheetCare = ConsultationCare & {
+  orderedByName: string | null
+  stoppedByName: string | null
+  sessions: CareSession[]
+}
+/** Un soin qui reste à faire, tous patients confondus. */
+export type CareBoardRow = Omit<Database['public']['Functions']['consultation_care_board']['Returns'][number],
+  'care_type' | 'product_id' | 'dose' | 'route' | 'instructions' | 'interval_hours' | 'last_done_at' | 'last_not_done_at' | 'last_not_done_reason'> & {
+  care_type: CareType
+  product_id: string | null
+  dose: string | null
+  route: string | null
+  instructions: string | null
+  interval_hours: number | null
+  last_done_at: string | null
+  last_not_done_at: string | null
+  last_not_done_reason: string | null
+}
 export type Addendum = AddendumRow & { author_name: string | null }
 
 export type ConsultationDiagnosis = ConsultationDiagnosisRow & {
@@ -28,6 +60,7 @@ export interface ConsultationDetail {
   signerName: string | null
   diagnoses: ConsultationDiagnosis[]
   prescription: Prescription | null
+  cares: ConsultationCare[]
   addenda: Addendum[]
 }
 
@@ -70,13 +103,25 @@ export interface ItemInput {
   instructions: string
 }
 
+/** Soin prévu, dans le formulaire. */
+export interface CareInput {
+  what: CareWhat
+  instructions: string
+  /** Nombre de fois. */
+  sessions: string
+  /** Heures entre deux séances ; vide pour un soin fait une fois. */
+  interval: string
+}
+
 export interface ConsultationFormValues {
   reason: string
+  historyOfIllness: string
   clinicalNotes: string
   treatmentPlan: string
   followUpDate: string
   primary: DiagnosisInput
   secondary: DiagnosisInput[]
+  cares: CareInput[]
   items: ItemInput[]
   prescriptionInstructions: string
 }
@@ -85,6 +130,7 @@ export interface ConsultationFormValues {
 export const FREE_TEXT = '__free'
 
 export const EMPTY_DIAGNOSIS: DiagnosisInput = { diagnosisId: '', freeText: '' }
+export const EMPTY_CARE: CareInput = { what: NO_CARE, instructions: '', sessions: '1', interval: '' }
 export const EMPTY_ITEM: ItemInput = {
   medicationId: '', freeText: '', dosage: '', frequency: '', route: '', duration: '', quantity: '', instructions: '',
 }

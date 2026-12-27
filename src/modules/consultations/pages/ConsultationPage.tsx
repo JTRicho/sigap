@@ -1,21 +1,25 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import type { ServiceError } from '@/core/data/serviceError'
 import { DEMO_TIMEZONE } from '@/core/config/app'
 import { Button } from '@/core/ui/Button'
+import { Dialog } from '@/core/ui/Dialog'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
+import type { Patient } from '@/modules/patients/types'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { useTicketAction } from '@/modules/queue/hooks/useQueues'
 import { PatientVitalsCard } from '@/modules/vitals/components/PatientVitalsCard'
 import { AbandonDialog } from '../components/AbandonDialog'
 import { ConsultationEditor } from '../components/ConsultationEditor'
 import { ConsultationView } from '../components/ConsultationView'
-import { fromDetail, toPayload } from '../components/consultationForm'
-import { useAddAddendum, useConsultation, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
-import type { ConsultationDetail } from '../types'
+import { ConsultationVitals } from '../components/ConsultationVitals'
+import { careIssue, fromDetail, isEmptyItem, medicationName, posology, toPayload } from '../components/consultationForm'
+import { PrescriptionSheet } from '../components/PrescriptionSheet'
+import { useAddAddendum, useConsultation, useMedications, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
+import { FREE_TEXT, type ConsultationDetail } from '../types'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { EncounterAllergies } from '@/modules/emergency/components/EncounterAllergies'
 import { ImagingOrdersCard } from '@/modules/imaging/components/ImagingOrdersCard'
@@ -34,8 +38,9 @@ function Notice({ tone, children }: { tone: 'info' | 'error'; children: React.Re
 }
 
 /** Brouillon du médecin connecté : enregistrer, signer. */
-function DraftForm({ detail, ticketId, backTo, onReload }: {
+function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
   detail: ConsultationDetail
+  patient: Patient
   ticketId?: string
   /** Écran d'où l'on vient, quand ce n'est pas la file (dossier des urgences). */
   backTo?: string
@@ -51,6 +56,10 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
   const [withoutTicket, setWithoutTicket] = useState(false)
   const [savedAt, setSavedAt] = useState<string | null>(null)
   const [abandoning, setAbandoning] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
+  const [showCareIssues, setShowCareIssues] = useState(false)
+  const { user } = useAuth()
+  const medications = useMedications()
   const save = useSaveDraft(id)
   const sign = useSign(id)
   const busy = save.isPending || sign.isPending
@@ -67,10 +76,17 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
   }
 
   /** Enregistre la saisie ; rend la nouvelle version (ou null si refusé). */
-  async function saveNow(): Promise<string | null> {
+  async function saveNow(toAbandon = false): Promise<string | null> {
+    // Un soin incomplet n'empêche pas d'abandonner : il part avec la consultation.
+    const cares = toAbandon ? values.cares.filter((x) => careIssue(x) === null) : values.cares
+    if (cares.some((x) => careIssue(x) !== null)) {
+      setShowCareIssues(true)
+      return null
+    }
+    setShowCareIssues(false)
     try {
       // La saisie est figée pendant l'envoi (disabled) : ce qui est enregistré = ce qui est affiché.
-      const saved = await save.mutateAsync({ expectedUpdatedAt: version, payload: toPayload(values) })
+      const saved = await save.mutateAsync({ expectedUpdatedAt: version, payload: toPayload({ ...values, cares }) })
       setVersion(saved.updated_at)
       setDirty(false)
       return saved.updated_at
@@ -116,10 +132,42 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
     }
   }
 
+  /** Un lien vers une demande (examens, hospitalisation) quitte la page : la saisie est d'abord enregistrée. */
+  function saveBeforeLeaving(e: MouseEvent) {
+    const link = (e.target as HTMLElement).closest('a[href]')
+    if (!link || !dirty || e.ctrlKey || e.metaKey || e.shiftKey) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (inFlight.current) return
+    inFlight.current = true
+    sign.reset()
+    void saveNow().then((v) => {
+      inFlight.current = false
+      if (v) navigate(link.getAttribute('href') as string)
+    })
+  }
+
+  const careMissing = showCareIssues && values.cares.some((x) => careIssue(x) !== null)
+  const deceased = patient.status === 'DECEASED'
   return (
     <ConsultationEditor
       values={values}
       onChange={change}
+      facilityId={detail.consultation.facility_id}
+      withCares={!backTo || values.cares.length > 0}
+      showCareIssues={showCareIssues}
+      onPreview={() => setPreviewing(true)}
+      vitals={
+        <ConsultationVitals patientId={patient.id} birthDate={patient.birth_date} facilityId={detail.consultation.facility_id}
+          encounterId={detail.consultation.encounter_id} />
+      }
+      requests={
+        <div className="space-y-3" onClickCapture={saveBeforeLeaving}>
+          <LabOrdersCard patientId={patient.id} deceased={deceased} origin={{ consultationId: id }} title="Analyses de laboratoire" />
+          <ImagingOrdersCard patientId={patient.id} deceased={deceased} origin={{ consultationId: id }} title="Radiologie et échographie" />
+          <PatientHospitalizationsCard patientId={patient.id} deceased={deceased} origin={{ encounterId: detail.consultation.encounter_id }} />
+        </div>
+      }
       disabled={busy}
       footer={
         <div className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-white py-3">
@@ -133,6 +181,7 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
               )}
             </Notice>
           )}
+          {careMissing && !error && <Notice tone="error">Un soin du plan de traitement est incomplet : complétez-le ou retirez-le. Rien n’a été enregistré.</Notice>}
           {savedAt && !dirty && <Notice tone="info">Brouillon enregistré à {savedAt}.</Notice>}
           {confirmSign && (
             <Notice tone="info">
@@ -170,11 +219,32 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
               {dirty ? 'Quitter sans enregistrer' : 'Quitter'}
             </Link>
           </div>
+          {previewing && (
+            <Dialog title="Aperçu de l’ordonnance" size="lg" color="consultation" onClose={() => setPreviewing(false)}>
+              <PrescriptionSheet
+                patient={patient}
+                facilityName={user?.facilityName}
+                doctorName={detail.doctorName}
+                lines={values.items.filter((i) => !isEmptyItem(i)).map((i, n) => {
+                  const known = medications.data?.find((m) => m.id === i.medicationId)
+                  return {
+                    key: String(n),
+                    name: i.medicationId === FREE_TEXT ? i.freeText || 'Médicament à préciser' : known ? medicationName(known) : 'Médicament à préciser',
+                    posology: posology(i),
+                  }
+                })}
+                instructions={values.prescriptionInstructions}
+                followUpDate={values.followUpDate}
+              />
+              <p className="mt-4 text-sm text-slate-600">L’ordonnance sera numérotée et imprimable après la signature de la consultation.</p>
+              <Button className="mt-3" variant="module" data-autofocus onClick={() => setPreviewing(false)}>Revenir à la consultation</Button>
+            </Dialog>
+          )}
           {abandoning && (
             <AbandonDialog
               consultationId={id}
               version={version}
-              saveFirst={dirty ? saveNow : undefined}
+              saveFirst={dirty ? () => saveNow(true) : undefined}
               saveError={save.error as ServiceError | null}
               onReload={() => { setAbandoning(false); onReload() }}
               onClose={() => { save.reset(); setAbandoning(false) }}
@@ -291,7 +361,7 @@ export function ConsultationPage() {
       ) : !data || !c ? (
         <p className="text-slate-700">Cette consultation est introuvable.</p>
       ) : (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className={mine ? 'mx-auto max-w-5xl' : 'grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]'}>
           <div className="min-w-0 space-y-4">
             {patient && (
               <div>
@@ -305,10 +375,15 @@ export function ConsultationPage() {
                 <EncounterAllergies encounterId={c.encounter_id} />
               </div>
             )}
-            {mine ? (
+            {mine && !patient ? (
+              patientQuery.isError
+                ? <p role="alert" className="text-red-800">{patientQuery.error.message}</p>
+                : <p className="text-slate-600">Chargement…</p>
+            ) : mine && patient ? (
               <DraftForm
                 key={`${consultationId}-${reloads}`}
                 detail={data}
+                patient={patient}
                 ticketId={ticketId}
                 backTo={backTo}
                 onReload={() => void refetch().then((r) => { if (r.isSuccess) setReloads((n) => n + 1) })}
@@ -330,7 +405,7 @@ export function ConsultationPage() {
               </>
             )}
           </div>
-          {patient && (
+          {patient && !mine && (
             <aside className="space-y-4">
               <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={false} />
               <LabOrdersCard patientId={patient.id} deceased={patient.status === 'DECEASED'} origin={{ consultationId: c.id }}
