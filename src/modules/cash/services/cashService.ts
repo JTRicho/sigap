@@ -1,6 +1,7 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
+  AdvanceReceipt,
   BalancePaymentResult,
   InvoiceDue,
   InvoiceInsurer,
@@ -31,6 +32,7 @@ import type {
   StayToCheck,
   EmergencyToBill,
   EmergencyToCheck,
+  RefundToOrder,
 } from '../types'
 
 /** Session ouverte de l'utilisateur connecté (au plus une), sinon null. */
@@ -86,7 +88,7 @@ type PaymentRow = {
   canceller: { display_name: string } | null
   method: { name: string; method_type: string } | null
   patient: { last_name: string; first_name: string } | null
-  allocations: { invoice: { id: string; invoice_number: string } | null }[]
+  allocations: { status: string; invoice: { id: string; invoice_number: string; status: string } | null }[]
 }
 
 /** Encaissements d'une session, du plus récent au plus ancien. */
@@ -97,11 +99,14 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
              canceller:profiles!payments_cancelled_by_fkey(display_name),
              method:payment_methods(name, method_type),
              patient:patients(last_name, first_name),
-             allocations:payment_allocations(invoice:invoices(id, invoice_number))`)
+             allocations:payment_allocations(status, invoice:invoices(id, invoice_number, status))`)
     .eq('cash_session_id', sessionId)
     .order('paid_at', { ascending: false })
   if (error) throw toServiceError(error)
-  return (data as unknown as PaymentRow[]).map((p) => ({
+  return (data as unknown as PaymentRow[]).map((p) => {
+    // Une avance rendue puis réutilisée : la facture qu'elle paie encore d'abord.
+    const invoice = (p.allocations.find((a) => a.status === 'ACTIVE') ?? p.allocations[0])?.invoice ?? null
+    return {
     id: p.id,
     payment_number: p.payment_number,
     amount: p.amount,
@@ -113,9 +118,11 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
     method_name: p.method?.name ?? '',
     method_type: p.method?.method_type ?? '',
     patient_name: p.patient ? `${p.patient.last_name} ${p.patient.first_name}` : '',
-    invoice_id: p.allocations[0]?.invoice?.id ?? null,
-    invoice_number: p.allocations[0]?.invoice?.invoice_number ?? null,
-  }))
+    invoice_id: invoice?.id ?? null,
+    invoice_number: invoice?.invoice_number ?? null,
+    invoice_cancelled: invoice?.status === 'CANCELLED',
+    }
+  })
 }
 
 /** Actes proposés à la facturation. */
@@ -310,7 +317,8 @@ type ReceiptRow = Receipt['invoice'] & InsurerEmbed & {
   items: Receipt['items']
   patient: Receipt['patient']
   issuer: { display_name: string } | null
-  allocations: { amount: number; status: string; payment: (NonNullable<Receipt['payment']> & { method: { name: string } | null }) | null }[]
+  allocations: { amount: number; status: string; payment: (NonNullable<Receipt['payment']> & { method: { name: string; method_type: string } | null; session: { status: string } | null }) | null }[]
+  refunds: { refund_number: string; status: string; amount: number; received_by: string | null; paid_at: string | null; method: { name: string } | null }[] | null
   waivers: { status: string; amount: number | null }[]
   nights: { night: string }[] | null
 }
@@ -322,16 +330,18 @@ export async function getReceipt(invoiceId: string): Promise<Receipt | null> {
     .select(`*, items:invoice_items(*),
              patient:patients(last_name, first_name, middle_name, patient_number),
              issuer:profiles!invoices_issued_by_fkey(display_name),
-             allocations:payment_allocations(amount, status, payment:payments(*, method:payment_methods(name))),
+             allocations:payment_allocations(amount, status, payment:payments(*, method:payment_methods(name, method_type), session:cash_sessions(status))),
+             refunds(refund_number, status, amount, received_by, paid_at, method:payment_methods(name)),
              waivers:invoice_waivers(status, amount), nights:invoice_nights(night), ${INSURER_SELECT}`)
     .eq('id', invoiceId)
     .maybeSingle()
   if (error) throw toServiceError(error)
   if (!data) return null
-  const { items, patient, issuer, allocations, waivers, nights, insurer, card, ...invoice } = data as unknown as ReceiptRow
+  const { items, patient, issuer, allocations, refunds, waivers, nights, insurer, card, ...invoice } = data as unknown as ReceiptRow
   // Le paiement en cours d'abord (un paiement annulé ne cache pas un paiement du reste).
   const payments = allocations.map((a) => a.payment).filter((p) => p !== null)
   const payment = payments.find((p) => p.status === 'COMPLETED') ?? payments[0] ?? null
+  const refund = (refunds ?? []).find((r) => r.status !== 'CANCELLED')
   return {
     insurer: toInsurer({ insurer, card }),
     invoice,
@@ -342,9 +352,11 @@ export async function getReceipt(invoiceId: string): Promise<Receipt | null> {
     payments: allocations
       .flatMap((a) => (a.status === 'ACTIVE' && a.payment
         ? [{ id: a.payment.id, number: a.payment.payment_number, methodName: a.payment.method?.name ?? '', reference: a.payment.reference,
-            paidAt: a.payment.paid_at, amount: a.amount, isAdvance: a.payment.advance_delivery_id !== null }]
+            paidAt: a.payment.paid_at, amount: a.amount, isAdvance: a.payment.advance_delivery_id !== null,
+            fullAmount: a.payment.amount, isCash: a.payment.method?.method_type === 'CASH', sessionId: a.payment.cash_session_id, sessionOpen: a.payment.session?.status === 'OPEN' }]
         : []))
       .sort((a, b) => a.paidAt.localeCompare(b.paidAt)),
+    refund: refund ? { number: refund.refund_number, status: refund.status as 'ORDERED' | 'PAID', amount: refund.amount, receivedBy: refund.received_by, paidAt: refund.paid_at, methodName: refund.method?.name ?? null } : null,
     waivedAmount: (waivers ?? []).filter((w) => w.status === 'GRANTED').reduce((s, w) => s + (w.amount ?? 0), 0),
     nights: (nights ?? []).map((n) => n.night).sort(),
   }
@@ -415,6 +427,7 @@ type InvoiceDueRow = Invoice & InsurerEmbed & {
   items: InvoiceItem[]
   patient: Receipt['patient']
   waivers: WaiverRow[]
+  surgery: { status: string } | null
 }
 
 /** Facture, lignes, reste à payer et dispenses (null si introuvable ou non visible). */
@@ -424,7 +437,7 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
       .from('invoices')
       .select(`*, items:invoice_items(*),
                patient:patients(last_name, first_name, middle_name, patient_number, status),
-               waivers:invoice_waivers(${WAIVER_SELECT}), ${INSURER_SELECT}`)
+               waivers:invoice_waivers(${WAIVER_SELECT}), surgery:surgeries(status), ${INSURER_SELECT}`)
       .eq('id', invoiceId)
       .maybeSingle(),
     getSupabase().from('invoice_balances').select('amount_paid, amount_waived, balance_due').eq('invoice_id', invoiceId).maybeSingle(),
@@ -432,7 +445,7 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
   if (invoiceRes.error) throw toServiceError(invoiceRes.error)
   if (balanceRes.error) throw toServiceError(balanceRes.error)
   if (!invoiceRes.data || !balanceRes.data) return null
-  const { items, patient, waivers, insurer, card, ...invoice } = invoiceRes.data as unknown as InvoiceDueRow
+  const { items, patient, waivers, surgery, insurer, card, ...invoice } = invoiceRes.data as unknown as InvoiceDueRow
   return {
     insurer: toInsurer({ insurer, card }),
     invoice,
@@ -441,6 +454,7 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
     amountPaid: balanceRes.data.amount_paid ?? 0,
     amountWaived: balanceRes.data.amount_waived ?? 0,
     balanceDue: balanceRes.data.balance_due ?? 0,
+    surgeryCancelled: surgery?.status === 'CANCELLED',
     waivers: waivers.map(toWaiver).sort((a, b) => b.requested_at.localeCompare(a.requested_at)),
   }
 }
@@ -581,8 +595,12 @@ export interface PayBalanceInput {
   amountReceived?: number
   reference?: string
   ticketId?: string
-  /** Forfait payé en plusieurs fois : versement du jour, et reste à payer affiché (contrôlé par la base). */
-  installment?: { amount: number; expectedBalance: number }
+  /** Reste à payer affiché, contrôlé par la base. */
+  expectedBalance: number
+  /** Forfait payé en plusieurs fois : versement du jour. */
+  installment?: number
+  /** Un par saisie : après une coupure, le nouvel essai rend le paiement déjà enregistré. */
+  requestId: string
 }
 
 export async function payInvoiceBalance(input: PayBalanceInput): Promise<BalancePaymentResult> {
@@ -592,7 +610,9 @@ export async function payInvoiceBalance(input: PayBalanceInput): Promise<Balance
     p_amount_received: input.amountReceived,
     p_reference: input.reference?.trim() || undefined,
     p_complete_ticket_id: input.ticketId,
-    ...(input.installment && { p_installment: input.installment.amount, p_expected_balance: input.installment.expectedBalance }),
+    p_expected_balance: input.expectedBalance,
+    p_installment: input.installment,
+    p_request_id: input.requestId,
   })
   if (error) throw toServiceError(error)
   return data as unknown as BalancePaymentResult
@@ -734,9 +754,11 @@ export interface TakeAdvanceInput {
   expectedPaid: number
   amountReceived?: number
   reference?: string
+  /** Un par saisie, comme pour un versement. */
+  requestId: string
 }
 
-export async function takeDeliveryAdvance(input: TakeAdvanceInput): Promise<string> {
+export async function takeDeliveryAdvance(input: TakeAdvanceInput): Promise<{ id: string; payment_number: string }> {
   const { data, error } = await getSupabase().rpc('take_delivery_advance', {
     p_delivery_id: input.deliveryId,
     p_payment_method_id: input.paymentMethodId,
@@ -744,9 +766,47 @@ export async function takeDeliveryAdvance(input: TakeAdvanceInput): Promise<stri
     p_expected_paid: input.expectedPaid,
     p_amount_received: input.amountReceived,
     p_reference: input.reference?.trim() || undefined,
+    p_request_id: input.requestId,
   })
   if (error) throw toServiceError(error)
-  return (data as unknown as { payment_number: string }).payment_number
+  return data as unknown as { id: string; payment_number: string }
+}
+
+/** Avance de maternité, pour son reçu (null si introuvable ou non visible). */
+export async function getAdvance(paymentId: string): Promise<AdvanceReceipt | null> {
+  const { data, error } = await getSupabase()
+    .from('payments')
+    .select(`payment_number, status, amount, amount_received, change_given, reference, paid_at,
+             method:payment_methods(name), patient:patients(last_name, first_name, middle_name, patient_number),
+             delivery:deliveries!payments_advance_delivery(delivery_number), receiver:profiles!payments_received_by_fkey(display_name)`)
+    .eq('id', paymentId)
+    .not('advance_delivery_id', 'is', null)
+    .maybeSingle()
+  if (error) throw toServiceError(error)
+  if (!data) return null
+  const row = data as unknown as {
+    payment_number: string; status: string; amount: number; amount_received: number | null; change_given: number | null; reference: string | null; paid_at: string
+    method: { name: string } | null; patient: AdvanceReceipt['patient']; delivery: { delivery_number: string } | null; receiver: { display_name: string } | null
+  }
+  return {
+    number: row.payment_number, status: row.status, amount: row.amount, amountReceived: row.amount_received, changeGiven: row.change_given,
+    methodName: row.method?.name ?? '', reference: row.reference, paidAt: row.paid_at, deliveryNumber: row.delivery?.delivery_number ?? '',
+    patient: row.patient, receivedByName: row.receiver?.display_name ?? '',
+  }
+}
+
+/** Forfaits payés d'une intervention annulée, que le directeur financier doit faire rembourser. */
+export async function listRefundsToOrder(facilityId: string): Promise<RefundToOrder[]> {
+  const { data, error } = await getSupabase().rpc('refunds_to_order', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** La patiente est décédée pendant son admission en maternité. */
+export async function isMaternalDeath(patientId: string): Promise<boolean> {
+  const { data, error } = await getSupabase().rpc('is_maternal_death', { p_patient_id: patientId })
+  if (error) throw toServiceError(error)
+  return data
 }
 
 // -----------------------------------------------------------------------------

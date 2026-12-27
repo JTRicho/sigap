@@ -171,7 +171,7 @@ begin
                      when v_invoice.status = 'PAID' then 'PAID'
                      when coalesce(v_pending, false) then 'WAIVER_PENDING'
                      else 'DUE' end, v_row.facility_id),
-      'invoice_number', v_invoice.invoice_number,
+      'invoice_number', case when not app.hides_money(v_row.facility_id) then v_invoice.invoice_number end,
       'waived_in_full', not app.hides_money(v_row.facility_id) and v_waived > 0 and v_waived >= v_invoice.patient_amount);
   end if;
   if v_row.status not in ('DELIVERED', 'CLOSED') or v_row.delivery_mode = 'CESAREAN'
@@ -214,7 +214,7 @@ begin
                    when v_invoice.status = 'PAID' then 'PAID'
                    when coalesce(v_pending, false) then 'WAIVER_PENDING'
                    else 'DUE' end, v_row.facility_id),
-    'invoice_number', v_invoice.invoice_number,
+    'invoice_number', case when not app.hides_money(v_row.facility_id) then v_invoice.invoice_number end,
     'waived_in_full', not app.hides_money(v_row.facility_id) and v_waived > 0 and v_waived >= v_invoice.patient_amount);
 end;
 $$;
@@ -238,7 +238,35 @@ begin
   return jsonb_build_object(
     'status', app.visible_payment_status(app.imaging_payment(p_order_id), v_row.facility_id),
     'invoice_number', (select i.invoice_number from public.invoices i
-                       where i.imaging_order_id = p_order_id and i.status <> 'CANCELLED'));
+                       where i.imaging_order_id = p_order_id and i.status <> 'CANCELLED' and not app.hides_money(v_row.facility_id)));
+end;
+$$;
+
+create or replace function public.surgery_billing(p_surgery_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_row     public.surgeries;
+  v_invoice public.invoices;
+begin
+  select s.* into v_row from public.surgeries s
+  where s.id = p_surgery_id and s.organization_id = app.current_organization_id();
+  if not found or v_row.facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('surgery.view', v_row.facility_id) then
+    raise exception 'Cette intervention est introuvable.' using errcode = 'P0002';
+  end if;
+  select i.* into v_invoice from public.invoices i
+  where i.surgery_id = p_surgery_id and i.status <> 'CANCELLED';
+  if not found then
+    return jsonb_build_object('status', 'NOT_BILLED', 'invoice_number', null);
+  end if;
+  return jsonb_build_object(
+    'status', case when v_invoice.status = 'PAID' then 'PAID' else 'DUE' end,
+    'invoice_number', case when not app.hides_money(v_row.facility_id) then v_invoice.invoice_number end);
 end;
 $$;
 
@@ -499,7 +527,9 @@ begin
         (select app.dash_task('TRANSFERS', count(*)) from public.funds_transfers t
          where t.facility_id = p_facility_id and t.status = 'TO_CONFIRM' and t.recorded_by <> auth.uid()))),
       app.dash_purchases_to_decide(p_facility_id), app.dash_payments_to_sign(p_facility_id),
-      app.dash_staff_to_decide(p_facility_id), app.dash_waivers_to_decide(p_facility_id)),
+      app.dash_staff_to_decide(p_facility_id), app.dash_waivers_to_decide(p_facility_id),
+      -- Définie avec les remboursements et les avances (migrations suivantes).
+      app.dash_refunds_to_order(p_facility_id)),
     'figures', jsonb_build_array(
       app.dash_collected_month(p_facility_id),
       app.dash_waivers_month(p_facility_id),

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -7,7 +8,7 @@ import { TextField } from '@/core/ui/TextField'
 import { formatFcfa } from '@/modules/cash/components/money'
 import { refundObject } from '@/modules/cash/components/paymentDraft'
 import { OrderRefundForm } from '@/modules/cash/components/Refunds'
-import { useCancelRefund, useDeliveryAdvances, useRefunds } from '@/modules/cash/hooks/useCash'
+import { useCancelRefund, useDeliveryAdvances, useRefunds, useRefundsToOrder } from '@/modules/cash/hooks/useCash'
 import type { Refund } from '@/modules/cash/types'
 import { FinanceTabs } from '../components/FinanceTabs'
 import { Notice } from '../components/Notice'
@@ -41,12 +42,13 @@ export function RefundsPage() {
   const facilityId = user?.facilityId ?? ''
   const refunds = useRefunds(facilityId)
   const advances = useDeliveryAdvances(facilityId)
+  const cancelled = useRefundsToOrder(facilityId)
   const [open, setOpen] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const done = (text: string) => { setOpen(null); setNotice(text) }
   const waiting = (refunds.data ?? []).filter((r) => r.status === 'ORDERED')
   const past = (refunds.data ?? []).filter((r) => r.status !== 'ORDERED')
-  const unused = (advances.data ?? []).filter((d) => d.status !== 'IN_LABOR' && d.payments.length > 0)
+  const unused = (advances.data ?? []).filter((d) => d.payments.length > 0)
   return (
     <ModulePage color="finance" title="Remboursements" icon="shield-check" actions={<FinanceTabs />}>
       <div className="space-y-6">
@@ -76,17 +78,32 @@ export function RefundsPage() {
                 </ul>
               )}
             </section>
+            {cancelled.isError && <p role="alert" className="text-red-800">Interventions annulées : {cancelled.error.message}</p>}
+            {(cancelled.data ?? []).length > 0 && (
+              <section aria-labelledby="annulees">
+                <h2 id="annulees" className="mb-2 font-semibold text-(--mod)">Interventions annulées dont le forfait est payé</h2>
+                <ul className="divide-y divide-slate-100 text-sm">
+                  {cancelled.data?.map((r) => (
+                    <li key={r.invoice_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+                      <span>{r.patient_name}, intervention {r.surgery_number}, facture {r.invoice_number}</span>
+                      <span className="ml-auto">versé <span className="font-mono">{formatFcfa(r.paid)}</span></span>
+                      <Link to={`/caisse/recu/${r.invoice_id}?retour=/finances/remboursements`} className="font-medium text-(--mod) underline">Ouvrir la facture<span className="sr-only"> {r.invoice_number}</span></Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {advances.isError && <p role="alert" className="text-red-800">Avances : {advances.error.message}</p>}
             {unused.length > 0 && (
               <section aria-labelledby="avances">
-                <h2 id="avances" className="font-semibold text-(--mod)">Avances de maternité qui n’ont pas servi</h2>
-                <p className="mb-2 text-sm text-slate-600">Si le forfait reste à facturer, l’avance sera déduite : ne la rendez pas.</p>
+                <h2 id="avances" className="font-semibold text-(--mod)">Avances de maternité pas encore utilisées</h2>
+                <p className="mb-2 text-sm text-slate-600">Tant que le forfait reste à facturer, l’avance en sera déduite. Rendez-la seulement en cas d’erreur de saisie, de départ sans accouchement, ou si l’assurance prend tout en charge.</p>
                 <ul className="divide-y divide-slate-100 text-sm">
                   {unused.flatMap((d) => d.payments.map((p) => (
                     <li key={p.id} className="py-2">
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                         <span className="font-mono">{p.payment_number}</span>
-                        <span>{d.patient_name}, accouchement {d.delivery_number}{d.status === 'CANCELLED' ? ' (terminé sans accouchement ici)' : ''}</span>
+                        <span>{d.patient_name}, accouchement {d.delivery_number}{d.status === 'CANCELLED' ? ' (terminé sans accouchement ici)' : d.status === 'IN_LABOR' ? ' (en cours : l’avance va servir)' : ''}</span>
                         <span className="ml-auto font-mono">{formatFcfa(p.available)}</span>
                         {open !== p.id && <Button variant="outline" aria-label={`Faire rembourser ${p.payment_number}`} onClick={() => setOpen(p.id)}>Faire rembourser</Button>}
                       </div>

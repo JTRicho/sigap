@@ -55,6 +55,20 @@ select lives_ok($$select public.set_fiscal_settings('320 1234 567890', 'TEST', t
 
 select pg_temp.login(4);
 select is((select count(*)::int from public.normalizations_to_do(pg_temp.fac())), 1, 'la facture payée attend');
+reset role;
+savepoint depuis;
+update public.invoices set issued_at = now() - interval '40 days' where id = (pg_temp.inv('AGOSSOU')).id;
+update public.fiscal_settings set test_since = now() - interval '1 day';
+set local role authenticated;
+select is((select count(*)::int from public.normalizations_to_do(pg_temp.fac())), 1, 'établie avant l''activation mais réglée après : elle attend aussi');
+reset role;
+update public.fiscal_settings set test_since = now() + interval '1 day';
+set local role authenticated;
+select is((select count(*)::int from public.normalizations_to_do(pg_temp.fac())), 0, 'réglée avant l''activation : elle n''est pas réclamée');
+reset role;
+rollback to depuis;
+set local role authenticated;
+
 create temp table sent as select public.request_invoice_normalization((pg_temp.inv('AGOSSOU')).id) as j;
 grant select on sent to authenticated;
 select is((select j -> 'request' -> 'items' from sent), jsonb_build_array(jsonb_build_object('name', (select x.description from public.invoice_items x where x.invoice_id = (pg_temp.inv('AGOSSOU')).id),

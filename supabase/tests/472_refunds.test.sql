@@ -77,6 +77,14 @@ select throws_like($$select public.pay_refund((pg_temp.ref('AGOSSOU')).id, pg_te
 select is((pg_temp.inv('AGOSSOU')).status::text || ':' || (pg_temp.inv('AGOSSOU')).cancel_reason, 'CANCELLED:Acte jamais réalisé', 'la facture est annulée');
 select is((select balance_due from public.invoice_balances where invoice_id = (pg_temp.inv('AGOSSOU')).id), 5000, 'plus aucun paiement ne la couvre');
 select is((select kind || ' ' || amount from public.cash_session_payouts((pg_temp.session()).id)), 'REFUND 5000', 'la sortie figure dans la session du caissier');
+select is((select method_type || ':' || method_name from public.cash_session_payouts((pg_temp.session()).id)), 'CASH:Espèces', 'avec son mode');
+select pg_temp.login(1);
+select is((select count(*)::int from public.cash_session_payouts((pg_temp.session()).id)), 0, 'l''administrateur ne lit ni le patient ni le motif');
+select is((select count(*)::int from public.domain_events where entity_type = 'refund'), 0, 'ni les événements de remboursement');
+select pg_temp.login(9);
+select is((select count(*)::int from public.cash_session_payouts((pg_temp.session()).id)), 1, 'le directeur financier, si');
+select ok((select count(*) from public.domain_events where entity_type = 'refund') > 0, 'et les événements');
+select pg_temp.login(4);
 select is((public.close_cash_session((pg_temp.session()).id, 3000)).expected_cash, 3000, 'espèces attendues : 3 000 + 5 000 - 5 000');
 select is((select expected_cash from public.cash_sessions where id = (select id from first_session)), 15000, 'la session clôturée ne change pas');
 select is((select status::text from public.payments where patient_id = pg_temp.pid('AGOSSOU')), 'COMPLETED', 'ni son encaissement');

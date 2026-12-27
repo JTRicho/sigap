@@ -24,9 +24,9 @@ export function ForfaitsToComplete({ facilityId }: { facilityId: string }) {
             <span>{f.patient_name} <span className="font-mono text-xs text-slate-600">{f.patient_number}</span></span>
             <span className="text-slate-700">{f.service_name}, facture {f.invoice_number} du {formatDate(f.invoice_date)}</span>
             <span className="ml-auto">reste <strong className="font-mono">{formatFcfa(f.balance_due)}</strong> sur {formatFcfa(f.patient_amount)}</span>
-            <Link to={invoiceDuePath(f.invoice_id, undefined, null, '/caisse')} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 text-sm font-medium text-white hover:brightness-95">
+            {f.surgery_cancelled ? <span className="font-semibold text-amber-900">Intervention annulée : n’encaissez rien, le directeur financier doit faire rembourser</span> : <Link to={invoiceDuePath(f.invoice_id, undefined, null, '/caisse')} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 text-sm font-medium text-white hover:brightness-95">
               Encaisser<span className="sr-only"> le reste de {f.patient_name}</span>
-            </Link>
+            </Link>}
           </li>
         ))}
       </ul>
@@ -34,7 +34,12 @@ export function ForfaitsToComplete({ facilityId }: { facilityId: string }) {
   )
 }
 
-function AdvanceForm({ row, methods, onDone, onBack }: { row: DeliveryAdvance; methods: PaymentMethod[]; onDone: (text: string) => void; onBack: () => void }) {
+interface Taken { id: string; number: string; text: string }
+
+function AdvanceForm({ row: current, methods, onDone, onBack }: { row: DeliveryAdvance; methods: PaymentMethod[]; onDone: (taken: Taken) => void; onBack: () => void }) {
+  // Après une coupure, le nouvel essai repart de la même saisie : la base rend l'avance déjà enregistrée.
+  const [row] = useState(current)
+  const [requestId] = useState(() => crypto.randomUUID())
   const take = useTakeDeliveryAdvance()
   const [amountText, setAmountText] = useState('')
   const [draft, setDraft] = useState(() => firstDraft(methods))
@@ -54,8 +59,8 @@ function AdvanceForm({ row, methods, onDone, onBack }: { row: DeliveryAdvance; m
     inFlight.current = true
     const received = isCash ? (parseAmount(draft.receivedText) ?? undefined) : undefined
     take
-      .mutateAsync({ deliveryId: row.delivery_id, paymentMethodId: draft.methodId, amount, expectedPaid: row.advance_paid, amountReceived: received, reference: isCash ? undefined : draft.reference })
-      .then((number) => onDone(`Avance de ${formatFcfa(amount)} enregistrée pour ${row.patient_name} (${number}).${received && received > amount ? ` Monnaie à rendre : ${formatFcfa(received - amount)}.` : ''} Elle sera déduite du forfait.`))
+      .mutateAsync({ deliveryId: row.delivery_id, paymentMethodId: draft.methodId, amount, expectedPaid: row.advance_paid, amountReceived: received, reference: isCash ? undefined : draft.reference, requestId })
+      .then((p) => onDone({ id: p.id, number: p.payment_number, text: `Avance de ${formatFcfa(amount)} enregistrée pour ${row.patient_name} (${p.payment_number}).${received && received > amount ? ` Monnaie à rendre : ${formatFcfa(received - amount)}.` : ''} Elle sera déduite du forfait.` }))
       .catch(() => undefined)
       .finally(() => { inFlight.current = false })
   }
@@ -79,7 +84,7 @@ export function DeliveryAdvances({ facilityId }: { facilityId: string }) {
   const { data, error } = useDeliveryAdvances(facilityId)
   const methods = usePaymentMethods()
   const [open, setOpen] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Taken | null>(null)
   if (error) return <p role="alert" className="text-red-800">Avances en maternité : {error.message}</p>
   const rows = (data ?? []).filter((d) => d.status === 'IN_LABOR')
   if (rows.length === 0 && !notice) return null
@@ -87,7 +92,7 @@ export function DeliveryAdvances({ facilityId }: { facilityId: string }) {
     <section aria-labelledby="avances-maternite">
       <h2 id="avances-maternite" className="font-semibold text-(--mod)">Accouchements en cours : avance sur le forfait</h2>
       <p className="mb-1 text-sm text-slate-600">L’avance est facultative. Elle sera déduite du forfait après la naissance.</p>
-      {notice && <p role="status" className="rounded-sm border border-emerald-200 bg-emerald-50 p-2 text-sm text-emerald-900">{notice}</p>}
+      {notice && <p role="status" className="rounded-sm border border-emerald-200 bg-emerald-50 p-2 text-sm text-emerald-900">{notice.text} <Link to={`/caisse/avances/${notice.id}`} className="font-medium underline">Imprimer le reçu {notice.number}</Link></p>}
       <ul className="divide-y divide-slate-100 text-sm">
         {rows.map((d) => (
           <li key={d.delivery_id} className="py-2">
@@ -101,7 +106,7 @@ export function DeliveryAdvances({ facilityId }: { facilityId: string }) {
                 )}
             </div>
             {open === d.delivery_id && methods.data && (
-              <AdvanceForm row={d} methods={methods.data} onBack={() => setOpen(null)} onDone={(text) => { setOpen(null); setNotice(text) }} />
+              <AdvanceForm row={d} methods={methods.data} onBack={() => setOpen(null)} onDone={(taken) => { setOpen(null); setNotice(taken) }} />
             )}
           </li>
         ))}

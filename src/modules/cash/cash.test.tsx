@@ -224,7 +224,7 @@ describe('session de caisse', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la sortie' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Indiquez qui reçoit')
     await userEvent.type(screen.getByLabelText('Personne qui reçoit les espèces'), 'Mme Koffi')
-    treasury.listSessionPayouts.mockResolvedValueOnce([{ id: 'pf1', kind: 'SUPPLIER', payment_number: 'PF-2026-000001', supplier_name: 'Papeterie Démo', beneficiary: 'Mme Koffi', amount: 4000, invoices: 'F-88', paid_at: '2026-12-13T09:00:00Z', paid_by_name: 'Awa', status: 'PAID', end_reason: null }])
+    treasury.listSessionPayouts.mockResolvedValueOnce([{ id: 'pf1', kind: 'SUPPLIER', payment_number: 'PF-2026-000001', supplier_name: 'Papeterie Démo', beneficiary: 'Mme Koffi', amount: 4000, invoices: 'F-88', paid_at: '2026-12-13T09:00:00Z', paid_by_name: 'Awa', status: 'PAID', end_reason: null, method_type: 'CASH', method_name: 'Espèces', reference: null }])
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la sortie' }))
     expect(treasury.payOutCash).toHaveBeenCalledWith({ id: 'pf1', kind: 'SUPPLIER', receivedBy: 'Mme Koffi' }, expect.anything())
     // Le bon a quitté la liste, mais la consigne et son impression restent.
@@ -516,7 +516,7 @@ function due(over: Partial<InvoiceDue> = {}, status = 'ISSUED'): InvoiceDue {
                total_amount: 5000, tax_amount: 0 } as InvoiceDue['invoice'],
     items: [{ id: 'l1', line_number: 1, description: 'Consultation générale', quantity: 1, line_total: 5000 }] as InvoiceDue['items'],
     patient: { last_name: 'DOSSOU', first_name: 'Jean-Marc', middle_name: null, patient_number: 'PAT-2026-000002' },
-    amountPaid: 0, amountWaived: 0, balanceDue: 5000, waivers: [waiver()], ...over,
+    amountPaid: 0, amountWaived: 0, balanceDue: 5000, waivers: [waiver()], surgeryCancelled: false, ...over,
   }
 }
 

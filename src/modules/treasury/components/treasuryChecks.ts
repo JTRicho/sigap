@@ -138,5 +138,10 @@ export function nextStep(p: SupplierPayment): string {
 
 /** Espèces sorties d'une session : ce que le tiroir a en moins. */
 export function payoutsTotal(payouts: CashPayout[] | undefined): number {
-  return (payouts ?? []).filter((p) => p.status === 'PAID').reduce((sum, p) => sum + p.amount, 0)
+  return (payouts ?? []).filter((p) => p.status === 'PAID' && p.method_type === 'CASH').reduce((sum, p) => sum + p.amount, 0)
+}
+
+/** Remboursements par mobile money ou carte : ils ne sortent pas du tiroir. */
+export function otherPayoutsTotal(payouts: CashPayout[] | undefined): number {
+  return (payouts ?? []).filter((p) => p.status === 'PAID' && p.method_type !== 'CASH').reduce((sum, p) => sum + p.amount, 0)
 }

@@ -160,7 +160,7 @@ describe('forfait payé en plusieurs fois', () => {
     await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '20000')
     await userEvent.click(screen.getByRole('button', { name: /^Encaisser/ }))
     await waitFor(() => expect(service.payInvoiceBalance).toHaveBeenCalled())
-    expect(service.payInvoiceBalance.mock.calls[0][0]).toMatchObject({ invoiceId: 'i6', amountReceived: 20000, installment: { amount: 20000, expectedBalance: 150000 } })
+    expect(service.payInvoiceBalance.mock.calls[0][0]).toMatchObject({ invoiceId: 'i6', amountReceived: 20000, installment: 20000, expectedBalance: 150000 })
   })
 
   it('le reçu montre chaque versement et le bon reste à payer', async () => {
@@ -183,7 +183,7 @@ describe('accueil de la caisse', () => {
   it('encaisse une avance pendant l’accouchement, dans la limite du forfait', async () => {
     loginAs(CAISSIER)
     service.listDeliveryAdvances.mockResolvedValue([LABOR])
-    service.takeDeliveryAdvance.mockResolvedValue('PAY-9')
+    service.takeDeliveryAdvance.mockResolvedValue({ id: 'y9', payment_number: 'PAY-9' })
     renderAt('/caisse')
     await userEvent.click(await screen.findByRole('button', { name: 'Encaisser une avance pour HOUNKPÈ Aïcha' }))
     const form = screen.getByRole('form', { name: 'Avance de HOUNKPÈ Aïcha' })

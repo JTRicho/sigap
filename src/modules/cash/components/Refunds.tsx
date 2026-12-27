@@ -10,11 +10,13 @@ import { PaymentMethodFields } from './PaymentMethodFields'
 import { firstDraft, paymentDraftError, refundObject } from './paymentDraft'
 
 /** Directeur financier : ordonner un remboursement, motif obligatoire. */
-export function OrderRefundForm({ target, label, amount, onDone, onBack }: {
+export function OrderRefundForm({ target, label, amount, forSurgery = false, onDone, onBack }: {
   target: { invoiceId: string } | { advanceId: string }
   /** « la facture FAC-… de X ». */
   label: string
   amount?: number
+  /** Forfait du bloc : l'intervention a pu être interrompue. */
+  forSurgery?: boolean
   onDone: (text: string) => void
   onBack: () => void
 }) {
@@ -38,6 +40,9 @@ export function OrderRefundForm({ target, label, amount, onDone, onBack }: {
       </p>
       {'invoiceId' in target && (
         <p className="text-sm text-slate-700">Carte d’assurance présentée après le paiement : une fois l’argent rendu, la caisse refait la facture au tarif assuré.</p>
+      )}
+      {forSurgery && (
+        <p className="text-sm text-slate-700">Intervention interrompue et remise accordée : une fois l’argent rendu, la caisse refait la facture et demande la remise.</p>
       )}
       <TextField label="Motif du remboursement" autoFocus value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
       {message && <p role="alert" className="text-sm text-red-800">{message}</p>}
@@ -66,10 +71,10 @@ function PayRefundForm({ refund: r, sessionId, methods, onDone }: { refund: Refu
         <p>
           Remboursement enregistré. {retried ? 'Si ce n’est pas déjà fait, ' : ''}
           {isCash ? <>{retried ? 'remettez' : 'Remettez maintenant'} <strong>{formatFcfa(r.amount)}</strong> à {name.trim()}, imprimez le bon et faites-le signer.</>
-            : <>{retried ? 'vérifiez' : 'Vérifiez'} que <strong>{formatFcfa(r.amount)}</strong> sont bien partis par {method?.name}.</>}
+            : <>{retried ? 'vérifiez' : 'Vérifiez'} que <strong>{formatFcfa(r.amount)}</strong> sont bien partis par {method?.name}, imprimez le bon et faites-le signer.</>}
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          {isCash && <Link className="text-(--mod) underline" to={`/caisse/sorties/${sessionId}/${r.id}`}>Imprimer le bon {r.refund_number}</Link>}
+          <Link className="text-(--mod) underline" to={`/caisse/sorties/${sessionId}/${r.id}`}>Imprimer le bon {r.refund_number}</Link>
           <Button variant="outline" onClick={onDone}>Terminé</Button>
         </div>
       </div>

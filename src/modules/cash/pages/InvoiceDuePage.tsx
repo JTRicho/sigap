@@ -81,11 +81,14 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
   const [splitText, setSplitText] = useState('')
   const balance = canSplit && split ? (parseAmount(splitText) ?? 0) : due.balanceDue
   const received = parseAmount(receivedText)
+  const [requestId] = useState(() => crypto.randomUUID())
 
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!method) return setLocalError('Choisissez le mode de paiement.')
-    const splitError = canSplit && split ? installmentError(splitText, due.balanceDue) : null
+    // Même versement renvoyé après une coupure : la base rend le paiement déjà enregistré, même si le reste relu a baissé.
+    const again = pay.isError && pay.variables.installment === balance
+    const splitError = canSplit && split && !again ? installmentError(splitText, due.balanceDue) : null
     if (splitError) return setLocalError(splitError)
     if (isCash && (received === null || received < balance)) {
       return setLocalError(`Saisissez le montant remis par le patient (au moins ${formatFcfa(balance)}).`)
@@ -101,7 +104,9 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
         amountReceived: isCash ? (received ?? undefined) : undefined,
         reference: method.requires_reference ? reference : undefined,
         ticketId,
-        installment: canSplit && split ? { amount: balance, expectedBalance: due.balanceDue } : undefined,
+        expectedBalance: due.balanceDue,
+        installment: canSplit && split ? balance : undefined,
+        requestId,
       })
       .then((r) => navigate(`/caisse/recu/${r.invoice_id}?retour=${encodeURIComponent(flow.backTo)}`, { replace: true }))
       .catch(() => undefined) // le refus s'affiche via pay.error
@@ -265,6 +270,13 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
     )
   }
   if (!canCash) return <p className="text-slate-700">Le reste sera encaissé par la caisse.</p>
+  if (due.surgeryCancelled) {
+    return (
+      <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
+        <strong>Intervention annulée : n’encaissez rien.</strong> {due.amountPaid > 0 ? 'Le directeur financier doit faire rembourser ce qui a été versé.' : 'Demandez au directeur financier d’annuler la facture.'}
+      </p>
+    )
+  }
   if (session.isPending || methods.isPending) return <p className="text-slate-600">Chargement…</p>
   if (session.error ?? methods.error) return <p role="alert" className="text-red-800">{(session.error ?? methods.error)?.message}</p>
   if (!session.data) {
@@ -323,7 +335,7 @@ export function InvoiceDuePage() {
                 Facture <span className="font-mono">{data.invoice.invoice_number}</span> · {formatDayTime(data.invoice.issued_at)}
               </p>
             </div>
-            {data.patient?.status === 'DECEASED' && data.invoice.status === 'ISSUED' && <DeceasedNotice maternal={Boolean(data.invoice.delivery_id)} />}
+            {data.patient?.status === 'DECEASED' && data.invoice.status === 'ISSUED' && <DeceasedNotice patientId={data.invoice.patient_id} />}
             {data.insurer && (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
                 <InsuranceCardDetails insurer={data.insurer} priorAuthorization={data.invoice.prior_authorization_number} />

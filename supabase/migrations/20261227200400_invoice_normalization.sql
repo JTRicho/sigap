@@ -10,13 +10,14 @@ create table public.fiscal_settings (
   is_enabled      boolean     not null default false,
   -- TEST : les codes obtenus n'ont aucune valeur fiscale.
   environment     varchar(20) not null default 'TEST' check (environment in ('TEST', 'PRODUCTION')),
-  -- Les factures établies avant cette date ne sont pas réclamées.
-  enabled_since   timestamptz,
+  -- Première activation de chaque environnement : les factures réglées avant ne sont pas réclamées.
+  test_since       timestamptz,
+  production_since timestamptz,
   created_at      timestamptz not null default now(),
   created_by      uuid        default auth.uid(),
   updated_at      timestamptz not null default now(),
   updated_by      uuid,
-  constraint fiscal_settings_since check (not is_enabled or enabled_since is not null)
+  constraint fiscal_settings_since check (not is_enabled or case environment when 'TEST' then test_since else production_since end is not null)
 );
 comment on table public.fiscal_settings is 'Normalisation des factures : activée ou non, et environnement (test ou réel). L''IFU est dans organizations.tax_id.';
 create trigger set_created_by before insert on public.fiscal_settings for each row execute function app.set_created_by();
@@ -342,6 +343,7 @@ set search_path = ''
 as $$
 declare
   v_settings public.fiscal_settings;
+  v_since    timestamptz;
 begin
   if auth.uid() is null or p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
      or not app.has_permission('payment.view', p_facility_id) then
@@ -351,6 +353,7 @@ begin
   if v_settings.organization_id is null then
     return;
   end if;
+  v_since := case v_settings.environment when 'TEST' then v_settings.test_since else v_settings.production_since end;
   return query
   select i.id, i.invoice_number::text, pa.last_name || ' ' || pa.first_name, i.issued_at, i.total_amount, k.kind,
          coalesce(app.normalization_status(l), 'TO_DO'), l.id, l.problem::text
@@ -361,7 +364,11 @@ begin
   cross join lateral (select case when i.status = 'CANCELLED' and fv.status = 'NORMALIZED' then 'FA' else 'FV' end as kind) k
   left join lateral (select n.* from public.invoice_normalizations n where n.invoice_id = i.id and n.kind = k.kind and n.environment = v_settings.environment
                      order by n.requested_at desc limit 1) l on true
-  where i.facility_id = p_facility_id and i.issued_at >= v_settings.enabled_since
+  where i.facility_id = p_facility_id
+    -- Un avoir se fait toujours ; une facture, si elle a été réglée depuis l'activation (même établie avant).
+    and (k.kind = 'FA' or l.id is not null
+         or greatest(i.issued_at, (select max(p.paid_at) from public.payment_allocations a join public.payments p on p.id = a.payment_id where a.invoice_id = i.id and a.status = 'ACTIVE'),
+                     (select max(w.decided_at) from public.invoice_waivers w where w.invoice_id = i.id and w.status = 'GRANTED')) >= v_since)
     and coalesce(app.normalization_status(l), 'TO_DO') <> 'NORMALIZED'
     -- Annulée avant d'être normalisée : rien à faire, sauf si une réponse s'est perdue.
     and case when i.status = 'CANCELLED' then k.kind = 'FA' or app.normalization_status(l) in ('PENDING', 'TO_CHECK') else i.status = 'PAID' end
@@ -384,7 +391,7 @@ declare
   v_tax_id text := regexp_replace(coalesce(p_tax_id, ''), '\s', '', 'g');
   v_row    public.fiscal_settings;
 begin
-  if auth.uid() is null or not app.has_permission('accounting.close') then
+  if auth.uid() is null or not app.has_org_permission('accounting.close') then
     raise exception 'Vous n''avez pas le droit de régler la normalisation des factures.' using errcode = '42501';
   end if;
   if p_environment is null or p_environment not in ('TEST', 'PRODUCTION') or p_is_enabled is null then
@@ -397,12 +404,12 @@ begin
     raise exception 'Choisissez d''abord le régime fiscal dans la comptabilité.' using errcode = '22023';
   end if;
   update public.organizations o set tax_id = nullif(v_tax_id, '') where o.id = v_org and o.tax_id is distinct from nullif(v_tax_id, '');
-  insert into public.fiscal_settings as f (organization_id, is_enabled, environment, enabled_since)
-  values (v_org, p_is_enabled, p_environment, case when p_is_enabled then now() end)
+  insert into public.fiscal_settings as f (organization_id, is_enabled, environment, test_since, production_since)
+  values (v_org, p_is_enabled, p_environment, case when p_is_enabled and p_environment = 'TEST' then now() end, case when p_is_enabled and p_environment = 'PRODUCTION' then now() end)
   on conflict (organization_id) do update
     set is_enabled = excluded.is_enabled, environment = excluded.environment,
-        -- Une simple pause ne fait pas oublier les factures en retard ; passer de l'essai au réel repart d'aujourd'hui.
-        enabled_since = case when f.environment = excluded.environment then coalesce(f.enabled_since, excluded.enabled_since) else excluded.enabled_since end
+        -- Ni une pause ni un passage par l'essai ne font oublier les factures en retard.
+        test_since = coalesce(f.test_since, excluded.test_since), production_since = coalesce(f.production_since, excluded.production_since)
   returning * into v_row;
   return v_row;
 end;

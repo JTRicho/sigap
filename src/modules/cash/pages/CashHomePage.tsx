@@ -18,7 +18,7 @@ import { EmergenciesToBill } from '../components/EmergenciesToBill'
 import { EmergenciesToCheck, StaysToCheck } from '../components/StaysToCheck'
 import { SurgeriesToBill } from '../components/SurgeriesToBill'
 import { CashPaymentsToMake, SessionPayouts } from '@/modules/treasury/components/CashPayouts'
-import { payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
+import { otherPayoutsTotal, payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
 import { useSessionPayouts } from '@/modules/treasury/hooks/useTreasury'
 import { useCloseSession, useMyOpenSession, useOpenSession, useRegisters, useSessionPayments } from '../hooks/useCash'
 import type { CashRegister, CashSession } from '../types'
@@ -82,7 +82,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
   const list = payments.data ?? []
   const completed = list.filter((p) => p.status === 'COMPLETED')
   const cashIn = completed.filter((p) => p.method_type === 'CASH').reduce((s, p) => s + p.amount, 0)
-  const otherIn = completed.filter((p) => p.method_type !== 'CASH').reduce((s, p) => s + p.amount, 0)
+  const otherIn = completed.filter((p) => p.method_type !== 'CASH').reduce((s, p) => s + p.amount, 0) - otherPayoutsTotal(payouts.data)
   const cashOut = payoutsTotal(payouts.data)
   const expected = session.opening_float + cashIn - cashOut
   const counted = parseAmount(countedText)
@@ -183,7 +183,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
                   <td className="py-1.5">
                     {p.invoice_id ? (
                       <Link to={`/caisse/recu/${p.invoice_id}`} className="font-mono text-(--mod) underline">{p.invoice_number}</Link>
-                    ) : <>Avance <span className="font-mono">{p.payment_number}</span></>}
+                    ) : <Link to={`/caisse/avances/${p.id}`} className="text-(--mod) underline">Avance <span className="font-mono">{p.payment_number}</span></Link>}
                   </td>
                 </tr>
               ))}

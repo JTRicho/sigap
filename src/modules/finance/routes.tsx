@@ -27,8 +27,11 @@ export const financeRoutes: RouteObject = {
     {
       path: 'remboursements',
       element: (
+        // Il faut les deux droits : annuler la facture et rendre l'argent.
         <RequirePermission anyOf={['billing.cancel']} what="les remboursements">
-          <RefundsPage />
+          <RequirePermission anyOf={['payment.cancel']} what="les remboursements">
+            <RefundsPage />
+          </RequirePermission>
         </RequirePermission>
       ),
     },

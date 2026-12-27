@@ -639,7 +639,7 @@ export function InvoiceNewPage() {
               <span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}
             </p>
           </div>
-          {patient.status === 'DECEASED' && <DeceasedNotice maternal={forfaitRow?.kind === 'delivery'} />}
+          {patient.status === 'DECEASED' && <DeceasedNotice patientId={patientId} />}
           {nights.length > 1 && (
             <SelectField label="Nuits à payer maintenant" className="max-w-md" value={stayUntil && nights.includes(stayUntil) ? stayUntil : nights.at(-1)}
               options={nights.map((n, i) => ({ value: n, label: `${i + 1} nuit${i > 0 ? 's' : ''} sur ${nights.length}, ${nightsText(nights.slice(0, i + 1))}` }))}

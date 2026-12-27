@@ -361,6 +361,20 @@ export function useOrderRefund() {
   return useRefundAction(({ target, reason }: { target: { invoiceId: string } | { advanceId: string }; reason: string }) => service.orderRefund(target, reason))
 }
 
+/** Reçu d'une avance de maternité. */
+export function useAdvance(paymentId: string) {
+  return useQuery({ queryKey: ['cash', 'advance', paymentId], queryFn: () => service.getAdvance(paymentId), enabled: paymentId !== '' })
+}
+
+/** Interventions annulées dont le forfait est payé. */
+export function useRefundsToOrder(facilityId: string) {
+  return useQuery({ queryKey: ['cash', 'refunds-to-order', facilityId], queryFn: () => service.listRefundsToOrder(facilityId), enabled: facilityId !== '', refetchInterval: 60_000 })
+}
+
+export function useMaternalDeath(patientId: string) {
+  return useQuery({ queryKey: ['billing', 'maternal-death', patientId], queryFn: () => service.isMaternalDeath(patientId), enabled: patientId !== '' })
+}
+
 export function useCancelRefund() {
   return useRefundAction(({ refundId, reason }: { refundId: string; reason: string }) => service.cancelRefund(refundId, reason))
 }

@@ -80,12 +80,15 @@ as $$
 declare
   v_number text;
 begin
-  if tg_table_name = 'invoice_waivers' and new.status not in ('REQUESTED', 'GRANTED') then
-    return new;
+  -- Deux tests séparés : une ligne de règlement d'assureur n'a pas de statut.
+  if tg_table_name = 'invoice_waivers' then
+    if new.status not in ('REQUESTED', 'GRANTED') then
+      return new;
+    end if;
   end if;
   select r.refund_number into v_number from public.refunds r where r.invoice_id = new.invoice_id and r.status = 'ORDERED';
   if v_number is not null then
-    raise exception 'Le remboursement de cette facture est ordonné (%) : elle ne reçoit plus ni paiement ni dispense.', v_number using errcode = '22023';
+    raise exception 'Le remboursement de cette facture est ordonné (%) : elle ne reçoit plus ni paiement, ni dispense, ni règlement d''assureur.', v_number using errcode = '22023';
   end if;
   return new;
 end;
@@ -93,6 +96,23 @@ $$;
 revoke all on function app.guard_refund_ordered() from public, anon, authenticated;
 create trigger guard_refund_ordered before insert on public.payment_allocations for each row execute function app.guard_refund_ordered();
 create trigger guard_refund_ordered before insert or update of status on public.invoice_waivers for each row execute function app.guard_refund_ordered();
+create trigger guard_refund_ordered before insert on public.insurer_settlement_lines for each row execute function app.guard_refund_ordered();
+
+-- Une partie de ce paiement est déjà sortie de la caisse, ou paie une autre facture : l'annuler en entier rendrait l'argent deux fois.
+create or replace function app.payment_is_shared(p_payment_id uuid, p_invoice_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (select 1 from public.refunds r where r.payment_id = p_payment_id and r.status <> 'CANCELLED')
+      or exists (select 1 from public.payment_allocations a where a.payment_id = p_payment_id and a.invoice_id <> p_invoice_id)
+$$;
+revoke all on function app.payment_is_shared(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- Les ordres et les sorties d'argent ne se lisent qu'avec les paiements.
+create policy domain_events_refunds on public.domain_events as restrictive for select to authenticated
+using ((entity_type <> 'refund' and event_type <> 'delivery.advance_paid') or app.has_scoped_permission('payment.view', facility_id));
 
 -- -----------------------------------------------------------------------------
 -- order_refund : le directeur financier annule une facture payée et fait rendre l'argent
@@ -137,7 +157,7 @@ begin
     raise exception 'Vous ne pouvez pas faire rembourser un paiement que vous avez encaissé vous-même.' using errcode = '42501';
   end if;
   if not exists (select 1 from public.payment_allocations a join public.payments p on p.id = a.payment_id join public.cash_sessions s on s.id = p.cash_session_id
-                 where a.invoice_id = p_invoice_id and a.status = 'ACTIVE' and s.status <> 'OPEN') then
+                 where a.invoice_id = p_invoice_id and a.status = 'ACTIVE' and (s.status <> 'OPEN' or app.payment_is_shared(p.id, p_invoice_id))) then
     raise exception 'La caisse de ce paiement est encore ouverte : annulez simplement la facture.' using errcode = '22023';
   end if;
   select x.settlement_number into v_number from public.insurer_settlement_lines l join public.insurer_settlements x on x.id = l.insurer_settlement_id
@@ -210,13 +230,19 @@ begin
   if not app.has_permission('payment.create', v_refund.facility_id) then
     raise exception 'Vous n''avez pas le droit de rembourser à la caisse.' using errcode = '42501';
   end if;
-  -- Ordre de verrouillage : session, facture, remboursement.
+  -- Ordre de verrouillage : session, facture, paiement, remboursement.
   select s.* into v_session from public.cash_sessions s
   where s.cashier_id = auth.uid() and s.status = 'OPEN' and s.facility_id = v_refund.facility_id for update;
   if v_session.id is null then
     raise exception 'Ouvrez d''abord votre session de caisse.' using errcode = '22023';
   end if;
   perform 1 from public.invoices i where i.id = v_refund.invoice_id for update;
+  if v_refund.payment_id is not null then
+    perform 1 from public.payments p where p.id = v_refund.payment_id and p.status = 'COMPLETED' for update;
+    if not found then
+      raise exception 'Cette avance a été annulée : son argent est déjà rendu.' using errcode = '22023';
+    end if;
+  end if;
   select r.* into v_refund from public.refunds r where r.id = p_refund_id for update;
   if v_refund.status <> 'ORDERED' then
     raise exception '%', case v_refund.status when 'PAID' then 'Ce remboursement est déjà enregistré : ne rendez pas l''argent une deuxième fois.'
@@ -346,6 +372,12 @@ begin
       raise exception 'La caisse de ce paiement est clôturée : ordonnez plutôt son remboursement, un caissier dont la caisse est ouverte rendra l''argent.'
         using errcode = '22023';
     end if;
+    perform 1 from public.payments p where p.id in (select a.payment_id from public.payment_allocations a where a.invoice_id = p_invoice_id) order by p.id for update;
+    if exists (select 1 from public.payment_allocations a join public.payments p on p.id = a.payment_id
+               where a.invoice_id = p_invoice_id and p.status = 'COMPLETED' and app.payment_is_shared(p.id, p_invoice_id)) then
+      raise exception 'Une partie de cette avance a déjà été rendue ou utilisée ailleurs : ouvrez le reçu de la facture et choisissez « Faire rembourser cette facture ».'
+        using errcode = '22023';
+    end if;
     update public.payments p
     set status = 'CANCELLED', cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = v_reason
     where p.status = 'COMPLETED'
@@ -403,8 +435,10 @@ end;
 $$;
 
 
-create or replace function public.cash_session_payouts(p_session_id uuid)
-returns table (id uuid, kind text, payment_number text, supplier_name text, beneficiary text, amount bigint, invoices text, paid_at timestamptz, paid_by_name text, status text, end_reason text)
+drop function public.cash_session_payouts(uuid);
+create function public.cash_session_payouts(p_session_id uuid)
+returns table (id uuid, kind text, payment_number text, supplier_name text, beneficiary text, amount bigint, invoices text, paid_at timestamptz, paid_by_name text, status text, end_reason text,
+               method_type text, method_name text, reference text)
 language plpgsql
 stable
 security definer
@@ -413,6 +447,7 @@ as $$
 declare
   v_session public.cash_sessions;
   v_names   boolean;
+  v_refunds boolean;
 begin
   select s.* into v_session from public.cash_sessions s where s.id = p_session_id and s.organization_id = app.current_organization_id()
     and (s.cashier_id = auth.uid() or app.has_permission('cash.validate_session', s.facility_id) or app.has_permission('cash.force_close', s.facility_id)
@@ -422,24 +457,29 @@ begin
   end if;
   -- Le montant versé à un agent dit son salaire : son nom ne se montre qu'au caissier qui a payé et à qui lit les salaires.
   v_names := v_session.cashier_id = auth.uid() or app.has_permission('hr.pay_salaries', v_session.facility_id) or app.has_permission('hr.view_salary', v_session.facility_id);
+  -- Un remboursement nomme un patient et son motif : réservé au caissier de la session et à qui voit les paiements.
+  v_refunds := v_session.cashier_id = auth.uid() or app.has_permission('payment.view', v_session.facility_id);
   return query
   select x.* from (
     select p.id, 'SUPPLIER', p.payment_number::text, p.supplier_name::text, p.beneficiary::text, p.amount,
            (select string_agg(i.supplier_reference, ', ' order by i.invoice_date) from public.supplier_payment_lines l join public.supplier_invoices i on i.id = l.supplier_invoice_id
-            where l.supplier_payment_id = p.id), p.paid_at, app.person_name(p.paid_by), p.status::text, p.end_reason::text
+            where l.supplier_payment_id = p.id), p.paid_at, app.person_name(p.paid_by), p.status::text, p.end_reason::text, 'CASH', 'Espèces', null::text
     from public.supplier_payments p where p.cash_session_id = p_session_id
     union all
     select p.id, 'STAFF', p.payment_number::text, case when v_names then e.last_name || ' ' || e.first_name else 'Un agent' end, case when v_names then p.received_by else '' end, p.amount,
-           p.subject::text, p.paid_at, app.person_name(p.paid_by), p.status::text, case when v_names then p.end_reason::text end
+           p.subject::text, p.paid_at, app.person_name(p.paid_by), p.status::text, case when v_names then p.end_reason::text end, 'CASH', 'Espèces', null
     from public.staff_payments p join public.staff_payment_lines l on l.staff_payment_id = p.id join public.employees e on e.id = l.employee_id where p.cash_session_id = p_session_id
     union all
     select r.id, 'REFUND', r.refund_number::text, pa.last_name || ' ' || pa.first_name, r.received_by::text, r.amount,
-           coalesce('Remboursement, facture ' || i.invoice_number, 'Remboursement d''une avance'), r.paid_at, app.person_name(r.paid_by), 'PAID', r.reason::text
-    from public.refunds r join public.patients pa on pa.id = r.patient_id join public.payment_methods m on m.id = r.payment_method_id and m.method_type = 'CASH'
-    left join public.invoices i on i.id = r.invoice_id where r.cash_session_id = p_session_id and r.status = 'PAID'
-  ) x (id, kind, number, name, beneficiary, amount, invoices, paid, payer, status, reason) order by x.paid;
+           coalesce('Remboursement, facture ' || i.invoice_number, 'Remboursement d''une avance'), r.paid_at, app.person_name(r.paid_by), 'PAID', r.reason::text, m.method_type::text, m.name::text, r.reference::text
+    from public.refunds r join public.patients pa on pa.id = r.patient_id join public.payment_methods m on m.id = r.payment_method_id
+    left join public.invoices i on i.id = r.invoice_id where r.cash_session_id = p_session_id and r.status = 'PAID' and v_refunds
+  ) x (id, kind, number, name, beneficiary, amount, invoices, paid, payer, status, reason, method_type, method_name, reference) order by x.paid;
 end;
 $$;
+revoke all on function public.cash_session_payouts(uuid) from public, anon;
+grant execute on function public.cash_session_payouts(uuid) to authenticated;
+comment on function public.cash_session_payouts is 'Argent sorti pendant une session : fournisseurs, personnel, remboursements (tous modes ; seules les espèces sortent du tiroir).';
 
 
 create or replace function app.dashboard_caissier(p_facility_id uuid)

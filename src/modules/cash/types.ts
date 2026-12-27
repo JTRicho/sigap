@@ -32,6 +32,8 @@ export interface SessionPayment {
   patient_name: string
   invoice_id: string | null
   invoice_number: string | null
+  /** Facture annulée ou déjà remboursée : plus rien à rendre. */
+  invoice_cancelled: boolean
 }
 
 /** Ligne en préparation à l'écran (avant encaissement). */
@@ -97,7 +99,40 @@ export interface ReceiptPayment {
   amount: number
   /** Versé en avance, avant la facture. */
   isAdvance: boolean
+  /** Tout ce qui a été encaissé : une avance peut dépasser ce qui sert à cette facture. */
+  fullAmount: number
+  isCash: boolean
+  sessionId: string
+  /** La caisse est encore ouverte : la facture s'annule, elle ne se rembourse pas. */
+  sessionOpen: boolean
 }
+
+/** Remboursement de la facture : ordonné, ou rendu. */
+export interface ReceiptRefund {
+  number: string
+  status: 'ORDERED' | 'PAID'
+  amount: number
+  receivedBy: string | null
+  paidAt: string | null
+  methodName: string | null
+}
+
+/** Reçu d'une avance de maternité. */
+export interface AdvanceReceipt {
+  number: string
+  status: string
+  amount: number
+  amountReceived: number | null
+  changeGiven: number | null
+  methodName: string
+  reference: string | null
+  paidAt: string
+  deliveryNumber: string
+  patient: { last_name: string; first_name: string; middle_name: string | null; patient_number: string }
+  receivedByName: string
+}
+
+export type RefundToOrder = Functions['refunds_to_order']['Returns'][number]
 
 export interface Receipt {
   insurer: InvoiceInsurer | null
@@ -108,6 +143,7 @@ export interface Receipt {
   payment: (Payment & { method_name: string }) | null
   /** Tous les versements qui comptent pour cette facture (plusieurs pour un forfait payé en plusieurs fois). */
   payments: ReceiptPayment[]
+  refund: ReceiptRefund | null
   /** Montant effacé par les dispenses accordées (0 s'il n'y en a pas). */
   waivedAmount: number
   /** Nuits d'hospitalisation payées par cette facture (dates des soirs). */
@@ -143,6 +179,8 @@ export interface InvoiceDue {
   amountWaived: number
   balanceDue: number
   waivers: Waiver[]
+  /** L'intervention du forfait a été annulée : rien à encaisser. */
+  surgeryCancelled: boolean
 }
 
 /** Réponse de pay_invoice_balance. */

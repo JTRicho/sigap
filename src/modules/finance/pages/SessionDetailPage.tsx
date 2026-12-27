@@ -8,9 +8,9 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '@/modules/cash/components/money'
 import { OrderRefundForm } from '@/modules/cash/components/Refunds'
-import { useSessionPayments } from '@/modules/cash/hooks/useCash'
+import { useReceipt, useSessionPayments } from '@/modules/cash/hooks/useCash'
 import { SessionPayouts } from '@/modules/treasury/components/CashPayouts'
-import { payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
+import { otherPayoutsTotal, payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
 import { useSessionPayouts } from '@/modules/treasury/hooks/useTreasury'
 import type { SessionPayment } from '@/modules/cash/types'
 import { DifferenceText } from '../components/DifferenceText'
@@ -24,8 +24,13 @@ type NoticeState = { text: string; tone: 'info' | 'error'; seq?: number } | null
 const STATUS_LABELS: Record<string, string> = { OPEN: 'Ouverte', CLOSED: 'Clôturée, à valider', VALIDATED: 'Validée' }
 
 /** Annulation d'une facture et de son paiement, motif obligatoire. */
-function CancelRow({ payment, onDone, onBack }: { payment: SessionPayment; onDone: (text: string) => void; onBack: () => void }) {
+function CancelRow({ payment, onDone, onBack }: { payment: SessionPayment & { sessionId: string }; onDone: (text: string) => void; onBack: () => void }) {
   const cancel = useCancelInvoice()
+  // Un forfait peut avoir plusieurs versements : tous sont annulés, chacun se rend comme il a été payé.
+  const receipt = useReceipt(payment.invoice_id ?? '')
+  const parts = receipt.data?.payments ?? []
+  const total = parts.reduce((s, p) => s + p.fullAmount, 0)
+  const how = parts.map((p) => `${formatFcfa(p.fullAmount)} ${p.isCash ? `en espèces${p.sessionId === payment.sessionId ? ', pris dans le tiroir de cette caisse' : ', pris dans le tiroir de l’autre caisse qui les a encaissés'}` : `par ${p.methodName} (hors tiroir)`}`).join(' ; ')
   const [reason, setReason] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
 
@@ -37,11 +42,7 @@ function CancelRow({ payment, onDone, onBack }: { payment: SessionPayment; onDon
     cancel
       .mutateAsync({ invoiceId: payment.invoice_id, reason })
       .then(() =>
-        onDone(
-          payment.method_type === 'CASH'
-            ? `Facture ${payment.invoice_number} annulée. Rendez ${formatFcfa(payment.amount)} en espèces au patient, pris dans le tiroir de cette caisse.`
-            : `Facture ${payment.invoice_number} annulée. Remboursez ${formatFcfa(payment.amount)} au patient par ${payment.method_name} (hors tiroir).`,
-        ),
+        onDone(`Facture ${payment.invoice_number} annulée. À rendre au patient : ${how}.`),
       )
       .catch(() => undefined) // le refus s'affiche via cancel.error
   }
@@ -51,16 +52,17 @@ function CancelRow({ payment, onDone, onBack }: { payment: SessionPayment; onDon
       <td colSpan={6} className="bg-red-50 p-3">
         <form onSubmit={submit} className="max-w-lg space-y-2" noValidate>
           <p className="text-sm text-slate-800">
-            Annuler la facture <span className="font-mono">{payment.invoice_number}</span> de {payment.patient_name} ({formatFcfa(payment.amount)}) ?
-            Le paiement sera annulé aussi : la somme doit être rendue au patient
-            {payment.method_type === 'CASH' ? ' en espèces' : ` par ${payment.method_name}`}. Rien n’est effacé, l’annulation reste visible.
+            Annuler la facture <span className="font-mono">{payment.invoice_number}</span> de {payment.patient_name} ?
+            {parts.length > 1 ? ` Ses ${parts.length} paiements seront annulés aussi` : ' Le paiement sera annulé aussi'}. Rien n’est effacé, l’annulation reste visible.
           </p>
+          {receipt.isError ? <p role="alert" className="text-sm text-red-800">{receipt.error.message}</p>
+            : <p className="text-sm font-semibold text-slate-900">{receipt.isPending ? 'Lecture des paiements…' : `À rendre au patient (${formatFcfa(total)}) : ${how}.`}</p>}
           <TextField label="Motif de l’annulation" autoFocus value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
           {(localError ?? cancel.error?.message) && (
             <p role="alert" className="text-sm text-red-800">{localError ?? cancel.error?.message}</p>
           )}
           <div className="flex gap-2">
-            <Button type="submit" variant="module" disabled={cancel.isPending}>Confirmer l’annulation</Button>
+            <Button type="submit" variant="module" disabled={cancel.isPending || parts.length === 0}>Confirmer l’annulation</Button>
             <Button variant="outline" onClick={onBack} aria-label="Ne pas annuler cette facture">Retour</Button>
           </div>
         </form>
@@ -99,7 +101,7 @@ function PaymentsTable({ session, payments, onNotice }: {
       <tbody className="divide-y divide-slate-100">
         {list.map((p) => {
           // Caisse clôturée : l'argent ne peut plus sortir de ce tiroir, un caissier à caisse ouverte rembourse.
-          const refundable = canCancel && session.status !== 'OPEN' && p.status === 'COMPLETED'
+          const refundable = canCancel && session.status !== 'OPEN' && p.status === 'COMPLETED' && !p.invoice_cancelled
           const cancellable = canCancel && session.status === 'OPEN' && p.status === 'COMPLETED' && p.invoice_id !== null
           return [
             <tr key={p.id} className={p.status === 'CANCELLED' ? 'text-slate-500' : ''}>
@@ -117,6 +119,7 @@ function PaymentsTable({ session, payments, onNotice }: {
                 {p.status === 'CANCELLED' ? <><s>{formatFcfa(p.amount)}</s> <span className="font-sans">annulé</span></> : formatFcfa(p.amount)}
               </td>
               <td className="py-1.5 pr-3">
+                {p.invoice_cancelled && p.status === 'COMPLETED' && <span className="mr-1 text-xs">Remboursée</span>}
                 {!p.invoice_id && <>Avance <span className="font-mono">{p.payment_number}</span></>}
                 {p.invoice_id && (
                   <Link to={`/caisse/recu/${p.invoice_id}?retour=/finances/sessions/${session.id}`} className="font-mono text-(--mod) underline">
@@ -150,7 +153,7 @@ function PaymentsTable({ session, payments, onNotice }: {
             cancelling === p.id && cancellable && (
               <CancelRow
                 key={`${p.id}-cancel`}
-                payment={p}
+                payment={{ ...p, sessionId: session.id }}
                 onBack={() => setCancelling(null)}
                 onDone={(text) => { setCancelling(null); onNotice(text) }}
               />
@@ -317,7 +320,7 @@ function SessionView({ session }: { session: SessionSummary }) {
 
   const completed = (payments.data ?? []).filter((p) => p.status === 'COMPLETED')
   const cashIn = completed.filter((p) => p.method_type === 'CASH').reduce((s, p) => s + p.amount, 0)
-  const otherIn = completed.filter((p) => p.method_type !== 'CASH').reduce((s, p) => s + p.amount, 0)
+  const otherIn = completed.filter((p) => p.method_type !== 'CASH').reduce((s, p) => s + p.amount, 0) - otherPayoutsTotal(payouts.data)
   const cashOut = payoutsTotal(payouts.data)
   // Session ouverte : espèces attendues calculées à l'écran ; clôturée : chiffre figé par la base.
   const isOpen = session.status === 'OPEN'

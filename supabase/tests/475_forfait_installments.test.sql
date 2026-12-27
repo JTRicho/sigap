@@ -65,6 +65,13 @@ select pg_temp.open(0);
 select throws_like($$select pg_temp.advance('HOUNKPÈ', 35001, 0)$$, '%jusqu''à 35000 FCFA%', 'pas plus que le forfait le moins cher');
 select throws_ok($$select pg_temp.advance('HOUNKPÈ', 0, 0)$$, '22023', null, 'ni zéro');
 select lives_ok($$select pg_temp.advance('HOUNKPÈ', 10000, 0)$$, 'avance de 10 000');
+savepoint reprise;
+select is((public.take_delivery_advance((pg_temp.deliv('ADJOVI')).id, pg_temp.mode('CASH'), 1000, 0, 1000, null, pg_temp.k(7))).payment_number,
+          (public.take_delivery_advance((pg_temp.deliv('ADJOVI')).id, pg_temp.mode('CASH'), 1000, 1000, 1000, null, pg_temp.k(7))).payment_number,
+          'réponse perdue puis nouvel essai : le même paiement');
+select throws_like($$select public.take_delivery_advance((pg_temp.deliv('ADJOVI')).id, pg_temp.mode('CASH'), 2000, 1000, 2000, null, pg_temp.k(7))$$,
+  'Un encaissement de 1 000 FCFA est déjà enregistré%', 'nouvel essai avec un autre montant : à vérifier');
+rollback to reprise;
 select throws_ok($$select pg_temp.advance('HOUNKPÈ', 10000, 0)$$, '40001', null, 'le même envoi deux fois : une seule avance');
 select lives_ok($$select pg_temp.advance('HOUNKPÈ', 5000, 10000)$$, 'seconde avance');
 select is((select advance_paid || '/' || advance_limit from public.delivery_advances(pg_temp.fac()) where patient_id = pg_temp.pid('HOUNKPÈ')), '15000/35000', 'la caisse voit l''avance et sa limite');
@@ -88,8 +95,29 @@ select throws_ok($$select public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).i
 select throws_ok($$select public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).id, pg_temp.mode('CASH'), 16000, null, null, 16000, 15000)$$, '22023', null, 'pas plus que le reste');
 select is(public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).id, pg_temp.mode('MTN'), null, 'M-1', null, 6000, 15000) ->> 'balance_due', '9000', 'versement de 6 000 par mobile money');
 select throws_ok($$select public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).id, pg_temp.mode('CASH'), 6000, null, null, 6000, 15000)$$, '40001', null, 'ancien reste refusé');
-select is(public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).id, pg_temp.mode('CASH'), 10000) ->> 'status', 'PAID', 'le solde règle la facture');
+select is(public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).id, pg_temp.mode('CASH'), 1000, null, null, 1000, 9000, pg_temp.k(8)) ->> 'balance_due', '8000', 'versement avec son identifiant');
+select is(public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).id, pg_temp.mode('CASH'), 1000, null, null, 1000, 8000, pg_temp.k(8)) ->> 'balance_due', '8000', 'même identifiant, reste relu : pas de second encaissement');
+select throws_ok($$select public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).id, pg_temp.mode('CASH'), 10000, null, null, null, 9000)$$, '40001', null, 'tout payer : la somme affichée est contrôlée aussi');
+select is(public.pay_invoice_balance((pg_temp.inv('HOUNKPÈ')).id, pg_temp.mode('CASH'), 10000, null, null, null, 8000) ->> 'status', 'PAID', 'le solde règle la facture');
 select is((select count(*)::int from public.forfaits_to_complete(pg_temp.fac())), 0, 'plus rien à compléter');
+
+
+-- L'avance en trop est rendue, puis la facture est annulée : l'argent ne sort pas deux fois -----------
+reset role;
+savepoint surplus;
+update public.service_catalog set unit_price = 20000 where id = (select service_catalog_id from public.delivery_forfaits where delivery_mode = 'VAGINAL');
+set local role authenticated;
+select pg_temp.login(8);
+select pg_temp.born('AGOSSOU', 'VAGINAL');
+select pg_temp.login(4);
+select is(pg_temp.bill('AGOSSOU', 20000, 20000, 0) ->> 'status', 'PAID', 'l''avance de 35 000 couvre le forfait de 20 000');
+select pg_temp.login(9);
+select is((public.order_advance_refund((pg_temp.pay('AGOSSOU')).id, 'Trop versé')).amount, 15000, 'le surplus est à rendre');
+select throws_like($$select public.cancel_invoice((pg_temp.inv('AGOSSOU')).id, 'Erreur')$$, '%déjà été rendue%', 'annuler tout le paiement rendrait le surplus deux fois');
+select is((public.order_refund((pg_temp.inv('AGOSSOU')).id, 'Erreur')).amount, 20000, 'le remboursement ne porte que sur la facture, même caisse ouverte');
+reset role;
+rollback to surplus;
+set local role authenticated;
 
 -- Une autre facture ne se paie pas en plusieurs fois
 select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), 'INDIGENT', 'Sans ressources');
@@ -122,6 +150,19 @@ select public.schedule_surgery((pg_temp.surg('ADJOVI')).id, (pg_temp.surg('ADJOV
 select pg_temp.login(4);
 select is(public.bill_forfait((pg_temp.surg('ADJOVI')).id, null, 250000, 250000, 30000, pg_temp.k(2), pg_temp.mode('CASH'), 100000, 100000) ->> 'balance_due', '120000',
   'césarienne : l''avance de maternité est déduite');
+select throws_like($$select pg_temp.advance('ADJOVI', 1000, 0)$$, '%césarienne est déjà facturé%', 'une avance ne serait plus déduite : refusée');
+select is((select count(*)::int from public.delivery_advances(pg_temp.fac()) where patient_id = pg_temp.pid('ADJOVI')), 0, 'elle n''est plus proposée');
+reset role;
+savepoint annulee;
+update public.surgeries set status = 'CANCELLED', cancel_reason = 'Reportée', cancelled_at = now(), cancelled_by = '00000000-0000-4000-8000-000000001006' where id = (pg_temp.surg('ADJOVI')).id;
+set local role authenticated;
+select is((select surgery_cancelled from public.forfaits_to_complete(pg_temp.fac()) where patient_id = pg_temp.pid('ADJOVI')), true, 'intervention annulée : la caisse sait qu''il n''y a rien à encaisser');
+select pg_temp.login(9);
+select is((select t ->> 'value' from jsonb_array_elements(public.dashboard(pg_temp.fac(), 'DIRECTEUR_FINANCIER') -> 'tasks') t where t ->> 'key' = 'refunds_to_order'), '1', 'et le directeur financier la voit à son tableau de bord');
+reset role;
+rollback to annulee;
+set local role authenticated;
+select pg_temp.login(4);
 select throws_ok($$select public.request_waiver_for_invoice((pg_temp.inv('ADJOVI')).id, 'ABORTED_SURGERY', 'Interrompue')$$, '22023', null, 'motif réservé à une intervention interrompue');
 select pg_temp.login(6);
 select public.start_surgery((pg_temp.surg('ADJOVI')).id);

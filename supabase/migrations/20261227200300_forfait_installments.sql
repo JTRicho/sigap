@@ -6,6 +6,9 @@
 -- Avance versée avant la naissance : le mode d'accouchement, donc le forfait, n'est pas encore connu.
 alter table public.payments add column advance_delivery_id uuid;
 alter table public.payments add constraint payments_advance_delivery foreign key (advance_delivery_id, facility_id, organization_id) references public.deliveries (id, facility_id, organization_id);
+-- Un identifiant par saisie : un envoi répété après une coupure rend le paiement déjà enregistré.
+alter table public.payments add column request_id uuid;
+create unique index payments_request_unique on public.payments (organization_id, request_id) where request_id is not null;
 create index payments_advance_idx on public.payments (advance_delivery_id) where advance_delivery_id is not null;
 comment on column public.payments.advance_delivery_id is 'Avance sur le forfait d''accouchement, versée avant la naissance ; elle sert à payer la facture dès qu''elle est établie.';
 
@@ -44,6 +47,56 @@ as $$
   from public.payments p where p.id = p_payment_id
 $$;
 
+-- La césarienne de cet accouchement : liée, ou en cours pendant l'admission (pas celle d'une grossesse passée).
+create or replace function app.is_delivery_caesarean(p_surgery_id uuid, p_delivery_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (select 1 from public.surgeries s join public.surgical_procedures sp on sp.id = s.procedure_id and sp.is_caesarean
+                 join public.deliveries d on d.id = p_delivery_id and d.patient_id = s.patient_id and d.facility_id = s.facility_id
+                 where s.id = p_surgery_id and s.status <> 'CANCELLED'
+                   and (d.surgery_id = s.id or (d.surgery_id is null and d.status = 'IN_LABOR' and coalesce(s.patient_out_room_at, s.closed_at, now()) >= d.admitted_at)))
+$$;
+
+-- Forfait de césarienne déjà facturé alors que la naissance n'est pas encore notée : une avance n'y serait plus déduite.
+create or replace function app.caesarean_billed(p_delivery_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (select 1 from public.deliveries d join public.invoices i on i.patient_id = d.patient_id and i.facility_id = d.facility_id and i.status <> 'CANCELLED' and i.surgery_id is not null
+                 where d.id = p_delivery_id and app.is_delivery_caesarean(i.surgery_id, d.id))
+$$;
+
+-- Le paiement déjà enregistré pour cette saisie ; refus si elle a changé depuis.
+create or replace function app.replayed_payment(p_org uuid, p_request_id uuid, p_amount integer, p_method_id uuid)
+returns public.payments
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_payment public.payments;
+begin
+  if p_request_id is null then
+    return null;
+  end if;
+  select p.* into v_payment from public.payments p where p.organization_id = p_org and p.request_id = p_request_id;
+  if not found then
+    return null;
+  end if;
+  if v_payment.received_by <> auth.uid() or v_payment.status <> 'COMPLETED' or v_payment.payment_method_id <> p_method_id
+     or v_payment.amount <> coalesce(p_amount, v_payment.amount) then
+    raise exception 'Un encaissement de % FCFA est déjà enregistré pour cette saisie (%). Revenez à la caisse et vérifiez avant de recommencer.',
+      app.fcfa(v_payment.amount), v_payment.payment_number using errcode = '22023';
+  end if;
+  return v_payment;
+end;
+$$;
+
 -- Avances utilisables pour un forfait : celles de l'accouchement, ou de la patiente quand il finit en césarienne.
 create or replace function app.forfait_advances(p_surgery_id uuid, p_delivery_id uuid)
 returns table (payment_id uuid, available integer)
@@ -55,9 +108,7 @@ as $$
   from public.payments p join public.deliveries d on d.id = p.advance_delivery_id
   where app.advance_available(p.id) > 0
     and case when p_delivery_id is not null then d.id = p_delivery_id
-             else exists (select 1 from public.surgeries s join public.surgical_procedures sp on sp.id = s.procedure_id and sp.is_caesarean
-                          where s.id = p_surgery_id and s.patient_id = d.patient_id and s.facility_id = d.facility_id
-                            and (d.surgery_id = s.id or (d.surgery_id is null and d.status = 'IN_LABOR'))) end
+             else app.is_delivery_caesarean(p_surgery_id, d.id) end
   order by p.paid_at, p.id
 $$;
 
@@ -125,6 +176,7 @@ begin
 end;
 $$;
 revoke all on function app.check_waiver_reason(text, uuid), app.advance_available(uuid), app.forfait_advances(uuid, uuid), app.apply_advances(uuid),
+  app.is_delivery_caesarean(uuid, uuid), app.caesarean_billed(uuid), app.replayed_payment(uuid, uuid, integer, uuid),
   app.check_payment_input(uuid, uuid, text, integer, integer) from public, anon, authenticated, service_role;
 
 -- -----------------------------------------------------------------------------
@@ -139,7 +191,8 @@ create function public.pay_invoice_balance(
   p_reference          text    default null,
   p_complete_ticket_id uuid    default null,
   p_installment        integer default null,
-  p_expected_balance   integer default null
+  p_expected_balance   integer default null,
+  p_request_id         uuid    default null
 )
 returns jsonb
 language plpgsql
@@ -180,6 +233,14 @@ begin
     end if;
   end if;
   select i.* into v_invoice from public.invoices i where i.id = p_invoice_id for update;
+  v_payment := app.replayed_payment(v_org, p_request_id, p_installment, p_payment_method_id);
+  if v_payment.id is not null and exists (select 1 from public.payment_allocations a where a.payment_id = v_payment.id and a.invoice_id = p_invoice_id) then
+    return jsonb_build_object(
+      'invoice_id', v_invoice.id, 'invoice_number', v_invoice.invoice_number, 'status', v_invoice.status,
+      'payment_id', v_payment.id, 'payment_number', v_payment.payment_number, 'amount', v_payment.amount,
+      'amount_received', v_payment.amount_received, 'change_given', v_payment.change_given,
+      'balance_due', app.invoice_balance_due(v_invoice.id));
+  end if;
   if v_invoice.status <> 'ISSUED' then
     raise exception 'Cette facture n''est plus à payer.' using errcode = '22023';
   end if;
@@ -199,14 +260,14 @@ begin
     raise exception 'Ce ticket ne correspond pas à cette facture.' using errcode = '22023';
   end if;
 
+  -- Le caissier a annoncé la somme affichée : elle doit être encore la bonne.
+  if p_expected_balance <> v_balance or (p_installment is not null and p_expected_balance is null) then
+    raise exception 'Le reste à payer a changé (% FCFA) : un versement vient peut-être d''être enregistré. Vérifiez avant d''encaisser.', v_balance using errcode = '40001';
+  end if;
   v_amount := v_balance;
   if p_installment is not null then
     if v_invoice.surgery_id is null and v_invoice.delivery_id is null then
       raise exception 'Seul un forfait (bloc ou accouchement) se paie en plusieurs fois.' using errcode = '22023';
-    end if;
-    -- Le reste affiché doit être le bon : un envoi répété n'encaisse pas deux fois.
-    if p_expected_balance is distinct from v_balance then
-      raise exception 'Le reste à payer a changé (% FCFA) : un versement vient peut-être d''être enregistré. Vérifiez avant d''encaisser.', v_balance using errcode = '40001';
     end if;
     if p_installment not between 1 and v_balance then
       raise exception 'Le versement doit être entre 1 et % FCFA.', v_balance using errcode = '22023';
@@ -216,9 +277,9 @@ begin
   v_method := app.check_payment_input(v_org, p_payment_method_id, v_reference, v_amount, p_amount_received);
 
   insert into public.payments (organization_id, facility_id, patient_id, cash_session_id, payment_method_id,
-                               amount, amount_received, reference, received_by)
+                               amount, amount_received, reference, received_by, request_id)
   values (v_org, v_invoice.facility_id, v_invoice.patient_id, v_session.id, v_method.id,
-          v_amount, p_amount_received, v_reference, auth.uid())
+          v_amount, p_amount_received, v_reference, auth.uid(), p_request_id)
   returning * into v_payment;
   insert into public.payment_allocations (organization_id, facility_id, payment_id, invoice_id, amount)
   values (v_org, v_invoice.facility_id, v_payment.id, v_invoice.id, v_amount);
@@ -243,8 +304,8 @@ end;
 $$;
 
 comment on function public.pay_invoice_balance is 'Encaisse le reste à payer d''une facture ; un forfait peut se payer en plusieurs versements (p_installment).';
-revoke all on function public.pay_invoice_balance(uuid, uuid, integer, text, uuid, integer, integer) from public, anon;
-grant execute on function public.pay_invoice_balance(uuid, uuid, integer, text, uuid, integer, integer) to authenticated;
+revoke all on function public.pay_invoice_balance(uuid, uuid, integer, text, uuid, integer, integer, uuid) from public, anon;
+grant execute on function public.pay_invoice_balance(uuid, uuid, integer, text, uuid, integer, integer, uuid) to authenticated;
 
 -- -----------------------------------------------------------------------------
 -- bill_forfait : établit la facture du forfait, y met les avances, puis encaisse un premier versement (ou rien)
@@ -389,7 +450,8 @@ create or replace function public.take_delivery_advance(
   p_amount            integer,
   p_expected_paid     integer,
   p_amount_received   integer default null,
-  p_reference         text    default null
+  p_reference         text    default null,
+  p_request_id        uuid    default null
 )
 returns public.payments
 language plpgsql
@@ -419,6 +481,13 @@ begin
   if v_session.id is null then
     raise exception 'Ouvrez d''abord votre session de caisse.' using errcode = '22023';
   end if;
+  v_payment := app.replayed_payment(v_row.organization_id, p_request_id, p_amount, p_payment_method_id);
+  if v_payment.id is not null and v_payment.advance_delivery_id = p_delivery_id then
+    return v_payment;
+  end if;
+  if app.caesarean_billed(p_delivery_id) then
+    raise exception 'Le forfait de la césarienne est déjà facturé : encaissez le versement dans « Forfaits payés en partie », pas comme une avance.' using errcode = '22023';
+  end if;
   if v_row.status <> 'IN_LABOR' then
     raise exception 'La naissance est enregistrée ou l''admission est terminée : facturez le forfait au lieu d''une avance.' using errcode = '22023';
   end if;
@@ -436,8 +505,8 @@ begin
   end if;
   v_method := app.check_payment_input(v_row.organization_id, p_payment_method_id, v_reference, p_amount, p_amount_received);
 
-  insert into public.payments (organization_id, facility_id, patient_id, cash_session_id, payment_method_id, amount, amount_received, reference, received_by, advance_delivery_id)
-  values (v_row.organization_id, v_row.facility_id, v_row.patient_id, v_session.id, v_method.id, p_amount, p_amount_received, v_reference, auth.uid(), p_delivery_id)
+  insert into public.payments (organization_id, facility_id, patient_id, cash_session_id, payment_method_id, amount, amount_received, reference, received_by, advance_delivery_id, request_id)
+  values (v_row.organization_id, v_row.facility_id, v_row.patient_id, v_session.id, v_method.id, p_amount, p_amount_received, v_reference, auth.uid(), p_delivery_id, p_request_id)
   returning * into v_payment;
   perform app.emit_event('delivery.advance_paid', 'delivery', p_delivery_id, v_row.facility_id, jsonb_build_object('payment_id', v_payment.id));
   return v_payment;
@@ -469,7 +538,7 @@ begin
            jsonb_agg(jsonb_build_object('id', p.id, 'payment_number', p.payment_number, 'available', app.advance_available(p.id), 'paid_at', p.paid_at, 'received_by', p.received_by) order by p.paid_at)
              filter (where app.advance_available(p.id) > 0) as list
     from public.payments p where p.advance_delivery_id = d.id) x on true
-  where d.facility_id = p_facility_id and (d.status = 'IN_LABOR' or x.paid > 0)
+  where d.facility_id = p_facility_id and (x.paid > 0 or (d.status = 'IN_LABOR' and not app.caesarean_billed(d.id)))
   order by d.admitted_at, d.delivery_number;
 end;
 $$;
@@ -478,7 +547,7 @@ comment on function public.delivery_advances is 'Accouchements en cours et avanc
 -- Forfaits commencés à payer : ce qu'il reste à encaisser.
 create or replace function public.forfaits_to_complete(p_facility_id uuid)
 returns table (invoice_id uuid, invoice_number text, invoice_date date, patient_id uuid, patient_name text, patient_number text, service_name text,
-               patient_amount integer, balance_due integer)
+               patient_amount integer, balance_due integer, surgery_cancelled boolean)
 language plpgsql
 stable
 security definer
@@ -490,10 +559,13 @@ begin
   end if;
   return query
   select i.id, i.invoice_number::text, i.invoice_date, i.patient_id, pa.last_name || ' ' || pa.first_name, pa.patient_number::text,
-         (select string_agg(l.description, ', ' order by l.line_number) from public.invoice_items l where l.invoice_id = i.id), i.patient_amount, app.invoice_balance_due(i.id)
-  from public.invoices i join public.patients pa on pa.id = i.patient_id
+         (select string_agg(l.description, ', ' order by l.line_number) from public.invoice_items l where l.invoice_id = i.id), i.patient_amount, app.invoice_balance_due(i.id),
+         -- Rien à encaisser : le directeur financier doit faire rendre ce qui est versé.
+         coalesce(s.status = 'CANCELLED', false)
+  from public.invoices i join public.patients pa on pa.id = i.patient_id left join public.surgeries s on s.id = i.surgery_id
   where i.facility_id = p_facility_id and i.status = 'ISSUED' and num_nonnulls(i.surgery_id, i.delivery_id) > 0
     and exists (select 1 from public.payment_allocations a where a.invoice_id = i.id and a.status = 'ACTIVE')
+    and not exists (select 1 from public.refunds r where r.invoice_id = i.id and r.status = 'ORDERED')
   order by i.invoice_date, i.invoice_number;
 end;
 $$;
@@ -539,6 +611,63 @@ end;
 $$;
 comment on function public.order_advance_refund is 'Le directeur financier fait rendre une avance qui n''a pas servi (billing.cancel et payment.cancel).';
 
+-- Directeur financier : interventions annulées mais payées, en tout ou en partie. L'argent est à rendre.
+create or replace function public.refunds_to_order(p_facility_id uuid)
+returns table (invoice_id uuid, invoice_number text, surgery_number text, patient_name text, patient_number text, paid integer)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or p_facility_id is null or p_facility_id not in (select app.current_facility_ids()) or not app.has_permission('payment.cancel', p_facility_id) then
+    raise exception 'Vous n''avez pas le droit d''ordonner un remboursement.' using errcode = '42501';
+  end if;
+  return query
+  select i.id, i.invoice_number::text, s.surgery_number::text, pa.last_name || ' ' || pa.first_name, pa.patient_number::text, x.paid
+  from public.invoices i join public.surgeries s on s.id = i.surgery_id and s.status = 'CANCELLED' join public.patients pa on pa.id = i.patient_id
+  cross join lateral (select sum(a.amount)::integer as paid from public.payment_allocations a where a.invoice_id = i.id and a.status = 'ACTIVE') x
+  where i.facility_id = p_facility_id and i.status <> 'CANCELLED' and x.paid > 0
+    and not exists (select 1 from public.refunds r where r.invoice_id = i.id and r.status = 'ORDERED')
+  order by i.issued_at;
+end;
+$$;
+comment on function public.refunds_to_order is 'Forfaits payés d''une intervention annulée, à faire rembourser (payment.cancel).';
+
+create or replace function app.dash_refunds_to_order(p_facility_id uuid)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select app.dash_task('refunds_to_order',
+    (select count(*) from public.refunds_to_order(p_facility_id))
+    -- Avances d'une admission terminée sans accouchement ici.
+    + (select count(*) from public.payments p join public.deliveries d on d.id = p.advance_delivery_id and d.status = 'CANCELLED'
+       where p.facility_id = p_facility_id and app.advance_available(p.id) > 0))
+$$;
+
+-- Décès maternel : la caisse voit avec la direction avant de solliciter la famille, quelle que soit la facture.
+create or replace function public.is_maternal_death(p_patient_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.patients p join public.deliveries d on d.patient_id = p.id and d.status <> 'CANCELLED'
+    left join public.surgeries s on s.id = d.surgery_id
+    where p.id = p_patient_id and p.status = 'DECEASED' and p.organization_id = app.current_organization_id()
+      and d.facility_id in (select app.current_facility_ids()) and app.has_permission('billing.view', d.facility_id)
+      -- Décédée pendant l'admission : sortie « décédée », au bloc, ou admission restée ouverte.
+      and (d.discharge_destination = 'DECEASED' or s.outcome_destination = 'DECEASED' or d.discharged_at is null))
+$$;
+comment on function public.is_maternal_death is 'La patiente est décédée pendant son admission en maternité (billing.view).';
+revoke all on function app.dash_refunds_to_order(uuid) from public, anon, authenticated, service_role;
+revoke all on function public.refunds_to_order(uuid), public.is_maternal_death(uuid) from public, anon;
+grant execute on function public.refunds_to_order(uuid), public.is_maternal_death(uuid) to authenticated;
+
 -- Avance déjà versée qui sera déduite de ce forfait (écran de facturation).
 create or replace function public.forfait_advance(p_surgery_id uuid default null, p_delivery_id uuid default null)
 returns integer
@@ -565,10 +694,10 @@ revoke all on function public.forfait_advance(uuid, uuid) from public, anon;
 grant execute on function public.forfait_advance(uuid, uuid) to authenticated;
 
 revoke all on function public.bill_forfait(uuid, uuid, integer, integer, integer, uuid, uuid, integer, integer, text),
-  public.take_delivery_advance(uuid, uuid, integer, integer, integer, text), public.delivery_advances(uuid), public.forfaits_to_complete(uuid),
+  public.take_delivery_advance(uuid, uuid, integer, integer, integer, text, uuid), public.delivery_advances(uuid), public.forfaits_to_complete(uuid),
   public.order_advance_refund(uuid, text) from public, anon;
 grant execute on function public.bill_forfait(uuid, uuid, integer, integer, integer, uuid, uuid, integer, integer, text),
-  public.take_delivery_advance(uuid, uuid, integer, integer, integer, text), public.delivery_advances(uuid), public.forfaits_to_complete(uuid),
+  public.take_delivery_advance(uuid, uuid, integer, integer, integer, text, uuid), public.delivery_advances(uuid), public.forfaits_to_complete(uuid),
   public.order_advance_refund(uuid, text) to authenticated;
 
 -- -----------------------------------------------------------------------------
@@ -989,3 +1118,49 @@ exception when unique_violation then
   raise exception 'Une demande de dispense vient d''être enregistrée par un autre poste.' using errcode = '22023';
 end;
 $$;
+
+-- La caisse voit qu'une intervention a été interrompue (redéfinie, sinon identique).
+drop function public.surgeries_to_bill(uuid);
+create function public.surgeries_to_bill(p_facility_id uuid)
+returns table (
+  surgery_id       uuid,
+  surgery_number   varchar,
+  status           varchar,
+  planned_start_at timestamptz,
+  patient_id       uuid,
+  patient_number   varchar,
+  patient_name     text,
+  service_id       uuid,
+  service_name     varchar,
+  unit_price       integer,
+  tax_rate         numeric,
+  service_active   boolean,
+  interrupted      boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('billing.create', p_facility_id) then
+    raise exception 'Vous n''avez pas le droit de facturer dans cet établissement.' using errcode = '42501';
+  end if;
+  return query
+  select s.id, s.surgery_number, s.status, s.planned_start_at,
+         pa.id, pa.patient_number, (pa.last_name || ' ' || pa.first_name)::text,
+         c.id, c.name, c.unit_price, c.tax_rate, c.is_active, s.aborted_reason is not null
+  from public.surgeries s
+  join public.patients pa on pa.id = s.patient_id
+  join public.surgical_procedures p on p.id = s.procedure_id
+  left join public.service_catalog c on c.id = p.service_catalog_id
+  where s.facility_id = p_facility_id
+    and s.status in ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CLOSED')
+    and not exists (select 1 from public.invoices i where i.surgery_id = s.id and i.status <> 'CANCELLED')
+  order by s.planned_start_at, s.surgery_number;
+end;
+$$;
+comment on function public.surgeries_to_bill is 'Interventions programmées dont le forfait n''est pas encore facturé (billing.create).';
+revoke all on function public.surgeries_to_bill(uuid) from public, anon;
+grant execute on function public.surgeries_to_bill(uuid) to authenticated;
