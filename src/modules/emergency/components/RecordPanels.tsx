@@ -4,11 +4,13 @@ import { useAuth } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
+import { DeathCorrectionPanel } from '@/modules/hospitalization/components/DeathCorrection'
+import { correctionMessage } from '@/modules/hospitalization/components/deathCorrectionRules'
 import { formatFullDateTime, isNoAllergy, optionalTime } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import { Notice, Section, TextAreaField, WriteError } from '@/modules/hospitalization/components/Parts'
 import { useDoctors, usePatientAdmissions, useWardServices } from '@/modules/hospitalization/hooks/useHospitalization'
 import {
-  useCares, useConfirmDeparture, useDecideOutcome, useRestartConsultation, useRevokeOutcome, useStartCare, useUpdateVisit,
+  useCares, useConfirmDeparture, useCorrectDeath, useDecideOutcome, useRestartConsultation, useRevokeOutcome, useStartCare, useUpdateVisit,
 } from '../hooks/useRecord'
 import type { Outcome, VisitRecord, VisitVersion } from '../types'
 import { visitName } from './emergencyDisplay'
@@ -188,7 +190,7 @@ export function OutcomePanel({ record, blocked, onDone, onClose }: PanelProps) {
         {confirming ? (
           <div role="group" aria-label="Confirmer le décès" className="space-y-3 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-slate-900">
             <p className="font-semibold">
-              Vous déclarez le décès de {visitName(patient)}, le {formatFullDateTime(optionalTime(diedAt) ?? '')}. Son dossier passera à « décédé » : cela ne s’annule pas ici.
+              Vous déclarez le décès de {visitName(patient)}, le {formatFullDateTime(optionalTime(diedAt) ?? '')}. Son dossier passera à « décédé ». En cas d’erreur, vous ou le médecin-chef pourrez corriger.
             </p>
             <div className="flex gap-2">
               <Button variant="module" disabled={decide.isPending || blocked} onClick={() => submit(true)}>Déclarer le décès</Button>
@@ -234,6 +236,21 @@ export function RevokePanel({ record: { visit }, blocked, onDone, onClose }: Pan
     </Section>
   )
 }
+
+/** Décès déclaré par erreur : le patient encore là est de nouveau pris en charge ; parti, on note sa vraie suite. */
+export function CorrectDeathPanel({ record: { visit }, blocked, onDone, onClose }: PanelProps) {
+  const correct = useCorrectDeath()
+  const gone = visit.status === 'CLOSED'
+  return (
+    <DeathCorrectionPanel version={visit.updated_at} blocked={blocked} pending={correct.isPending} error={correct.error} onReset={correct.reset}
+      consequence={gone ? 'Le passage reste terminé, avec la vraie suite.' : 'Le patient redevient « pris en charge » : un médecin décidera la vraie suite.'}
+      outcomes={gone ? { label: 'Vraie suite du passage', options: GONE_OUTCOMES.map((o) => ({ value: o, label: OUTCOME_LABELS[o] })) } : undefined}
+      transfer="TRANSFERRED" onClose={onClose}
+      onSubmit={({ version, reason, outcome, destination }) =>
+        correct.mutateAsync({ visit: { id: visit.id, updatedAt: version }, input: { reason, outcome, destination } }).then((r) => onDone(correctionMessage(r)))} />
+  )
+}
+const GONE_OUTCOMES: Outcome[] = ['HOME', 'TRANSFERRED', 'AGAINST_ADVICE', 'ABSCONDED']
 
 /** Le patient quitte les urgences ; jamais bloqué par un soin oublié ni par un impayé. */
 export function DeparturePanel({ record: { visit }, blocked, onDone, onClose }: PanelProps) {

@@ -165,6 +165,14 @@ export function useRecordDelivery(id: string) {
   })
 }
 
+export function useCorrectDeath(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (v: { version: string; reason: string; outcome: string; newbornId?: string }) => service.correctDeath(id, v),
+    onSuccess: invalidate,
+  })
+}
+
 export function useDischargeDelivery(id: string) {
   const invalidate = useInvalidate()
   return useMutation({

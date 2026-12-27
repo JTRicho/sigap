@@ -79,7 +79,7 @@ export interface PregnancyFlags {
 
 export type AntenatalVisit = AntenatalVisitRow & { author_name: string | null }
 export type MaternityAddendum = MaternityAddendumRow & { author_name: string | null }
-export type NewbornWithRecord = Newborn & { record: Pick<PatientRef, 'id' | 'patient_number' | 'last_name' | 'first_name'> | null }
+export type NewbornWithRecord = Newborn & { record: Pick<PatientRef, 'id' | 'patient_number' | 'last_name' | 'first_name'> | null; deathCorrectedByName?: string | null }
 
 export interface PregnancyDetail {
   pregnancy: Pregnancy
@@ -99,6 +99,7 @@ export interface DeliveryDetail {
   roomName: string | null
   admittedByName: string | null
   deliveredByName: string | null
+  deathCorrectedByName: string | null
   newborns: NewbornWithRecord[]
   addenda: MaternityAddendum[]
 }

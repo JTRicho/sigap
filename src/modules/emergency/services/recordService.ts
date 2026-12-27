@@ -1,5 +1,6 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
+import type { DeathCorrectionResult } from '@/modules/hospitalization/components/deathCorrectionRules'
 import type { UsedProduct } from '@/modules/hospitalization/services/careService'
 import type { CareType, Option, ProductSource, UnlinkedAdministration } from '@/modules/hospitalization/types'
 import type { Patient } from '@/modules/patients/types'
@@ -20,12 +21,13 @@ export async function getRecord(visitId: string): Promise<VisitRecord | null> {
     + 'carer:profiles!emergency_visits_care_started_by_fkey(display_name), '
     + 'decider:profiles!emergency_visits_outcome_by_fkey(display_name), '
     + 'leaver:profiles!emergency_visits_departed_by_fkey(display_name), '
+    + 'corrector:profiles!emergency_visits_death_corrected_by_fkey(display_name), '
     + 'canceller:profiles!emergency_visits_cancelled_by_fkey(display_name)')
     .eq('id', visitId).maybeSingle()
   if (error) throw toServiceError(error)
   if (!data) return null
-  const { patient, admission, registrar, carer, decider, leaver, canceller, ...visit } = data as unknown as Visit & {
-    patient: Patient; admission: VisitRecord['admission']; registrar: Name; carer: Name; decider: Name; leaver: Name; canceller: Name
+  const { patient, admission, registrar, carer, decider, leaver, corrector, canceller, ...visit } = data as unknown as Visit & {
+    patient: Patient; admission: VisitRecord['admission']; registrar: Name; carer: Name; decider: Name; leaver: Name; corrector: Name; canceller: Name
   }
   const [triages, consultations] = await Promise.all([
     supabase.from('emergency_triages').select('*, author:profiles!emergency_triages_triaged_by_fkey(display_name)')
@@ -42,6 +44,7 @@ export async function getRecord(visitId: string): Promise<VisitRecord | null> {
     careStartedByName: carer?.display_name ?? null,
     outcomeByName: decider?.display_name ?? null,
     departedByName: leaver?.display_name ?? null,
+    deathCorrectedByName: corrector?.display_name ?? null,
     cancelledByName: canceller?.display_name ?? null,
     triages: (triages.data as unknown as (Triage & { author: Name })[]).map(({ author, ...t }) => ({ ...t, authorName: author?.display_name ?? null })),
     consultations: (consultations.data as unknown as (VisitConsultation & { doctor: Name })[])
@@ -123,6 +126,15 @@ export async function revokeOutcome(visit: VisitVersion, reason: string): Promis
   const { data, error } = await getSupabase().rpc('revoke_emergency_outcome', { ...version(visit), p_reason: reason })
   if (error) throw toServiceError(error)
   return data as unknown as VisitResult
+}
+
+/** Décès déclaré par erreur : « outcome » seulement si le patient est déjà parti. */
+export async function correctDeath(visit: VisitVersion, input: { reason: string; outcome: string; destination: string }): Promise<DeathCorrectionResult> {
+  const { data, error } = await getSupabase().rpc('correct_emergency_death', {
+    ...version(visit), p_reason: input.reason, p_outcome: opt(input.outcome), p_destination: opt(input.destination),
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as DeathCorrectionResult
 }
 
 export async function confirmDeparture(visit: VisitVersion, at?: string): Promise<VisitResult> {
