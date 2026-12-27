@@ -48,7 +48,8 @@ export function SupplierForm({ supplier, onCancel, onSaved }: {
   const locked = approvedStatus !== null && v.status === approvedStatus
   const statusOptions = [
     ...(approvedStatus ? [{ value: approvedStatus, label: SUPPLIER_STATUS_LABELS[approvedStatus] }] : []),
-    { value: 'PENDING', label: approvedStatus ? 'À agréer (retire l’agrément)' : SUPPLIER_STATUS_LABELS.PENDING },
+    // Un agrément ne se retire pas sans motif : depuis « agréé », seulement la suspension.
+    ...(approvedStatus ? [] : [{ value: 'PENDING', label: SUPPLIER_STATUS_LABELS.PENDING }]),
     { value: 'SUSPENDED', label: SUPPLIER_STATUS_LABELS.SUSPENDED },
   ]
 
@@ -61,9 +62,9 @@ export function SupplierForm({ supplier, onCancel, onSaved }: {
         if (!problem) save.mutateAsync(v).then(onSaved, () => undefined)
       }}>
       <div className="grid gap-3 sm:grid-cols-3">
-        <TextField label="Raison sociale" className="sm:col-span-2" value={v.name} maxLength={150} disabled={busy}
+        <TextField label="Raison sociale" className="sm:col-span-2" value={v.name} maxLength={150} disabled={busy || locked}
           onChange={(e) => set('name', e.target.value)} />
-        <SelectField label="Catégorie" value={v.supplierType} disabled={busy} placeholder="— choisir —"
+        <SelectField label="Catégorie" value={v.supplierType} disabled={busy || locked} placeholder="— choisir —"
           options={Object.entries(SUPPLIER_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
           onChange={(e) => set('supplierType', (e.target.value || 'OTHER') as SupplierType)} />
         <SelectField label="Statut" value={v.status} disabled={busy} placeholder="— choisir —"
@@ -77,7 +78,7 @@ export function SupplierForm({ supplier, onCancel, onSaved }: {
           <TextField label="Motif de la suspension" className="sm:col-span-3" value={v.statusReason} maxLength={300}
             disabled={busy} onChange={(e) => set('statusReason', e.target.value)} />
         )}
-        <TextField label="IFU (facultatif)" value={v.taxId} maxLength={30} disabled={busy} onChange={(e) => set('taxId', e.target.value)} />
+        <TextField label="IFU (facultatif)" value={v.taxId} maxLength={30} disabled={busy || locked} onChange={(e) => set('taxId', e.target.value)} />
         <TextField label="Téléphone" value={v.phone} maxLength={30} disabled={busy} onChange={(e) => set('phone', e.target.value)} />
         <TextField label="Courriel" type="email" value={v.email} maxLength={150} disabled={busy} onChange={(e) => set('email', e.target.value)} />
         <TextField label="Adresse" className="sm:col-span-3" value={v.address} maxLength={300} disabled={busy}
@@ -90,7 +91,7 @@ export function SupplierForm({ supplier, onCancel, onSaved }: {
       <p className="text-xs text-slate-600">
         Le médecin-chef agrée le fournisseur (numéro d’agrément et date de fin), puis le directeur donne son accord.
         Seul un fournisseur agréé par les deux, dont l’agrément est encore valable, peut livrer.
-        {locked && ' Pour changer le numéro ou la date, demandez au médecin-chef de renouveler l’agrément.'}
+        {locked && ' L’agrément porte sur cette société : la raison sociale, la catégorie et l’IFU ne changent pas. Pour changer le numéro ou la date, demandez au médecin-chef de renouveler l’agrément. Pour retirer l’agrément, suspendez le fournisseur en indiquant pourquoi.'}
       </p>
       {(error ?? save.error?.message) && (
         <p role="alert" className="text-sm text-red-800">

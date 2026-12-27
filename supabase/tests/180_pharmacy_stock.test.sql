@@ -450,7 +450,7 @@ update public.pharmacy_suppliers set authorization_expires_on = pg_temp.today() 
 set local role authenticated;
 select throws_ok($$select pg_temp.receive(jsonb_build_array(pg_temp.line('FER-FOL', 'FER-T2', pg_temp.today() + 300, 50)),
                                           'FT-2', null, 'Fournisseur Test')$$,
-                 '22023', format('Le justificatif d''habilitation du fournisseur Fournisseur Test a expiré le %s : mettez-le à jour avant de recevoir sa livraison.',
+                 '22023', format('L''agrément du fournisseur Fournisseur Test a expiré le %s : le médecin-chef doit le renouveler, puis le directeur le confirmer.',
                                  to_char(pg_temp.today() - 1, 'DD/MM/YYYY')),
                  'habilitation expirée : livraison refusée');
 

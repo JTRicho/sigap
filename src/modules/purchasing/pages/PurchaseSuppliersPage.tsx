@@ -15,8 +15,8 @@ function StatusCell({ supplier: s, today }: { supplier: SupplierRow; today: stri
     return <><Badge tone="red">Suspendu</Badge>{s.status_reason && <div className="text-xs text-slate-600">{s.status_reason}</div>}</>
   }
   if (!s.supplies_health_products) return <Badge tone="green">Actif</Badge>
-  if (s.status === 'TO_CONFIRM') return <Badge tone="amber">Agrément en attente du directeur</Badge>
-  if (s.status !== 'APPROVED') return <Badge tone="amber">À agréer (médecin-chef, puis directeur)</Badge>
+  if (s.status === 'TO_CONFIRM') return <Badge tone="amber">Agrément en attente de la direction</Badge>
+  if (s.status !== 'APPROVED') return <Badge tone="amber">À agréer (médecin-chef, puis direction)</Badge>
   if (s.authorization_expires_on && s.authorization_expires_on < today) {
     return <><Badge tone="red">Agrément expiré</Badge><div className="text-xs text-slate-600">depuis le {formatDate(s.authorization_expires_on)}</div></>
   }

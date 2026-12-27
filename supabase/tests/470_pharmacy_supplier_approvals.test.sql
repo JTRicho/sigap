@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(56);
+select plan(61);
 
 create function pg_temp.today() returns date language sql as $$
   select app.org_today('00000000-0000-4000-8000-000000000001')
@@ -144,6 +144,11 @@ select throws_ok($$select public.approve_pharmacy_supplier((pg_temp.sup('Fournis
 select throws_ok($$select public.decide_pharmacy_supplier((pg_temp.sup('Fournisseur Agrément')).id, false, '  ',
                      (pg_temp.sup('Fournisseur Agrément')).updated_at)$$,
                  '22023', 'Indiquez pourquoi vous renvoyez le dossier.', 'renvoi motivé');
+select throws_ok($$select public.decide_pharmacy_supplier((pg_temp.sup('Fournisseur Agrément')).id, false, repeat('x', 271),
+                     (pg_temp.sup('Fournisseur Agrément')).updated_at)$$,
+                 '22023', null, 'motif de renvoi trop long : message clair, pas d''erreur brute');
+select throws_ok($$select public.decide_pharmacy_supplier((pg_temp.sup('Fournisseur Agrément')).id, true)$$,
+                 '22023', 'Version de la fiche manquante : rechargez le fournisseur.', 'version obligatoire');
 select throws_ok($$select public.decide_pharmacy_supplier((pg_temp.sup('Fournisseur Agrément')).id, null, null,
                      (pg_temp.sup('Fournisseur Agrément')).updated_at)$$,
                  '22023', 'Confirmez l''agrément ou renvoyez le dossier.', 'décision obligatoire');
@@ -216,10 +221,26 @@ select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select throws_ok($$select public.suspend_pharmacy_supplier((pg_temp.sup('Grossiste Démo (fictif)')).id, 'Test', now())$$,
                  '42501', 'Vous n''avez pas le droit de suspendre un fournisseur de la pharmacie.', 'un médecin ne suspend pas');
 select pg_temp.login('00000000-0000-4000-8000-000000001015');
+select throws_ok($$select public.save_pharmacy_supplier((pg_temp.sup('Grossiste Démo (fictif)')).id, 'Grossiste Démo (fictif)', 'WHOLESALER',
+                     'PENDING', 'AGR-DEMO-2026-01 (fictif)', (pg_temp.sup('Grossiste Démo (fictif)')).authorization_expires_on,
+                     p_expected_updated_at => (pg_temp.sup('Grossiste Démo (fictif)')).updated_at)$$,
+                 '22023', 'Un agrément ne se retire pas sans motif : suspendez le fournisseur en indiquant pourquoi.',
+                 'le pharmacien ne retire pas un agrément sans motif');
+select throws_ok($$select public.save_pharmacy_supplier((pg_temp.sup('Grossiste Démo (fictif)')).id, 'Autre Société SARL', 'WHOLESALER',
+                     'APPROVED', 'AGR-DEMO-2026-01 (fictif)', (pg_temp.sup('Grossiste Démo (fictif)')).authorization_expires_on,
+                     p_phone => '+229 00 00 00 00', p_contact_name => 'M. Représentant Démo',
+                     p_expected_updated_at => (pg_temp.sup('Grossiste Démo (fictif)')).updated_at)$$,
+                 '22023', 'La raison sociale, la catégorie et l''IFU d''un fournisseur agréé ne changent pas : pour une autre société, créez une autre fiche ; pour une erreur, suspendez-le puis faites-le agréer de nouveau.',
+                 'ni ne change la société sous l''agrément');
+select throws_ok($$select public.save_pharmacy_supplier((pg_temp.sup('Grossiste Démo (fictif)')).id, 'Grossiste Démo (fictif)', 'WHOLESALER',
+                     'APPROVED', 'AGR-DEMO-2026-01 (fictif)', (pg_temp.sup('Grossiste Démo (fictif)')).authorization_expires_on,
+                     p_tax_id => '9999999999', p_expected_updated_at => (pg_temp.sup('Grossiste Démo (fictif)')).updated_at)$$,
+                 '22023', 'La raison sociale, la catégorie et l''IFU d''un fournisseur agréé ne changent pas : pour une autre société, créez une autre fiche ; pour une erreur, suspendez-le puis faites-le agréer de nouveau.',
+                 'ni son IFU');
 select lives_ok($$select public.save_pharmacy_supplier((pg_temp.sup('Grossiste Démo (fictif)')).id, 'Grossiste Démo (fictif)', 'WHOLESALER',
-                    'PENDING', 'AGR-DEMO-2026-01 (fictif)', (pg_temp.sup('Grossiste Démo (fictif)')).authorization_expires_on,
-                    p_expected_updated_at => (pg_temp.sup('Grossiste Démo (fictif)')).updated_at)$$,
-                'le pharmacien retire l''agrément (« à agréer »)');
+                    'SUSPENDED', 'AGR-DEMO-2026-01 (fictif)', (pg_temp.sup('Grossiste Démo (fictif)')).authorization_expires_on,
+                    'Lots non conformes', p_expected_updated_at => (pg_temp.sup('Grossiste Démo (fictif)')).updated_at)$$,
+                'le pharmacien suspend, avec un motif');
 select is(((pg_temp.sup('Grossiste Démo (fictif)')).first_approved_by, (pg_temp.sup('Grossiste Démo (fictif)')).approved_by)::text,
           '(,)', 'les deux accords tombent');
 

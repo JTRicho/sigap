@@ -40,11 +40,24 @@ alter table public.pharmacy_suppliers drop constraint pharmacy_suppliers_status_
 alter table public.pharmacy_suppliers add constraint pharmacy_suppliers_status_check
   check (status in ('APPROVED', 'TO_CONFIRM', 'PENDING', 'SUSPENDED'));
 
--- Les agréments donnés par le pharmacien seul sont à refaire.
-update public.pharmacy_suppliers
-   set status = 'PENDING', approved_by = null, approved_at = null,
-       status_reason = 'Agrément à refaire : le médecin-chef agrée, puis le directeur confirme.'
- where supplies_health_products and status = 'APPROVED';
+-- Les agréments donnés par le pharmacien seul sont à refaire (un événement par fiche, comme tout
+-- changement de statut).
+do $$
+declare
+  r record;
+begin
+  for r in
+    update public.pharmacy_suppliers
+       set status = 'PENDING', approved_by = null, approved_at = null,
+           status_reason = 'Agrément à refaire : le médecin-chef agrée, puis le directeur confirme.'
+     where supplies_health_products and status = 'APPROVED'
+    returning id, organization_id
+  loop
+    perform app.emit_event('pharmacy.supplier_status_changed', 'pharmacy_supplier', r.id, null,
+                           jsonb_build_object('status', 'PENDING'), r.organization_id);
+  end loop;
+end;
+$$;
 update public.pharmacy_suppliers
    set approved_by = null, approved_at = null
  where supplies_health_products and status in ('PENDING', 'SUSPENDED') and approved_by is not null;
@@ -107,7 +120,10 @@ begin
   if not v_row.supplies_health_products then
     raise exception 'Ce fournisseur est tenu par les achats : il ne livre pas de produits de santé.' using errcode = '42501';
   end if;
-  if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
+  if p_expected_updated_at is null then
+    raise exception 'Version de la fiche manquante : rechargez le fournisseur.' using errcode = '22023';
+  end if;
+  if v_row.updated_at <> p_expected_updated_at then
     raise exception 'Ce fournisseur a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
   end if;
   return v_row;
@@ -198,11 +214,20 @@ begin
   if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
     raise exception 'Ce fournisseur a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
   end if;
-  -- Agréé ou en attente du directeur : le pharmacien garde ce statut, ou retire l'agrément.
+  -- Agréé ou en attente du directeur : le pharmacien garde ce statut, ou suspend (avec un motif).
   if p_status in ('APPROVED', 'TO_CONFIRM') and p_status <> v_row.status then
     raise exception 'Le pharmacien n''agrée pas : le médecin-chef agrée, puis le directeur confirme.' using errcode = '42501';
   end if;
+  if v_row.status in ('APPROVED', 'TO_CONFIRM') and p_status = 'PENDING' then
+    raise exception 'Un agrément ne se retire pas sans motif : suspendez le fournisseur en indiquant pourquoi.' using errcode = '22023';
+  end if;
   v_keeps := p_status in ('APPROVED', 'TO_CONFIRM');
+  -- L'agrément porte sur une société : raison sociale, catégorie et IFU ne changent pas sous lui.
+  if v_keeps and (v_name is distinct from v_row.name or p_supplier_type is distinct from v_row.supplier_type
+                  or app.optional_text(p_tax_id, 30, 'Numéro IFU') is distinct from v_row.tax_id) then
+    raise exception 'La raison sociale, la catégorie et l''IFU d''un fournisseur agréé ne changent pas : pour une autre société, créez une autre fiche ; pour une erreur, suspendez-le puis faites-le agréer de nouveau.'
+      using errcode = '22023';
+  end if;
   v_old := v_row.status;
   if v_keeps and (v_auth is distinct from v_row.authorization_reference
                   or p_authorization_expires_on is distinct from v_row.authorization_expires_on) then
@@ -309,7 +334,8 @@ declare
   v_org    uuid := app.check_pharmacy_supplier_right(array['pharmacy.supplier_confirm'],
                      'Vous n''avez pas le droit de donner le second accord aux fournisseurs de la pharmacie (directeur).');
   v_row    public.pharmacy_suppliers := app.lock_health_supplier(v_org, p_id, p_expected_updated_at);
-  v_reason text := app.optional_text(p_reason, 300, 'Motif');
+  -- 300 caractères en tout avec « Renvoyé par le directeur : ».
+  v_reason text := app.optional_text(p_reason, 270, 'Motif');
 begin
   if v_row.status <> 'TO_CONFIRM' then
     raise exception 'Ce fournisseur n''attend pas le second accord : le médecin-chef doit d''abord l''agréer.'
@@ -507,7 +533,7 @@ begin
       using errcode = '22023';
   end if;
   if v_supplier.authorization_expires_on < v_today then
-    raise exception 'Le justificatif d''habilitation du fournisseur % a expiré le % : mettez-le à jour avant de recevoir sa livraison.',
+    raise exception 'L''agrément du fournisseur % a expiré le % : le médecin-chef doit le renouveler, puis le directeur le confirmer.',
       v_supplier.name, to_char(v_supplier.authorization_expires_on, 'DD/MM/YYYY') using errcode = '22023';
   end if;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' then
@@ -698,3 +724,21 @@ end;
 $$;
 comment on function public.record_pharmacy_receipt is
   'Enregistre une livraison d''un fournisseur agréé, justifiée par une pièce : lots, dates, quantités, coûts (pharmacy.receive).';
+
+
+-- La pharmacie ne reçoit jamais d'un fournisseur « autres achats » (message à jour des deux accords).
+create or replace function app.check_pharmacy_receipt_supplier()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.pharmacy_suppliers s
+                 where s.id = new.supplier_id and s.supplies_health_products) then
+    raise exception 'Ce fournisseur ne livre pas de produits de santé : le pharmacien doit d''abord l''ajouter à ses fournisseurs, puis le médecin-chef l''agréer et le directeur confirmer.'
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_pharmacy_receipt_supplier() from public;

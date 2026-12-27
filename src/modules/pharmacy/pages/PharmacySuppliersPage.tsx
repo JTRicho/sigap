@@ -8,6 +8,7 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { Badge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
+import { SupplierApprovalsNotice } from '../components/SupplierApprovalsNotice'
 import { SupplierForm } from '../components/SupplierForm'
 import { checkApproval } from '../components/pharmacyChecks'
 import { canDeliver, SUPPLIER_STATUS_LABELS, SUPPLIER_TYPE_LABELS } from '../components/pharmacyDisplay'
@@ -76,8 +77,8 @@ function ApproveForm({ supplier: s, onDone }: { supplier: SupplierWithApprovers;
           onChange={(e) => setExpiresOn(e.target.value)} />
       </div>
       <p className="text-xs text-slate-600">
-        {renewal ? 'Le renouvellement remplace l’agrément en cours : le fournisseur ne livre plus jusqu’à l’accord du directeur. '
-          : 'Le fournisseur pourra livrer après l’accord du directeur. '}
+        {renewal ? 'Le renouvellement remplace l’agrément en cours : le fournisseur ne livre plus jusqu’à l’accord de la direction. '
+          : 'Le fournisseur pourra livrer après l’accord de la direction. '}
         Agréer engage votre nom.
       </p>
       {(error ?? approve.error?.message) && (
@@ -108,11 +109,15 @@ function DecideForm({ supplier: s, onDone }: { supplier: SupplierWithApprovers; 
   return (
     <div role="group" aria-label={`Second accord pour ${s.name}`} className="space-y-2 rounded-sm border border-slate-200 bg-slate-50 p-3">
       <p className="text-sm">
+        <strong>{s.name}</strong> ({SUPPLIER_TYPE_LABELS[s.supplier_type] ?? s.supplier_type}
+        {s.tax_id ? `, IFU ${s.tax_id}` : ', IFU non renseigné'}{s.address ? `, ${s.address}` : ''}).
+      </p>
+      <p className="text-sm">
         Agrément n° <strong>{s.authorization_reference}</strong>, valable jusqu’au {formatDate(s.authorization_expires_on ?? '')},
         donné par {s.first_approver_name ?? 'le médecin-chef'}.
       </p>
       {returning && (
-        <TextField label="Motif du renvoi" value={reason} maxLength={250} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+        <TextField label="Motif du renvoi" value={reason} maxLength={270} disabled={busy} onChange={(e) => setReason(e.target.value)} />
       )}
       {(error ?? decide.error?.message) && (
         <p role="alert" className="text-sm text-red-800">{error ?? decide.error?.message}{!error && conflictHint(decide.error)}</p>
@@ -183,10 +188,10 @@ function ApprovalCell({ supplier: s }: { supplier: SupplierWithApprovers }) {
       {proposed && s.authorization_reference && <span className="text-xs text-slate-600"> (proposé)</span>}
       {s.authorization_expires_on && <div className="text-xs text-slate-600">valable jusqu’au {formatDate(s.authorization_expires_on)}</div>}
       {s.first_approved_at && (
-        <div className="text-xs text-slate-600">1er accord : {s.first_approver_name ?? 'médecin-chef'}, le {formatTimestampDate(s.first_approved_at)}</div>
+        <div className="text-xs text-slate-600">Accord du médecin-chef : {s.first_approver_name ?? '—'}, le {formatTimestampDate(s.first_approved_at)}</div>
       )}
       {s.approved_at && (
-        <div className="text-xs text-slate-600">2d accord : {s.approver_name ?? 'directeur'}, le {formatTimestampDate(s.approved_at)}</div>
+        <div className="text-xs text-slate-600">Accord de la direction : {s.approver_name ?? '—'}, le {formatTimestampDate(s.approved_at)}</div>
       )}
     </>
   )
@@ -217,18 +222,12 @@ export function PharmacySuppliersPage() {
 
   const mayApprove = (s: SupplierWithApprovers) => canApprove && s.status !== 'SUSPENDED'
   const mayDecide = (s: SupplierWithApprovers) => canConfirm && s.status === 'TO_CONFIRM' && s.first_approved_by !== me
-  const waiting = (suppliers.data ?? []).filter((s) => (canApprove && s.status === 'PENDING') || mayDecide(s))
 
   return (
     <ModulePage color="pharmacy" icon="pill" title="Pharmacie : fournisseurs">
       <PharmacyNav />
+      <SupplierApprovalsNotice />
       <div className="space-y-4">
-        {waiting.length > 0 && (
-          <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            {waiting.length === 1 ? '1 fournisseur attend votre accord' : `${waiting.length} fournisseurs attendent votre accord`} :
-            {' '}{waiting.map((s) => s.name).join(', ')}.
-          </p>
-        )}
         {canEdit && !busy && (
           <div className="flex flex-wrap gap-2">
             <Button variant="module" icon="plus" onClick={() => setEditing('new')}>Nouveau fournisseur</Button>
@@ -295,6 +294,9 @@ export function PharmacySuppliersPage() {
                           )}
                           {canConfirm && s.status === 'TO_CONFIRM' && s.first_approved_by === me && (
                             <span className="text-xs text-slate-600">Vous avez donné le premier accord : le second vient d’une autre personne.</span>
+                          )}
+                          {!canEdit && (canApprove || canConfirm) && s.status === 'SUSPENDED' && (
+                            <span className="text-xs text-slate-600">Seul le pharmacien peut lever la suspension ; l’agrément sera ensuite à redonner.</span>
                           )}
                           {!canEdit && (canApprove || canConfirm) && s.status !== 'SUSPENDED' && (
                             <Button variant="outline" aria-label={`Suspendre ${s.name}`} onClick={() => setAction({ id: s.id, kind: 'suspend' })}>Suspendre</Button>
