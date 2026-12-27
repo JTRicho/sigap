@@ -60,7 +60,8 @@ export async function getSurgery(id: string): Promise<SurgeryDetail | null> {
       + 'procedure:surgical_procedures(code, name, specialty, is_caesarean, default_duration_minutes), room:operating_rooms(name), '
       + 'requester:profiles!surgeries_requested_by_fkey(display_name), surgeon:profiles!surgeries_surgeon_id_fkey(display_name), '
       + 'anesthetist:profiles!surgeries_anesthetist_id_fkey(display_name), '
-      + 'canceller:profiles!surgeries_cancelled_by_fkey(display_name)').eq('id', id).maybeSingle(),
+      + 'canceller:profiles!surgeries_cancelled_by_fkey(display_name), '
+      + 'corrector:profiles!surgeries_death_corrected_by_fkey(display_name)').eq('id', id).maybeSingle(),
     supabase.from('surgery_team_members').select('*, member:profiles!surgery_team_members_user_id_fkey(display_name)')
       .eq('surgery_id', id).order('team_role'),
     supabase.from('anesthesia_assessments')
@@ -74,7 +75,7 @@ export async function getSurgery(id: string): Promise<SurgeryDetail | null> {
   ])
   for (const r of [surgery, team, assessments, checks, anesthesia, report, addenda]) if (r.error) throw toServiceError(r.error)
   if (!surgery.data) return null
-  const { patient, procedure, room, requester, surgeon, anesthetist, canceller, ...row } = surgery.data as unknown as Surgery & {
+  const { patient, procedure, room, requester, surgeon, anesthetist, canceller, corrector, ...row } = surgery.data as unknown as Surgery & {
     patient: PatientRef | null
     procedure: SurgeryDetail['procedure']
     room: { name: string } | null
@@ -82,6 +83,7 @@ export async function getSurgery(id: string): Promise<SurgeryDetail | null> {
     surgeon: Name
     anesthetist: Name
     canceller: Name
+    corrector: Name
   }
   return {
     surgery: row,
@@ -92,6 +94,7 @@ export async function getSurgery(id: string): Promise<SurgeryDetail | null> {
     surgeonName: surgeon?.display_name ?? null,
     anesthetistName: anesthetist?.display_name ?? null,
     cancelledByName: canceller?.display_name ?? null,
+    deathCorrectedByName: corrector?.display_name ?? null,
     team: (team.data as unknown as (TeamMember & { member: Name })[]).map(({ member, ...m }) => ({
       ...m, name: member?.display_name ?? m.external_name ?? '—',
     })),
@@ -227,6 +230,14 @@ export async function completeSafetyCheck(id: string, phase: SafetyPhase, items:
 export async function recordTime(id: string, event: TimeEvent, at?: string, destination?: Destination): Promise<void> {
   const { error } = await getSupabase().rpc('record_surgery_time', {
     p_surgery_id: id, p_event: event, p_at: at, p_destination: destination,
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** Décès déclaré par erreur : la vraie destination remplace « décédé », le dossier du patient redevient actif. */
+export async function correctDeath(id: string, reason: string, destination: Destination): Promise<void> {
+  const { error } = await getSupabase().rpc('correct_surgery_death', {
+    p_surgery_id: id, p_reason: reason, p_destination: destination,
   })
   if (error) throw toServiceError(error)
 }

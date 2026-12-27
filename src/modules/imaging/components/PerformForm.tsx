@@ -103,7 +103,7 @@ export function PerformForm({ item, patientId, facilityId, patientLine, onCancel
               {SIDES.map((s) => (
                 <label key={s} className="flex min-h-9 items-center gap-1.5">
                   <input type="radio" name={`done-side-${item.id}`} className="size-4 accent-(--mod)" checked={side === s} onChange={() => setSide(s)} />
-                  {SIDE_LABELS[s]}
+                  <span className="inline-block first-letter:uppercase">{SIDE_LABELS[s]}</span>
                 </label>
               ))}
             </div>

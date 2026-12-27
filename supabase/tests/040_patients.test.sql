@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(41);
+select plan(45);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -211,6 +211,23 @@ select is(
   (select array_agg(distinct payload::text) from public.domain_events where entity_type = 'patient'),
   array['{}'], 'les événements patient ne contiennent aucune donnée nominative'
 );
+
+-- Majuscules : noms de personnes, titres et libellés
+reset role;
+select is((select array_agg(app.capitalize_person(x) order by n)
+           from unnest(array['n''dri', 'd’almeida', 'jean-paul', 'kossi de souza', 'KONÉ']) with ordinality as t (x, n)),
+          array['N''Dri', 'D’Almeida', 'Jean-Paul', 'Kossi de Souza', 'KONÉ'], 'majuscule à chaque mot, aussi après l''apostrophe');
+select is((select array_agg(app.capitalize_first(x) order by n)
+           from unnest(array['élévation', 'anti-HBs', 'pH', 'hCG', '5-HT']) with ordinality as t (x, n)),
+          array['Élévation', 'Anti-HBs', 'pH', 'hCG', '5-HT'], 'première lettre en majuscule, sigles intacts');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select lives_ok($$select public.create_patient(p_facility_id => '00000000-0000-4000-8000-000000000101', p_last_name => 'n''guessan',
+                    p_first_name => 'n''dri marie-ange', p_gender => 'F', p_birth_date => '1990-01-01', p_occupation => 'couturière',
+                    p_contact_name => 'koffi d''almeida', p_contact_relationship => 'frère')$$, 'patiente au nom à apostrophe');
+select is((select p.last_name || '|' || p.first_name || '|' || p.occupation || '|' || c.name || '|' || c.relationship
+           from public.patients p join public.patient_contacts c on c.patient_id = p.id where p.last_name = 'N''GUESSAN'),
+          'N''GUESSAN|N''Dri Marie-Ange|Couturière|Koffi D''Almeida|Frère', 'nom, profession et personne à prévenir en majuscules');
 
 select * from finish();
 rollback;

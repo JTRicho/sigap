@@ -122,7 +122,7 @@ select is((select patient_id from public.call_next_ticket(pg_temp.qid('VITALS'))
           'rappeler « suivant » renvoie le patient déjà appelé (pas de double appel)');
 select is((select called_by_name from public.queue_board('00000000-0000-4000-8000-000000000101')
            where patient_id = pg_temp.pid('AGOSSOU')),
-          'Koffi Aide-soignant', 'le tableau indique qui a appelé le patient');
+          'Koffi Aide-Soignant', 'le tableau indique qui a appelé le patient');
 select lives_ok(
   $$select public.start_ticket(t.id), public.complete_ticket(t.id)
     from public.queue_tickets t where t.patient_id = pg_temp.pid('AGOSSOU') and t.status = 'CALLED'$$,
