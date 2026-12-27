@@ -36,6 +36,8 @@ export function AppShell({ notice, beforeSignOut: BeforeSignOut }: AppShellProps
   const modules = visibleModules(user?.permissions ?? [], user?.roleCodes)
   const inHr = pathname.startsWith('/personnel')
   const inOwnSpace = inHr && (!can(HR_PERMISSIONS) || OWN_SCREENS.includes(pathname))
+  // Le détail d'une demande s'ouvre sous l'adresse de la pharmacie ou des achats, même pour qui n'a pas ces tuiles.
+  const onOwnRequest = /^\/(pharmacie|achats)\//.test(pathname) && !modules.some((m) => pathname.startsWith(m.path))
   const userId = user?.userId ?? 'anonyme'
 
   function handleSignOut() {
@@ -73,7 +75,7 @@ export function AppShell({ notice, beforeSignOut: BeforeSignOut }: AppShellProps
                   shortLabel={m.shortLabel}
                   icon={m.icon}
                   activeColor={moduleColorVar(m.color)}
-                  active={m.key === 'hr' ? inHr && !inOwnSpace : undefined}
+                  active={m.key === 'hr' ? inHr && !inOwnSpace : m.key === 'requests' && onOwnRequest ? true : undefined}
                 />
               ))}
               <OpenRecordTabs />

@@ -1,5 +1,5 @@
 export const REQUEST_STATUS_LABELS: Record<string, string> = {
-  TO_PRICE: 'À chiffrer',
+  TO_PRICE: 'Prix à indiquer',
   SUBMITTED: 'À valider',
   CHANGES_REQUESTED: 'À revoir par le demandeur',
   APPROVED: 'Validée',
@@ -46,7 +46,7 @@ export function formatFcfa(amount: number): string {
 
 /** Total d'une demande ; un prix vaut au moins 1 FCFA, donc zéro veut dire « pas encore chiffrée ». */
 export function requestTotal(r: { estimated_total: number }): string {
-  return r.estimated_total > 0 ? formatFcfa(r.estimated_total) : 'Pas encore chiffrée'
+  return r.estimated_total > 0 ? formatFcfa(r.estimated_total) : 'Pas encore de prix'
 }
 
 /** Délai de paiement en toutes lettres. */

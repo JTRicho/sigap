@@ -21,7 +21,7 @@ export function NewRequestPage() {
       <div className="max-w-5xl space-y-4">
         <div className="space-y-1">
           <SelectField label="Type de demande" className="max-w-xl" value={type?.value ?? ''}
-            placeholder={types.length > 1 ? '— choisir —' : undefined}
+            placeholder={types.length > 1 ? '— choisir —' : null}
             options={types.map((t) => ({ value: t.value, label: t.label }))}
             onChange={(e) => setParams(e.target.value ? { type: e.target.value } : {}, { replace: true })} />
           <p className="text-sm text-slate-700">{type ? type.hint : 'Choisissez d’abord ce que vous demandez : le formulaire s’affichera ici.'}</p>

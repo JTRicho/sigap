@@ -45,7 +45,7 @@ export function PurchaseRequestsPage() {
   const rows = view === 'TO_DECIDE' ? list.data?.filter((r) => canDecide(r, me)) : list.data
   const views: { value: RequestView; label: string }[] = [
     ...(decider ? [{ value: 'TO_DECIDE' as const, label: 'À valider par moi' }] : []),
-    ...(canPrice ? [{ value: 'TO_PRICE' as const, label: 'À chiffrer' }] : []),
+    ...(canPrice ? [{ value: 'TO_PRICE' as const, label: 'Prix à indiquer' }] : []),
     { value: 'OPEN', label: 'En cours' },
     { value: 'ENDED', label: 'Terminées' },
   ]
