@@ -27,6 +27,14 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
   const original = await importOriginal<typeof import('@/modules/patients/services/patientService')>()
   return { ...original, getPatient: vi.fn() }
 })
+vi.mock('./services/normalizationService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/normalizationService')>()
+  return {
+    ...original,
+    getNormalization: vi.fn(async () => ({ enabled: false, environment: 'TEST', tax_id: null, sale: null, credit_note: null })),
+    listNormalizationsToDo: vi.fn(async () => []),
+  }
+})
 vi.mock('./services/cashService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/cashService')>()
   return {
@@ -58,6 +66,15 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listEmergenciesToCheck: vi.fn(),
     cancelUnpaidInvoice: vi.fn(),
     quoteInvoice: vi.fn(),
+    getForfaitAdvance: vi.fn(),
+    billForfait: vi.fn(),
+    listForfaitsToComplete: vi.fn(),
+    listDeliveryAdvances: vi.fn(),
+    takeDeliveryAdvance: vi.fn(),
+    listRefunds: vi.fn(),
+    orderRefund: vi.fn(),
+    payRefund: vi.fn(),
+    getPatientDue: vi.fn(),
   }
 })
 vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
@@ -153,6 +170,10 @@ beforeEach(() => {
   service.listStaysToCheck.mockResolvedValue([])
   service.listEmergenciesToBill.mockResolvedValue([])
   service.listEmergenciesToCheck.mockResolvedValue([])
+  service.getForfaitAdvance.mockResolvedValue(0)
+  service.listForfaitsToComplete.mockResolvedValue([])
+  service.listDeliveryAdvances.mockResolvedValue([])
+  service.listRefunds.mockResolvedValue([])
 })
 
 describe('session de caisse', () => {
@@ -172,10 +193,10 @@ describe('session de caisse', () => {
     service.listSessionPayments.mockResolvedValue([
       { id: 'y1', payment_number: 'PAY-2026-000001', amount: 7000, status: 'COMPLETED', paid_at: '2026-12-13T08:00:00Z', received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null,
         method_name: 'Espèces', method_type: 'CASH', patient_name: 'DOSSOU Jean-Marc', invoice_id: 'i1',
-        invoice_number: 'FAC-2026-000001' },
+        invoice_number: 'FAC-2026-000001', invoice_cancelled: false, refund_ordered: false },
       { id: 'y2', payment_number: 'PAY-2026-000002', amount: 3000, status: 'COMPLETED', paid_at: '2026-12-13T08:10:00Z', received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null,
         method_name: 'MTN Mobile Money', method_type: 'MOBILE_MONEY', patient_name: 'AGOSSOU Rachidatou', invoice_id: 'i2',
-        invoice_number: 'FAC-2026-000002' },
+        invoice_number: 'FAC-2026-000002', invoice_cancelled: false, refund_ordered: false },
     ])
     service.closeSession.mockResolvedValue({ ...SESSION, status: 'CLOSED', cash_difference: -500 })
     renderAt('/caisse')
@@ -203,7 +224,7 @@ describe('session de caisse', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la sortie' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Indiquez qui reçoit')
     await userEvent.type(screen.getByLabelText('Personne qui reçoit les espèces'), 'Mme Koffi')
-    treasury.listSessionPayouts.mockResolvedValueOnce([{ id: 'pf1', kind: 'SUPPLIER', payment_number: 'PF-2026-000001', supplier_name: 'Papeterie Démo', beneficiary: 'Mme Koffi', amount: 4000, invoices: 'F-88', paid_at: '2026-12-13T09:00:00Z', paid_by_name: 'Awa', status: 'PAID', end_reason: null }])
+    treasury.listSessionPayouts.mockResolvedValueOnce([{ id: 'pf1', kind: 'SUPPLIER', payment_number: 'PF-2026-000001', supplier_name: 'Papeterie Démo', beneficiary: 'Mme Koffi', amount: 4000, invoices: 'F-88', paid_at: '2026-12-13T09:00:00Z', paid_by_name: 'Awa', status: 'PAID', end_reason: null, method_type: 'CASH', method_name: 'Espèces', reference: null }])
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la sortie' }))
     expect(treasury.payOutCash).toHaveBeenCalledWith({ id: 'pf1', kind: 'SUPPLIER', receivedBy: 'Mme Koffi' }, expect.anything())
     // Le bon a quitté la liste, mais la consigne et son impression restent.
@@ -389,7 +410,7 @@ describe('reçu', () => {
                  prior_authorization_number: 'BPC-1' },
       items: [{ id: 'l1', line_number: 1, description: 'Consultation générale', quantity: 1, line_total: 6000,
                 coverage_rate: 80, patient_amount: 1200 }],
-      patient: null, issuedByName: null, waivedAmount: 0,
+      patient: null, issuedByName: null, payments: [], waivedAmount: 0,
       payment: { payment_number: 'PAY-2026-000001', amount: 1200, amount_received: 2000, change_given: 800,
                  reference: null, method_name: 'Espèces', status: 'COMPLETED' },
     } as unknown as Receipt)
@@ -412,7 +433,7 @@ describe('reçu', () => {
       invoice: { id: 'i2', invoice_number: 'FAC-2026-000002', issued_at: '2026-12-13T08:00:00Z', status: 'PAID',
                  total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 6000, patient_amount: 0,
                  prior_authorization_number: null },
-      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+      items: [], patient: null, issuedByName: null, payments: [], waivedAmount: 0, payment: null,
     } as unknown as Receipt)
     renderAt('/caisse/recu/i2')
     expect(await screen.findByText('Prise en charge 100 % — à la charge de Groupe Prévoyance Santé')).toBeInTheDocument()
@@ -425,7 +446,7 @@ describe('reçu', () => {
       invoice: { id: 'i2', invoice_number: 'FAC-2026-000002', issued_at: '2026-12-13T08:00:00Z', status: 'PAID',
                  total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 6000, patient_amount: 0,
                  prior_authorization_number: null },
-      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+      items: [], patient: null, issuedByName: null, payments: [], waivedAmount: 0, payment: null,
     } as unknown as Receipt
     service.getReceipt.mockResolvedValueOnce(receipt).mockResolvedValue(
       { ...receipt, invoice: { ...receipt.invoice, prior_authorization_number: 'BPC-77' } } as Receipt)
@@ -447,7 +468,7 @@ describe('reçu', () => {
       invoice: { id: 'i3', invoice_number: 'FAC-2026-000003', issued_at: '2026-12-13T08:00:00Z', status: 'CANCELLED',
                  total_amount: 6000, tax_amount: 0, cancel_reason: 'Erreur', insurer_amount: 6000, patient_amount: 0,
                  prior_authorization_number: null },
-      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+      items: [], patient: null, issuedByName: null, payments: [], waivedAmount: 0, payment: null,
     } as unknown as Receipt)
     renderAt('/caisse/recu/i3')
     expect(await screen.findByText('Facture annulée')).toBeInTheDocument()
@@ -465,6 +486,7 @@ describe('reçu', () => {
       issuedByName: 'Bénédicte Caisse',
       payment: { payment_number: 'PAY-2026-000001', amount: 7000, amount_received: 10000, change_given: 3000,
                  reference: null, method_name: 'Espèces' },
+      payments: [], waivedAmount: 0,
     } as unknown as Receipt
     service.getReceipt.mockResolvedValue(receipt)
     renderAt('/caisse/recu/i1?retour=/file-attente')
@@ -558,8 +580,8 @@ describe('dispense de paiement à la caisse', () => {
     await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '2000')
     await userEvent.click(screen.getByRole('button', { name: /Encaisser 2.000 FCFA et envoyer à : Consultation/ }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i9'))
-    expect(service.payInvoiceBalance).toHaveBeenCalledWith({ invoiceId: 'i9', paymentMethodId: 'm1', amountReceived: 2000,
-      reference: undefined, ticketId: 't1' })
+    expect(service.payInvoiceBalance.mock.calls[0][0]).toMatchObject({ invoiceId: 'i9', paymentMethodId: 'm1', amountReceived: 2000,
+      reference: undefined, ticketId: 't1', expectedBalance: 2000, installment: undefined, requestId: expect.any(String) })
   })
 
   it('passage impossible à terminer : encaisse sans toucher à la file', async () => {
@@ -609,7 +631,7 @@ describe('dispense de paiement à la caisse', () => {
     service.getReceipt.mockResolvedValue({
       invoice: { id: 'i9', invoice_number: 'FAC-2026-000009', issued_at: '2026-12-13T09:00:00Z', status: 'PAID',
                  total_amount: 5000, tax_amount: 0, cancel_reason: null },
-      items: [], patient: null, issuedByName: null, payment: null, waivedAmount: 5000,
+      items: [], patient: null, issuedByName: null, payment: null, payments: [], waivedAmount: 5000,
     } as unknown as Receipt)
     renderAt('/caisse/recu/i9')
     expect(await screen.findByText('Facture réglée par dispense')).toBeInTheDocument()
@@ -621,7 +643,7 @@ const FORFAIT = { ...item('c9', 'CHIR-APPEND', 'Forfait appendicectomie', 200000
 const TO_BILL: SurgeryToBill = {
   surgery_id: 'sg1', surgery_number: 'INT-2026-000001', status: 'SCHEDULED', planned_start_at: '2026-12-15T07:00:00Z',
   patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc', service_id: 'c9',
-  service_name: 'Forfait appendicectomie', unit_price: 200000, tax_rate: 0, service_active: true,
+  service_name: 'Forfait appendicectomie', unit_price: 200000, tax_rate: 0, service_active: true, interrupted: false,
 }
 
 describe('forfaits du bloc', () => {

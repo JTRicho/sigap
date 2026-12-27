@@ -4,6 +4,8 @@ import { CatalogPage } from './pages/CatalogPage'
 import { FinanceIndex } from './pages/FinanceIndex'
 import { HospitalRatesPage } from './pages/HospitalRatesPage'
 import { InsurersPage } from './pages/InsurersPage'
+import { NormalizationPage } from './pages/NormalizationPage'
+import { RefundsPage } from './pages/RefundsPage'
 import { SessionDetailPage } from './pages/SessionDetailPage'
 
 /** Routes du module Finances (sous /finances) : contrôle de la caisse et catalogue des prix. */
@@ -19,6 +21,25 @@ export const financeRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['cash.validate_session', 'cash.force_close']} what="le contrôle des sessions de caisse">
           <SessionDetailPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'remboursements',
+      element: (
+        // Il faut les deux droits : annuler la facture et rendre l'argent.
+        <RequirePermission anyOf={['billing.cancel']} what="les remboursements">
+          <RequirePermission anyOf={['payment.cancel']} what="les remboursements">
+            <RefundsPage />
+          </RequirePermission>
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'normalisation',
+      element: (
+        <RequirePermission anyOf={['billing.cancel']} what="la normalisation des factures">
+          <NormalizationPage />
         </RequirePermission>
       ),
     },

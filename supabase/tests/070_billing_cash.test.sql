@@ -282,11 +282,10 @@ select throws_ok($$select public.save_catalog_item(null, 'ECHO', 'Échographie',
 select throws_ok($$update public.invoices set total_amount = 1$$, '42501', null, 'pas de modification directe d''une facture');
 select throws_ok($$delete from public.payments$$, '42501', null, 'pas de suppression directe d''un paiement');
 
--- Le médecin voit les factures (pour savoir si c'est payé) mais ni les paiements ni les sessions.
+-- Le médecin ne voit ni les factures, ni les paiements, ni les sessions.
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
-select is((select count(*)::int from public.invoices), 4, 'le médecin voit les factures');
-select is((select balance_due from public.invoice_balances where invoice_id = (pg_temp.invoice('DOSSOU')).id), 0,
-          'le médecin voit que la facture est payée');
+select is((select count(*)::int from public.invoices), 0, 'le médecin ne voit pas les factures');
+select is((select count(*)::int from public.invoice_balances), 0, 'ni les restes à payer');
 -- Le médecin termine la consultation de l'urgence : la venue est close.
 select lives_ok(
   $$select public.call_ticket(pg_temp.tid('HOUNKPÈ')), public.start_ticket(pg_temp.tid('HOUNKPÈ')),
@@ -356,8 +355,8 @@ select throws_ok($$select public.validate_cash_session(pg_temp.session(), 'ok')$
 
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select throws_ok($$select public.cancel_invoice((pg_temp.invoice('DOSSOU')).id, 'erreur')$$,
-                 '22023', 'La session de caisse de ce paiement est clôturée : l''annulation n''est plus possible.',
-                 'pas d''annulation après la clôture');
+                 '22023', 'La caisse de ce paiement est clôturée : ordonnez plutôt son remboursement, un caissier dont la caisse est ouverte rendra l''argent.',
+                 'pas d''annulation simple après la clôture : un remboursement s''ordonne');
 select throws_ok($$select public.validate_cash_session(pg_temp.session())$$,
                  '22023', 'Il y a un écart de caisse : indiquez un commentaire.', 'commentaire obligatoire si écart');
 select lives_ok($$select public.validate_cash_session(pg_temp.session(), 'Écart expliqué par le caissier')$$,

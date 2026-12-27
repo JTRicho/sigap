@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { usePatientInvoices } from '../hooks/useCash'
+import { DeceasedDue } from './DeceasedNotice'
 import { invoiceDuePath } from './cashPaths'
 import { formatFcfa } from './money'
 
@@ -12,7 +13,7 @@ const STATUS: Record<string, { label: string; className: string }> = {
 }
 
 /** Encadré « Factures » de la fiche patient (qui a payé quoi), avec le lien de facturation. */
-export function PatientInvoicesCard({ patientId }: { patientId: string }) {
+export function PatientInvoicesCard({ patientId, deceased = false }: { patientId: string; deceased?: boolean }) {
   const canView = useCan('billing.view')
   const canBill = useCan('billing.create')
   const canCash = useCan('payment.create')
@@ -29,6 +30,7 @@ export function PatientInvoicesCard({ patientId }: { patientId: string }) {
           </Link>
         )}
       </div>
+      {deceased && <DeceasedDue patientId={patientId} />}
       {isPending ? (
         <p className="mt-2 text-sm text-slate-600">Chargement…</p>
       ) : isError ? (

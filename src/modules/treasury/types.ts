@@ -15,7 +15,7 @@ export type InvoiceToPay = Rows<'supplier_invoices_to_pay'>
 /** Bon à remettre en espèces, vu par le caissier. */
 export type CashPayment = Rows<'cash_payments_to_make'>
 /** Espèces sorties d'une session de caisse. */
-export type CashPayout = Omit<Rows<'cash_session_payouts'>, 'end_reason'> & { end_reason: string | null }
+export type CashPayout = Omit<Rows<'cash_session_payouts'>, 'end_reason' | 'reference'> & { end_reason: string | null; reference: string | null }
 /** Facture dont un assureur doit encore une part. */
 export type InsurerInvoice = Omit<Rows<'insurer_open_invoices'>, 'prior_authorization_number'> & { prior_authorization_number: string | null }
 

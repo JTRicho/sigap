@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { DEMO_FACILITY_NAME } from '@/core/config/app'
 import { DEMO_TIMEZONE } from '@/core/config/app'
 import { formatTimestampDate } from '@/core/format/dates'
@@ -9,7 +10,10 @@ import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { safeReturn } from '../components/cashPaths'
 import { formatFcfa } from '../components/money'
 import { nightsText } from '../components/nights'
+import { NormalizeAction, NormalizedMentions } from '../components/Normalization'
+import { OrderRefundForm } from '../components/Refunds'
 import { useReceipt } from '../hooks/useCash'
+import { useNormalization } from '../hooks/useNormalization'
 import { InsuranceShares } from '../components/InsuranceShares'
 import { InsuranceCardDetails, InvoiceLines } from '../components/InvoiceLines'
 import { PriorAuthorizationForm } from '../components/PriorAuthorizationForm'
@@ -30,6 +34,25 @@ export function ReceiptPage() {
   const backTo = safeReturn(params.get('retour'))
   const { user } = useAuth()
   const { data, isPending, isError, error } = useReceipt(invoiceId)
+  const canCancelInvoice = useCan('billing.cancel')
+  const canCancelPayment = useCan('payment.cancel')
+  const canOrderRefund = canCancelInvoice && canCancelPayment
+  const canCash = useCan('payment.create')
+  // Une facture encore à payer ne se normalise pas.
+  const settled = data !== undefined && data !== null && data.invoice.status !== 'ISSUED'
+  const normalization = useNormalization(invoiceId, settled)
+  const fiscal = settled ? normalization.data : undefined
+  const sale = fiscal?.sale?.status === 'NORMALIZED' ? fiscal.sale : null
+  const creditNote = fiscal?.credit_note?.status === 'NORMALIZED' ? fiscal.credit_note : null
+  const [ordering, setOrdering] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const paid = (data?.payments ?? []).reduce((s, p) => s + p.amount, 0)
+  // Une avance ou plusieurs versements : chacun a sa ligne.
+  // Facture réglée à 100 % par dispense : aucun montant à déclarer.
+  const nothingToDeclare = data !== undefined && data !== null && data.waivedAmount >= data.invoice.total_amount
+  // Caisse encore ouverte : la facture s'annule depuis la session, sans ordre de remboursement.
+  const openSession = data?.payments.length && data.payments.every((p) => p.sessionOpen) ? data.payments[0].sessionId : null
+  const several = data !== undefined && data !== null && (data.payments.length > 1 || data.payments.some((p) => p.isAdvance))
 
   return (
     <ModulePage
@@ -71,6 +94,7 @@ export function ReceiptPage() {
             )}
           </header>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+            {sale && fiscal?.tax_id && <><dt className="text-slate-600">IFU</dt><dd className="font-mono">{fiscal.tax_id}</dd></>}
             <dt className="text-slate-600">Facture</dt><dd className="font-mono">{data.invoice.invoice_number}</dd>
             <dt className="text-slate-600">Date</dt><dd>{fullDateTime(data.invoice.issued_at)}</dd>
             {data.patient && (
@@ -103,8 +127,9 @@ export function ReceiptPage() {
               <>
                 <dt className="font-semibold">Reste à payer</dt>
                 <dd className="text-right font-mono font-semibold">
-                  {formatFcfa((data.invoice.patient_amount ?? data.invoice.total_amount) - data.waivedAmount - (data.payment?.status === 'COMPLETED' ? data.payment.amount : 0))}
+                  {formatFcfa((data.invoice.patient_amount ?? data.invoice.total_amount) - data.waivedAmount - paid)}
                 </dd>
+                {paid > 0 && fiscal === undefined && <dd className="col-span-2 text-xs text-slate-600">La facture normalisée sera remise une fois tout payé.</dd>}
               </>
             )}
             {data.payment?.status === 'CANCELLED' && (
@@ -113,7 +138,13 @@ export function ReceiptPage() {
                 <dd className="text-right font-mono"><s>{formatFcfa(data.payment.amount)}</s></dd>
               </>
             )}
-            {data.payment && data.payment.status !== 'CANCELLED' && (
+            {several && data.payments.map((p) => (
+              <div key={p.id} className="contents">
+                <dt>{p.isAdvance ? 'Avance versée' : 'Versement'} le {formatTimestampDate(p.paidAt)} par {p.methodName}{p.reference ? ` (réf. ${p.reference})` : ''}<span className="block font-mono text-xs text-slate-600">{p.number}</span></dt>
+                <dd className="text-right font-mono">{formatFcfa(p.amount)}</dd>
+              </div>
+            ))}
+            {!several && data.payment && data.payment.status !== 'CANCELLED' && (
               <>
                 <dt>Payé par {data.payment.method_name}{data.payment.reference ? ` (réf. ${data.payment.reference})` : ''}</dt>
                 <dd className="text-right font-mono">{formatFcfa(data.payment.amount)}</dd>
@@ -125,9 +156,18 @@ export function ReceiptPage() {
                 )}
               </>
             )}
+            {data.refund?.status === 'PAID' && (
+              <>
+                <dt className="font-semibold">Remboursé{data.refund.paidAt ? ` le ${formatTimestampDate(data.refund.paidAt)}` : ''} à {data.refund.receivedBy} par {data.refund.methodName}<span className="block font-mono text-xs text-slate-600">{data.refund.number}</span></dt>
+                <dd className="text-right font-mono font-semibold">− {formatFcfa(data.refund.amount)}</dd>
+              </>
+            )}
           </dl>
+          {fiscal && sale && <NormalizedMentions state={fiscal} row={sale} title="Facture normalisée" />}
+          {fiscal && creditNote && <NormalizedMentions state={fiscal} row={creditNote} title={`Avoir de la facture ${sale?.dgi_code ?? ''}`} />}
+          {fiscal?.enabled && !sale && !nothingToDeclare && data.invoice.status === 'PAID' && <p className="text-center font-semibold">FACTURE NON NORMALISÉE</p>}
           <footer className="text-center text-slate-600">
-            {data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
+            {!several && data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
             {data.issuedByName && <p>Caissier : {data.issuedByName}</p>}
             {data.invoice.status === 'PAID' && <p className="mt-2">Merci de conserver ce reçu.</p>}
             {data.insurer && data.invoice.status !== 'CANCELLED' && (
@@ -138,6 +178,29 @@ export function ReceiptPage() {
             )}
           </footer>
         </article>
+        {(canCash || canOrderRefund) && normalization.error && <p role="alert" className="mx-auto mt-4 max-w-md text-sm text-red-800">Normalisation : {normalization.error.message}</p>}
+        {(canCash || canOrderRefund) && fiscal && !nothingToDeclare && data.refund?.status !== 'ORDERED' && (
+          <div className="mx-auto mt-4 max-w-md"><NormalizeAction invoiceId={data.invoice.id} cancelled={data.invoice.status === 'CANCELLED'} state={fiscal} /></div>
+        )}
+        {notice && <p role="status" className="mx-auto mt-4 max-w-md rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">{notice}</p>}
+        {data.refund?.status === 'ORDERED' && !notice && (
+          <p role="status" className="mx-auto mt-4 max-w-md rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">
+            Remboursement {data.refund.number} de {formatFcfa(data.refund.amount)} ordonné : un caissier dont la caisse est ouverte doit rendre l’argent.
+          </p>
+        )}
+        {canOrderRefund && !notice && data.invoice.status !== 'CANCELLED' && paid > 0 && !data.refund && (
+          <div className="mx-auto mt-4 max-w-md space-y-2">
+            {openSession && (
+              <p className="text-sm text-slate-700">
+                La caisse de ce paiement est encore ouverte : <Link to={`/finances/sessions/${openSession}`} className="font-medium text-(--mod) underline">annulez la facture depuis la session</Link>.
+              </p>
+            )}
+            {/* Une avance déjà rendue en partie ne s'annule plus : elle se rembourse, même caisse ouverte. */}
+            {openSession && !data.payments.some((p) => p.isAdvance) ? null : ordering
+              ? <OrderRefundForm target={{ invoiceId: data.invoice.id }} label={`la facture ${data.invoice.invoice_number}`} amount={paid} forSurgery={data.invoice.surgery_id !== null} onBack={() => setOrdering(false)} onDone={(text) => { setOrdering(false); setNotice(text) }} />
+              : <Button variant="outline" onClick={() => setOrdering(true)}>Faire rembourser cette facture</Button>}
+          </div>
+        )}
         {data.insurer && data.invoice.status !== 'CANCELLED' && (
           <div className="mx-auto mt-4 max-w-md">
             <PriorAuthorizationForm invoiceId={data.invoice.id} current={data.invoice.prior_authorization_number} />

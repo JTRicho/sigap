@@ -164,7 +164,7 @@ export function PatientRecordPage() {
           )}
           {show('administratif') && (
             <>
-              <PatientInvoicesCard patientId={patient.id} />
+              <PatientInvoicesCard patientId={patient.id} deceased={deceased} />
 
               <Block title="Identité">
                 <Field label="Date de naissance">

@@ -3,6 +3,7 @@ import type { WaiverReason, WaiverStatus } from '../types'
 export const WAIVER_REASON_LABELS: Record<WaiverReason, string> = {
   EMERGENCY: 'Urgence',
   INDIGENT: 'Patient sans ressources',
+  ABORTED_SURGERY: 'Intervention interrompue',
 }
 
 export const WAIVER_STATUS_LABELS: Record<WaiverStatus, string> = {
@@ -22,7 +23,7 @@ export interface WaiverDraft {
 
 /** Message à afficher si la demande est incomplète, sinon null. */
 export function waiverDraftError(draft: WaiverDraft): string | null {
-  if (!draft.reason) return 'Choisissez le motif : urgence ou patient sans ressources.'
+  if (!draft.reason) return 'Choisissez le motif de la dispense.'
   if (!draft.comment.trim()) return 'Expliquez la situation du patient au responsable.'
   return null
 }

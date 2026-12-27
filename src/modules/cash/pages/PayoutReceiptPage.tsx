@@ -20,10 +20,12 @@ export function PayoutReceiptPage() {
         : payouts.isPending ? <p className="text-slate-600">Chargement…</p>
           : !p ? <p className="text-slate-700">Ce bon est introuvable ou annulé : rien à imprimer.</p>
             : <PaymentSheet sheet={{
-              title: 'Bon de sortie de caisse', number: p.payment_number, facility: user?.facilityName ?? '', supplier: p.supplier_name, staff: p.kind === 'STAFF', amount: p.amount,
-              facts: [['Espèces reçues par', p.beneficiary], ['Remises le', formatDayTime(p.paid_at)], ['Caissier', p.paid_by_name]],
+              title: 'Bon de sortie de caisse', number: p.payment_number, facility: user?.facilityName ?? '', supplier: p.supplier_name, staff: p.kind === 'STAFF', refund: p.kind === 'REFUND', amount: p.amount,
+              facts: p.method_type === 'CASH' ? [['Espèces reçues par', p.beneficiary], ['Remises le', formatDayTime(p.paid_at)], ['Caissier', p.paid_by_name]]
+                : [['Reçu par', p.beneficiary], ['Envoyé par', `${p.method_name}${p.reference ? ` (réf. ${p.reference})` : ''}`], ['Envoyé le', formatDayTime(p.paid_at)], ['Caissier', p.paid_by_name]],
               invoices: [{ reference: p.invoices, date: null, amount: null }],
-              signatures: ['Le comptable', 'Le caissier', p.kind === 'STAFF' ? 'Reçu par l’agent' : 'Reçu par le fournisseur'],
+              signatures: p.kind === 'REFUND' ? ['Le directeur financier', 'Le caissier', 'Reçu par le patient ou sa famille']
+                : ['Le comptable', 'Le caissier', p.kind === 'STAFF' ? 'Reçu par l’agent' : 'Reçu par le fournisseur'],
             }} />}
     </ModulePage>
   )

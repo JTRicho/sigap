@@ -40,6 +40,7 @@ export const CLASS_LABELS: Record<number, string> = {
 const SOURCES: Record<string, [string, string]> = {
   INVOICE: ['Facture de patient', 'Annulation d’une facture de patient'],
   PAYMENT: ['Encaissement', 'Annulation d’un encaissement'],
+  REFUND: ['Remboursement d’un patient', 'Annulation d’un remboursement'],
   WAIVER: ['Dispense de paiement', 'Annulation d’une dispense'],
   CASH_SESSION: ['Écart de caisse', 'Annulation d’un écart de caisse'],
   SUPPLIER_INVOICE: ['Facture de fournisseur', 'Annulation d’une facture de fournisseur'],

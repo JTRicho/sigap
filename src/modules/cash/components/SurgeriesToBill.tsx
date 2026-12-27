@@ -40,7 +40,7 @@ export function SurgeriesToBill({ facilityId }: { facilityId: string }) {
                 <td className="py-1.5 pr-3">
                   <span className="font-mono">{t.surgery_number}</span>
                   <span className="block text-xs text-slate-600">
-                    {STATUS_LABELS[t.status] ?? t.status}
+                    {t.interrupted ? 'interrompue' : (STATUS_LABELS[t.status] ?? t.status)}
                     {t.planned_start_at ? ` · prévue le ${formatDayTime(t.planned_start_at)}` : ''}
                   </span>
                 </td>

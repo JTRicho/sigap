@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(95);
+select plan(101);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -162,7 +162,7 @@ select is((select count(*)::int from public.invoice_waivers), 0, 'l''aide-soigna
 select pg_temp.login('00000000-0000-4000-8000-000000001007');
 select is((select count(*)::int from public.invoice_waivers), 0, 'l''anesthésiste ne voit pas les dispenses');
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
-select is((select count(*)::int from public.invoice_waivers), 1, 'le médecin voit la dispense, comme il voit les factures');
+select is((select count(*)::int from public.invoice_waivers), 0, 'le médecin ne voit pas les dispenses');
 select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, true, 5000, 'ok')$$,
                  '42501', 'Vous n''avez pas le droit d''accorder une dispense.', 'un médecin ne décide pas');
 select pg_temp.login('00000000-0000-4000-8000-000000001013');
@@ -183,8 +183,8 @@ set local role authenticated;
 select is((select count(*)::int from public.invoices), 0, 'médecin-chef et urgentiste : toujours aucune facture');
 reset role;
 select ok(not app.user_has_permission('00000000-0000-4000-8000-000000001013', 'billing.view', '00000000-0000-4000-8000-000000000101')
-          and app.user_has_permission('00000000-0000-4000-8000-000000001005', 'billing.view', '00000000-0000-4000-8000-000000000101'),
-          'même réponse quand on lit les droits d''une autre personne ; un autre médecin garde les factures');
+          and not app.user_has_permission('00000000-0000-4000-8000-000000001005', 'billing.view', '00000000-0000-4000-8000-000000000101'),
+          'même réponse quand on lit les droits d''une autre personne ; aucun médecin ne garde les factures');
 insert into public.user_roles (user_id, role_id, facility_id)
 select '00000000-0000-4000-8000-000000001013', r.id, '00000000-0000-4000-8000-000000000101' from public.roles r where r.code = 'DIRECTEUR';
 set local role authenticated;
@@ -254,7 +254,7 @@ select is((pg_temp.invoice('AGOSSOU')).status::text, 'ISSUED', 'dispense partiel
 select is((pg_temp.balance('AGOSSOU')).balance_due, 2000, 'reste à payer : 2 000 FCFA');
 select throws_ok(
   $$select public.pay_invoice_balance((pg_temp.invoice('AGOSSOU')).id, pg_temp.mid('CASH'), 1500)$$,
-  '22023', 'Le montant remis doit couvrir le reste à payer (2000 FCFA).', 'espèces insuffisantes refusées'
+  '22023', 'Le montant remis doit couvrir la somme encaissée (2000 FCFA).', 'espèces insuffisantes refusées'
 );
 select throws_ok(
   $$select public.pay_invoice_balance((pg_temp.invoice('AGOSSOU')).id, pg_temp.mid('CASH'), 2000, null,
@@ -383,6 +383,21 @@ select is(
   (public.close_cash_session((select id from public.cash_sessions where status = 'OPEN'), 15000)).expected_cash,
   15000, 'espèces attendues : fond 10 000 + 5 000 (HOUNKPÈ), sans les dispenses ni le paiement annulé'
 );
+
+-- Rapport mensuel des dispenses -----------------------------------------------------
+select pg_temp.login('00000000-0000-4000-8000-000000001002');
+select throws_ok($$select public.waiver_report('00000000-0000-4000-8000-000000000101')$$, '42501', null, 'l''accueil ne lit pas le rapport');
+select pg_temp.login('00000000-0000-4000-8000-000000001005');
+select throws_ok($$select public.waiver_report('00000000-0000-4000-8000-000000000101')$$, '42501', null, 'le médecin non plus');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
+create temp table rep as select public.waiver_report('00000000-0000-4000-8000-000000000101') as r;
+select is((select row((r ->> 'granted_count')::int, (r ->> 'granted_amount')::int, (r ->> 'refused_count')::int, (r ->> 'cancelled_count')::int)::text from rep),
+          (select row(count(*) filter (where status = 'GRANTED')::int, coalesce(sum(amount) filter (where status = 'GRANTED'), 0)::int,
+                      count(*) filter (where status = 'REFUSED')::int, count(*) filter (where status = 'CANCELLED' and amount is not null)::int)::text
+           from public.invoice_waivers where decided_at is not null), 'totaux du mois : accordées, refusées, annulées ensuite');
+select ok((select (r ->> 'granted_count')::int > 0 and jsonb_array_length(r -> 'lines') = (r ->> 'granted_count')::int from rep), 'une ligne par dispense accordée');
+select is((select sum((d ->> 'amount')::int)::int from rep, jsonb_array_elements(r -> 'by_decider') d), (select (r ->> 'granted_amount')::int from rep), 'le total par responsable tombe juste');
+select is((select r ->> 'granted_count' from (select public.waiver_report('00000000-0000-4000-8000-000000000101', date '2020-01-15') as r) x), '0', 'un autre mois : rien');
 
 -- Écriture directe interdite ---------------------------------------------------------
 select throws_ok($$update public.invoice_waivers set amount = 1$$, '42501', null,
