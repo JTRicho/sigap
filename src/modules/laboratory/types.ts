@@ -35,6 +35,19 @@ export interface LabOrderItem {
   test_name: string
   test_code: string
   not_done_reason: string | null
+  /** Résultats validés en vigueur, dans l'ordre du compte rendu ; vide tant que rien n'est validé. */
+  results: LabOrderResult[]
+}
+
+export interface LabOrderResult {
+  name: string
+  value_numeric: number | null
+  value_text: string | null
+  unit: string | null
+  reference_low: number | null
+  reference_high: number | null
+  reference_text: string | null
+  flag: string | null
 }
 
 /** Origine d'une demande : au plus une consultation, une CPN ou une intervention. */

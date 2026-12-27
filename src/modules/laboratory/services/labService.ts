@@ -1,15 +1,17 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
+import { PATIENT_ORDERS_LIMIT } from '../components/labDisplay'
 import type { Json } from '@/core/supabase/database.types'
 import type {
   LabCatalogTest, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
-  LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
+  LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderResult, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
   LabSampleRow, LabSection, LabTestChoice, LabValueInput, LabWorklistRow,
 } from '../types'
 
 const ORDER_SELECT =
   '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), '
-  + 'lab_order_items(id, status, version, not_done_reason, lab_tests(name, code, display_order), lab_results(flag, version))'
+  + 'lab_order_items(id, status, version, not_done_reason, lab_tests(name, code, display_order), '
+  + 'lab_results(flag, version, value_numeric, value_text, unit, reference_low, reference_high, reference_text, lab_test_parameters(name, display_order)))'
 
 interface OrderJoin extends LabOrderRow {
   prescriber: { display_name: string } | null
@@ -19,7 +21,7 @@ interface OrderJoin extends LabOrderRow {
     version: number
     not_done_reason: string | null
     lab_tests: { name: string; code: string; display_order: number } | null
-    lab_results: { flag: string | null; version: number }[]
+    lab_results: (Omit<LabOrderResult, 'name'> & { version: number; lab_test_parameters: { name: string; display_order: number } | null })[]
   }[]
 }
 
@@ -52,6 +54,10 @@ function toOrder({ prescriber, lab_order_items, ...row }: OrderJoin): LabOrder {
         not_done_reason: i.not_done_reason,
         test_name: i.lab_tests?.name ?? '',
         test_code: i.lab_tests?.code ?? '',
+        results: i.status !== 'VALIDATED' ? [] : i.lab_results
+          .filter((r) => r.version === i.version)
+          .sort((a, b) => (a.lab_test_parameters?.display_order ?? 0) - (b.lab_test_parameters?.display_order ?? 0))
+          .map(({ lab_test_parameters: parameter, version: _version, ...r }) => ({ ...r, name: parameter?.name ?? '' })),
       })),
   }
 }
@@ -161,7 +167,7 @@ export async function listForPatient(patientId: string): Promise<LabOrder[]> {
     .select(ORDER_SELECT)
     .eq('patient_id', patientId)
     .order('requested_at', { ascending: false })
-    .limit(50)
+    .limit(PATIENT_ORDERS_LIMIT)
   if (error) throw toServiceError(error)
   return (data as unknown as OrderJoin[]).map(toOrder)
 }
