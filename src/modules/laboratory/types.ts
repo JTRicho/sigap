@@ -110,6 +110,11 @@ export interface LabItemDetail {
     sample_type: string
     display_order: number
   }
+  /** Méthode et commentaire d'interprétation figés à la validation. */
+  method: string | null
+  interpretation: string | null
+  /** Appels notés pour une valeur critique (toutes versions). */
+  calls: LabCriticalCall[]
   parameters: LabParameterWithRanges[]
   /** Toutes les versions lisibles (le prescripteur ne voit que les versions validées). */
   results: LabResult[]
@@ -123,6 +128,35 @@ export interface LabOrderDetail {
   seen_by_name: string | null
   items: LabItemDetail[]
   samples: LabSample[]
+  handovers: LabHandover[]
+}
+
+export type LabContactMethod = 'PHONE' | 'IN_PERSON' | 'OTHER'
+
+export interface LabCriticalCall {
+  id: string
+  version: number
+  called_at: string
+  called_by_name: string | null
+  contacted_name: string
+  contact_method: LabContactMethod
+  outcome: 'REACHED' | 'NO_ANSWER'
+  read_back: boolean
+  /** Valeurs critiques transmises lors de cet appel. */
+  critical_values: { parameter_id: string; name: string; value: string; unit: string | null }[]
+  note: string | null
+}
+
+export interface LabHandover {
+  id: string
+  handed_at: string
+  handed_by_name: string | null
+  recipient_kind: 'PATIENT' | 'COMPANION'
+  recipient_name: string | null
+  id_checked: boolean
+  id_document: string | null
+  note: string | null
+  items: { id: string; version: number }[]
 }
 
 /** Valeur saisie pour un paramètre (texte tel que tapé ; vide = non rendu). */
@@ -168,7 +202,21 @@ export interface LabTestInput {
   turnaroundMinutes: number | null
   displayOrder: number
   isActive: boolean
+  method?: string | null
+  interpretation?: string | null
   expectedUpdatedAt?: string
+}
+
+/** Une ligne de l'historique du catalogue ; REPLACE = nouvelle grille de valeurs de référence. */
+export interface LabCatalogChange {
+  occurred_at: string
+  table_name: 'lab_tests' | 'lab_test_parameters' | 'lab_reference_ranges'
+  action: 'INSERT' | 'UPDATE' | 'DELETE' | 'REPLACE'
+  user_name: string
+  parameter_name: string | null
+  changed_fields: string[] | null
+  old_values: Record<string, unknown> | null
+  new_values: Record<string, unknown> | Record<string, unknown>[] | null
 }
 
 export interface LabParameterInput {
@@ -184,6 +232,9 @@ export interface LabParameterInput {
   isRequired: boolean
   displayOrder: number
   isActive: boolean
+  defaultChoice?: string | null
+  plausibleMin?: number | null
+  plausibleMax?: number | null
   expectedUpdatedAt?: string
 }
 

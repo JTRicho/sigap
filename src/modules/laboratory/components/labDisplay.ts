@@ -1,4 +1,4 @@
-import type { LabBillingStatus, LabItemStatus, LabOrderStatus, LabSection } from '../types'
+import type { LabBillingStatus, LabContactMethod, LabItemStatus, LabOrderStatus, LabSection } from '../types'
 
 export const SECTION_LABELS: Record<LabSection, string> = {
   HEMATOLOGY: 'Hématologie',
@@ -17,7 +17,8 @@ export const SECTION_ORDER: LabSection[] = [
 export const SAMPLE_LABELS: Record<string, string> = {
   BLOOD_EDTA: 'Tube violet (EDTA)',
   BLOOD_DRY: 'Tube sec',
-  BLOOD_CITRATE: 'Tube citrate',
+  BLOOD_CITRATE_ESR: 'Tube citrate 1:4, bouchon noir (VS)',
+  BLOOD_CITRATE_COAG: 'Tube citrate 1:9, bouchon bleu (coagulation)',
   BLOOD_FLUORIDE: 'Tube fluorure',
   CAPILLARY: 'Sang capillaire (doigt)',
   URINE: 'Urines',
@@ -75,3 +76,10 @@ export function formatTurnaround(minutes: number | null): string {
 
 /** Demandes lues pour l'encadré du dossier du patient. */
 export const PATIENT_ORDERS_LIMIT = 50
+
+/** Comment la personne a été prévenue d'une valeur critique. */
+export const CONTACT_METHOD_LABELS: Record<LabContactMethod, string> = {
+  PHONE: 'par téléphone',
+  IN_PERSON: 'en personne',
+  OTHER: 'autre moyen',
+}

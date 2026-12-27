@@ -5,7 +5,8 @@ import { Button } from '@/core/ui/Button'
 import { useMarkNotDone, useSaveResults, useValidateResults } from '../hooks/useLab'
 import type { LabItemDetail, LabParameterWithRanges, LabResult, LabResultFlag } from '../types'
 import { ITEM_STATUS_LABELS } from './labDisplay'
-import { ageInDays, choiceFlag, FLAG_LABELS, FLAG_TONES, formatBounds, formatNumber, isCritical, numericFlag, pickRange } from './labResults'
+import { CriticalCallSection } from './CriticalCallSection'
+import { ageInDays, choiceFlag, FLAG_LABELS, FLAG_TONES, formatBounds, formatNumber, implausibleText, isCritical, numericFlag, pickRange } from './labResults'
 import { TextAreaField } from './TextAreaField'
 
 export interface LabPatientInfo {
@@ -17,6 +18,8 @@ export interface LabPatientInfo {
   gender: string | null
   birthDate: string | null
   prescriberName: string | null
+  /** Nom proposé pour la trace d'appel d'une valeur critique (prescripteur ou médecin extérieur). */
+  callName: string
 }
 
 interface FlaggedValue {
@@ -163,10 +166,22 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
   const params = item.parameters.filter((p) => p.is_active)
   const retired = retiredParameters(item, item.version)
   const [confirming, setConfirming] = useState(false)
-  const [values, setValues] = useState<Record<string, string>>(() => initialValues(item, item.version))
+  // Première saisie : les valeurs « proposées d'avance » du catalogue sont préremplies (à vérifier).
+  const [prefilled] = useState<Set<string>>(() => new Set(
+    mode === 'enter' && !item.results.some((r) => r.version === item.version)
+      ? params.filter((p) => p.result_type === 'CHOICE' && p.default_choice).map((p) => p.id) : [],
+  ))
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const out = initialValues(item, item.version)
+    for (const p of params) if (prefilled.has(p.id) && p.default_choice) out[p.id] = p.default_choice
+    return out
+  })
   const [comment, setComment] = useState(() => item.notes.find((n) => n.version === item.version)?.comment ?? '')
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [checkedDefaults, setCheckedDefaults] = useState(false)
+  // Valeurs encore telles que proposées d'avance : le laborantin atteste les avoir lues.
+  const untouched = params.filter((p) => prefilled.has(p.id) && values[p.id] === p.default_choice)
 
   const ranges = new Map(params.map((p) => [p.id, p.result_type === 'NUMERIC' ? pickRange(p.ranges, patient.gender, ageDays) : null]))
   const flagOf = (p: LabParameterWithRanges): LabResultFlag | null => {
@@ -187,7 +202,16 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
       return false
     }
     if (params.every((p) => !(values[p.id] ?? '').trim())) { setError('Saisissez au moins un résultat.'); return false }
+    const impossible = params.filter((p) => p.result_type === 'NUMERIC' && implausibleText(values[p.id] ?? '', p))
+    if (impossible.length > 0) {
+      setError(`Valeur impossible : ${impossible.map((p) => p.name).join(', ')}. Corrigez la saisie.`)
+      return false
+    }
     if (mode === 'correct' && !reason.trim()) { setError('Indiquez le motif de la correction.'); return false }
+    if (untouched.length > 0 && !checkedDefaults) {
+      setError('Cochez la case : vous avez vérifié les valeurs proposées d’avance.')
+      return false
+    }
     setError(null)
     return true
   }
@@ -241,12 +265,25 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
               )}
               <div className="mt-0.5 flex flex-wrap items-center gap-2" aria-live="polite">
                 {hint && <p className="text-xs text-slate-600">{hint}</p>}
+                {p.result_type === 'NUMERIC' && implausibleText(values[p.id] ?? '', p) && (
+                  <p className="text-xs font-semibold text-red-800">{implausibleText(values[p.id] ?? '', p)}</p>
+                )}
+                {prefilled.has(p.id) && values[p.id] === p.default_choice && (
+                  <p className="text-xs font-semibold text-amber-900">Proposé d’avance : vérifiez</p>
+                )}
                 <FlagBadge flag={flag} />
               </div>
             </div>
           )
         })}
       </fieldset>
+      {untouched.length > 0 && (
+        <label className="flex items-start gap-2 rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+          <input type="checkbox" className="mt-0.5 size-4 accent-(--mod)" checked={checkedDefaults}
+            onChange={(e) => setCheckedDefaults(e.target.checked)} />
+          J’ai lu le résultat et vérifié les valeurs proposées d’avance ({untouched.map((p) => p.name).join(', ')}).
+        </label>
+      )}
       {retired.length > 0 && (
         <p className="text-xs text-slate-600">
           Plus utilisé{retired.length > 1 ? 's' : ''} au laboratoire, non repris : {retired.map((p) => p.name).join(', ')}.
@@ -373,6 +410,9 @@ export function ItemCard({ item, patient, collectedAt, active }: {
       )}
       {panel === 'notdone' && <NotDoneForm item={item} onDone={() => setPanel('none')} />}
       {(panel === 'none' || panel === 'validate') && showCurrent && <ResultTable item={item} version={item.version} />}
+      {showCurrent && item.results.some((r) => r.version === item.version && isCritical(r.flag)) && (panel === 'none' || panel === 'validate') && (
+        <CriticalCallSection item={item} defaultName={patient.callName} canRecord={canEnter && active} />
+      )}
       {item.status === 'VALIDATED' && item.validated_at && (
         <p className="text-xs text-slate-600">
           Validé le {formatDayTime(item.validated_at)}{item.validated_by_name ? ` par ${item.validated_by_name}` : ''}

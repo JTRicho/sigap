@@ -30,6 +30,7 @@ vi.mock('./services/labService', async (importOriginal) => {
     enterResults: vi.fn(), validateResults: vi.fn(), correctResults: vi.fn(), markNotDone: vi.fn(),
     listLabCatalog: vi.fn(), listLabServices: vi.fn(), saveLabTest: vi.fn(), saveLabParameter: vi.fn(), setLabReferenceRanges: vi.fn(),
     listOwnResults: vi.fn(), markResultsSeen: vi.fn(), requestExternalLabOrder: vi.fn(), listPendingTests: vi.fn(),
+    countLabTestOpenOrders: vi.fn(), labCatalogHistory: vi.fn(), recordCriticalCall: vi.fn(), recordHandover: vi.fn(),
   }
 })
 
@@ -76,7 +77,7 @@ const ORDER: LabOrder = {
 const GE_TEST = { id: 't-ge', code: 'GE', name: 'Goutte épaisse', sample_type: 'CAPILLARY', display_order: 1 }
 const NFS_TEST = { id: 't-nfs', code: 'NFS', name: 'Numération formule sanguine', sample_type: 'BLOOD_EDTA', display_order: 2 }
 const PARAM_BASE = {
-  organization_id: 'o1', unit: null, decimals: 0, choices: null, normal_choices: null, is_required: true, is_active: true,
+  organization_id: 'o1', unit: null, decimals: 0, choices: null, normal_choices: null, default_choice: null, plausible_min: null, plausible_max: null, is_required: true, is_active: true,
   created_at: '', created_by: null, updated_at: '', updated_by: null,
 }
 const GE_PARAMS = [
@@ -94,14 +95,14 @@ function itemOf(over: Partial<LabItemDetail> = {}): LabItemDetail {
   return {
     id: 'i1', status: 'PENDING', version: 1, updated_at: '2026-12-16T09:00:00.123456+00:00', sample_id: null,
     entered_at: null, entered_by_name: null, validated_at: null, validated_by_name: null, correction_reason: null,
-    not_done_reason: null, test: GE_TEST, parameters: GE_PARAMS, results: [], notes: [], ...over,
+    not_done_reason: null, method: null, interpretation: null, calls: [], test: GE_TEST, parameters: GE_PARAMS, results: [], notes: [], ...over,
   } as LabItemDetail
 }
 
 function detail(over: Partial<LabOrder> = {}, items?: LabItemDetail[]): LabOrderDetail {
   const { prescriber_name, items: _ignored, critical: _c, ...order } = { ...ORDER, ...over }
   return {
-    order, prescriber_name, seen_by_name: null, samples: [],
+    order, prescriber_name, seen_by_name: null, samples: [], handovers: [],
     items: items ?? [itemOf(), itemOf({ id: 'i2', test: NFS_TEST, parameters: [HB_PARAM] as never })],
   }
 }
@@ -380,6 +381,30 @@ describe('laboratoire', () => {
     expect(screen.queryByRole('button', { name: /^Enregistrer .* prélevé/ })).not.toBeInTheDocument()
   })
 
+  it('une valeur « proposée d’avance » est préremplie à la première saisie, à vérifier', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(detail({ status: 'IN_PROGRESS' }, [
+      itemOf({ status: 'COLLECTED', sample_id: 's1', parameters: [{ ...GE_PARAMS[0], default_choice: 'Négatif' }, GE_PARAMS[1]] as never }),
+    ]))
+    service.enterResults.mockResolvedValue({ updated_at: 'v2' })
+    renderAt('/laboratoire/demandes/lo1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Saisir les résultats/ }))
+    expect(screen.getByLabelText('Résultat')).toHaveValue('Négatif')
+    expect(screen.getByText('Proposé d’avance : vérifiez')).toBeInTheDocument()
+    // Modifiée, la valeur n'est plus « proposée » ; revenue à Négatif, elle l'est de nouveau.
+    await user.selectOptions(screen.getByLabelText('Résultat'), 'Positif')
+    expect(screen.queryByText('Proposé d’avance : vérifiez')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Résultat'), 'Négatif')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer sans valider' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Cochez la case : vous avez vérifié les valeurs proposées d’avance.')
+    expect(service.enterResults).not.toHaveBeenCalled()
+    await user.click(screen.getByLabelText(/J’ai lu le résultat et vérifié les valeurs proposées d’avance \(Résultat\)/))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer sans valider' }))
+    await waitFor(() => expect(service.enterResults).toHaveBeenCalledWith('i1', [{ parameter_id: 'pa-res', value: 'Négatif' },
+      { parameter_id: 'pa-dens', value: '' }], '', expect.anything()))
+  })
+
   it('saisit et valide dans la foulée, avec la norme du patient affichée', async () => {
     loginAs(LABORANTIN)
     service.getOrderDetail.mockResolvedValue(detail({ status: 'IN_PROGRESS' }, [
@@ -485,7 +510,7 @@ describe('catalogue du laboratoire', () => {
   const CATALOG_TEST = {
     id: 't-nfs', organization_id: 'o1', code: 'NFS', name: 'Numération formule sanguine', section: 'HEMATOLOGY',
     sample_type: 'BLOOD_EDTA', service_catalog_id: 'sc-nfs', turnaround_minutes: 60, display_order: 10, is_active: true,
-    created_at: '', created_by: null, updated_at: 'u-test', updated_by: null,
+    method: null, interpretation: null, created_at: '', created_by: null, updated_at: 'u-test', updated_by: null,
     service: { id: 'sc-nfs', code: 'LAB-NFS', name: 'NFS', unit_price: 4000, tax_rate: 0, is_active: true },
     parameters: [{ ...HB_PARAM, updated_at: 'u-hb', ranges: [
       { ...HB_PARAM.ranges[0], id: 'r0', sex: null, age_min_days: 0, age_max_days: 29, low: 14, high: 22, critical_low: 7, critical_high: null },
@@ -530,6 +555,44 @@ describe('catalogue du laboratoire', () => {
     await waitFor(() => expect(service.saveLabTest).toHaveBeenCalledWith(expect.objectContaining({
       code: 'FER', name: 'Ferritine', section: 'BIOCHEMISTRY', sampleType: 'BLOOD_DRY', serviceCatalogId: 'sc-new', turnaroundMinutes: 120,
     }), expect.anything()))
+  })
+
+  it('retirer un examen montre le nombre de demandes en cours', async () => {
+    setup()
+    service.countLabTestOpenOrders.mockResolvedValue(3)
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Modifier l’examen' }))
+    await user.click(screen.getByLabelText(/Proposé aux prescripteurs/))
+    expect(await screen.findByText('3 demandes en cours comprennent cet examen, pas encore rendu.')).toBeInTheDocument()
+    expect(service.countLabTestOpenOrders).toHaveBeenCalledWith('t-nfs')
+  })
+
+  it('enregistre méthode et commentaire d’interprétation, et montre l’historique', async () => {
+    setup()
+    service.saveLabTest.mockResolvedValue({ id: 't-nfs' })
+    service.labCatalogHistory.mockResolvedValue([
+      { occurred_at: '2026-12-27T10:00:00Z', table_name: 'lab_tests', action: 'UPDATE', user_name: 'Laborantin', parameter_name: null,
+        changed_fields: ['method', 'updated_at'], old_values: { method: null }, new_values: { method: 'Automate Mindray' } },
+      { occurred_at: '2026-12-27T09:00:00Z', table_name: 'lab_reference_ranges', action: 'REPLACE', user_name: 'Laborantin',
+        parameter_name: 'Hémoglobine', changed_fields: null, old_values: null,
+        new_values: [{ sex: null, age_min_days: 0, age_max_days: null, low: 12, high: 17, critical_low: null, critical_high: null }] },
+      { occurred_at: '2026-12-27T08:00:00Z', table_name: 'lab_test_parameters', action: 'UPDATE', user_name: 'Laborantin',
+        parameter_name: 'Résultat', changed_fields: ['default_choice'], old_values: { default_choice: null }, new_values: { default_choice: 'Négatif' } },
+    ])
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Modifier l’examen' }))
+    await user.type(screen.getByLabelText('Méthode ou automate (facultatif)'), 'Automate Mindray')
+    await user.type(screen.getByLabelText(/Commentaire d’interprétation/), 'À interpréter selon la clinique.')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’examen' }))
+    await waitFor(() => expect(service.saveLabTest).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'Automate Mindray', interpretation: 'À interpréter selon la clinique.',
+    }), expect.anything()))
+    await user.click(screen.getByRole('button', { name: 'Historique des changements' }))
+    expect(await screen.findByText('Méthode ou automate : (vide) → Automate Mindray')).toBeInTheDocument()
+    expect(screen.getByText('Valeurs de référence de Hémoglobine : Tous, tout âge : 12 – 17')).toBeInTheDocument()
+    expect(screen.getByText('Paramètre Résultat — Proposé d’avance : (vide) → Négatif')).toBeInTheDocument()
   })
 
   it('l’acte (le prix) d’un examen existant est verrouillé sans droit sur les prix', async () => {
@@ -789,5 +852,89 @@ describe('patient venu seulement pour des examens', () => {
     expect(await screen.findByText(/Ordonnance extérieure : imprimez le compte rendu/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'J’ai vu les résultats' })).not.toBeInTheDocument()
     expect(screen.getByText(/Dr Agbo \(extérieur\)/)).toBeInTheDocument()
+  })
+})
+
+describe('valeurs impossibles, appel pour une valeur critique, remise du compte rendu', () => {
+  const HB_CRIT = { id: 'res1', organization_id: 'o1', facility_id: 'f1', lab_order_item_id: 'i2', parameter_id: 'pa-hb', version: 1,
+    value_numeric: 6.5, value_text: null, unit: 'g/dL', reference_low: 13, reference_high: 17, critical_low: 7, critical_high: 20,
+    reference_text: null, flag: 'CRITICAL_LOW', is_abnormal: true, entered_at: '', entered_by: 'u-lab', created_at: '', created_by: null }
+  const validated = (over: Partial<LabItemDetail> = {}) => detail({ status: 'COMPLETED' }, [
+    itemOf({ id: 'i2', status: 'VALIDATED', sample_id: 's1', test: NFS_TEST, parameters: [HB_PARAM] as never, results: [HB_CRIT] as never,
+             validated_at: '2026-12-16T10:00:00Z', validated_by_name: 'Inès Laboratoire', ...over }),
+  ])
+
+  it('refuse une valeur impossible dès la frappe', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(detail({ status: 'IN_PROGRESS' }, [
+      itemOf({ id: 'i2', status: 'COLLECTED', sample_id: 's1', test: NFS_TEST, parameters: [{ ...HB_PARAM, plausible_min: 1, plausible_max: 25 }] as never }),
+    ]))
+    renderAt('/laboratoire/demandes/lo1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Saisir les résultats/ }))
+    await user.type(screen.getByLabelText('Hémoglobine (g/dL)'), '90')
+    expect(screen.getByText('Valeur impossible (attendu entre 1 et 25 g/dL) : vérifiez la virgule et l’unité.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer sans valider' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Valeur impossible : Hémoglobine. Corrigez la saisie.')
+    expect(service.enterResults).not.toHaveBeenCalled()
+  })
+
+  it('valeur critique : signale l’appel manquant et le note', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(validated())
+    service.recordCriticalCall.mockResolvedValue()
+    renderAt('/laboratoire/demandes/lo1')
+    const user = userEvent.setup()
+    expect(await screen.findByText('Valeur critique : appel au médecin pas encore noté.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Noter l’appel/ }))
+    expect(screen.getByLabelText('Personne prévenue')).toHaveValue('Dr Mensah')
+    await user.type(screen.getByLabelText('Remarque (facultatif)'), 'Rappelle le patient')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’appel' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Faites répéter la valeur à la personne, puis cochez la case.')
+    await user.click(screen.getByLabelText('La personne a répété la valeur'))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’appel' }))
+    await waitFor(() => expect(service.recordCriticalCall).toHaveBeenCalledWith(
+      { itemId: 'i2', contactedName: 'Dr Mensah', method: 'PHONE', calledAt: null, note: 'Rappelle le patient', outcome: 'REACHED', readBack: true },
+      expect.anything()))
+  })
+
+  it('valeur critique : l’appel noté s’affiche', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(validated({ calls: [{ id: 'c1', version: 1, called_at: '2026-12-16T10:05:00Z',
+      called_by_name: 'Inès Laboratoire', contacted_name: 'Dr Mensah', contact_method: 'PHONE', note: null, outcome: 'REACHED', read_back: true,
+      critical_values: [{ parameter_id: 'pa-hb', name: 'Hémoglobine', value: '6.5', unit: 'g/dL' }] }] }))
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText('Valeur critique : appel noté.')).toBeInTheDocument()
+    expect(screen.getByText(/Dr Mensah prévenu\(e\) par téléphone, valeur répétée le .* par Inès Laboratoire — Hémoglobine 6,5 g\/dL/)).toBeInTheDocument()
+  })
+
+  it('valeur critique : un appel pour une autre valeur ne compte pas', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(validated({ calls: [{ id: 'c1', version: 1, called_at: '2026-12-16T10:05:00Z',
+      called_by_name: 'Inès Laboratoire', contacted_name: 'Dr Mensah', contact_method: 'PHONE', note: null, outcome: 'REACHED', read_back: true,
+      critical_values: [{ parameter_id: 'pa-hb', name: 'Hémoglobine', value: '5.5', unit: 'g/dL' }] }] }))
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText('Valeur critique : appel au médecin pas encore noté.')).toBeInTheDocument()
+    expect(screen.getByText(/\(ancienne valeur\)/)).toBeInTheDocument()
+  })
+
+  it('trace la remise du compte rendu à un accompagnant', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(validated())
+    service.recordHandover.mockResolvedValue()
+    renderAt('/laboratoire/demandes/lo1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Noter la remise du compte rendu' }))
+    await user.click(screen.getByLabelText('Accompagnant'))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la remise' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez le nom de l’accompagnant.')
+    await user.type(screen.getByLabelText(/Nom de l’accompagnant/), 'Mme Dossou (épouse)')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la remise' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Pièce non vérifiée : expliquez pourquoi dans la remarque.')
+    await user.click(screen.getByLabelText('Pièce d’identité vérifiée'))
+    await user.type(screen.getByLabelText(/Pièce \(type et numéro/), 'CNI 123456')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la remise' }))
+    await waitFor(() => expect(service.recordHandover).toHaveBeenCalledWith({ orderId: 'lo1', recipientKind: 'COMPANION',
+      recipientName: 'Mme Dossou (épouse)', idChecked: true, idDocument: 'CNI 123456', note: '' }, expect.anything()))
   })
 })

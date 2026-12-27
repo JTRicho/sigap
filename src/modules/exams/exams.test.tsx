@@ -47,10 +47,10 @@ const RAD_ROW: ImagingToRead = {
 }
 const LAB_DETAIL = {
   order: { id: 'lo1', order_number: 'LAB-1', patient_id: 'p1', consultation_id: 'c1', surgery_id: null, prescriber_id: 'u-med', status: 'COMPLETED', requested_at: '2026-12-16T08:00:00Z', results_seen_at: null, clinical_info: 'Fièvre' },
-  prescriber_name: 'Dr Mensah', seen_by_name: null, samples: [],
+  prescriber_name: 'Dr Mensah', seen_by_name: null, samples: [], handovers: [],
   items: [{
     id: 'i1', status: 'VALIDATED', version: 1, updated_at: 'v', sample_id: null, entered_at: null, entered_by_name: null, validated_at: '2026-12-16T10:00:00Z', validated_by_name: 'Inès', correction_reason: null, not_done_reason: null,
-    test: { id: 't', code: 'NFS', name: 'Numération formule sanguine', sample_type: 'BLOOD_EDTA', display_order: 1 }, notes: [],
+    test: { id: 't', code: 'NFS', name: 'Numération formule sanguine', sample_type: 'BLOOD_EDTA', display_order: 1 }, notes: [], calls: [], method: null, interpretation: null,
     parameters: [{ id: 'pa', name: 'Hémoglobine', result_type: 'NUMERIC', unit: 'g/dL', decimals: 1, display_order: 1, is_active: true, ranges: [] }],
     results: [{ id: 'r', parameter_id: 'pa', version: 1, value_numeric: 6.5, value_text: null, unit: 'g/dL', reference_low: 13, reference_high: 17, reference_text: null, flag: 'CRITICAL_LOW' }],
   }],

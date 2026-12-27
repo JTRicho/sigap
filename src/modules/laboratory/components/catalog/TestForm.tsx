@@ -4,12 +4,14 @@ import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa } from '@/modules/cash/components/money'
-import { useLabServices, useSaveLabTest } from '../../hooks/useLab'
+import { useLabServices, useLabTestOpenOrders, useSaveLabTest } from '../../hooks/useLab'
+import { OpenOrdersLine } from './OpenOrdersLine'
 import type { LabCatalogTest, LabSection } from '../../types'
+import { TextAreaField } from '../TextAreaField'
 import { SAMPLE_LABELS, SECTION_LABELS, SECTION_ORDER } from '../labDisplay'
 import { DURATION_LABELS, DURATION_MINUTES, parseWhole, splitDuration, type DurationUnit } from './catalogUtils'
 
-const SAMPLE_ORDER = ['BLOOD_EDTA', 'BLOOD_DRY', 'BLOOD_CITRATE', 'BLOOD_FLUORIDE', 'CAPILLARY', 'URINE', 'STOOL', 'SWAB', 'OTHER']
+const SAMPLE_ORDER = ['BLOOD_EDTA', 'BLOOD_DRY', 'BLOOD_CITRATE_ESR', 'BLOOD_CITRATE_COAG', 'BLOOD_FLUORIDE', 'CAPILLARY', 'URINE', 'STOOL', 'SWAB', 'OTHER']
 
 interface Props {
   test: LabCatalogTest | null
@@ -35,12 +37,15 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
   const [delayUnit, setDelayUnit] = useState<DurationUnit>(duration.unit)
   const [order, setOrder] = useState(String(test?.display_order ?? 0))
   const [isActive, setIsActive] = useState(test?.is_active ?? true)
+  const [method, setMethod] = useState(test?.method ?? '')
+  const [interpretation, setInterpretation] = useState(test?.interpretation ?? '')
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   // Version lue à l'ouverture : un enregistrement fait entre-temps par un autre est signalé (40001).
   const [baseVersion] = useState(test?.updated_at)
   const withdraws = test !== null && test.is_active && !isActive
   const actLocked = test !== null && !canManagePrices
+  const openOrders = useLabTestOpenOrders(withdraws ? test.id : null)
 
   // Actes libres (ou celui de cet examen) ; un acte déjà relié à un autre examen n'est pas proposé.
   const options = (services.data ?? [])
@@ -63,6 +68,7 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
     if (orderValue === undefined || orderValue === null || orderValue > 9999) return setError('Ordre d’affichage : un nombre entre 0 et 9999.')
     const minutes = delayValue === null ? null : delayValue * DURATION_MINUTES[delayUnit]
     if (minutes !== null && (minutes < 5 || minutes > 43200)) return setError('Délai de rendu : entre 5 minutes et 30 jours.')
+    if (interpretation.trim().length > 1000) return setError('Commentaire d’interprétation : 1000 caractères au plus.')
     if (withdraws && !confirmed) return setError('Cochez la case de confirmation avant d’enregistrer.')
     setError(null)
     save.mutateAsync({
@@ -75,6 +81,8 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
       turnaroundMinutes: minutes,
       displayOrder: orderValue,
       isActive,
+      method: method.trim() || null,
+      interpretation: interpretation.trim() || null,
       expectedUpdatedAt: baseVersion,
     }).then((r) => onSaved(r.id), () => undefined)
   }
@@ -108,7 +116,13 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
             {(Object.keys(DURATION_LABELS) as DurationUnit[]).map((u) => <option key={u} value={u}>{DURATION_LABELS[u]}</option>)}
           </select>
         </div>
+        <TextField label="Méthode ou automate (facultatif)" value={method} maxLength={100} placeholder="ex. Westergren, automate Mindray"
+          onChange={(e) => setMethod(e.target.value)} />
         <TextField label="Ordre d’affichage" value={order} inputMode="numeric" maxLength={4} onChange={(e) => setOrder(e.target.value)} />
+        <div className="sm:col-span-2">
+          <TextAreaField label="Commentaire d’interprétation (facultatif, imprimé sous les résultats)" rows={2} maxLength={1000}
+            value={interpretation} onChange={(e) => setInterpretation(e.target.value)} />
+        </div>
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
           <input type="checkbox" className="size-4 accent-(--mod)" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
           Proposé aux prescripteurs (décochez pour ne plus le proposer ; les demandes passées restent lisibles)
@@ -117,6 +131,7 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
       {withdraws && (
         <div className="space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
           <p className="font-semibold">Les prescripteurs ne pourront plus le demander. Les demandes déjà faites restent à traiter au laboratoire.</p>
+          <OpenOrdersLine query={openOrders} />
           <label className="flex items-center gap-2">
             <input type="checkbox" className="size-4 accent-(--mod)" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
             J’ai compris, retirer l’examen
@@ -131,3 +146,4 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
     </form>
   )
 }
+

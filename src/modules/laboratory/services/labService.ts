@@ -1,9 +1,11 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import { PATIENT_ORDERS_LIMIT } from '../components/labDisplay'
-import type { Json } from '@/core/supabase/database.types'
+import type { Database, Json } from '@/core/supabase/database.types'
+
+type Tables = Database['public']['Tables']
 import type {
-  LabCatalogTest, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
+  LabCatalogChange, LabCatalogTest, LabContactMethod, LabCriticalCall, LabHandover, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
   LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderResult, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
   LabSampleRow, LabSection, LabTestChoice, LabValueInput, LabWorklistRow,
 } from '../types'
@@ -191,11 +193,14 @@ export async function getWorklist(facilityId: string, since?: string): Promise<L
 const DETAIL_SELECT =
   '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), seen_by:profiles!lab_orders_results_seen_by_fkey(display_name), '
   + 'lab_samples(*, collector:profiles!lab_samples_collected_by_fkey(display_name)), '
-  + 'lab_order_items(id, status, version, updated_at, sample_id, entered_at, validated_at, correction_reason, not_done_reason, '
+  + 'lab_report_handovers(*, handler:profiles!lab_report_handovers_handed_by_fkey(display_name)), '
+  + 'lab_order_items(id, status, version, updated_at, sample_id, entered_at, validated_at, correction_reason, not_done_reason, method, interpretation, '
+  + 'lab_critical_calls(*, caller:profiles!lab_critical_calls_called_by_fkey(display_name)), '
   + 'enterer:profiles!lab_order_items_entered_by_fkey(display_name), validator:profiles!lab_order_items_validated_by_fkey(display_name), '
   + 'lab_tests(id, code, name, sample_type, display_order, lab_test_parameters(*, lab_reference_ranges(*))))'
 
 interface DetailJoin extends LabOrderRow {
+  lab_report_handovers: (Tables['lab_report_handovers']['Row'] & { handler: { display_name: string } | null })[]
   prescriber: { display_name: string } | null
   seen_by: { display_name: string } | null
   lab_samples: (LabSampleRow & { collector: { display_name: string } | null })[]
@@ -209,6 +214,9 @@ interface DetailJoin extends LabOrderRow {
     validated_at: string | null
     correction_reason: string | null
     not_done_reason: string | null
+    method: string | null
+    interpretation: string | null
+    lab_critical_calls: (Tables['lab_critical_calls']['Row'] & { caller: { display_name: string } | null })[]
     enterer: { display_name: string } | null
     validator: { display_name: string } | null
     lab_tests: {
@@ -236,7 +244,7 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
   ])
   if (results.error) throw toServiceError(results.error)
   if (notes.error) throw toServiceError(notes.error)
-  const { prescriber, seen_by, lab_samples, lab_order_items, ...order } = row
+  const { prescriber, seen_by, lab_samples, lab_order_items, lab_report_handovers, ...order } = row
   const items: LabItemDetail[] = lab_order_items
     .map((i) => ({
       id: i.id,
@@ -257,6 +265,16 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
         sample_type: i.lab_tests.sample_type,
         display_order: i.lab_tests.display_order,
       },
+      method: i.method,
+      interpretation: i.interpretation,
+      calls: i.lab_critical_calls
+        .map(({ caller, ...c }) => ({
+          id: c.id, version: c.version, called_at: c.called_at, called_by_name: caller?.display_name ?? null,
+          contacted_name: c.contacted_name, contact_method: c.contact_method as LabContactMethod, note: c.note,
+          outcome: c.outcome as LabCriticalCall['outcome'], read_back: c.read_back,
+          critical_values: c.critical_values as unknown as LabCriticalCall['critical_values'],
+        }))
+        .sort((a, b) => b.called_at.localeCompare(a.called_at)),
       parameters: [...i.lab_tests.lab_test_parameters]
         .sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name, 'fr'))
         .map(({ lab_reference_ranges, ...p }) => ({ ...p, ranges: lab_reference_ranges })),
@@ -272,6 +290,14 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
     samples: lab_samples
       .map(({ collector, ...s }) => ({ ...s, collector_name: collector?.display_name ?? null }))
       .sort((a, b) => a.collected_at.localeCompare(b.collected_at)),
+    handovers: lab_report_handovers
+      .map(({ handler, ...h }) => ({
+        id: h.id, handed_at: h.handed_at, handed_by_name: handler?.display_name ?? null,
+        recipient_kind: h.recipient_kind as LabHandover['recipient_kind'], recipient_name: h.recipient_name,
+        id_checked: h.id_checked, id_document: h.id_document, note: h.note,
+        items: h.items as unknown as LabHandover['items'],
+      }))
+      .sort((a, b) => b.handed_at.localeCompare(a.handed_at)),
   }
 }
 
@@ -443,6 +469,8 @@ export async function saveLabTest(input: LabTestInput): Promise<{ id: string }> 
     p_display_order: input.displayOrder,
     p_is_active: input.isActive,
     p_expected_updated_at: input.expectedUpdatedAt,
+    p_method: input.method ?? (null as unknown as string),
+    p_interpretation: input.interpretation ?? (null as unknown as string),
   })
   if (error) throw toServiceError(error)
   return { id: data.id }
@@ -463,9 +491,55 @@ export async function saveLabParameter(input: LabParameterInput): Promise<{ id: 
     p_display_order: input.displayOrder,
     p_is_active: input.isActive,
     p_expected_updated_at: input.expectedUpdatedAt,
+    p_default_choice: input.defaultChoice ?? (null as unknown as string),
+    p_plausible_min: input.plausibleMin ?? (null as unknown as number),
+    p_plausible_max: input.plausibleMax ?? (null as unknown as number),
   })
   if (error) throw toServiceError(error)
   return { id: data.id }
+}
+
+/** Note l'appel au prescripteur (ou au patient) pour une valeur critique. */
+export async function recordCriticalCall(input: { itemId: string; contactedName: string; method: LabContactMethod; calledAt: string | null; note: string;
+  outcome: LabCriticalCall['outcome']; readBack: boolean }): Promise<void> {
+  const { error } = await getSupabase().rpc('record_lab_critical_call', {
+    p_item_id: input.itemId,
+    p_contacted_name: input.contactedName.trim(),
+    p_contact_method: input.method,
+    p_called_at: input.calledAt ?? (null as unknown as string),
+    p_note: input.note.trim() || (null as unknown as string),
+    p_outcome: input.outcome,
+    p_read_back: input.readBack,
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** Trace la remise du compte rendu (patient ou accompagnant, pièce vérifiée). */
+export async function recordHandover(input: { orderId: string; recipientKind: LabHandover['recipient_kind']; recipientName: string;
+  idChecked: boolean; idDocument: string; note: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('record_lab_report_handover', {
+    p_order_id: input.orderId,
+    p_recipient_kind: input.recipientKind,
+    p_recipient_name: input.recipientName.trim() || (null as unknown as string),
+    p_id_checked: input.idChecked,
+    p_id_document: input.idDocument.trim() || (null as unknown as string),
+    p_note: input.note.trim() || (null as unknown as string),
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** Nombre de demandes en cours qui comprennent cet examen encore à rendre (avant de le retirer). */
+export async function countLabTestOpenOrders(testId: string): Promise<number> {
+  const { data, error } = await getSupabase().rpc('lab_test_open_orders', { p_test_id: testId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Historique d'un examen, de ses paramètres et de leurs valeurs de référence (le plus récent d'abord). */
+export async function labCatalogHistory(testId: string): Promise<LabCatalogChange[]> {
+  const { data, error } = await getSupabase().rpc('lab_catalog_history', { p_test_id: testId })
+  if (error) throw toServiceError(error)
+  return data as LabCatalogChange[]
 }
 
 export async function setLabReferenceRanges(parameterId: string, ranges: LabRangeInput[], expectedUpdatedAt: string): Promise<void> {

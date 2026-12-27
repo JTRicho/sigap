@@ -13,6 +13,7 @@ import { labReportPath, safeReturn } from '../components/labPaths'
 import { isCritical } from '../components/labResults'
 import { OrderStatusBadge, PriorityBadge } from '../components/Parts'
 import { SamplesSection } from '../components/SamplesSection'
+import { HandoverSection } from '../components/HandoverSection'
 import { SeenPanel } from '../components/SeenPanel'
 import { TextAreaField } from '../components/TextAreaField'
 import { useCancelLabOrder, useLabOrderBilling, useOrderDetail } from '../hooks/useLab'
@@ -78,6 +79,7 @@ export function LabOrderPage() {
     prescriberName: order?.external_prescriber
       ? `${order.external_prescriber}${order.external_contact ? ` au ${order.external_contact}` : ''}, ou à défaut le patient${patient?.phone ? ` au ${patient.phone}` : ''},`
       : (data?.prescriber_name ?? null),
+    callName: order?.external_prescriber ?? data?.prescriber_name ?? '',
   }
   const sampleTimes = new Map((data?.samples ?? []).map((s) => [s.id, s.collected_at]))
   const criticalTests = items.filter((i) => i.status === 'VALIDATED'
@@ -178,6 +180,9 @@ export function LabOrderPage() {
               </p>
             )}
           </section>
+
+          <HandoverSection orderId={order.id} handovers={data.handovers} canRecord={canCollect && active}
+            validatedCount={items.filter((i) => i.status === 'VALIDATED').length} external={order.prescriber_id === null} />
 
           {canCancel && cancellable && (
             billing.isPending ? null : billed ? (
