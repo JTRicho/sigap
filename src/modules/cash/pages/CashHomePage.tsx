@@ -8,6 +8,7 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '../components/money'
 import { DeliveriesToBill } from '../components/DeliveriesToBill'
+import { CareSuppliesToBill } from '../components/CareSuppliesToBill'
 import { ImagingOrdersToBill } from '../components/ImagingOrdersToBill'
 import { LabOrdersToBill } from '../components/LabOrdersToBill'
 import { StaysToBill } from '../components/StaysToBill'
@@ -137,6 +138,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
       <EmergenciesToBill facilityId={session.facility_id} />
       <LabOrdersToBill facilityId={session.facility_id} />
       <ImagingOrdersToBill facilityId={session.facility_id} />
+      <CareSuppliesToBill facilityId={session.facility_id} />
       <StaysToBill facilityId={session.facility_id} />
       <SurgeriesToBill facilityId={session.facility_id} />
       <DeliveriesToBill facilityId={session.facility_id} />

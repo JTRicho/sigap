@@ -177,6 +177,7 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
           : context?.careId ? <>, pour le soin <strong>{context.careLabel ?? 'prescrit'}</strong></> : ''}.</>
           : <>Demande générale du service (réapprovisionnement), sans patient.</>}
         {p && ' Les produits remis restent à administrer et à noter au dossier.'}
+        {p && !context?.surgeryId && !context?.deliveryId && ' Les articles qui ont un prix se paient à la caisse avant la remise, sauf urgence ou patient hospitalisé (payés ensuite).'}
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         {existing ? (

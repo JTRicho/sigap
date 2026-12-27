@@ -10,6 +10,8 @@ import * as cashService from '@/modules/cash/services/cashService'
 import type { CatalogItem, SessionPayment } from '@/modules/cash/types'
 import { ROOM_TYPE_LABELS } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import * as financeService from './services/financeService'
+import * as suppliesPricesService from './services/suppliesPricesService'
+import type { SupplyPrice } from './services/suppliesPricesService'
 import type { Insurer, SessionSummary } from './types'
 
 vi.mock('@/modules/treasury/services/treasuryService', async (importOriginal) => {
@@ -47,7 +49,10 @@ vi.mock('./services/financeService', async (importOriginal) => {
   }
 })
 
+vi.mock('./services/suppliesPricesService', () => ({ listSupplyPrices: vi.fn(), setSupplyPrice: vi.fn() }))
+
 const auth = vi.mocked(authService)
+const supplies = vi.mocked(suppliesPricesService)
 const cash = vi.mocked(cashService)
 const service = vi.mocked(financeService)
 
@@ -580,5 +585,55 @@ describe('prix de l’hospitalisation', () => {
     renderAt('/finances/hospitalisation')
     expect(await screen.findByText(/prix de l’hospitalisation/)).toBeInTheDocument()
     expect(service.getHospitalRates).not.toHaveBeenCalled()
+  })
+})
+
+describe('prix des articles de soins (registre n°102)', () => {
+  const GLOVES: SupplyPrice = { product_id: 'pr1', code: 'GANT-EX', name: 'Gants d’examen', category: 'CONSUMABLE',
+    dispensing_unit: 'paire', status: 'ACTIVE', service_id: null, service_code: null, unit_price: null, insured_price: null,
+    price_updated_at: null }
+  const CATHETER: SupplyPrice = { ...GLOVES, product_id: 'pr2', code: 'CATH-22', name: 'Cathéter 22G', dispensing_unit: null,
+    service_id: 'sv2', service_code: 'ART-CATH-22', unit_price: 500, insured_price: 400, price_updated_at: '2026-12-27T10:00:00Z' }
+
+  it('le DF fixe le prix d’un article sans prix ; l’onglet est dans les Finances', async () => {
+    loginAs(DF)
+    supplies.listSupplyPrices.mockResolvedValue([GLOVES, CATHETER])
+    supplies.setSupplyPrice.mockResolvedValue()
+    renderAt('/finances/articles')
+    expect(await screen.findByText('1 produit actif sans prix.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Articles de soins' })).toHaveAttribute('href', '/finances/articles')
+    const row = screen.getByRole('form', { name: 'Prix : Gants d’examen' })
+    expect(within(row).getByText('Pas de prix : non facturé')).toBeInTheDocument()
+    await userEvent.type(within(row).getByLabelText('Non assuré (par paire)'), '150')
+    await userEvent.click(within(row).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(supplies.setSupplyPrice.mock.calls[0]?.[0]).toEqual(
+      { productId: 'pr1', unitPrice: 150, insuredPrice: null, expectedUpdatedAt: null }))
+  })
+
+  it('modifie un prix en envoyant la version lue ; un montant invalide est refusé', async () => {
+    loginAs(DF)
+    supplies.listSupplyPrices.mockResolvedValue([CATHETER])
+    supplies.setSupplyPrice.mockResolvedValue()
+    renderAt('/finances/articles')
+    const row = await screen.findByRole('form', { name: 'Prix : Cathéter 22G' })
+    expect(within(row).getByText(/500\sFCFA · assuré 400\sFCFA/)).toBeInTheDocument()
+    const unit = within(row).getByLabelText('Non assuré')
+    await userEvent.clear(unit)
+    await userEvent.type(unit, '5,5')
+    await userEvent.click(within(row).getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Prix non assuré : un montant entier en FCFA.')
+    expect(supplies.setSupplyPrice).not.toHaveBeenCalled()
+    await userEvent.clear(unit)
+    await userEvent.type(unit, '600')
+    await userEvent.click(within(row).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(supplies.setSupplyPrice.mock.calls[0]?.[0]).toEqual(
+      { productId: 'pr2', unitPrice: 600, insuredPrice: 400, expectedUpdatedAt: '2026-12-27T10:00:00Z' }))
+  })
+
+  it('le comptable sans droit sur les prix n’y a pas accès', async () => {
+    loginAs(COMPTABLE)
+    renderAt('/finances/articles')
+    expect(await screen.findByText(/prix des articles de soins/)).toBeInTheDocument()
+    expect(supplies.listSupplyPrices).not.toHaveBeenCalled()
   })
 })
