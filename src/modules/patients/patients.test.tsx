@@ -47,6 +47,7 @@ vi.mock('@/modules/insurance/services/insuranceService', async (importOriginal) 
     updateCard: vi.fn(),
     cancelCard: vi.fn(),
     setInsuranceType: vi.fn(),
+    recordAttestation: vi.fn(),
     getPolicyRates: vi.fn(),
   }
 })
@@ -135,11 +136,13 @@ beforeEach(() => {
 const UNINSURED_STATUS: InsuranceStatus = {
   insurance_type: 'UNINSURED', state: 'UNINSURED', patient_insurance_id: null, insurer_code: null, insurer_name: null,
   card_number: null, valid_from: null, valid_to: null, days_left: null, next_valid_from: null,
+  attestation_id: null, attestation_reference: null, grace_until: null, attestation_withdrawn: false,
 }
 const EXPIRED_STATUS: InsuranceStatus = {
   insurance_type: 'INSURED', state: 'EXPIRED', patient_insurance_id: 'pi1', insurer_code: 'ASD',
   insurer_name: 'Assurances Santé Démo', card_number: 'ASD-1', valid_from: '2025-01-01', valid_to: '2026-11-10',
   days_left: -36, next_valid_from: null,
+  attestation_id: null, attestation_reference: null, grace_until: null, attestation_withdrawn: false,
 }
 const EXPIRED_CARD = {
   id: 'pi1', patient_id: 'p1', insurer_id: 'ins1', card_number: 'ASD-1', policy_number: 'POL-9', subscriber_name: 'SONEB',
@@ -332,6 +335,37 @@ describe('assurance sur la fiche patient', () => {
     await waitFor(() => expect(insurance.addCard).toHaveBeenCalled())
     expect(insurance.addCard.mock.calls[0][0]).toBe('p1')
     expect(insurance.addCard.mock.calls[0][2]).toBe('pi1')
+  })
+
+  it('carte expirée depuis peu : l’accueil note l’attestation de renouvellement', async () => {
+    loginAs(ACCUEIL)
+    service.getPatient.mockResolvedValue({ patient: { ...AICHA, insurance_type: 'INSURED' }, contact: null })
+    const recent = { ...EXPIRED_STATUS, valid_to: '2026-12-24', days_left: -3 }
+    insurance.getInsuranceStatus.mockResolvedValueOnce(recent).mockResolvedValue({
+      ...recent, state: 'RENEWAL_PENDING', days_left: 27, attestation_id: 'att1', attestation_reference: 'ATT-77', grace_until: '2027-01-23',
+    })
+    insurance.listPatientCards.mockResolvedValue([{ ...EXPIRED_CARD, valid_to: '2026-12-24' } as PatientCard])
+    insurance.recordAttestation.mockResolvedValue()
+    renderAt('/patients/p1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Attestation de renouvellement' }))
+    expect(screen.getByText(/jusqu’au 23\/01\/2027/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer l’attestation' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Indiquez la référence')
+    await userEvent.type(screen.getByLabelText('Référence de l’attestation *'), 'att-77')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer l’attestation' }))
+    await waitFor(() => expect(insurance.recordAttestation).toHaveBeenCalledWith('pi1', 'att-77', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)))
+    expect(await screen.findByText(/tarif assuré maintenu sur attestation de renouvellement n° ATT-77 jusqu’au 23\/01\/2027/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Attestation de renouvellement' })).not.toBeInTheDocument()
+  })
+
+  it('carte expirée depuis plus de 30 jours : pas de dérogation proposée', async () => {
+    loginAs(ACCUEIL)
+    service.getPatient.mockResolvedValue({ patient: { ...AICHA, insurance_type: 'INSURED' }, contact: null })
+    insurance.getInsuranceStatus.mockResolvedValue(EXPIRED_STATUS)
+    insurance.listPatientCards.mockResolvedValue([EXPIRED_CARD])
+    renderAt('/patients/p1')
+    expect(await screen.findByText(/Carte expirée depuis le 10\/11\/2026/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Attestation de renouvellement' })).not.toBeInTheDocument()
   })
 
   it('le caissier voit l’état de la carte mais ne la modifie pas', async () => {

@@ -8,6 +8,7 @@ import { formatFcfa } from '@/modules/cash/components/money'
 import { ChangeHistory } from '../components/ChangeHistory'
 import { FinanceTabs } from '../components/FinanceTabs'
 import { Notice } from '../components/Notice'
+import { RenewalAttestations } from '../components/RenewalAttestations'
 import { useInsurerHistory, useInsurerList, useInsurerReceivables, useSaveInsurer } from '../hooks/useFinance'
 import { CATALOG_CATEGORIES, type Insurer } from '../types'
 
@@ -239,6 +240,7 @@ export function InsurersPage() {
             )}
           </div>
         )}
+        {canManage && <RenewalAttestations />}
         {canManage && <Receivables />}
       </div>
     </ModulePage>

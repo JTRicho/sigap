@@ -2,7 +2,7 @@ import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { CashSession, CatalogItem, Invoice } from '@/modules/cash/types'
 import type { CareType, RoomType } from '@/modules/hospitalization/types'
-import type { ChangeEntry, Insurer, InsurerReceivable, SessionSummary } from '../types'
+import type { ChangeEntry, Insurer, InsurerReceivable, RenewalAttestation, SessionSummary } from '../types'
 
 const SESSION_SELECT = `*,
   cashier:profiles!cash_sessions_cashier_id_fkey(display_name),
@@ -240,5 +240,18 @@ export async function setEmergencyRate(serviceId: string): Promise<void> {
 
 export async function setCareRate(type: CareType, serviceId: string): Promise<void> {
   const { error } = await getSupabase().rpc('set_care_rate', { p_care_type: type, p_service_catalog_id: serviceId })
+  if (error) throw toServiceError(error)
+}
+
+/** Dérogations sur attestation : en cours, ou toutes celles des 90 derniers jours. */
+export async function listRenewalAttestations(activeOnly: boolean): Promise<RenewalAttestation[]> {
+  const { data, error } = await getSupabase().rpc('renewal_attestations', { p_active_only: activeOnly })
+  if (error) throw toServiceError(error)
+  return (data ?? []).map((r) => ({ ...r, insurer_amount: Number(r.insurer_amount) })) as RenewalAttestation[]
+}
+
+/** Retire une dérogation : les factures suivantes reviennent au tarif non assuré. */
+export async function withdrawAttestation(id: string, reason: string): Promise<void> {
+  const { error } = await getSupabase().rpc('withdraw_renewal_attestation', { p_attestation_id: id, p_reason: reason.trim() })
   if (error) throw toServiceError(error)
 }

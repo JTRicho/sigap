@@ -116,3 +116,13 @@ export async function getPolicyRates(insurerId: string, policyNumber: string): P
     subscriberName: row.subscriber_name,
   }
 }
+
+/** Note l'attestation de renouvellement d'une carte expirée (tarif assuré maintenu 30 jours au plus). */
+export async function recordAttestation(insuranceId: string, reference: string, attestedOn: string): Promise<void> {
+  const { error } = await getSupabase().rpc('record_renewal_attestation', {
+    p_insurance_id: insuranceId,
+    p_reference: reference.trim(),
+    p_attested_on: attestedOn,
+  })
+  if (error) throw toServiceError(error)
+}

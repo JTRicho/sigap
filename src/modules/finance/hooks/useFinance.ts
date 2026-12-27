@@ -12,6 +12,7 @@ export const financeKeys = {
   insurers: ['finance', 'insurers'] as const,
   insurerHistory: (id: string) => ['finance', 'insurer-history', id] as const,
   receivables: (from: string, to: string) => ['finance', 'receivables', from, to] as const,
+  attestations: (activeOnly: boolean) => ['finance', 'attestations', activeOnly] as const,
 }
 
 export function useSessions() {
@@ -158,6 +159,24 @@ export function useSetHospitalRate() {
         queryClient.invalidateQueries({ queryKey: financeKeys.hospitalRates }),
         queryClient.invalidateQueries({ queryKey: financeKeys.catalog }),
         queryClient.invalidateQueries({ queryKey: ['cash'] }),
+      ]),
+  })
+}
+
+export function useRenewalAttestations(activeOnly: boolean) {
+  return useQuery({ queryKey: financeKeys.attestations(activeOnly), queryFn: () => service.listRenewalAttestations(activeOnly) })
+}
+
+/** Retrait d'une dérogation : liste, état des cartes à l'accueil et devis de la caisse rechargés. */
+export function useWithdrawAttestation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => service.withdrawAttestation(id, reason),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['finance', 'attestations'] }),
+        queryClient.invalidateQueries({ queryKey: ['insurance'] }),
+        queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
       ]),
   })
 }

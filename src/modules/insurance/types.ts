@@ -3,7 +3,8 @@ import type { Database } from '@/core/supabase/database.types'
 type Tables = Database['public']['Tables']
 
 /** État de l'assurance d'un patient aujourd'hui (fonction patient_insurance_status). */
-export type InsuranceState = 'UNINSURED' | 'NO_CARD' | 'INSURER_INACTIVE' | 'NOT_YET' | 'VALID' | 'EXPIRING' | 'EXPIRED'
+export type InsuranceState =
+  | 'UNINSURED' | 'NO_CARD' | 'INSURER_INACTIVE' | 'NOT_YET' | 'VALID' | 'EXPIRING' | 'RENEWAL_PENDING' | 'EXPIRED'
 
 export interface InsuranceStatus {
   insurance_type: 'INSURED' | 'UNINSURED'
@@ -18,6 +19,13 @@ export interface InsuranceStatus {
   days_left: number | null
   /** Une nouvelle carte est déjà saisie et commence à cette date. */
   next_valid_from: string | null
+  /** Attestation de renouvellement en cours sur la carte (dérogation : tarif assuré maintenu). */
+  attestation_id: string | null
+  attestation_reference: string | null
+  /** Dernier jour de la dérogation (fin de la carte + 30 jours). */
+  grace_until: string | null
+  /** La carte a eu une dérogation, retirée par le directeur financier (définitif). */
+  attestation_withdrawn: boolean
 }
 
 /** Taux de prise en charge par catégorie d'actes (en %). */
