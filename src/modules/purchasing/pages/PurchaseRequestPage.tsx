@@ -6,6 +6,7 @@ import { Button } from '@/core/ui/Button'
 import { DecisionPanel } from '../components/DecisionPanel'
 import { OrdersTable } from '../components/OrderParts'
 import { Badge, ErrorText, PurchasingPage, RequestStatusBadge } from '../components/Parts'
+import { PricingPanel } from '../components/PricingPanel'
 import { EDITABLE_STATUSES, OPEN_STATUSES, awaitingText, canDecide, needsBoth } from '../components/purchasingChecks'
 import { CAPACITY_LABELS, DECISION_LABELS, KIND_LABELS, REQUEST_STATUS_LABELS, formatFcfa, formatNumber } from '../components/purchasingDisplay'
 import { QuotesSection } from '../components/QuotesSection'
@@ -16,14 +17,15 @@ import type { PurchaseKind, RequestDetail } from '../types'
 
 function Items({ detail }: { detail: RequestDetail }) {
   const ordered = detail.items.some((i) => i.quantity_ordered > 0)
+  const priced = detail.request.estimated_total > 0
   return (
     <table className="w-full text-left text-sm">
       <thead>
         <tr className="border-b border-slate-200 text-slate-600">
           <th className="py-2 pr-3 font-medium">Article</th>
           <th className="py-2 pr-3 text-right font-medium">Quantité</th>
-          <th className="py-2 pr-3 text-right font-medium">Prix estimé, taxes comprises</th>
-          <th className="py-2 pr-3 text-right font-medium">Total</th>
+          {priced && <th className="py-2 pr-3 text-right font-medium">Prix estimé, taxes comprises</th>}
+          {priced && <th className="py-2 pr-3 text-right font-medium">Total</th>}
           {ordered && <th className="py-2 text-right font-medium">Déjà commandé</th>}
         </tr>
       </thead>
@@ -35,19 +37,21 @@ function Items({ detail }: { detail: RequestDetail }) {
               {formatNumber(i.quantity)} × {i.unit_label}
               {i.units_per_unit > 1 && <div className="text-xs text-slate-600">1 {i.unit_label} = {formatNumber(i.units_per_unit)} unités de stock</div>}
             </td>
-            <td className="py-1.5 pr-3 text-right ">{formatFcfa(i.estimated_unit_price)}<div className="text-xs text-slate-600">pour 1 {i.unit_label}</div></td>
-            <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(i.estimated_total ?? 0)}</td>
+            {priced && <td className="py-1.5 pr-3 text-right ">{formatFcfa(i.estimated_unit_price ?? 0)}<div className="text-xs text-slate-600">pour 1 {i.unit_label}</div></td>}
+            {priced && <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(i.estimated_total ?? 0)}</td>}
             {ordered && <td className="py-1.5 text-right">{formatNumber(i.quantity_ordered)}</td>}
           </tr>
         ))}
       </tbody>
-      <tfoot>
-        <tr className="font-semibold">
-          <td className="py-2 pr-3" colSpan={3}>Total estimé, taxes comprises</td>
-          <td className="py-2 pr-3 text-right whitespace-nowrap">{formatFcfa(detail.request.estimated_total)}</td>
-          {ordered && <td />}
-        </tr>
-      </tfoot>
+      {priced && (
+        <tfoot>
+          <tr className="font-semibold">
+            <td className="py-2 pr-3" colSpan={3}>Total estimé, taxes comprises</td>
+            <td className="py-2 pr-3 text-right whitespace-nowrap">{formatFcfa(detail.request.estimated_total)}</td>
+            {ordered && <td />}
+          </tr>
+        </tfoot>
+      )}
     </table>
   )
 }
@@ -61,7 +65,7 @@ function Decisions({ detail }: { detail: RequestDetail }) {
         {detail.approvals.map((a) => (
           <li key={a.id}>
             <Badge tone={a.decision === 'APPROVED' ? 'green' : a.decision === 'REFUSED' ? 'red' : 'amber'}>{DECISION_LABELS[a.decision] ?? a.decision}</Badge>
-            {' '}par {a.decided_by_name ?? '—'} ({CAPACITY_LABELS[a.capacity] ?? a.capacity}) le {formatDayTime(a.decided_at)}, pour {formatFcfa(a.amount)}
+            {' '}par {a.decided_by_name ?? '—'} ({CAPACITY_LABELS[a.capacity] ?? a.capacity}) le {formatDayTime(a.decided_at)}{a.amount > 0 && `, pour ${formatFcfa(a.amount)}`}
             {a.purchase_order_id && ' (sur une commande)'}
             {!a.purchase_order_id && a.round < detail.request.round && <span className="text-slate-600"> · avant modification, ne compte plus</span>}
             {a.reason && <div className="text-slate-700">« {a.reason} »</div>}
@@ -99,16 +103,17 @@ function RequestScreen({ requestId }: { requestId: string }) {
   const direction = useCan('purchasing.approve_high')
   const canOrder = useCan('purchasing.order')
   const canView = useCan('purchasing.view')
+  const list = canView ? '/achats/demandes' : '/demandes'
   const detail = useRequest(requestId)
   const cancel = useCancelRequest()
   const close = useCloseRequest()
-  const [action, setAction] = useState<'cancel' | 'close' | null>(null)
+  const [action, setAction] = useState<'cancel' | 'close' | 'price' | null>(null)
   const r = detail.data?.request
   if (!r) {
     return (
       <PurchasingPage title="Achats : demande">
         {detail.isError ? <ErrorText>{detail.error.message}</ErrorText> : <p className="text-slate-600">Chargement…</p>}
-        <p className="mt-3"><Link className="text-sm underline" to="/achats/demandes">← Toutes les demandes</Link></p>
+        <p className="mt-3"><Link className="text-sm underline" to={list}>← Toutes les demandes</Link></p>
       </PurchasingPage>
     )
   }
@@ -125,6 +130,8 @@ function RequestScreen({ requestId }: { requestId: string }) {
   const me = { userId: user?.userId ?? '', finance, direction }
   const decides = canDecide(r, me)
   const lastReturn = r.status === 'CHANGES_REQUESTED' ? detail.data?.approvals.filter((a) => a.decision === 'CHANGES_REQUESTED').at(-1) : undefined
+  // Personne ne chiffre sa propre demande ; les produits de santé arrivent avec leur prix.
+  const canPrice = canOrder && r.kind === 'GENERAL' && !mine
   const partlyApproved = r.status === 'SUBMITTED' && r.approvals.some((a) => a.round === r.round && a.decision === 'APPROVED')
 
   return (
@@ -134,11 +141,12 @@ function RequestScreen({ requestId }: { requestId: string }) {
           <RequestStatusBadge status={r.status} mine={mine} />
           {r.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
           {r.status === 'SUBMITTED' && (
-            <span>Attend {awaitingText(r)}{mine && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
+            <span>Attend {awaitingText(r)}{mine && !decides && !approvedByMe && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
           )}
+          {r.status === 'TO_PRICE' && <span>Le responsable des achats doit indiquer les prix, puis la demande partira à la validation.</span>}
           {r.status === 'APPROVED' && <span>{allOrdered ? 'Tout est commandé.' : 'Le responsable des achats peut passer la commande.'}</span>}
         </div>
-        {r.requested_by_direction ? (
+        {r.requested_by_direction && r.status !== 'TO_PRICE' && !(needsBoth(r) && r.priced_by) ? (
           <p className="text-xs text-slate-600">La demande du directeur vaut son accord : seul le directeur financier la valide.</p>
         ) : needsBoth(r) && (
           <p className="text-xs text-slate-600">
@@ -146,11 +154,14 @@ function RequestScreen({ requestId }: { requestId: string }) {
           </p>
         )}
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-          <div><dt className="text-xs text-slate-600">Type d’achat</dt><dd>{KIND_LABELS[r.kind]}</dd></div>
+          <div><dt className="text-xs text-slate-600">Type de demande</dt><dd>{KIND_LABELS[r.kind]}</dd></div>
           <div><dt className="text-xs text-slate-600">Service</dt><dd>{r.service_name ?? 'Non précisé'}</dd></div>
           <div><dt className="text-xs text-slate-600">Demandée par</dt><dd>{r.requested_by_name}, {formatDayTime(r.requested_at)}</dd></div>
           <div><dt className="text-xs text-slate-600">Souhaité pour le</dt><dd>{r.needed_by ? formatDate(r.needed_by) : 'Pas de date'}</dd></div>
-          <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Pourquoi cet achat</dt><dd>{r.reason}</dd></div>
+          <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Pourquoi cette demande</dt><dd>{r.reason}</dd></div>
+          {r.priced_at && (
+            <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Prix indiqués par</dt><dd>{r.priced_by_name ?? '—'}, {formatDayTime(r.priced_at)}</dd></div>
+          )}
           {r.ended_at && r.end_reason && (
             <div className="sm:col-span-4">
               <dt className="text-xs text-slate-600">{REQUEST_STATUS_LABELS[r.status]} par {r.ended_by_name ?? '—'}, {formatDayTime(r.ended_at)}</dt>
@@ -172,15 +183,18 @@ function RequestScreen({ requestId }: { requestId: string }) {
 
         <Items detail={detail.data as RequestDetail} />
         <Decisions detail={detail.data as RequestDetail} />
+        {canPrice && (r.status === 'TO_PRICE' || (r.status === 'SUBMITTED' && action === 'price')) && (
+          <PricingPanel request={r} items={items} partlyApproved={partlyApproved} onDone={() => setAction(null)} />
+        )}
         {canView && (
-          <QuotesSection requestId={r.id} kind={r.kind as PurchaseKind} open={['SUBMITTED', 'APPROVED'].includes(r.status)}
+          <QuotesSection requestId={r.id} kind={r.kind as PurchaseKind} open={['TO_PRICE', 'SUBMITTED', 'APPROVED'].includes(r.status)}
             ordered={items.some((i) => i.quantity_ordered > 0)} />
         )}
         <Orders requestId={r.id} />
         {decides && <DecisionPanel request={r} me={me} />}
 
         {canClose && approvedByMe && !allOrdered && <p className="text-sm text-slate-700">Vous avez validé cette demande : une autre personne passera la commande.</p>}
-        {action === null && (canEdit || canCancel || canClose) && (
+        {action === null && (canEdit || canCancel || canClose || (canPrice && r.status === 'SUBMITTED')) && (
           <div className="flex flex-wrap items-center gap-2">
             {canClose && !allOrdered && !approvedByMe && (
               <Link to={`/achats/demandes/${r.id}/commander`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">
@@ -192,9 +206,15 @@ function RequestScreen({ requestId }: { requestId: string }) {
                 Modifier la demande
               </Link>
             )}
+            {canPrice && r.status === 'SUBMITTED' && <Button variant="outline" onClick={() => setAction('price')}>Corriger les prix…</Button>}
             {canCancel && <Button variant="outline" onClick={() => { cancel.reset(); setAction('cancel') }}>Retirer la demande…</Button>}
             {canClose && <Button variant="outline" onClick={() => { close.reset(); setAction('close') }}>Clore la demande…</Button>}
-            {canEdit && partlyApproved && <span className="text-xs text-slate-600">La modifier annule l’accord déjà donné.</span>}
+            {canEdit && r.priced_at && (
+              <span className="text-xs text-slate-600">
+                La modifier la renvoie au responsable des achats, qui indiquera de nouveau les prix{partlyApproved && ', et annule l’accord déjà donné'}.
+              </span>
+            )}
+            {canEdit && !r.priced_at && partlyApproved && <span className="text-xs text-slate-600">La modifier annule l’accord déjà donné.</span>}
           </div>
         )}
         {action === 'cancel' && (
@@ -211,7 +231,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
             action={{ mutateAsync: (reason) => close.mutateAsync({ id: r.id, reason }), isPending: close.isPending, error: close.error }}
             onDone={() => setAction(null)} />
         )}
-        <p><Link className="text-sm underline" to="/achats/demandes">← Toutes les demandes</Link></p>
+        <p><Link className="text-sm underline" to={list}>← Toutes les demandes</Link></p>
       </div>
     </PurchasingPage>
   )

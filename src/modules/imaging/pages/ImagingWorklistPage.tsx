@@ -81,7 +81,7 @@ export function ImagingWorklistPage() {
                   className="rounded-sm border border-slate-300 px-2 py-1" />
               </label>
             )}
-            {canRequest && <Link to="/radiologie/a-voir" className="ml-auto text-sm underline">Mes comptes rendus à voir</Link>}
+            {canRequest && <Link to="/examens" className="ml-auto text-sm underline">Mes comptes rendus à voir</Link>}
             {canManage && <Link to="/radiologie/catalogue" className={`text-sm underline ${canRequest ? '' : 'ml-auto'}`}>Catalogue des examens</Link>}
           </div>
           {q && <p className="text-xs text-slate-600">La recherche porte sur toutes les demandes affichées dans « Toutes ».</p>}

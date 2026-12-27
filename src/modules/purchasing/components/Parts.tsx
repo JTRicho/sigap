@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { useCan } from '@/core/auth/useAuth'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { RequestsNav } from '@/modules/requests/components/RequestsNav'
 import { PurchasingNav } from './PurchasingNav'
 import { REQUEST_STATUS_LABELS } from './purchasingDisplay'
 
@@ -18,7 +20,7 @@ export function Badge({ tone, children }: { tone: Tone; children: string }) {
 }
 
 const REQUEST_TONES: Record<string, Tone> = {
-  SUBMITTED: 'amber', CHANGES_REQUESTED: 'amber', APPROVED: 'green', REFUSED: 'red', CANCELLED: 'slate', CLOSED: 'slate',
+  TO_PRICE: 'amber', SUBMITTED: 'amber', CHANGES_REQUESTED: 'amber', APPROVED: 'green', REFUSED: 'red', CANCELLED: 'slate', CLOSED: 'slate',
 }
 
 export function RequestStatusBadge({ status, mine = false }: { status: string; mine?: boolean }) {
@@ -26,11 +28,18 @@ export function RequestStatusBadge({ status, mine = false }: { status: string; m
   return <Badge tone={REQUEST_TONES[status] ?? 'slate'}>{label}</Badge>
 }
 
-/** Cadre commun des écrans des achats : bandeau et onglets. */
+/** « Achats : demande DA-1 » → « Demande DA-1 ». */
+function withoutPrefix(title: string): string {
+  const rest = title.replace(/^Achats : /, '')
+  return rest.charAt(0).toUpperCase() + rest.slice(1)
+}
+
+/** Cadre commun des écrans des achats : bandeau et onglets. Un simple demandeur reste dans « Demandes ». */
 export function PurchasingPage({ title, children }: { title: string; children: ReactNode }) {
+  const canView = useCan('purchasing.view')
   return (
-    <ModulePage color="purchasing" icon="cart" title={title}>
-      <PurchasingNav />
+    <ModulePage color="purchasing" icon={canView ? 'cart' : 'edit'} title={canView ? title : withoutPrefix(title)}>
+      {canView ? <PurchasingNav /> : <RequestsNav />}
       {children}
     </ModulePage>
   )

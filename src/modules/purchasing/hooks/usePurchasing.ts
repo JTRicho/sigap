@@ -4,7 +4,8 @@ import type { PurchaseRequest, RequestView } from '../types'
 
 export const purchasingKeys = {
   all: ['purchasing'] as const,
-  requests: (facilityId: string, view: RequestView, since: string) => ['purchasing', 'requests', facilityId, view, since] as const,
+  requests: (facilityId: string, view: RequestView, since: string, mineOnly: string | null) =>
+    ['purchasing', 'requests', facilityId, view, since, mineOnly] as const,
   request: (id: string) => ['purchasing', 'request', id] as const,
   related: (id: string, updatedAt: string, days: number) => ['purchasing', 'related', id, updatedAt, days] as const,
   services: (facilityId: string) => ['purchasing', 'services', facilityId] as const,
@@ -14,12 +15,12 @@ export const purchasingKeys = {
   suppliers: ['purchasing', 'suppliers'] as const,
 }
 
-export function useRequests(facilityId: string, view: RequestView, since: string) {
+export function useRequests(facilityId: string, view: RequestView, since: string, mineOnly: string | null = null) {
   // La période ne compte que pour les demandes terminées.
   const from = view === 'ENDED' ? since : ''
   return useQuery({
-    queryKey: purchasingKeys.requests(facilityId, view, from),
-    queryFn: () => service.listRequests({ facilityId, view, since: from }),
+    queryKey: purchasingKeys.requests(facilityId, view, from, mineOnly),
+    queryFn: () => service.listRequests({ facilityId, view, since: from, mineOnly }),
     enabled: facilityId !== '',
   })
 }
@@ -83,6 +84,14 @@ export function useCancelRequest() {
 
 export function useCloseRequest() {
   return useMutation({ mutationFn: service.closeRequest, onSettled: useInvalidatePurchasing() })
+}
+
+export function usePriceRequest() {
+  return useMutation({ mutationFn: service.priceRequest, onSettled: useInvalidatePurchasing() })
+}
+
+export function useReturnRequest() {
+  return useMutation({ mutationFn: service.returnRequest, onSettled: useInvalidatePurchasing() })
 }
 
 export function useDecideRequest() {

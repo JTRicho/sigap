@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -19,30 +19,30 @@ const PERIODS = [
 ]
 
 /**
- * Demandes des services : le demandeur voit les siennes ; la pharmacie et ceux qui la suivent voient
- * celles de l'établissement (les urgentes d'abord, puis les plus anciennes).
+ * Demandes des services, pour la pharmacie et ceux qui la suivent. Un simple demandeur a les siennes
+ * dans « Demandes » (les urgentes d'abord, puis les plus anciennes).
  */
 export function PharmacyRequestsPage() {
   const { user } = useAuth()
   const canRequest = useCan('pharmacy.request')
   const canDispense = useCan('pharmacy.dispense')
   const canView = useCan('pharmacy.view')
-  const seesPatients = useCan('patient.view')
   const seesAll = canDispense || canView
   const navigate = useNavigate()
   const [open, setOpen] = useState(true)
   const [days, setDays] = useState('30')
   const [mine, setMine] = useState(false)
   const since = addDays(todayIso(), -Number(days))
-  const list = useRequests(user?.facilityId ?? '', open, since, seesAll && mine ? (user?.userId ?? null) : null)
+  const list = useRequests(seesAll ? user?.facilityId ?? '' : '', open, since, mine ? (user?.userId ?? null) : null)
 
+  if (!seesAll) return <Navigate to="/demandes" replace />
   return (
     <ModulePage color="pharmacy" icon="pill" title="Pharmacie : demandes des services">
       <PharmacyNav />
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-3">
           {canRequest && (
-            <Button variant="module" icon="plus" onClick={() => navigate('/pharmacie/demandes/nouvelle')}>Demande pour le service</Button>
+            <Button variant="module" icon="plus" onClick={() => navigate('/demandes/nouvelle?type=consommables')}>Demande pour le service</Button>
           )}
           <div role="group" aria-label="Demandes à afficher" className="flex overflow-hidden rounded-sm border border-slate-300">
             {[{ v: true, l: 'En cours' }, { v: false, l: 'Terminées' }].map((t) => (
@@ -53,17 +53,12 @@ export function PharmacyRequestsPage() {
             ))}
           </div>
           {!open && <SelectField label="Période" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />}
-          {seesAll && canRequest && (
+          {canRequest && (
             <label className="flex items-center gap-2 pb-2 text-sm">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Seulement mes demandes
             </label>
           )}
         </div>
-        {!seesAll && (
-          <p className="text-xs text-slate-600">
-            Vous voyez vos demandes.{seesPatients && ' Pour un patient, faites la demande depuis son dossier (encadré « Pharmacie »).'}
-          </p>
-        )}
         {list.isPending ? (
           <p className="text-slate-600">Chargement…</p>
         ) : list.isError ? (

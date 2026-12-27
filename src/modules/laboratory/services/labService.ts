@@ -1,15 +1,17 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
+import { PATIENT_ORDERS_LIMIT } from '../components/labDisplay'
 import type { Json } from '@/core/supabase/database.types'
 import type {
   LabCatalogTest, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
-  LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
+  LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderResult, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
   LabSampleRow, LabSection, LabTestChoice, LabValueInput, LabWorklistRow,
 } from '../types'
 
 const ORDER_SELECT =
   '*, prescriber:profiles!lab_orders_prescriber_id_fkey(display_name), '
-  + 'lab_order_items(id, status, version, not_done_reason, lab_tests(name, code, display_order), lab_results(flag, version))'
+  + 'lab_order_items(id, status, version, not_done_reason, lab_tests(name, code, display_order), '
+  + 'lab_results(flag, version, value_numeric, value_text, unit, reference_low, reference_high, reference_text, lab_test_parameters(name, display_order)))'
 
 interface OrderJoin extends LabOrderRow {
   prescriber: { display_name: string } | null
@@ -19,7 +21,7 @@ interface OrderJoin extends LabOrderRow {
     version: number
     not_done_reason: string | null
     lab_tests: { name: string; code: string; display_order: number } | null
-    lab_results: { flag: string | null; version: number }[]
+    lab_results: (Omit<LabOrderResult, 'name'> & { version: number; lab_test_parameters: { name: string; display_order: number } | null })[]
   }[]
 }
 
@@ -52,20 +54,29 @@ function toOrder({ prescriber, lab_order_items, ...row }: OrderJoin): LabOrder {
         not_done_reason: i.not_done_reason,
         test_name: i.lab_tests?.name ?? '',
         test_code: i.lab_tests?.code ?? '',
+        results: i.status !== 'VALIDATED' ? [] : i.lab_results
+          .filter((r) => r.version === i.version)
+          .sort((a, b) => (a.lab_test_parameters?.display_order ?? 0) - (b.lab_test_parameters?.display_order ?? 0))
+          .map(({ lab_test_parameters: parameter, version: _version, ...r }) => ({ ...r, name: parameter?.name ?? '' })),
       })),
   }
 }
 
-/** Examens actifs, avec le prix non assuré TTC de l'acte relié (indicatif pour le prescripteur). */
-export async function listLabTests(): Promise<LabTestChoice[]> {
+interface TestJoin extends Omit<LabTestChoice, 'price'> {
+  service_catalog?: { unit_price: number; tax_rate: number; is_active: boolean } | null
+  lab_test_parameters: { is_active: boolean }[]
+}
+
+/** Examens actifs. Le prix non assuré TTC de l'acte relié n'est lu que pour une ordonnance extérieure : le prescripteur ne le voit pas. */
+export async function listLabTests(withPrices: boolean): Promise<LabTestChoice[]> {
   const { data, error } = await getSupabase()
     .from('lab_tests')
-    .select('id, code, name, section, sample_type, turnaround_minutes, display_order, service_catalog(unit_price, tax_rate, is_active), lab_test_parameters(is_active)')
+    .select(`id, code, name, section, sample_type, turnaround_minutes, display_order, ${withPrices ? 'service_catalog(unit_price, tax_rate, is_active), ' : ''}lab_test_parameters(is_active)`)
     .eq('is_active', true)
     .order('display_order')
     .order('name')
   if (error) throw toServiceError(error)
-  return data
+  return (data as unknown as TestJoin[])
     // Un examen sans paramètre actif est refusé par la base : on ne le propose pas.
     .filter((t) => t.lab_test_parameters.some((p) => p.is_active))
     .map((t) => {
@@ -74,7 +85,7 @@ export async function listLabTests(): Promise<LabTestChoice[]> {
         id: t.id,
         code: t.code,
         name: t.name,
-        section: t.section as LabSection,
+        section: t.section,
         sample_type: t.sample_type,
         turnaround_minutes: t.turnaround_minutes,
         price: c && c.is_active ? Math.round((c.unit_price * (100 + c.tax_rate)) / 100) : null,
@@ -156,7 +167,7 @@ export async function listForPatient(patientId: string): Promise<LabOrder[]> {
     .select(ORDER_SELECT)
     .eq('patient_id', patientId)
     .order('requested_at', { ascending: false })
-    .limit(50)
+    .limit(PATIENT_ORDERS_LIMIT)
   if (error) throw toServiceError(error)
   return (data as unknown as OrderJoin[]).map(toOrder)
 }
@@ -288,21 +299,23 @@ interface ToSeeJoin {
   lab_order_items: (OrderJoin['lab_order_items'][number] & { lab_tests: { name: string; display_order: number } | null })[]
 }
 
-/**
- * Demandes dont des résultats validés n'ont pas encore été vus : celles du prescripteur, ou toutes
- * celles de l'établissement. Les valeurs critiques d'abord, puis les plus récentes.
- */
 const TO_SEE_LIMIT = 200
+const SEEN_LIMIT = 50
 
-export async function listResultsToSee(facilityId: string, prescriberId: string | null): Promise<{ rows: LabResultsToSee[]; truncated: boolean }> {
-  let query = getSupabase().from('lab_orders').select(TO_SEE_SELECT)
-    .eq('facility_id', facilityId).in('status', ['PARTIAL', 'COMPLETED']).is('results_seen_at', null)
-  // Ordonnances extérieures : aucun médecin de la clinique à prévenir (compte rendu remis au patient).
-  query = prescriberId ? query.eq('prescriber_id', prescriberId) : query.not('prescriber_id', 'is', null)
-  const { data, error } = await query.order('updated_at', { ascending: false }).limit(TO_SEE_LIMIT + 1)
+/**
+ * Demandes du prescripteur dont des résultats sont rendus. Pas encore vues : valeurs critiques d'abord, puis
+ * les plus récentes. Déjà vues (`seen`) : les dernières lues.
+ */
+export async function listOwnResults(facilityId: string, prescriberId: string, seen: boolean): Promise<{ rows: LabResultsToSee[]; truncated: boolean }> {
+  const query = getSupabase().from('lab_orders').select(TO_SEE_SELECT)
+    .eq('facility_id', facilityId).eq('prescriber_id', prescriberId).in('status', ['PARTIAL', 'COMPLETED'])
+  const limit = seen ? SEEN_LIMIT : TO_SEE_LIMIT
+  const { data, error } = await (seen
+    ? query.not('results_seen_at', 'is', null).order('results_seen_at', { ascending: false })
+    : query.is('results_seen_at', null).order('updated_at', { ascending: false })).limit(limit + 1)
   if (error) throw toServiceError(error)
   const rows = data as unknown as ToSeeJoin[]
-  const result: LabResultsToSee[] = rows.slice(0, TO_SEE_LIMIT)
+  const result: LabResultsToSee[] = rows.slice(0, limit)
     .map((o) => {
       const items = [...o.lab_order_items].sort((a, b) => (a.lab_tests?.display_order ?? 0) - (b.lab_tests?.display_order ?? 0))
       return {
@@ -321,10 +334,12 @@ export async function listResultsToSee(facilityId: string, prescriberId: string 
         critical: hasCritical(items),
       }
     })
-    // Tri stable : critiques, puis urgentes, puis les plus récentes (ordre de la base).
-    .sort((a, b) => Number(b.critical) - Number(a.critical)
+  // Tri stable : critiques, puis urgentes, puis les plus récentes (ordre de la base).
+  if (!seen) {
+    result.sort((a, b) => Number(b.critical) - Number(a.critical)
       || Number(b.priority === 'URGENT') - Number(a.priority === 'URGENT'))
-  return { rows: result, truncated: rows.length > TO_SEE_LIMIT }
+  }
+  return { rows: result, truncated: rows.length > limit }
 }
 
 /**

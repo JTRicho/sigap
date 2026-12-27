@@ -1,9 +1,10 @@
 import { NavLink, useLocation } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
+import { RequestsNav } from '@/modules/requests/components/RequestsNav'
 
 const LINKS: { to: string; label: string; anyOf: string[]; end?: boolean }[] = [
   { to: '/pharmacie', label: 'Stock', anyOf: ['pharmacy.view'], end: true },
-  { to: '/pharmacie/demandes', label: 'Demandes', anyOf: ['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense'] },
+  { to: '/pharmacie/demandes', label: 'Demandes', anyOf: ['pharmacy.view', 'pharmacy.dispense'] },
   { to: '/pharmacie/catalogue', label: 'Produits', anyOf: ['pharmacy.view'] },
   { to: '/pharmacie/receptions', label: 'Réceptions', anyOf: ['pharmacy.view'] },
   { to: '/pharmacie/inventaires', label: 'Inventaires', anyOf: ['pharmacy.inventory', 'pharmacy.inventory_approve'] },
@@ -20,6 +21,8 @@ export function PharmacyNav() {
   // La fiche d'un produit fait partie des « Produits ».
   const onProduct = pathname.startsWith('/pharmacie/produits/')
   const links = LINKS.filter((l) => l.anyOf.some((code) => user?.permissions.includes(code)))
+  // Qui demande sans travailler à la pharmacie reste dans « Demandes ».
+  if (links.length === 0) return <RequestsNav />
   if (links.length < 2) return null
   return (
     <nav aria-label="Pharmacie" className="-mt-1 mb-4 flex flex-wrap gap-1 border-b border-slate-200">

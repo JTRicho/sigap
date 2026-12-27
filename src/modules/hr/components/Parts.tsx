@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { todayIso } from '@/core/format/dates'
+import { HR_PERMISSIONS } from '@/core/navigation/modules'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { addDays } from '@/modules/appointments/components/appointmentDisplay'
 import { useAlerts, useProposals } from '../hooks/useHr'
@@ -11,10 +12,10 @@ import { useAdvances, useStaffPayments } from '../hooks/useStaffPay'
 import { useTeam } from '../hooks/useSchedule'
 
 const LINKS = [
-  { to: '/personnel/annuaire', label: 'Annuaire', anyOf: ['hr.self'] },
   { to: '/personnel/mon-dossier', label: 'Mon dossier', anyOf: ['hr.self'] },
   { to: '/personnel/planning', label: 'Planning', anyOf: ['hr.self'] },
   { to: '/personnel/pointage', label: 'Pointage', anyOf: ['hr.self'] },
+  { to: '/personnel/annuaire', label: 'Annuaire', anyOf: ['hr.self'] },
   { to: '/personnel/presences', label: 'Présences', anyOf: ['hr.view'] },
   { to: '/personnel/heures-sup', label: 'Heures sup.', anyOf: ['hr.view'] },
   { to: '/personnel/conges', label: 'Congés', anyOf: ['hr.self'] },
@@ -64,10 +65,12 @@ function HrNav() {
   )
 }
 
-/** Cadre commun des écrans du personnel : bandeau et onglets. */
+/** Cadre commun des écrans du personnel : bandeau et onglets. Sans droit de gestion, tout s'y lit comme « Mon dossier ». */
 export function HrPage({ title, children }: { title: string; children: ReactNode }) {
+  const { user } = useAuth()
+  const manages = HR_PERMISSIONS.some((code) => user?.permissions.includes(code))
   return (
-    <ModulePage color="hr" icon="id-card" title={`Personnel : ${title}`}>
+    <ModulePage color="hr" icon={manages ? 'id-card' : 'user'} title={title === 'mon dossier' ? 'Mon dossier' : `${manages ? 'Personnel' : 'Mon dossier'} : ${title}`}>
       <HrNav />
       {children}
     </ModulePage>

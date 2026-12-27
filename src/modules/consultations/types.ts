@@ -77,6 +77,7 @@ export interface PatientConsultation {
   abandon_reason: string | null
   doctorName: string | null
   primaryDiagnosis: string | null
+  otherDiagnoses: string[]
 }
 
 /** Une consultation de la liste du jour. */
@@ -139,3 +140,6 @@ export const EMPTY_CARE: CareInput = { what: NO_CARE, instructions: '', sessions
 export const EMPTY_ITEM: ItemInput = {
   medicationId: '', freeText: '', dosage: '', frequency: '', route: '', duration: '', quantity: '', instructions: '',
 }
+
+/** Consultations lues pour l'encadré du dossier du patient. */
+export const PATIENT_CONSULTATIONS_LIMIT = 50

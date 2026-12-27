@@ -72,3 +72,6 @@ export function formatTurnaround(minutes: number | null): string {
   if (minutes < 1440) return `${Math.round(minutes / 60)} h`
   return `${Math.round(minutes / 1440)} j`
 }
+
+/** Demandes lues pour l'encadré du dossier du patient. */
+export const PATIENT_ORDERS_LIMIT = 50

@@ -5,12 +5,23 @@ export const consultationKeys = {
   all: ['consultations'] as const,
   detail: (id: string) => ['consultations', 'detail', id] as const,
   today: (facilityId: string) => ['consultations', 'today', facilityId] as const,
+  mine: (facilityId: string, doctorId: string) => ['consultations', 'today', facilityId, doctorId] as const,
   diagnoses: ['consultations', 'diagnoses'] as const,
   medications: ['consultations', 'medications'] as const,
 }
 
 export function useConsultation(id: string) {
   return useQuery({ queryKey: consultationKeys.detail(id), queryFn: () => service.getConsultation(id), enabled: id !== '' })
+}
+
+/** Celles du médecin connecté, relues à chaque retour sur l'accueil. */
+export function useMyConsultationsToday(facilityId: string, doctorId: string) {
+  return useQuery({
+    queryKey: consultationKeys.mine(facilityId, doctorId),
+    queryFn: () => service.listToday(facilityId, doctorId),
+    staleTime: 0,
+    refetchInterval: 60_000,
+  })
 }
 
 export function useTodayConsultations(facilityId: string) {

@@ -22,7 +22,7 @@ export interface ImagingExamChoice {
   requires_side: boolean
   uses_contrast: boolean
   preparation: string | null
-  /** Prix non assuré TTC d'un côté (null : acte désactivé au catalogue des prix). */
+  /** Prix non assuré TTC d'un côté (null : acte désactivé au catalogue des prix, ou prix pas demandé). */
   price: number | null
 }
 
