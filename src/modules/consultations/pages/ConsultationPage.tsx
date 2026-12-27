@@ -222,7 +222,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
           )}
           {confirmSign && strong.length > 0 && (
             <div className="space-y-2">
-              <SafetyAlerts alerts={strong} />
+              <div className="max-h-40 overflow-y-auto"><SafetyAlerts alerts={strong} /></div>
               <TextField label="Pourquoi prescrivez-vous malgré l’alerte ? (gardé dans la consultation)" maxLength={500} value={reason}
                 disabled={busy} onChange={(e) => setReason(e.target.value)} />
             </div>
