@@ -494,6 +494,15 @@ export async function dischargeDelivery(id: string, expectedUpdatedAt: string, i
   return data
 }
 
+/** Corrige la voie basse (simple ou assistée) tant que le forfait n'est pas facturé ; un avenant trace la correction. */
+export async function correctDeliveryMode(id: string, expectedUpdatedAt: string, mode: 'VAGINAL' | 'ASSISTED', reason: string): Promise<Delivery> {
+  const { data, error } = await getSupabase().rpc('correct_delivery_mode', {
+    p_delivery_id: id, p_expected_updated_at: expectedUpdatedAt, p_delivery_mode: mode, p_reason: reason,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
 export async function addAddendum(document: AddendumDocument, documentId: string, content: string): Promise<void> {
   const { error } = await getSupabase().rpc('add_maternity_addendum', {
     p_document: document, p_document_id: documentId, p_content: content,

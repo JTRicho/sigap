@@ -163,6 +163,15 @@ export function useDischargeDelivery(id: string) {
   })
 }
 
+export function useCorrectDeliveryMode(id: string) {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (v: { version: string; mode: 'VAGINAL' | 'ASSISTED'; reason: string }) =>
+      service.correctDeliveryMode(id, v.version, v.mode, v.reason),
+    onSuccess: invalidate,
+  })
+}
+
 export function useAddMaternityAddendum() {
   const invalidate = useInvalidate()
   return useMutation({

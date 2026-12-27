@@ -131,7 +131,7 @@ beforeEach(() => {
   service.listCatalog.mockResolvedValue(CATALOG)
   // Devis par défaut : patient non assuré, prix du catalogue.
   service.quoteInvoice.mockImplementation(async (_patientId, _facilityId, lines) => {
-    const known = [...CATALOG, FORFAIT, ACC_FORFAIT, LAB_GE, LAB_NFS, NIGHT_ACT, CARE_ACT, RAD_THORAX, RAD_GENOU]
+    const known = [...CATALOG, FORFAIT, ACC_FORFAIT, ACC_SUPP, LAB_GE, LAB_NFS, NIGHT_ACT, CARE_ACT, RAD_THORAX, RAD_GENOU]
     const priced = lines.map((l) => {
       const c = known.find((k) => k.id === l.serviceId)!
       const total = l.quantity * c.unit_price
@@ -735,9 +735,51 @@ const DELIVERY_TO_BILL: DeliveryToBill = {
   patient_id: 'p1', patient_number: 'PAT-2026-000001', patient_name: 'HOUNKPÈ Aïcha', service_id: 'c10',
   service_name: 'Forfait accouchement voie basse', unit_price: 35000, tax_rate: 0, service_active: true,
   discharged_at: null, discharge_destination: null,
+  extra_babies: 0, extra_service_id: null, extra_service_name: null, extra_unit_price: null, extra_tax_rate: null,
+  extra_service_active: null,
+}
+const ACC_SUPP = { ...item('c13', 'ACC-SUPP', 'Supplément par enfant en plus (accouchement)', 15000), category: 'MATERNITY', forfait: true }
+const TWINS_TO_BILL: DeliveryToBill = {
+  ...DELIVERY_TO_BILL, extra_babies: 1, extra_service_id: 'c13',
+  extra_service_name: 'Supplément par enfant en plus (accouchement)', extra_unit_price: 15000, extra_tax_rate: 0,
+  extra_service_active: true,
 }
 
 describe('forfaits d’accouchement', () => {
+  it('jumeaux : la liste montre le supplément et le total, la facture le porte', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, ACC_FORFAIT, ACC_SUPP])
+    service.listDeliveriesToBill.mockResolvedValue([TWINS_TO_BILL])
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i8', invoice_number: 'FAC-2026-000008', status: 'PAID', payment_id: 'y8',
+      payment_number: 'PAY-2026-000008', total_amount: 50000, amount_received: 50000, change_given: 0,
+    })
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse')
+    expect(await screen.findByText(/\+ 1 × Supplément par enfant en plus \(accouchement\) \(2 enfants\)/)).toBeInTheDocument()
+    expect(screen.getByText(/50\s000/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: /^Facturer\s*ACC-2026-000001$/ }))
+    expect(await screen.findByText('Forfait de l’accouchement ACC-2026-000001')).toBeInTheDocument()
+    expect(screen.getByText('2 enfants nés : 1 supplément')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '50000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i8'))
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({
+      deliveryId: 'ac1', expectedTotal: 50000, lines: [{ serviceId: 'c10', quantity: 1 }, { serviceId: 'c13', quantity: 1 }],
+    })
+  })
+
+  it('jumeaux sans supplément au catalogue : pas de facturation partielle', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listDeliveriesToBill.mockResolvedValue([{ ...TWINS_TO_BILL, extra_service_id: null, extra_service_name: null,
+      extra_unit_price: null, extra_tax_rate: null, extra_service_active: null }])
+    renderAt('/caisse')
+    expect(await screen.findByText(/Supplément par enfant en plus absent du catalogue : prévenir le directeur financier/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Facturer\s*ACC-2026-000001$/ })).not.toBeInTheDocument()
+  })
+
   it('la caisse liste les accouchements à facturer', async () => {
     loginAs(CAISSIER)
     service.getMyOpenSession.mockResolvedValue(SESSION)
