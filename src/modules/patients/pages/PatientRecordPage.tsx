@@ -6,6 +6,7 @@ import { Icon } from '@/core/ui/Icon'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { PatientAppointmentsCard } from '@/modules/appointments/components/PatientAppointmentsCard'
+import { BodyReleaseCard } from '@/modules/cash/components/BodyReleaseCard'
 import { PatientInvoicesCard } from '@/modules/cash/components/PatientInvoicesCard'
 import { PatientConsultationsCard } from '@/modules/consultations/components/PatientConsultationsCard'
 import { PatientEmergencyCard } from '@/modules/emergency/components/PatientEmergencyCard'
@@ -130,6 +131,7 @@ export function PatientRecordPage() {
             </div>
           </div>
 
+          {deceased && <BodyReleaseCard key={patient.id} patientId={patient.id} />}
           {/* Sans accès au résumé médical (accueil, caisse, laboratoire…) : une seule page, sans onglets. */}
           {canViewMedical && <PatientAllergiesLine patientId={patient.id} />}
           {canViewMedical && <RecordTabs patientId={patient.id} current={tab} />}
