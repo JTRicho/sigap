@@ -12,6 +12,10 @@ import type {
   CashRegister,
   CashSession,
   CatalogItem,
+  DeliveryAdvance,
+  ForfaitBillResult,
+  ForfaitToComplete,
+  Refund,
   Invoice,
   DraftLine,
   PaymentMethod,
@@ -306,7 +310,7 @@ type ReceiptRow = Receipt['invoice'] & InsurerEmbed & {
   items: Receipt['items']
   patient: Receipt['patient']
   issuer: { display_name: string } | null
-  allocations: { payment: (NonNullable<Receipt['payment']> & { method: { name: string } | null }) | null }[]
+  allocations: { amount: number; status: string; payment: (NonNullable<Receipt['payment']> & { method: { name: string } | null }) | null }[]
   waivers: { status: string; amount: number | null }[]
   nights: { night: string }[] | null
 }
@@ -318,7 +322,7 @@ export async function getReceipt(invoiceId: string): Promise<Receipt | null> {
     .select(`*, items:invoice_items(*),
              patient:patients(last_name, first_name, middle_name, patient_number),
              issuer:profiles!invoices_issued_by_fkey(display_name),
-             allocations:payment_allocations(payment:payments(*, method:payment_methods(name))),
+             allocations:payment_allocations(amount, status, payment:payments(*, method:payment_methods(name))),
              waivers:invoice_waivers(status, amount), nights:invoice_nights(night), ${INSURER_SELECT}`)
     .eq('id', invoiceId)
     .maybeSingle()
@@ -335,6 +339,12 @@ export async function getReceipt(invoiceId: string): Promise<Receipt | null> {
     patient,
     issuedByName: issuer?.display_name ?? null,
     payment: payment ? { ...payment, method_name: payment.method?.name ?? '' } : null,
+    payments: allocations
+      .flatMap((a) => (a.status === 'ACTIVE' && a.payment
+        ? [{ id: a.payment.id, number: a.payment.payment_number, methodName: a.payment.method?.name ?? '', reference: a.payment.reference,
+            paidAt: a.payment.paid_at, amount: a.amount, isAdvance: a.payment.advance_delivery_id !== null }]
+        : []))
+      .sort((a, b) => a.paidAt.localeCompare(b.paidAt)),
     waivedAmount: (waivers ?? []).filter((w) => w.status === 'GRANTED').reduce((s, w) => s + (w.amount ?? 0), 0),
     nights: (nights ?? []).map((n) => n.night).sort(),
   }
@@ -413,7 +423,7 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
     getSupabase()
       .from('invoices')
       .select(`*, items:invoice_items(*),
-               patient:patients(last_name, first_name, middle_name, patient_number),
+               patient:patients(last_name, first_name, middle_name, patient_number, status),
                waivers:invoice_waivers(${WAIVER_SELECT}), ${INSURER_SELECT}`)
       .eq('id', invoiceId)
       .maybeSingle(),
@@ -571,6 +581,8 @@ export interface PayBalanceInput {
   amountReceived?: number
   reference?: string
   ticketId?: string
+  /** Forfait payé en plusieurs fois : versement du jour, et reste à payer affiché (contrôlé par la base). */
+  installment?: { amount: number; expectedBalance: number }
 }
 
 export async function payInvoiceBalance(input: PayBalanceInput): Promise<BalancePaymentResult> {
@@ -580,6 +592,7 @@ export async function payInvoiceBalance(input: PayBalanceInput): Promise<Balance
     p_amount_received: input.amountReceived,
     p_reference: input.reference?.trim() || undefined,
     p_complete_ticket_id: input.ticketId,
+    ...(input.installment && { p_installment: input.installment.amount, p_expected_balance: input.installment.expectedBalance }),
   })
   if (error) throw toServiceError(error)
   return data as unknown as BalancePaymentResult
@@ -656,4 +669,133 @@ export async function listEmergenciesToCheck(facilityId: string): Promise<Emerge
 export async function cancelUnpaidInvoice(invoiceId: string, reason: string): Promise<void> {
   const { error } = await getSupabase().rpc('cancel_invoice', { p_invoice_id: invoiceId, p_reason: reason })
   if (error) throw toServiceError(error)
+}
+
+// -----------------------------------------------------------------------------
+// Forfait payé en plusieurs fois et avances
+// -----------------------------------------------------------------------------
+
+/** Avance déjà versée, à déduire du forfait. */
+export async function getForfaitAdvance(kind: 'surgery' | 'delivery', id: string): Promise<number> {
+  const { data, error } = await getSupabase().rpc('forfait_advance', kind === 'surgery' ? { p_surgery_id: id } : { p_delivery_id: id })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export interface BillForfaitInput {
+  kind: 'surgery' | 'delivery'
+  id: string
+  expectedTotal: number
+  expectedPatientAmount: number
+  expectedAdvance: number
+  requestId: string
+  paymentMethodId?: string
+  /** Versement du jour (0 : l'avance suffit pour aujourd'hui). */
+  installment: number
+  amountReceived?: number
+  reference?: string
+}
+
+export async function billForfait(input: BillForfaitInput): Promise<ForfaitBillResult> {
+  // Les deux identifiants sont attendus par la base : l'un des deux est vide.
+  const target = { p_surgery_id: input.kind === 'surgery' ? input.id : null, p_delivery_id: input.kind === 'delivery' ? input.id : null } as unknown as { p_surgery_id: string; p_delivery_id: string }
+  const { data, error } = await getSupabase().rpc('bill_forfait', {
+    ...target,
+    p_expected_total: input.expectedTotal,
+    p_expected_patient_amount: input.expectedPatientAmount,
+    p_expected_advance: input.expectedAdvance,
+    p_request_id: input.requestId,
+    p_payment_method_id: input.installment > 0 ? input.paymentMethodId : undefined,
+    p_installment: input.installment > 0 ? input.installment : undefined,
+    p_amount_received: input.amountReceived,
+    p_reference: input.reference?.trim() || undefined,
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as ForfaitBillResult
+}
+
+export async function listForfaitsToComplete(facilityId: string): Promise<ForfaitToComplete[]> {
+  const { data, error } = await getSupabase().rpc('forfaits_to_complete', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function listDeliveryAdvances(facilityId: string): Promise<DeliveryAdvance[]> {
+  const { data, error } = await getSupabase().rpc('delivery_advances', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data as unknown as DeliveryAdvance[]
+}
+
+export interface TakeAdvanceInput {
+  deliveryId: string
+  paymentMethodId: string
+  amount: number
+  /** Avance déjà versée affichée : un envoi répété n'encaisse pas deux fois. */
+  expectedPaid: number
+  amountReceived?: number
+  reference?: string
+}
+
+export async function takeDeliveryAdvance(input: TakeAdvanceInput): Promise<string> {
+  const { data, error } = await getSupabase().rpc('take_delivery_advance', {
+    p_delivery_id: input.deliveryId,
+    p_payment_method_id: input.paymentMethodId,
+    p_amount: input.amount,
+    p_expected_paid: input.expectedPaid,
+    p_amount_received: input.amountReceived,
+    p_reference: input.reference?.trim() || undefined,
+  })
+  if (error) throw toServiceError(error)
+  return (data as unknown as { payment_number: string }).payment_number
+}
+
+// -----------------------------------------------------------------------------
+// Remboursements : ordonnés par le directeur financier, rendus par un caissier à caisse ouverte
+// -----------------------------------------------------------------------------
+
+export async function listRefunds(facilityId: string, pendingOnly: boolean): Promise<Refund[]> {
+  const { data, error } = await getSupabase().rpc('list_refunds', { p_facility_id: facilityId, p_pending_only: pendingOnly })
+  if (error) throw toServiceError(error)
+  return data as unknown as Refund[]
+}
+
+/** Facture payée, ou avance qui n'a pas servi. */
+export async function orderRefund(target: { invoiceId: string } | { advanceId: string }, reason: string): Promise<{ refund_number: string; amount: number }> {
+  const { data, error } = 'invoiceId' in target
+    ? await getSupabase().rpc('order_refund', { p_invoice_id: target.invoiceId, p_reason: reason })
+    : await getSupabase().rpc('order_advance_refund', { p_payment_id: target.advanceId, p_reason: reason })
+  if (error) throw toServiceError(error)
+  return data as unknown as { refund_number: string; amount: number }
+}
+
+export async function cancelRefund(refundId: string, reason: string): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_refund', { p_refund_id: refundId, p_reason: reason })
+  if (error) throw toServiceError(error)
+}
+
+export interface PayRefundInput {
+  refundId: string
+  paymentMethodId: string
+  receivedBy: string
+  reference?: string
+}
+
+export async function payRefund(input: PayRefundInput): Promise<void> {
+  const { error } = await getSupabase().rpc('pay_refund', {
+    p_refund_id: input.refundId,
+    p_payment_method_id: input.paymentMethodId,
+    p_received_by: input.receivedBy,
+    p_reference: input.reference?.trim() || undefined,
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** Ce qu'un patient doit encore sur ses factures déjà établies. */
+export async function getPatientDue(patientId: string): Promise<number> {
+  const { data, error } = await getSupabase().from('invoices').select('id').eq('patient_id', patientId).eq('status', 'ISSUED')
+  if (error) throw toServiceError(error)
+  if (data.length === 0) return 0
+  const balances = await getSupabase().from('invoice_balances').select('balance_due').in('invoice_id', data.map((i) => i.id))
+  if (balances.error) throw toServiceError(balances.error)
+  return balances.data.reduce((s, b) => s + (b.balance_due ?? 0), 0)
 }

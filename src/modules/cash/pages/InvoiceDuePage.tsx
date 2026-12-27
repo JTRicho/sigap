@@ -9,6 +9,9 @@ import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { useTicketAction } from '@/modules/queue/hooks/useQueues'
 import { isTicketError, safeReturn } from '../components/cashPaths'
 import { formatFcfa, parseAmount } from '../components/money'
+import { DeceasedNotice } from '../components/DeceasedNotice'
+import { InstallmentChoice } from '../components/InstallmentChoice'
+import { installmentError } from '../components/paymentDraft'
 import { WaiverFields } from '../components/WaiverFields'
 import { WAIVER_REASON_LABELS, WAIVER_STATUS_LABELS, waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
 import {
@@ -72,12 +75,18 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
   const ticketId = withoutTicket ? undefined : flow.ticketId
   const method = methods.find((m) => m.id === methodId)
   const isCash = method?.method_type === 'CASH'
-  const balance = due.balanceDue
+  // Forfait du bloc ou d'accouchement : le reste peut se payer en plusieurs fois.
+  const canSplit = Boolean(due.invoice.surgery_id ?? due.invoice.delivery_id) && due.balanceDue > 1
+  const [split, setSplit] = useState(false)
+  const [splitText, setSplitText] = useState('')
+  const balance = canSplit && split ? (parseAmount(splitText) ?? 0) : due.balanceDue
   const received = parseAmount(receivedText)
 
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!method) return setLocalError('Choisissez le mode de paiement.')
+    const splitError = canSplit && split ? installmentError(splitText, due.balanceDue) : null
+    if (splitError) return setLocalError(splitError)
     if (isCash && (received === null || received < balance)) {
       return setLocalError(`Saisissez le montant remis par le patient (au moins ${formatFcfa(balance)}).`)
     }
@@ -92,6 +101,7 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
         amountReceived: isCash ? (received ?? undefined) : undefined,
         reference: method.requires_reference ? reference : undefined,
         ticketId,
+        installment: canSplit && split ? { amount: balance, expectedBalance: due.balanceDue } : undefined,
       })
       .then((r) => navigate(`/caisse/recu/${r.invoice_id}?retour=${encodeURIComponent(flow.backTo)}`, { replace: true }))
       .catch(() => undefined) // le refus s'affiche via pay.error
@@ -101,9 +111,10 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
     ? flow.nextName
       ? `Encaisser ${formatFcfa(balance)} et envoyer à : ${flow.nextName}`
       : `Encaisser ${formatFcfa(balance)} et terminer le passage`
-    : `Encaisser ${formatFcfa(balance)}`
+    : balance > 0 ? `Encaisser ${formatFcfa(balance)}` : 'Encaisser'
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
+      {canSplit && <InstallmentChoice due={due.balanceDue} split={split} amountText={splitText} onSplit={(s) => { setSplit(s); setLocalError(null) }} onAmount={setSplitText} />}
       <fieldset disabled={pay.isPending}>
         <legend className="mb-1 text-sm font-semibold text-(--mod)">Mode de paiement</legend>
         <div className="space-y-1">
@@ -121,7 +132,7 @@ function PayBalanceForm({ due, methods, flow }: { due: InvoiceDue; methods: Paym
           <TextField label="Montant remis (FCFA)" inputMode="numeric" autoComplete="off" value={receivedText}
             onChange={(e) => setReceivedText(e.target.value)} />
           <p aria-live="polite" className={`min-h-5 text-sm font-semibold ${received === null || received >= balance ? 'text-slate-900' : 'text-amber-900'}`}>
-            {received === null ? '' : received >= balance ? `Monnaie à rendre : ${formatFcfa(received - balance)}` : `Il manque ${formatFcfa(balance - received)}.`}
+            {received === null || balance === 0 ? '' : received >= balance ? `Monnaie à rendre : ${formatFcfa(received - balance)}` : `Il manque ${formatFcfa(balance - received)}.`}
           </p>
         </div>
       ) : method?.requires_reference ? (
@@ -160,7 +171,7 @@ function RequestAgainForm({ due, onDone }: { due: InvoiceDue; onDone: () => void
 
   return (
     <form onSubmit={submit} noValidate className="space-y-3">
-      <WaiverFields draft={draft} onChange={setDraft} disabled={ask.isPending} />
+      <WaiverFields draft={draft} onChange={setDraft} disabled={ask.isPending} forSurgery={Boolean(due.invoice.surgery_id)} />
       {(localError ?? ask.error?.message) && <p role="alert" className="text-sm text-red-800">{localError ?? ask.error?.message}</p>}
       <Button type="submit" variant="module" className="w-full" disabled={ask.isPending}>
         {ask.isPending ? 'Envoi en cours…' : `Demander une dispense sur ${formatFcfa(due.balanceDue)}`}
@@ -312,6 +323,7 @@ export function InvoiceDuePage() {
                 Facture <span className="font-mono">{data.invoice.invoice_number}</span> · {formatDayTime(data.invoice.issued_at)}
               </p>
             </div>
+            {data.patient?.status === 'DECEASED' && data.invoice.status === 'ISSUED' && <DeceasedNotice maternal={Boolean(data.invoice.delivery_id)} />}
             {data.insurer && (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
                 <InsuranceCardDetails insurer={data.insurer} priorAuthorization={data.invoice.prior_authorization_number} />

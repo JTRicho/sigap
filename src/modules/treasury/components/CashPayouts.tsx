@@ -78,13 +78,13 @@ export function CashPaymentsToMake({ facilityId, sessionId }: { facilityId: stri
   )
 }
 
-/** Espèces remises aux fournisseurs et au personnel pendant une session. Rien ne s'affiche s'il n'y en a pas. */
+/** Espèces remises aux fournisseurs, au personnel et aux patients remboursés pendant une session. Rien ne s'affiche s'il n'y en a pas. */
 export function SessionPayouts({ sessionId, payouts, printable = false }: { sessionId: string; payouts: ReturnType<typeof useSessionPayouts>; printable?: boolean }) {
   if (payouts.isError) return <ErrorText>Espèces remises : {payouts.error.message}</ErrorText>
   if (!payouts.data || payouts.data.length === 0) return null
   return (
     <section aria-labelledby="sorties">
-      <h2 id="sorties" className="mb-2 font-semibold text-(--mod)">Espèces remises aux fournisseurs et au personnel</h2>
+      <h2 id="sorties" className="mb-2 font-semibold text-(--mod)">Espèces remises (fournisseurs, personnel, remboursements)</h2>
       <table className="w-full text-left text-sm">
         <thead className="border-b border-slate-200 text-slate-600">
           <tr>

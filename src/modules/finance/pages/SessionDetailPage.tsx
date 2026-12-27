@@ -7,6 +7,7 @@ import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '@/modules/cash/components/money'
+import { OrderRefundForm } from '@/modules/cash/components/Refunds'
 import { useSessionPayments } from '@/modules/cash/hooks/useCash'
 import { SessionPayouts } from '@/modules/treasury/components/CashPayouts'
 import { payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
@@ -97,6 +98,8 @@ function PaymentsTable({ session, payments, onNotice }: {
       </thead>
       <tbody className="divide-y divide-slate-100">
         {list.map((p) => {
+          // Caisse clôturée : l'argent ne peut plus sortir de ce tiroir, un caissier à caisse ouverte rembourse.
+          const refundable = canCancel && session.status !== 'OPEN' && p.status === 'COMPLETED'
           const cancellable = canCancel && session.status === 'OPEN' && p.status === 'COMPLETED' && p.invoice_id !== null
           return [
             <tr key={p.id} className={p.status === 'CANCELLED' ? 'text-slate-500' : ''}>
@@ -114,6 +117,7 @@ function PaymentsTable({ session, payments, onNotice }: {
                 {p.status === 'CANCELLED' ? <><s>{formatFcfa(p.amount)}</s> <span className="font-sans">annulé</span></> : formatFcfa(p.amount)}
               </td>
               <td className="py-1.5 pr-3">
+                {!p.invoice_id && <>Avance <span className="font-mono">{p.payment_number}</span></>}
                 {p.invoice_id && (
                   <Link to={`/caisse/recu/${p.invoice_id}?retour=/finances/sessions/${session.id}`} className="font-mono text-(--mod) underline">
                     {p.invoice_number}
@@ -130,9 +134,20 @@ function PaymentsTable({ session, payments, onNotice }: {
                     </Button>
                   )
                 )}
+                {refundable && p.invoice_id && cancelling !== p.id && (p.received_by === user?.userId
+                  ? <span className="text-xs text-slate-600">encaissé par vous</span>
+                  : <Button variant="outline" onClick={() => setCancelling(p.id)} aria-label={`Faire rembourser la facture ${p.invoice_number}`}>Faire rembourser</Button>)}
               </td>
             </tr>,
-            cancelling === p.id && (
+            cancelling === p.id && refundable && p.invoice_id && (
+              <tr key={`${p.id}-refund`}>
+                <td colSpan={6} className="p-3">
+                  <OrderRefundForm target={{ invoiceId: p.invoice_id }} label={`la facture ${p.invoice_number} de ${p.patient_name}`}
+                    onBack={() => setCancelling(null)} onDone={(text) => { setCancelling(null); onNotice(text) }} />
+                </td>
+              </tr>
+            ),
+            cancelling === p.id && cancellable && (
               <CancelRow
                 key={`${p.id}-cancel`}
                 payment={p}
@@ -312,7 +327,7 @@ function SessionView({ session }: { session: SessionSummary }) {
   const tiles = [
     { label: 'Fond de caisse', value: formatFcfa(session.opening_float) },
     { label: isOpen ? 'Espèces attendues (provisoire)' : 'Espèces attendues', value: expected === null ? '…' : formatFcfa(expected) },
-    ...(cashOut > 0 ? [{ label: 'Espèces sorties (fournisseurs, personnel)', value: formatFcfa(cashOut) }] : []),
+    ...(cashOut > 0 ? [{ label: 'Espèces sorties (fournisseurs, personnel, remboursements)', value: formatFcfa(cashOut) }] : []),
     { label: 'Mobile money et carte', value: payments.data ? formatFcfa(otherIn) : '…' },
     { label: 'Espèces comptées', value: session.counted_cash === null ? '—' : formatFcfa(session.counted_cash) },
   ]

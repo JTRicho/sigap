@@ -58,6 +58,15 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listEmergenciesToCheck: vi.fn(),
     cancelUnpaidInvoice: vi.fn(),
     quoteInvoice: vi.fn(),
+    getForfaitAdvance: vi.fn(),
+    billForfait: vi.fn(),
+    listForfaitsToComplete: vi.fn(),
+    listDeliveryAdvances: vi.fn(),
+    takeDeliveryAdvance: vi.fn(),
+    listRefunds: vi.fn(),
+    orderRefund: vi.fn(),
+    payRefund: vi.fn(),
+    getPatientDue: vi.fn(),
   }
 })
 vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
@@ -153,6 +162,10 @@ beforeEach(() => {
   service.listStaysToCheck.mockResolvedValue([])
   service.listEmergenciesToBill.mockResolvedValue([])
   service.listEmergenciesToCheck.mockResolvedValue([])
+  service.getForfaitAdvance.mockResolvedValue(0)
+  service.listForfaitsToComplete.mockResolvedValue([])
+  service.listDeliveryAdvances.mockResolvedValue([])
+  service.listRefunds.mockResolvedValue([])
 })
 
 describe('session de caisse', () => {
@@ -389,7 +402,7 @@ describe('reçu', () => {
                  prior_authorization_number: 'BPC-1' },
       items: [{ id: 'l1', line_number: 1, description: 'Consultation générale', quantity: 1, line_total: 6000,
                 coverage_rate: 80, patient_amount: 1200 }],
-      patient: null, issuedByName: null, waivedAmount: 0,
+      patient: null, issuedByName: null, payments: [], waivedAmount: 0,
       payment: { payment_number: 'PAY-2026-000001', amount: 1200, amount_received: 2000, change_given: 800,
                  reference: null, method_name: 'Espèces', status: 'COMPLETED' },
     } as unknown as Receipt)
@@ -412,7 +425,7 @@ describe('reçu', () => {
       invoice: { id: 'i2', invoice_number: 'FAC-2026-000002', issued_at: '2026-12-13T08:00:00Z', status: 'PAID',
                  total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 6000, patient_amount: 0,
                  prior_authorization_number: null },
-      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+      items: [], patient: null, issuedByName: null, payments: [], waivedAmount: 0, payment: null,
     } as unknown as Receipt)
     renderAt('/caisse/recu/i2')
     expect(await screen.findByText('Prise en charge 100 % — à la charge de Groupe Prévoyance Santé')).toBeInTheDocument()
@@ -425,7 +438,7 @@ describe('reçu', () => {
       invoice: { id: 'i2', invoice_number: 'FAC-2026-000002', issued_at: '2026-12-13T08:00:00Z', status: 'PAID',
                  total_amount: 6000, tax_amount: 0, cancel_reason: null, insurer_amount: 6000, patient_amount: 0,
                  prior_authorization_number: null },
-      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+      items: [], patient: null, issuedByName: null, payments: [], waivedAmount: 0, payment: null,
     } as unknown as Receipt
     service.getReceipt.mockResolvedValueOnce(receipt).mockResolvedValue(
       { ...receipt, invoice: { ...receipt.invoice, prior_authorization_number: 'BPC-77' } } as Receipt)
@@ -447,7 +460,7 @@ describe('reçu', () => {
       invoice: { id: 'i3', invoice_number: 'FAC-2026-000003', issued_at: '2026-12-13T08:00:00Z', status: 'CANCELLED',
                  total_amount: 6000, tax_amount: 0, cancel_reason: 'Erreur', insurer_amount: 6000, patient_amount: 0,
                  prior_authorization_number: null },
-      items: [], patient: null, issuedByName: null, waivedAmount: 0, payment: null,
+      items: [], patient: null, issuedByName: null, payments: [], waivedAmount: 0, payment: null,
     } as unknown as Receipt)
     renderAt('/caisse/recu/i3')
     expect(await screen.findByText('Facture annulée')).toBeInTheDocument()
@@ -465,6 +478,7 @@ describe('reçu', () => {
       issuedByName: 'Bénédicte Caisse',
       payment: { payment_number: 'PAY-2026-000001', amount: 7000, amount_received: 10000, change_given: 3000,
                  reference: null, method_name: 'Espèces' },
+      payments: [], waivedAmount: 0,
     } as unknown as Receipt
     service.getReceipt.mockResolvedValue(receipt)
     renderAt('/caisse/recu/i1?retour=/file-attente')
@@ -609,7 +623,7 @@ describe('dispense de paiement à la caisse', () => {
     service.getReceipt.mockResolvedValue({
       invoice: { id: 'i9', invoice_number: 'FAC-2026-000009', issued_at: '2026-12-13T09:00:00Z', status: 'PAID',
                  total_amount: 5000, tax_amount: 0, cancel_reason: null },
-      items: [], patient: null, issuedByName: null, payment: null, waivedAmount: 5000,
+      items: [], patient: null, issuedByName: null, payment: null, payments: [], waivedAmount: 5000,
     } as unknown as Receipt)
     renderAt('/caisse/recu/i9')
     expect(await screen.findByText('Facture réglée par dispense')).toBeInTheDocument()

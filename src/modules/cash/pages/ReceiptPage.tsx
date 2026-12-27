@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { DEMO_FACILITY_NAME } from '@/core/config/app'
 import { DEMO_TIMEZONE } from '@/core/config/app'
 import { formatTimestampDate } from '@/core/format/dates'
@@ -9,6 +10,7 @@ import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { safeReturn } from '../components/cashPaths'
 import { formatFcfa } from '../components/money'
 import { nightsText } from '../components/nights'
+import { OrderRefundForm } from '../components/Refunds'
 import { useReceipt } from '../hooks/useCash'
 import { InsuranceShares } from '../components/InsuranceShares'
 import { InsuranceCardDetails, InvoiceLines } from '../components/InvoiceLines'
@@ -30,6 +32,14 @@ export function ReceiptPage() {
   const backTo = safeReturn(params.get('retour'))
   const { user } = useAuth()
   const { data, isPending, isError, error } = useReceipt(invoiceId)
+  const canCancelInvoice = useCan('billing.cancel')
+  const canCancelPayment = useCan('payment.cancel')
+  const canOrderRefund = canCancelInvoice && canCancelPayment
+  const [ordering, setOrdering] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const paid = (data?.payments ?? []).reduce((s, p) => s + p.amount, 0)
+  // Une avance ou plusieurs versements : chacun a sa ligne.
+  const several = data !== undefined && data !== null && (data.payments.length > 1 || data.payments.some((p) => p.isAdvance))
 
   return (
     <ModulePage
@@ -103,7 +113,7 @@ export function ReceiptPage() {
               <>
                 <dt className="font-semibold">Reste à payer</dt>
                 <dd className="text-right font-mono font-semibold">
-                  {formatFcfa((data.invoice.patient_amount ?? data.invoice.total_amount) - data.waivedAmount - (data.payment?.status === 'COMPLETED' ? data.payment.amount : 0))}
+                  {formatFcfa((data.invoice.patient_amount ?? data.invoice.total_amount) - data.waivedAmount - paid)}
                 </dd>
               </>
             )}
@@ -113,7 +123,13 @@ export function ReceiptPage() {
                 <dd className="text-right font-mono"><s>{formatFcfa(data.payment.amount)}</s></dd>
               </>
             )}
-            {data.payment && data.payment.status !== 'CANCELLED' && (
+            {several && data.payments.map((p) => (
+              <div key={p.id} className="contents">
+                <dt>{p.isAdvance ? 'Avance versée' : 'Versement'} le {formatTimestampDate(p.paidAt)} par {p.methodName}{p.reference ? ` (réf. ${p.reference})` : ''}<span className="block font-mono text-xs text-slate-600">{p.number}</span></dt>
+                <dd className="text-right font-mono">{formatFcfa(p.amount)}</dd>
+              </div>
+            ))}
+            {!several && data.payment && data.payment.status !== 'CANCELLED' && (
               <>
                 <dt>Payé par {data.payment.method_name}{data.payment.reference ? ` (réf. ${data.payment.reference})` : ''}</dt>
                 <dd className="text-right font-mono">{formatFcfa(data.payment.amount)}</dd>
@@ -127,7 +143,7 @@ export function ReceiptPage() {
             )}
           </dl>
           <footer className="text-center text-slate-600">
-            {data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
+            {!several && data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
             {data.issuedByName && <p>Caissier : {data.issuedByName}</p>}
             {data.invoice.status === 'PAID' && <p className="mt-2">Merci de conserver ce reçu.</p>}
             {data.insurer && data.invoice.status !== 'CANCELLED' && (
@@ -138,6 +154,14 @@ export function ReceiptPage() {
             )}
           </footer>
         </article>
+        {notice && <p role="status" className="mx-auto mt-4 max-w-md rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">{notice}</p>}
+        {canOrderRefund && !notice && data.invoice.status !== 'CANCELLED' && paid > 0 && (
+          <div className="mx-auto mt-4 max-w-md">
+            {ordering
+              ? <OrderRefundForm target={{ invoiceId: data.invoice.id }} label={`la facture ${data.invoice.invoice_number}`} amount={paid} onBack={() => setOrdering(false)} onDone={(text) => { setOrdering(false); setNotice(text) }} />
+              : <Button variant="outline" onClick={() => setOrdering(true)}>Faire rembourser cette facture</Button>}
+          </div>
+        )}
         {data.insurer && data.invoice.status !== 'CANCELLED' && (
           <div className="mx-auto mt-4 max-w-md">
             <PriorAuthorizationForm invoiceId={data.invoice.id} current={data.invoice.prior_authorization_number} />

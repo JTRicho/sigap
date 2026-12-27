@@ -80,6 +80,7 @@ export const TASKS: Record<string, TaskText> = {
   identity_pending: { label: 'Patients inconnus à identifier', one: 'Patient inconnu à identifier', to: () => '/urgences' },
   cashier_waiting: { label: 'Patients qui attendent à la caisse', one: 'Patient qui attend à la caisse', to: () => '/file-attente', alert: urgent },
   to_bill: { label: 'Actes et séjours à facturer', one: 'Acte ou séjour à facturer', to: () => '/caisse' },
+  refunds_to_pay: { label: 'Remboursements de patients à faire', one: 'Remboursement de patient à faire', to: () => '/caisse' },
   cash_payouts: { label: 'Remises d’espèces à faire', one: 'Remise d’espèces à faire', to: () => '/caisse' },
   consultation_waiting: { label: 'Patients en attente de consultation', one: 'Patient en attente de consultation', to: () => '/file-attente', alert: urgent },
   my_appointments: { label: 'Mes rendez-vous restants aujourd’hui', one: 'Mon rendez-vous restant aujourd’hui', to: () => '/rendez-vous' },

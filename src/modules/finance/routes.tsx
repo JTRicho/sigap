@@ -4,6 +4,7 @@ import { CatalogPage } from './pages/CatalogPage'
 import { FinanceIndex } from './pages/FinanceIndex'
 import { HospitalRatesPage } from './pages/HospitalRatesPage'
 import { InsurersPage } from './pages/InsurersPage'
+import { RefundsPage } from './pages/RefundsPage'
 import { SessionDetailPage } from './pages/SessionDetailPage'
 
 /** Routes du module Finances (sous /finances) : contrôle de la caisse et catalogue des prix. */
@@ -19,6 +20,14 @@ export const financeRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['cash.validate_session', 'cash.force_close']} what="le contrôle des sessions de caisse">
           <SessionDetailPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'remboursements',
+      element: (
+        <RequirePermission anyOf={['billing.cancel']} what="les remboursements">
+          <RefundsPage />
         </RequirePermission>
       ),
     },

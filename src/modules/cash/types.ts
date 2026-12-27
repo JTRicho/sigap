@@ -87,6 +87,18 @@ export interface InvoiceQuote {
   insured_without_valid_card: boolean
 }
 
+/** Un versement sur une facture : la part du paiement qui la concerne. */
+export interface ReceiptPayment {
+  id: string
+  number: string
+  methodName: string
+  reference: string | null
+  paidAt: string
+  amount: number
+  /** Versé en avance, avant la facture. */
+  isAdvance: boolean
+}
+
 export interface Receipt {
   insurer: InvoiceInsurer | null
   invoice: Invoice
@@ -94,13 +106,15 @@ export interface Receipt {
   patient: { last_name: string; first_name: string; middle_name: string | null; patient_number: string } | null
   issuedByName: string | null
   payment: (Payment & { method_name: string }) | null
+  /** Tous les versements qui comptent pour cette facture (plusieurs pour un forfait payé en plusieurs fois). */
+  payments: ReceiptPayment[]
   /** Montant effacé par les dispenses accordées (0 s'il n'y en a pas). */
   waivedAmount: number
   /** Nuits d'hospitalisation payées par cette facture (dates des soirs). */
   nights: string[]
 }
 
-export type WaiverReason = 'EMERGENCY' | 'INDIGENT'
+export type WaiverReason = 'EMERGENCY' | 'INDIGENT' | 'ABORTED_SURGERY'
 export type WaiverStatus = 'REQUESTED' | 'GRANTED' | 'REFUSED' | 'CANCELLED'
 
 /** Une demande de dispense, avec le nom de qui l'a demandée et de qui l'a décidée. */
@@ -124,7 +138,7 @@ export interface InvoiceDue {
   insurer: InvoiceInsurer | null
   invoice: Invoice
   items: InvoiceItem[]
-  patient: Receipt['patient']
+  patient: (NonNullable<Receipt['patient']> & { status?: string }) | null
   amountPaid: number
   amountWaived: number
   balanceDue: number
@@ -138,6 +152,61 @@ export interface BalancePaymentResult {
   status: string
   payment_id: string
   amount: number
+}
+
+/** Réponse de bill_forfait. */
+export interface ForfaitBillResult {
+  invoice_id: string
+  invoice_number: string
+  status: string
+  balance_due: number
+}
+
+/** Accouchement en cours (avance possible) ou avance pas encore utilisée. */
+export interface DeliveryAdvance {
+  delivery_id: string
+  delivery_number: string
+  status: string
+  patient_id: string
+  patient_name: string
+  patient_number: string
+  admitted_at: string
+  advance_paid: number
+  /** null : aucun forfait d'accouchement au catalogue. */
+  advance_limit: number | null
+  payments: { id: string; payment_number: string; available: number; paid_at: string; received_by: string }[]
+}
+
+/** Forfait commencé à payer. */
+export type ForfaitToComplete = Functions['forfaits_to_complete']['Returns'][number]
+
+/** Remboursement ordonné par le directeur financier. */
+export interface Refund {
+  id: string
+  refund_number: string
+  status: 'ORDERED' | 'PAID' | 'CANCELLED'
+  amount: number
+  reason: string
+  patient_id: string
+  patient_name: string
+  patient_number: string
+  invoice_id: string | null
+  invoice_number: string | null
+  /** Avance remboursée (sans facture). */
+  payment_number: string | null
+  paid_with: string | null
+  ordered_by: string
+  ordered_by_name: string
+  ordered_at: string
+  method_name: string | null
+  reference: string | null
+  received_by: string | null
+  paid_by_name: string | null
+  paid_at: string | null
+  cash_session_id: string | null
+  cancelled_by_name: string | null
+  cancelled_at: string | null
+  cancel_reason: string | null
 }
 
 /** Réponse de request_invoice_waiver. */

@@ -8,6 +8,8 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '../components/money'
 import { DeliveriesToBill } from '../components/DeliveriesToBill'
+import { DeliveryAdvances, ForfaitsToComplete } from '../components/ForfaitsToComplete'
+import { RefundsToPay } from '../components/Refunds'
 import { ImagingOrdersToBill } from '../components/ImagingOrdersToBill'
 import { LabOrdersToBill } from '../components/LabOrdersToBill'
 import { StaysToBill } from '../components/StaysToBill'
@@ -108,7 +110,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
   const tiles = [
     { label: 'Fond de caisse', value: session.opening_float },
     { label: 'Espèces encaissées', value: cashIn },
-    ...(cashOut > 0 ? [{ label: 'Espèces sorties (fournisseurs, personnel)', value: cashOut }] : []),
+    ...(cashOut > 0 ? [{ label: 'Espèces sorties (fournisseurs, personnel, remboursements)', value: cashOut }] : []),
     { label: 'Mobile money et carte', value: otherIn },
     { label: 'Espèces attendues dans le tiroir', value: expected },
   ]
@@ -140,6 +142,10 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
       <StaysToBill facilityId={session.facility_id} />
       <SurgeriesToBill facilityId={session.facility_id} />
       <DeliveriesToBill facilityId={session.facility_id} />
+      <ForfaitsToComplete facilityId={session.facility_id} />
+      <DeliveryAdvances facilityId={session.facility_id} />
+
+      <RefundsToPay facilityId={session.facility_id} sessionId={session.id} />
 
       <CashPaymentsToMake facilityId={session.facility_id} sessionId={session.id} />
 
@@ -172,9 +178,9 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
                     {p.status === 'CANCELLED' ? <><s>{formatFcfa(p.amount)}</s> annulé</> : formatFcfa(p.amount)}
                   </td>
                   <td className="py-1.5">
-                    {p.invoice_id && (
+                    {p.invoice_id ? (
                       <Link to={`/caisse/recu/${p.invoice_id}`} className="font-mono text-(--mod) underline">{p.invoice_number}</Link>
-                    )}
+                    ) : <>Avance <span className="font-mono">{p.payment_number}</span></>}
                   </td>
                 </tr>
               ))}
