@@ -151,6 +151,12 @@ export function useLabTestOpenOrders(testId: string | null) {
 export function useLabCatalogHistory(testId: string, enabled: boolean) {
   return useQuery({ queryKey: labKeys.history(testId), queryFn: () => service.labCatalogHistory(testId), enabled, staleTime: 0 })
 }
+export function useRecordCriticalCall() {
+  return useLabMutation(service.recordCriticalCall)
+}
+export function useRecordHandover() {
+  return useLabMutation(service.recordHandover)
+}
 export function useSaveLabTest() {
   return useLabMutation(service.saveLabTest)
 }

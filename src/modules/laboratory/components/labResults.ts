@@ -27,6 +27,21 @@ export function numericFlag(raw: string, range: LabRange | null): LabResultFlag 
   return 'NORMAL'
 }
 
+/** Valeur numérique hors des bornes « impossibles » du paramètre : message, sinon null (même règle que la base). */
+export function implausibleText(raw: string, p: { plausible_min: number | null; plausible_max: number | null; unit: string | null }): string | null {
+  const text = raw.trim().replace(',', '.')
+  if (text === '' || !/^-?\d+(\.\d+)?$/.test(text)) return null
+  const v = Number(text)
+  const lo = p.plausible_min
+  const hi = p.plausible_max
+  if ((lo === null || v >= lo) && (hi === null || v <= hi)) return null
+  const unit = p.unit ? ` ${p.unit}` : ''
+  const fmt = (n: number) => formatNumber(n)
+  const expected = lo !== null && hi !== null ? `attendu entre ${fmt(lo)} et ${fmt(hi)}${unit}`
+    : lo !== null ? `attendu au moins ${fmt(lo)}${unit}` : `attendu au plus ${fmt(hi as number)}${unit}`
+  return `Valeur impossible (${expected}) : vérifiez la virgule et l’unité.`
+}
+
 /** Signalement d'un choix saisi (hors des valeurs normales = anormal), ou null. */
 export function choiceFlag(value: string, normal: string[] | null): LabResultFlag | null {
   if (!value || !normal?.length) return null

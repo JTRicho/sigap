@@ -5,7 +5,7 @@ import { TextField } from '@/core/ui/TextField'
 import { useLabTestOpenOrders, useSaveLabParameter } from '../../hooks/useLab'
 import type { LabCatalogParameter, LabResultType } from '../../types'
 import { TextAreaField } from '../TextAreaField'
-import { parseWhole, RESULT_TYPE_LABELS } from './catalogUtils'
+import { decimalText, parseDecimal, parseWhole, RESULT_TYPE_LABELS } from './catalogUtils'
 import { OpenOrdersLine } from './OpenOrdersLine'
 interface Props {
   testId: string
@@ -30,6 +30,8 @@ export function ParameterForm({ testId, parameter, nextOrder, allowDefault, onDo
   const [order, setOrder] = useState(String(parameter?.display_order ?? nextOrder))
   const [isActive, setIsActive] = useState(parameter?.is_active ?? true)
   const [defaultChoice, setDefaultChoice] = useState(parameter?.default_choice ?? '')
+  const [plausibleMin, setPlausibleMin] = useState(decimalText(parameter?.plausible_min ?? null))
+  const [plausibleMax, setPlausibleMax] = useState(decimalText(parameter?.plausible_max ?? null))
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   // Version lue à l'ouverture : un enregistrement fait entre-temps par un autre est signalé (40001).
@@ -54,6 +56,10 @@ export function ParameterForm({ testId, parameter, nextOrder, allowDefault, onDo
     if (type === 'CHOICE' && (choices.length < 2 || choices.length > 20)) return setError('Liste de choix : de 2 à 20 choix, un par ligne.')
     if (type === 'CHOICE' && choices.some((c) => c.length > 50)) return setError('Chaque choix : 50 caractères au plus.')
     if (orderValue === undefined || orderValue === null || orderValue > 9999) return setError('Ordre d’affichage : un nombre entre 0 et 9999.')
+    const lo = type === 'NUMERIC' ? parseDecimal(plausibleMin) : null
+    const hi = type === 'NUMERIC' ? parseDecimal(plausibleMax) : null
+    if (lo === undefined || hi === undefined) return setError('Valeurs impossibles : un nombre (ex. 0,5), ou laissez vide.')
+    if (lo !== null && hi !== null && lo >= hi) return setError('Valeurs impossibles : la borne basse doit être plus petite que la borne haute.')
     if (needsConfirm && !confirmed) return setError('Cochez la case de confirmation avant d’enregistrer.')
     setError(null)
     const keptNormal = normal.filter((n) => choices.includes(n))
@@ -67,6 +73,8 @@ export function ParameterForm({ testId, parameter, nextOrder, allowDefault, onDo
       decimals: type === 'NUMERIC' ? Number(decimals) : 0,
       choices: type === 'CHOICE' ? choices : null,
       normalChoices: type === 'CHOICE' && keptNormal.length > 0 ? keptNormal : null,
+      plausibleMin: lo,
+      plausibleMax: hi,
       defaultChoice: allowDefault && type === 'CHOICE' && choices.includes(defaultChoice) ? defaultChoice : null,
       isRequired,
       displayOrder: orderValue,
@@ -90,6 +98,13 @@ export function ParameterForm({ testId, parameter, nextOrder, allowDefault, onDo
             <TextField label="Unité (facultatif)" value={unit} maxLength={20} placeholder="ex. g/dL" onChange={(e) => setUnit(e.target.value)} />
             <SelectField label="Décimales" value={decimals} onChange={(e) => setDecimals(e.target.value)} placeholder="—"
               options={['0', '1', '2', '3', '4'].map((d) => ({ value: d, label: d }))} />
+            <TextField label="Impossible en dessous de (facultatif)" value={plausibleMin} inputMode="decimal" maxLength={14}
+              onChange={(e) => setPlausibleMin(e.target.value)} />
+            <TextField label="Impossible au-dessus de (facultatif)" value={plausibleMax} inputMode="decimal" maxLength={14}
+              onChange={(e) => setPlausibleMax(e.target.value)} />
+            <p className="text-xs text-slate-600 sm:col-span-2">
+              Hors de ces bornes, la saisie est refusée (ex. hémoglobine 90 au lieu de 9,0). Une valeur rare mais possible reste seulement signalée.
+            </p>
           </>
         )}
         {type === 'CHOICE' && (

@@ -5,7 +5,8 @@ import { Button } from '@/core/ui/Button'
 import { useMarkNotDone, useSaveResults, useValidateResults } from '../hooks/useLab'
 import type { LabItemDetail, LabParameterWithRanges, LabResult, LabResultFlag } from '../types'
 import { ITEM_STATUS_LABELS } from './labDisplay'
-import { ageInDays, choiceFlag, FLAG_LABELS, FLAG_TONES, formatBounds, formatNumber, isCritical, numericFlag, pickRange } from './labResults'
+import { CriticalCallSection } from './CriticalCallSection'
+import { ageInDays, choiceFlag, FLAG_LABELS, FLAG_TONES, formatBounds, formatNumber, implausibleText, isCritical, numericFlag, pickRange } from './labResults'
 import { TextAreaField } from './TextAreaField'
 
 export interface LabPatientInfo {
@@ -17,6 +18,8 @@ export interface LabPatientInfo {
   gender: string | null
   birthDate: string | null
   prescriberName: string | null
+  /** Nom proposé pour la trace d'appel d'une valeur critique (prescripteur ou médecin extérieur). */
+  callName: string
 }
 
 interface FlaggedValue {
@@ -199,6 +202,11 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
       return false
     }
     if (params.every((p) => !(values[p.id] ?? '').trim())) { setError('Saisissez au moins un résultat.'); return false }
+    const impossible = params.filter((p) => p.result_type === 'NUMERIC' && implausibleText(values[p.id] ?? '', p))
+    if (impossible.length > 0) {
+      setError(`Valeur impossible : ${impossible.map((p) => p.name).join(', ')}. Corrigez la saisie.`)
+      return false
+    }
     if (mode === 'correct' && !reason.trim()) { setError('Indiquez le motif de la correction.'); return false }
     if (untouched.length > 0 && !checkedDefaults) {
       setError('Cochez la case : vous avez vérifié les valeurs proposées d’avance.')
@@ -257,6 +265,9 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
               )}
               <div className="mt-0.5 flex flex-wrap items-center gap-2" aria-live="polite">
                 {hint && <p className="text-xs text-slate-600">{hint}</p>}
+                {p.result_type === 'NUMERIC' && implausibleText(values[p.id] ?? '', p) && (
+                  <p className="text-xs font-semibold text-red-800">{implausibleText(values[p.id] ?? '', p)}</p>
+                )}
                 {prefilled.has(p.id) && values[p.id] === p.default_choice && (
                   <p className="text-xs font-semibold text-amber-900">Proposé d’avance : vérifiez</p>
                 )}
@@ -399,6 +410,9 @@ export function ItemCard({ item, patient, collectedAt, active }: {
       )}
       {panel === 'notdone' && <NotDoneForm item={item} onDone={() => setPanel('none')} />}
       {(panel === 'none' || panel === 'validate') && showCurrent && <ResultTable item={item} version={item.version} />}
+      {showCurrent && item.results.some((r) => r.version === item.version && isCritical(r.flag)) && (panel === 'none' || panel === 'validate') && (
+        <CriticalCallSection item={item} defaultName={patient.callName} canRecord={canEnter && active} />
+      )}
       {item.status === 'VALIDATED' && item.validated_at && (
         <p className="text-xs text-slate-600">
           Validé le {formatDayTime(item.validated_at)}{item.validated_by_name ? ` par ${item.validated_by_name}` : ''}

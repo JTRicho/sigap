@@ -113,6 +113,8 @@ export interface LabItemDetail {
   /** Méthode et commentaire d'interprétation figés à la validation. */
   method: string | null
   interpretation: string | null
+  /** Appels notés pour une valeur critique (toutes versions). */
+  calls: LabCriticalCall[]
   parameters: LabParameterWithRanges[]
   /** Toutes les versions lisibles (le prescripteur ne voit que les versions validées). */
   results: LabResult[]
@@ -126,6 +128,31 @@ export interface LabOrderDetail {
   seen_by_name: string | null
   items: LabItemDetail[]
   samples: LabSample[]
+  handovers: LabHandover[]
+}
+
+export type LabContactMethod = 'PHONE' | 'IN_PERSON' | 'OTHER'
+
+export interface LabCriticalCall {
+  id: string
+  version: number
+  called_at: string
+  called_by_name: string | null
+  contacted_name: string
+  contact_method: LabContactMethod
+  note: string | null
+}
+
+export interface LabHandover {
+  id: string
+  handed_at: string
+  handed_by_name: string | null
+  recipient_kind: 'PATIENT' | 'COMPANION'
+  recipient_name: string | null
+  id_checked: boolean
+  id_document: string | null
+  note: string | null
+  items: { id: string; version: number }[]
 }
 
 /** Valeur saisie pour un paramètre (texte tel que tapé ; vide = non rendu). */
@@ -202,6 +229,8 @@ export interface LabParameterInput {
   displayOrder: number
   isActive: boolean
   defaultChoice?: string | null
+  plausibleMin?: number | null
+  plausibleMax?: number | null
   expectedUpdatedAt?: string
 }
 

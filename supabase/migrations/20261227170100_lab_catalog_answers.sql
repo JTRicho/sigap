@@ -4,6 +4,8 @@
 --  n°86 : méthode ou automate et commentaire d'interprétation par examen, valeur proposée par
 --         défaut pour un paramètre à liste, historique des changements du catalogue.
 --  n°87 : nombre de demandes en cours touchées avant de retirer un examen ou un paramètre.
+--  n°67/78 (décision du 27/12) : bornes « impossibles » par paramètre numérique, refusées à la
+--         saisie ; une valeur inhabituelle mais possible garde le simple signalement.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -87,6 +89,52 @@ alter table public.lab_order_items disable trigger guard_lab;
 update public.lab_order_items i set method = t.method, interpretation = t.interpretation
 from public.lab_tests t where t.id = i.lab_test_id and i.status = 'VALIDATED' and (t.method is not null or t.interpretation is not null);
 alter table public.lab_order_items enable trigger guard_lab;
+
+alter table public.lab_test_parameters
+  add column plausible_min numeric(12,4),
+  add column plausible_max numeric(12,4),
+  add constraint lab_test_parameters_plausible check (
+    (plausible_min is null and plausible_max is null)
+    or (result_type = 'NUMERIC' and (plausible_min is null or plausible_max is null or plausible_min < plausible_max)));
+comment on column public.lab_test_parameters.plausible_min is
+  'En dessous, la valeur est physiologiquement impossible : refusée à la saisie (faute de frappe, unité).';
+comment on column public.lab_test_parameters.plausible_max is
+  'Au-dessus, la valeur est physiologiquement impossible : refusée à la saisie (ex. Hb 90 au lieu de 9,0).';
+
+-- Refus d'une valeur impossible, quel que soit le chemin de saisie (saisie, correction).
+create or replace function app.check_lab_plausible()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v      public.lab_test_parameters;
+  v_unit text;
+  v_lo   text;
+  v_hi   text;
+begin
+  if new.value_numeric is null then
+    return new;
+  end if;
+  select pa.* into v from public.lab_test_parameters pa where pa.id = new.parameter_id;
+  if (v.plausible_min is not null and new.value_numeric < v.plausible_min)
+     or (v.plausible_max is not null and new.value_numeric > v.plausible_max) then
+    v_unit := coalesce(' ' || v.unit, '');
+    v_lo := replace(trim_scale(v.plausible_min)::text, '.', ',');
+    v_hi := replace(trim_scale(v.plausible_max)::text, '.', ',');
+    raise exception '« % » : % est impossible (%). Vérifiez la saisie : virgule, unité, patient.',
+      v.name, replace(trim_scale(new.value_numeric)::text, '.', ',') || v_unit,
+      case when v_lo is not null and v_hi is not null then 'attendu entre ' || v_lo || ' et ' || v_hi || v_unit
+           when v_lo is not null then 'attendu au moins ' || v_lo || v_unit
+           else 'attendu au plus ' || v_hi || v_unit end
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.check_lab_plausible() from public;
+create trigger check_plausible before insert on public.lab_results
+  for each row execute function app.check_lab_plausible();
 
 drop function public.save_lab_test(uuid, uuid, text, text, text, text, integer, integer, boolean, timestamptz);
 drop function public.save_lab_parameter(uuid, uuid, text, text, text, text, integer, text[], text[], boolean,
@@ -178,7 +226,8 @@ grant execute on function public.save_lab_test to authenticated, service_role;
 
 -- save_lab_parameter : crée (p_id vide) ou modifie un paramètre d'examen. Un paramètre déjà
 -- utilisé dans un résultat ne change plus de type (on le désactive et on en crée un autre).
--- p_default_choice : valeur de la liste proposée d'avance (ignorée hors liste).
+-- p_default_choice : valeur de la liste proposée d'avance (examens d'urines seulement).
+-- p_plausible_min / max : bornes « impossibles » d'un nombre (refusées à la saisie).
 create or replace function public.save_lab_parameter(
   p_id                  uuid,
   p_lab_test_id         uuid,
@@ -193,7 +242,9 @@ create or replace function public.save_lab_parameter(
   p_display_order       integer default 0,
   p_is_active           boolean default true,
   p_expected_updated_at timestamptz default null,
-  p_default_choice      text        default null
+  p_default_choice      text        default null,
+  p_plausible_min       numeric     default null,
+  p_plausible_max       numeric     default null
 )
 returns public.lab_test_parameters
 language plpgsql
@@ -222,6 +273,10 @@ begin
   end if;
   if p_display_order is null or p_display_order not between 0 and 9999 then
     raise exception 'Ordre d''affichage : entre 0 et 9999.' using errcode = '22023';
+  end if;
+  if p_result_type = 'NUMERIC' and p_plausible_min is not null and p_plausible_max is not null
+     and p_plausible_min >= p_plausible_max then
+    raise exception 'Valeurs impossibles : la borne basse doit être plus petite que la borne haute.' using errcode = '22023';
   end if;
   if p_result_type = 'CHOICE' then
     select array_agg(distinct btrim(c)) filter (where btrim(c) <> '') into v_choices from unnest(p_choices) c;
@@ -253,12 +308,14 @@ begin
   if p_id is null then
     insert into public.lab_test_parameters (organization_id, lab_test_id, code, name, result_type, unit, decimals,
                                             choices, normal_choices, is_required, display_order, is_active,
-                                            default_choice)
+                                            default_choice, plausible_min, plausible_max)
     values (v_org, p_lab_test_id, v_code, v_name, p_result_type,
             case when p_result_type = 'NUMERIC' then v_unit end,
             case when p_result_type = 'NUMERIC' then coalesce(p_decimals, 0) else 0 end,
             v_choices, v_normal, coalesce(p_is_required, true), p_display_order, coalesce(p_is_active, true),
-            v_default)
+            v_default,
+            case when p_result_type = 'NUMERIC' then p_plausible_min end,
+            case when p_result_type = 'NUMERIC' then p_plausible_max end)
     returning * into v_row;
   else
     select pa.* into v_row from public.lab_test_parameters pa
@@ -289,7 +346,9 @@ begin
            decimals = case when p_result_type = 'NUMERIC' then coalesce(p_decimals, 0) else 0 end,
            choices = v_choices, normal_choices = v_normal, is_required = coalesce(p_is_required, true),
            display_order = p_display_order, is_active = coalesce(p_is_active, true),
-           default_choice = v_default
+           default_choice = v_default,
+           plausible_min = case when p_result_type = 'NUMERIC' then p_plausible_min end,
+           plausible_max = case when p_result_type = 'NUMERIC' then p_plausible_max end
      where id = p_id
     returning * into v_row;
   end if;

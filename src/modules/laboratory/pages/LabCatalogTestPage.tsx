@@ -20,7 +20,12 @@ type Panel = { kind: 'none' } | { kind: 'test' } | { kind: 'newParam' } | { kind
 let openCount = 0
 
 function parameterDetail(p: LabCatalogParameter): string {
-  if (p.result_type === 'NUMERIC') return [p.unit, p.decimals === 0 ? 'sans décimale' : `${p.decimals} décimale${p.decimals > 1 ? 's' : ''}`].filter(Boolean).join(' · ')
+  if (p.result_type === 'NUMERIC') {
+    const impossible = p.plausible_min !== null || p.plausible_max !== null
+      ? `impossible ${p.plausible_min !== null ? `sous ${formatNumber(p.plausible_min)}` : ''}${p.plausible_min !== null && p.plausible_max !== null ? ' ou ' : ''}${p.plausible_max !== null ? `au-dessus de ${formatNumber(p.plausible_max)}` : ''}`
+      : null
+    return [p.unit, p.decimals === 0 ? 'sans décimale' : `${p.decimals} décimale${p.decimals > 1 ? 's' : ''}`, impossible].filter(Boolean).join(' · ')
+  }
   if (p.result_type === 'CHOICE') {
     const normal = p.normal_choices?.length ? ` (normal : ${p.normal_choices.join(', ')})` : ''
     const byDefault = p.default_choice ? ` · proposé d’avance : ${p.default_choice}` : ''

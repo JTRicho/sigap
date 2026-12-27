@@ -60,7 +60,7 @@ export function LabDetail({ orderId }: { orderId: string }) {
       <ul className="divide-y divide-slate-200 rounded-sm border border-slate-200">
         {items.map((i) => (
           <LabItemCard key={i.id} item={i} active={order.status !== 'CANCELLED'} collectedAt={i.sample_id ? (sampleTimes.get(i.sample_id) ?? null) : null}
-            patient={{ name: patientFullName(who), number: who.patient_number, sexAge: patientSexAge(who), gender: who.gender, birthDate: who.birth_date, prescriberName: data.prescriber_name }} />
+            patient={{ name: patientFullName(who), number: who.patient_number, sexAge: patientSexAge(who), gender: who.gender, birthDate: who.birth_date, prescriberName: data.prescriber_name, callName: order.external_prescriber ?? data.prescriber_name ?? '' }} />
         ))}
       </ul>
     </Frame>

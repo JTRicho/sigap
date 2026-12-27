@@ -31,6 +31,8 @@ const PARAM_FIELDS: Record<string, Field> = {
   choices: { label: 'Choix', format: list },
   normal_choices: { label: 'Valeurs normales', format: list },
   default_choice: { label: 'Proposé d’avance' },
+  plausible_min: { label: 'Impossible en dessous de' },
+  plausible_max: { label: 'Impossible au-dessus de' },
   is_required: { label: 'Obligatoire', format: yesNo },
   display_order: { label: 'Ordre d’affichage' },
   is_active: { label: 'Utilisé', format: yesNo },
