@@ -137,7 +137,7 @@ function DraftForm({ detail, ticketId, backTo, onReload }: {
       disabled={busy}
       footer={<>
         <AiReview consultationId={id} facilityId={detail.consultation.facility_id} version={version} dirty={dirty} disabled={busy}
-          prepare={saveForReview} />
+          prepare={saveForReview} onReload={onReload} />
         <div className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-white py-3">
           {error && !abandoning && (
             <Notice tone="error">

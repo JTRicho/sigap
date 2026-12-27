@@ -8,22 +8,39 @@ const answer = (over: Partial<Answer> = {}): Answer =>
   ({ model: 'claude-opus-5-6', stopReason: 'end_turn', text: JSON.stringify({ remarks: [REMARK] }), ...over })
 
 describe('masquage de l’identité', () => {
-  const ids = ['HOUNGBÉDJI', 'Jean-Marc', 'Sa', 'PAT-2026-000002', '+229 01 97 00 11 22']
+  const ids = {
+    names: ['HOUNGBÉDJI', 'Jean-Marc', 'Sa', 'Rose Adjovi 97001122', 'Mère', 'INCONNU', 'ali', 'Adétɔ́kpé', 'DONNÉ'],
+    numbers: ['PAT-2026-000002', '+229 01 97 00 11 22', 'NSIA/4471-B', '14051980'],
+  }
 
   it.each([
     ['M. Houngbedji se plaint', 'M. [masqué] se plaint'],
-    ['HOUNGBÉDJI, jean-marc', '[masqué], [masqué]'],
+    ['HOUNGBÉDJI, jean-marc', '[masqué], [masqué]-[masqué]'],
     ['Jean dort mal', '[masqué] dort mal'],
-    ['dossier PAT-2026-000002', 'dossier [masqué]'],
+    ['dossier PAT-2026-000002, pat 2026 000002', 'dossier [masqué], [masqué]'],
     ['joindre au 01 97 00 11 22 ou +22997001122', 'joindre au [masqué] ou [masqué]'],
+    ['97 00 1122, 9700 11 22, 97 001 122', '[masqué], [masqué], [masqué]'],
+    ['97/00/11/22 ou 97 – 00 – 11 – 22 ou 97  00  11  22', '[masqué] ou [masqué] ou [masqué]'],
+    ['autre numéro : 01 66 12 34 56', 'autre numéro : [masqué]'],
+    ['autre numéro : 66–12–34–56', 'autre numéro : [masqué]'],
+    ['carte nsia 4471 b', 'carte [masqué]'],
+    ['né le 14/05/1980', 'né le [masqué]'],
     ['écrire à jean@exemple.bj demain', 'écrire à [masqué] demain'],
     ['Sa toux persiste, sa fille aussi', '[masqué] toux persiste, sa fille aussi'],
+    ['adjovi et ali l’accompagnent', '[masqué] et [masqué] l’accompagnent'],
+    ['Adétɔ́kpé, ADETOKPE', '[masqué], [masqué]'],
+    ['Adétɔ́kpé tousse'.normalize('NFD'), '[masqué] tousse'],
+    ['M. Donné a donné son accord', 'M. [masqué] a donné son accord'],
   ])('%s', (text, expected) => expect(maskIdentity(text, ids)).toBe(expected))
 
-  it('laisse le contenu médical : dates, tensions, grands nombres, mots qui contiennent le nom', () => {
-    for (const text of ['DDR 26.12.2026, TA 120/80, T 39,5 °C', 'le 2026-12-26', 'parasites 12 000 000', 'Jeannette et marché', 'œdème, 3 x 500 mg']) {
-      expect(maskIdentity(text, ids)).toBe(text)
-    }
+  it.each([
+    'DDR 26.12.2026, TA 120/80, T 39,5 °C', 'le 2026-12-26', 'parasites 12 000 000', 'Jeannette et marché', 'œdème, 3 x 500 mg',
+    'T 38.5 39.2 40.1', 'TA 120 80 130 85', 'Mère diabétique, contage inconnu', 'depuis 2026',
+  ])('laisse le contenu médical : %s', (text) => expect(maskIdentity(text, ids)).toBe(text))
+
+  it('ne touche pas aux valeurs des listes', () => {
+    const fer = { names: ['FER'], numbers: [] }
+    expect(maskAll({ medication: 'Fer 200 mg', free_text: 'M. Fer' }, fer)).toEqual({ medication: 'Fer 200 mg', free_text: 'M. [masqué]' })
   })
 
   it('parcourt tout le contenu', () => {
@@ -62,7 +79,7 @@ describe('demande de relecture', () => {
   const rpc = vi.fn<(name: string, args: Record<string, unknown>) => Promise<unknown>>()
   const connect = () => rpc as unknown as Rpc
   const base = (body: unknown, status = 200) => vi.fn<typeof fetch>().mockImplementation(async () => Response.json(body, { status }))
-  const REQUESTED = { review_id: 'r1', identifiers: ['DOSSOU'], content: { consultation: { reason: 'Dossou tousse' } } }
+  const REQUESTED = { review_id: 'r1', identifiers: { names: ['DOSSOU'], numbers: [] }, content: { consultation: { reason: 'Dossou tousse' } } }
 
   beforeEach(() => {
     rpc.mockReset().mockResolvedValue(null)
@@ -93,9 +110,9 @@ describe('demande de relecture', () => {
   })
 
   it('l’IA échoue : l’échec est noté, le médecin peut signer quand même', async () => {
-    const response = await handleReview(post(), env, connect, vi.fn<AskModel>().mockRejectedValue(new Error('429')), base(REQUESTED))
+    const response = await handleReview(post(), env, connect, vi.fn<AskModel>().mockRejectedValue(Object.assign(new Error('Le patient…'), { status: 429 })), base(REQUESTED))
     expect((await response.json()).problem).toMatch(/vous pouvez signer sans elle/)
-    expect(rpc).toHaveBeenCalledExactlyOnceWith('complete_consultation_review', { p_review_id: 'r1', p_model: null, p_problem: 'Error : 429' })
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('complete_consultation_review', { p_review_id: 'r1', p_model: null, p_problem: 'Erreur Error 429' })
   })
 
   it('sans compte relié, la base n’est pas interrogée', async () => {

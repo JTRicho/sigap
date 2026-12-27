@@ -104,10 +104,28 @@ create policy consultation_reviews_select on public.consultation_reviews for sel
 create policy consultation_review_remarks_select on public.consultation_review_remarks for select to authenticated
   using (exists (select 1 from public.consultation_reviews r where r.id = review_id));
 
+-- Les remarques ne se lisent pas non plus par le journal d'audit, qui les garde quand même.
+create policy audit_logs_consultation_reviews on public.audit_logs
+  as restrictive for select to authenticated
+  using (table_name not in ('consultation_reviews', 'consultation_review_remarks'));
+
 -- -----------------------------------------------------------------------------
 -- Contenu à relire : âge, sexe et données médicales, jamais l'identité.
--- « null » = pas renseigné dans SIGAP (ou illisible pour ce médecin), ce n'est pas « aucun ».
+-- Chaque rubrique dit son état : une rubrique vide n'est pas une réponse « aucun ».
 -- -----------------------------------------------------------------------------
+create function app.review_section(p_readable boolean, p_none_known boolean, p_items jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when not p_readable then '{"state": "NOT_READABLE"}'::jsonb
+              when p_items is not null then jsonb_build_object('state', 'LISTED', 'items', p_items)
+              when p_none_known then '{"state": "NONE_KNOWN"}'
+              else '{"state": "NOT_RECORDED"}' end
+$$;
+revoke all on function app.review_section(boolean, boolean, jsonb) from public;
+
 create function app.consultation_review_content(p_consultation public.consultations)
 returns jsonb
 language sql
@@ -116,7 +134,21 @@ set search_path = ''
 as $$
   with c as (select (p_consultation).*),
   today as (select (now() at time zone 'Africa/Porto-Novo')::date as day),
-  medical as (select app.has_permission('patient.view_medical') as readable)
+  medical as (select app.has_permission('patient.view_medical') as readable),
+  none as (select s.no_known_allergies_at is not null as allergies, s.no_known_history_at is not null as history,
+                  s.no_current_treatments_at is not null as treatments
+           from c left join public.patient_medical_summaries s on s.patient_id = c.patient_id),
+  -- Un relevé peut ne porter qu'une mesure : on garde la dernière valeur de chacune.
+  vitals as (
+    select distinct on (x.name) x.name, x.value, round(extract(epoch from now() - v.recorded_at) / 3600)::int as hours_ago
+    from c
+    join public.vital_signs v on v.encounter_id = c.encounter_id and v.status = 'ACTIVE'
+    cross join lateral (values
+      ('temperature_celsius', v.temperature::text), ('heart_rate', v.heart_rate::text), ('respiratory_rate', v.respiratory_rate::text),
+      ('blood_pressure', v.systolic_bp || '/' || v.diastolic_bp), ('oxygen_saturation', v.oxygen_saturation::text),
+      ('weight_kg', v.weight::text), ('height_cm', v.height::text)) x (name, value)
+    where x.value is not null
+    order by x.name, v.recorded_at desc)
   select jsonb_build_object(
     'patient', (
       select jsonb_build_object(
@@ -125,64 +157,65 @@ as $$
         'age_months', case when p.birth_date > today.day - interval '3 years'
                            then (extract(year from age(today.day, p.birth_date)) * 12
                                  + extract(month from age(today.day, p.birth_date)))::int end,
-        'age_is_estimated', p.birth_date_is_estimated,
-        'ongoing_pregnancy', case when app.has_permission('maternity.view', c.facility_id) then (
-          select jsonb_build_object('weeks', case when g.lmp_date is not null then (today.day - g.lmp_date) / 7
-                                                  when g.expected_due_date is not null then (today.day - (g.expected_due_date - 280)) / 7 end)
-          from public.pregnancies g
-          where g.patient_id = p.id and g.status = 'ONGOING'
-          order by g.created_at desc limit 1) end)
+        'age_days', case when p.birth_date > today.day - 90 then today.day - p.birth_date end,
+        'age_is_estimated', p.birth_date_is_estimated)
       from public.patients p, today where p.id = c.patient_id),
-    'allergies', case when medical.readable then jsonb_build_object(
-      'none_known', exists (select 1 from public.patient_medical_summaries s
-                            where s.patient_id = c.patient_id and s.no_known_allergies_at is not null),
-      'known', (select coalesce(jsonb_agg(jsonb_build_object('substance', a.substance, 'atc_code', a.atc_code,
-                                                             'reaction', a.reaction, 'severity', a.severity)
-                                          order by a.recorded_at), '[]')
-                from public.patient_allergies a where a.patient_id = c.patient_id and a.status = 'ACTIVE'),
-      'noted_in_emergency', (select v.allergies from public.emergency_visits v
-                             where v.encounter_id = c.encounter_id and v.status <> 'CANCELLED' limit 1)) end,
-    'history', case when medical.readable then (
+    'pregnancy', app.review_section(app.has_permission('maternity.view', c.facility_id), false, (
+      select jsonb_build_array(jsonb_build_object('weeks', case when g.weeks between 0 and 44 then g.weeks end))
+      from (select o.created_at, (today.day - coalesce(o.lmp_date, o.expected_due_date - 280)) / 7 as weeks
+            from public.pregnancies o, today where o.patient_id = c.patient_id and o.status = 'ONGOING'
+            order by o.created_at desc limit 1) g)),
+    'allergies', app.review_section(medical.readable, none.allergies, (
+      select jsonb_agg(jsonb_build_object('substance', a.substance, 'atc_code', a.atc_code, 'reaction', a.reaction, 'severity', a.severity)
+                       order by a.recorded_at)
+      from public.patient_allergies a where a.patient_id = c.patient_id and a.status = 'ACTIVE')),
+    'allergies_noted_in_emergency', case when medical.readable then (
+      select v.allergies from public.emergency_visits v where v.encounter_id = c.encounter_id and v.status <> 'CANCELLED' limit 1) end,
+    'history', app.review_section(medical.readable, none.history, (
       select jsonb_agg(jsonb_build_object('category', h.category, 'label', h.label, 'notes', h.notes, 'status', h.status)
                        order by h.recorded_at)
-      from public.patient_history_items h where h.patient_id = c.patient_id and h.status <> 'ENTERED_IN_ERROR') end,
-    'long_term_treatments', case when medical.readable then (
-      select jsonb_agg(jsonb_build_object('name', coalesce(m.name, t.free_text), 'posology', t.posology) order by t.recorded_at)
+      from public.patient_history_items h where h.patient_id = c.patient_id and h.status <> 'ENTERED_IN_ERROR')),
+    'long_term_treatments', app.review_section(medical.readable, none.treatments, (
+      select jsonb_agg(jsonb_build_object('medication', m.name, 'atc_code', m.atc_code, 'free_text', t.free_text, 'posology', t.posology)
+                       order by t.recorded_at)
       from public.patient_treatments t left join public.medications m on m.id = t.medication_id
-      where t.patient_id = c.patient_id and t.status = 'ACTIVE') end,
-    'vital_signs', case when app.has_permission('vitals.view', c.facility_id) then (
-      select jsonb_strip_nulls(jsonb_build_object(
-        'temperature_celsius', v.temperature, 'heart_rate', v.heart_rate, 'respiratory_rate', v.respiratory_rate,
-        'systolic_bp', v.systolic_bp, 'diastolic_bp', v.diastolic_bp, 'oxygen_saturation', v.oxygen_saturation,
-        'weight_kg', v.weight, 'height_cm', v.height))
-      from public.vital_signs v
-      where v.encounter_id = c.encounter_id and v.status = 'ACTIVE' order by v.recorded_at desc limit 1) end,
-    'lab_tests', case when app.has_permission('lab.view', c.facility_id) then (
+      where t.patient_id = c.patient_id and t.status = 'ACTIVE')),
+    'vital_signs', app.review_section(app.has_permission('vitals.view', c.facility_id), false, (
+      select jsonb_agg(jsonb_build_object('measure', v.name, 'reading', v.value, 'hours_ago', v.hours_ago) order by v.name) from vitals v)),
+    -- Tous les examens de la venue : une consultation abandonnée a pu en demander avant celle-ci.
+    'lab_tests', app.review_section(app.has_permission('lab.view', c.facility_id), false, (
       select jsonb_agg(jsonb_build_object('test', lt.name, 'status', i.status, 'results', case when i.status = 'VALIDATED' then (
-               select jsonb_agg(jsonb_build_object('name', pa.name, 'value', coalesce(r.value_numeric::text, r.value_text),
+               select jsonb_agg(jsonb_build_object('parameter', pa.name, 'value', coalesce(to_jsonb(r.value_numeric), to_jsonb(r.value_text)),
                                                    'unit', r.unit, 'abnormal', r.is_abnormal) order by pa.name)
                from public.lab_results r join public.lab_test_parameters pa on pa.id = r.parameter_id
                where r.lab_order_item_id = i.id and r.version = i.version) end) order by lt.name)
       from public.lab_orders o
       join public.lab_order_items i on i.lab_order_id = o.id
       join public.lab_tests lt on lt.id = i.lab_test_id
-      where o.consultation_id = c.id and o.status <> 'CANCELLED') end,
-    'imaging_exams', case when app.has_permission('imaging.view', c.facility_id) then (
-      select jsonb_agg(jsonb_build_object('exam', e.name, 'status', i.status) order by e.name)
+      where o.status <> 'CANCELLED'
+        and (o.encounter_id = c.encounter_id
+             or o.consultation_id in (select k.id from public.consultations k where k.encounter_id = c.encounter_id)))),
+    'imaging_exams', app.review_section(app.has_permission('imaging.view', c.facility_id), false, (
+      select jsonb_agg(jsonb_build_object('exam', e.name, 'side', i.side, 'status', i.status,
+                                          'conclusion', r.conclusion, 'critical', r.is_critical) order by e.name)
       from public.imaging_orders o
       join public.imaging_order_items i on i.imaging_order_id = o.id
       join public.imaging_exams e on e.id = i.imaging_exam_id
-      where o.consultation_id = c.id and o.status <> 'CANCELLED') end,
+      left join public.imaging_reports r on r.imaging_order_item_id = i.id and r.version = i.version
+                                        and r.validated_at is not null and i.status = 'VALIDATED'
+      where o.status <> 'CANCELLED'
+        and (o.encounter_id = c.encounter_id
+             or o.consultation_id in (select k.id from public.consultations k where k.encounter_id = c.encounter_id)))),
     'consultation', jsonb_build_object(
       'reason', c.reason, 'clinical_notes', c.clinical_notes, 'treatment_plan', c.treatment_plan,
       'follow_up_in_days', c.follow_up_date - today.day,
-      'diagnoses', (select coalesce(jsonb_agg(jsonb_build_object('type', d.diagnosis_type, 'code', g.code,
-                                                                 'name', coalesce(g.name, d.free_text)) order by d.position), '[]')
+      'diagnoses', (select coalesce(jsonb_agg(jsonb_build_object('type', d.diagnosis_type, 'code', g.code, 'name', g.name,
+                                                                 'free_text', d.free_text, 'notes', d.notes) order by d.position), '[]')
                     from public.consultation_diagnoses d left join public.diagnoses g on g.id = d.diagnosis_id
                     where d.consultation_id = c.id),
       'prescription', (select coalesce(jsonb_agg(jsonb_build_object(
-                                'medication', coalesce(m.name, i.free_text), 'form', m.form, 'strength', m.strength,
-                                'atc_code', m.atc_code, 'dosage', i.dosage, 'frequency', i.frequency, 'route', i.route,
+                                'medication', m.name, 'form', m.form, 'strength', m.strength, 'atc_code', m.atc_code,
+                                'free_text', i.free_text, 'dosage', i.dosage, 'frequency', i.frequency, 'route', i.route,
                                 'duration', i.duration, 'quantity', i.quantity, 'instructions', i.instructions)
                               order by i.line_number), '[]')
                        from public.prescriptions p
@@ -190,7 +223,7 @@ as $$
                        left join public.medications m on m.id = i.medication_id
                        where p.consultation_id = c.id),
       'prescription_instructions', (select p.instructions from public.prescriptions p where p.consultation_id = c.id)))
-  from c, today, medical
+  from c, today, medical, none
 $$;
 revoke all on function app.consultation_review_content(public.consultations) from public;
 
@@ -226,8 +259,12 @@ begin
     raise exception 'Une relecture est déjà en cours. Attendez sa réponse.' using errcode = '22023';
   end if;
   -- Chaque relecture est payante.
-  if (select count(*) from public.consultation_reviews r where r.consultation_id = v_row.id) >= 10 then
+  if (select count(*) from public.consultation_reviews r where r.consultation_id = v_row.id and r.status = 'DONE') >= 10 then
     raise exception 'Cette consultation a déjà été relue 10 fois.' using errcode = '22023';
+  end if;
+  if (select count(*) from public.consultation_reviews r
+      where r.consultation_id = v_row.id and r.status = 'FAILED' and r.requested_at > now() - interval '1 hour') >= 10 then
+    raise exception 'La relecture par l''IA ne répond pas. Réessayez dans une heure ; vous pouvez signer sans elle.' using errcode = '22023';
   end if;
   insert into public.consultation_reviews (organization_id, facility_id, consultation_id, requested_by, consultation_updated_at)
   values (v_row.organization_id, v_row.facility_id, v_row.id, auth.uid(), v_row.updated_at)
@@ -236,9 +273,17 @@ begin
     'review_id', v_review.id,
     'content', app.consultation_review_content(v_row),
     'identifiers', (
-      select to_jsonb(array_remove(array[p.last_name, p.first_name, p.middle_name, p.patient_number, p.phone, p.email]::text[]
-                                   || array(select unnest(array[k.name, k.phone, k.email]::text[])
-                                            from public.patient_contacts k where k.patient_id = p.id), null))
+      select jsonb_build_object(
+        'names', to_jsonb(array_remove(array[p.last_name, p.first_name, p.middle_name]::text[]
+          || array(select k.name::text from public.patient_contacts k where k.patient_id = p.id)
+          || array(select n.subscriber_name::text from public.patient_insurances n where n.patient_id = p.id)
+          || array(select v.accompanied_by::text from public.emergency_visits v where v.patient_id = p.id), null)),
+        'numbers', to_jsonb(array_remove(array[p.patient_number, p.phone,
+            -- Pour un bébé, elle se confond avec les dates des soins.
+            case when p.birth_date < current_date - 365 and not p.birth_date_is_estimated then to_char(p.birth_date, 'DDMMYYYY') end]::text[]
+          || array(select k.phone::text from public.patient_contacts k where k.patient_id = p.id)
+          || array(select unnest(array[n.card_number, n.policy_number]::text[]) from public.patient_insurances n
+                   where n.patient_id = p.id), null)))
       from public.patients p where p.id = v_row.patient_id));
 end;
 $$;

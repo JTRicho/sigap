@@ -8,7 +8,7 @@ import type { Review, ReviewRemark } from '../services/reviewService'
 import { AiReview } from './AiReview'
 
 vi.mock('../services/reviewService', () => ({
-  isReviewEnabled: vi.fn(), getLastReview: vi.fn(), requestReview: vi.fn(), decideRemark: vi.fn(),
+  isReviewEnabled: vi.fn(), getReviewState: vi.fn(), requestReview: vi.fn(), decideRemark: vi.fn(),
 }))
 const service = vi.mocked(reviewService)
 
@@ -20,19 +20,20 @@ const REVIEW: Review = { id: 'r1', requested_at: '2026-12-26T10:00:00Z', consult
 
 function show(props: Partial<Parameters<typeof AiReview>[0]> = {}) {
   const prepare = vi.fn<() => Promise<string | null>>().mockResolvedValue('v1')
+  const onReload = vi.fn()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <AiReview consultationId="c1" facilityId="f1" version="v1" dirty={false} disabled={false} prepare={prepare} {...props} />
+      <AiReview consultationId="c1" facilityId="f1" version="v1" dirty={false} disabled={false} prepare={prepare} onReload={onReload} {...props} />
     </QueryClientProvider>,
   )
-  return { prepare }
+  return { prepare, onReload }
 }
 
 beforeEach(() => {
   vi.resetAllMocks()
   service.isReviewEnabled.mockResolvedValue(true)
-  service.getLastReview.mockResolvedValue(null)
+  service.getReviewState.mockResolvedValue({ last: null, pending: false })
   service.requestReview.mockResolvedValue()
 })
 
@@ -42,13 +43,13 @@ describe('relecture par l’IA', () => {
     show()
     await waitFor(() => expect(service.isReviewEnabled).toHaveBeenCalledWith('f1'))
     expect(screen.queryByText('Relecture par l’IA')).not.toBeInTheDocument()
-    expect(service.getLastReview).not.toHaveBeenCalled()
+    expect(service.getReviewState).not.toHaveBeenCalled()
   })
 
   it('enregistre, fait relire cette version, puis montre les remarques et leurs raisons', async () => {
     const { prepare } = show()
     const button = await screen.findByRole('button', { name: 'Relire avec l’IA' })
-    service.getLastReview.mockResolvedValue(REVIEW)
+    service.getReviewState.mockResolvedValue({ last: REVIEW, pending: false })
     await userEvent.click(button)
     expect(await screen.findByText('Amoxicilline malgré une allergie.')).toBeInTheDocument()
     expect(screen.getByText(/Une allergie à la pénicilline est notée/)).toBeInTheDocument()
@@ -71,25 +72,41 @@ describe('relecture par l’IA', () => {
   })
 
   it('le médecin écarte une remarque', async () => {
-    service.getLastReview.mockResolvedValue(REVIEW)
+    service.getReviewState.mockResolvedValue({ last: REVIEW, pending: false })
     service.decideRemark.mockResolvedValue({ ...REMARK, decision: 'DISMISSED' })
     show()
     const button = await screen.findByRole('button', { name: 'J’écarte' })
-    service.getLastReview.mockResolvedValue({ ...REVIEW, remarks: [{ ...REMARK, decision: 'DISMISSED' }] })
+    service.getReviewState.mockResolvedValue({ last: { ...REVIEW, remarks: [{ ...REMARK, decision: 'DISMISSED' }] }, pending: false })
     await userEvent.click(button)
     expect(service.decideRemark).toHaveBeenCalledExactlyOnceWith('k1', 'DISMISSED')
     await waitFor(() => expect(screen.getByRole('button', { name: 'J’écarte' })).toHaveAttribute('aria-pressed', 'true'))
   })
 
   it('prévient quand la consultation a changé depuis la relecture', async () => {
-    service.getLastReview.mockResolvedValue(REVIEW)
+    service.getReviewState.mockResolvedValue({ last: REVIEW, pending: false })
     show({ version: 'v2' })
     expect(await screen.findByText(/a changé depuis cette relecture/)).toBeInTheDocument()
   })
 
   it('aucune remarque ne veut pas dire que tout est juste', async () => {
-    service.getLastReview.mockResolvedValue({ ...REVIEW, remarks: [] })
+    service.getReviewState.mockResolvedValue({ last: { ...REVIEW, remarks: [] }, pending: false })
     show()
     expect(await screen.findByText(/Cela ne garantit pas/)).toBeInTheDocument()
+  })
+
+  it('après un rechargement, la demande en cours reste visible et n’est pas refaite', async () => {
+    service.getReviewState.mockResolvedValue({ last: REVIEW, pending: true })
+    show({ dirty: true })
+    await userEvent.click(await screen.findByRole('button', { name: 'Relecture en cours…' }))
+    expect(service.requestReview).not.toHaveBeenCalled()
+    expect(screen.getByText(/a changé depuis cette relecture/)).toBeInTheDocument()
+  })
+
+  it('consultation modifiée ailleurs : propose de recharger', async () => {
+    service.requestReview.mockRejectedValue(new ServiceError('Cette consultation a été modifiée entre-temps.', '40001'))
+    const { onReload } = show()
+    await userEvent.click(await screen.findByRole('button', { name: 'Relire avec l’IA' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Recharger la consultation' }))
+    expect(onReload).toHaveBeenCalledOnce()
   })
 })

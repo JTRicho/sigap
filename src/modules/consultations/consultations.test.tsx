@@ -11,6 +11,7 @@ import type { Patient } from '@/modules/patients/types'
 import * as queueService from '@/modules/queue/services/queueService'
 import { fromDetail, toPayload } from './components/consultationForm'
 import * as consultationService from './services/consultationService'
+import * as reviewService from './services/reviewService'
 import { EMPTY_ITEM, FREE_TEXT, type Consultation, type ConsultationDetail } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
@@ -48,6 +49,9 @@ vi.mock('./services/consultationService', async (importOriginal) => {
     addAddendum: vi.fn(),
   }
 })
+vi.mock('./services/reviewService', () => ({
+  isReviewEnabled: vi.fn().mockResolvedValue(false), getReviewState: vi.fn(), requestReview: vi.fn(), decideRemark: vi.fn(),
+}))
 
 const auth = vi.mocked(authService)
 const patients = vi.mocked(patientService)
@@ -291,6 +295,31 @@ describe('consultation', () => {
     service.getConsultation.mockResolvedValue(detail({ reason: 'Toux', updated_at: '2026-12-13T10:00:00.5+00:00' }))
     await userEvent.click(screen.getByRole('button', { name: 'Recharger la consultation' }))
     await waitFor(() => expect(screen.getByLabelText('Motif de consultation')).toHaveValue('Toux'))
+  })
+
+  it('relecture par l’IA : enregistre d’abord la saisie, puis fait relire cette version', async () => {
+    loginAs(MEDECIN)
+    const review = vi.mocked(reviewService)
+    review.isReviewEnabled.mockResolvedValueOnce(true)
+    review.getReviewState.mockResolvedValue({ last: null, pending: false })
+    review.requestReview.mockResolvedValue()
+    renderAt('/consultations/c1')
+    const button = await screen.findByRole('button', { name: 'Relire avec l’IA' })
+    await userEvent.click(button)
+    await waitFor(() => expect(review.requestReview).toHaveBeenCalledExactlyOnceWith('c1', VERSION))
+    expect(service.saveDraft).not.toHaveBeenCalled()
+
+    service.saveDraft.mockResolvedValueOnce({ ...CONSULTATION, updated_at: 'v2' })
+    await userEvent.type(screen.getByLabelText('Examen et observation'), 'T 39 °C')
+    await userEvent.click(button)
+    await waitFor(() => expect(review.requestReview).toHaveBeenLastCalledWith('c1', 'v2'))
+    expect(service.saveDraft).toHaveBeenCalledOnce()
+
+    service.saveDraft.mockRejectedValueOnce(new ServiceError('Enregistrement refusé.', '22023'))
+    await userEvent.type(screen.getByLabelText('Examen et observation'), ' toux')
+    await userEvent.click(button)
+    expect(await screen.findByText('Enregistrement refusé.')).toBeInTheDocument()
+    expect(review.requestReview).toHaveBeenCalledTimes(2)
   })
 
   it('consultation signée : lecture seule, et fin du passage depuis la file', async () => {

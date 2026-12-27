@@ -12,6 +12,15 @@ export interface Review {
   remarks: ReviewRemark[]
 }
 
+export interface ReviewState {
+  /** Dernière relecture aboutie. */
+  last: Review | null
+  /** Une demande attend encore sa réponse, même après avoir rechargé la page. */
+  pending: boolean
+}
+
+/** Passé ce délai, la base tient une demande sans réponse pour perdue. */
+const PENDING_LIMIT = 3 * 60_000
 const FAILED = 'La relecture par l’IA n’a pas abouti. Réessayez, ou relisez vous-même : vous pouvez signer sans elle.'
 
 export async function isReviewEnabled(facilityId: string): Promise<boolean> {
@@ -21,19 +30,21 @@ export async function isReviewEnabled(facilityId: string): Promise<boolean> {
   return data?.consultation_review_enabled ?? false
 }
 
-/** Dernière relecture aboutie du médecin connecté. */
-export async function getLastReview(consultationId: string): Promise<Review | null> {
+/** Relectures demandées par le médecin connecté pour cette consultation. */
+export async function getReviewState(consultationId: string): Promise<ReviewState> {
   const { data, error } = await getSupabase()
     .from('consultation_reviews')
-    .select('id, requested_at, consultation_updated_at, remarks:consultation_review_remarks(*)')
+    .select('id, status, requested_at, consultation_updated_at, remarks:consultation_review_remarks(*)')
     .eq('consultation_id', consultationId)
-    .eq('status', 'DONE')
+    .in('status', ['DONE', 'PENDING'])
     .order('requested_at', { ascending: false })
     .order('position', { referencedTable: 'consultation_review_remarks' })
-    .limit(1)
-    .maybeSingle()
+    .limit(5)
   if (error) throw toServiceError(error)
-  return data
+  return {
+    last: data.find((r) => r.status === 'DONE') ?? null,
+    pending: data.some((r) => r.status === 'PENDING' && Date.now() - Date.parse(r.requested_at) < PENDING_LIMIT),
+  }
 }
 
 /** Demande la relecture du brouillon enregistré (de quelques secondes à deux minutes). */

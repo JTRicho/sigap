@@ -11,8 +11,13 @@ export function useReviewEnabled(facilityId: string) {
   })
 }
 
-export function useLastReview(consultationId: string, enabled: boolean) {
-  return useQuery({ queryKey: reviewKey(consultationId), queryFn: () => service.getLastReview(consultationId), enabled })
+export function useReviewState(consultationId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: reviewKey(consultationId),
+    queryFn: () => service.getReviewState(consultationId),
+    enabled,
+    refetchInterval: ({ state }) => (state.data?.pending ? 5_000 : false),
+  })
 }
 
 /** Enregistre la saisie puis la fait relire. `prepare` rend la version enregistrée, ou null si l'enregistrement est refusé. */
@@ -23,7 +28,7 @@ export function useRequestReview(consultationId: string, prepare: () => Promise<
       const version = await prepare()
       if (version) await service.requestReview(consultationId, version)
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: reviewKey(consultationId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: reviewKey(consultationId) }),
   })
 }
 
