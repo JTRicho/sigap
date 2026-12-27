@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(42);
+select plan(52);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -70,7 +70,8 @@ values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000
 insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date) values
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'DEGBO', 'Rosine', 'F', '1994-02-02'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'AZONHIHO', 'Awa', 'F', '1992-05-05'),
-  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'GNANCADJA', 'Edwige', 'F', '1997-07-07');
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'GNANCADJA', 'Edwige', 'F', '1997-07-07'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'HOUESSOU', 'Prisca', 'F', '1996-06-06');
 
 set local role authenticated;
 
@@ -117,6 +118,31 @@ select is((select count(*)::int from public.antenatal_visits where pregnancy_id 
           'le site 1 garde la lecture de la CPN qu''il a faite');
 select throws_ok($$select public.record_antenatal_visit((pg_temp.preg('DEGBO')).id)$$, '42501', null,
                  'le site 1 n''ajoute plus de CPN à une grossesse passée au site 2');
+
+-- Faux travail au site 2 : la grossesse retourne au site 1 et à sa référente.
+select pg_temp.login('00000000-0000-4000-8000-000000001008');
+select lives_ok($$select public.register_pregnancy(pg_temp.pid('HOUESSOU'), '00000000-0000-4000-8000-000000000101',
+                                                   current_date - 250, null, 1, 0)$$,
+                'HOUESSOU : grossesse suivie au site 1');
+select pg_temp.login('00000000-0000-4000-8000-000000009101');
+select is((select array_agg(e.pregnancy_number || ' @ ' || e.facility_name)::text
+           from public.ongoing_pregnancy_elsewhere(pg_temp.pid('HOUESSOU'), '00000000-0000-4000-8000-000000000102') e),
+          (select array_agg((pg_temp.preg('HOUESSOU')).pregnancy_number || ' @ ' || name)::text from public.facilities
+           where id = '00000000-0000-4000-8000-000000000101'),
+          'l''écran d''admission du site 2 sait que la grossesse est suivie au site 1');
+select throws_ok($$select * from public.ongoing_pregnancy_elsewhere(pg_temp.pid('HOUESSOU'), '00000000-0000-4000-8000-000000000101')$$,
+                 '42501', null, 'pas pour un site où l''on n''a pas le droit d''admettre');
+select lives_ok($$select public.admit_for_delivery(pg_temp.pid('HOUESSOU'), '00000000-0000-4000-8000-000000000102')$$,
+                'HOUESSOU admise au site 2');
+select lives_ok($$select public.cancel_delivery_admission(pg_temp.did('HOUESSOU'), 'FALSE_LABOR', 'Faux travail, retour à domicile')$$,
+                'faux travail : sortie sans accouchement');
+select is((pg_temp.preg('HOUESSOU')).facility_id, '00000000-0000-4000-8000-000000000101'::uuid,
+          'la grossesse retourne au site qui la suivait');
+select is((pg_temp.preg('HOUESSOU')).referent_id, '00000000-0000-4000-8000-000000001008'::uuid, 'avec sa référente');
+select is((pg_temp.preg('HOUESSOU')).status::text, 'ONGOING', 'toujours en cours');
+select pg_temp.login('00000000-0000-4000-8000-000000001008');
+select lives_ok($$select public.record_antenatal_visit((pg_temp.preg('HOUESSOU')).id, p_systolic_bp => 110, p_diastolic_bp => 70)$$,
+                'le site 1 refait sa CPN suivante');
 
 -- n°37 ---------------------------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001008');
@@ -198,6 +224,9 @@ reset role;
 -- Le garde-fou ne laisse passer, sur un dossier clos, que le mode de voie basse.
 select throws_ok($$update public.deliveries set delivery_notes = 'x' where id = pg_temp.did('GNANCADJA')$$,
                  '22023', null, 'dossier clos : rien d''autre ne se modifie');
+select throws_ok($$update public.deliveries set delivery_mode = 'VAGINAL' where id = pg_temp.did('GNANCADJA')$$,
+                 '22023', 'Le forfait de cet accouchement est facturé : le mode ne se corrige plus.',
+                 'forfait facturé : le garde-fou refuse tout changement de mode, quel que soit le chemin');
 
 select * from finish();
 rollback;

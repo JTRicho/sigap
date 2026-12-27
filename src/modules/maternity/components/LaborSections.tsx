@@ -237,10 +237,11 @@ export function CorrectModeSection({ delivery, onDone }: { delivery: Delivery; o
         setFormError(null)
         inFlight.current = true
         correct.mutateAsync({ version: delivery.updated_at, mode: next, reason: reason.trim() })
-          .then(onDone, () => undefined).finally(() => { inFlight.current = false })
+          .then(() => { setOpen(false); setReason(''); onDone() }, () => undefined)
+          .finally(() => { inFlight.current = false })
       }}>
         <p className="text-sm text-slate-700">
-          Enregistré : <strong>{MODE_LABELS[current]}</strong>. Corrigé en : <strong>{MODE_LABELS[next]}</strong>.
+          Mode enregistré : <strong>{MODE_LABELS[current]}</strong>. Nouveau mode : <strong>{MODE_LABELS[next]}</strong>.
           Le forfait facturé à la caisse suivra ce mode. La correction est gardée dans les avenants.
         </p>
         <fieldset disabled={correct.isPending} className="space-y-3">

@@ -47,6 +47,14 @@ create policy maternity_addenda_select on public.maternity_addenda
               or exists (select 1 from public.pregnancies g
                          where g.id = pregnancy_id and app.has_permission('maternity.view', g.facility_id))));
 
+-- L'accouchement garde d'où venait la grossesse : une admission close sans naissance (faux travail,
+-- erreur) la rend au site et à la référente d'origine.
+alter table public.deliveries
+  add column pregnancy_from_facility_id uuid references public.facilities (id),
+  add column pregnancy_from_referent_id uuid references public.profiles (id);
+comment on column public.deliveries.pregnancy_from_facility_id is
+  'Site qui suivait la grossesse avant cette admission (vide : déjà suivie ici ou ouverte à l''admission).';
+
 -- admit_for_delivery (redéfinie, sinon identique) : grossesse suivie sur un autre site = son suivi
 -- passe au site de l'accouchement (au lieu d'un refus).
 create or replace function public.admit_for_delivery(
@@ -72,6 +80,7 @@ declare
   v_patient   public.patients;
   v_pregnancy public.pregnancies;
   v_from      uuid;
+  v_from_referent uuid;
   v_edd       date;
   v_at        timestamptz;
   v_row       public.deliveries;
@@ -115,6 +124,7 @@ begin
   -- Suivie sur un autre site : le suivi passe ici (le référent devient la personne qui l'admet).
   if v_pregnancy.id is not null and v_pregnancy.facility_id <> p_facility_id then
     v_from := v_pregnancy.facility_id;
+    v_from_referent := v_pregnancy.referent_id;
     update public.pregnancies
     set facility_id = p_facility_id, referent_id = auth.uid()
     where id = v_pregnancy.id
@@ -136,9 +146,10 @@ begin
   end if;
 
   insert into public.deliveries (organization_id, facility_id, pregnancy_id, patient_id, delivery_room_id,
-                                 admitted_at, admitted_by, admission_notes, labor_started_at)
+                                 admitted_at, admitted_by, admission_notes, labor_started_at,
+                                 pregnancy_from_facility_id, pregnancy_from_referent_id)
   values (v_org, p_facility_id, v_pregnancy.id, v_patient.id, p_room_id, v_at, auth.uid(),
-          app.optional_text(p_notes, 1000, 'Remarques d''admission'), p_labor_started_at)
+          app.optional_text(p_notes, 1000, 'Remarques d''admission'), p_labor_started_at, v_from, v_from_referent)
   returning * into v_row;
   perform app.emit_event('delivery.admitted', 'delivery', v_row.id, v_row.facility_id,
                          jsonb_build_object('pregnancy_id', v_row.pregnancy_id, 'room_id', p_room_id,
@@ -152,6 +163,98 @@ $$;
 comment on function public.admit_for_delivery is
   'Admet une patiente en salle de naissance (maternity.record_delivery), ouvre la grossesse si besoin ; une grossesse suivie sur un autre site passe à ce site.';
 
+-- cancel_delivery_admission (redéfinie) : faux travail ou erreur d'admission d'une patiente suivie
+-- sur un autre site : sa grossesse retourne à ce site et à sa référente.
+create or replace function public.cancel_delivery_admission(p_delivery_id uuid, p_type text, p_reason text)
+returns public.deliveries
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row       public.deliveries;
+  v_pregnancy public.pregnancies;
+  v_reason    text := app.require_reason(p_reason);
+begin
+  -- Patiente d'abord (même ordre qu'admit_for_delivery) : sa fiche peut passer à « décédée ».
+  perform 1 from public.patients p
+  where p.id = (select d.patient_id from public.deliveries d
+                where d.id = p_delivery_id and d.organization_id = app.current_organization_id())
+  for no key update;
+  v_row := app.lock_delivery(p_delivery_id, 'maternity.record_delivery',
+                             'Vous n''avez pas le droit d''annuler une admission en salle de naissance.');
+  if v_row.status <> 'IN_LABOR' then
+    raise exception 'Seule une admission sans naissance enregistrée s''annule.' using errcode = '22023';
+  end if;
+  if p_type is null or p_type not in ('FALSE_LABOR', 'ERROR', 'REFERRED', 'MATERNAL_DEATH') then
+    raise exception 'Indiquez pourquoi l''admission se termine sans naissance.' using errcode = '22023';
+  end if;
+  update public.deliveries
+  set status = 'CANCELLED', cancel_type = p_type, cancel_reason = v_reason, cancelled_at = now(),
+      cancelled_by = auth.uid()
+  where id = v_row.id
+  returning * into v_row;
+
+  select g.* into v_pregnancy from public.pregnancies g where g.id = v_row.pregnancy_id;
+  if v_pregnancy.status = 'ONGOING' then
+    if p_type = 'REFERRED' then
+      update public.pregnancies
+      set status = 'TRANSFERRED', end_reason = v_reason, ended_at = now(), ended_by = auth.uid()
+      where id = v_pregnancy.id;
+    elsif p_type = 'MATERNAL_DEATH' then
+      update public.pregnancies
+      set status = 'ENDED', end_type = 'MATERNAL_DEATH', end_reason = v_reason, ended_at = now(), ended_by = auth.uid()
+      where id = v_pregnancy.id;
+    elsif p_type in ('FALSE_LABOR', 'ERROR') and v_row.pregnancy_from_facility_id is not null
+          and v_pregnancy.facility_id = v_row.facility_id then
+      -- Venue d'un autre site : le suivi y retourne.
+      update public.pregnancies
+      set facility_id = v_row.pregnancy_from_facility_id, referent_id = v_row.pregnancy_from_referent_id
+      where id = v_pregnancy.id;
+      perform app.emit_event('pregnancy.transferred', 'pregnancy', v_pregnancy.id, v_row.facility_id,
+                             jsonb_build_object('to_facility_id', v_row.pregnancy_from_facility_id, 'returned', true));
+    elsif p_type = 'ERROR' and v_pregnancy.opened_at_admission and v_pregnancy.updated_at = v_pregnancy.created_at
+          and not exists (select 1 from public.antenatal_visits v where v.pregnancy_id = v_pregnancy.id)
+          and not exists (select 1 from public.deliveries d where d.pregnancy_id = v_pregnancy.id and d.id <> v_row.id) then
+      update public.pregnancies
+      set status = 'CANCELLED', end_reason = v_reason, ended_at = now(), ended_by = auth.uid()
+      where id = v_pregnancy.id;
+    end if;
+  end if;
+  if p_type = 'MATERNAL_DEATH' then
+    update public.patients set status = 'DECEASED' where id = v_row.patient_id and status <> 'DECEASED';
+  end if;
+  perform app.emit_event('delivery.cancelled', 'delivery', v_row.id, v_row.facility_id, '{}'::jsonb);
+  return v_row;
+end;
+$$;
+comment on function public.cancel_delivery_admission is
+  'Termine une admission sans naissance ici : faux travail, erreur, référée, décès maternel (maternity.record_delivery) ; une grossesse venue d''un autre site y retourne (faux travail, erreur).';
+
+-- Écran d'admission : la patiente a-t-elle une grossesse suivie sur un AUTRE site ? (numéro et site
+-- seulement, pour prévenir que son dossier passera ici.)
+create or replace function public.ongoing_pregnancy_elsewhere(p_patient_id uuid, p_facility_id uuid)
+returns table (pregnancy_number varchar, facility_name varchar)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('maternity.record_delivery', p_facility_id) then
+    raise exception 'Vous n''avez pas le droit d''admettre une patiente en salle de naissance.' using errcode = '42501';
+  end if;
+  return query
+  select g.pregnancy_number, f.name
+  from public.pregnancies g join public.facilities f on f.id = g.facility_id
+  where g.patient_id = p_patient_id and g.organization_id = app.current_organization_id()
+    and g.status = 'ONGOING' and g.facility_id <> p_facility_id;
+end;
+$$;
+comment on function public.ongoing_pregnancy_elsewhere is
+  'Grossesse en cours suivie sur un autre site (numéro et site), pour l''écran d''admission (maternity.record_delivery).';
+
 -- -----------------------------------------------------------------------------
 -- n°37 : supplément par enfant en plus
 -- -----------------------------------------------------------------------------
@@ -160,6 +263,19 @@ alter table public.delivery_forfaits add constraint delivery_forfaits_delivery_m
   check (delivery_mode in ('VAGINAL', 'ASSISTED', 'EXTRA_BABY'));
 comment on table public.delivery_forfaits is
   'Forfait (acte du catalogue des prix) de chaque mode d''accouchement par voie basse, et supplément par enfant en plus (EXTRA_BABY). La césarienne est facturée par le bloc.';
+
+-- Organisations déjà en service (celles qui ont un forfait de voie basse) : le supplément est créé
+-- (prix FICTIF à régler par le directeur financier), sinon aucune naissance multiple ne se facturerait.
+insert into public.service_catalog (organization_id, code, name, category, unit_price)
+select distinct f.organization_id, 'ACC-SUPP', 'Supplément par enfant en plus (accouchement)', 'MATERNITY', 15000
+from public.delivery_forfaits f
+where not exists (select 1 from public.service_catalog c where c.organization_id = f.organization_id and c.code = 'ACC-SUPP');
+insert into public.delivery_forfaits (organization_id, delivery_mode, service_catalog_id)
+select c.organization_id, 'EXTRA_BABY', c.id from public.service_catalog c
+where c.code = 'ACC-SUPP'
+  and exists (select 1 from public.delivery_forfaits f where f.organization_id = c.organization_id)
+  and not exists (select 1 from public.delivery_forfaits f
+                  where f.organization_id = c.organization_id and f.delivery_mode = 'EXTRA_BABY');
 
 -- Nombre d'enfants en plus du premier (nés vivants ou mort-nés : le travail est le même).
 create or replace function app.delivery_extra_babies(p_delivery_id uuid)
@@ -232,8 +348,9 @@ begin
                    join public.delivery_forfaits f on f.organization_id = d.organization_id
                    where d.id = v_delivery_id and f.service_catalog_id = new.service_id
                      and (f.delivery_mode = d.delivery_mode
-                          or (f.delivery_mode = 'EXTRA_BABY' and new.quantity = app.delivery_extra_babies(d.id)
-                              and new.quantity > 0))) then
+                          or (f.delivery_mode = 'EXTRA_BABY' and d.delivery_mode in ('VAGINAL', 'ASSISTED')
+                              and d.place_of_birth = 'FACILITY'
+                              and new.quantity = app.delivery_extra_babies(d.id) and new.quantity > 0))) then
       raise exception 'Ce forfait ne correspond pas à l''accouchement facturé.' using errcode = '22023';
     end if;
   end if;
@@ -336,6 +453,11 @@ begin
     if tg_op = 'DELETE' then
       raise exception 'Un accouchement ne s''efface pas : annulez l''admission.' using errcode = '22023';
     end if;
+    -- Forfait facturé : le mode (qui fixe son prix) ne change plus, quel que soit le chemin.
+    if tg_op = 'UPDATE' and new.delivery_mode is distinct from old.delivery_mode and old.delivery_mode is not null
+       and exists (select 1 from public.invoices i where i.delivery_id = old.id and i.status <> 'CANCELLED') then
+      raise exception 'Le forfait de cet accouchement est facturé : le mode ne se corrige plus.' using errcode = '22023';
+    end if;
     -- Dossier clos : seule la correction du mode de voie basse (correct_delivery_mode) passe.
     if old.status = 'CLOSED' and new.status = 'CLOSED'
        and old.delivery_mode in ('VAGINAL', 'ASSISTED') and new.delivery_mode in ('VAGINAL', 'ASSISTED')
@@ -399,7 +521,7 @@ begin
   end if;
   select i.* into v_invoice from public.invoices i where i.delivery_id = v_row.id and i.status <> 'CANCELLED';
   if found then
-    raise exception 'Le forfait est déjà facturé (%) : le mode ne se corrige plus. Ajoutez un avenant, et voyez avec le directeur financier.',
+    raise exception 'Le forfait est déjà facturé (facture %) : pour corriger le mode, faites d''abord annuler cette facture par le directeur financier.',
       v_invoice.invoice_number using errcode = '22023';
   end if;
 
@@ -425,5 +547,7 @@ comment on function public.correct_delivery_mode is
 -- -----------------------------------------------------------------------------
 revoke all on function public.deliveries_to_bill(uuid) from public, anon;
 revoke all on function public.correct_delivery_mode(uuid, timestamptz, text, text) from public, anon;
+revoke all on function public.ongoing_pregnancy_elsewhere(uuid, uuid) from public, anon;
+grant execute on function public.ongoing_pregnancy_elsewhere(uuid, uuid) to authenticated;
 grant execute on function public.deliveries_to_bill(uuid) to authenticated;
 grant execute on function public.correct_delivery_mode(uuid, timestamptz, text, text) to authenticated;

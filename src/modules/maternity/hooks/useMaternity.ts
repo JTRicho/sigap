@@ -9,6 +9,7 @@ export const maternityKeys = {
   delivery: (id: string) => ['maternity', 'delivery', id] as const,
   patient: (patientId: string) => ['maternity', 'patient', patientId] as const,
   ongoing: (patientId: string) => ['maternity', 'ongoing', patientId] as const,
+  elsewhere: (patientId: string, facilityId: string) => ['maternity', 'elsewhere', patientId, facilityId] as const,
   rooms: (facilityId: string) => ['maternity', 'rooms', facilityId] as const,
   staff: (facilityId: string, permission: string) => ['maternity', 'staff', facilityId, permission] as const,
   billing: (deliveryId: string) => ['maternity', 'billing', deliveryId] as const,
@@ -45,6 +46,15 @@ export function useOngoingPregnancy(patientId: string) {
     queryKey: maternityKeys.ongoing(patientId),
     queryFn: () => service.getOngoingPregnancy(patientId),
     enabled: patientId !== '',
+  })
+}
+
+/** Admission : grossesse suivie sur un autre site de la clinique (son dossier passera ici). */
+export function usePregnancyElsewhere(patientId: string, facilityId: string) {
+  return useQuery({
+    queryKey: maternityKeys.elsewhere(patientId, facilityId),
+    queryFn: () => service.getPregnancyElsewhere(patientId, facilityId),
+    enabled: patientId !== '' && facilityId !== '',
   })
 }
 

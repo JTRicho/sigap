@@ -1,7 +1,8 @@
 import type { DeliveryToBill, ForfaitToBill } from '../types'
 
-/** Prix TTC d'une ligne (prix hors taxe × quantité, taxe en %). */
-const ttc = (price: number, taxRate: number | null, quantity: number) => Math.round((price * (100 + (taxRate ?? 0))) / 100) * quantity
+/** Prix TTC d'une ligne, arrondi comme la base (prix × quantité, plus la taxe arrondie). */
+const ttc = (price: number, taxRate: number | null, quantity: number) =>
+  price * quantity + Math.round((price * quantity * (taxRate ?? 0)) / 100)
 
 /** Enfants en plus du premier (jumeaux, triplés…). */
 export const extraBabies = (t: DeliveryToBill) => t.extra_babies ?? 0

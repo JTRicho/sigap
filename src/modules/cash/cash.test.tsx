@@ -757,7 +757,7 @@ describe('forfaits d’accouchement', () => {
     })
     service.getReceipt.mockResolvedValue(null)
     const router = renderAt('/caisse')
-    expect(await screen.findByText(/\+ 1 × Supplément par enfant en plus \(accouchement\) \(2 enfants\)/)).toBeInTheDocument()
+    expect(await screen.findByText('+ 1 supplément enfant en plus : 2 enfants nés')).toBeInTheDocument()
     expect(screen.getByText(/50\s000/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('link', { name: /^Facturer\s*ACC-2026-000001$/ }))
     expect(await screen.findByText('Forfait de l’accouchement ACC-2026-000001')).toBeInTheDocument()

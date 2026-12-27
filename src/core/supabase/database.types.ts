@@ -2075,14 +2075,14 @@ isOneToOne: false
                   ]
                 },"deliveries": {
                   Row: {
-                    "admission_notes": string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml": number | null,"cancel_reason": string | null,"cancel_type": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"complications": string | null,"created_at": string,"created_by": string | null,"delivered_at": string | null,"delivered_by": string | null,"delivery_mode": string | null,"delivery_notes": string | null,"delivery_number": string,"delivery_room_id": string | null,"discharge_destination": string | null,"discharge_notes": string | null,"discharged_at": string | null,"discharged_by": string | null,"facility_id": string,"gestational_age_weeks": number | null,"id": string,"labor_started_at": string | null,"organization_id": string,"oxytocin_given": boolean | null,"patient_id": string,"perineum": string | null,"place_of_birth": string | null,"placenta_complete": boolean | null,"pregnancy_id": string,"recorded_at": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
+                    "admission_notes": string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml": number | null,"cancel_reason": string | null,"cancel_type": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"complications": string | null,"created_at": string,"created_by": string | null,"delivered_at": string | null,"delivered_by": string | null,"delivery_mode": string | null,"delivery_notes": string | null,"delivery_number": string,"delivery_room_id": string | null,"discharge_destination": string | null,"discharge_notes": string | null,"discharged_at": string | null,"discharged_by": string | null,"facility_id": string,"gestational_age_weeks": number | null,"id": string,"labor_started_at": string | null,"organization_id": string,"oxytocin_given": boolean | null,"patient_id": string,"perineum": string | null,"place_of_birth": string | null,"placenta_complete": boolean | null,"pregnancy_from_facility_id": string | null,"pregnancy_from_referent_id": string | null,"pregnancy_id": string,"recorded_at": string | null,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_notes"?: string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml"?: number | null,"cancel_reason"?: string | null,"cancel_type"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivered_at"?: string | null,"delivered_by"?: string | null,"delivery_mode"?: string | null,"delivery_notes"?: string | null,"delivery_number": string,"delivery_room_id"?: string | null,"discharge_destination"?: string | null,"discharge_notes"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"facility_id": string,"gestational_age_weeks"?: number | null,"id"?: string,"labor_started_at"?: string | null,"organization_id": string,"oxytocin_given"?: boolean | null,"patient_id": string,"perineum"?: string | null,"place_of_birth"?: string | null,"placenta_complete"?: boolean | null,"pregnancy_id": string,"recorded_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_notes"?: string | null,"admitted_at": string,"admitted_by": string,"blood_loss_ml"?: number | null,"cancel_reason"?: string | null,"cancel_type"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivered_at"?: string | null,"delivered_by"?: string | null,"delivery_mode"?: string | null,"delivery_notes"?: string | null,"delivery_number": string,"delivery_room_id"?: string | null,"discharge_destination"?: string | null,"discharge_notes"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"facility_id": string,"gestational_age_weeks"?: number | null,"id"?: string,"labor_started_at"?: string | null,"organization_id": string,"oxytocin_given"?: boolean | null,"patient_id": string,"perineum"?: string | null,"place_of_birth"?: string | null,"placenta_complete"?: boolean | null,"pregnancy_from_facility_id"?: string | null,"pregnancy_from_referent_id"?: string | null,"pregnancy_id": string,"recorded_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admission_notes"?: string | null,"admitted_at"?: string,"admitted_by"?: string,"blood_loss_ml"?: number | null,"cancel_reason"?: string | null,"cancel_type"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivered_at"?: string | null,"delivered_by"?: string | null,"delivery_mode"?: string | null,"delivery_notes"?: string | null,"delivery_number"?: string,"delivery_room_id"?: string | null,"discharge_destination"?: string | null,"discharge_notes"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"facility_id"?: string,"gestational_age_weeks"?: number | null,"id"?: string,"labor_started_at"?: string | null,"organization_id"?: string,"oxytocin_given"?: boolean | null,"patient_id"?: string,"perineum"?: string | null,"place_of_birth"?: string | null,"placenta_complete"?: boolean | null,"pregnancy_id"?: string,"recorded_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_notes"?: string | null,"admitted_at"?: string,"admitted_by"?: string,"blood_loss_ml"?: number | null,"cancel_reason"?: string | null,"cancel_type"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"complications"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivered_at"?: string | null,"delivered_by"?: string | null,"delivery_mode"?: string | null,"delivery_notes"?: string | null,"delivery_number"?: string,"delivery_room_id"?: string | null,"discharge_destination"?: string | null,"discharge_notes"?: string | null,"discharged_at"?: string | null,"discharged_by"?: string | null,"facility_id"?: string,"gestational_age_weeks"?: number | null,"id"?: string,"labor_started_at"?: string | null,"organization_id"?: string,"oxytocin_given"?: boolean | null,"patient_id"?: string,"perineum"?: string | null,"place_of_birth"?: string | null,"placenta_complete"?: boolean | null,"pregnancy_from_facility_id"?: string | null,"pregnancy_from_referent_id"?: string | null,"pregnancy_id"?: string,"recorded_at"?: string | null,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -2121,6 +2121,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "pregnancies"
       referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "deliveries_pregnancy_from_facility_id_fkey"
+      columns: ["pregnancy_from_facility_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "deliveries_pregnancy_from_referent_id_fkey"
+      columns: ["pregnancy_from_referent_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "deliveries_pregnancy_patient"
       columns: ["pregnancy_id","patient_id"]
@@ -8098,6 +8110,8 @@ isOneToOne: false
 "perineum": string | null,
 "place_of_birth": string | null,
 "placenta_complete": boolean | null,
+"pregnancy_from_facility_id": string | null,
+"pregnancy_from_referent_id": string | null,
 "pregnancy_id": string,
 "recorded_at": string | null,
 "status": string,
@@ -8554,6 +8568,8 @@ isOneToOne: false
 "perineum": string | null,
 "place_of_birth": string | null,
 "placenta_complete": boolean | null,
+"pregnancy_from_facility_id": string | null,
+"pregnancy_from_referent_id": string | null,
 "pregnancy_id": string,
 "recorded_at": string | null,
 "status": string,
@@ -9871,6 +9887,8 @@ isOneToOne: false
 "perineum": string | null,
 "place_of_birth": string | null,
 "placenta_complete": boolean | null,
+"pregnancy_from_facility_id": string | null,
+"pregnancy_from_referent_id": string | null,
 "pregnancy_id": string,
 "recorded_at": string | null,
 "status": string,
@@ -10734,6 +10752,8 @@ isOneToOne: false
 "perineum": string | null,
 "place_of_birth": string | null,
 "placenta_complete": boolean | null,
+"pregnancy_from_facility_id": string | null,
+"pregnancy_from_referent_id": string | null,
 "pregnancy_id": string,
 "recorded_at": string | null,
 "status": string,
@@ -11529,6 +11549,11 @@ isOneToOne: false
 "my_team":
 { Args: { "p_facility_id": string }; Returns: {
               "employee_id": string,"employee_name": string,"has_account": boolean
+            }[]
+                           },
+"ongoing_pregnancy_elsewhere":
+{ Args: { "p_facility_id": string,"p_patient_id": string }; Returns: {
+              "facility_name": string,"pregnancy_number": string
             }[]
                            },
 "open_cash_session":
@@ -12327,6 +12352,8 @@ isOneToOne: false
 "perineum": string | null,
 "place_of_birth": string | null,
 "placenta_complete": boolean | null,
+"pregnancy_from_facility_id": string | null,
+"pregnancy_from_referent_id": string | null,
 "pregnancy_id": string,
 "recorded_at": string | null,
 "status": string,
@@ -16478,6 +16505,8 @@ isOneToOne: false
 "perineum": string | null,
 "place_of_birth": string | null,
 "placenta_complete": boolean | null,
+"pregnancy_from_facility_id": string | null,
+"pregnancy_from_referent_id": string | null,
 "pregnancy_id": string,
 "recorded_at": string | null,
 "status": string,

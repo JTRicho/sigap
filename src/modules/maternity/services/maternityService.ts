@@ -205,6 +205,13 @@ export async function getOngoingPregnancy(patientId: string): Promise<(Pregnancy
   return data as (PregnancyFlags & { id: string; facility_id: string }) | null
 }
 
+/** Grossesse en cours suivie sur un AUTRE site (numéro et nom du site), ou null. */
+export async function getPregnancyElsewhere(patientId: string, facilityId: string): Promise<{ pregnancy_number: string; facility_name: string } | null> {
+  const { data, error } = await getSupabase().rpc('ongoing_pregnancy_elsewhere', { p_patient_id: patientId, p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data[0] ?? null
+}
+
 export async function listRooms(facilityId: string): Promise<DeliveryRoom[]> {
   const { data, error } = await getSupabase().from('delivery_rooms').select('*').eq('facility_id', facilityId)
     .eq('is_active', true).order('code')

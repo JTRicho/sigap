@@ -59,7 +59,7 @@ export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
                   {t.service_name ?? 'Aucun forfait au catalogue'}
                   {extraBabies(t) > 0 && (
                     <span className="block text-xs text-slate-600">
-                      + {extraBabies(t)} × {t.extra_service_name ?? 'supplément par enfant en plus'} ({extraBabies(t) + 1} enfants)
+                      + {extraBabies(t)} supplément{extraBabies(t) > 1 ? 's' : ''} enfant en plus : {extraBabies(t) + 1} enfants nés
                     </span>
                   )}
                 </td>
