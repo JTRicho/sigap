@@ -30,6 +30,8 @@ import { parseRecordTab, type RecordTab } from '../components/tabs'
 import { usePatient } from '../hooks/usePatients'
 import { MARITAL_STATUS_LABELS, PATIENT_STATUS_LABELS } from '../types'
 
+const ACTION = 'inline-flex min-h-9 items-center gap-1.5 rounded-sm px-3 py-2 font-medium text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white'
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
@@ -53,6 +55,7 @@ export function PatientRecordPage() {
   const { patientId = '' } = useParams()
   const { data, isPending, isError, error } = usePatient(patientId)
   const canUpdate = useCan('patient.update')
+  const canExport = useCan('patient.export_medical')
   const canViewMedical = useCan('patient.view_medical')
   const { open, close } = useOpenRecords()
   const patient = data?.patient
@@ -86,14 +89,16 @@ export function PatientRecordPage() {
       title="Dossier patient"
       icon="folder"
       actions={
-        canUpdate && patient ? (
-          <Link
-            to={`/patients/${patient.id}/modifier`}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-sm px-3 py-2 font-medium text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
-          >
-            <Icon name="edit" className="size-4" />
-            Modifier
-          </Link>
+        patient && (canUpdate || canExport) ? (
+          <>
+            {canExport && <Link to={`/patients/${patient.id}/exporter`} className={ACTION}>Exporter</Link>}
+            {canUpdate && (
+              <Link to={`/patients/${patient.id}/modifier`} className={ACTION}>
+                <Icon name="edit" className="size-4" />
+                Modifier
+              </Link>
+            )}
+          </>
         ) : undefined
       }
     >

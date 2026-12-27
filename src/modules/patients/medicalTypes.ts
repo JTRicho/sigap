@@ -5,7 +5,7 @@ type Recorded<T> = T & { recorder: { display_name: string } | null; closer: { di
 
 export type Allergy = Recorded<Tables['patient_allergies']['Row']>
 export type HistoryItem = Recorded<Tables['patient_history_items']['Row']> & { diagnosis: { code: string } | null }
-export type Treatment = Recorded<Tables['patient_treatments']['Row']> & { medication: { name: string } | null }
+export type Treatment = Recorded<Tables['patient_treatments']['Row']> & { medication: { name: string; atc_code: string | null } | null }
 export type MedicalSummaryRow = Tables['patient_medical_summaries']['Row']
 /** Allergie, antécédent ou traitement écrit dans un autre document (urgences, séjour, bloc). */
 export type MedicalMention = Database['public']['Functions']['patient_medical_mentions']['Returns'][number]

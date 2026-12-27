@@ -84,6 +84,16 @@ l'écran dit ce qui lui est fermé. Les saisies par erreur et les sorties annul�
 son état. L'onglet Documents en tire les ordonnances signées et les comptes rendus validés, sans rien copier.
 Un résultat de laboratoire sans norme pour ce patient est montré à part : « sans norme » n'est pas « normal ».
 
+### Export du dossier
+
+Le médecin (`patient.export_medical`) sort tout le dossier en PDF, ou en fichier d'échange HL7 FHIR R4, profil « résumé patient
+international » (IPS 2.0) avec les codes CIM-10, LOINC et ATC du référentiel. Les deux formats ont le même texte
+(`export/content.ts`). `patient_export_data` suit les règles d'accès de l'appelant ; seuls les documents signés ou validés
+sortent. Une rubrique que l'auteur ne peut pas lire est annoncée dans le fichier, jamais passée sous silence ;
+de même les examens sans résultat validé et les établissements non couverts (`access`, droits relus au moment de l'export). Une grossesse
+en cours est dite en tête. Le fichier est fabriqué dans le navigateur ;
+`patient_record_exports` garde qui l'a sorti, quand, pourquoi et pour qui, sans modification possible. Sans trace, pas de fichier.
+
 ## Venues et files d'attente
 
 | Français | Table | Notes |

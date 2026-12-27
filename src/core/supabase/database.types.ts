@@ -4623,6 +4623,38 @@ isOneToOne: false
       referencedColumns: ["id","organization_id"]
     }
                   ]
+                },"patient_record_exports": {
+                  Row: {
+                    "exported_at": string,"exported_by": string,"format": string,"id": string,"organization_id": string,"patient_id": string,"reason": string,"recipient": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "exported_at"?: string,"exported_by": string,"format": string,"id"?: string,"organization_id": string,"patient_id": string,"reason": string,"recipient"?: string | null
+                  }
+                  Update: {
+                    "exported_at"?: string,"exported_by"?: string,"format"?: string,"id"?: string,"organization_id"?: string,"patient_id"?: string,"reason"?: string,"recipient"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "patient_record_exports_exported_by_fkey"
+      columns: ["exported_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_record_exports_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "patient_record_exports_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"patient_reminder_consents": {
                   Row: {
                     "accepts": boolean,"created_at": string,"created_by": string | null,"id": string,"organization_id": string,"patient_id": string,"phone": string | null,"source": string,"updated_at": string,"updated_by": string | null
@@ -11612,6 +11644,9 @@ isOneToOne: false
               "attendance_id": string,"clocked_in_at": string,"clocked_out_at": string,"continued": boolean,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_id": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
             }[]
                            },
+"patient_export_data":
+{ Args: { "p_patient_id": string }; Returns: Json
+                           },
 "patient_insurance_status":
 { Args: { "p_patient_id": string }; Returns: {
               "card_number": string,"days_left": number,"insurance_type": string,"insurer_code": string,"insurer_id": string,"insurer_name": string,"next_valid_from": string,"patient_insurance_id": string,"state": string,"valid_from": string,"valid_to": string
@@ -12511,6 +12546,23 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "nursing_notes"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"record_patient_export":
+{ Args: { "p_format": string,"p_patient_id": string,"p_reason": string,"p_recipient"?: string }; Returns: {
+              "exported_at": string,
+"exported_by": string,
+"format": string,
+"id": string,
+"organization_id": string,
+"patient_id": string,
+"reason": string,
+"recipient": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "patient_record_exports"
         isOneToOne: true
         isSetofReturn: false
       } },
