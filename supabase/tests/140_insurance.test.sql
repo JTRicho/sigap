@@ -133,7 +133,7 @@ select throws_ok($$select public.save_catalog_item(null, 'LOC', 'Local', 'OTHER'
 select pg_temp.login('00000000-0000-4000-8000-000000001004');  -- caissier : voit, ne modifie pas
 select is((pg_temp.card('HOUNSOU')).card_number::text, 'ASD-000123', 'le caissier voit la carte du patient');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('KPADONOU'), (pg_temp.ins('ASD')).id, 'C1',
-                                                       current_date, current_date + 30)$$,
+                                                       current_date, current_date + 30, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '42501', 'Vous n''avez pas le droit de modifier ce patient.', 'le caissier ne saisit pas de carte');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001002');  -- accueil
@@ -148,33 +148,33 @@ select is((pg_temp.patient('KPADONOU')).insurance_type::text, 'INSURED', 'le pat
 select is(pg_temp.state('KPADONOU'), 'VALID', 'carte valide');
 
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNKPÈ'), (pg_temp.ins('DIR')).id, 'C2',
-                                                       current_date, current_date + 30)$$,
+                                                       current_date, current_date + 30, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Choisissez un assureur actif de la liste.', 'assureur désactivé refusé');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNKPÈ'), (pg_temp.ins('ASD')).id, 'C2',
-                                                       current_date, current_date - 1)$$,
+                                                       current_date, current_date - 1, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'La date de fin de validité est avant la date d''effet.', 'dates incohérentes refusées');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNKPÈ'), (pg_temp.ins('ASD')).id, ' ',
-                                                       current_date, current_date + 1)$$,
+                                                       current_date, current_date + 1, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Indiquez le numéro de la carte (50 caractères au plus).', 'numéro de carte obligatoire');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNKPÈ'), (pg_temp.ins('ASD')).id, 'asd-555',
-                                                       current_date, current_date + 30)$$,
+                                                       current_date, current_date + 30, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Cette carte est déjà active sur le dossier d''un autre patient (doublon ?).',
                  'une même carte ne peut pas être active sur deux dossiers');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNKPÈ'), (pg_temp.ins('ASD')).id, 'C2',
-                                                       current_date, current_date + 30, p_rates => '{"OTHER": -1}')$$,
+                                                       current_date, current_date + 30, p_rates => '{"OTHER": -1}', p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', null, 'taux négatif refusé');
 
 -- Remplacement de la carte expirée de DOSSOU.
 select is(pg_temp.state('DOSSOU'), 'EXPIRED', 'la carte de démonstration de DOSSOU est expirée');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('DOSSOU'), (pg_temp.ins('MSL')).id, 'MSL-NEW',
-                                                       current_date, current_date + 365)$$,
+                                                       current_date, current_date + 365, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '40001', null, 'remplacer une carte sans dire laquelle : refusé (carte non vue)');
 create temporary table old_card on commit drop as select (pg_temp.card('DOSSOU')).id as id;
 grant select on old_card to authenticated;
 select lives_ok($$select public.add_patient_insurance(pg_temp.pid('DOSSOU'), (pg_temp.ins('MSL')).id, 'MSL-NEW',
                                                       current_date, current_date + 10,
                                                       p_rates => '{"CONSULTATION": 50, "MATERNITY": 100}',
-                                                      p_replaces_id => (select id from old_card))$$,
+                                                      p_replaces_id => (select id from old_card), p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                 'nouvelle carte qui remplace l''ancienne');
 select is((select status::text from public.patient_insurances where id = (select id from old_card)), 'REPLACED',
           'l''ancienne carte est gardée, marquée remplacée');
@@ -188,38 +188,38 @@ select is((select count(*)::integer from public.patient_insurances where patient
 
 -- Correction de la carte active.
 select throws_ok($$select public.update_patient_insurance((pg_temp.card('DOSSOU')).id, now() - interval '1 day',
-                                                          'MSL-NEW2', current_date, current_date + 365)$$,
+                                                          'MSL-NEW2', current_date, current_date + 365, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '40001', null, 'correction refusée si la carte a changé entre-temps');
 select lives_ok($$select public.update_patient_insurance((pg_temp.card('DOSSOU')).id, (pg_temp.card('DOSSOU')).updated_at,
-                                                         'MSL-NEW2', current_date + 5, current_date + 365)$$,
+                                                         'MSL-NEW2', current_date + 5, current_date + 365, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                 'correction sans renvoyer les taux');
 select is(pg_temp.rates((pg_temp.card('DOSSOU')).id), 'CONSULTATION=50,MATERNITY=100',
           'une correction sans taux garde les taux de la carte');
 select lives_ok($$select public.update_patient_insurance((pg_temp.card('DOSSOU')).id, (pg_temp.card('DOSSOU')).updated_at,
                                                          'msl-1', current_date + 5, current_date + 365,
-                                                         p_rates => '{"CONSULTATION": 90}')$$,
+                                                         p_rates => '{"CONSULTATION": 90}', p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                 'correction du numéro et des taux');
 select is((pg_temp.card('DOSSOU')).card_number::text, 'MSL-1', 'numéro corrigé');
 select is(pg_temp.rates((pg_temp.card('DOSSOU')).id), 'CONSULTATION=90', 'taux remplacés');
 select is(pg_temp.state('DOSSOU'), 'NOT_YET', 'carte pas encore en vigueur (l''ancienne est expirée)');
 select throws_ok($$select public.update_patient_insurance((pg_temp.card('DOSSOU')).id, (pg_temp.card('DOSSOU')).updated_at,
                                                           'MSL-1', current_date, current_date + 30,
-                                                          p_rates => '{"CONSULTATION": 0}')$$,
+                                                          p_rates => '{"CONSULTATION": 0}', p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Indiquez au moins un taux de prise en charge supérieur à 0 %.', 'carte à 0 % partout refusée');
 select throws_ok($$select public.update_patient_insurance((pg_temp.card('DOSSOU')).id, (pg_temp.card('DOSSOU')).updated_at,
-                                                          'MSL-1', current_date, current_date + 2000)$$,
+                                                          'MSL-1', current_date, current_date + 2000, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Une carte valable plus de 5 ans est sans doute une erreur de saisie : vérifiez les dates.',
                  'durée de validité anormale refusée');
-select throws_ok($$select public.update_patient_insurance((select id from old_card), now(), 'X', current_date, current_date)$$,
+select throws_ok($$select public.update_patient_insurance((select id from old_card), now(), 'X', current_date, current_date, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Seule la carte active se corrige.', 'une carte remplacée ne se corrige pas');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNKPÈ'), (pg_temp.ins('ASD')).id, 'OLD-1',
-                                                       current_date - 60, current_date - 1)$$,
+                                                       current_date - 60, current_date - 1, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Cette carte est déjà expirée : elle ne peut pas être appliquée.', 'carte déjà expirée refusée');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNKPÈ'), (pg_temp.ins('ASD')).id, 'Z',
-                                                       current_date, current_date + 30, p_rates => '{}')$$,
+                                                       current_date, current_date + 30, p_rates => '{}', p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Indiquez au moins un taux de prise en charge supérieur à 0 %.', 'à l''ajout aussi');
 select throws_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNKPÈ'), (pg_temp.ins('ASD')).id, 'ASD 555',
-                                                       current_date, current_date + 30)$$,
+                                                       current_date, current_date + 30, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Cette carte est déjà active sur le dossier d''un autre patient (doublon ?).',
                  'doublon détecté malgré les espaces et tirets');
 
@@ -228,7 +228,7 @@ create temporary table k_old on commit drop as select (pg_temp.card('KPADONOU'))
 grant select on k_old to authenticated;
 select lives_ok($$select public.add_patient_insurance(pg_temp.pid('KPADONOU'), (pg_temp.ins('ASD')).id, 'ASD-556',
                                                       current_date + 20, current_date + 385,
-                                                      p_replaces_id => (select id from k_old))$$,
+                                                      p_replaces_id => (select id from k_old), p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                 'nouvelle carte qui commence dans 20 jours');
 select is(pg_temp.state('KPADONOU'), 'VALID', 'le patient reste couvert par l''ancienne carte');
 select ok((select s.patient_insurance_id = (select id from k_old) and s.next_valid_from = current_date + 20
