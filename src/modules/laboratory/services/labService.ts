@@ -5,7 +5,7 @@ import type { Database, Json } from '@/core/supabase/database.types'
 
 type Tables = Database['public']['Tables']
 import type {
-  LabCatalogChange, LabCatalogTest, LabContactMethod, LabHandover, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
+  LabCatalogChange, LabCatalogTest, LabContactMethod, LabCriticalCall, LabHandover, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
   LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderResult, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
   LabSampleRow, LabSection, LabTestChoice, LabValueInput, LabWorklistRow,
 } from '../types'
@@ -271,6 +271,8 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
         .map(({ caller, ...c }) => ({
           id: c.id, version: c.version, called_at: c.called_at, called_by_name: caller?.display_name ?? null,
           contacted_name: c.contacted_name, contact_method: c.contact_method as LabContactMethod, note: c.note,
+          outcome: c.outcome as LabCriticalCall['outcome'], read_back: c.read_back,
+          critical_values: c.critical_values as unknown as LabCriticalCall['critical_values'],
         }))
         .sort((a, b) => b.called_at.localeCompare(a.called_at)),
       parameters: [...i.lab_tests.lab_test_parameters]
@@ -498,13 +500,16 @@ export async function saveLabParameter(input: LabParameterInput): Promise<{ id: 
 }
 
 /** Note l'appel au prescripteur (ou au patient) pour une valeur critique. */
-export async function recordCriticalCall(input: { itemId: string; contactedName: string; method: LabContactMethod; calledAt: string | null; note: string }): Promise<void> {
+export async function recordCriticalCall(input: { itemId: string; contactedName: string; method: LabContactMethod; calledAt: string | null; note: string;
+  outcome: LabCriticalCall['outcome']; readBack: boolean }): Promise<void> {
   const { error } = await getSupabase().rpc('record_lab_critical_call', {
     p_item_id: input.itemId,
     p_contacted_name: input.contactedName.trim(),
     p_contact_method: input.method,
     p_called_at: input.calledAt ?? (null as unknown as string),
     p_note: input.note.trim() || (null as unknown as string),
+    p_outcome: input.outcome,
+    p_read_back: input.readBack,
   })
   if (error) throw toServiceError(error)
 }

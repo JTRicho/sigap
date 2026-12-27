@@ -577,10 +577,10 @@ join public.lab_test_parameters p on p.lab_test_id = t.id and p.code = r.param;
 
 -- Bornes « impossibles » de DÉMONSTRATION (refus à la saisie, à faire relire par un biologiste).
 update public.lab_test_parameters p set plausible_min = b.lo, plausible_max = b.hi
-from (values ('NFS', 'HB', 1, 25), ('NFS', 'HT', 5, 80), ('NFS', 'GR', 0.3, 10), ('NFS', 'GB', 0.1, 500),
-             ('NFS', 'PLQ', 1, 3000), ('VS', 'VS1', 0, 200), ('TP', 'TP', 1, 150), ('TP', 'INR', 0.5, 20),
-             ('GLY', 'GLY', 0.1, 10), ('CREA', 'CREA', 1, 300), ('UREE', 'UREE', 0.05, 6),
-             ('IONO', 'NA', 90, 200), ('IONO', 'K', 1, 10), ('IONO', 'CL', 60, 150), ('CRP', 'CRP', 0, 600))
+from (values ('NFS', 'HB', 1, 25), ('NFS', 'HT', 5, 80), ('NFS', 'GR', 0.3, 10), ('NFS', 'GB', 0, 500),
+             ('NFS', 'PLQ', 0, 3000), ('VS', 'VS1', 0, 200), ('TP', 'TP', 1, 150), ('TP', 'INR', 0.5, 20),
+             ('GLY', 'GLY', 0, 20), ('CREA', 'CREA', 1, 500), ('UREE', 'UREE', 0.05, 10),
+             ('IONO', 'NA', 90, 200), ('IONO', 'K', 1, 12), ('IONO', 'CL', 60, 150), ('CRP', 'CRP', 0, 600))
      as b (test, code, lo, hi)
 join public.lab_tests t on t.code = b.test and t.organization_id = '00000000-0000-4000-8000-000000000001'
 where p.lab_test_id = t.id and p.code = b.code;

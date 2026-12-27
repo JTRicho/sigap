@@ -15,6 +15,12 @@ create table public.lab_critical_calls (
   called_by         uuid          not null references public.profiles (id),
   contacted_name    varchar(150)  not null check (btrim(contacted_name) <> ''),
   contact_method    varchar(10)   not null check (contact_method in ('PHONE', 'IN_PERSON', 'OTHER')),
+  -- REACHED : la personne a reçu la valeur ; NO_ANSWER : tentative sans réponse (à refaire).
+  outcome           varchar(10)   not null check (outcome in ('REACHED', 'NO_ANSWER')),
+  -- La personne a répété la valeur (relecture) ; toujours faux pour une tentative sans réponse.
+  read_back         boolean       not null,
+  -- Valeurs critiques transmises : [{"parameter_id", "name", "value", "unit"}] au moment de l'appel.
+  critical_values   jsonb         not null,
   note              varchar(300),
   created_at        timestamptz   not null default now(),
   created_by        uuid          default auth.uid(),
@@ -99,7 +105,9 @@ create or replace function public.record_lab_critical_call(
   p_contacted_name text,
   p_contact_method text,
   p_called_at      timestamptz default null,
-  p_note           text default null
+  p_note           text default null,
+  p_outcome        text default 'REACHED',
+  p_read_back      boolean default false
 )
 returns public.lab_critical_calls
 language plpgsql
@@ -112,6 +120,8 @@ declare
   v_name text := app.optional_text(p_contacted_name, 150, 'Personne prévenue');
   v_note text := app.optional_text(p_note, 300, 'Remarque');
   v_at   timestamptz := coalesce(p_called_at, now());
+  v_vals jsonb;
+  v_from timestamptz;
 begin
   select i.* into v_item from public.lab_order_items i
   where i.id = p_item_id and i.organization_id = app.current_organization_id()
@@ -123,9 +133,13 @@ begin
   if not app.has_permission('lab.enter_result', v_item.facility_id) then
     raise exception 'Seul le laboratoire note l''appel pour une valeur critique.' using errcode = '42501';
   end if;
-  if v_item.status not in ('ENTERED', 'VALIDATED') or not exists (
-       select 1 from public.lab_results r
-       where r.lab_order_item_id = v_item.id and r.version = v_item.version and r.flag in ('CRITICAL_LOW', 'CRITICAL_HIGH')) then
+  select jsonb_agg(jsonb_build_object('parameter_id', r.parameter_id, 'name', pa.name,
+                                      'value', coalesce(trim_scale(r.value_numeric)::text, r.value_text), 'unit', r.unit)
+                   order by pa.display_order, pa.name)
+    into v_vals
+  from public.lab_results r join public.lab_test_parameters pa on pa.id = r.parameter_id
+  where r.lab_order_item_id = v_item.id and r.version = v_item.version and r.flag in ('CRITICAL_LOW', 'CRITICAL_HIGH');
+  if v_item.status not in ('ENTERED', 'VALIDATED') or v_vals is null then
     raise exception 'Cet examen n''a pas de valeur critique.' using errcode = '22023';
   end if;
   if v_name is null then
@@ -137,13 +151,19 @@ begin
   if v_at > now() + interval '2 minutes' then
     raise exception 'L''heure de l''appel ne peut pas être dans le futur.' using errcode = '22023';
   end if;
-  if v_at < coalesce(v_item.entered_at, v_item.created_at) - interval '2 minutes' then
-    raise exception 'L''heure de l''appel est avant la saisie du résultat.' using errcode = '22023';
+  if p_outcome is null or p_outcome not in ('REACHED', 'NO_ANSWER') then
+    raise exception 'Indiquez si la personne a été jointe.' using errcode = '22023';
+  end if;
+  -- Le laboratoire appelle souvent dès que l'automate rend la valeur, avant de la saisir.
+  select coalesce(s.collected_at, v_item.created_at) into v_from
+  from (select 1) x left join public.lab_samples s on s.id = v_item.sample_id;
+  if v_at < v_from - interval '2 minutes' then
+    raise exception 'L''heure de l''appel est avant le prélèvement.' using errcode = '22023';
   end if;
   insert into public.lab_critical_calls (organization_id, facility_id, lab_order_item_id, version, called_at, called_by,
-                                         contacted_name, contact_method, note)
+                                         contacted_name, contact_method, outcome, read_back, critical_values, note)
   values (v_item.organization_id, v_item.facility_id, v_item.id, v_item.version, v_at, auth.uid(), v_name,
-          p_contact_method, v_note)
+          p_contact_method, p_outcome, p_outcome = 'REACHED' and coalesce(p_read_back, false), v_vals, v_note)
   returning * into v_row;
   perform app.emit_event('lab.critical_called', 'lab_order_item', v_item.id, v_item.facility_id,
                          jsonb_build_object('order_id', v_item.lab_order_id, 'version', v_item.version));
@@ -152,8 +172,8 @@ end;
 $$;
 comment on function public.record_lab_critical_call is
   'Note l''appel au prescripteur pour une valeur critique (lab.enter_result).';
-revoke all on function public.record_lab_critical_call(uuid, text, text, timestamptz, text) from public, anon;
-grant execute on function public.record_lab_critical_call(uuid, text, text, timestamptz, text) to authenticated, service_role;
+revoke all on function public.record_lab_critical_call(uuid, text, text, timestamptz, text, text, boolean) from public, anon;
+grant execute on function public.record_lab_critical_call(uuid, text, text, timestamptz, text, text, boolean) to authenticated, service_role;
 
 -- -----------------------------------------------------------------------------
 -- record_lab_report_handover : remise du compte rendu (au moins un examen validé). Un

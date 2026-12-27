@@ -3699,14 +3699,14 @@ isOneToOne: false
                   ]
                 },"lab_critical_calls": {
                   Row: {
-                    "called_at": string,"called_by": string,"contact_method": string,"contacted_name": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"lab_order_item_id": string,"note": string | null,"organization_id": string,"version": number
+                    "called_at": string,"called_by": string,"contact_method": string,"contacted_name": string,"created_at": string,"created_by": string | null,"critical_values": NonNullable<Json>,"facility_id": string,"id": string,"lab_order_item_id": string,"note": string | null,"organization_id": string,"outcome": string,"read_back": boolean,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "called_at": string,"called_by": string,"contact_method": string,"contacted_name": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"lab_order_item_id": string,"note"?: string | null,"organization_id": string,"version": number
+                    "called_at": string,"called_by": string,"contact_method": string,"contacted_name": string,"created_at"?: string,"created_by"?: string | null,"critical_values": NonNullable<Json>,"facility_id": string,"id"?: string,"lab_order_item_id": string,"note"?: string | null,"organization_id": string,"outcome": string,"read_back": boolean,"version": number
                   }
                   Update: {
-                    "called_at"?: string,"called_by"?: string,"contact_method"?: string,"contacted_name"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"lab_order_item_id"?: string,"note"?: string | null,"organization_id"?: string,"version"?: number
+                    "called_at"?: string,"called_by"?: string,"contact_method"?: string,"contacted_name"?: string,"created_at"?: string,"created_by"?: string | null,"critical_values"?: NonNullable<Json>,"facility_id"?: string,"id"?: string,"lab_order_item_id"?: string,"note"?: string | null,"organization_id"?: string,"outcome"?: string,"read_back"?: boolean,"version"?: number
                   }
                   Relationships: [
                     {
@@ -12561,18 +12561,21 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "record_lab_critical_call":
-{ Args: { "p_called_at"?: string,"p_contact_method": string,"p_contacted_name": string,"p_item_id": string,"p_note"?: string }; Returns: {
+{ Args: { "p_called_at"?: string,"p_contact_method": string,"p_contacted_name": string,"p_item_id": string,"p_note"?: string,"p_outcome"?: string,"p_read_back"?: boolean }; Returns: {
               "called_at": string,
 "called_by": string,
 "contact_method": string,
 "contacted_name": string,
 "created_at": string,
 "created_by": string | null,
+"critical_values": NonNullable<Json>,
 "facility_id": string,
 "id": string,
 "lab_order_item_id": string,
 "note": string | null,
 "organization_id": string,
+"outcome": string,
+"read_back": boolean,
 "version": number
             }
                           SetofOptions: {

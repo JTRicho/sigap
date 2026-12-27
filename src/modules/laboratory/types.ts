@@ -140,6 +140,10 @@ export interface LabCriticalCall {
   called_by_name: string | null
   contacted_name: string
   contact_method: LabContactMethod
+  outcome: 'REACHED' | 'NO_ANSWER'
+  read_back: boolean
+  /** Valeurs critiques transmises lors de cet appel. */
+  critical_values: { parameter_id: string; name: string; value: string; unit: string | null }[]
   note: string | null
 }
 

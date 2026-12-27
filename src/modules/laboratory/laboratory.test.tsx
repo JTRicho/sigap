@@ -890,17 +890,32 @@ describe('valeurs impossibles, appel pour une valeur critique, remise du compte 
     expect(screen.getByLabelText('Personne prévenue')).toHaveValue('Dr Mensah')
     await user.type(screen.getByLabelText('Remarque (facultatif)'), 'Rappelle le patient')
     await user.click(screen.getByRole('button', { name: 'Enregistrer l’appel' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Faites répéter la valeur à la personne, puis cochez la case.')
+    await user.click(screen.getByLabelText('La personne a répété la valeur'))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’appel' }))
     await waitFor(() => expect(service.recordCriticalCall).toHaveBeenCalledWith(
-      { itemId: 'i2', contactedName: 'Dr Mensah', method: 'PHONE', calledAt: null, note: 'Rappelle le patient' }, expect.anything()))
+      { itemId: 'i2', contactedName: 'Dr Mensah', method: 'PHONE', calledAt: null, note: 'Rappelle le patient', outcome: 'REACHED', readBack: true },
+      expect.anything()))
   })
 
   it('valeur critique : l’appel noté s’affiche', async () => {
     loginAs(LABORANTIN)
     service.getOrderDetail.mockResolvedValue(validated({ calls: [{ id: 'c1', version: 1, called_at: '2026-12-16T10:05:00Z',
-      called_by_name: 'Inès Laboratoire', contacted_name: 'Dr Mensah', contact_method: 'PHONE', note: null }] }))
+      called_by_name: 'Inès Laboratoire', contacted_name: 'Dr Mensah', contact_method: 'PHONE', note: null, outcome: 'REACHED', read_back: true,
+      critical_values: [{ parameter_id: 'pa-hb', name: 'Hémoglobine', value: '6.5', unit: 'g/dL' }] }] }))
     renderAt('/laboratoire/demandes/lo1')
     expect(await screen.findByText('Valeur critique : appel noté.')).toBeInTheDocument()
-    expect(screen.getByText(/Dr Mensah prévenu\(e\) par téléphone le .* par Inès Laboratoire/)).toBeInTheDocument()
+    expect(screen.getByText(/Dr Mensah prévenu\(e\) par téléphone, valeur répétée le .* par Inès Laboratoire — Hémoglobine 6,5 g\/dL/)).toBeInTheDocument()
+  })
+
+  it('valeur critique : un appel pour une autre valeur ne compte pas', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(validated({ calls: [{ id: 'c1', version: 1, called_at: '2026-12-16T10:05:00Z',
+      called_by_name: 'Inès Laboratoire', contacted_name: 'Dr Mensah', contact_method: 'PHONE', note: null, outcome: 'REACHED', read_back: true,
+      critical_values: [{ parameter_id: 'pa-hb', name: 'Hémoglobine', value: '5.5', unit: 'g/dL' }] }] }))
+    renderAt('/laboratoire/demandes/lo1')
+    expect(await screen.findByText('Valeur critique : appel au médecin pas encore noté.')).toBeInTheDocument()
+    expect(screen.getByText(/\(ancienne valeur\)/)).toBeInTheDocument()
   })
 
   it('trace la remise du compte rendu à un accompagnant', async () => {

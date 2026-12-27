@@ -274,9 +274,19 @@ begin
   if p_display_order is null or p_display_order not between 0 and 9999 then
     raise exception 'Ordre d''affichage : entre 0 et 9999.' using errcode = '22023';
   end if;
+  if p_result_type = 'NUMERIC' and (abs(p_plausible_min) >= 100000000 or abs(p_plausible_max) >= 100000000) then
+    raise exception 'Valeurs impossibles : nombre trop grand.' using errcode = '22023';
+  end if;
   if p_result_type = 'NUMERIC' and p_plausible_min is not null and p_plausible_max is not null
      and p_plausible_min >= p_plausible_max then
     raise exception 'Valeurs impossibles : la borne basse doit être plus petite que la borne haute.' using errcode = '22023';
+  end if;
+  -- Une valeur de référence ou critique déjà saisie doit rester possible.
+  if p_id is not null and p_result_type = 'NUMERIC' and exists (
+       select 1 from public.lab_reference_ranges r, lateral (values (r.low), (r.high), (r.critical_low), (r.critical_high)) b (v)
+       where r.parameter_id = p_id and b.v is not null
+         and ((p_plausible_min is not null and b.v < p_plausible_min) or (p_plausible_max is not null and b.v > p_plausible_max))) then
+    raise exception 'Valeurs impossibles : elles excluent une valeur de référence ou critique de ce paramètre.' using errcode = '22023';
   end if;
   if p_result_type = 'CHOICE' then
     select array_agg(distinct btrim(c)) filter (where btrim(c) <> '') into v_choices from unnest(p_choices) c;

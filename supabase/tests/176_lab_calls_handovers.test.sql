@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(24);
+select plan(28);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true)
@@ -40,10 +40,10 @@ select o.id as ord from public.request_external_lab_order(pg_temp.pid('DOSSOU'),
 select public.collect_lab_samples(:'ord', '[{"sample_type": "BLOOD_FLUORIDE"}, {"sample_type": "BLOOD_CITRATE_ESR"}]');
 
 -- n°67/78 : valeurs impossibles ------------------------------------------------------------
-select is((pg_temp.par('GLY', 'GLY')).plausible_max, 10.0000, 'démo : glycémie impossible au-delà de 10 g/L');
+select is((pg_temp.par('GLY', 'GLY')).plausible_max, 20.0000, 'démo : glycémie impossible au-delà de 20 g/L');
 select throws_ok(format($$select public.enter_lab_results(%L, jsonb_build_array(jsonb_build_object('parameter_id', %L, 'value', '95')),
                      null, %L)$$, (pg_temp.item(:'ord', 'GLY')).id, (pg_temp.par('GLY', 'GLY')).id, (pg_temp.item(:'ord', 'GLY')).updated_at),
-                 '22023', '« Glycémie » : 95 g/L est impossible (attendu entre 0,1 et 10 g/L). Vérifiez la saisie : virgule, unité, patient.',
+                 '22023', '« Glycémie » : 95 g/L est impossible (attendu entre 0 et 20 g/L). Vérifiez la saisie : virgule, unité, patient.',
                  'Glycémie à 95 g/L refusée (faute de frappe)');
 select lives_ok(format($$select public.enter_lab_results(%L, jsonb_build_array(jsonb_build_object('parameter_id', %L, 'value', '0,3')),
                      null, %L)$$, (pg_temp.item(:'ord', 'GLY')).id, (pg_temp.par('GLY', 'GLY')).id, (pg_temp.item(:'ord', 'GLY')).updated_at),
@@ -63,13 +63,18 @@ select throws_ok(format($$select public.record_lab_critical_call(%L, 'Dr Agbo', 
                  '22023', 'Indiquez comment la personne a été prévenue.', 'moyen inconnu refusé');
 select throws_ok(format($$select public.record_lab_critical_call(%L, 'Dr Agbo', 'PHONE', now() + interval '1 hour')$$, (pg_temp.item(:'ord', 'GLY')).id),
                  '22023', 'L''heure de l''appel ne peut pas être dans le futur.', 'pas d''appel dans le futur');
-select lives_ok(format($$select public.record_lab_critical_call(%L, ' Dr Agbo ', 'PHONE', null, 'Rappelle le patient')$$, (pg_temp.item(:'ord', 'GLY')).id),
+select lives_ok(format($$select public.record_lab_critical_call(%L, 'Dr Agbo', 'PHONE', null, null, 'NO_ANSWER', true)$$, (pg_temp.item(:'ord', 'GLY')).id),
+                'tentative sans réponse notée');
+select ok((select not read_back from public.lab_critical_calls where outcome = 'NO_ANSWER'), 'pas de relecture sans réponse');
+select lives_ok(format($$select public.record_lab_critical_call(%L, ' Dr Agbo ', 'PHONE', null, 'Rappelle le patient', 'REACHED', true)$$, (pg_temp.item(:'ord', 'GLY')).id),
                 'appel noté');
-select is(pg_temp.calls((pg_temp.item(:'ord', 'GLY')).id), 1, 'un appel enregistré');
-select is((select contacted_name::text from public.lab_critical_calls where lab_order_item_id = (pg_temp.item(:'ord', 'GLY')).id),
+select is(pg_temp.calls((pg_temp.item(:'ord', 'GLY')).id), 2, 'deux appels enregistrés');
+select is((select critical_values -> 0 ->> 'value' from public.lab_critical_calls where outcome = 'REACHED'), '0.3',
+          'la valeur transmise est gardée');
+select is((select contacted_name::text from public.lab_critical_calls where outcome = 'REACHED'),
           'Dr Agbo', 'nom sans espaces, lisible avec lab.view');
-select ok((select called_by = '00000000-0000-4000-8000-000000001014' and version = 1 from public.lab_critical_calls
-           where lab_order_item_id = (pg_temp.item(:'ord', 'GLY')).id), 'auteur et version de résultat tracés');
+select ok((select called_by = '00000000-0000-4000-8000-000000001014' and version = 1 and read_back from public.lab_critical_calls
+           where outcome = 'REACHED'), 'auteur, version et relecture tracés');
 select throws_ok($$update public.lab_critical_calls set contacted_name = 'X'$$, '42501', null, 'personne ne modifie une trace');
 
 -- n°95 : remise du compte rendu ----------------------------------------------------------------
@@ -86,6 +91,11 @@ select is((select recipient_name::text || ' / ' || id_document from pg_temp.hand
           'accompagnant et pièce tracés');
 select is((select jsonb_array_length(items) from pg_temp.handovers(:'ord')), 1, 'seuls les examens validés sont remis');
 select ok((select handed_by = '00000000-0000-4000-8000-000000001014' from pg_temp.handovers(:'ord')), 'remis par le laborantin');
+
+select throws_ok(format($$select public.correct_lab_results(%L, jsonb_build_array(jsonb_build_object('parameter_id', %L, 'value', '95')),
+                     null, 'Erreur de saisie', %L)$$, (pg_temp.item(:'ord', 'GLY')).id, (pg_temp.par('GLY', 'GLY')).id,
+                     (pg_temp.item(:'ord', 'GLY')).updated_at),
+                 '22023', null, 'une correction ne passe pas une valeur impossible non plus');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001005');
 select throws_ok(format($$select public.record_lab_critical_call(%L, 'Dr Agbo', 'PHONE')$$, (pg_temp.item(:'ord', 'GLY')).id),
