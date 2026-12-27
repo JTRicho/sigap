@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(82);
+select plan(88);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -302,6 +302,29 @@ set local role authenticated;
 select pg_temp.login('00000000-0000-4000-8000-000000001001');
 select is((select count(*)::int from public.audit_logs where module = 'consultation'), 0,
           'l''administrateur ne lit pas l''audit des consultations');
+
+-- Journal des consultations : qui, quoi, quand, pour l'administrateur ; rien de médical.
+-- (une seule transaction ici : on étale les heures pour distinguer les gestes)
+reset role;
+update public.audit_logs set occurred_at = now() - make_interval(secs => ((select max(id) from public.audit_logs) - id) * 0.001)
+where module = 'consultation';
+set local role authenticated;
+select set_eq($$select distinct action from public.consultation_journal('00000000-0000-4000-8000-000000000101', current_date - 1, current_date + 1)
+                where action in ('STARTED', 'DRAFT_SAVED', 'SIGNED', 'ADDENDUM_ADDED')$$,
+              array['STARTED', 'DRAFT_SAVED', 'SIGNED', 'ADDENDUM_ADDED'], 'le journal nomme chaque geste');
+select is((select count(*)::int from public.consultation_journal('00000000-0000-4000-8000-000000000101', current_date - 1, current_date + 1,
+                                                                 (pg_temp.cons('ADJOVI')).consultation_number) where action = 'SIGNED'),
+          1, 'recherche par numéro de consultation');
+select ok((select bool_and(user_name is not null and patient_number is not null)
+           from public.consultation_journal('00000000-0000-4000-8000-000000000101', current_date - 1, current_date + 1)),
+          'chaque ligne nomme l''agent et le dossier');
+select is((select count(*)::int from public.consultation_journal('00000000-0000-4000-8000-000000000101', current_date - 1, current_date + 1, null,
+                                                                 now() - interval '1 day')), 0, 'la suite du journal part de l''heure donnée');
+select throws_ok($$select * from public.consultation_journal('00000000-0000-4000-8000-000000000101', current_date, current_date - 1)$$,
+                 '22023', 'Choisissez une période d''un an au plus.', 'période contrôlée');
+select pg_temp.login('00000000-0000-4000-8000-000000001005');
+select throws_ok($$select * from public.consultation_journal('00000000-0000-4000-8000-000000000101', current_date, current_date)$$,
+                 '42501', 'Vous n''avez pas le droit de lire le journal des actions.', 'un médecin ne lit pas le journal');
 
 select * from finish();
 rollback;

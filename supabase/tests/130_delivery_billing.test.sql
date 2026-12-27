@@ -66,7 +66,7 @@ grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.room(t
 
 select is((select array_agg(f.delivery_mode || '=' || c.code order by f.delivery_mode)::text[]
            from public.delivery_forfaits f join public.service_catalog c on c.id = f.service_catalog_id),
-          array['ASSISTED=ACC-VBA', 'VAGINAL=ACC-VB'], 'un forfait par mode de voie basse, pas de césarienne');
+          array['ASSISTED=ACC-VBA', 'EXTRA_BABY=ACC-SUPP', 'VAGINAL=ACC-VB'], 'un forfait par mode de voie basse et le supplément par enfant en plus, pas de césarienne');
 
 insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
 values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ZINSOU', 'Mariam', 'F',

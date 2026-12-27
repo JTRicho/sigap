@@ -61,7 +61,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'patients',
     label: 'Patients',
-    shortLabel: 'patients',
+    shortLabel: 'Patients',
     path: '/patients',
     color: 'patients',
     icon: 'users',
@@ -71,7 +71,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'queue',
     label: "File d'attente",
-    shortLabel: 'attente',
+    shortLabel: 'Attente',
     path: '/file-attente',
     color: 'queue',
     icon: 'queue',
@@ -81,7 +81,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'vitals',
     label: 'Constantes',
-    shortLabel: 'constantes',
+    shortLabel: 'Constantes',
     path: '/constantes',
     color: 'vitals',
     icon: 'pulse',
@@ -92,7 +92,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'consultation',
     label: 'Consultations',
-    shortLabel: 'consultation',
+    shortLabel: 'Consultation',
     path: '/consultations',
     color: 'consultation',
     icon: 'stethoscope',
@@ -102,7 +102,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'careSheet',
     label: 'Feuille de soins',
-    shortLabel: 'soins',
+    shortLabel: 'Soins',
     path: '/feuille-de-soins',
     color: 'consultation',
     icon: 'clipboard-check',
@@ -112,7 +112,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'cash',
     label: 'Caisse',
-    shortLabel: 'caisse',
+    shortLabel: 'Caisse',
     path: '/caisse',
     color: 'cash',
     icon: 'cash',
@@ -122,7 +122,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'finance',
     label: 'Finances',
-    shortLabel: 'finances',
+    shortLabel: 'Finances',
     path: '/finances',
     color: 'finance',
     icon: 'shield-check',
@@ -132,7 +132,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'waivers',
     label: 'Dispenses',
-    shortLabel: 'dispenses',
+    shortLabel: 'Dispenses',
     path: '/dispenses',
     color: 'finance',
     icon: 'shield-check',
@@ -142,7 +142,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'emergency',
     label: 'Urgences',
-    shortLabel: 'urgences',
+    shortLabel: 'Urgences',
     path: '/urgences',
     color: 'emergency',
     icon: 'alert',
@@ -153,7 +153,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'surgery',
     label: 'Bloc opératoire',
-    shortLabel: 'bloc op.',
+    shortLabel: 'Bloc op.',
     path: '/bloc',
     color: 'surgery',
     icon: 'scalpel',
@@ -165,7 +165,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'hospitalization',
     label: 'Hospitalisation',
-    shortLabel: 'hospit.',
+    shortLabel: 'Hospit.',
     path: '/hospitalisation',
     color: 'hospitalization',
     icon: 'bed',
@@ -176,7 +176,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'maternity',
     label: 'Maternité',
-    shortLabel: 'maternité',
+    shortLabel: 'Maternité',
     path: '/maternite',
     color: 'maternity',
     icon: 'baby',
@@ -187,7 +187,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'exams',
     label: 'Examens',
-    shortLabel: 'examens',
+    shortLabel: 'Examens',
     path: '/examens',
     color: 'lab',
     icon: 'flask',
@@ -197,7 +197,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'lab',
     label: 'Laboratoire',
-    shortLabel: 'labo',
+    shortLabel: 'Labo',
     path: '/laboratoire',
     color: 'lab',
     icon: 'flask',
@@ -208,7 +208,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'imaging',
     label: 'Radiologie',
-    shortLabel: 'radio',
+    shortLabel: 'Radio',
     path: '/radiologie',
     color: 'imaging',
     icon: 'scan',
@@ -218,7 +218,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'requests',
     label: 'Demandes',
-    shortLabel: 'demandes',
+    shortLabel: 'Demandes',
     path: '/demandes',
     color: 'purchasing',
     icon: 'edit',
@@ -228,7 +228,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'pharmacy',
     label: 'Pharmacie',
-    shortLabel: 'pharmacie',
+    shortLabel: 'Pharmacie',
     path: '/pharmacie',
     color: 'pharmacy',
     icon: 'pill',
@@ -238,7 +238,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'purchasing',
     label: 'Achats',
-    shortLabel: 'achats',
+    shortLabel: 'Achats',
     path: '/achats',
     color: 'purchasing',
     icon: 'cart',
@@ -248,7 +248,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'accounting',
     label: 'Comptabilité',
-    shortLabel: 'compta',
+    shortLabel: 'Compta',
     path: '/comptabilite',
     color: 'accounting',
     icon: 'book',
@@ -258,7 +258,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'treasury',
     label: 'Trésorerie',
-    shortLabel: 'trésorerie',
+    shortLabel: 'Trésorerie',
     path: '/tresorerie',
     color: 'treasury',
     icon: 'bank',
@@ -268,7 +268,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'assets',
     label: 'Immobilisations',
-    shortLabel: 'immob.',
+    shortLabel: 'Immob.',
     path: '/immobilisations',
     color: 'assets',
     icon: 'building',
@@ -278,7 +278,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'hr',
     label: 'Personnel',
-    shortLabel: 'personnel',
+    shortLabel: 'Personnel',
     path: '/personnel',
     color: 'hr',
     icon: 'id-card',
@@ -288,7 +288,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'report',
     label: 'Rapports',
-    shortLabel: 'rapports',
+    shortLabel: 'Rapports',
     path: '/rapports',
     color: 'report',
     icon: 'chart',
@@ -298,7 +298,7 @@ export const APP_MODULES: AppModule[] = [
   {
     key: 'admin',
     label: 'Administration',
-    shortLabel: 'admin',
+    shortLabel: 'Admin',
     path: '/administration',
     color: 'admin',
     icon: 'settings',

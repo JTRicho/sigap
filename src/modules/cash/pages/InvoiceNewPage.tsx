@@ -12,6 +12,7 @@ import { formatFcfa, parseAmount } from '../components/money'
 import { invoiceDuePath, isTicketError } from '../components/cashPaths'
 import { useOpenEncounter } from '@/modules/queue/hooks/useQueues'
 import { nightsText } from '../components/nights'
+import { deliveryToForfait } from '../components/deliveryBilling'
 import { emergencyToForfait } from '../components/emergencyBilling'
 import { stayNights, stayToForfait } from '../components/stayBilling'
 import { DeceasedNotice } from '../components/DeceasedNotice'
@@ -525,7 +526,7 @@ export function InvoiceNewPage() {
   const foundRow: ForfaitToBill | undefined = surgeryFound
     ? { kind: 'surgery', id: surgeryFound.surgery_id, number: surgeryFound.surgery_number, serviceIds: surgeryFound.service_id ? [surgeryFound.service_id] : [] }
     : deliveryFound
-      ? { kind: 'delivery', id: deliveryFound.delivery_id, number: deliveryFound.delivery_number, serviceIds: deliveryFound.service_id ? [deliveryFound.service_id] : [] }
+      ? deliveryToForfait(deliveryFound)
       : labFound
         ? { kind: 'lab', id: labFound.lab_order_id, number: labFound.order_number, serviceIds: labFound.items.map((i) => i.service_id) }
         : imagingFound

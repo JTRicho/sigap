@@ -125,7 +125,7 @@ select is(pg_temp.lines((pg_temp.inv('DOSSOU')).id), 'CONS-GEN:UNINSURED:5000:0:
 select pg_temp.login('00000000-0000-4000-8000-000000001002');  -- accueil
 select lives_ok($$select public.add_patient_insurance(pg_temp.pid('KPADONOU'), pg_temp.ins('GPS'), 'GPS-100',
                                                       current_date, current_date + 100,
-                                                      p_rates => '{"CONSULTATION": 100}')$$,
+                                                      p_rates => '{"CONSULTATION": 100}', p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                 'carte à 100 % pour les consultations');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok($$select public.request_invoice_waiver(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
@@ -164,12 +164,12 @@ select is((pg_temp.inv('HOUNSOU')).insurer_amount, 1200, 'la part assureur reste
 -- Carte facturée : ni correction ni annulation, le remplacement reste possible.
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
 select throws_ok($$select public.update_patient_insurance((pg_temp.card('HOUNSOU')).id, (pg_temp.card('HOUNSOU')).updated_at,
-                                                          'ASD-999', current_date - 10, current_date + 100)$$,
+                                                          'ASD-999', current_date - 10, current_date + 100, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', 'Cette carte figure déjà sur une facture : saisissez une nouvelle carte au lieu de la corriger.',
                  'une carte facturée ne se corrige plus');
 select throws_ok($$select public.update_patient_insurance((pg_temp.card('HOUNSOU')).id, (pg_temp.card('HOUNSOU')).updated_at,
                                                           (pg_temp.card('HOUNSOU')).card_number, (pg_temp.card('HOUNSOU')).valid_from,
-                                                          (pg_temp.card('HOUNSOU')).valid_to, p_rates => '{"CONSULTATION": 100}')$$,
+                                                          (pg_temp.card('HOUNSOU')).valid_to, p_rates => '{"CONSULTATION": 100}', p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                  '22023', null, 'ni ses taux');
 select throws_ok($$select public.cancel_patient_insurance((pg_temp.card('HOUNSOU')).id, (pg_temp.card('HOUNSOU')).updated_at,
                                                           'Erreur')$$,
@@ -177,7 +177,7 @@ select throws_ok($$select public.cancel_patient_insurance((pg_temp.card('HOUNSOU
                  'ni ne s''annule');
 select lives_ok($$select public.add_patient_insurance(pg_temp.pid('HOUNSOU'), pg_temp.ins('ASD'), 'ASD-000124',
                                                       current_date, current_date + 365,
-                                                      p_replaces_id => (pg_temp.card('HOUNSOU')).id)$$,
+                                                      p_replaces_id => (pg_temp.card('HOUNSOU')).id, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                 'mais elle se remplace par une nouvelle carte');
 
 -- Bon de prise en charge.
@@ -209,7 +209,7 @@ select throws_ok($$select * from public.insurer_receivables()$$, '42501', null, 
 
 -- Carte valable jusqu'à aujourd'hui inclus : tarif assuré.
 select lives_ok($$select public.add_patient_insurance(pg_temp.pid('AGOSSOU'), pg_temp.ins('ASD'), 'ASD-LASTDAY',
-                                                      current_date - 30, current_date)$$,
+                                                      current_date - 30, current_date, p_policy_number => 'POL-T', p_subscriber_name => 'Employeur (fictif)')$$,
                 'carte qui expire ce soir');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is((public.quote_invoice(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',

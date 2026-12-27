@@ -350,7 +350,7 @@ describe('laboratoire', () => {
   it('le prescripteur va sur ses résultats (pas la liste de travail)', async () => {
     loginAs(MEDECIN)
     const router = renderAt('/laboratoire')
-    expect(await screen.findByRole('heading', { name: 'Examens : résultats de mes demandes' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Examens : Résultats de mes demandes' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/examens')
     expect(service.getWorklist).not.toHaveBeenCalled()
   })
@@ -361,7 +361,7 @@ describe('laboratoire', () => {
     service.collectSamples.mockResolvedValue()
     renderAt('/laboratoire/demandes/lo1')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('checkbox', { name: /tube violet/ }))
+    await user.click(await screen.findByRole('checkbox', { name: /Tube violet/ }))
     expect(screen.getByText(/Vérifiez l’identité du patient/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Enregistrer 1 tube prélevé' }))
     await waitFor(() => expect(service.collectSamples).toHaveBeenCalled())

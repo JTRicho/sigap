@@ -1,6 +1,6 @@
 import type { CardDraft } from '../types'
 
-export type CardField = 'insurerId' | 'cardNumber' | 'validFrom' | 'validTo' | `rate.${string}`
+export type CardField = 'insurerId' | 'cardNumber' | 'policyNumber' | 'subscriberName' | 'validFrom' | 'validTo' | `rate.${string}`
 
 export interface CardProblem {
   field: CardField
@@ -12,6 +12,10 @@ export function validateCard(draft: CardDraft, today: string, { allowExpired = f
   if (!draft.insurerId) return { field: 'insurerId', message: 'Choisissez l’assureur.' }
   if (!draft.cardNumber.trim()) return { field: 'cardNumber', message: 'Saisissez le n° de carte.' }
   if (draft.cardNumber.trim().length > 50) return { field: 'cardNumber', message: 'Le n° de carte ne doit pas dépasser 50 caractères.' }
+  if (!draft.policyNumber.trim()) return { field: 'policyNumber', message: 'Saisissez le n° de police (il figure sur la carte ou l’attestation).' }
+  if (draft.policyNumber.trim().length > 50) return { field: 'policyNumber', message: 'Le n° de police ne doit pas dépasser 50 caractères.' }
+  if (!draft.subscriberName.trim()) return { field: 'subscriberName', message: 'Saisissez l’entité souscriptrice (employeur, mutuelle…).' }
+  if (draft.subscriberName.trim().length > 150) return { field: 'subscriberName', message: 'L’entité souscriptrice ne doit pas dépasser 150 caractères.' }
   if (!draft.validFrom) return { field: 'validFrom', message: 'Saisissez la date d’effet de la carte.' }
   if (!draft.validTo) return { field: 'validTo', message: 'Saisissez la date de fin de validité de la carte.' }
   if (draft.validTo < draft.validFrom) return { field: 'validTo', message: 'La date de fin doit suivre la date d’effet.' }

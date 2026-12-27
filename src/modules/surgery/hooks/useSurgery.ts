@@ -100,6 +100,16 @@ export function useRecordTime(id: string) {
   })
 }
 
+export function useCorrectDeath(id: string) {
+  const invalidate = useInvalidate()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { reason: string; destination: Destination }) => service.correctDeath(id, v.reason, v.destination),
+    // Le dossier du patient change aussi : il redevient actif.
+    onSuccess: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ['patients'] })]),
+  })
+}
+
 export function useAbortSurgery(id: string) {
   const invalidate = useInvalidate()
   return useMutation({

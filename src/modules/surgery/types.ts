@@ -61,6 +61,7 @@ export interface SurgeryDetail {
   surgeonName: string | null
   anesthetistName: string | null
   cancelledByName: string | null
+  deathCorrectedByName: string | null
   team: TeamMember[]
   assessments: Assessment[]
   checks: SafetyCheck[]

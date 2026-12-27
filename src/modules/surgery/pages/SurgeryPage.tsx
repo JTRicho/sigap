@@ -8,7 +8,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { AssessmentSection } from '../components/AssessmentSection'
 import { AnesthesiaRecordSection, OperativeReportSection } from '../components/DocumentsSection'
-import { AbortPanel, ChecklistPanel, StartPanel, TimesPanel } from '../components/IntraOpSection'
+import { AbortPanel, ChecklistPanel, DeathCorrectionPanel, StartPanel, TimesPanel } from '../components/IntraOpSection'
 import { Field, Notice, Section, StatusBadge, UrgencyBadge } from '../components/Parts'
 import { ScheduleForm } from '../components/ScheduleForm'
 import { formatDuration, TEAM_ROLE_LABELS, URGENCY_LABELS } from '../components/surgeryDisplay'
@@ -186,6 +186,7 @@ export function SurgeryPage() {
             <>
               <ChecklistPanel detail={data} canAct={actor} />
               <TimesPanel detail={data} canAct={actor} canDeclareDeath={isSurgeon || isAnesthetist} />
+              <DeathCorrectionPanel detail={data} canCorrect={canPerform && (isSurgeon || isAnesthetist)} />
               {s.status === 'IN_PROGRESS' && actor && !s.closure_at && (
                 <AbortPanel detail={data} canDeclareDeath={isSurgeon || isAnesthetist} />
               )}

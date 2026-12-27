@@ -205,6 +205,13 @@ export async function getOngoingPregnancy(patientId: string): Promise<(Pregnancy
   return data as (PregnancyFlags & { id: string; facility_id: string }) | null
 }
 
+/** Grossesse en cours suivie sur un AUTRE site (numéro et nom du site), ou null. */
+export async function getPregnancyElsewhere(patientId: string, facilityId: string): Promise<{ pregnancy_number: string; facility_name: string } | null> {
+  const { data, error } = await getSupabase().rpc('ongoing_pregnancy_elsewhere', { p_patient_id: patientId, p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data[0] ?? null
+}
+
 export async function listRooms(facilityId: string): Promise<DeliveryRoom[]> {
   const { data, error } = await getSupabase().from('delivery_rooms').select('*').eq('facility_id', facilityId)
     .eq('is_active', true).order('code')
@@ -489,6 +496,15 @@ export async function dischargeDelivery(id: string, expectedUpdatedAt: string, i
     p_newborn_outcomes: input.newbornOutcomes as unknown as never,
     p_discharged_at: input.dischargedAt ?? undefined,
     p_notes: text(input.notes) ?? undefined,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Corrige la voie basse (simple ou assistée) tant que le forfait n'est pas facturé ; un avenant trace la correction. */
+export async function correctDeliveryMode(id: string, expectedUpdatedAt: string, mode: 'VAGINAL' | 'ASSISTED', reason: string): Promise<Delivery> {
+  const { data, error } = await getSupabase().rpc('correct_delivery_mode', {
+    p_delivery_id: id, p_expected_updated_at: expectedUpdatedAt, p_delivery_mode: mode, p_reason: reason,
   })
   if (error) throw toServiceError(error)
   return data
