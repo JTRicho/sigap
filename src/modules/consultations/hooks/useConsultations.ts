@@ -1,5 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/consultationService'
+import { drugOf } from '../components/consultationForm'
 
 export const consultationKeys = {
   all: ['consultations'] as const,
@@ -65,12 +67,56 @@ export function useSaveDraft(id: string) {
   })
 }
 
+/**
+ * Contre-indications de la saisie en cours, relues peu après chaque changement.
+ * `current` : le résultat affiché est bien celui de ce qui est à l'écran.
+ */
+export function usePrescriptionCheck(id: string, payload: Pick<service.DraftPayload, 'items' | 'cares' | 'diagnoses'>) {
+  const wanted = JSON.stringify({ items: payload.items, cares: payload.cares, diagnoses: payload.diagnoses })
+  const [asked, setAsked] = useState(wanted)
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(wanted), 500)
+    return () => clearTimeout(timer)
+  }, [wanted])
+  const needed = payload.items.length > 0 || payload.cares.length > 0
+  const query = useQuery({
+    // Hors de « consultations » : un enregistrement ou une signature ne relance pas le contrôle.
+    queryKey: ['prescription-safety', id, asked],
+    queryFn: async () => {
+      const sent = JSON.parse(asked) as typeof payload
+      const check = await service.checkPrescription(id, sent)
+      return { ...check, drugs: sent.items.map(drugOf) }
+    },
+    enabled: needed,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  })
+  return {
+    alerts: needed ? query.data?.alerts ?? [] : [],
+    /** Médicament de chaque ligne contrôlée, dans l'ordre des alertes. */
+    drugs: query.data?.drugs ?? [],
+    needed,
+    fingerprint: query.data?.fingerprint ?? '',
+    current: !needed || (asked === wanted && query.isSuccess && !query.isFetching && !query.isPlaceholderData),
+    error: needed ? query.error : null,
+    refetch: query.refetch,
+  }
+}
+
+export function usePastPrescriptions(patientId: string) {
+  return useQuery({
+    queryKey: ['consultations', 'prescriptions', patientId],
+    queryFn: () => service.listPastPrescriptions(patientId),
+    enabled: patientId !== '',
+  })
+}
+
 /** Signe (et termine le passage si un ticket est donné). */
 export function useSign(id: string) {
   const invalidate = useInvalidate()
   return useMutation({
-    mutationFn: ({ expectedUpdatedAt, ticketId }: { expectedUpdatedAt: string; ticketId?: string }) =>
-      service.signConsultation(id, expectedUpdatedAt, ticketId),
+    mutationFn: ({ expectedUpdatedAt, ticketId, override }: { expectedUpdatedAt: string; ticketId?: string; override?: service.SafetyOverride }) =>
+      service.signConsultation(id, expectedUpdatedAt, ticketId, override),
     onSuccess: invalidate,
   })
 }

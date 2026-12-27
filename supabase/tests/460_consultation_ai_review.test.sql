@@ -179,7 +179,10 @@ insert into public.consultation_reviews (organization_id, facility_id, consultat
 select organization_id, facility_id, id, doctor_id, updated_at, 'DONE', now() from pg_temp.cons(), generate_series(1, 9);
 set local role authenticated;
 select throws_ok('select pg_temp.ask()', '22023', 'Cette consultation a déjà été relue 10 fois.', 'dix relectures au plus');
-select lives_ok('select public.sign_consultation((pg_temp.cons()).id, (pg_temp.cons()).updated_at)', 'signer reste possible sans répondre à tout');
+-- Amoxicilline malgré l'allergie à la pénicilline : le contrôle de l'ordonnance demande une raison écrite.
+select lives_ok($$select public.sign_consultation((pg_temp.cons()).id, (pg_temp.cons()).updated_at, null, 'Allergie écartée',
+                  public.check_prescription((pg_temp.cons()).id, (select jsonb_agg(jsonb_build_object('medication_id', i.medication_id, 'dosage', i.dosage))
+                                                                       from public.prescription_items i)) ->> 'fingerprint')$$, 'signer reste possible sans répondre à tout');
 select throws_ok('select pg_temp.ask()', '22023', 'Seule une consultation en cours de rédaction peut être relue.', 'signée : plus de relecture');
 reset role;
 select throws_ok($$select public.decide_review_remark(k.id, 'ACCEPTED') from public.consultation_review_remarks k where position = 2$$,

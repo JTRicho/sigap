@@ -18,10 +18,11 @@ import { AiReview } from '../components/AiReview'
 import { ConsultationEditor } from '../components/ConsultationEditor'
 import { ConsultationView } from '../components/ConsultationView'
 import { ConsultationVitals } from '../components/ConsultationVitals'
-import { careIssue, fromDetail, isEmptyCare, isEmptyItem, medicationName, posology, toPayload } from '../components/consultationForm'
+import { careIssue, fromDetail, isEmptyCare, isEmptyItem, pendingText, posology, toPayload } from '../components/consultationForm'
 import { PrescriptionSheet } from '../components/PrescriptionSheet'
-import { useAddAddendum, useConsultation, useMedications, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
-import { FREE_TEXT, type ConsultationDetail } from '../types'
+import { SafetyAlerts } from '../components/SafetyAlerts'
+import { useAddAddendum, useConsultation, usePrescriptionCheck, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
+import type { ConsultationDetail } from '../types'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { EncounterAllergies } from '@/modules/emergency/components/EncounterAllergies'
 import { useVisitOfEncounter } from '@/modules/emergency/hooks/useRecord'
@@ -65,9 +66,12 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
   const visit = useVisitOfEncounter(detail.consultation.encounter_id, useCan('emergency.view_record'))
   const emergency = !!backTo || !!visit.data
   const { user } = useAuth()
-  const medications = useMedications()
   const save = useSaveDraft(id)
   const sign = useSign(id)
+  const [reason, setReason] = useState('')
+  const [showPending, setShowPending] = useState(false)
+  const safety = usePrescriptionCheck(id, toPayload(values))
+  const strong = safety.alerts.filter((a) => a.severity === 'STRONG')
   const busy = save.isPending || sign.isPending
   // Évite deux envois sur un double clic (avant que le bouton soit désactivé).
   const inFlight = useRef(false)
@@ -85,14 +89,19 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
   async function saveNow(toAbandon = false): Promise<string | null> {
     // Un soin incomplet n'empêche pas d'abandonner : il part avec la consultation.
     const cares = toAbandon ? values.cares.filter((x) => careIssue(x) === null) : values.cares
+    const items = toAbandon ? values.items.filter((i) => i.medicationId !== '' || i.freeText.trim() !== '') : values.items
     if (cares.some((x) => careIssue(x) !== null)) {
       setShowCareIssues(true)
       return null
     }
     setShowCareIssues(false)
+    // Un texte tapé sans être choisi serait perdu.
+    const forgotten = !toAbandon && pendingText(values) !== null
+    setShowPending(forgotten)
+    if (forgotten) return null
     try {
       // La saisie est figée pendant l'envoi (disabled) : ce qui est enregistré = ce qui est affiché.
-      const saved = await save.mutateAsync({ expectedUpdatedAt: version, payload: toPayload({ ...values, cares }) })
+      const saved = await save.mutateAsync({ expectedUpdatedAt: version, payload: toPayload({ ...values, cares, items }) })
       setVersion(saved.updated_at)
       setDirty(false)
       return saved.updated_at
@@ -144,10 +153,15 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
       return
     }
     try {
-      await sign.mutateAsync({ expectedUpdatedAt: v, ticketId: completeTicket })
+      await sign.mutateAsync({
+        expectedUpdatedAt: v, ticketId: completeTicket,
+        override: strong.length > 0 ? { reason: reason.trim(), fingerprint: safety.fingerprint } : undefined,
+      })
       navigate(completeTicket ? '/file-attente' : backTo ?? `/consultations/${id}`, { replace: true })
-    } catch {
-      setConfirmSign(false)
+    } catch (e) {
+      // Une alerte est apparue depuis la lecture : on la montre, et la raison est demandée sur place.
+      if ((e as ServiceError).hint === 'OVERRIDE_REASON') void safety.refetch()
+      else setConfirmSign(false)
     }
   }
 
@@ -168,12 +182,17 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
 
   const caresCount = values.cares.filter((x) => !isEmptyCare(x)).length
   const careMissing = showCareIssues && values.cares.some((x) => careIssue(x) !== null)
+  const withoutPosology = values.items
+    .filter((i) => (i.name || i.freeText) !== '' && [i.dosage, i.frequency, i.duration].some((x) => x.trim() === ''))
+    .map((i) => i.name || i.freeText)
   const deceased = patient.status === 'DECEASED'
   return (
     <ConsultationEditor
       values={values}
       onChange={change}
       facilityId={detail.consultation.facility_id}
+      patientId={patient.id}
+      safety={{ ...safety, current: safety.current && !safety.error }}
       withCares={!emergency || values.cares.length > 0}
       showCareIssues={showCareIssues}
       onPreview={() => setPreviewing(true)}
@@ -204,6 +223,15 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
             </Notice>
           )}
           {careMissing && !error && <Notice tone="error">Un soin du plan de traitement est incomplet : complétez-le ou retirez-le. Rien n’a été enregistré.</Notice>}
+          {showPending && pendingText(values) !== null && !error && (
+            <Notice tone="error">« {pendingText(values)} » n’est pas encore choisi : prenez une ligne de la liste ou « Écrire en clair ». Rien n’a été enregistré.</Notice>
+          )}
+          {safety.error && (
+            <Notice tone="error">
+              Les contre-indications n’ont pas pu être vérifiées : {safety.error.message}{' '}
+              <button type="button" className="underline" onClick={() => void safety.refetch()}>Réessayer</button>
+            </Notice>
+          )}
           {savedAt && !dirty && <Notice tone="info">Brouillon enregistré à {savedAt}.</Notice>}
           {confirmSign && (
             <Notice tone="info">
@@ -212,10 +240,21 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
               {caresCount > 0 && ` ${caresCount > 1 ? `Les ${caresCount} soins du plan de traitement partiront` : 'Le soin du plan de traitement partira'} dans la feuille de soins des infirmiers.`}
             </Notice>
           )}
+          {confirmSign && withoutPosology.length > 0 && (
+            <Notice tone="info">Dose, fréquence ou durée non indiquée : {withoutPosology.join(' ; ')}.</Notice>
+          )}
+          {confirmSign && strong.length > 0 && (
+            <div className="space-y-2">
+              <div className="max-h-40 overflow-y-auto"><SafetyAlerts alerts={strong} /></div>
+              <TextField label="Pourquoi prescrivez-vous malgré l’alerte ? (gardé dans la consultation)" maxLength={500} value={reason}
+                disabled={busy} onChange={(e) => setReason(e.target.value)} />
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             {confirmSign ? (
               <>
-                <Button key="confirm" variant="module" disabled={busy} onClick={() => void handleSign()}>
+                <Button key="confirm" variant="module"
+                  disabled={busy || (!safety.current && !safety.error) || (strong.length > 0 && reason.trim().length < 5)} onClick={() => void handleSign()}>
                   {completeTicket ? 'Confirmer : signer et terminer le passage' : 'Confirmer la signature'}
                 </Button>
                 <Button key="back" variant="outline" onClick={() => setConfirmSign(false)}>Retour</Button>
@@ -223,7 +262,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
             ) : (
               <>
                 <Button key="save" variant="outline" disabled={busy} onClick={handleSave}>Enregistrer le brouillon</Button>
-                <Button key="sign" variant="module" disabled={busy} onClick={() => setConfirmSign(true)}>Signer</Button>
+                <Button key="sign" variant="module" disabled={busy} onClick={() => { sign.reset(); setConfirmSign(true); void safety.refetch() }}>Signer</Button>
                 {ticketId && !withoutTicket && isTicketError(sign.error) && (
                   <Button variant="outline" onClick={() => { sign.reset(); setWithoutTicket(true) }}>
                     Signer sans terminer le passage
@@ -248,14 +287,9 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
                 patient={patient}
                 facilityName={user?.facilityName}
                 doctorName={detail.doctorName}
-                lines={values.items.filter((i) => !isEmptyItem(i)).map((i, n) => {
-                  const known = medications.data?.find((m) => m.id === i.medicationId)
-                  return {
-                    key: String(n),
-                    name: i.medicationId === FREE_TEXT ? i.freeText || 'Médicament à préciser' : known ? medicationName(known) : 'Médicament à préciser',
-                    posology: posology(i),
-                  }
-                })}
+                lines={values.items.filter((i) => !isEmptyItem(i)).map((i) => (
+                  { key: i.key, name: i.name || i.freeText || 'Médicament à préciser', posology: posology(i) }
+                ))}
                 instructions={values.prescriptionInstructions}
                 followUpDate={values.followUpDate}
               />
