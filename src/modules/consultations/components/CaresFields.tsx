@@ -20,6 +20,7 @@ export function CaresFields({ cares, facilityId, showIssues, onChange }: {
     <>
       <p className="text-sm text-slate-600">
         Injections, perfusions, pansements, lavage de nez… À la signature, ces soins arrivent dans la feuille de soins des infirmiers.
+        Pour une injection, choisissez « Médicament » et la voie ; pour un lavage de nez, « Autre soin ».
       </p>
       <ol className="space-y-3">
         {cares.map((c, i) => {

@@ -8,6 +8,7 @@ import { Notice, TextAreaField, WriteError } from '@/modules/hospitalization/com
 import { UsedProductsFields } from '@/modules/hospitalization/components/UsedProducts'
 import { useRequestId } from '@/modules/hospitalization/hooks/useStayRecord'
 import { useUsedProducts } from '@/modules/hospitalization/hooks/useUsedProducts'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { useCareServices } from '@/modules/pharmacy/hooks/usePharmacy'
 import { useRecordSession, useSheetUnlinked } from '../hooks/useCareSheet'
 import type { ConsultationCare } from '../types'
@@ -96,6 +97,7 @@ export function NoteSessionForm({ care, patientId, patientName, facilityId, stop
       <p className="text-sm text-slate-900"><strong>{patientName}</strong> · {careText(care)}</p>
       {care.instructions && <p className="text-sm text-slate-700">Consignes : {care.instructions}</p>}
       {drug && <p className="text-sm font-semibold text-amber-900">Demandez au patient ses allergies avant de donner ce médicament.</p>}
+      {done && <PatientAllergiesLine patientId={patientId} />}
       <fieldset disabled={busy} className="space-y-3">
         {!stopped && (
           <div role="radiogroup" aria-label="Soin fait ou non" className="flex gap-4 text-sm">

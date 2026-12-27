@@ -7,6 +7,7 @@ import { Button } from '@/core/ui/Button'
 import { Dialog } from '@/core/ui/Dialog'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import type { Patient } from '@/modules/patients/types'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
@@ -170,7 +171,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
       }
       disabled={busy}
       footer={
-        <div className="sticky bottom-0 space-y-3 border-t border-slate-200 bg-white py-3">
+        <div className="sticky -bottom-5 space-y-3 border-t border-slate-200 bg-white pt-3 pb-5">
           {error && !abandoning && (
             <Notice tone="error">
               <p>{error.message}</p>
@@ -373,6 +374,7 @@ export function ConsultationPage() {
                 </p>
                 {backTo && !mine && <Link to={backTo} className="text-sm underline">Retour au dossier des urgences</Link>}
                 <EncounterAllergies encounterId={c.encounter_id} />
+                <PatientAllergiesLine patientId={patient.id} />
               </div>
             )}
             {mine && !patient ? (
