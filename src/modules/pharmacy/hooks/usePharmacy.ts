@@ -135,6 +135,28 @@ export function useSaveSupplier() {
   return useMutation({ mutationFn: service.saveSupplier, onSettled: invalidate })
 }
 
+// Les achats lisent la même table de fournisseurs : leur liste se relit aussi.
+function useSupplierMutation<T>(mutationFn: (input: T) => Promise<unknown>) {
+  const invalidate = useInvalidate()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSettled: () => Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ['purchasing', 'suppliers'] })]),
+  })
+}
+
+export function useApproveSupplier() {
+  return useSupplierMutation(service.approveSupplier)
+}
+
+export function useDecideSupplier() {
+  return useSupplierMutation(service.decideSupplier)
+}
+
+export function useSuspendSupplier() {
+  return useSupplierMutation(service.suspendSupplier)
+}
+
 export function useDesignateResponsible() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.designateResponsible, onSettled: invalidate })

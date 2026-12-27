@@ -11,7 +11,7 @@ import { addDays, checkReceiptLines, parseExpiry, parseManufacturing, type Recei
 import * as ordersService from '@/modules/purchasing/services/ordersService'
 import type { OrderDetail, OrderItem, PurchaseOrder } from '@/modules/purchasing/types'
 import * as pharmacyService from './services/pharmacyService'
-import type { BatchRow, ProductRow, Receipt, ReceiptLine, SupplierRow } from './types'
+import type { BatchRow, ProductRow, Receipt, ReceiptLine, SupplierWithApprovers } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -58,14 +58,15 @@ const PRODUCTS = [
   product({ id: 'p-old', code: 'OLD', name: 'Ancien produit', status: 'WITHDRAWN' }),
 ]
 
-function supplier(over: Partial<SupplierRow>): SupplierRow {
+function supplier(over: Partial<SupplierWithApprovers>): SupplierWithApprovers {
   return {
     id: 's1', organization_id: 'o1', name: 'Grossiste Démo', supplier_type: 'WHOLESALER', status: 'APPROVED',
     authorization_reference: 'AGR', authorization_expires_on: '2099-12-31', status_reason: null, tax_id: null, address: null,
     phone: null, email: null, contact_name: null, contact_phone: null, notes: null, approved_at: null, approved_by: null,
     created_at: '', created_by: null, updated_at: '', updated_by: null,
+    first_approved_by: null, first_approved_at: null, first_approver_name: null, approver_name: null,
     ...over,
-  } as SupplierRow
+  } as SupplierWithApprovers
 }
 const SUPPLIERS = [supplier({}), supplier({ id: 's2', name: 'Centrale En Attente', status: 'PENDING', authorization_expires_on: null })]
 

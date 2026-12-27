@@ -57,6 +57,9 @@ export function useDecideOutcome() {
 export function useRevokeOutcome() {
   return useWrite((v: { visit: VisitVersion; reason: string }) => service.revokeOutcome(v.visit, v.reason))
 }
+export function useCorrectDeath() {
+  return useWrite((v: { visit: VisitVersion; input: { reason: string; outcome: string; destination: string } }) => service.correctDeath(v.visit, v.input))
+}
 export function useConfirmDeparture() {
   return useWrite((v: { visit: VisitVersion; at?: string }) => service.confirmDeparture(v.visit, v.at))
 }

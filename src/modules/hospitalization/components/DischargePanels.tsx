@@ -4,8 +4,10 @@ import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
-import { useConfirmDeparture, useCorrectAdmissionTime, useOrderDischarge, useRevokeDischarge, useStayRecord } from '../hooks/useStayRecord'
+import { useConfirmDeparture, useCorrectAdmissionTime, useCorrectDeath, useOrderDischarge, useRevokeDischarge, useStayRecord } from '../hooks/useStayRecord'
 import type { DischargeType } from '../types'
+import { DeathCorrectionPanel } from './DeathCorrection'
+import { correctionMessage } from './deathCorrectionRules'
 import { DISCHARGE_LABELS, formatFullDateTime, optionalTime } from './hospitalizationDisplay'
 import { Notice, Section, TextAreaField, WriteError } from './Parts'
 import type { PanelProps } from './StayActions'
@@ -93,7 +95,7 @@ export function OrderDischargePanel({ detail, onDone, onClose }: PanelProps) {
           <div ref={reviewBox} tabIndex={-1} role="group" aria-label="Relecture" className="space-y-3 outline-none rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-slate-900">
             <p className="font-semibold">
               {type === 'DECEASED'
-                ? `Vous déclarez le décès de ${name}, le ${formatFullDateTime(optionalTime(diedAt) ?? '')}. Son dossier passera à « décédé » : cela ne s’annule pas ici.`
+                ? `Vous déclarez le décès de ${name}, le ${formatFullDateTime(optionalTime(diedAt) ?? '')}. Son dossier passera à « décédé ». En cas d’erreur, vous ou le médecin-chef pourrez corriger.`
                 : `Relisez avant de signer pour ${name}. Une fois signé, le compte rendu se complète par un avenant, il ne se modifie plus.`}
             </p>
             <p>Type de sortie : {DISCHARGE_LABELS[type]}{type === 'TRANSFERRED' && ` (${destination.trim()})`}.</p>
@@ -190,6 +192,24 @@ export function DeparturePanel({ detail, onDone, onClose }: PanelProps) {
         </div>
       </form>
     </Section>
+  )
+}
+
+/** Décès déclaré par erreur : le séjour continue, ou la vraie sortie est signée si le lit est déjà libéré. */
+export function CorrectDeathPanel({ detail, onDone, onClose }: PanelProps) {
+  const a = detail.admission
+  const correct = useCorrectDeath()
+  const gone = a.status === 'DISCHARGED'
+  return (
+    <DeathCorrectionPanel version={a.updated_at} pending={correct.isPending} error={correct.error} onReset={correct.reset} report={gone}
+      consequence={gone ? 'Le séjour reste terminé ; vous signez la vraie sortie et son compte rendu.' : 'La sortie par décès est annulée et le séjour continue.'}
+      outcomes={gone ? {
+        label: 'Vrai type de sortie',
+        options: (Object.keys(DISCHARGE_LABELS) as DischargeType[]).filter((t) => t !== 'DECEASED').map((t) => ({ value: t, label: DISCHARGE_LABELS[t] })),
+      } : undefined}
+      transfer="TRANSFERRED" onClose={onClose}
+      onSubmit={({ version, ...input }) =>
+        correct.mutateAsync({ admission: { id: a.id, updatedAt: version }, input }).then((r) => onDone(correctionMessage(r)))} />
   )
 }
 

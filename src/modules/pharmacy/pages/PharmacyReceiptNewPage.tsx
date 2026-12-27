@@ -305,7 +305,7 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
           )}
           {!order && deliverable.length === 0 && (
             <p role="alert" className="text-sm text-red-800">
-              Aucun fournisseur n’est agréé avec un justificatif valable : mettez à jour la fiche du fournisseur avant de recevoir sa livraison.
+              Aucun fournisseur n’est agréé avec un agrément valable : il faut l’accord du médecin-chef, puis du directeur, avant de recevoir sa livraison.
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-3">

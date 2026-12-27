@@ -374,7 +374,7 @@ describe('décès déclaré par erreur', () => {
 
   it('le chirurgien de l’intervention corrige : motif et vraie destination obligatoires', async () => {
     loginAs(CHIRURGIEN)
-    service.correctDeath.mockResolvedValue()
+    service.correctDeath.mockResolvedValue({ still_declared: null })
     service.getSurgery.mockResolvedValue(detail(DEAD, { team: TEAM, anesthesiaRecord: RECORD }))
     renderAt('/bloc/s1')
     const user = userEvent.setup()

@@ -1,4 +1,5 @@
 import { toServiceError } from '@/core/data/serviceError'
+import type { DeathCorrectionResult } from '@/modules/hospitalization/components/deathCorrectionRules'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   AddendumDocument, AntenatalVisit, Caesarean, CancelType, CloseOutcome, Delivery, DeliveryDetail, DeliveryMode,
@@ -161,26 +162,28 @@ export async function getPregnancy(id: string): Promise<PregnancyDetail | null> 
 export async function getDelivery(id: string): Promise<DeliveryDetail | null> {
   const supabase = getSupabase()
   const delivery = await supabase.from('deliveries').select(
-    '*, room:delivery_rooms(name), admitter:profiles!deliveries_admitted_by_fkey(display_name), '
+    '*, room:delivery_rooms(name), corrector:profiles!deliveries_death_corrected_by_fkey(display_name), admitter:profiles!deliveries_admitted_by_fkey(display_name), '
     + 'deliverer:profiles!deliveries_delivered_by_fkey(display_name), '
     + 'pregnancy:pregnancies!deliveries_pregnancy(id, pregnancy_number, status, lmp_date, expected_due_date, gravida, parity, '
     + `risk_level, risk_factors, hiv_status, hbsag_status, syphilis_status, ${PATIENT})`,
   ).eq('id', id).maybeSingle()
   if (delivery.error) throw toServiceError(delivery.error)
   if (!delivery.data) return null
-  const { room, admitter, deliverer, pregnancy, ...row } = delivery.data as unknown as Delivery & {
+  const { room, corrector, admitter, deliverer, pregnancy, ...row } = delivery.data as unknown as Delivery & {
     room: { name: string } | null
+    corrector: Name
     admitter: Name
     deliverer: Name
     pregnancy: (NonNullable<DeliveryDetail['pregnancy']> & { patient: PatientRef | null }) | null
   }
   const [newborns, addenda] = await Promise.all([
-    getSupabase().from('newborns').select('*, record:patients(id, patient_number, last_name, first_name)')
+    getSupabase().from('newborns').select('*, record:patients(id, patient_number, last_name, first_name), corrector:profiles!newborns_death_corrected_by_fkey(display_name)')
       .eq('delivery_id', id).order('birth_order'),
     getSupabase().from('maternity_addenda').select(ADDENDA_SELECT).eq('pregnancy_id', row.pregnancy_id).order('created_at'),
   ])
   for (const r of [newborns, addenda]) if (r.error) throw toServiceError(r.error)
-  const babies = newborns.data as unknown as NewbornWithRecord[]
+  const babies = (newborns.data as unknown as (NewbornWithRecord & { corrector: Name })[])
+    .map(({ corrector: c, ...b }) => ({ ...b, deathCorrectedByName: c?.display_name ?? null }))
   const babyIds = new Set(babies.map((b) => b.id))
   const { patient, ...preg } = pregnancy ?? { patient: null }
   return {
@@ -190,6 +193,7 @@ export async function getDelivery(id: string): Promise<DeliveryDetail | null> {
     roomName: room?.name ?? null,
     admittedByName: admitter?.display_name ?? null,
     deliveredByName: deliverer?.display_name ?? null,
+    deathCorrectedByName: corrector?.display_name ?? null,
     newborns: babies,
     // Avenants de cet accouchement et de ses nouveau-nés seulement.
     addenda: toAddenda(addenda.data).filter((a) => a.document_id === id || babyIds.has(a.document_id)),
@@ -203,6 +207,13 @@ export async function getOngoingPregnancy(patientId: string): Promise<(Pregnancy
     .eq('status', 'ONGOING').maybeSingle()
   if (error) throw toServiceError(error)
   return data as (PregnancyFlags & { id: string; facility_id: string }) | null
+}
+
+/** Grossesse en cours suivie sur un AUTRE site (numéro et nom du site), ou null. */
+export async function getPregnancyElsewhere(patientId: string, facilityId: string): Promise<{ pregnancy_number: string; facility_name: string } | null> {
+  const { data, error } = await getSupabase().rpc('ongoing_pregnancy_elsewhere', { p_patient_id: patientId, p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data[0] ?? null
 }
 
 export async function listRooms(facilityId: string): Promise<DeliveryRoom[]> {
@@ -489,6 +500,24 @@ export async function dischargeDelivery(id: string, expectedUpdatedAt: string, i
     p_newborn_outcomes: input.newbornOutcomes as unknown as never,
     p_discharged_at: input.dischargedAt ?? undefined,
     p_notes: text(input.notes) ?? undefined,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Décès de la mère, ou d'un nouveau-né (newbornId), déclaré par erreur. */
+export async function correctDeath(id: string, input: { version: string; reason: string; outcome: string; newbornId?: string }): Promise<DeathCorrectionResult> {
+  const { data, error } = await getSupabase().rpc('correct_delivery_death', {
+    p_delivery_id: id, p_expected_updated_at: input.version, p_reason: input.reason, p_outcome: input.outcome, p_newborn_id: input.newbornId,
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as DeathCorrectionResult
+}
+
+/** Corrige la voie basse (simple ou assistée) tant que le forfait n'est pas facturé ; un avenant trace la correction. */
+export async function correctDeliveryMode(id: string, expectedUpdatedAt: string, mode: 'VAGINAL' | 'ASSISTED', reason: string): Promise<Delivery> {
+  const { data, error } = await getSupabase().rpc('correct_delivery_mode', {
+    p_delivery_id: id, p_expected_updated_at: expectedUpdatedAt, p_delivery_mode: mode, p_reason: reason,
   })
   if (error) throw toServiceError(error)
   return data

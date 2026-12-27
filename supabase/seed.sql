@@ -677,14 +677,17 @@ values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000
         '00000000-0000-4000-8000-000000001015', 'ONPB-DEMO-0001 (fictif)', 'Docteur en pharmacie',
         app.org_today('00000000-0000-4000-8000-000000000001') - 20, '00000000-0000-4000-8000-000000001001');
 
+-- Grossiste agréé par le médecin-chef (1er accord) puis confirmé par la directrice (2nd accord).
 insert into public.pharmacy_suppliers (organization_id, name, supplier_type, address, phone, contact_name,
-                                       authorization_reference, authorization_expires_on, status, approved_by, approved_at)
+                                       authorization_reference, authorization_expires_on, status,
+                                       first_approved_by, first_approved_at, approved_by, approved_at)
 values
   ('00000000-0000-4000-8000-000000000001', 'Grossiste Démo (fictif)', 'WHOLESALER', 'Cotonou (adresse fictive)',
    '+229 00 00 00 00', 'M. Représentant Démo', 'AGR-DEMO-2026-01 (fictif)', app.org_today('00000000-0000-4000-8000-000000000001') + 365, 'APPROVED',
-   '00000000-0000-4000-8000-000000001015', now() - interval '60 days'),
+   '00000000-0000-4000-8000-000000001013', now() - interval '61 days',
+   '00000000-0000-4000-8000-000000001012', now() - interval '60 days'),
   ('00000000-0000-4000-8000-000000000001', 'Centrale Démo (fictive)', 'CENTRAL_PURCHASING', null, null, null,
-   null, null, 'PENDING', null, null);
+   null, null, 'PENDING', null, null, null, null);
 
 create temporary table seed_pharmacy (code text, name text, category text, inn text, form text, strength text,
   unit text, medication text, rx boolean, storage text, min_stock int, max_stock int);
@@ -1068,3 +1071,14 @@ select p.organization_id, p.id, m.id, v.posology, v.reason, v.started_on, '00000
 from (values ('AMLO-5', '1 comprimé le matin', 'Hypertension', date '2012-05-01'), ('METF-500', '1 comprimé matin et soir, pendant le repas', 'Diabète', date '2018-09-01')) as v (code, posology, reason, started_on)
 join public.patients p on p.last_name = 'ADJOVI' and p.first_name = 'Félicité'
 join public.medications m on m.organization_id = p.organization_id and m.code = v.code;
+
+-- -----------------------------------------------------------------------------
+-- Supplément par enfant en plus (jumeaux, triplés…) ajouté au forfait d'accouchement par voie
+-- basse (réponse n°37 du registre). Prix FICTIF, à régler par le directeur financier.
+-- -----------------------------------------------------------------------------
+insert into public.service_catalog (organization_id, code, name, category, unit_price) values
+  ('00000000-0000-4000-8000-000000000001', 'ACC-SUPP', 'Supplément par enfant en plus (accouchement)', 'MATERNITY', 15000);
+insert into public.delivery_forfaits (organization_id, delivery_mode, service_catalog_id)
+select '00000000-0000-4000-8000-000000000001', 'EXTRA_BABY', sc.id
+from public.service_catalog sc
+where sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = 'ACC-SUPP';

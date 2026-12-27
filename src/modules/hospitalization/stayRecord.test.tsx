@@ -19,7 +19,7 @@ vi.mock('./services/hospitalizationService', () => ({
 vi.mock('./services/careService', () => ({ getCarePlan: vi.fn(async () => []), listOrders: vi.fn(async () => []), listUnlinked: vi.fn(async () => []) }))
 vi.mock('./services/stayRecordService', () => ({
   getStayRecord: vi.fn(), recordVisit: vi.fn(), recordNote: vi.fn(), markError: vi.fn(), setAllergies: vi.fn(),
-  correctAdmissionTime: vi.fn(), orderDischarge: vi.fn(), revokeDischarge: vi.fn(), confirmDeparture: vi.fn(), addAddendum: vi.fn(),
+  correctAdmissionTime: vi.fn(), orderDischarge: vi.fn(), revokeDischarge: vi.fn(), correctDeath: vi.fn(), confirmDeparture: vi.fn(), addAddendum: vi.fn(),
 }))
 
 const admissions = vi.mocked(hospitalizationService)
@@ -58,13 +58,13 @@ const discharge = (over: Partial<Discharge> = {}) => ({
   doctorName: 'Dr Mensah', revokedByName: null, addenda: [], ...over,
 }) as Discharge
 
-function open(permissions: string[], userId = 'u1', path = '/hospitalisation/sejours/a1') {
+function open(permissions: string[], userId = 'u1', path = '/hospitalisation/sejours/a1', roleCodes: string[] = []) {
   vi.mocked(authService).onSessionChange.mockImplementation((callback) => {
     queueMicrotask(() => callback({ user: { id: userId } } as never))
     return () => {}
   })
   vi.mocked(authService).loadUserContext.mockResolvedValue({
-    userId, displayName: 'Moi', roleLabels: [], facilityId: 'f1', facilityName: 'Clinique Sainte Léonie', permissions,
+    userId, displayName: 'Moi', roleLabels: [], facilityId: 'f1', facilityName: 'Clinique Sainte Léonie', permissions, roleCodes,
   })
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />)
 }
@@ -324,5 +324,48 @@ describe('sortie', () => {
     open(MEDECIN, 'u1', '/hospitalisation/sejours/a1/compte-rendu')
     expect(await screen.findByText(/rien à imprimer/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
+  })
+})
+
+describe('décès déclaré par erreur', () => {
+  const BUTTON = 'Corriger un décès déclaré par erreur…'
+  const dead = () => discharge({ discharge_type: 'DECEASED', died_at: '2026-12-24T08:00:00Z', doctor_id: 'u1' })
+
+  it('l’auteur corrige avant le départ : le séjour continue', async () => {
+    admissions.getAdmission.mockResolvedValue(stay({ status: 'DISCHARGE_ORDERED' }, 'DECEASED'))
+    service.getStayRecord.mockResolvedValue({ visits: [], notes: [], discharges: [dead()] })
+    service.correctDeath.mockResolvedValue({ still_declared: null })
+    open(MEDECIN)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: BUTTON }))
+    expect(await screen.findByText(/le séjour continue/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Motif de la correction'), 'Mauvais dossier')
+    await user.click(screen.getByRole('button', { name: 'Confirmer la correction' }))
+    expect(await screen.findByText(/le dossier du patient est de nouveau actif/)).toBeInTheDocument()
+    expect(service.correctDeath).toHaveBeenCalledWith({ id: 'a1', updatedAt: VERSION }, expect.objectContaining({ reason: 'Mauvais dossier', outcome: '' }))
+  })
+
+  it('patient déjà parti : vraie sortie et nouveau compte rendu demandés au médecin-chef', async () => {
+    admissions.getAdmission.mockResolvedValue(stay({ status: 'DISCHARGED', discharged_at: '2026-12-24T10:00:00Z' }, 'DECEASED'))
+    service.getStayRecord.mockResolvedValue({ visits: [], notes: [], discharges: [dead()] })
+    open(MEDECIN, 'u2', undefined, ['MEDECIN_CHEF'])
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: BUTTON }))
+    await user.type(await screen.findByLabelText('Motif de la correction'), 'Erreur')
+    await user.selectOptions(screen.getByLabelText('Vrai type de sortie'), 'HOME')
+    await user.click(screen.getByRole('button', { name: 'Signer la correction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez le diagnostic de sortie.')
+    await user.type(screen.getByLabelText('Diagnostic de sortie'), 'Paludisme guéri')
+    await user.click(screen.getByRole('button', { name: 'Signer la correction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Rédigez le compte rendu de sortie.')
+    expect(service.correctDeath).not.toHaveBeenCalled()
+  })
+
+  it('un autre médecin ne voit pas le bouton', async () => {
+    admissions.getAdmission.mockResolvedValue(stay({ status: 'DISCHARGE_ORDERED' }, 'DECEASED'))
+    service.getStayRecord.mockResolvedValue({ visits: [], notes: [], discharges: [dead()] })
+    open(MEDECIN, 'u2')
+    await screen.findByText('Bonne évolution')
+    expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument()
   })
 })

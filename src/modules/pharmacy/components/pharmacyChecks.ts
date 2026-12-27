@@ -23,17 +23,18 @@ export function checkProduct(v: ProductInput): string | null {
 }
 
 /** Ce que la base refuserait, dit avant l'envoi. */
-export function checkSupplier(v: SupplierInput, today: string): string | null {
+export function checkSupplier(v: SupplierInput): string | null {
   if (!v.name.trim()) return 'Indiquez la raison sociale du fournisseur.'
-  if (v.status === 'APPROVED') {
-    if (!v.authorizationReference.trim()) return 'Un fournisseur agréé a un justificatif d’habilitation (numéro d’agrément ou d’autorisation).'
-    if (!v.authorizationExpiresOn) return 'Indiquez jusqu’à quand le justificatif d’habilitation est valable.'
-    if (v.authorizationExpiresOn < today) {
-      return 'Ce justificatif a expiré : mettez à jour sa date de validité, ou passez le fournisseur « en attente de justificatif ».'
-    }
-  }
   if (v.status === 'SUSPENDED' && !v.statusReason.trim()) return 'Indiquez pourquoi ce fournisseur est suspendu.'
   if (v.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) return 'Courriel invalide.'
+  return null
+}
+
+/** Agrément donné par le médecin-chef : numéro et date de fin encore valable. */
+export function checkApproval(reference: string, expiresOn: string, today: string): string | null {
+  if (!reference.trim()) return 'Indiquez le numéro d’agrément ou d’autorisation du fournisseur.'
+  if (!expiresOn) return 'Indiquez jusqu’à quand l’agrément est valable.'
+  if (expiresOn < today) return 'Cet agrément a expiré : il ne permet pas d’agréer ce fournisseur.'
   return null
 }
 
