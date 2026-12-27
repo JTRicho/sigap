@@ -18,6 +18,7 @@ export function FinanceTabs() {
     <nav aria-label="Finances" className="flex gap-1">
       {canSessions && <NavLink to="/finances" end className={tabClass}>Sessions de caisse</NavLink>}
       {canRefund && <NavLink to="/finances/remboursements" className={tabClass}>Remboursements</NavLink>}
+      {canRefund && <NavLink to="/finances/normalisation" className={tabClass}>Normalisation</NavLink>}
       {canPrices && <NavLink to="/finances/catalogue" className={tabClass}>Catalogue des prix</NavLink>}
       {canPrices && <NavLink to="/finances/hospitalisation" className={tabClass}>Hospitalisation et urgences</NavLink>}
       {canInsurers && <NavLink to="/finances/assureurs" className={tabClass}>Assureurs</NavLink>}

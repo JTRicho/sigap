@@ -28,6 +28,14 @@ vi.mock('@/modules/finance/services/financeService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/finance/services/financeService')>()
   return { ...original, getSession: vi.fn() }
 })
+vi.mock('./services/normalizationService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/normalizationService')>()
+  return {
+    ...original,
+    getNormalization: vi.fn(async () => ({ enabled: false, environment: 'TEST', tax_id: null, sale: null, credit_note: null })),
+    listNormalizationsToDo: vi.fn(async () => []),
+  }
+})
 vi.mock('./services/cashService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/cashService')>()
   const none = () => vi.fn(async () => [])
@@ -210,7 +218,7 @@ describe('accouchement : mère décédée', () => {
   it('garde la consigne de voir avec la direction', async () => {
     loginAs(CAISSIER)
     vi.mocked(patientService).getPatient.mockResolvedValue({ patient: { ...PATIENT, status: 'DECEASED' }, contact: null })
-    service.listDeliveriesToBill.mockResolvedValue([{ delivery_id: 'ac1', delivery_number: 'ACC-1', patient_id: 'p1', service_id: 'c9' } as DeliveryToBill])
+    service.listDeliveriesToBill.mockResolvedValue([{ delivery_id: 'ac1', delivery_number: 'ACC-1', patient_id: 'p1', service_id: 'c9', service_active: true, extra_babies: 0 } as DeliveryToBill])
     renderAt('/caisse/facturer?patient=p1&accouchement=ac1')
     expect(await screen.findByText(/Mère décédée : voir avec la direction/)).toBeInTheDocument()
     expect(screen.queryByText(/retrait du corps/)).not.toBeInTheDocument()

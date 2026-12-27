@@ -378,7 +378,8 @@ as $$
   select min(x.line_total - x.insurer_amount)::integer
   from public.delivery_forfaits f join public.service_catalog c on c.id = f.service_catalog_id and c.is_active
   cross join lateral app.price_line(app.applicable_patient_insurance(p_delivery.patient_id, app.org_today(p_delivery.organization_id)), c.id, 1) x
-  where f.organization_id = p_delivery.organization_id
+  -- Le supplément par enfant en plus n'est pas un forfait.
+  where f.organization_id = p_delivery.organization_id and f.delivery_mode <> 'EXTRA_BABY'
 $$;
 revoke all on function app.delivery_advance_limit(public.deliveries) from public, anon, authenticated, service_role;
 

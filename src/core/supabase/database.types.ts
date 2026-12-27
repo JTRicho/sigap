@@ -2835,6 +2835,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"fiscal_settings": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"enabled_since": string | null,"environment": string,"is_enabled": boolean,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"enabled_since"?: string | null,"environment"?: string,"is_enabled"?: boolean,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"enabled_since"?: string | null,"environment"?: string,"is_enabled"?: boolean,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fiscal_settings_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: true
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"fiscal_year_results": {
                   Row: {
                     "amount": number,"created_at": string,"facility_id": string,"fiscal_year_id": string,"id": string,"organization_id": string
@@ -3546,6 +3566,56 @@ isOneToOne: false
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"invoice_normalizations": {
+                  Row: {
+                    "amount": number,"completed_at": string | null,"created_at": string,"created_by": string | null,"dgi_code": string | null,"dgi_counters": string | null,"dgi_datetime": string | null,"dgi_nim": string | null,"dgi_qr": string | null,"dgi_uid": string | null,"environment": string,"facility_id": string,"id": string,"invoice_id": string,"kind": string,"organization_id": string,"problem": string | null,"request": NonNullable<Json>,"requested_at": string,"requested_by": string,"resolved_by": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"dgi_code"?: string | null,"dgi_counters"?: string | null,"dgi_datetime"?: string | null,"dgi_nim"?: string | null,"dgi_qr"?: string | null,"dgi_uid"?: string | null,"environment": string,"facility_id": string,"id"?: string,"invoice_id": string,"kind": string,"organization_id": string,"problem"?: string | null,"request": NonNullable<Json>,"requested_at"?: string,"requested_by"?: string,"resolved_by"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"dgi_code"?: string | null,"dgi_counters"?: string | null,"dgi_datetime"?: string | null,"dgi_nim"?: string | null,"dgi_qr"?: string | null,"dgi_uid"?: string | null,"environment"?: string,"facility_id"?: string,"id"?: string,"invoice_id"?: string,"kind"?: string,"organization_id"?: string,"problem"?: string | null,"request"?: NonNullable<Json>,"requested_at"?: string,"requested_by"?: string,"resolved_by"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "invoice_normalizations_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "invoice_normalizations_invoice"
+      columns: ["invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "invoice_balances"
+      referencedColumns: ["invoice_id","facility_id"]
+    },{
+      foreignKeyName: "invoice_normalizations_invoice"
+      columns: ["invoice_id","facility_id"]
+isOneToOne: false
+      referencedRelation: "invoices"
+      referencedColumns: ["id","facility_id"]
+    },{
+      foreignKeyName: "invoice_normalizations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoice_normalizations_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoice_normalizations_resolved_by_fkey"
+      columns: ["resolved_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -9744,6 +9814,9 @@ isOneToOne: false
 "complete_consultation_review":
 { Args: { "p_model": string,"p_problem"?: string,"p_remarks"?: Json,"p_review_id": string }; Returns: undefined
                            },
+"complete_invoice_normalization":
+{ Args: { "p_id": string,"p_problem"?: string,"p_result"?: Json,"p_status": string }; Returns: undefined
+                           },
 "complete_safety_check":
 { Args: { "p_completed_at"?: string,"p_items": Json,"p_notes"?: string,"p_phase": string,"p_surgery_id": string }; Returns: {
               "completed_at": string,
@@ -11246,6 +11319,9 @@ isOneToOne: false
               "insurer_amount": number,"insurer_code": string,"insurer_id": string,"insurer_name": string,"invoice_count": number,"patient_amount": number,"remaining_amount": number,"settled_amount": number,"total_amount": number
             }[]
                            },
+"invoice_normalization":
+{ Args: { "p_invoice_id": string }; Returns: Json
+                           },
 "journal_lines":
 { Args: { "p_facility_id"?: string,"p_from": string,"p_journal_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_to": string }; Returns: {
               "account_name": string,"account_number": string,"auxiliary_name": string,"credit": number,"debit": number,"description": string,"document_date": string,"document_reference": string,"entry_date": string,"entry_id": string,"entry_number": string,"is_closing": boolean,"journal_code": string,"line_number": number,"posted_at": string
@@ -11754,6 +11830,11 @@ isOneToOne: false
 "my_team":
 { Args: { "p_facility_id": string }; Returns: {
               "employee_id": string,"employee_name": string,"has_account": boolean
+            }[]
+                           },
+"normalizations_to_do":
+{ Args: { "p_facility_id": string }; Returns: {
+              "invoice_id": string,"invoice_number": string,"issued_at": string,"kind": string,"normalization_id": string,"patient_name": string,"problem": string,"status": string,"total_amount": number
             }[]
                            },
 "ongoing_pregnancy_elsewhere":
@@ -12907,6 +12988,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"record_normalization_uid":
+{ Args: { "p_id": string,"p_uid": string }; Returns: undefined
+                           },
 "record_nursing_note":
 { Args: { "p_admission_id": string,"p_content": string,"p_is_important"?: boolean,"p_noted_at"?: string,"p_request_id"?: string,"p_topic"?: string }; Returns: {
               "admission_id": string,
@@ -14100,6 +14184,9 @@ isOneToOne: false
 "request_imaging_order_waiver":
 { Args: { "p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_order_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
+"request_invoice_normalization":
+{ Args: { "p_invoice_id": string }; Returns: Json
+                           },
 "request_invoice_waiver":
 { Args: { "p_comment": string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
@@ -14369,6 +14456,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"resolve_invoice_normalization":
+{ Args: { "p_code"?: string,"p_id": string }; Returns: undefined
+                           },
 "restart_emergency_consultation":
 { Args: { "p_expected_updated_at": string,"p_visit_id": string }; Returns: Json
                            },
@@ -15569,6 +15659,23 @@ isOneToOne: false
 "set_employer_number":
 { Args: { "p_kind": string,"p_number": string }; Returns: undefined
                            },
+"set_fiscal_settings":
+{ Args: { "p_environment": string,"p_is_enabled": boolean,"p_tax_id": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"enabled_since": string | null,
+"environment": string,
+"is_enabled": boolean,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "fiscal_settings"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "set_invoice_prior_authorization":
 { Args: { "p_invoice_id": string,"p_number": string }; Returns: {
               "admission_id": string | null,

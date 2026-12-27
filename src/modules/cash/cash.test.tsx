@@ -27,6 +27,14 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
   const original = await importOriginal<typeof import('@/modules/patients/services/patientService')>()
   return { ...original, getPatient: vi.fn() }
 })
+vi.mock('./services/normalizationService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/normalizationService')>()
+  return {
+    ...original,
+    getNormalization: vi.fn(async () => ({ enabled: false, environment: 'TEST', tax_id: null, sale: null, credit_note: null })),
+    listNormalizationsToDo: vi.fn(async () => []),
+  }
+})
 vi.mock('./services/cashService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/cashService')>()
   return {

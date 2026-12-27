@@ -54,6 +54,7 @@ create index refunds_session_idx on public.refunds (cash_session_id) where cash_
 create index refunds_patient_idx on public.refunds (patient_id);
 create index refunds_paid_idx on public.refunds (facility_id, paid_at) where status = 'PAID';
 
+create trigger a_capitalize before insert or update on public.refunds for each row execute function app.capitalize_columns('received_by');
 create trigger set_created_by before insert on public.refunds for each row execute function app.set_created_by();
 create trigger set_updated_at before update on public.refunds for each row execute function app.set_updated_at();
 create trigger assign_number before insert on public.refunds for each row execute function app.assign_document_number('REFUND', 'refund_number');

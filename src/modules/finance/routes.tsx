@@ -4,6 +4,7 @@ import { CatalogPage } from './pages/CatalogPage'
 import { FinanceIndex } from './pages/FinanceIndex'
 import { HospitalRatesPage } from './pages/HospitalRatesPage'
 import { InsurersPage } from './pages/InsurersPage'
+import { NormalizationPage } from './pages/NormalizationPage'
 import { RefundsPage } from './pages/RefundsPage'
 import { SessionDetailPage } from './pages/SessionDetailPage'
 
@@ -28,6 +29,14 @@ export const financeRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['billing.cancel']} what="les remboursements">
           <RefundsPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'normalisation',
+      element: (
+        <RequirePermission anyOf={['billing.cancel']} what="la normalisation des factures">
+          <NormalizationPage />
         </RequirePermission>
       ),
     },

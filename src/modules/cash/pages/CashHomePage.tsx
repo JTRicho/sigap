@@ -9,6 +9,7 @@ import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '../components/money'
 import { DeliveriesToBill } from '../components/DeliveriesToBill'
 import { DeliveryAdvances, ForfaitsToComplete } from '../components/ForfaitsToComplete'
+import { InvoicesToNormalize } from '../components/Normalization'
 import { RefundsToPay } from '../components/Refunds'
 import { ImagingOrdersToBill } from '../components/ImagingOrdersToBill'
 import { LabOrdersToBill } from '../components/LabOrdersToBill'
@@ -148,6 +149,8 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
       <RefundsToPay facilityId={session.facility_id} sessionId={session.id} />
 
       <CashPaymentsToMake facilityId={session.facility_id} sessionId={session.id} />
+
+      <InvoicesToNormalize facilityId={session.facility_id} backTo="/caisse" />
 
       <section aria-labelledby="encaissements">
         <h2 id="encaissements" className="mb-2 font-semibold text-(--mod)">Encaissements de la session</h2>

@@ -10,8 +10,10 @@ import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { safeReturn } from '../components/cashPaths'
 import { formatFcfa } from '../components/money'
 import { nightsText } from '../components/nights'
+import { NormalizeAction, NormalizedMentions } from '../components/Normalization'
 import { OrderRefundForm } from '../components/Refunds'
 import { useReceipt } from '../hooks/useCash'
+import { useNormalization } from '../hooks/useNormalization'
 import { InsuranceShares } from '../components/InsuranceShares'
 import { InsuranceCardDetails, InvoiceLines } from '../components/InvoiceLines'
 import { PriorAuthorizationForm } from '../components/PriorAuthorizationForm'
@@ -35,6 +37,13 @@ export function ReceiptPage() {
   const canCancelInvoice = useCan('billing.cancel')
   const canCancelPayment = useCan('payment.cancel')
   const canOrderRefund = canCancelInvoice && canCancelPayment
+  const canCash = useCan('payment.create')
+  // Une facture encore à payer ne se normalise pas.
+  const settled = data !== undefined && data !== null && data.invoice.status !== 'ISSUED'
+  const normalization = useNormalization(invoiceId, settled)
+  const fiscal = settled ? normalization.data : undefined
+  const sale = fiscal?.sale?.status === 'NORMALIZED' ? fiscal.sale : null
+  const creditNote = fiscal?.credit_note?.status === 'NORMALIZED' ? fiscal.credit_note : null
   const [ordering, setOrdering] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const paid = (data?.payments ?? []).reduce((s, p) => s + p.amount, 0)
@@ -81,6 +90,7 @@ export function ReceiptPage() {
             )}
           </header>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+            {sale && fiscal?.tax_id && <><dt className="text-slate-600">IFU</dt><dd className="font-mono">{fiscal.tax_id}</dd></>}
             <dt className="text-slate-600">Facture</dt><dd className="font-mono">{data.invoice.invoice_number}</dd>
             <dt className="text-slate-600">Date</dt><dd>{fullDateTime(data.invoice.issued_at)}</dd>
             {data.patient && (
@@ -142,6 +152,9 @@ export function ReceiptPage() {
               </>
             )}
           </dl>
+          {fiscal && sale && <NormalizedMentions state={fiscal} row={sale} title="Facture normalisée" />}
+          {fiscal && creditNote && <NormalizedMentions state={fiscal} row={creditNote} title={`Avoir de la facture ${sale?.dgi_code ?? ''}`} />}
+          {fiscal?.enabled && !sale && data.invoice.status === 'PAID' && <p className="text-center font-semibold">FACTURE NON NORMALISÉE</p>}
           <footer className="text-center text-slate-600">
             {!several && data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
             {data.issuedByName && <p>Caissier : {data.issuedByName}</p>}
@@ -154,6 +167,10 @@ export function ReceiptPage() {
             )}
           </footer>
         </article>
+        {(canCash || canOrderRefund) && normalization.error && <p role="alert" className="mx-auto mt-4 max-w-md text-sm text-red-800">Normalisation : {normalization.error.message}</p>}
+        {(canCash || canOrderRefund) && fiscal && (
+          <div className="mx-auto mt-4 max-w-md"><NormalizeAction invoiceId={data.invoice.id} cancelled={data.invoice.status === 'CANCELLED'} state={fiscal} /></div>
+        )}
         {notice && <p role="status" className="mx-auto mt-4 max-w-md rounded-sm border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">{notice}</p>}
         {canOrderRefund && !notice && data.invoice.status !== 'CANCELLED' && paid > 0 && (
           <div className="mx-auto mt-4 max-w-md">
