@@ -164,6 +164,9 @@ et personne n'annule un paiement qu'il a encaissé lui-même.
 | Soin prescrit en consultation | `consultation_cares` | plan de traitement : type, dose, voie, nombre de fois (1 à 60), rythme, jour de la première séance (`starts_on`) ; `PLANNED` (brouillon) → `ACTIVE` à la signature → `STOPPED` (arrêté par un médecin, avec motif) |
 | Séance de soin | `consultation_care_sessions` | `DONE` (fait) ou `NOT_DONE` (pas fait, avec motif) ; `ENTERED_IN_ERROR` = saisie erronée, signalée par son auteur |
 | Produit utilisé pour une séance | `consultation_care_products` | lié à l'administration de la pharmacie quand il en vient |
+| Règle de contre-indication | `medication_safety_rules` | `ALLERGY`, `PREGNANCY`, `CHILDBEARING`, `AGE`, `CONDITION`, `INTERACTION` ; `STRONG` (contre-indiqué ou déconseillé : raison exigée à la signature) ou `CAUTION` (précaution) ; à valider par le pharmacien |
+| Nom connu | `medication_known_names` | marques et médicaments hors référentiel, pour reconnaître une ligne écrite en clair |
+| Contrôle de l'ordonnance | `check_prescription`, `prescription_safety_checks` | alertes pendant la saisie, puis gardées à la signature avec la raison de prescrire quand même ; `UNKNOWN` = non vérifié |
 | Avenant | `consultation_addenda` | seule façon de compléter une consultation signée ; jamais modifié ni effacé |
 
 Décisions du 13/12/2026 : verrouillée après signature (avenant ensuite) ; lecture réservée aux soignants

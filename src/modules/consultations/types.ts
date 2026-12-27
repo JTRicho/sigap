@@ -65,6 +65,8 @@ export interface ConsultationDetail {
   prescription: Prescription | null
   cares: ConsultationCare[]
   addenda: Addendum[]
+  /** Contrôle fait à la signature (absent avant, ou sans médicament). */
+  safety: { alerts: SafetyAlert[]; override_reason: string | null } | null
 }
 
 /** Une consultation de l'historique d'un patient. */
@@ -90,14 +92,24 @@ export type ConsultationSummary = Pick<
 
 /** Ligne de diagnostic dans le formulaire : choisi dans la liste OU écrit en clair. */
 export interface DiagnosisInput {
+  /** Repère de la ligne à l'écran : le champ garde sa recherche quand une autre ligne est retirée. */
+  key: string
   diagnosisId: string
+  code: string
+  name: string
   freeText: string
+  /** Texte tapé mais pas encore choisi : il empêche d'enregistrer, sinon il serait perdu. */
+  pending: string
 }
 
 /** Ligne d'ordonnance dans le formulaire. */
 export interface ItemInput {
+  key: string
   medicationId: string
+  /** Nom du médicament choisi. */
+  name: string
   freeText: string
+  pending: string
   dosage: string
   frequency: string
   route: string
@@ -131,11 +143,39 @@ export interface ConsultationFormValues {
   prescriptionInstructions: string
 }
 
-/** Valeur spéciale des listes déroulantes : « écrire en clair ». */
-export const FREE_TEXT = '__free'
-
-export const EMPTY_DIAGNOSIS: DiagnosisInput = { diagnosisId: '', freeText: '' }
+let lastKey = 0
+const nextKey = () => `l${++lastKey}`
+export const newDiagnosis = (): DiagnosisInput => ({ key: nextKey(), diagnosisId: '', code: '', name: '', freeText: '', pending: '' })
+export const newItem = (): ItemInput => ({
+  key: nextKey(), medicationId: '', name: '', freeText: '', pending: '',
+  dosage: '', frequency: '', route: '', duration: '', quantity: '', instructions: '',
+})
 export const EMPTY_CARE: CareInput = { what: NO_CARE, instructions: '', sessions: '1', interval: '', startsOn: '' }
-export const EMPTY_ITEM: ItemInput = {
-  medicationId: '', freeText: '', dosage: '', frequency: '', route: '', duration: '', quantity: '', instructions: '',
+
+/** Une alerte du contrôle de l'ordonnance (check_prescription). */
+export interface SafetyAlert {
+  kind: 'ITEM' | 'CARE'
+  /** Rang de la ligne envoyée, à partir de 1. */
+  index: number
+  rule: string
+  type: 'ALLERGY' | 'PREGNANCY' | 'CHILDBEARING' | 'AGE' | 'CONDITION' | 'INTERACTION' | 'DUPLICATE' | 'UNKNOWN'
+  severity: 'STRONG' | 'CAUTION' | 'UNKNOWN'
+  message: string
+  source: string | null
+}
+export interface SafetyCheck {
+  alerts: SafetyAlert[]
+  /** Preuve que ces alertes ont été lues, renvoyée à la signature. */
+  fingerprint: string
+}
+
+/** Une ordonnance signée du patient, pour l'historique et le renouvellement. */
+export interface PastPrescription {
+  id: string
+  consultation_id: string
+  prescription_number: string | null
+  prescription_date: string | null
+  instructions: string | null
+  prescriberName: string | null
+  items: (PrescriptionItemRow & { medication: Pick<Medication, 'name' | 'form' | 'strength' | 'is_active'> | null })[]
 }

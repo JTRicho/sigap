@@ -3,7 +3,7 @@ import { todayIso } from '@/core/format/dates'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   Addendum, AddendumRow, Consultation, ConsultationCare, ConsultationDetail, ConsultationDiagnosis, ConsultationSummary, Diagnosis,
-  Medication, PatientConsultation, Prescription,
+  Medication, PastPrescription, PatientConsultation, Prescription, SafetyCheck,
 } from '../types'
 
 /** Ouvre (ou rend) la consultation de la venue du ticket. */
@@ -15,7 +15,7 @@ export async function startConsultation(ticketId: string): Promise<Consultation>
 
 export async function getConsultation(id: string): Promise<ConsultationDetail | null> {
   const supabase = getSupabase()
-  const [consultation, diagnoses, prescription, addenda, cares] = await Promise.all([
+  const [consultation, diagnoses, prescription, addenda, cares, safety] = await Promise.all([
     supabase
       .from('consultations')
       .select('*, doctor:profiles!consultations_doctor_id_fkey(display_name), signer:profiles!consultations_signed_by_fkey(display_name)')
@@ -38,12 +38,14 @@ export async function getConsultation(id: string): Promise<ConsultationDetail | 
       .eq('consultation_id', id)
       .order('created_at'),
     supabase.from('consultation_cares').select('*').eq('consultation_id', id).order('position'),
+    supabase.from('prescription_safety_checks').select('alerts, override_reason').eq('consultation_id', id).maybeSingle(),
   ])
   if (consultation.error) throw toServiceError(consultation.error)
   if (diagnoses.error) throw toServiceError(diagnoses.error)
   if (prescription.error) throw toServiceError(prescription.error)
   if (addenda.error) throw toServiceError(addenda.error)
   if (cares.error) throw toServiceError(cares.error)
+  if (safety.error) throw toServiceError(safety.error)
   if (!consultation.data) return null
   const { doctor, signer, ...row } = consultation.data as Consultation & {
     doctor: { display_name: string } | null
@@ -56,6 +58,7 @@ export async function getConsultation(id: string): Promise<ConsultationDetail | 
     diagnoses: diagnoses.data as ConsultationDiagnosis[],
     prescription: (prescription.data as Prescription | null) ?? null,
     cares: cares.data as ConsultationCare[],
+    safety: safety.data as ConsultationDetail['safety'],
     addenda: (addenda.data as (AddendumRow & { author: { display_name: string } | null })[]).map(
       ({ author, ...row }): Addendum => ({ ...row, author_name: author?.display_name ?? null }),
     ),
@@ -124,11 +127,47 @@ export async function saveDraft(id: string, expectedUpdatedAt: string, payload: 
   return data
 }
 
-export async function signConsultation(id: string, expectedUpdatedAt: string, completeTicketId?: string): Promise<Consultation> {
+/** Contre-indications de la saisie en cours ; rien n'est enregistré. */
+export async function checkPrescription(id: string, payload: Pick<DraftPayload, 'items' | 'cares' | 'diagnoses'>): Promise<SafetyCheck> {
+  const { data, error } = await getSupabase().rpc('check_prescription', {
+    p_consultation_id: id, p_items: payload.items, p_cares: payload.cares, p_diagnoses: payload.diagnoses,
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as SafetyCheck
+}
+
+/** Ordonnances signées d'un patient, les plus récentes d'abord. */
+export async function listPastPrescriptions(patientId: string): Promise<PastPrescription[]> {
+  const { data, error } = await getSupabase()
+    .from('prescriptions')
+    .select('id, consultation_id, prescription_number, prescription_date, instructions, '
+      + 'prescriber:profiles!prescriptions_prescriber_id_fkey(display_name), '
+      + 'items:prescription_items(*, medication:medications(name, form, strength, is_active))')
+    .eq('patient_id', patientId)
+    .eq('status', 'SIGNED')
+    .order('prescription_date', { ascending: false })
+    .order('line_number', { referencedTable: 'prescription_items' })
+    .limit(50)
+  if (error) throw toServiceError(error)
+  type Row = Omit<PastPrescription, 'prescriberName'> & { prescriber: { display_name: string } | null }
+  return (data as unknown as Row[]).map(({ prescriber, ...row }) => ({ ...row, prescriberName: prescriber?.display_name ?? null }))
+}
+
+/** Raison de prescrire malgré une alerte forte, avec la preuve des alertes lues. */
+export interface SafetyOverride {
+  reason: string
+  fingerprint: string
+}
+
+export async function signConsultation(
+  id: string, expectedUpdatedAt: string, completeTicketId?: string, override?: SafetyOverride,
+): Promise<Consultation> {
   const { data, error } = await getSupabase().rpc('sign_consultation', {
     p_consultation_id: id,
     p_expected_updated_at: expectedUpdatedAt,
     p_complete_ticket_id: completeTicketId,
+    p_safety_reason: override?.reason,
+    p_safety_fingerprint: override?.fingerprint,
   })
   if (error) throw toServiceError(error)
   return data

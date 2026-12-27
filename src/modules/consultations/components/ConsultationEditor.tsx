@@ -1,13 +1,14 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
+import { DiagnosisPicker, MedicationPicker } from '@/core/references/pickers'
 import { Button } from '@/core/ui/Button'
-import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
-import { useDiagnoses, useMedications } from '../hooks/useConsultations'
 import { CaresFields } from './CaresFields'
-import { medicationName } from './consultationForm'
+import { isEmptyCare, isEmptyItem, medicationName, renewItems } from './consultationForm'
+import { PastPrescriptions } from './PastPrescriptions'
+import { SafetyAlerts } from './SafetyAlerts'
 import {
-  EMPTY_DIAGNOSIS, EMPTY_ITEM, FREE_TEXT,
-  type ConsultationFormValues, type Diagnosis, type DiagnosisInput, type ItemInput, type Medication,
+  newDiagnosis, newItem,
+  type ConsultationFormValues, type DiagnosisInput, type ItemInput, type PastPrescription, type SafetyAlert,
 } from '../types'
 
 const FIELD = 'w-full rounded-sm border border-slate-300 bg-[color-mix(in_oklab,var(--mod)_6%,white)] px-3 py-2 text-slate-900 outline-none transition focus:border-(--mod) focus:bg-white focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)]'
@@ -32,45 +33,38 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-const diagnosisOptions = (list: Diagnosis[]) => [
-  ...list.map((d) => ({ value: d.id, label: `${d.code} — ${d.name}` })),
-  { value: FREE_TEXT, label: 'Autre : écrire en clair' },
-]
-const medicationOptions = (list: Medication[]) => [
-  ...list.map((m) => ({ value: m.id, label: medicationName(m) })),
-  { value: FREE_TEXT, label: 'Autre : écrire en clair' },
-]
-
-function DiagnosisField({ label, value, options, onChange, onRemove }: {
+function DiagnosisField({ label, value, onChange, onRemove }: {
   label: string
   value: DiagnosisInput
-  options: { value: string; label: string }[]
   onChange: (v: DiagnosisInput) => void
   onRemove?: () => void
 }) {
   return (
-    <div className="flex flex-wrap items-end gap-2">
-      <SelectField
+    <div className="flex flex-wrap items-start gap-2">
+      <DiagnosisPicker
         className="min-w-72 flex-1"
         label={label}
-        placeholder="— choisir —"
-        options={options}
-        value={value.diagnosisId}
-        onChange={(e) => onChange({ diagnosisId: e.target.value, freeText: e.target.value === FREE_TEXT ? value.freeText : '' })}
+        value={{ id: value.diagnosisId || null, freeText: value.freeText }}
+        selected={value.diagnosisId ? { id: value.diagnosisId, code: value.code, name: value.name } : null}
+        onPendingText={(pending) => onChange({ ...value, pending })}
+        onChange={({ id, freeText, row }) =>
+          onChange({ ...value, diagnosisId: id ?? '', code: row?.code ?? '', name: row?.name ?? '', freeText, pending: '' })}
       />
-      {value.diagnosisId === FREE_TEXT && (
-        <TextField className="min-w-60 flex-1" label={`${label} (en clair)`} maxLength={200}
-          value={value.freeText} onChange={(e) => onChange({ ...value, freeText: e.target.value })} />
-      )}
-      {onRemove && <Button variant="outline" onClick={onRemove} aria-label={`Retirer : ${label}`}>Retirer</Button>}
+      {onRemove && <Button className="mt-6" variant="outline" onClick={onRemove} aria-label={`Retirer : ${label}`}>Retirer</Button>}
     </div>
   )
 }
 
-function ItemFields({ index, value, options, onChange, onRemove }: {
+const FREQUENCIES = ['1 fois par jour', '2 fois par jour', '3 fois par jour', '4 fois par jour', 'le matin', 'le soir', 'toutes les 8 heures',
+  'toutes les 12 heures', 'en cas de douleur ou de fièvre', '1 fois par semaine', 'dose unique']
+const ROUTES = ['orale', 'intramusculaire', 'intraveineuse', 'sous-cutanée', 'rectale', 'vaginale', 'cutanée', 'inhalée', 'dans l’œil', 'dans l’oreille', 'dans le nez']
+const DURATIONS = ['1 jour', '3 jours', '5 jours', '7 jours', '10 jours', '14 jours', '1 mois', '3 mois']
+const LISTS = { 'rx-frequences': FREQUENCIES, 'rx-voies': ROUTES, 'rx-durees': DURATIONS }
+
+function ItemFields({ index, value, alerts, onChange, onRemove }: {
   index: number
   value: ItemInput
-  options: { value: string; label: string }[]
+  alerts: SafetyAlert[]
   onChange: (v: ItemInput) => void
   onRemove: () => void
 }) {
@@ -78,20 +72,24 @@ function ItemFields({ index, value, options, onChange, onRemove }: {
   const set = (key: keyof ItemInput) => (e: { target: { value: string } }) => onChange({ ...value, [key]: e.target.value })
   return (
     <li className="space-y-2 rounded-sm border border-slate-200 p-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <SelectField className="min-w-72 flex-1" label={`Médicament ${n}`} placeholder="— choisir —" options={options}
-          value={value.medicationId} onChange={set('medicationId')} />
-        {value.medicationId === FREE_TEXT && (
-          <TextField className="min-w-60 flex-1" label={`Médicament ${n} (en clair)`} maxLength={200}
-            value={value.freeText} onChange={set('freeText')} />
-        )}
-        <Button variant="outline" onClick={onRemove} aria-label={`Retirer le médicament ${n}`}>Retirer</Button>
+      <div className="flex flex-wrap items-start gap-2">
+        <MedicationPicker
+          className="min-w-72 flex-1"
+          label={`Médicament ${n}`}
+          value={{ id: value.medicationId || null, freeText: value.freeText }}
+          selected={value.medicationId ? { id: value.medicationId, name: value.name } : null}
+          onPendingText={(pending) => onChange({ ...value, pending })}
+          onChange={({ id, freeText, row }) =>
+            onChange({ ...value, medicationId: id ?? '', name: row ? medicationName(row) : '', freeText, pending: '' })}
+        />
+        <Button className="mt-6" variant="outline" onClick={onRemove} aria-label={`Retirer le médicament ${n}`}>Retirer</Button>
       </div>
+      <SafetyAlerts alerts={alerts} />
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
         <TextField label={`Dose ${n}`} placeholder="ex. 1 comprimé" maxLength={100} value={value.dosage} onChange={set('dosage')} />
-        <TextField label={`Fréquence ${n}`} placeholder="ex. 3 fois par jour" maxLength={100} value={value.frequency} onChange={set('frequency')} />
-        <TextField label={`Voie ${n}`} placeholder="ex. orale" maxLength={50} value={value.route} onChange={set('route')} />
-        <TextField label={`Durée ${n}`} placeholder="ex. 5 jours" maxLength={50} value={value.duration} onChange={set('duration')} />
+        <TextField label={`Fréquence ${n}`} list="rx-frequences" placeholder="ex. 3 fois par jour" maxLength={100} value={value.frequency} onChange={set('frequency')} />
+        <TextField label={`Voie ${n}`} list="rx-voies" placeholder="ex. orale" maxLength={50} value={value.route} onChange={set('route')} />
+        <TextField label={`Durée ${n}`} list="rx-durees" placeholder="ex. 5 jours" maxLength={50} value={value.duration} onChange={set('duration')} />
         <TextField label={`Quantité ${n}`} placeholder="ex. 1 boîte" maxLength={50} value={value.quantity} onChange={set('quantity')} />
       </div>
       <TextField label={`Consigne ${n}`} placeholder="ex. après le repas" maxLength={200} value={value.instructions} onChange={set('instructions')} />
@@ -107,6 +105,9 @@ interface ConsultationEditorProps {
   /** Vrai pendant un enregistrement : la saisie est figée pour ne rien perdre. */
   disabled?: boolean
   facilityId: string
+  patientId: string
+  /** Contre-indications ; `index` compte les lignes non vides, à partir de 1. */
+  alerts: SafetyAlert[]
   /** Constantes du patient, à compléter sur place. */
   vitals: ReactNode
   /** Demandes d'examens et d'hospitalisation. */
@@ -120,16 +121,21 @@ interface ConsultationEditorProps {
 
 /** Formulaire du brouillon, dans l'ordre d'une consultation : de l'anamnèse à la conduite à tenir. */
 export function ConsultationEditor({
-  values, onChange, footer, disabled = false, facilityId, vitals, requests, withCares, showCareIssues, onPreview,
+  values, onChange, footer, disabled = false, facilityId, patientId, alerts, vitals, requests, withCares, showCareIssues, onPreview,
 }: ConsultationEditorProps) {
-  const diagnoses = useDiagnoses()
-  const medications = useMedications()
-  const [diagOptions, medOptions] = [diagnosisOptions(diagnoses.data ?? []), medicationOptions(medications.data ?? [])]
+  const [renewed, setRenewed] = useState('')
   const set = <K extends keyof ConsultationFormValues>(key: K, value: ConsultationFormValues[K]) => onChange({ ...values, [key]: value })
-  const listError = diagnoses.error ?? medications.error
-  // Les listes doivent être là avant d'afficher les choix déjà enregistrés.
-  if (listError) return <p role="alert" className="text-sm text-red-800">{listError.message}</p>
-  if (diagnoses.isPending || medications.isPending) return <p className="text-slate-600">Chargement des listes…</p>
+  const filledItems = values.items.filter((i) => !isEmptyItem(i))
+  const alertsOf = (item: ItemInput) => alerts.filter((a) => a.kind === 'ITEM' && filledItems[a.index - 1]?.key === item.key)
+  const filledCares = values.cares.filter((x) => !isEmptyCare(x))
+  const careAlerts = alerts.filter((a) => a.kind === 'CARE' && filledCares[a.index - 1])
+
+  function renew(past: PastPrescription) {
+    const { items, added, skipped } = renewItems(values.items, past)
+    onChange({ ...values, items, prescriptionInstructions: values.prescriptionInstructions || (past.instructions ?? '') })
+    setRenewed(added === 0 ? 'Ces médicaments sont déjà sur l’ordonnance.'
+      : `${added > 1 ? `${added} médicaments ajoutés` : '1 médicament ajouté'}${skipped > 0 ? `, ${skipped} non repris (déjà sur l’ordonnance, ou plus de 20 lignes)` : ''}. Relisez les doses et les durées.`)
+  }
 
   return (
     <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
@@ -146,19 +152,18 @@ export function ConsultationEditor({
       </Section>
 
       <Section title="Diagnostics">
-        <DiagnosisField label="Diagnostic principal" value={values.primary} options={diagOptions} onChange={(v) => set('primary', v)} />
+        <DiagnosisField label="Diagnostic principal" value={values.primary} onChange={(v) => set('primary', v)} />
         {values.secondary.map((d, i) => (
           <DiagnosisField
-            key={i}
+            key={d.key}
             label={`Diagnostic associé ${i + 1}`}
             value={d}
-            options={diagOptions}
             onChange={(v) => set('secondary', values.secondary.map((x, j) => (j === i ? v : x)))}
             onRemove={() => set('secondary', values.secondary.filter((_, j) => j !== i))}
           />
         ))}
         {values.secondary.length < 9 && (
-          <Button variant="dark" icon="plus" onClick={() => set('secondary', [...values.secondary, EMPTY_DIAGNOSIS])}>
+          <Button variant="dark" icon="plus" onClick={() => set('secondary', [...values.secondary, newDiagnosis()])}>
             Ajouter un diagnostic associé
           </Button>
         )}
@@ -167,25 +172,29 @@ export function ConsultationEditor({
       {withCares && (
         <Section title="Plan de traitement : soins à faire">
           <CaresFields cares={values.cares} facilityId={facilityId} showIssues={showCareIssues} onChange={(v) => set('cares', v)} />
+          <SafetyAlerts alerts={careAlerts} />
         </Section>
       )}
 
       <Section title="Ordonnance">
+        <PastPrescriptions patientId={patientId} onRenew={renew} />
+        {renewed && <p role="status" className="text-sm text-slate-800">{renewed}</p>}
+        {Object.entries(LISTS).map(([id, list]) => <datalist key={id} id={id}>{list.map((x) => <option key={x} value={x} />)}</datalist>)}
         {values.items.length === 0 && <p className="text-sm text-slate-600">Aucun médicament prescrit.</p>}
         <ol className="space-y-3">
           {values.items.map((item, i) => (
             <ItemFields
-              key={i}
+              key={item.key}
               index={i}
               value={item}
-              options={medOptions}
+              alerts={alertsOf(item)}
               onChange={(v) => set('items', values.items.map((x, j) => (j === i ? v : x)))}
               onRemove={() => set('items', values.items.filter((_, j) => j !== i))}
             />
           ))}
         </ol>
         {values.items.length < 20 && (
-          <Button variant="dark" icon="plus" onClick={() => set('items', [...values.items, EMPTY_ITEM])}>
+          <Button variant="dark" icon="plus" onClick={() => set('items', [...values.items, newItem()])}>
             Ajouter un médicament
           </Button>
         )}

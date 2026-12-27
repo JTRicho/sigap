@@ -12,9 +12,10 @@ import type { Patient } from '@/modules/patients/types'
 import * as vitalsService from '@/modules/vitals/services/vitalsService'
 import * as queueService from '@/modules/queue/services/queueService'
 import { fromDetail, toPayload } from './components/consultationForm'
+import * as referenceService from '@/core/references/referenceService'
 import * as consultationService from './services/consultationService'
 import * as careSheetService from './services/careSheetService'
-import { EMPTY_CARE, EMPTY_ITEM, FREE_TEXT, type CareBoardRow, type Consultation, type ConsultationDetail } from './types'
+import { EMPTY_CARE, newDiagnosis, newItem, type CareBoardRow, type Consultation, type ConsultationDetail, type PastPrescription } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -41,6 +42,7 @@ vi.mock('./services/careSheetService', () => ({
   listBoard: vi.fn(), listPatientCares: vi.fn(), listUnlinked: vi.fn().mockResolvedValue([]), recordSession: vi.fn(),
   markSessionError: vi.fn(), stopCare: vi.fn(),
 }))
+vi.mock('@/core/references/referenceService', () => ({ searchDiagnoses: vi.fn(), searchMedications: vi.fn() }))
 vi.mock('./services/consultationService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/consultationService')>()
   return {
@@ -50,6 +52,8 @@ vi.mock('./services/consultationService', async (importOriginal) => {
     listToday: vi.fn(),
     listDiagnoses: vi.fn(),
     listMedications: vi.fn(),
+    checkPrescription: vi.fn(),
+    listPastPrescriptions: vi.fn(),
     saveDraft: vi.fn(),
     signConsultation: vi.fn(),
     takeOver: vi.fn(),
@@ -64,6 +68,7 @@ const auth = vi.mocked(authService)
 const patients = vi.mocked(patientService)
 const queue = vi.mocked(queueService)
 const service = vi.mocked(consultationService)
+const references = vi.mocked(referenceService)
 
 const sheet = vi.mocked(careSheetService)
 const vitals = vi.mocked(vitalsService)
@@ -108,6 +113,7 @@ function detail(over: Partial<Consultation> = {}, rest: Partial<Omit<Consultatio
     diagnoses: [],
     prescription: null,
     cares: [],
+    safety: null,
     addenda: [],
     ...rest,
   }
@@ -154,6 +160,12 @@ function loginAs(user: UserContext) {
   auth.loadUserContext.mockResolvedValue(user)
 }
 
+/** Cherche dans un référentiel et choisit une ligne. */
+async function pick(field: HTMLElement, text: string, option: RegExp) {
+  await userEvent.type(field, text)
+  await userEvent.click(await screen.findByRole('option', { name: option }))
+}
+
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   render(<RouterProvider router={router} />)
@@ -164,8 +176,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   sessionStorage.clear()
   patients.getPatient.mockResolvedValue({ patient: PATIENT, contact: null })
-  service.listDiagnoses.mockResolvedValue(DIAGNOSES)
-  service.listMedications.mockResolvedValue(MEDICATIONS)
+  references.searchDiagnoses.mockResolvedValue(DIAGNOSES)
+  references.searchMedications.mockResolvedValue(MEDICATIONS)
+  service.checkPrescription.mockResolvedValue({ alerts: [], fingerprint: 'f0' })
+  service.listPastPrescriptions.mockResolvedValue([])
   service.getConsultation.mockResolvedValue(detail())
 })
 
@@ -173,10 +187,10 @@ describe('saisie → données envoyées', () => {
   it('ignore les lignes vides et distingue liste et texte libre', () => {
     const payload = toPayload({
       reason: ' Fièvre ', historyOfIllness: '', cares: [EMPTY_CARE], clinicalNotes: '', treatmentPlan: '', followUpDate: '',
-      primary: { diagnosisId: 'd-b54', freeText: '' },
-      secondary: [{ diagnosisId: FREE_TEXT, freeText: 'Suspicion de typhoïde' }, { diagnosisId: '', freeText: '' }],
-      items: [{ ...EMPTY_ITEM, medicationId: 'm-al', dosage: '4 cp' }, EMPTY_ITEM,
-              { ...EMPTY_ITEM, medicationId: FREE_TEXT, freeText: 'Sirop' }],
+      primary: { ...newDiagnosis(), diagnosisId: 'd-b54' },
+      secondary: [{ ...newDiagnosis(), freeText: 'Suspicion de typhoïde' }, newDiagnosis()],
+      items: [{ ...newItem(), medicationId: 'm-al', dosage: '4 cp' }, newItem(),
+              { ...newItem(), freeText: 'Sirop' }],
       prescriptionInstructions: '',
     })
     expect(payload).toEqual({
@@ -195,14 +209,14 @@ describe('saisie → données envoyées', () => {
     const values = fromDetail(detail())
     expect(toPayload({ ...values, prescriptionInstructions: 'À jeun' }).prescriptionInstructions).toBeNull()
     // Ligne laissée vide mais consignes visibles : envoyées, la base explique le refus.
-    expect(toPayload({ ...values, items: [EMPTY_ITEM], prescriptionInstructions: 'À jeun' }).prescriptionInstructions).toBe('À jeun')
+    expect(toPayload({ ...values, items: [newItem()], prescriptionInstructions: 'À jeun' }).prescriptionInstructions).toBe('À jeun')
   })
 
   it('relit une consultation enregistrée', () => {
     const values = fromDetail(detail({}, {
       diagnoses: [{ id: 'x', diagnosis_id: null, free_text: 'Toux', diagnosis_type: 'PRIMARY', diagnosis: null } as never],
     }))
-    expect(values.primary).toEqual({ diagnosisId: FREE_TEXT, freeText: 'Toux' })
+    expect(values.primary).toMatchObject({ diagnosisId: '', freeText: 'Toux' })
     expect(toPayload(values).diagnoses).toEqual([{ free_text: 'Toux', diagnosis_type: 'PRIMARY' }])
   })
 })
@@ -237,9 +251,9 @@ describe('consultation', () => {
     loginAs(MEDECIN)
     service.saveDraft.mockResolvedValue({ ...CONSULTATION, updated_at: '2026-12-13T09:05:00.654321+00:00' })
     renderAt('/consultations/c1')
-    await userEvent.selectOptions(await screen.findByLabelText('Diagnostic principal'), 'd-b54')
+    await pick(await screen.findByLabelText('Diagnostic principal'), 'palu', /B54/)
     await userEvent.click(screen.getByRole('button', { name: 'Ajouter un médicament' }))
-    await userEvent.selectOptions(screen.getByLabelText('Médicament 1'), 'm-al')
+    await pick(screen.getByLabelText('Médicament 1'), 'artém', /Artéméther/)
     await userEvent.type(screen.getByLabelText('Dose 1'), '4 comprimés')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
     await waitFor(() => expect(service.saveDraft).toHaveBeenCalledTimes(1))
@@ -276,7 +290,7 @@ describe('consultation', () => {
     expect(service.signConsultation).not.toHaveBeenCalled()
     expect(screen.getByText(/ne pourront plus être modifiées/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer : signer et terminer le passage' }))
-    await waitFor(() => expect(service.signConsultation).toHaveBeenCalledWith('c1', saved.updated_at, 't1'))
+    await waitFor(() => expect(service.signConsultation).toHaveBeenCalledWith('c1', saved.updated_at, 't1', undefined))
     await waitFor(() => expect(router.state.location.pathname).toBe('/file-attente'))
   })
 
@@ -295,7 +309,7 @@ describe('consultation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Signer sans terminer le passage' }))
     await userEvent.click(screen.getByRole('button', { name: 'Signer' }))
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer la signature' }))
-    await waitFor(() => expect(service.signConsultation).toHaveBeenLastCalledWith('c1', VERSION, undefined))
+    await waitFor(() => expect(service.signConsultation).toHaveBeenLastCalledWith('c1', VERSION, undefined, undefined))
   })
 
   it('conflit de version : propose de recharger', async () => {
@@ -514,7 +528,7 @@ describe('formulaire complet', () => {
     loginAs(MEDECIN)
     renderAt('/consultations/c1')
     await userEvent.click(await screen.findByRole('button', { name: 'Ajouter un médicament' }))
-    await userEvent.selectOptions(screen.getByLabelText('Médicament 1'), 'm-al')
+    await pick(screen.getByLabelText('Médicament 1'), 'artém', /Artéméther/)
     await userEvent.type(screen.getByLabelText('Dose 1'), '4 comprimés')
     await userEvent.click(screen.getByRole('button', { name: 'Voir l’ordonnance' }))
     const preview = screen.getByRole('dialog', { name: 'Aperçu de l’ordonnance' })
@@ -640,5 +654,95 @@ describe('feuille de soins', () => {
     await userEvent.type(screen.getByLabelText('Pourquoi arrêter ce soin'), 'Plaie fermée')
     await userEvent.click(screen.getByRole('button', { name: 'Arrêter le soin' }))
     await waitFor(() => expect(sheet.stopCare).toHaveBeenCalledWith(expect.objectContaining({ id: 'k1', updated_at: 'V7' }), 'Plaie fermée'))
+  })
+})
+
+describe('contrôle de l’ordonnance et renouvellement', () => {
+  const STRONG = {
+    kind: 'ITEM', index: 1, rule: 'ALL-01', type: 'ALLERGY', severity: 'STRONG', source: null,
+    message: 'Artéméther : allergie notée au dossier.',
+  } as const
+  const withItem = () => detail({}, { prescription: { ...SIGNED_DETAIL().prescription!, status: 'DRAFT' } })
+  const PAST: PastPrescription = {
+    id: 'rx0', consultation_id: 'c0', prescription_number: 'ORD-2026-000009', prescription_date: '2026-11-13T09:30:00Z',
+    instructions: 'Revenir à jeun', prescriberName: 'Dr Mensah',
+    items: [
+      { ...SIGNED_DETAIL().prescription!.items[0], medication: { name: 'Artéméther', form: '', strength: null, is_active: true } },
+      { ...SIGNED_DETAIL().prescription!.items[0], id: 'i2', medication_id: 'm-old', medication: { name: 'Ancien sirop', form: '', strength: null, is_active: false } },
+    ],
+  }
+
+  it('montre l’alerte sous le médicament et exige une raison avant de signer', async () => {
+    loginAs(MEDECIN)
+    service.getConsultation.mockResolvedValue(withItem())
+    service.checkPrescription.mockResolvedValue({ alerts: [STRONG], fingerprint: 'f1' })
+    service.saveDraft.mockResolvedValue(CONSULTATION)
+    service.signConsultation.mockResolvedValue({ ...CONSULTATION, status: 'SIGNED' })
+    renderAt('/consultations/c1')
+    expect(await screen.findByText(/allergie notée au dossier/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Signer' }))
+    const confirm = screen.getByRole('button', { name: 'Confirmer la signature' })
+    expect(confirm).toBeDisabled()
+    await userEvent.type(screen.getByLabelText(/Pourquoi prescrivez-vous malgré l’alerte/), 'Allergie écartée')
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await userEvent.click(confirm)
+    await waitFor(() => expect(service.signConsultation)
+      .toHaveBeenCalledWith('c1', VERSION, undefined, { reason: 'Allergie écartée', fingerprint: 'f1' }))
+  })
+
+  it('redemande la raison si une alerte apparaît au moment de signer', async () => {
+    loginAs(MEDECIN)
+    service.getConsultation.mockResolvedValue(withItem())
+    service.saveDraft.mockResolvedValue(CONSULTATION)
+    service.signConsultation.mockRejectedValueOnce(new ServiceError('Les alertes de l’ordonnance ont changé.', '22023', 'OVERRIDE_REASON'))
+    renderAt('/consultations/c1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Signer' }))
+    const confirm = screen.getByRole('button', { name: 'Confirmer la signature' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    service.checkPrescription.mockResolvedValue({ alerts: [STRONG], fingerprint: 'f2' })
+    await userEvent.click(confirm)
+    expect(await screen.findByLabelText(/Pourquoi prescrivez-vous malgré l’alerte/)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('ont changé')
+  })
+
+  it('dit quand le contrôle n’a pas pu être fait', async () => {
+    loginAs(MEDECIN)
+    service.getConsultation.mockResolvedValue(withItem())
+    service.checkPrescription.mockRejectedValue(new ServiceError('Vérifiez le réseau.'))
+    renderAt('/consultations/c1')
+    expect(await screen.findByText(/n’ont pas pu être vérifiées/, undefined, { timeout: 5000 })).toBeInTheDocument()
+  })
+
+  it('n’enregistre pas un médicament tapé mais pas choisi', async () => {
+    loginAs(MEDECIN)
+    renderAt('/consultations/c1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter un médicament' }))
+    await userEvent.type(screen.getByLabelText('Médicament 1'), 'amox')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
+    expect(await screen.findByText(/« amox » n’est pas encore choisi/)).toBeInTheDocument()
+    expect(service.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('renouvelle une ordonnance en un clic, sans doublon', async () => {
+    loginAs(MEDECIN)
+    service.listPastPrescriptions.mockResolvedValue([PAST])
+    renderAt('/consultations/c1')
+    await userEvent.click(await screen.findByRole('button', { name: /Renouveler l’ordonnance du/ }))
+    expect(screen.getByText(/2 médicaments ajoutés/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Dose 1')).toHaveValue('4 comprimés')
+    // Retiré du référentiel : repris en clair.
+    expect(screen.getByRole('group', { name: 'Médicament 2' })).toHaveTextContent('Ancien sirop(écrit en clair)')
+    expect(screen.getByLabelText('Consignes de l’ordonnance')).toHaveValue('Revenir à jeun')
+    await userEvent.click(screen.getByRole('button', { name: /Renouveler l’ordonnance du/ }))
+    expect(screen.getByText('Ces médicaments sont déjà sur l’ordonnance.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Dose 3')).not.toBeInTheDocument()
+  })
+
+  it('montre la raison sur la consultation signée', async () => {
+    loginAs(MEDECIN)
+    service.getConsultation.mockResolvedValue({ ...SIGNED_DETAIL(), safety: { alerts: [STRONG], override_reason: 'Allergie écartée' } })
+    renderAt('/consultations/c1')
+    expect(await screen.findByText('Prescrit malgré une alerte')).toBeInTheDocument()
+    expect(screen.getByText('Allergie écartée')).toBeInTheDocument()
   })
 })

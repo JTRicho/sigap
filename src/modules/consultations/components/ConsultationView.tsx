@@ -3,6 +3,7 @@ import { formatDate, formatDayTime } from '@/core/format/dates'
 import type { ConsultationDetail } from '../types'
 import { CARE_LABELS } from '@/modules/hospitalization/components/careDisplay'
 import { careText, rhythmText } from './careSheetDisplay'
+import { SafetyAlerts } from './SafetyAlerts'
 import { diagnosisLabel, medicationLabel, posology } from './consultationForm'
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
@@ -91,6 +92,12 @@ export function ConsultationView({ detail }: { detail: ConsultationDetail }) {
           </>
         )}
       </Block>
+      {detail.safety?.override_reason && (
+        <Block title="Prescrit malgré une alerte">
+          <SafetyAlerts alerts={detail.safety.alerts.filter((a) => a.severity === 'STRONG')} />
+          <p><span className="font-semibold">Raison du médecin :</span> {detail.safety.override_reason}</p>
+        </Block>
+      )}
       <Block title="Conduite à tenir">
         {c.treatment_plan ? <p className="whitespace-pre-line">{c.treatment_plan}</p> : empty}
         {c.follow_up_date && <p className="text-sm text-slate-700">Contrôle prévu le {formatDate(c.follow_up_date)}.</p>}
