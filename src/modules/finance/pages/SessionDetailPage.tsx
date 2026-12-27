@@ -101,7 +101,7 @@ function PaymentsTable({ session, payments, onNotice }: {
       <tbody className="divide-y divide-slate-100">
         {list.map((p) => {
           // Caisse clôturée : l'argent ne peut plus sortir de ce tiroir, un caissier à caisse ouverte rembourse.
-          const refundable = canCancel && session.status !== 'OPEN' && p.status === 'COMPLETED' && !p.invoice_cancelled
+          const refundable = canCancel && session.status !== 'OPEN' && p.status === 'COMPLETED' && !p.invoice_cancelled && !p.refund_ordered
           const cancellable = canCancel && session.status === 'OPEN' && p.status === 'COMPLETED' && p.invoice_id !== null
           return [
             <tr key={p.id} className={p.status === 'CANCELLED' ? 'text-slate-500' : ''}>
@@ -120,6 +120,7 @@ function PaymentsTable({ session, payments, onNotice }: {
               </td>
               <td className="py-1.5 pr-3">
                 {p.invoice_cancelled && p.status === 'COMPLETED' && <span className="mr-1 text-xs">Remboursée</span>}
+                {p.refund_ordered && <span className="mr-1 text-xs">Remboursement ordonné</span>}
                 {!p.invoice_id && <>Avance <span className="font-mono">{p.payment_number}</span></>}
                 {p.invoice_id && (
                   <Link to={`/caisse/recu/${p.invoice_id}?retour=/finances/sessions/${session.id}`} className="font-mono text-(--mod) underline">

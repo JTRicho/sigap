@@ -92,10 +92,10 @@ const OPEN = session({})
 const PAYMENTS: SessionPayment[] = [
   { id: 'y1', payment_number: 'PAY-2026-000004', amount: 5000, status: 'COMPLETED', paid_at: '2026-12-13T08:00:00Z',
     received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null, method_name: 'Espèces', method_type: 'CASH', patient_name: 'HOUNKPÈ Afi', invoice_id: 'i4',
-    invoice_number: 'FAC-2026-000004', invoice_cancelled: false },
+    invoice_number: 'FAC-2026-000004', invoice_cancelled: false, refund_ordered: false },
   { id: 'y2', payment_number: 'PAY-2026-000005', amount: 3000, status: 'COMPLETED', paid_at: '2026-12-13T08:10:00Z',
     received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null, method_name: 'MTN Mobile Money', method_type: 'MOBILE_MONEY', patient_name: 'ADJOVI Paul',
-    invoice_id: 'i5', invoice_number: 'FAC-2026-000005', invoice_cancelled: false },
+    invoice_id: 'i5', invoice_number: 'FAC-2026-000005', invoice_cancelled: false, refund_ordered: false },
 ]
 
 function item(id: string, code: string, name: string, price: number, active = true): CatalogItem {

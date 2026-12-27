@@ -15,6 +15,7 @@ import { installmentError } from '../components/paymentDraft'
 import { WaiverFields } from '../components/WaiverFields'
 import { WAIVER_REASON_LABELS, WAIVER_STATUS_LABELS, waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
 import {
+  useForfaitsToComplete,
   useInvoiceDue,
   useMyOpenSession,
   usePayInvoiceBalance,
@@ -213,6 +214,9 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
   const withdraw = useWithdrawWaiver()
   const canCash = useCan('payment.create')
   const [asking, setAsking] = useState(false)
+  // Forfait payé en partie dont l'intervention est annulée : le caissier ne lit pas les interventions, la liste le lui dit.
+  const partly = useForfaitsToComplete(due.invoice.surgery_id && canCash ? due.invoice.facility_id : '')
+  const surgeryCancelled = partly.data?.some((f) => f.invoice_id === due.invoice.id && f.surgery_cancelled) ?? false
   const pending = due.waivers.find((w) => w.status === 'REQUESTED')
 
   if (due.invoice.status === 'CANCELLED') {
@@ -270,10 +274,10 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
     )
   }
   if (!canCash) return <p className="text-slate-700">Le reste sera encaissé par la caisse.</p>
-  if (due.surgeryCancelled) {
+  if (surgeryCancelled) {
     return (
       <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
-        <strong>Intervention annulée : n’encaissez rien.</strong> {due.amountPaid > 0 ? 'Le directeur financier doit faire rembourser ce qui a été versé.' : 'Demandez au directeur financier d’annuler la facture.'}
+        <strong>Intervention annulée : n’encaissez rien.</strong> Le directeur financier doit faire rembourser ce qui a été versé.
       </p>
     )
   }

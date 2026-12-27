@@ -156,6 +156,7 @@ reset role;
 savepoint annulee;
 update public.surgeries set status = 'CANCELLED', cancel_reason = 'Reportée', cancelled_at = now(), cancelled_by = '00000000-0000-4000-8000-000000001006' where id = (pg_temp.surg('ADJOVI')).id;
 set local role authenticated;
+select throws_like($$select public.pay_invoice_balance((pg_temp.inv('ADJOVI')).id, pg_temp.mode('CASH'), 120000)$$, 'Cette intervention a été annulée%', 'on n''encaisse plus');
 select is((select surgery_cancelled from public.forfaits_to_complete(pg_temp.fac()) where patient_id = pg_temp.pid('ADJOVI')), true, 'intervention annulée : la caisse sait qu''il n''y a rien à encaisser');
 select pg_temp.login(9);
 select is((select t ->> 'value' from jsonb_array_elements(public.dashboard(pg_temp.fac(), 'DIRECTEUR_FINANCIER') -> 'tasks') t where t ->> 'key' = 'refunds_to_order'), '1', 'et le directeur financier la voit à son tableau de bord');

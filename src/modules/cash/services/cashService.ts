@@ -88,7 +88,7 @@ type PaymentRow = {
   canceller: { display_name: string } | null
   method: { name: string; method_type: string } | null
   patient: { last_name: string; first_name: string } | null
-  allocations: { status: string; invoice: { id: string; invoice_number: string; status: string } | null }[]
+  allocations: { status: string; invoice: { id: string; invoice_number: string; status: string; refunds: { status: string }[] } | null }[]
 }
 
 /** Encaissements d'une session, du plus récent au plus ancien. */
@@ -99,7 +99,7 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
              canceller:profiles!payments_cancelled_by_fkey(display_name),
              method:payment_methods(name, method_type),
              patient:patients(last_name, first_name),
-             allocations:payment_allocations(status, invoice:invoices(id, invoice_number, status))`)
+             allocations:payment_allocations(status, invoice:invoices(id, invoice_number, status, refunds(status)))`)
     .eq('cash_session_id', sessionId)
     .order('paid_at', { ascending: false })
   if (error) throw toServiceError(error)
@@ -121,6 +121,7 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
     invoice_id: invoice?.id ?? null,
     invoice_number: invoice?.invoice_number ?? null,
     invoice_cancelled: invoice?.status === 'CANCELLED',
+    refund_ordered: invoice?.refunds.some((r) => r.status === 'ORDERED') ?? false,
     }
   })
 }
@@ -427,7 +428,6 @@ type InvoiceDueRow = Invoice & InsurerEmbed & {
   items: InvoiceItem[]
   patient: Receipt['patient']
   waivers: WaiverRow[]
-  surgery: { status: string } | null
 }
 
 /** Facture, lignes, reste à payer et dispenses (null si introuvable ou non visible). */
@@ -437,7 +437,7 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
       .from('invoices')
       .select(`*, items:invoice_items(*),
                patient:patients(last_name, first_name, middle_name, patient_number, status),
-               waivers:invoice_waivers(${WAIVER_SELECT}), surgery:surgeries(status), ${INSURER_SELECT}`)
+               waivers:invoice_waivers(${WAIVER_SELECT}), ${INSURER_SELECT}`)
       .eq('id', invoiceId)
       .maybeSingle(),
     getSupabase().from('invoice_balances').select('amount_paid, amount_waived, balance_due').eq('invoice_id', invoiceId).maybeSingle(),
@@ -445,7 +445,7 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
   if (invoiceRes.error) throw toServiceError(invoiceRes.error)
   if (balanceRes.error) throw toServiceError(balanceRes.error)
   if (!invoiceRes.data || !balanceRes.data) return null
-  const { items, patient, waivers, surgery, insurer, card, ...invoice } = invoiceRes.data as unknown as InvoiceDueRow
+  const { items, patient, waivers, insurer, card, ...invoice } = invoiceRes.data as unknown as InvoiceDueRow
   return {
     insurer: toInsurer({ insurer, card }),
     invoice,
@@ -454,7 +454,6 @@ export async function getInvoiceDue(invoiceId: string): Promise<InvoiceDue | nul
     amountPaid: balanceRes.data.amount_paid ?? 0,
     amountWaived: balanceRes.data.amount_waived ?? 0,
     balanceDue: balanceRes.data.balance_due ?? 0,
-    surgeryCancelled: surgery?.status === 'CANCELLED',
     waivers: waivers.map(toWaiver).sort((a, b) => b.requested_at.localeCompare(a.requested_at)),
   }
 }
@@ -778,7 +777,7 @@ export async function getAdvance(paymentId: string): Promise<AdvanceReceipt | nu
     .from('payments')
     .select(`payment_number, status, amount, amount_received, change_given, reference, paid_at,
              method:payment_methods(name), patient:patients(last_name, first_name, middle_name, patient_number),
-             delivery:deliveries!payments_advance_delivery(delivery_number), receiver:profiles!payments_received_by_fkey(display_name)`)
+             receiver:profiles!payments_received_by_fkey(display_name)`)
     .eq('id', paymentId)
     .not('advance_delivery_id', 'is', null)
     .maybeSingle()
@@ -786,11 +785,11 @@ export async function getAdvance(paymentId: string): Promise<AdvanceReceipt | nu
   if (!data) return null
   const row = data as unknown as {
     payment_number: string; status: string; amount: number; amount_received: number | null; change_given: number | null; reference: string | null; paid_at: string
-    method: { name: string } | null; patient: AdvanceReceipt['patient']; delivery: { delivery_number: string } | null; receiver: { display_name: string } | null
+    method: { name: string } | null; patient: AdvanceReceipt['patient']; receiver: { display_name: string } | null
   }
   return {
     number: row.payment_number, status: row.status, amount: row.amount, amountReceived: row.amount_received, changeGiven: row.change_given,
-    methodName: row.method?.name ?? '', reference: row.reference, paidAt: row.paid_at, deliveryNumber: row.delivery?.delivery_number ?? '',
+    methodName: row.method?.name ?? '', reference: row.reference, paidAt: row.paid_at,
     patient: row.patient, receivedByName: row.receiver?.display_name ?? '',
   }
 }

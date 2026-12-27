@@ -30,7 +30,6 @@ export function AdvanceReceiptPage() {
               <dt className="text-slate-600">Avance</dt><dd className="font-mono">{a.number}</dd>
               <dt className="text-slate-600">Date</dt><dd>{formatDayTime(a.paidAt)}</dd>
               <dt className="text-slate-600">Patiente</dt><dd>{patientFullName(a.patient)} · <span className="font-mono">{a.patient.patient_number}</span></dd>
-              <dt className="text-slate-600">Admission</dt><dd className="font-mono">{a.deliveryNumber}</dd>
               <dt className="text-slate-600">Payé par</dt><dd>{a.methodName}{a.reference ? ` (réf. ${a.reference})` : ''}</dd>
               <dt className="font-semibold">Montant versé</dt><dd className="font-mono text-base font-semibold">{formatFcfa(a.amount)}</dd>
               {a.amountReceived !== null && (

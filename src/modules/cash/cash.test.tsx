@@ -193,10 +193,10 @@ describe('session de caisse', () => {
     service.listSessionPayments.mockResolvedValue([
       { id: 'y1', payment_number: 'PAY-2026-000001', amount: 7000, status: 'COMPLETED', paid_at: '2026-12-13T08:00:00Z', received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null,
         method_name: 'Espèces', method_type: 'CASH', patient_name: 'DOSSOU Jean-Marc', invoice_id: 'i1',
-        invoice_number: 'FAC-2026-000001', invoice_cancelled: false },
+        invoice_number: 'FAC-2026-000001', invoice_cancelled: false, refund_ordered: false },
       { id: 'y2', payment_number: 'PAY-2026-000002', amount: 3000, status: 'COMPLETED', paid_at: '2026-12-13T08:10:00Z', received_by: 'u-caisse', cancel_reason: null, cancelled_by_name: null,
         method_name: 'MTN Mobile Money', method_type: 'MOBILE_MONEY', patient_name: 'AGOSSOU Rachidatou', invoice_id: 'i2',
-        invoice_number: 'FAC-2026-000002', invoice_cancelled: false },
+        invoice_number: 'FAC-2026-000002', invoice_cancelled: false, refund_ordered: false },
     ])
     service.closeSession.mockResolvedValue({ ...SESSION, status: 'CLOSED', cash_difference: -500 })
     renderAt('/caisse')
@@ -516,7 +516,7 @@ function due(over: Partial<InvoiceDue> = {}, status = 'ISSUED'): InvoiceDue {
                total_amount: 5000, tax_amount: 0 } as InvoiceDue['invoice'],
     items: [{ id: 'l1', line_number: 1, description: 'Consultation générale', quantity: 1, line_total: 5000 }] as InvoiceDue['items'],
     patient: { last_name: 'DOSSOU', first_name: 'Jean-Marc', middle_name: null, patient_number: 'PAT-2026-000002' },
-    amountPaid: 0, amountWaived: 0, balanceDue: 5000, waivers: [waiver()], surgeryCancelled: false, ...over,
+    amountPaid: 0, amountWaived: 0, balanceDue: 5000, waivers: [waiver()], ...over,
   }
 }
 

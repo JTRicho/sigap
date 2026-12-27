@@ -34,6 +34,8 @@ export interface SessionPayment {
   invoice_number: string | null
   /** Facture annulée ou déjà remboursée : plus rien à rendre. */
   invoice_cancelled: boolean
+  /** Le directeur financier a déjà ordonné le remboursement. */
+  refund_ordered: boolean
 }
 
 /** Ligne en préparation à l'écran (avant encaissement). */
@@ -127,7 +129,6 @@ export interface AdvanceReceipt {
   methodName: string
   reference: string | null
   paidAt: string
-  deliveryNumber: string
   patient: { last_name: string; first_name: string; middle_name: string | null; patient_number: string }
   receivedByName: string
 }
@@ -179,8 +180,6 @@ export interface InvoiceDue {
   amountWaived: number
   balanceDue: number
   waivers: Waiver[]
-  /** L'intervention du forfait a été annulée : rien à encaisser. */
-  surgeryCancelled: boolean
 }
 
 /** Réponse de pay_invoice_balance. */

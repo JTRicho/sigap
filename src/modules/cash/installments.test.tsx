@@ -257,7 +257,7 @@ describe('reçu d’avance', () => {
   it('montre la somme à déduire du forfait', async () => {
     loginAs(CAISSIER)
     service.getAdvance.mockResolvedValue({ number: 'PAY-9', status: 'COMPLETED', amount: 10000, amountReceived: 10000, changeGiven: 0, methodName: 'Espèces', reference: null,
-      paidAt: '2026-12-13T09:00:00Z', deliveryNumber: 'ACC-1', patient: { last_name: 'HOUNKPÈ', first_name: 'Aïcha', middle_name: null, patient_number: 'PAT-2' }, receivedByName: 'Bénédicte' })
+      paidAt: '2026-12-13T09:00:00Z', patient: { last_name: 'HOUNKPÈ', first_name: 'Aïcha', middle_name: null, patient_number: 'PAT-2' }, receivedByName: 'Bénédicte' })
     renderAt('/caisse/avances/y9')
     expect(await screen.findByText('À déduire du forfait d’accouchement')).toBeInTheDocument()
     expect(flat(screen.getByText('Montant versé').nextElementSibling)).toBe('10 000 FCFA')
