@@ -113,6 +113,44 @@ select throws_like($$select pg_temp.take('HOUNSOU')$$, 'La facture n''est pas r�
 reset role;
 rollback to examens;
 
+-- Articles de soins : ce qui est remis est dû, ce qui est seulement validé ne l'est pas.
+update public.patients set status = 'ACTIVE' where last_name = 'HOUNSOU';
+create function pg_temp.req() returns public.pharmacy_requests language sql security definer as $$
+  select * from public.pharmacy_requests where request_id = 'c0000000-0000-4000-8000-000000000490'
+$$;
+create function pg_temp.line() returns uuid language sql security definer as $$
+  select i.id from public.pharmacy_request_items i where i.request_id = (pg_temp.req()).id
+$$;
+create function pg_temp.prod() returns uuid language sql security definer as $$ select id from public.pharmacy_products where code = 'PARA-500' $$;
+create function pg_temp.svc() returns uuid language sql security definer as $$ select id from public.services where code = 'CONS' and facility_id = pg_temp.fac() $$;
+grant execute on function pg_temp.req(), pg_temp.line(), pg_temp.prod(), pg_temp.svc() to authenticated;
+set local role authenticated;
+select pg_temp.login(9);
+select public.set_pharmacy_product_price(pg_temp.prod(), 50);
+select pg_temp.login(16);
+select public.submit_pharmacy_request(pg_temp.fac(), pg_temp.svc(), 'Soins de la plaie',
+  jsonb_build_array(jsonb_build_object('product_id', pg_temp.prod(), 'quantity', 10)),
+  'URGENT', pg_temp.pid('HOUNSOU'), p_request_id => 'c0000000-0000-4000-8000-000000000490');
+select pg_temp.login(15);
+select public.review_pharmacy_request((pg_temp.req()).id, 'APPROVE', (pg_temp.req()).updated_at,
+  jsonb_build_array(jsonb_build_object('item_id', pg_temp.line(), 'quantity', 10)));
+reset role;
+select is(app.patient_unbilled(pg_temp.pid('HOUNSOU')), '{}'::text[], 'articles validés, pas remis : pas dus');
+set local role authenticated;
+select public.serve_pharmacy_request((pg_temp.req()).id,
+  jsonb_build_array(jsonb_build_object('item_id', pg_temp.line(), 'quantity', 10)), '00000000-0000-4000-8000-000000001016');
+reset role;
+update public.patients set status = 'DECEASED' where last_name = 'HOUNSOU';
+select is(app.patient_unbilled(pg_temp.pid('HOUNSOU')), array['articles de soins'], 'articles remis, pas facturés : dus');
+set local role authenticated;
+select pg_temp.login(2);
+select throws_like($$select pg_temp.take('HOUNSOU')$$, 'La facture n''est pas réglée%', 'le retrait est bloqué');
+select pg_temp.login(4);
+select lives_ok($$select public.bill_care_supplies((pg_temp.req()).id, pg_temp.mode('CASH'), 500)$$, 'la caisse encaisse les articles');
+select is(pg_temp.st('HOUNSOU') ->> 'to_settle', 'false', 'articles payés : plus rien ne bloque');
+reset role;
+rollback to examens;
+
 -- Venue urgente : le médecin a consulté avant le passage en caisse.
 insert into public.encounters (organization_id, facility_id, patient_id, encounter_number, arrival_date, daily_number, priority)
 select organization_id, pg_temp.fac(), id, 'VEN-TEST-1', current_date, 999, 'URGENT' from public.patients where last_name = 'HOUNSOU';
