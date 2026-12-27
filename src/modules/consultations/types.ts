@@ -29,7 +29,7 @@ export type SheetCare = ConsultationCare & {
 }
 /** Un soin qui reste à faire, tous patients confondus. */
 export type CareBoardRow = Omit<Database['public']['Functions']['consultation_care_board']['Returns'][number],
-  'care_type' | 'product_id' | 'dose' | 'route' | 'instructions' | 'interval_hours' | 'last_done_at' | 'last_not_done_at' | 'last_not_done_reason'> & {
+  'care_type' | 'product_id' | 'dose' | 'route' | 'instructions' | 'interval_hours' | 'last_done_at' | 'phone' | 'ward_name' | 'last_not_done_at' | 'last_not_done_reason'> & {
   care_type: CareType
   product_id: string | null
   dose: string | null
@@ -39,6 +39,9 @@ export type CareBoardRow = Omit<Database['public']['Functions']['consultation_ca
   last_done_at: string | null
   last_not_done_at: string | null
   last_not_done_reason: string | null
+  phone: string | null
+  /** Service où le patient est hospitalisé, sinon null. */
+  ward_name: string | null
 }
 export type Addendum = AddendumRow & { author_name: string | null }
 
@@ -111,6 +114,8 @@ export interface CareInput {
   sessions: string
   /** Heures entre deux séances ; vide pour un soin fait une fois. */
   interval: string
+  /** Jour de la première séance ; vide : dès la signature. */
+  startsOn: string
 }
 
 export interface ConsultationFormValues {
@@ -130,7 +135,7 @@ export interface ConsultationFormValues {
 export const FREE_TEXT = '__free'
 
 export const EMPTY_DIAGNOSIS: DiagnosisInput = { diagnosisId: '', freeText: '' }
-export const EMPTY_CARE: CareInput = { what: NO_CARE, instructions: '', sessions: '1', interval: '' }
+export const EMPTY_CARE: CareInput = { what: NO_CARE, instructions: '', sessions: '1', interval: '', startsOn: '' }
 export const EMPTY_ITEM: ItemInput = {
   medicationId: '', freeText: '', dosage: '', frequency: '', route: '', duration: '', quantity: '', instructions: '',
 }

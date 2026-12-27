@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(65);
+select plan(82);
 
 create function pg_temp.login(p_n integer) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-4000-8000-00000000' || lpad((1000 + p_n)::text, 4, '0'),
@@ -85,6 +85,13 @@ select lives_ok($$select pg_temp.save('DOSSOU', '[
   {"care_type": "OTHER", "label": "Lavage de nez", "instructions": "Sérum physiologique", "sessions_planned": 1, "interval_hours": 24}]',
   ' Fièvre depuis 3 jours ')$$, 'plan de soins enregistré');
 select is((pg_temp.cons('DOSSOU')).history_of_illness, 'Fièvre depuis 3 jours', 'histoire de la maladie enregistrée');
+select lives_ok($$select public.save_consultation_draft((pg_temp.cons('DOSSOU')).id, (pg_temp.cons('DOSSOU')).updated_at, p_reason => 'Fièvre',
+  p_diagnoses => '[{"free_text": "Paludisme", "diagnosis_type": "PRIMARY"}]')$$, 'ancien écran : ni histoire ni soins envoyés');
+select is((pg_temp.cons('DOSSOU')).history_of_illness, 'Fièvre depuis 3 jours', 'l''histoire n''est pas effacée');
+select throws_ok($$select pg_temp.save('DOSSOU', '[{"care_type": "OTHER", "label": "x", "sessions_planned": 1, "starts_on": "2026-02-31"}]')$$, '22023',
+                 'Date de la première séance invalide.', 'date invalide');
+select throws_ok($$select pg_temp.save('DOSSOU', jsonb_build_array(jsonb_build_object('care_type', 'OTHER', 'label', 'x', 'sessions_planned', 1, 'starts_on', current_date + 400)))$$,
+                 '22023', 'La première séance doit être dans l''année.', 'date trop lointaine');
 select is((pg_temp.care('Lavage de nez')).interval_hours, null, 'une seule fois : pas de rythme');
 select is((pg_temp.care('Artésunate')).status, 'PLANNED', 'pas encore à faire');
 select lives_ok($$select pg_temp.save('DOSSOU', null, 'Fièvre')$$, 'brouillon enregistré sans parler des soins');
@@ -112,7 +119,7 @@ select throws_ok($$insert into public.consultation_care_sessions (organization_i
                    select organization_id, facility_id, id, 'DONE', now(), auth.uid() from public.consultation_cares limit 1$$, '42501', null,
                  'pas d''écriture directe');
 select throws_ok($$select public.stop_consultation_care((pg_temp.care('Lavage de nez')).id, (pg_temp.care('Lavage de nez')).updated_at, 'x')$$,
-                 '42501', 'Seul un médecin arrête un soin prescrit.', 'l''infirmier n''arrête pas un soin');
+                 '42501', 'Seul un médecin ou une sage-femme arrête un soin prescrit.', 'l''infirmier n''arrête pas un soin');
 
 -- Feuille de soins
 select is((select count(*)::int from public.consultation_care_board(pg_temp.fac())), 3, 'trois soins à faire');
@@ -183,6 +190,19 @@ select is((select count(*)::int from public.consultation_unlinked_administration
 select lives_ok($$select public.mark_consultation_care_error((pg_temp.sess('Artésunate')).id, (pg_temp.sess('Artésunate')).updated_at, 'Erreur')$$, 'séance erronée');
 select is((select count(*)::int from public.pharmacy_administrations where patient_id = pg_temp.pid('DOSSOU') and status = 'RECORDED'), 0, 'produit rendu');
 
+-- Un médicament utilisé pour un pansement s'explique, et compte dans les doses données
+select throws_like($$select pg_temp.done('Pansement du genou', null, null, null, null,
+  jsonb_build_array(jsonb_build_object('item_id', (select v from t where k = 'C'), 'quantity', 1)))$$,
+  '%un médicament qui n''est pas prescrit pour ce soin est utilisé (%', 'médicament sur un pansement : à expliquer');
+select lives_ok($$select pg_temp.done('Pansement du genou', null, null, 'Erreur de préparation', null,
+  jsonb_build_array(jsonb_build_object('item_id', (select v from t where k = 'C'), 'quantity', 1)))$$, 'noté avec une explication');
+select throws_like($$select pg_temp.done('Artésunate', '120 mg', 'PATIENT')$$, '%moins d''une heure%', 'la dose donnée avec le pansement compte');
+select throws_like($$select public.record_consultation_care((pg_temp.care('Pansement du genou')).id, 'DONE', p_products =>
+  jsonb_build_array(jsonb_build_object('item_id', (select v from t where k = 'C'), 'quantity', 1)))$$, '%le produit utilisé a déjà été donné%', 'et dans l''autre sens');
+select lives_ok($$select public.mark_consultation_care_error((pg_temp.sess('Pansement du genou')).id, (pg_temp.sess('Pansement du genou')).updated_at, 'Motif clinique')$$, 'séance erronée');
+select is((select count(*)::int from public.pharmacy_administrations where patient_id = pg_temp.pid('DOSSOU') and error_reason like '%clinique%'), 0,
+          'le motif clinique ne sort pas de la feuille de soins');
+
 -- Arrêt par le médecin
 select pg_temp.login(5);
 select throws_ok($$select public.stop_consultation_care((pg_temp.care('Pansement du genou')).id, (pg_temp.care('Pansement du genou')).updated_at, null)$$,
@@ -192,6 +212,22 @@ select pg_temp.login(16);
 select is((select count(*)::int from public.consultation_care_board(pg_temp.fac())), 1, 'il quitte la feuille de soins');
 select throws_ok($$select pg_temp.done('Pansement du genou')$$, '22023',
                  'Le médecin a arrêté ce soin. S''il a été fait avant, indiquez l''heure.', 'soin arrêté : heure demandée');
+
+-- Première séance plus tard, et urgences
+select pg_temp.login(5);
+select lives_ok($$select public.complete_ticket(pg_temp.tid('DOSSOU'))$$, 'passage terminé');
+select lives_ok($$select pg_temp.arrive('TOSSOU')$$, 'autre consultation');
+select lives_ok($$select pg_temp.save('TOSSOU', jsonb_build_array(jsonb_build_object('care_type', 'OTHER', 'label', 'Retrait des fils', 'sessions_planned', 1,
+                                                                                    'starts_on', current_date + 10)))$$, 'soin dans dix jours');
+select lives_ok($$select pg_temp.sign('TOSSOU')$$, 'signée');
+select pg_temp.login(16);
+select ok((select due_at > now() + interval '8 days' from public.consultation_care_board(pg_temp.fac()) where label = 'Retrait des fils'), 'prévu dans dix jours');
+
+select pg_temp.login(17);
+select lives_ok($$select public.register_emergency_arrival(pg_temp.pid('ADJOVI'), pg_temp.fac(), 'Chute', 'WALK_IN');
+                  select public.start_emergency_care(v.id, v.updated_at) from public.emergency_visits v where v.patient_id = pg_temp.pid('ADJOVI')$$, 'passage aux urgences');
+select throws_ok($$select pg_temp.save('ADJOVI', '[{"care_type": "OTHER", "label": "x", "sessions_planned": 1}]')$$, '22023',
+                 'Ce patient est aux urgences : prescrivez ses soins dans le dossier des urgences.', 'aux urgences : pas de plan de soins ici');
 
 -- Rien ne s'efface
 reset role;

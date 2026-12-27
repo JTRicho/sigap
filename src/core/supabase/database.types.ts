@@ -1765,14 +1765,14 @@ isOneToOne: false
                   ]
                 },"consultation_cares": {
                   Row: {
-                    "activated_at": string | null,"care_type": string,"consultation_id": string,"created_at": string,"created_by": string | null,"dose": string | null,"facility_id": string,"id": string,"instructions": string | null,"interval_hours": number | null,"label": string,"ordered_by": string,"organization_id": string,"patient_id": string,"position": number,"product_id": string | null,"route": string | null,"sessions_planned": number,"status": string,"stop_reason": string | null,"stopped_at": string | null,"stopped_by": string | null,"updated_at": string,"updated_by": string | null
+                    "activated_at": string | null,"care_type": string,"consultation_id": string,"created_at": string,"created_by": string | null,"dose": string | null,"facility_id": string,"id": string,"instructions": string | null,"interval_hours": number | null,"label": string,"ordered_by": string,"organization_id": string,"patient_id": string,"position": number,"product_id": string | null,"route": string | null,"sessions_planned": number,"starts_on": string | null,"status": string,"stop_reason": string | null,"stopped_at": string | null,"stopped_by": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "activated_at"?: string | null,"care_type": string,"consultation_id": string,"created_at"?: string,"created_by"?: string | null,"dose"?: string | null,"facility_id": string,"id"?: string,"instructions"?: string | null,"interval_hours"?: number | null,"label": string,"ordered_by": string,"organization_id": string,"patient_id": string,"position": number,"product_id"?: string | null,"route"?: string | null,"sessions_planned"?: number,"status"?: string,"stop_reason"?: string | null,"stopped_at"?: string | null,"stopped_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "activated_at"?: string | null,"care_type": string,"consultation_id": string,"created_at"?: string,"created_by"?: string | null,"dose"?: string | null,"facility_id": string,"id"?: string,"instructions"?: string | null,"interval_hours"?: number | null,"label": string,"ordered_by": string,"organization_id": string,"patient_id": string,"position": number,"product_id"?: string | null,"route"?: string | null,"sessions_planned"?: number,"starts_on"?: string | null,"status"?: string,"stop_reason"?: string | null,"stopped_at"?: string | null,"stopped_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "activated_at"?: string | null,"care_type"?: string,"consultation_id"?: string,"created_at"?: string,"created_by"?: string | null,"dose"?: string | null,"facility_id"?: string,"id"?: string,"instructions"?: string | null,"interval_hours"?: number | null,"label"?: string,"ordered_by"?: string,"organization_id"?: string,"patient_id"?: string,"position"?: number,"product_id"?: string | null,"route"?: string | null,"sessions_planned"?: number,"status"?: string,"stop_reason"?: string | null,"stopped_at"?: string | null,"stopped_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "activated_at"?: string | null,"care_type"?: string,"consultation_id"?: string,"created_at"?: string,"created_by"?: string | null,"dose"?: string | null,"facility_id"?: string,"id"?: string,"instructions"?: string | null,"interval_hours"?: number | null,"label"?: string,"ordered_by"?: string,"organization_id"?: string,"patient_id"?: string,"position"?: number,"product_id"?: string | null,"route"?: string | null,"sessions_planned"?: number,"starts_on"?: string | null,"status"?: string,"stop_reason"?: string | null,"stopped_at"?: string | null,"stopped_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -7449,6 +7449,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "vital_signs_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
     }
                   ]
                 }
@@ -9572,7 +9578,7 @@ isOneToOne: false
                            },
 "consultation_care_board":
 { Args: { "p_facility_id": string }; Returns: {
-              "activated_at": string,"birth_date": string,"care_id": string,"care_type": string,"consultation_id": string,"doctor_name": string,"dose": string,"due_at": string,"first_name": string,"gender": string,"instructions": string,"interval_hours": number,"label": string,"last_done_at": string,"last_name": string,"last_not_done_at": string,"last_not_done_reason": string,"patient_id": string,"patient_number": string,"product_id": string,"route": string,"sessions_done": number,"sessions_planned": number
+              "activated_at": string,"birth_date": string,"care_id": string,"care_type": string,"consultation_id": string,"doctor_name": string,"dose": string,"due_at": string,"first_name": string,"gender": string,"instructions": string,"interval_hours": number,"label": string,"last_done_at": string,"last_name": string,"last_not_done_at": string,"last_not_done_reason": string,"patient_id": string,"patient_number": string,"phone": string,"product_id": string,"route": string,"sessions_done": number,"sessions_planned": number,"ward_name": string
             }[]
                            },
 "consultation_unlinked_administrations":
@@ -15488,6 +15494,7 @@ isOneToOne: false
 "product_id": string | null,
 "route": string | null,
 "sessions_planned": number,
+"starts_on": string | null,
 "status": string,
 "stop_reason": string | null,
 "stopped_at": string | null,

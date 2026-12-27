@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useCan } from '@/core/auth/useAuth'
+import type { ServiceError } from '@/core/data/serviceError'
 import { ageInYears } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { Dialog } from '@/core/ui/Dialog'
@@ -21,6 +22,10 @@ function VitalsDialog({ row, isAdult, patientId, facilityId, encounterId, onClos
 }) {
   const record = useRecordVitals()
   const correct = useCorrectVitals(row?.id ?? '')
+  // La consultation en cours n'est pas à recharger : rouvrir cette fenêtre suffit.
+  const correctError = (correct.error as ServiceError | null)?.code === '40001'
+    ? 'Un collègue vient de modifier ces constantes. Fermez cette fenêtre et rouvrez-la pour repartir de ses valeurs.'
+    : correct.error?.message ?? null
   const busy = record.isPending || correct.isPending
   return (
     <Dialog title={row ? 'Compléter ou corriger les constantes' : 'Prendre les constantes'} size="lg" color="vitals" locked={busy} onClose={onClose}>
@@ -30,7 +35,7 @@ function VitalsDialog({ row, isAdult, patientId, facilityId, encounterId, onClos
         submitLabel="Enregistrer les constantes"
         onCancel={onClose}
         submitting={busy}
-        serverError={record.error?.message ?? correct.error?.message ?? null}
+        serverError={record.error?.message ?? correctError}
         onSubmit={(measures) => {
           const sent = row
             ? correct.mutateAsync({ expectedUpdatedAt: row.updated_at, measures })
@@ -55,7 +60,7 @@ export function ConsultationVitals({ patientId, birthDate, facilityId, encounter
   const canView = useCan('vitals.view')
   const canCreate = useCan('vitals.create')
   const canUpdate = useCan('vitals.update')
-  const { data, isPending, isError, error } = usePatientVitals(patientId, canView)
+  const { data, isPending, isError, error } = usePatientVitals(patientId, canView, 60_000)
   const [editing, setEditing] = useState<VitalSignsWithAuthor | 'new' | null>(null)
   if (!canView) return null
   const isAdult = ageInYears(birthDate) >= 15

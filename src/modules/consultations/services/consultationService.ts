@@ -115,7 +115,8 @@ export async function saveDraft(id: string, expectedUpdatedAt: string, payload: 
     p_follow_up_date: payload.followUpDate ?? undefined,
     p_diagnoses: payload.diagnoses,
     p_items: payload.items,
-    p_history_of_illness: payload.historyOfIllness ?? undefined,
+    // Texte vide : efface. (Absent voudrait dire « ne change pas ».)
+    p_history_of_illness: payload.historyOfIllness ?? '',
     p_cares: payload.cares,
     p_prescription_instructions: payload.prescriptionInstructions ?? undefined,
   })

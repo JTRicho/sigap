@@ -17,12 +17,13 @@ import { AbandonDialog } from '../components/AbandonDialog'
 import { ConsultationEditor } from '../components/ConsultationEditor'
 import { ConsultationView } from '../components/ConsultationView'
 import { ConsultationVitals } from '../components/ConsultationVitals'
-import { careIssue, fromDetail, isEmptyItem, medicationName, posology, toPayload } from '../components/consultationForm'
+import { careIssue, fromDetail, isEmptyCare, isEmptyItem, medicationName, posology, toPayload } from '../components/consultationForm'
 import { PrescriptionSheet } from '../components/PrescriptionSheet'
 import { useAddAddendum, useConsultation, useMedications, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
 import { FREE_TEXT, type ConsultationDetail } from '../types'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { EncounterAllergies } from '@/modules/emergency/components/EncounterAllergies'
+import { useVisitOfEncounter } from '@/modules/emergency/hooks/useRecord'
 import { ImagingOrdersCard } from '@/modules/imaging/components/ImagingOrdersCard'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 
@@ -59,6 +60,9 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
   const [abandoning, setAbandoning] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const [showCareIssues, setShowCareIssues] = useState(false)
+  // Aux urgences (même ouverte depuis une autre liste) : soins et suites se décident dans le dossier du passage.
+  const visit = useVisitOfEncounter(detail.consultation.encounter_id, useCan('emergency.view_record'))
+  const emergency = !!backTo || !!visit.data
   const { user } = useAuth()
   const medications = useMedications()
   const save = useSaveDraft(id)
@@ -148,6 +152,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
     })
   }
 
+  const caresCount = values.cares.filter((x) => !isEmptyCare(x)).length
   const careMissing = showCareIssues && values.cares.some((x) => careIssue(x) !== null)
   const deceased = patient.status === 'DECEASED'
   return (
@@ -155,7 +160,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
       values={values}
       onChange={change}
       facilityId={detail.consultation.facility_id}
-      withCares={!backTo || values.cares.length > 0}
+      withCares={!emergency || values.cares.length > 0}
       showCareIssues={showCareIssues}
       onPreview={() => setPreviewing(true)}
       vitals={
@@ -188,6 +193,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
             <Notice tone="info">
               Après la signature, la consultation et l’ordonnance ne pourront plus être modifiées : seuls des avenants
               pourront être ajoutés.
+              {caresCount > 0 && ` ${caresCount > 1 ? `Les ${caresCount} soins du plan de traitement partiront` : 'Le soin du plan de traitement partira'} dans la feuille de soins des infirmiers.`}
             </Notice>
           )}
           <div className="flex flex-wrap gap-2">
@@ -208,7 +214,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
                   </Button>
                 )}
                 {/* Aux urgences, la suite se décide depuis le dossier du passage. */}
-                {!backTo && (
+                {!emergency && (
                   <Button key="abandon" variant="outline" className="text-red-800" disabled={busy}
                     onClick={() => { save.reset(); sign.reset(); setAbandoning(true) }}>
                     Abandonner

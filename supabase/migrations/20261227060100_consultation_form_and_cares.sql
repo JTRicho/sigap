@@ -33,6 +33,10 @@ on conflict do nothing;
 alter table public.consultations add column history_of_illness varchar(10000);
 comment on column public.consultations.history_of_illness is 'Histoire de la maladie (anamnèse), à côté du motif.';
 
+-- Constantes : l'écran nomme aussi la personne qui a corrigé la prise d'un collègue.
+alter table public.vital_signs
+  add constraint vital_signs_updated_by_fkey foreign key (updated_by) references public.profiles (id);
+
 -- -----------------------------------------------------------------------------
 -- Tables
 -- -----------------------------------------------------------------------------
@@ -53,6 +57,8 @@ create table public.consultation_cares (
   sessions_planned smallint      not null default 1 check (sessions_planned between 1 and 60),
   -- Temps entre deux séances ; vide pour un soin fait une fois.
   interval_hours   smallint      check (interval_hours in (6, 8, 12, 24, 48, 72, 168)),
+  -- Jour de la première séance ; vide : dès la signature.
+  starts_on        date,
   status           varchar(20)   not null default 'PLANNED' check (status in ('PLANNED', 'ACTIVE', 'STOPPED')),
   ordered_by       uuid          not null references public.profiles (id),
   activated_at     timestamptz,
@@ -184,7 +190,7 @@ begin
     v_free := v_free || array['status', 'stopped_at', 'stopped_by', 'stop_reason'];
   end if;
   if (to_jsonb(new) - v_free) <> (to_jsonb(old) - v_free) then
-    raise exception 'Un soin prescrit ne se modifie pas : arrêtez-le, puis prescrivez-en un autre.' using errcode = '22023';
+    raise exception 'Un soin prescrit ne se modifie pas : arrêtez-le, puis prescrivez-en un autre dans une nouvelle consultation.' using errcode = '22023';
   end if;
   return new;
 end;
@@ -284,13 +290,16 @@ stable
 security definer
 set search_path = ''
 as $$
-  select p_session.status = 'RECORDED' and p_session.outcome = 'DONE' and p_care.care_type in ('MEDICATION', 'INFUSION')
+  -- Un médicament utilisé pour un pansement ou un autre soin compte aussi : il a bien été donné.
+  select p_session.status = 'RECORDED' and p_session.outcome = 'DONE'
     and case when exists (select 1 from public.consultation_care_products l where l.session_id = p_session.id) then
                exists (select 1 from public.consultation_care_products l
                        join public.pharmacy_administrations pa on pa.id = l.pharmacy_administration_id
                        where l.session_id = p_session.id and app.care_drug_key(pa.product_id, null) = p_key)
-               or (p_care.product_id is null and app.care_drug_key(null, p_care.label) = p_key)
-             else app.care_drug_key(p_care.product_id, p_care.label) = p_key end
+               or (p_care.care_type in ('MEDICATION', 'INFUSION') and p_care.product_id is null
+                   and app.care_drug_key(null, p_care.label) = p_key)
+             else p_care.care_type in ('MEDICATION', 'INFUSION')
+                  and app.care_drug_key(p_care.product_id, p_care.label) = p_key end
 $$;
 revoke all on function app.consultation_session_is_drug(public.consultation_care_sessions, public.consultation_cares, text) from public;
 
@@ -423,7 +432,7 @@ create trigger check_product before insert on public.emergency_care_products
 -- Consultation : brouillon et signature (redéfinis, avec l'histoire de la maladie et le plan de soins)
 -- =============================================================================
 drop function public.save_consultation_draft(uuid, timestamptz, text, text, text, date, jsonb, jsonb, text);
--- p_cares : [{"care_type", "label", "product_id"?, "dose"?, "route"?, "instructions"?, "sessions_planned", "interval_hours"?}]
+-- p_cares : [{"care_type", "label", "product_id"?, "dose"?, "route"?, "instructions"?, "sessions_planned", "interval_hours"?, "starts_on"?}]
 create or replace function public.save_consultation_draft(
   p_consultation_id          uuid,
   p_expected_updated_at      timestamptz,
@@ -434,6 +443,7 @@ create or replace function public.save_consultation_draft(
   p_diagnoses                jsonb default '[]'::jsonb,
   p_items                    jsonb default '[]'::jsonb,
   p_prescription_instructions text default null,
+  -- Absent : l'histoire enregistrée ne change pas ; texte vide : elle est effacée.
   p_history_of_illness       text  default null,
   -- Absent : le plan de soins enregistré ne change pas.
   p_cares                    jsonb default null
@@ -463,6 +473,7 @@ declare
   v_product_id   uuid;
   v_sessions     integer;
   v_interval     integer;
+  v_starts_on    date;
 begin
   v_encounter := app.lock_consultation_encounter(p_consultation_id);
   v_row := app.lock_consultation(p_consultation_id, 'consultation.create',
@@ -591,6 +602,12 @@ begin
     if jsonb_array_length(p_cares) > 20 then
       raise exception 'Vingt soins au plus.' using errcode = '22023';
     end if;
+    if jsonb_array_length(p_cares) > 0 and exists (
+         select 1 from public.emergency_visits v
+         where v.patient_id = v_row.patient_id and v.status in ('WAITING', 'IN_CARE', 'ORIENTED')
+           and (v.encounter_id = v_row.encounter_id or v_row.encounter_id = any (v.previous_encounter_ids))) then
+      raise exception 'Ce patient est aux urgences : prescrivez ses soins dans le dossier des urgences.' using errcode = '22023';
+    end if;
     delete from public.consultation_cares where consultation_id = v_row.id;
     v_pos := 0;
     for v_care in select value from jsonb_array_elements(p_cares) loop
@@ -599,6 +616,11 @@ begin
       end if;
       v_pos := v_pos + 1;
       v_product_id := app.json_uuid(v_care, 'product_id', 'Produit');
+      if v_product_id is not null and exists (
+           select 1 from public.pharmacy_products x
+           where x.id = v_product_id and x.organization_id = v_row.organization_id and x.status <> 'ACTIVE') then
+        raise exception 'Soin % : la pharmacie ne propose plus ce médicament, choisissez-en un autre.', v_pos using errcode = '22023';
+      end if;
       perform app.check_emergency_order(v_row.organization_id, v_care ->> 'care_type', v_care ->> 'label', v_care ->> 'dose', v_product_id);
       if coalesce(v_care ->> 'sessions_planned', '') !~ '^[0-9]{1,3}$'
          or (v_care ->> 'sessions_planned')::integer not between 1 and 60 then
@@ -612,18 +634,29 @@ begin
         end if;
         v_interval := (v_care ->> 'interval_hours')::integer;
       end if;
+      v_starts_on := null;
+      if coalesce(v_care ->> 'starts_on', '') <> '' then
+        if v_care ->> 'starts_on' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' or not pg_input_is_valid(v_care ->> 'starts_on', 'date') then
+          raise exception 'Date de la première séance invalide.' using errcode = '22023';
+        end if;
+        v_starts_on := (v_care ->> 'starts_on')::date;
+        if v_starts_on > v_today + 365 then
+          raise exception 'La première séance doit être dans l''année.' using errcode = '22023';
+        end if;
+      end if;
       insert into public.consultation_cares (organization_id, facility_id, patient_id, consultation_id, position, care_type, label,
-                                             product_id, dose, route, instructions, sessions_planned, interval_hours, ordered_by)
+                                             product_id, dose, route, instructions, sessions_planned, interval_hours, starts_on, ordered_by)
       values (v_row.organization_id, v_row.facility_id, v_row.patient_id, v_row.id, v_pos, v_care ->> 'care_type',
               app.json_text(v_care, 'label', 200, 'Soin'), v_product_id,
               app.json_text(v_care, 'dose', 100, 'Dose'), app.json_text(v_care, 'route', 50, 'Voie'),
-              app.json_text(v_care, 'instructions', 1000, 'Consignes'), v_sessions, v_interval, auth.uid());
+              app.json_text(v_care, 'instructions', 1000, 'Consignes'), v_sessions, v_interval, v_starts_on, auth.uid());
     end loop;
   end if;
 
   update public.consultations
   set reason = app.optional_text(p_reason, 500, 'Motif'),
-      history_of_illness = app.optional_text(p_history_of_illness, 10000, 'Histoire de la maladie'),
+      history_of_illness = case when p_history_of_illness is null then history_of_illness
+                                else app.optional_text(p_history_of_illness, 10000, 'Histoire de la maladie') end,
       clinical_notes = app.optional_text(p_clinical_notes, 10000, 'Observation'),
       treatment_plan = app.optional_text(p_treatment_plan, 4000, 'Conduite à tenir'),
       follow_up_date = p_follow_up_date
@@ -778,6 +811,8 @@ declare
   v_done     integer;
   v_exact    boolean := false;
   v_same     boolean := false;
+  v_product  public.pharmacy_products;
+  v_others   text[] := array[]::text[];
 begin
   v_care := app.lock_consultation_care(p_care_id, 'consultation.care', 'Vous n''avez pas le droit de noter un soin.');
   if p_request_id is not null then
@@ -911,6 +946,11 @@ begin
     v_admins := v_admins || v_admin.id;
     v_exact := v_exact or coalesce(v_admin.product_id = v_care.product_id, false);
     v_same := v_same or app.care_drug_key(v_admin.product_id, null) = v_key;
+    select x.* into v_product from public.pharmacy_products x where x.id = v_admin.product_id;
+    if v_product.category = 'MEDICATION' and v_product.id is distinct from v_care.product_id
+       and (not v_drug or app.care_drug_key(v_product.id, null) <> v_key) then
+      v_others := v_others || v_product.name::text;
+    end if;
   end loop;
   if v_drug and jsonb_array_length(v_products) > 0 and not v_exact then
     v_issues := v_issues || case
@@ -918,12 +958,17 @@ begin
       when v_same then 'le produit est différent du produit prescrit (même principe actif)'
       else 'ce produit n''est pas celui qui est prescrit' end::text;
   end if;
+  -- Un médicament en plus de celui prescrit, ou utilisé pour un pansement, s'explique toujours (solvant, anesthésie locale…).
+  if cardinality(v_others) > 0 and (not v_drug or v_exact or v_same) then
+    v_issues := v_issues || format('un médicament qui n''est pas prescrit pour ce soin est utilisé (%s)', array_to_string(v_others, ', '));
+  end if;
   -- Autre produit que celui de la prescription : a-t-il déjà été donné ?
-  if v_drug and exists (
+  if exists (
        select 1 from public.pharmacy_administrations pa
        cross join lateral app.patient_drug_times(v_care.patient_id, v_care.facility_id, app.care_drug_key(pa.product_id, null),
                                                  v_linked || v_admins) d (at)
-       where pa.id = any (v_admins) and app.care_drug_key(pa.product_id, null) <> v_key
+       where pa.id = any (v_admins) and (not v_drug or app.care_drug_key(pa.product_id, null) <> v_key)
+         and exists (select 1 from public.pharmacy_products x where x.id = pa.product_id and x.category = 'MEDICATION')
          and d.at > v_at - interval '1 hour' and d.at < v_at + interval '1 hour') then
     v_issues := v_issues || 'le produit utilisé a déjà été donné moins d''une heure avant ou après'::text;
   end if;
@@ -988,7 +1033,8 @@ begin
     where l.session_id = v_row.id and not l.was_linked
     order by a.request_item_id, a.id
   loop
-    perform public.mark_pharmacy_administration_error(v_admin.id, v_reason, v_admin.updated_at);
+    -- Texte neutre : ce motif se lit aussi hors du soin (pharmacie, finances).
+    perform public.mark_pharmacy_administration_error(v_admin.id, 'Séance signalée erronée dans la feuille de soins', v_admin.updated_at);
   end loop;
   perform app.emit_event('consultation_care.entered_in_error', 'consultation_care', v_row.care_id, v_row.facility_id,
                          jsonb_build_object('session_id', v_row.id));
@@ -1007,7 +1053,7 @@ declare
   v_row    public.consultation_cares;
   v_reason text;
 begin
-  v_row := app.lock_consultation_care(p_care_id, 'consultation.sign', 'Seul un médecin arrête un soin prescrit.');
+  v_row := app.lock_consultation_care(p_care_id, 'consultation.sign', 'Seul un médecin ou une sage-femme arrête un soin prescrit.');
   if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
     raise exception 'Ce soin a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
   end if;
@@ -1027,7 +1073,7 @@ begin
   where id = v_row.id
   returning * into v_row;
   perform app.emit_event('consultation_care.stopped', 'consultation_care', v_row.id, v_row.facility_id,
-                         jsonb_build_object('consultation_id', v_row.consultation_id));
+                         '{}'::jsonb);
   return v_row;
 end;
 $$;
@@ -1039,7 +1085,7 @@ returns table (care_id uuid, patient_id uuid, patient_number varchar, last_name 
                gender varchar, consultation_id uuid, doctor_name varchar, care_type varchar, label varchar, product_id uuid,
                dose varchar, route varchar, instructions varchar, sessions_planned smallint, interval_hours smallint,
                activated_at timestamptz, sessions_done integer, last_done_at timestamptz, last_not_done_at timestamptz,
-               last_not_done_reason varchar, due_at timestamptz)
+               last_not_done_reason varchar, due_at timestamptz, phone varchar, ward_name varchar)
 language plpgsql
 stable
 security definer
@@ -1054,10 +1100,17 @@ begin
   select c.id, p.id, p.patient_number, p.last_name, p.first_name, p.birth_date, p.gender, c.consultation_id, d.display_name,
          c.care_type, c.label, c.product_id, c.dose, c.route, c.instructions, c.sessions_planned, c.interval_hours, c.activated_at,
          s.done, s.last_done, n.performed_at, n.not_done_reason,
-         coalesce(s.last_done + make_interval(hours => c.interval_hours), c.activated_at)
+         coalesce(s.last_done + make_interval(hours => c.interval_hours),
+                  greatest(c.activated_at, c.starts_on::timestamp at time zone coalesce(o.timezone, 'Africa/Porto-Novo'))),
+         p.phone, w.name
   from public.consultation_cares c
   join public.patients p on p.id = c.patient_id and p.status <> 'DECEASED'
   join public.profiles d on d.id = c.ordered_by
+  join public.organizations o on o.id = c.organization_id
+  -- Patient hospitalisé : son plan de soins du service peut contenir le même traitement.
+  left join lateral (select sv.name from public.admissions a join public.services sv on sv.id = a.service_id
+                     where a.patient_id = c.patient_id and a.facility_id = c.facility_id
+                       and a.status in ('ADMITTED', 'DISCHARGE_ORDERED') limit 1) w on true
   cross join lateral (select count(*)::integer as done, max(x.performed_at) as last_done from public.consultation_care_sessions x
                       where x.care_id = c.id and x.status = 'RECORDED' and x.outcome = 'DONE') s
   left join lateral (select x.performed_at, x.not_done_reason from public.consultation_care_sessions x
@@ -1066,7 +1119,8 @@ begin
                      order by x.performed_at desc limit 1) n on true
   where c.facility_id = p_facility_id and c.organization_id = app.current_organization_id() and c.status = 'ACTIVE'
     and s.done < c.sessions_planned
-  order by 23, c.id
+  -- Les soins oubliés depuis plus d'un mois passent après : ils ne cachent jamais les nouveaux.
+  order by (coalesce(s.last_done, c.activated_at) < now() - interval '30 days'), 23, c.id
   limit 1000;
 end;
 $$;

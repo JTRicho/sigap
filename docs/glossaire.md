@@ -161,7 +161,7 @@ et personne n'annule un paiement qu'il a encaissé lui-même.
 | Médicament (référentiel) | `medications` | DCI, forme, dosage ; servira à la pharmacie |
 | Ordonnance, ligne d'ordonnance | `prescriptions`, `prescription_items` | une ordonnance par consultation ; numéro ORD à la signature ; médicament du référentiel OU texte libre |
 | Anamnèse | `consultations.reason`, `consultations.history_of_illness` | motif de consultation, puis histoire de la maladie |
-| Soin prescrit en consultation | `consultation_cares` | plan de traitement : type, dose, voie, nombre de fois (1 à 60), rythme ; `PLANNED` (brouillon) → `ACTIVE` à la signature → `STOPPED` (arrêté par un médecin, avec motif) |
+| Soin prescrit en consultation | `consultation_cares` | plan de traitement : type, dose, voie, nombre de fois (1 à 60), rythme, jour de la première séance (`starts_on`) ; `PLANNED` (brouillon) → `ACTIVE` à la signature → `STOPPED` (arrêté par un médecin, avec motif) |
 | Séance de soin | `consultation_care_sessions` | `DONE` (fait) ou `NOT_DONE` (pas fait, avec motif) ; `ENTERED_IN_ERROR` = saisie erronée, signalée par son auteur |
 | Produit utilisé pour une séance | `consultation_care_products` | lié à l'administration de la pharmacie quand il en vient |
 | Avenant | `consultation_addenda` | seule façon de compléter une consultation signée ; jamais modifié ni effacé |

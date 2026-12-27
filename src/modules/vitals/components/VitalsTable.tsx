@@ -63,6 +63,7 @@ export function VitalsTable({ rows, caption, isAdult, leading, action }: VitalsT
                 <Cell>{fr(row.bmi)}</Cell>
                 <td className="px-2 py-1.5 text-slate-700">
                   {row.recorded_by_name ?? '—'}
+                  {row.corrected_by_name && <span className="block text-xs text-slate-600">corrigé par {row.corrected_by_name}, {formatDayTime(row.updated_at)}</span>}
                   {row.notes && <span className="block text-xs text-slate-500">{row.notes}</span>}
                 </td>
                 {action && <td className="px-2 py-1.5 text-right">{action(row)}</td>}

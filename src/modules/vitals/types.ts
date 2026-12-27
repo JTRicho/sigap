@@ -2,7 +2,7 @@ import type { Database } from '@/core/supabase/database.types'
 
 export type VitalSigns = Database['public']['Tables']['vital_signs']['Row']
 /** Une prise de constantes avec le nom de qui l'a faite. */
-export type VitalSignsWithAuthor = VitalSigns & { recorded_by_name: string | null }
+export type VitalSignsWithAuthor = VitalSigns & { recorded_by_name: string | null; corrected_by_name?: string | null }
 
 /** Champs du formulaire (texte saisi ; la virgule décimale est acceptée). */
 export interface VitalFormValues {

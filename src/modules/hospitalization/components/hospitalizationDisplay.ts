@@ -133,11 +133,12 @@ export function optionalTime(value: string): string | undefined {
 export const stayPath = (admissionId: string) => `/hospitalisation/sejours/${admissionId}`
 export const reportPath = (admissionId: string) => `${stayPath(admissionId)}/compte-rendu`
 export const installPath = (admissionId: string) => `/hospitalisation/demandes/${admissionId}/lit`
-export const requestPath = (patientId: string, origin: AdmissionOrigin = {}) => {
+export const requestPath = (patientId: string, origin: AdmissionOrigin = {}, backTo?: string) => {
   const params = new URLSearchParams({ patient: patientId })
   if (origin.encounterId) params.set('venue', origin.encounterId)
   if (origin.surgeryId) params.set('intervention', origin.surgeryId)
   if (origin.deliveryId) params.set('accouchement', origin.deliveryId)
+  if (backTo) params.set('retour', backTo)
   return `/hospitalisation/demande?${params}`
 }
 

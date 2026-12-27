@@ -566,7 +566,7 @@ describe('feuille de soins', () => {
     care_id: 'k1', patient_id: 'p1', patient_number: 'PAT-2026-000002', last_name: 'DOSSOU', first_name: 'Jean-Marc', birth_date: '1985-01-01',
     gender: 'M', consultation_id: 'c1', doctor_name: 'Dr Mensah', care_type: 'DRESSING', label: 'Pansement du genou', product_id: null,
     dose: null, route: null, instructions: 'Compresses sèches', sessions_planned: 3, interval_hours: 48, activated_at: new Date().toISOString(),
-    sessions_done: 0, last_done_at: null, last_not_done_at: null, last_not_done_reason: null, due_at: new Date().toISOString(),
+    sessions_done: 0, last_done_at: null, last_not_done_at: null, last_not_done_reason: null, due_at: new Date().toISOString(), phone: null, ward_name: null,
   }
 
   it('l’infirmier voit le soin à faire et le note', async () => {
@@ -587,6 +587,34 @@ describe('feuille de soins', () => {
     expect(second.requestId).not.toBe(first.requestId)
   })
 
+  it('un collègue note le même soin pendant la saisie : le formulaire et l’avertissement restent', async () => {
+    loginAs(INFIRMIER)
+    sheet.listBoard.mockResolvedValueOnce([ROW]).mockResolvedValue([{ ...ROW, sessions_done: 1, last_done_at: new Date().toISOString(),
+      due_at: new Date(Date.now() + 48 * 3_600_000).toISOString() }])
+    sheet.recordSession.mockRejectedValueOnce(new ServiceError('Attention : la séance précédente est trop proche pour le rythme prescrit.', '22023', 'OVERRIDE_REASON'))
+    renderAt('/feuille-de-soins')
+    await userEvent.click(await screen.findByRole('button', { name: /^Noter : / }))
+    await userEvent.type(screen.getByLabelText('Remarque (facultatif)'), 'Bande changée')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer : soin fait' }))
+    expect(await screen.findByText(/^1 sur 3 fait/)).toBeInTheDocument()
+    expect(screen.getByText(/la séance précédente est trop proche/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Remarque (facultatif)')).toHaveValue('Bande changée')
+  })
+
+  it('sépare les soins en retard, et signale un patient hospitalisé', async () => {
+    loginAs(INFIRMIER)
+    const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+    sheet.listBoard.mockResolvedValue([
+      { ...ROW, care_id: 'a', interval_hours: 8, due_at: ago(2), ward_name: 'Médecine' },
+      { ...ROW, care_id: 'b', due_at: ago(24 * 6), phone: '0197000000' },
+    ])
+    renderAt('/feuille-de-soins')
+    expect(await screen.findByRole('heading', { name: 'En retard (1)' })).toBeInTheDocument()
+    expect(screen.getByText(/Hospitalisé \(Médecine\)/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Pas revenu depuis plus de 3 jours (1)' })).toBeInTheDocument()
+    expect(screen.getByText('Téléphone : 0197000000')).toBeInTheDocument()
+  })
+
   it('pas fait : le motif est obligatoire', async () => {
     loginAs(INFIRMIER)
     sheet.listBoard.mockResolvedValue([ROW])
@@ -601,7 +629,7 @@ describe('feuille de soins', () => {
   it('sur la feuille d’un patient, le médecin arrête un soin avec un motif', async () => {
     loginAs(MEDECIN)
     sheet.listPatientCares.mockResolvedValue([{
-      ...ROW, id: 'k1', organization_id: 'o1', facility_id: 'f1', position: 1, status: 'ACTIVE', ordered_by: 'u-med', stopped_at: null, stopped_by: null,
+      ...ROW, id: 'k1', starts_on: null, organization_id: 'o1', facility_id: 'f1', position: 1, status: 'ACTIVE', ordered_by: 'u-med', stopped_at: null, stopped_by: null,
       stop_reason: null, created_at: '', created_by: null, updated_at: 'V7', updated_by: null, orderedByName: 'Dr Mensah', stoppedByName: null,
       sessions: [],
     }])

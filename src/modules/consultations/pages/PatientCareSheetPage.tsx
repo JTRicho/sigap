@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { PatientCareSheet } from '../components/PatientCareSheet'
@@ -24,6 +25,7 @@ export function PatientCareSheetPage() {
               <div>
                 <h2 className="text-2xl font-light text-(--mod)">{patientFullName(patient)}</h2>
                 <p className="text-sm text-slate-700"><span className="font-mono">{patient.patient_number}</span> · {patientSexAge(patient)}</p>
+                <PatientAllergiesLine patientId={patient.id} />
               </div>
               <PatientCareSheet patientId={patient.id} patientName={patientFullName(patient)} />
             </div>

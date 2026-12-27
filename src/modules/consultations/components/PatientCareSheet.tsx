@@ -7,7 +7,7 @@ import { CARE_LABELS, SOURCE_LABELS } from '@/modules/hospitalization/components
 import { Notice, StaleNotice, WriteError } from '@/modules/hospitalization/components/Parts'
 import { useMarkSessionError, usePatientCares, useStopCare } from '../hooks/useCareSheet'
 import type { CareSession, SheetCare } from '../types'
-import { careText, doneCount, isOpen, rhythmText } from './careSheetDisplay'
+import { careText, doneCount, dueText, isOpen, nextDue, rhythmText } from './careSheetDisplay'
 import { NoteSessionForm } from './NoteSessionForm'
 
 /** Arrêter un soin, ou signaler une séance notée par erreur : un motif, puis l'envoi. */
@@ -65,11 +65,18 @@ function SessionLine({ session: s, onDone }: { session: CareSession; onDone: (me
   )
 }
 
-function CareLine({ care: c, patientName, onDone }: { care: SheetCare; patientName: string; onDone: (message: string) => void }) {
+function CareLine({ care: c, patientName, onDone, onHold }: {
+  care: SheetCare
+  patientName: string
+  onDone: (message: string) => void
+  /** Une saisie est ouverte sur cette ligne : elle ne doit pas changer de place. */
+  onHold: (open: boolean) => void
+}) {
   const canCare = useCan('consultation.care')
   const canStop = useCan('consultation.sign')
   const stop = useStopCare()
-  const [action, setAction] = useState<'note' | 'stop' | null>(null)
+  const [action, setShown] = useState<'note' | 'stop' | null>(null)
+  const setAction = (next: 'note' | 'stop' | null) => { setShown(next); onHold(next !== null) }
   const count = doneCount(c)
   const open = isOpen(c)
   const finish = (m: string) => { setAction(null); onDone(m) }
@@ -84,6 +91,7 @@ function CareLine({ care: c, patientName, onDone }: { care: SheetCare; patientNa
           <p className="text-xs text-slate-600">
             Prescrit le {formatDayTime(c.activated_at as string)} par {c.orderedByName ?? '—'} · {count} sur {c.sessions_planned} fait{count > 1 ? 's' : ''}
           </p>
+          {open && <p className="text-sm font-medium text-slate-900">Prochaine séance : {dueText(nextDue(c), c.interval_hours, formatDayTime)}</p>}
           {c.instructions && <p className="text-sm text-slate-700">Consignes : {c.instructions}</p>}
           {c.status === 'STOPPED' && (
             <p className="text-sm font-medium text-amber-900">Arrêté le {formatDayTime(c.stopped_at as string)} par {c.stoppedByName ?? '—'} : {c.stop_reason}</p>
@@ -92,7 +100,7 @@ function CareLine({ care: c, patientName, onDone }: { care: SheetCare; patientNa
         {!action && (
           <>
             {canCare && <Button variant={open ? 'module' : 'outline'} aria-label={`Noter une séance : ${c.label}`} onClick={() => setAction('note')}>
-              {open ? 'Noter' : 'Noter un oubli'}
+              {open ? 'Noter le soin' : 'Noter un oubli'}
             </Button>}
             {canStop && open && <Button variant="outline" aria-label={`Arrêter : ${c.label}`} onClick={() => setAction('stop')}>Arrêter</Button>}
           </>
@@ -124,15 +132,19 @@ export function PatientCareSheet({ patientId, patientName }: { patientId: string
   const canView = useCan('consultation.view')
   const cares = usePatientCares(patientId, canView)
   const [message, setMessage] = useState<string | null>(null)
+  // Lignes en cours de saisie, avec leur liste du départ : une relecture ne referme pas le formulaire.
+  const [held, setHeld] = useState<Record<string, boolean | undefined>>({})
   const status = useRef<HTMLDivElement>(null)
   if (!canView) return null
   const all = cares.data ?? []
-  const todo = all.filter(isOpen)
-  const closed = all.filter((c) => !isOpen(c))
+  const inTodo = (c: SheetCare) => held[c.id] ?? isOpen(c)
+  const todo = all.filter(inTodo)
+  const closed = all.filter((c) => !inTodo(c))
   const say = (m: string) => { setMessage(m); status.current?.focus() }
   const list = (rows: SheetCare[]) => (
     <ul className="divide-y divide-slate-100">
-      {rows.map((c) => <CareLine key={c.id} care={c} patientName={patientName} onDone={say} />)}
+      {rows.map((c) => <CareLine key={c.id} care={c} patientName={patientName} onDone={say}
+        onHold={(open) => setHeld((h) => ({ ...h, [c.id]: open ? isOpen(c) : undefined }))} />)}
     </ul>
   )
   return (

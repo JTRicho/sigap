@@ -35,7 +35,7 @@ export function careIssue(c: CareInput): string | null {
   return null
 }
 
-function careJson({ what, instructions, sessions, interval }: CareInput): Record<string, string | number> {
+function careJson({ what, instructions, sessions, interval, startsOn }: CareInput): Record<string, string | number> {
   const drug = what.type !== '' && isDrug(what.type)
   const count = parseWhole(sessions) ?? 0
   return {
@@ -44,6 +44,7 @@ function careJson({ what, instructions, sessions, interval }: CareInput): Record
     ...(drug && what.productId !== '' && { product_id: what.productId }),
     ...(drug && !blank(what.dose) && { dose: what.dose.trim() }),
     ...(drug && !blank(what.route) && { route: what.route.trim() }),
+    ...(startsOn !== '' && { starts_on: startsOn }),
     ...(!blank(instructions) && { instructions: instructions.trim() }),
   }
 }
@@ -107,6 +108,7 @@ export function fromDetail(detail: ConsultationDetail): ConsultationFormValues {
       instructions: x.instructions ?? '',
       sessions: String(x.sessions_planned),
       interval: x.interval_hours === null ? '' : String(x.interval_hours),
+      startsOn: x.starts_on ?? '',
     })),
     items: (detail.prescription?.items ?? []).map((i) => ({
       medicationId: i.medication_id ?? FREE_TEXT,

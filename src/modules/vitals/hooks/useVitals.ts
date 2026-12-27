@@ -9,11 +9,12 @@ export const vitalsKeys = {
   detail: (id: string) => ['vitals', 'detail', id] as const,
 }
 
-export function usePatientVitals(patientId: string, enabled = true) {
+export function usePatientVitals(patientId: string, enabled = true, refetchInterval?: number) {
   return useQuery({
     queryKey: vitalsKeys.patient(patientId),
     queryFn: () => service.listForPatient(patientId),
     enabled,
+    refetchInterval,
   })
 }
 
@@ -51,6 +52,8 @@ export function useCorrectVitals(id: string) {
     mutationFn: ({ expectedUpdatedAt, measures }: { expectedUpdatedAt: string; measures: VitalMeasures }) =>
       service.correctVitalSigns(id, expectedUpdatedAt, measures),
     onSuccess: invalidate,
+    // Corrigées entre-temps par un collègue : on relit, pour repartir de la dernière version.
+    onError: invalidate,
   })
 }
 

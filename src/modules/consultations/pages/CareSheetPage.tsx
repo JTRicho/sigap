@@ -7,14 +7,15 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { CARE_LABELS } from '@/modules/hospitalization/components/careDisplay'
 import { Notice, StaleNotice } from '@/modules/hospitalization/components/Parts'
-import { careText, dueGroup, dueText, rhythmText, type DueGroup } from '../components/careSheetDisplay'
+import { careText, dueGroup, dueText, isFuture, rhythmText, type DueGroup } from '../components/careSheetDisplay'
 import { NoteSessionForm } from '../components/NoteSessionForm'
 import { useCareBoard } from '../hooks/useCareSheet'
 import type { CareBoardRow } from '../types'
 
 const GROUPS: { key: DueGroup; title: string; help?: string }[] = [
+  { key: 'late', title: 'En retard' },
   { key: 'today', title: 'À faire aujourd’hui' },
-  { key: 'late', title: 'En retard de plus de 3 jours', help: 'Le patient n’est peut-être pas revenu : appelez-le, ou prévenez le médecin, qui peut arrêter le soin.' },
+  { key: 'missed', title: 'Pas revenu depuis plus de 3 jours', help: 'Le patient n’est peut-être pas revenu : appelez-le, ou prévenez le médecin, qui peut arrêter le soin.' },
   { key: 'later', title: 'À venir' },
 ]
 
@@ -26,6 +27,7 @@ function BoardLine({ row: r, facilityId, onDone, onHold }: {
 }) {
   const [open, setOpen] = useState(false)
   const name = `${r.last_name} ${r.first_name}`
+  const later = isFuture(r.due_at)
   const toggle = (next: boolean) => { setOpen(next); onHold(next) }
   return (
     <li className="py-3">
@@ -42,12 +44,18 @@ function BoardLine({ row: r, facilityId, onDone, onHold }: {
           {r.instructions && <p className="text-sm text-slate-700">Consignes : {r.instructions}</p>}
           <p className="text-xs text-slate-600">
             {r.sessions_done} sur {r.sessions_planned} fait{r.sessions_done > 1 ? 's' : ''}
-            {r.last_done_at && ` · dernier le ${formatDayTime(r.last_done_at)}`} · prévu {r.last_done_at ? `le ${dueText(r.due_at, r.interval_hours, formatDayTime)}` : 'dès maintenant'}
+            {r.last_done_at && ` · dernier le ${formatDayTime(r.last_done_at)}`} · <strong className="text-slate-900">prévu {!r.last_done_at && !later ? 'dès maintenant' : `le ${dueText(r.due_at, r.interval_hours, formatDayTime)}`}</strong>
             {' · '}{r.doctor_name}
           </p>
+          {r.ward_name && (
+            <p className="text-sm font-medium text-amber-900">
+              Hospitalisé ({r.ward_name}) : regardez aussi son plan de soins, le même traitement peut y être prescrit.
+            </p>
+          )}
+          {r.phone && dueGroup(r.due_at, r.interval_hours) === 'missed' && <p className="text-sm text-slate-700">Téléphone : {r.phone}</p>}
           {r.last_not_done_at && <p className="text-sm font-medium text-amber-900">Pas fait le {formatDayTime(r.last_not_done_at)} : {r.last_not_done_reason}</p>}
         </div>
-        {!open && <Button variant="module" aria-label={`Noter : ${r.label}, ${name}`} onClick={() => toggle(true)}>Noter</Button>}
+        {!open && <Button variant="module" aria-label={`Noter : ${r.label}, ${name}`} onClick={() => toggle(true)}>Noter le soin</Button>}
       </div>
       {open && (
         <NoteSessionForm care={{ ...r, id: r.care_id }} patientId={r.patient_id} patientName={name} facilityId={facilityId}
@@ -72,6 +80,11 @@ export function CareSheetPage() {
   const kept = Object.values(held).filter((h): h is CareBoardRow => !!h && !fresh.some((r) => r.care_id === h.care_id))
   const rows = [...fresh, ...kept].filter((r) => held[r.care_id]
     || `${r.last_name} ${r.first_name} ${r.patient_number}`.toLowerCase().includes(wanted))
+  // Une ligne en cours de saisie reste dans son groupe, même si un collègue vient de noter le soin.
+  const groupOf = (r: CareBoardRow) => {
+    const shown = held[r.care_id] ?? r
+    return dueGroup(shown.due_at, shown.interval_hours)
+  }
   return (
     <ModulePage color="consultation" title="Feuille de soins" icon="clipboard-check">
       {!facilityId ? <p className="text-slate-700">Votre compte n’est rattaché à aucun établissement : demandez à l’administrateur.</p> : (
@@ -84,7 +97,7 @@ export function CareSheetPage() {
             : !board.data ? <Notice tone="error">{board.error?.message}</Notice>
               : rows.length === 0 ? <p className="text-slate-700">{wanted ? 'Aucun soin à faire pour ce patient.' : 'Aucun soin à faire.'}</p>
                 : GROUPS.map(({ key, title, help }) => {
-                    const list = rows.filter((r) => dueGroup(r.due_at) === key)
+                    const list = rows.filter((r) => groupOf(r) === key)
                     return list.length > 0 && (
                       <section key={key} aria-labelledby={`group-${key}`}>
                         <h2 id={`group-${key}`} className="text-base font-semibold text-slate-800">{title} ({list.length})</h2>

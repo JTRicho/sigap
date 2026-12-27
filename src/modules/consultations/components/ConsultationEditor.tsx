@@ -150,7 +150,7 @@ export function ConsultationEditor({
         {values.secondary.map((d, i) => (
           <DiagnosisField
             key={i}
-            label={`Diagnostic secondaire ${i + 1}`}
+            label={`Diagnostic associé ${i + 1}`}
             value={d}
             options={diagOptions}
             onChange={(v) => set('secondary', values.secondary.map((x, j) => (j === i ? v : x)))}
@@ -159,7 +159,7 @@ export function ConsultationEditor({
         ))}
         {values.secondary.length < 9 && (
           <Button variant="dark" icon="plus" onClick={() => set('secondary', [...values.secondary, EMPTY_DIAGNOSIS])}>
-            Ajouter un diagnostic secondaire
+            Ajouter un diagnostic associé
           </Button>
         )}
       </Section>
