@@ -97,3 +97,22 @@ export async function setInsuranceType(patientId: string, expectedUpdatedAt: str
   })
   if (error) throw toServiceError(error)
 }
+
+/** Taux déjà saisis pour une police chez un assureur (carte la plus récente), sinon null. */
+export interface PolicyRates {
+  patientCount: number
+  rates: Rates
+  subscriberName: string | null
+}
+
+export async function getPolicyRates(insurerId: string, policyNumber: string): Promise<PolicyRates | null> {
+  const { data, error } = await getSupabase().rpc('policy_rates', { p_insurer_id: insurerId, p_policy_number: policyNumber })
+  if (error) throw toServiceError(error)
+  const row = (data ?? [])[0] as { patient_count: number; rates: Record<string, number> | null; subscriber_name: string | null } | undefined
+  if (!row) return null
+  return {
+    patientCount: row.patient_count,
+    rates: Object.fromEntries(Object.entries(row.rates ?? {}).map(([k, v]) => [k, Number(v)])),
+    subscriberName: row.subscriber_name,
+  }
+}

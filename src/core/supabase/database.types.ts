@@ -11929,6 +11929,11 @@ isOneToOne: false
 "plan_shifts":
 { Args: { "p_dates": (string)[],"p_employee_id": string,"p_shift_type_id": string }; Returns: number
                            },
+"policy_rates":
+{ Args: { "p_insurer_id": string,"p_policy_number": string }; Returns: {
+              "patient_count": number,"rates": Json,"subscriber_name": string
+            }[]
+                           },
 "post_pending_entries":
 { Args: { "p_facility_id": string }; Returns: Json
                            },

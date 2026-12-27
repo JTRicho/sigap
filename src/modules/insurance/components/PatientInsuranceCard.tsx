@@ -188,6 +188,12 @@ export function PatientInsuranceCard({ patient, pending }: { patient: Patient; p
           <div className="sm:col-span-2 xl:col-span-3"><dt className="text-xs font-semibold text-(--mod)">Prise en charge</dt><dd>{ratesText(active.rates)}</dd></div>
         </dl>
       )}
+      {mode.kind === 'view' && active && (!active.policy_number || !active.subscriber_name) && (
+        <p className="text-sm text-amber-800">
+          N° de police ou entité souscriptrice manquant : ils sont désormais obligatoires. Complétez-les à la prochaine
+          correction ou sur la prochaine carte.
+        </p>
+      )}
 
       {(mode.kind === 'add' || mode.kind === 'edit') && (
         <form ref={formRef} onSubmit={submitCard} noValidate className="space-y-4 border-t border-slate-200 pt-3">
