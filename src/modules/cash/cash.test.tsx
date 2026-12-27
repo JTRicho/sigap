@@ -12,6 +12,8 @@ import * as queueService from '@/modules/queue/services/queueService'
 import * as treasuryService from '@/modules/treasury/services/treasuryService'
 import { nightsText } from './components/nights'
 import { payableParts } from './components/stayBilling'
+import * as careSuppliesService from './services/careSuppliesService'
+import type { CareSuppliesToBill, CareSupplyLine } from './services/careSuppliesService'
 import * as cashService from './services/cashService'
 import type { CashSession, CatalogItem, DeliveryToBill, InvoiceDue, ImagingOrderToBill, LabOrderToBill, PaymentMethod, Receipt, StayToBill, SurgeryToBill, Waiver } from './types'
 
@@ -83,7 +85,12 @@ vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
            getOpenEncounter: vi.fn(async () => null), subscribeToTickets: vi.fn(() => () => {}) }
 })
 
+vi.mock('./services/careSuppliesService', () => ({
+  listCareSuppliesToBill: vi.fn(), listCareSupplyLines: vi.fn(), billCareSupplies: vi.fn(),
+}))
+
 const auth = vi.mocked(authService)
+const supplies = vi.mocked(careSuppliesService)
 const patients = vi.mocked(patientService)
 const service = vi.mocked(cashService)
 const queue = vi.mocked(queueService)
@@ -170,6 +177,7 @@ beforeEach(() => {
   service.listStaysToCheck.mockResolvedValue([])
   service.listEmergenciesToBill.mockResolvedValue([])
   service.listEmergenciesToCheck.mockResolvedValue([])
+  supplies.listCareSuppliesToBill.mockResolvedValue([])
   service.getForfaitAdvance.mockResolvedValue(0)
   service.listForfaitsToComplete.mockResolvedValue([])
   service.listDeliveryAdvances.mockResolvedValue([])
@@ -1297,5 +1305,79 @@ describe('examens de radiologie à encaisser', () => {
     renderAt('/caisse/facturer?patient=p1&radiologie=io1')
     expect(await screen.findByText(/à encaisser/)).toBeInTheDocument()
     expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
+  })
+})
+
+describe('articles de soins à encaisser (registre n°102)', () => {
+  const TO_BILL: CareSuppliesToBill = {
+    request_id: 'pq1', request_number: 'DPH-2026-000004', requested_at: '2026-12-27T09:00:00Z', priority: 'NORMAL',
+    reason: 'Articles pour le soin : Perfusion', patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc',
+    item_count: 3, priced_total: 1300, unpriced_count: 1,
+  }
+  const LINES: CareSupplyLine[] = [
+    { request_item_id: 'ri1', product_id: 'pr1', product_name: 'Cathéter 22G', dispensing_unit: null, quantity: 1,
+      service_id: 'sv1', unit_price: 500, insured_price: 500 },
+    { request_item_id: 'ri2', product_id: 'pr2', product_name: 'Gants d’examen', dispensing_unit: 'paire', quantity: 4,
+      service_id: 'sv2', unit_price: 200, insured_price: 200 },
+    { request_item_id: 'ri3', product_id: 'pr3', product_name: 'Coton', dispensing_unit: null, quantity: 1,
+      service_id: null, unit_price: null, insured_price: null },
+  ]
+  beforeEach(() => {
+    service.quoteInvoice.mockImplementation(async (_p, _f, lines) => {
+      const priced = lines.map((l) => {
+        const unit = LINES.find((x) => x.service_id === l.serviceId)!.unit_price!
+        return { service_id: l.serviceId, quantity: l.quantity, price_type: 'UNINSURED' as const, unit_price: unit, tax_rate: 0,
+                 line_total: unit * l.quantity, coverage_rate: 0, insurer_amount: 0, patient_amount: unit * l.quantity }
+      })
+      const total = priced.reduce((s, l) => s + l.line_total, 0)
+      return { insurance: null, lines: priced, total_amount: total, insurer_amount: 0, patient_amount: total, insured_without_valid_card: false }
+    })
+  })
+
+  it('la caisse liste les demandes avec des articles chiffrés à encaisser', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    supplies.listCareSuppliesToBill.mockResolvedValue([TO_BILL])
+    renderAt('/caisse')
+    expect(await screen.findByRole('link', { name: /^Encaisser\s*DPH-2026-000004$/ })).toHaveAttribute('href', '/caisse/articles/pq1')
+    expect(screen.getByText('1 sans prix, non facturé')).toBeInTheDocument()
+    expect(screen.getByText('2 articles')).toBeInTheDocument()
+  })
+
+  it('encaisse les articles chiffrés en une fois, puis ouvre le reçu', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    supplies.listCareSuppliesToBill.mockResolvedValue([TO_BILL])
+    supplies.listCareSupplyLines.mockResolvedValue(LINES)
+    supplies.billCareSupplies.mockResolvedValue({
+      invoice_id: 'i12', invoice_number: 'FAC-2026-000012', status: 'PAID', payment_id: 'y12',
+      payment_number: 'PAY-2026-000012', total_amount: 1300, amount_received: 2000, change_given: 700,
+    } as never)
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse/articles/pq1')
+    expect(await screen.findByText('Cathéter 22G')).toBeInTheDocument()
+    expect(screen.getByText('Sans prix, non facturé : Coton.')).toBeInTheDocument()
+    expect(service.quoteInvoice).toHaveBeenLastCalledWith('p1', 'f1', [{ serviceId: 'sv1', quantity: 1 }, { serviceId: 'sv2', quantity: 4 }])
+    const pay = await screen.findByRole('button', { name: /^Encaisser 1\s300\sFCFA$/ })
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '1000')
+    await userEvent.click(pay)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/doit couvrir/)
+    expect(supplies.billCareSupplies).not.toHaveBeenCalled()
+    await userEvent.clear(screen.getByLabelText('Montant remis (FCFA)'))
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '2000')
+    expect(screen.getByText(/Monnaie à rendre : 700/)).toBeInTheDocument()
+    await userEvent.click(pay)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i12'))
+    expect(supplies.billCareSupplies.mock.calls[0][0]).toMatchObject({
+      pharmacyRequestId: 'pq1', paymentMethodId: 'm1', amountReceived: 2000, expectedTotal: 1300, expectedPatientAmount: 1300,
+    })
+  })
+
+  it('demande déjà encaissée : rien à encaisser', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    renderAt('/caisse/articles/pq1')
+    expect(await screen.findByText(/ne sont pas \(ou plus\) à encaisser/)).toBeInTheDocument()
+    expect(supplies.listCareSupplyLines).not.toHaveBeenCalled()
   })
 })

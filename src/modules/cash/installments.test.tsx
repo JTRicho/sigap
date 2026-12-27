@@ -12,6 +12,10 @@ import type { Patient } from '@/modules/patients/types'
 import * as cashService from './services/cashService'
 import type { CashSession, CatalogItem, DeliveryAdvance, DeliveryToBill, InvoiceDue, PaymentMethod, Receipt, Refund, SessionPayment, SurgeryToBill } from './types'
 
+// Articles de soins à encaisser (registre n°102) : rien à encaisser dans ces essais.
+vi.mock('./services/careSuppliesService', () => ({
+  listCareSuppliesToBill: vi.fn(async () => []), listCareSupplyLines: vi.fn(async () => []), billCareSupplies: vi.fn(),
+}))
 vi.mock('@/modules/treasury/services/treasuryService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/treasury/services/treasuryService')>()
   return { ...original, listSessionPayouts: vi.fn(async () => []), listCashPayments: vi.fn(async () => []) }

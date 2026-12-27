@@ -52,7 +52,7 @@ function request(over: Partial<PharmacyRequest>): PharmacyRequest {
   return {
     id: 'r1', organization_id: 'o1', facility_id: 'f1', request_number: 'DMP-2026-000001', service_id: 's-cons', requested_by: 'u-med',
     requested_at: '2026-12-20T17:26:00Z', priority: 'NORMAL', reason: 'Antibiothérapie', patient_id: 'pat1', encounter_id: null,
-    surgery_id: null, delivery_id: null, status: 'SUBMITTED', reviewed_by: null, reviewed_at: null, review_note: null, closed_by: null,
+    surgery_id: null, delivery_id: null, care_id: null, status: 'SUBMITTED', reviewed_by: null, reviewed_at: null, review_note: null, closed_by: null,
     closed_at: null, close_reason: null, request_id: null, created_at: '', created_by: null, updated_at: '2026-12-20T17:26:00.123Z',
     updated_by: null, service_name: 'Consultations', requested_by_name: 'Dr Mensah', reviewed_by_name: null, closed_by_name: null,
     patient: PATIENT, item_count: 1,
@@ -154,6 +154,24 @@ describe('demandes des services', () => {
     expect(service.submitRequest.mock.calls[0][0]).toMatchObject({
       facilityId: 'f1', serviceId: 's-bloc', reason: 'Antibioprophylaxie', priority: 'NORMAL', patientId: 'pat1', surgeryId: 'sur1',
       encounterId: null, deliveryId: null, lines: [{ productId: 'p-amox', quantity: 40, note: '' }],
+    })
+  })
+
+  it('articles d’un soin du plan de soins : motif proposé et soin envoyé', async () => {
+    loginAs(MEDECIN)
+    const router = renderAt('/pharmacie/demandes/nouvelle?patient=pat1&soin=k1&soinLibelle=Pansement%20du%20genou&retour=%2Ffeuille-de-soins%2Fpat1')
+    const form = await screen.findByRole('form', { name: 'Nouvelle demande' })
+    expect(form).toHaveTextContent('Pour le patient HOUNKPÈ Aïcha (PAT-2026-000001), pour le soin Pansement du genou.')
+    expect(within(form).getByLabelText('Motif')).toHaveValue('Articles pour le soin : Pansement du genou')
+    await userEvent.selectOptions(within(form).getByLabelText('Service qui demande'), 's-cons')
+    const l1 = within(form).getByRole('group', { name: 'Produit 1' })
+    await userEvent.selectOptions(within(l1).getByLabelText('Produit'), 'p-para')
+    await userEvent.type(within(l1).getByLabelText(/^Quantité/), '2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/pharmacie/demandes/r-new'))
+    expect(service.submitRequest.mock.calls[0][0]).toMatchObject({
+      patientId: 'pat1', careId: 'k1', surgeryId: null, deliveryId: null, reason: 'Articles pour le soin : Pansement du genou',
+      lines: [{ productId: 'p-para', quantity: 2, note: '' }],
     })
   })
 

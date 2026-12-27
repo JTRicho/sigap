@@ -7,6 +7,7 @@ import { InsurersPage } from './pages/InsurersPage'
 import { NormalizationPage } from './pages/NormalizationPage'
 import { RefundsPage } from './pages/RefundsPage'
 import { SessionDetailPage } from './pages/SessionDetailPage'
+import { SuppliesPricesPage } from './pages/SuppliesPricesPage'
 
 /** Routes du module Finances (sous /finances) : contrôle de la caisse et catalogue des prix. */
 export const financeRoutes: RouteObject = {
@@ -56,6 +57,14 @@ export const financeRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['billing.manage_prices']} what="les prix de l’hospitalisation">
           <HospitalRatesPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'articles',
+      element: (
+        <RequirePermission anyOf={['billing.manage_prices']} what="le prix des articles de soins">
+          <SuppliesPricesPage />
         </RequirePermission>
       ),
     },

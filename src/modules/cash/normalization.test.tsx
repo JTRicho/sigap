@@ -11,6 +11,10 @@ import * as normalizationService from './services/normalizationService'
 import type { InvoiceNormalization, Normalization } from './services/normalizationService'
 import type { Receipt } from './types'
 
+// Articles de soins à encaisser (registre n°102) : rien à encaisser dans ces essais.
+vi.mock('./services/careSuppliesService', () => ({
+  listCareSuppliesToBill: vi.fn(async () => []), listCareSupplyLines: vi.fn(async () => []), billCareSupplies: vi.fn(),
+}))
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn() }

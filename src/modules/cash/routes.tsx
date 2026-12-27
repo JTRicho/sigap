@@ -1,5 +1,6 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
+import { CareSuppliesBillPage } from './pages/CareSuppliesBillPage'
 import { AdvanceReceiptPage } from './pages/AdvanceReceiptPage'
 import { CashHomePage } from './pages/CashHomePage'
 import { InvoiceDuePage } from './pages/InvoiceDuePage'
@@ -24,6 +25,15 @@ export const cashRoutes: RouteObject = {
           element: (
             <RequirePermission anyOf={['billing.create']} what="la facturation">
               <InvoiceNewPage />
+            </RequirePermission>
+          ),
+        },
+        // Articles de soins d'une demande à la pharmacie (registre n°102).
+        {
+          path: 'articles/:requestId',
+          element: (
+            <RequirePermission anyOf={['billing.create']} what="la facturation">
+              <CareSuppliesBillPage />
             </RequirePermission>
           ),
         },

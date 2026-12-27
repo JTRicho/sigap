@@ -77,7 +77,8 @@ function ProductLine({ index, line, products, medicinesHidden, disabled, canRemo
 
 /**
  * Formulaire d'une demande à la pharmacie, sans son cadre. Pour un patient : ?patient=… (et au plus ?venue=,
- * ?intervention= ou ?accouchement=) ; ?retour=… : écran où revenir.
+ * ?intervention= ou ?accouchement=) ; ?soin=…&soinLibelle=… : articles d'un soin du plan de soins ;
+ * ?retour=… : écran où revenir.
  */
 export function PharmacyRequestForm({ existing }: { existing: RequestDetail | null }) {
   const { user } = useAuth()
@@ -89,6 +90,8 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
     encounterId: params.get('venue'),
     surgeryId: params.get('intervention'),
     deliveryId: params.get('accouchement'),
+    careId: params.get('soin'),
+    careLabel: params.get('soinLibelle'),
   }
   const backTo = existing
     ? `/pharmacie/demandes/${existing.request.id}`
@@ -103,7 +106,8 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
   const [clientId, setClientId] = useState(() => crypto.randomUUID())
   const [serviceId, setServiceId] = useState(existing?.request.service_id ?? '')
   const [priority, setPriority] = useState<RequestPriority>((existing?.request.priority as RequestPriority | undefined) ?? 'NORMAL')
-  const [reason, setReason] = useState(existing?.request.reason ?? '')
+  const [reason, setReason] = useState(existing?.request.reason
+    ?? (context?.careId && context.careLabel ? `Articles pour le soin : ${context.careLabel}`.slice(0, 500) : ''))
   const [lines, setLines] = useState<LineDraft[]>(() => (existing
     ? existing.items.map((i) => newLine(i.product_id, String(i.quantity_requested), i.note ?? ''))
     : [newLine()]))
@@ -148,6 +152,7 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
         facilityId, serviceId, reason, priority, lines: payload, requestId: clientId,
         patientId: patientId || null,
         encounterId: context?.encounterId ?? null, surgeryId: context?.surgeryId ?? null, deliveryId: context?.deliveryId ?? null,
+        careId: context?.careId ?? null,
       })
     sent.then((r) => navigate(`/pharmacie/demandes/${r.id}`, { replace: true }), () => undefined)
       .finally(() => { inFlight.current = false })
@@ -168,9 +173,11 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
         </p>
       )}
       <p className="text-sm">
-        {p ? <>Pour le patient <strong>{patientLabel(p)}</strong>{context?.surgeryId ? ', pour son intervention' : context?.deliveryId ? ', pour son accouchement' : ''}.</>
+        {p ? <>Pour le patient <strong>{patientLabel(p)}</strong>{context?.surgeryId ? ', pour son intervention' : context?.deliveryId ? ', pour son accouchement'
+          : context?.careId ? <>, pour le soin <strong>{context.careLabel ?? 'prescrit'}</strong></> : ''}.</>
           : <>Demande générale du service (réapprovisionnement), sans patient.</>}
         {p && ' Les produits remis restent à administrer et à noter au dossier.'}
+        {p && !context?.surgeryId && !context?.deliveryId && ' Les articles qui ont un prix se paient à la caisse avant la remise, sauf urgence ou patient hospitalisé (payés ensuite).'}
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         {existing ? (

@@ -68,7 +68,7 @@ select is((select array_agg(p.code::text order by p.code) from public.role_permi
                 'pharmacy.manage_stock', 'pharmacy.patient_reports', 'pharmacy.receive', 'pharmacy.reports', 'pharmacy.view', 'purchasing.request'],
           'droits du pharmacien (rien sur la caisse ; patient.view pour les demandes individualisées)');
 select ok(not ('PHARMACY' = any (app.service_categories())), 'pas de catégorie Pharmacie au catalogue des prix');
-select hasnt_column('public', 'pharmacy_products', 'service_catalog_id', 'un produit n''a pas de prix de vente');
+select has_column('public', 'pharmacy_products', 'service_catalog_id', 'un produit peut avoir un prix au patient, fixé par les Finances (registre n°102)');
 select is((select count(*)::int from public.pharmacy_products), 22, '22 produits de démonstration');
 select is((select array_agg(distinct category::text order by category::text) from public.pharmacy_products),
           array['CONSUMABLE', 'MEDICAL_DEVICE', 'MEDICATION', 'REAGENT'], 'plusieurs catégories de produits');
