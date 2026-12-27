@@ -5655,19 +5655,25 @@ isOneToOne: false
                   ]
                 },"pharmacy_suppliers": {
                   Row: {
-                    "address": string | null,"approved_at": string | null,"approved_by": string | null,"authorization_expires_on": string | null,"authorization_reference": string | null,"contact_name": string | null,"contact_phone": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"name": string,"notes": string | null,"organization_id": string,"payment_days": number | null,"phone": string | null,"status": string,"status_reason": string | null,"supplier_type": string,"supplies_health_products": boolean,"tax_id": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"approved_at": string | null,"approved_by": string | null,"authorization_expires_on": string | null,"authorization_reference": string | null,"contact_name": string | null,"contact_phone": string | null,"created_at": string,"created_by": string | null,"email": string | null,"first_approved_at": string | null,"first_approved_by": string | null,"id": string,"name": string,"notes": string | null,"organization_id": string,"payment_days": number | null,"phone": string | null,"status": string,"status_reason": string | null,"supplier_type": string,"supplies_health_products": boolean,"tax_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"name": string,"notes"?: string | null,"organization_id": string,"payment_days"?: number | null,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type": string,"supplies_health_products"?: boolean,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"first_approved_at"?: string | null,"first_approved_by"?: string | null,"id"?: string,"name": string,"notes"?: string | null,"organization_id": string,"payment_days"?: number | null,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type": string,"supplies_health_products"?: boolean,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"id"?: string,"name"?: string,"notes"?: string | null,"organization_id"?: string,"payment_days"?: number | null,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type"?: string,"supplies_health_products"?: boolean,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"approved_at"?: string | null,"approved_by"?: string | null,"authorization_expires_on"?: string | null,"authorization_reference"?: string | null,"contact_name"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"first_approved_at"?: string | null,"first_approved_by"?: string | null,"id"?: string,"name"?: string,"notes"?: string | null,"organization_id"?: string,"payment_days"?: number | null,"phone"?: string | null,"status"?: string,"status_reason"?: string | null,"supplier_type"?: string,"supplies_health_products"?: boolean,"tax_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "pharmacy_suppliers_approved_by_fkey"
       columns: ["approved_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pharmacy_suppliers_first_approved_by_fkey"
+      columns: ["first_approved_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -7828,6 +7834,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
 "id": string,
 "name": string,
 "notes": string | null,
@@ -8164,6 +8172,40 @@ isOneToOne: false
               "absent": boolean,"ends_at": string,"starts_at": string,"taken": boolean
             }[]
                            },
+"approve_pharmacy_supplier":
+{ Args: { "p_authorization_expires_on": string,"p_authorization_reference": string,"p_expected_updated_at": string,"p_id": string }; Returns: {
+              "address": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"authorization_expires_on": string | null,
+"authorization_reference": string | null,
+"contact_name": string | null,
+"contact_phone": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
+"id": string,
+"name": string,
+"notes": string | null,
+"organization_id": string,
+"payment_days": number | null,
+"phone": string | null,
+"status": string,
+"status_reason": string | null,
+"supplier_type": string,
+"supplies_health_products": boolean,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "asset_account_check":
 { Args: { "p_facility_id": string }; Returns: {
               "account_id": string,"account_name": string,"account_number": string,"difference": number,"ledger_balance": number,"register_balance": number
@@ -10466,6 +10508,40 @@ isOneToOne: false
 "decide_payroll":
 { Args: { "p_decision": string,"p_net_total"?: number,"p_note"?: string,"p_run_id": string,"p_submitted_at"?: string }; Returns: undefined
                            },
+"decide_pharmacy_supplier":
+{ Args: { "p_confirm": boolean,"p_expected_updated_at"?: string,"p_id": string,"p_reason"?: string }; Returns: {
+              "address": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"authorization_expires_on": string | null,
+"authorization_reference": string | null,
+"contact_name": string | null,
+"contact_phone": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
+"id": string,
+"name": string,
+"notes": string | null,
+"organization_id": string,
+"payment_days": number | null,
+"phone": string | null,
+"status": string,
+"status_reason": string | null,
+"supplier_type": string,
+"supplies_health_products": boolean,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "decide_purchase_order":
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "approval_amount": number | null,
@@ -14428,6 +14504,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
 "id": string,
 "name": string,
 "notes": string | null,
@@ -14689,6 +14767,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
 "id": string,
 "name": string,
 "notes": string | null,
@@ -15376,6 +15456,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
 "id": string,
 "name": string,
 "notes": string | null,
@@ -16009,6 +16091,40 @@ isOneToOne: false
               "display_name": string,"is_anesthetist": boolean,"is_surgeon": boolean,"user_id": string
             }[]
                            },
+"suspend_pharmacy_supplier":
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "address": string | null,
+"approved_at": string | null,
+"approved_by": string | null,
+"authorization_expires_on": string | null,
+"authorization_reference": string | null,
+"contact_name": string | null,
+"contact_phone": string | null,
+"created_at": string,
+"created_by": string | null,
+"email": string | null,
+"first_approved_at": string | null,
+"first_approved_by": string | null,
+"id": string,
+"name": string,
+"notes": string | null,
+"organization_id": string,
+"payment_days": number | null,
+"phone": string | null,
+"status": string,
+"status_reason": string | null,
+"supplier_type": string,
+"supplies_health_products": boolean,
+"tax_id": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "pharmacy_suppliers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "take_over_consultation":
 { Args: { "p_consultation_id": string,"p_reason": string }; Returns: {
               "abandon_reason": string | null,

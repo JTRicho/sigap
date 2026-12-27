@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(205);
+select plan(206);
 
 create function pg_temp.today() returns date language sql as $$
   select app.org_today('00000000-0000-4000-8000-000000000001')
@@ -190,17 +190,16 @@ select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test'
                  'le directeur financier ne gère pas les fournisseurs');
 select is((select count(*)::int from public.pharmacy_suppliers where supplies_health_products), 2, 'mais il les voit');
 select pg_temp.login('00000000-0000-4000-8000-000000001015');
-select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'WHOLESALER', 'APPROVED')$$,
-                 '22023', 'Un fournisseur agréé a un justificatif d''habilitation (numéro d''agrément ou d''autorisation).',
-                 'agréé sans justificatif refusé');
 select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'WHOLESALER', 'APPROVED', 'AGR-1',
-                                                         pg_temp.today() - 1)$$,
-                 '22023', format('Le justificatif d''habilitation a expiré le %s : il ne permet pas d''agréer ce fournisseur.',
-                                 to_char(pg_temp.today() - 1, 'DD/MM/YYYY')),
-                 'justificatif expiré refusé');
-select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'WHOLESALER', 'APPROVED', 'AGR-1')$$,
-                 '22023', 'Indiquez jusqu''à quand le justificatif d''habilitation est valable.',
-                 'agrément avec date de fin du justificatif');
+                                                         pg_temp.today() + 10)$$,
+                 '22023', 'Le pharmacien enregistre le fournisseur « à agréer » : le médecin-chef l''agrée, puis le directeur confirme.',
+                 'le pharmacien n''agrée pas');
+select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'WHOLESALER', 'TO_CONFIRM', 'AGR-1',
+                                                         pg_temp.today() + 10)$$,
+                 '22023', 'Le pharmacien enregistre le fournisseur « à agréer » : le médecin-chef l''agrée, puis le directeur confirme.',
+                 'ni ne donne le premier accord');
+select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'WHOLESALER', 'VALIDE')$$,
+                 '22023', 'Statut : à agréer ou suspendu.', 'statut connu');
 select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'WHOLESALER', 'SUSPENDED')$$,
                  '22023', 'Indiquez pourquoi ce fournisseur est suspendu.', 'suspension motivée');
 select throws_ok($$select public.save_pharmacy_supplier(null, 'Fournisseur Test', 'GROSSISTE', 'PENDING')$$,
@@ -311,7 +310,7 @@ select throws_ok($$select pg_temp.receive(jsonb_build_array(pg_temp.line('SRO', 
 select pg_temp.login('00000000-0000-4000-8000-000000001015');
 select throws_ok($$select pg_temp.receive(jsonb_build_array(pg_temp.line('SRO', 'X1', pg_temp.today() + 100, 10)), 'F',
                                           null, 'Centrale Démo (fictive)')$$,
-                 '22023', 'Le fournisseur Centrale Démo (fictive) n''est pas agréé (justificatif en attente) : la pharmacie ne peut pas recevoir sa livraison.',
+                 '22023', 'Le fournisseur Centrale Démo (fictive) n''est pas agréé (à agréer par le médecin-chef) : la pharmacie ne peut pas recevoir sa livraison.',
                  'un fournisseur non agréé ne livre pas');
 select throws_ok($$select public.record_pharmacy_receipt('00000000-0000-4000-8000-000000000101',
                      (pg_temp.sup('Grossiste Démo (fictif)')).id,
@@ -434,10 +433,15 @@ select throws_ok($$select pg_temp.receive(jsonb_build_array(pg_temp.line('IBU-40
                  'pas de quarantaine ignorée sur un lot déjà disponible');
 
 -- Fournisseur dont l'habilitation a expiré
-select lives_ok($$select public.save_pharmacy_supplier((pg_temp.sup('Fournisseur Test')).id, 'Fournisseur Test',
-                                                        'WHOLESALER', 'APPROVED', 'AGR-1', pg_temp.today() + 10,
-                                                        p_expected_updated_at => (pg_temp.sup('Fournisseur Test')).updated_at)$$,
-                'le fournisseur est agréé une fois son justificatif reçu');
+select pg_temp.login('00000000-0000-4000-8000-000000001013');
+select lives_ok($$select public.approve_pharmacy_supplier((pg_temp.sup('Fournisseur Test')).id, 'AGR-1', pg_temp.today() + 10,
+                                                          (pg_temp.sup('Fournisseur Test')).updated_at)$$,
+                'le médecin-chef agrée le fournisseur une fois son justificatif reçu');
+select pg_temp.login('00000000-0000-4000-8000-000000001012');
+select lives_ok($$select public.decide_pharmacy_supplier((pg_temp.sup('Fournisseur Test')).id, true, null,
+                                                         (pg_temp.sup('Fournisseur Test')).updated_at)$$,
+                'la directrice confirme');
+select pg_temp.login('00000000-0000-4000-8000-000000001015');
 select lives_ok($$select pg_temp.receive(jsonb_build_array(pg_temp.line('FER-FOL', 'FER-T', pg_temp.today() + 300, 50)),
                                          'FT-1', null, 'Fournisseur Test')$$,
                 'il livre');

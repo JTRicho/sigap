@@ -102,7 +102,8 @@ export const SUPPLIER_TYPE_LABELS: Record<string, string> = {
 
 export const SUPPLIER_STATUS_LABELS: Record<string, string> = {
   APPROVED: 'Agréé',
-  PENDING: 'En attente de justificatif',
+  TO_CONFIRM: 'En attente du directeur',
+  PENDING: 'À agréer',
   SUSPENDED: 'Suspendu',
 }
 

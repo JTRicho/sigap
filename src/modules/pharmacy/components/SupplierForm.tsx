@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
@@ -30,7 +29,10 @@ function initial(s: SupplierRow | null): SupplierInput {
   }
 }
 
-/** Fiche fournisseur. Seul un fournisseur agréé, au justificatif valable, peut livrer. */
+/**
+ * Fiche fournisseur tenue par le pharmacien. Il propose le justificatif ; l'agrément vient du médecin-chef,
+ * puis du directeur. Il peut retirer l'agrément (« à agréer ») ou suspendre, jamais agréer.
+ */
 export function SupplierForm({ supplier, onCancel, onSaved }: {
   supplier: SupplierRow | null
   onCancel: () => void
@@ -41,13 +43,20 @@ export function SupplierForm({ supplier, onCancel, onSaved }: {
   const [error, setError] = useState<string | null>(null)
   const busy = save.isPending
   const set = <K extends keyof SupplierInput>(key: K, value: SupplierInput[K]) => setV((old) => ({ ...old, [key]: value }))
-  const today = todayIso()
+  // Agréé ou en attente du directeur : le numéro et la date sont ceux du médecin-chef.
+  const approvedStatus = supplier && (supplier.status === 'APPROVED' || supplier.status === 'TO_CONFIRM') ? supplier.status : null
+  const locked = approvedStatus !== null && v.status === approvedStatus
+  const statusOptions = [
+    ...(approvedStatus ? [{ value: approvedStatus, label: SUPPLIER_STATUS_LABELS[approvedStatus] }] : []),
+    { value: 'PENDING', label: approvedStatus ? 'À agréer (retire l’agrément)' : SUPPLIER_STATUS_LABELS.PENDING },
+    { value: 'SUSPENDED', label: SUPPLIER_STATUS_LABELS.SUSPENDED },
+  ]
 
   return (
     <form noValidate aria-label={supplier ? `Fiche du fournisseur ${supplier.name}` : 'Nouveau fournisseur'}
       className="max-w-3xl space-y-3 rounded-sm border border-slate-200 p-4" onSubmit={(e) => {
         e.preventDefault()
-        const problem = checkSupplier(v, today)
+        const problem = checkSupplier(v)
         setError(problem)
         if (!problem) save.mutateAsync(v).then(onSaved, () => undefined)
       }}>
@@ -58,12 +67,12 @@ export function SupplierForm({ supplier, onCancel, onSaved }: {
           options={Object.entries(SUPPLIER_TYPE_LABELS).map(([value, label]) => ({ value, label }))}
           onChange={(e) => set('supplierType', (e.target.value || 'OTHER') as SupplierType)} />
         <SelectField label="Statut" value={v.status} disabled={busy} placeholder="— choisir —"
-          options={Object.entries(SUPPLIER_STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+          options={statusOptions}
           onChange={(e) => set('status', (e.target.value || 'PENDING') as SupplierStatus)} />
-        <TextField label="N° d’agrément ou d’autorisation" value={v.authorizationReference} maxLength={100} disabled={busy}
-          onChange={(e) => set('authorizationReference', e.target.value)} />
-        <TextField label="Justificatif valable jusqu’au" type="date" value={v.authorizationExpiresOn} disabled={busy}
-          onChange={(e) => set('authorizationExpiresOn', e.target.value)} />
+        <TextField label={locked ? 'N° d’agrément' : 'N° d’agrément ou d’autorisation (proposé)'} value={v.authorizationReference}
+          maxLength={100} disabled={busy || locked} onChange={(e) => set('authorizationReference', e.target.value)} />
+        <TextField label={locked ? 'Agrément valable jusqu’au' : 'Justificatif valable jusqu’au (proposé)'} type="date"
+          value={v.authorizationExpiresOn} disabled={busy || locked} onChange={(e) => set('authorizationExpiresOn', e.target.value)} />
         {v.status === 'SUSPENDED' && (
           <TextField label="Motif de la suspension" className="sm:col-span-3" value={v.statusReason} maxLength={300}
             disabled={busy} onChange={(e) => set('statusReason', e.target.value)} />
@@ -79,8 +88,9 @@ export function SupplierForm({ supplier, onCancel, onSaved }: {
       </div>
       <TextAreaField label="Notes" rows={2} maxLength={500} value={v.notes} disabled={busy} onChange={(e) => set('notes', e.target.value)} />
       <p className="text-xs text-slate-600">
-        Seul un fournisseur « agréé », dont le justificatif est encore valable, peut être choisi à la réception d’une livraison.
-        Agréer un fournisseur engage votre nom.
+        Le médecin-chef agrée le fournisseur (numéro d’agrément et date de fin), puis le directeur donne son accord.
+        Seul un fournisseur agréé par les deux, dont l’agrément est encore valable, peut livrer.
+        {locked && ' Pour changer le numéro ou la date, demandez au médecin-chef de renouveler l’agrément.'}
       </p>
       {(error ?? save.error?.message) && (
         <p role="alert" className="text-sm text-red-800">

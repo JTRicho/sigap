@@ -7,9 +7,9 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { todayIso } from '@/core/format/dates'
 import { ServiceError } from '@/core/data/serviceError'
-import { checkProduct, checkSupplier } from './components/pharmacyChecks'
+import { checkApproval, checkProduct, checkSupplier } from './components/pharmacyChecks'
 import * as pharmacyService from './services/pharmacyService'
-import type { BatchRow, ProductInput, ProductRow, Responsible, SupplierInput, SupplierRow } from './types'
+import type { BatchRow, ProductInput, ProductRow, Responsible, SupplierInput, SupplierWithApprovers } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -21,7 +21,7 @@ vi.mock('./services/pharmacyService', async (importOriginal) => {
     ...original,
     getStock: vi.fn(), getProductStock: vi.fn(), listBatchMovements: vi.fn(),
     listProducts: vi.fn(), saveProduct: vi.fn(), getExpiryAlertDays: vi.fn(), setExpiryAlertDays: vi.fn(),
-    listSuppliers: vi.fn(), saveSupplier: vi.fn(),
+    listSuppliers: vi.fn(), saveSupplier: vi.fn(), approveSupplier: vi.fn(), decideSupplier: vi.fn(), suspendSupplier: vi.fn(),
     listResponsibles: vi.fn(), listPharmacists: vi.fn(), designateResponsible: vi.fn(), endResponsibility: vi.fn(),
   }
 })
@@ -35,6 +35,12 @@ const PHARMACIEN: UserContext = {
   permissions: ['pharmacy.view', 'pharmacy.manage_stock', 'pharmacy.receive', 'pharmacy.manage_catalog'],
 }
 const DF: UserContext = { ...BASE_USER, userId: 'u-df', displayName: 'Directeur financier', permissions: ['pharmacy.view', 'pharmacy.reports'] }
+const CHEF: UserContext = {
+  ...BASE_USER, userId: 'u-chef', displayName: 'Médecin-chef', permissions: ['pharmacy.request', 'pharmacy.supplier_approve'],
+}
+const DIRECTEUR: UserContext = {
+  ...BASE_USER, userId: 'u-dir', displayName: 'Directrice', permissions: ['pharmacy.reports', 'pharmacy.supplier_confirm'],
+}
 const ADMIN: UserContext = { ...BASE_USER, userId: 'u-admin', displayName: 'Administrateur', permissions: ['admin.manage_users'] }
 
 function product(over: Partial<ProductRow>): ProductRow {
@@ -53,20 +59,26 @@ const PRODUCTS: ProductRow[] = [
   product({ id: 'p-genta', code: 'GENTA-80', name: 'Gentamicine 80 mg', inn: 'gentamicine', brand_name: null, status: 'WITHDRAWN', status_reason: 'Retrait du marché' }),
 ]
 
-function supplier(over: Partial<SupplierRow>): SupplierRow {
+function supplier(over: Partial<SupplierWithApprovers>): SupplierWithApprovers {
   return {
     id: 's1', organization_id: 'o1', name: 'CAME Bénin', supplier_type: 'CENTRAL_PURCHASING', status: 'APPROVED',
     authorization_reference: 'AGR-2026-01', authorization_expires_on: '2099-12-31', status_reason: null, tax_id: null,
     address: null, phone: '+229 01 00 00 00', email: null, contact_name: 'M. Dossou', contact_phone: null, notes: null,
     approved_at: null, approved_by: null, created_at: '', created_by: null, updated_at: '2026-12-20T10:00:00Z', updated_by: null,
+    first_approved_by: null, first_approved_at: null, first_approver_name: null, approver_name: null,
     ...over,
-  } as SupplierRow
+  } as SupplierWithApprovers
 }
 
-const SUPPLIERS: SupplierRow[] = [
+const SUPPLIERS: SupplierWithApprovers[] = [
   supplier({}),
   supplier({ id: 's2', name: 'Grossiste Ancien', supplier_type: 'WHOLESALER', authorization_expires_on: '2020-01-01' }),
   supplier({ id: 's3', name: 'Labo En Attente', supplier_type: 'MANUFACTURER', status: 'PENDING', authorization_reference: null, authorization_expires_on: null }),
+  supplier({
+    id: 's4', name: 'Grossiste Nouveau', supplier_type: 'WHOLESALER', status: 'TO_CONFIRM', authorization_reference: 'AGR-NEW',
+    authorization_expires_on: '2099-01-31', first_approved_by: 'u-chef', first_approved_at: '2026-12-27T09:00:00Z',
+    first_approver_name: 'Dr Kpadonou', updated_at: '2026-12-27T09:00:00Z',
+  }),
 ]
 
 function responsible(over: Partial<Responsible>): Responsible {
@@ -120,7 +132,7 @@ const PRODUCT_INPUT: ProductInput = {
 }
 
 const SUPPLIER_INPUT: SupplierInput = {
-  id: null, name: 'CAME', supplierType: 'CENTRAL_PURCHASING', status: 'APPROVED', authorizationReference: 'AGR-1',
+  id: null, name: 'CAME', supplierType: 'CENTRAL_PURCHASING', status: 'PENDING', authorizationReference: 'AGR-1',
   authorizationExpiresOn: '2027-06-30', statusReason: '', taxId: '', address: '', phone: '', email: '', contactName: '',
   contactPhone: '', notes: '', expectedUpdatedAt: null,
 }
@@ -138,12 +150,17 @@ describe('contrôles avant envoi', () => {
   })
 
   it('fiche fournisseur', () => {
-    expect(checkSupplier(SUPPLIER_INPUT, '2026-12-20')).toBeNull()
-    expect(checkSupplier({ ...SUPPLIER_INPUT, authorizationReference: '' }, '2026-12-20')).toMatch(/justificatif/)
-    expect(checkSupplier({ ...SUPPLIER_INPUT, authorizationExpiresOn: '2026-12-01' }, '2026-12-20')).toMatch(/expiré/)
-    expect(checkSupplier({ ...SUPPLIER_INPUT, status: 'PENDING', authorizationReference: '', authorizationExpiresOn: '' }, '2026-12-20')).toBeNull()
-    expect(checkSupplier({ ...SUPPLIER_INPUT, status: 'SUSPENDED' }, '2026-12-20')).toMatch(/suspendu/)
-    expect(checkSupplier({ ...SUPPLIER_INPUT, email: 'pas-un-courriel' }, '2026-12-20')).toMatch(/Courriel/)
+    expect(checkSupplier(SUPPLIER_INPUT)).toBeNull()
+    expect(checkSupplier({ ...SUPPLIER_INPUT, authorizationReference: '', authorizationExpiresOn: '' })).toBeNull()
+    expect(checkSupplier({ ...SUPPLIER_INPUT, status: 'SUSPENDED' })).toMatch(/suspendu/)
+    expect(checkSupplier({ ...SUPPLIER_INPUT, email: 'pas-un-courriel' })).toMatch(/Courriel/)
+  })
+
+  it('agrément du médecin-chef', () => {
+    expect(checkApproval('AGR-1', '2027-06-30', '2026-12-20')).toBeNull()
+    expect(checkApproval(' ', '2027-06-30', '2026-12-20')).toMatch(/numéro d’agrément/)
+    expect(checkApproval('AGR-1', '', '2026-12-20')).toMatch(/jusqu’à quand/)
+    expect(checkApproval('AGR-1', '2026-12-19', '2026-12-20')).toMatch(/expiré/)
   })
 })
 
@@ -248,23 +265,88 @@ describe('fournisseurs', () => {
     expect(within(pending).getByText('ne peut pas livrer')).toBeInTheDocument()
   })
 
-  it('le pharmacien agrée un nouveau fournisseur', async () => {
+  it('le pharmacien crée un fournisseur « à agréer » et ne peut pas l’agréer', async () => {
     loginAs(PHARMACIEN)
     renderAt('/pharmacie/fournisseurs')
     await userEvent.click(await screen.findByRole('button', { name: 'Nouveau fournisseur' }))
     const form = screen.getByRole('form', { name: 'Nouveau fournisseur' })
+    expect(within(form).queryByRole('option', { name: 'Agréé' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Agréer / })).not.toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText('Raison sociale'), 'Ubipharm Bénin')
     await userEvent.selectOptions(within(form).getByLabelText('Catégorie'), 'WHOLESALER')
-    await userEvent.selectOptions(within(form).getByLabelText('Statut'), 'APPROVED')
-    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }))
-    expect(within(form).getByRole('alert')).toHaveTextContent(/justificatif/)
-    await userEvent.type(within(form).getByLabelText('N° d’agrément ou d’autorisation'), 'AGR-77')
-    await userEvent.type(within(form).getByLabelText('Justificatif valable jusqu’au'), '2099-06-30')
+    await userEvent.type(within(form).getByLabelText('N° d’agrément ou d’autorisation (proposé)'), 'AGR-77')
+    await userEvent.type(within(form).getByLabelText('Justificatif valable jusqu’au (proposé)'), '2099-06-30')
     await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(service.saveSupplier).toHaveBeenCalled())
     expect(service.saveSupplier.mock.calls[0][0]).toMatchObject({
-      id: null, name: 'Ubipharm Bénin', supplierType: 'WHOLESALER', status: 'APPROVED', authorizationReference: 'AGR-77',
+      id: null, name: 'Ubipharm Bénin', supplierType: 'WHOLESALER', status: 'PENDING', authorizationReference: 'AGR-77',
     })
+  })
+
+  it('sur un fournisseur agréé, le pharmacien ne touche pas au numéro d’agrément', async () => {
+    loginAs(PHARMACIEN)
+    renderAt('/pharmacie/fournisseurs')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier le fournisseur CAME Bénin' }))
+    const form = screen.getByRole('form', { name: 'Fiche du fournisseur CAME Bénin' })
+    expect(within(form).getByLabelText('N° d’agrément')).toBeDisabled()
+    expect(within(form).getByRole('option', { name: 'À agréer (retire l’agrément)' })).toBeInTheDocument()
+    await userEvent.selectOptions(within(form).getByLabelText('Statut'), 'PENDING')
+    expect(within(form).getByLabelText('N° d’agrément ou d’autorisation (proposé)')).toBeEnabled()
+  })
+
+  it('le médecin-chef arrive sur les fournisseurs et agrée', async () => {
+    loginAs(CHEF)
+    service.approveSupplier.mockResolvedValue(supplier({ id: 's3', status: 'TO_CONFIRM' }))
+    const router = renderAt('/pharmacie')
+    expect(await screen.findByText('Labo En Attente')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/pharmacie/fournisseurs')
+    expect(screen.getByRole('status')).toHaveTextContent('1 fournisseur attend votre accord : Labo En Attente.')
+    expect(screen.queryByRole('button', { name: /Modifier le fournisseur/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Second accord/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Agréer Labo En Attente' }))
+    const form = screen.getByRole('form', { name: 'Agréer le fournisseur Labo En Attente' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Agréer' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent(/numéro d’agrément/)
+    await userEvent.type(within(form).getByLabelText('N° d’agrément ou d’autorisation'), 'AGR-9')
+    await userEvent.type(within(form).getByLabelText('Agrément valable jusqu’au'), '2099-03-31')
+    await userEvent.click(within(form).getByRole('button', { name: 'Agréer' }))
+    await waitFor(() => expect(service.approveSupplier).toHaveBeenCalled())
+    expect(service.approveSupplier.mock.calls[0][0]).toEqual({
+      id: 's3', reference: 'AGR-9', expiresOn: '2099-03-31', expectedUpdatedAt: '2026-12-20T10:00:00Z',
+    })
+    // Un fournisseur agréé se renouvelle.
+    expect(screen.getByRole('button', { name: 'Renouveler l’agrément de CAME Bénin' })).toBeInTheDocument()
+  })
+
+  it('le directeur donne le second accord ou renvoie avec un motif', async () => {
+    loginAs(DIRECTEUR)
+    service.decideSupplier.mockResolvedValue(supplier({ id: 's4', status: 'APPROVED' }))
+    renderAt('/pharmacie/fournisseurs')
+    const row = (await screen.findByText('Grossiste Nouveau')).closest('tr')!
+    expect(within(row).getByText('En attente du directeur')).toBeInTheDocument()
+    expect(within(row).getByText(/1er accord : Dr Kpadonou/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Agréer / })).not.toBeInTheDocument()
+    await userEvent.click(within(row).getByRole('button', { name: 'Second accord pour Grossiste Nouveau' }))
+    const group = screen.getByRole('group', { name: 'Second accord pour Grossiste Nouveau' })
+    expect(group).toHaveTextContent('Agrément n° AGR-NEW, valable jusqu’au 31/01/2099, donné par Dr Kpadonou.')
+    await userEvent.click(within(group).getByRole('button', { name: 'Renvoyer le dossier' }))
+    await userEvent.click(within(group).getByRole('button', { name: 'Renvoyer au médecin-chef' }))
+    expect(within(group).getByRole('alert')).toHaveTextContent('Indiquez pourquoi vous renvoyez le dossier.')
+    expect(service.decideSupplier).not.toHaveBeenCalled()
+    await userEvent.type(within(group).getByLabelText('Motif du renvoi'), 'Copie illisible')
+    await userEvent.click(within(group).getByRole('button', { name: 'Renvoyer au médecin-chef' }))
+    await waitFor(() => expect(service.decideSupplier).toHaveBeenCalled())
+    expect(service.decideSupplier.mock.calls[0][0]).toEqual({
+      id: 's4', confirm: false, reason: 'Copie illisible', expectedUpdatedAt: '2026-12-27T09:00:00Z',
+    })
+  })
+
+  it('qui a donné le premier accord ne donne pas le second', async () => {
+    loginAs({ ...DIRECTEUR, userId: 'u-chef' })
+    renderAt('/pharmacie/fournisseurs')
+    const row = (await screen.findByText('Grossiste Nouveau')).closest('tr')!
+    expect(within(row).queryByRole('button', { name: /Second accord/ })).not.toBeInTheDocument()
+    expect(within(row).getByText('Vous avez donné le premier accord : le second vient d’une autre personne.')).toBeInTheDocument()
   })
 
   it('le DF consulte sans modifier', async () => {
