@@ -81,9 +81,9 @@ grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.tid(te
   pg_temp.full_nfs(text) to authenticated;
 
 -- Catalogue et rôles -----------------------------------------------------------------
-select is((select count(*)::int from public.lab_tests where is_active), 25, '25 examens de démonstration');
+select is((select count(*)::int from public.lab_tests where is_active), 26, '26 examens de démonstration');
 select is((select count(*)::int from public.lab_tests t join public.service_catalog c on c.id = t.service_catalog_id
-           where c.category = 'LABORATORY'), 25, 'chaque examen a son prix dans la catégorie Laboratoire');
+           where c.category = 'LABORATORY'), 26, 'chaque examen a son prix dans la catégorie Laboratoire');
 select is_empty($$select t.code from public.lab_tests t
                   where not exists (select 1 from public.lab_test_parameters p where p.lab_test_id = t.id)$$,
                 'chaque examen a au moins un paramètre');

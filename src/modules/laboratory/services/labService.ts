@@ -3,7 +3,7 @@ import { getSupabase } from '@/core/supabase/client'
 import { PATIENT_ORDERS_LIMIT } from '../components/labDisplay'
 import type { Json } from '@/core/supabase/database.types'
 import type {
-  LabCatalogTest, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
+  LabCatalogChange, LabCatalogTest, LabParameterInput, LabRangeInput, LabResultsToSee, LabServiceChoice, LabTestInput,
   LabItemDetail, LabItemStatus, LabOrder, LabOrderBilling, LabOrderDetail, LabOrderResult, LabOrderRow, LabOrigin, LabParameter, LabPriority, LabRange,
   LabSampleRow, LabSection, LabTestChoice, LabValueInput, LabWorklistRow,
 } from '../types'
@@ -193,7 +193,7 @@ const DETAIL_SELECT =
   + 'lab_samples(*, collector:profiles!lab_samples_collected_by_fkey(display_name)), '
   + 'lab_order_items(id, status, version, updated_at, sample_id, entered_at, validated_at, correction_reason, not_done_reason, '
   + 'enterer:profiles!lab_order_items_entered_by_fkey(display_name), validator:profiles!lab_order_items_validated_by_fkey(display_name), '
-  + 'lab_tests(id, code, name, sample_type, display_order, lab_test_parameters(*, lab_reference_ranges(*))))'
+  + 'lab_tests(id, code, name, sample_type, display_order, method, interpretation, lab_test_parameters(*, lab_reference_ranges(*))))'
 
 interface DetailJoin extends LabOrderRow {
   prescriber: { display_name: string } | null
@@ -217,6 +217,8 @@ interface DetailJoin extends LabOrderRow {
       name: string
       sample_type: string
       display_order: number
+      method: string | null
+      interpretation: string | null
       lab_test_parameters: (LabParameter & { lab_reference_ranges: LabRange[] })[]
     }
   }[]
@@ -256,6 +258,8 @@ export async function getOrderDetail(orderId: string): Promise<LabOrderDetail | 
         name: i.lab_tests.name,
         sample_type: i.lab_tests.sample_type,
         display_order: i.lab_tests.display_order,
+        method: i.lab_tests.method,
+        interpretation: i.lab_tests.interpretation,
       },
       parameters: [...i.lab_tests.lab_test_parameters]
         .sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name, 'fr'))
@@ -443,6 +447,8 @@ export async function saveLabTest(input: LabTestInput): Promise<{ id: string }> 
     p_display_order: input.displayOrder,
     p_is_active: input.isActive,
     p_expected_updated_at: input.expectedUpdatedAt,
+    p_method: input.method ?? (null as unknown as string),
+    p_interpretation: input.interpretation ?? (null as unknown as string),
   })
   if (error) throw toServiceError(error)
   return { id: data.id }
@@ -463,9 +469,24 @@ export async function saveLabParameter(input: LabParameterInput): Promise<{ id: 
     p_display_order: input.displayOrder,
     p_is_active: input.isActive,
     p_expected_updated_at: input.expectedUpdatedAt,
+    p_default_choice: input.defaultChoice ?? (null as unknown as string),
   })
   if (error) throw toServiceError(error)
   return { id: data.id }
+}
+
+/** Nombre de demandes en cours qui comprennent cet examen encore à rendre (avant de le retirer). */
+export async function countLabTestOpenOrders(testId: string): Promise<number> {
+  const { data, error } = await getSupabase().rpc('lab_test_open_orders', { p_test_id: testId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Historique d'un examen, de ses paramètres et de leurs valeurs de référence (le plus récent d'abord). */
+export async function labCatalogHistory(testId: string): Promise<LabCatalogChange[]> {
+  const { data, error } = await getSupabase().rpc('lab_catalog_history', { p_test_id: testId })
+  if (error) throw toServiceError(error)
+  return data as LabCatalogChange[]
 }
 
 export async function setLabReferenceRanges(parameterId: string, ranges: LabRangeInput[], expectedUpdatedAt: string): Promise<void> {

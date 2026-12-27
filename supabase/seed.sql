@@ -384,7 +384,7 @@ from public.patient_insurances pi
 join public.insurer_default_rates r on r.insurer_id = pi.insurer_id;
 
 -- -----------------------------------------------------------------------------
--- Laboratoire : numéros LAB / PRL, 25 examens courants (prix FICTIFS) avec leurs paramètres
+-- Laboratoire : numéros LAB / PRL, 26 examens courants (prix FICTIFS) avec leurs paramètres
 -- et des valeurs normales de DÉMONSTRATION (références usuelles, à faire relire par un
 -- biologiste avant tout usage réel). Âges en jours : nouveau-né < 29, enfant < 5479 (15 ans).
 -- -----------------------------------------------------------------------------
@@ -396,7 +396,8 @@ create temporary table seed_lab_tests (code text, name text, section text, sampl
                                        turnaround int, display_order int) on commit drop;
 insert into seed_lab_tests values
   ('NFS',    'Numération formule sanguine (NFS)',      'HEMATOLOGY',   'BLOOD_EDTA',     4000,  60, 10),
-  ('VS',     'Vitesse de sédimentation (VS)',          'HEMATOLOGY',   'BLOOD_CITRATE',  1000,  90, 20),
+  ('VS',     'Vitesse de sédimentation (VS)',          'HEMATOLOGY',   'BLOOD_CITRATE_ESR', 1000, 90, 20),
+  ('TP',     'Taux de prothrombine (TP, INR)',         'HEMATOLOGY',   'BLOOD_CITRATE_COAG', 3500, 60, 25),
   ('GSRH',   'Groupe sanguin et rhésus',               'HEMATOLOGY',   'BLOOD_EDTA',     2000,  30, 30),
   ('EHB',    'Électrophorèse de l''hémoglobine',       'HEMATOLOGY',   'BLOOD_EDTA',     6000, 1440, 40),
   ('EMMEL',  'Test d''Emmel (falciformation)',         'HEMATOLOGY',   'BLOOD_EDTA',     1500, 1440, 50),
@@ -452,6 +453,8 @@ insert into seed_lab_params values
   ('NFS',   'BASO',  'Basophiles',               'NUMERIC', '%',        0, null, null, false, 13),
   ('NFS',   'PLQ',   'Plaquettes',               'NUMERIC', '10³/µL',   0, null, null, true, 14),
   ('VS',    'VS1',   'VS 1re heure',             'NUMERIC', 'mm',       0, null, null, true, 1),
+  ('TP',    'TP',    'Taux de prothrombine',     'NUMERIC', '%',        0, null, null, true, 1),
+  ('TP',    'INR',   'INR',                      'NUMERIC', null,       2, null, null, true, 2),
   ('GSRH',  'ABO',   'Groupe ABO',               'CHOICE',  null,       0, '{A,B,AB,O}', null, true, 1),
   ('GSRH',  'RH',    'Rhésus (D)',               'CHOICE',  null,       0, '{Positif,Négatif}', null, true, 2),
   ('EHB',   'PHENO', 'Phénotype hémoglobinique', 'CHOICE',  null,       0, '{AA,AS,AC,SS,SC,CC,FA,FAS,FAC,FS,FSC,FC,Autre}', '{AA,FA}', true, 1),
@@ -537,6 +540,8 @@ insert into seed_lab_ranges values
   ('NFS', 'EOS',   null, 5479, null, 1,    6,    null, null),
   ('NFS', 'BASO',  null, 5479, null, 0,    1,    null, null),
   ('NFS', 'PLQ',   null,    0, null, 150,  400,  20,   1000),
+  ('TP',  'TP',    null,    0, null, 70,   100,  20,   null),
+  ('TP',  'INR',   null,    0, null, 0.8,  1.2,  null, 5),
   ('VS',  'VS1',   'M',  5479, null, null, 15,   null, null),
   ('VS',  'VS1',   'F',  5479, null, null, 20,   null, null),
   ('VS',  'VS1',   null, 5479, null, null, 20,   null, null),
@@ -569,6 +574,16 @@ select p.organization_id, p.id, r.sex, r.age_min, r.age_max, r.low, r.high, r.cr
 from seed_lab_ranges r
 join public.lab_tests t on t.organization_id = '00000000-0000-4000-8000-000000000001' and t.code = r.test
 join public.lab_test_parameters p on p.lab_test_id = t.id and p.code = r.param;
+
+-- Bandelette urinaire : « Négatif » proposé d'avance (le laborantin vérifie avant d'enregistrer).
+update public.lab_test_parameters p set default_choice = 'Négatif'
+from public.lab_tests t
+where t.id = p.lab_test_id and t.organization_id = '00000000-0000-4000-8000-000000000001' and t.code = 'BU';
+
+update public.lab_tests set method = 'Automate d''hématologie (démo)'
+where organization_id = '00000000-0000-4000-8000-000000000001' and code = 'NFS';
+update public.lab_tests set interpretation = 'Un INR entre 2 et 3 est la cible habituelle d''un traitement anticoagulant par AVK (sauf avis contraire du prescripteur).'
+where organization_id = '00000000-0000-4000-8000-000000000001' and code = 'TP';
 
 -- -----------------------------------------------------------------------------
 -- Radiologie : numéro RAD, 25 examens courants (prix FICTIFS) avec leur préparation et un modèle

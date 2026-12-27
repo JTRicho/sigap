@@ -30,6 +30,7 @@ vi.mock('./services/labService', async (importOriginal) => {
     enterResults: vi.fn(), validateResults: vi.fn(), correctResults: vi.fn(), markNotDone: vi.fn(),
     listLabCatalog: vi.fn(), listLabServices: vi.fn(), saveLabTest: vi.fn(), saveLabParameter: vi.fn(), setLabReferenceRanges: vi.fn(),
     listOwnResults: vi.fn(), markResultsSeen: vi.fn(), requestExternalLabOrder: vi.fn(), listPendingTests: vi.fn(),
+    countLabTestOpenOrders: vi.fn(), labCatalogHistory: vi.fn(),
   }
 })
 
@@ -73,10 +74,10 @@ const ORDER: LabOrder = {
   ],
 }
 
-const GE_TEST = { id: 't-ge', code: 'GE', name: 'Goutte épaisse', sample_type: 'CAPILLARY', display_order: 1 }
-const NFS_TEST = { id: 't-nfs', code: 'NFS', name: 'Numération formule sanguine', sample_type: 'BLOOD_EDTA', display_order: 2 }
+const GE_TEST = { id: 't-ge', code: 'GE', name: 'Goutte épaisse', sample_type: 'CAPILLARY', display_order: 1, method: null, interpretation: null }
+const NFS_TEST = { id: 't-nfs', code: 'NFS', name: 'Numération formule sanguine', sample_type: 'BLOOD_EDTA', display_order: 2, method: null, interpretation: null }
 const PARAM_BASE = {
-  organization_id: 'o1', unit: null, decimals: 0, choices: null, normal_choices: null, is_required: true, is_active: true,
+  organization_id: 'o1', unit: null, decimals: 0, choices: null, normal_choices: null, default_choice: null, is_required: true, is_active: true,
   created_at: '', created_by: null, updated_at: '', updated_by: null,
 }
 const GE_PARAMS = [
@@ -380,6 +381,21 @@ describe('laboratoire', () => {
     expect(screen.queryByRole('button', { name: /^Enregistrer .* prélevé/ })).not.toBeInTheDocument()
   })
 
+  it('une valeur « proposée d’avance » est préremplie à la première saisie, à vérifier', async () => {
+    loginAs(LABORANTIN)
+    service.getOrderDetail.mockResolvedValue(detail({ status: 'IN_PROGRESS' }, [
+      itemOf({ status: 'COLLECTED', sample_id: 's1', parameters: [{ ...GE_PARAMS[0], default_choice: 'Négatif' }, GE_PARAMS[1]] as never }),
+    ]))
+    service.enterResults.mockResolvedValue({ updated_at: 'v2' })
+    renderAt('/laboratoire/demandes/lo1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Saisir les résultats/ }))
+    expect(screen.getByLabelText('Résultat')).toHaveValue('Négatif')
+    expect(screen.getByText('Proposé d’avance : vérifiez')).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Résultat'), 'Positif')
+    expect(screen.queryByText('Proposé d’avance : vérifiez')).not.toBeInTheDocument()
+  })
+
   it('saisit et valide dans la foulée, avec la norme du patient affichée', async () => {
     loginAs(LABORANTIN)
     service.getOrderDetail.mockResolvedValue(detail({ status: 'IN_PROGRESS' }, [
@@ -485,7 +501,7 @@ describe('catalogue du laboratoire', () => {
   const CATALOG_TEST = {
     id: 't-nfs', organization_id: 'o1', code: 'NFS', name: 'Numération formule sanguine', section: 'HEMATOLOGY',
     sample_type: 'BLOOD_EDTA', service_catalog_id: 'sc-nfs', turnaround_minutes: 60, display_order: 10, is_active: true,
-    created_at: '', created_by: null, updated_at: 'u-test', updated_by: null,
+    method: null, interpretation: null, created_at: '', created_by: null, updated_at: 'u-test', updated_by: null,
     service: { id: 'sc-nfs', code: 'LAB-NFS', name: 'NFS', unit_price: 4000, tax_rate: 0, is_active: true },
     parameters: [{ ...HB_PARAM, updated_at: 'u-hb', ranges: [
       { ...HB_PARAM.ranges[0], id: 'r0', sex: null, age_min_days: 0, age_max_days: 29, low: 14, high: 22, critical_low: 7, critical_high: null },
@@ -530,6 +546,44 @@ describe('catalogue du laboratoire', () => {
     await waitFor(() => expect(service.saveLabTest).toHaveBeenCalledWith(expect.objectContaining({
       code: 'FER', name: 'Ferritine', section: 'BIOCHEMISTRY', sampleType: 'BLOOD_DRY', serviceCatalogId: 'sc-new', turnaroundMinutes: 120,
     }), expect.anything()))
+  })
+
+  it('retirer un examen montre le nombre de demandes en cours', async () => {
+    setup()
+    service.countLabTestOpenOrders.mockResolvedValue(3)
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Modifier l’examen' }))
+    await user.click(screen.getByLabelText(/Proposé aux prescripteurs/))
+    expect(await screen.findByText('3 demandes en cours comprennent cet examen, pas encore rendu.')).toBeInTheDocument()
+    expect(service.countLabTestOpenOrders).toHaveBeenCalledWith('t-nfs')
+  })
+
+  it('enregistre méthode et commentaire d’interprétation, et montre l’historique', async () => {
+    setup()
+    service.saveLabTest.mockResolvedValue({ id: 't-nfs' })
+    service.labCatalogHistory.mockResolvedValue([
+      { occurred_at: '2026-12-27T10:00:00Z', table_name: 'lab_tests', action: 'UPDATE', user_name: 'Laborantin', parameter_name: null,
+        changed_fields: ['method', 'updated_at'], old_values: { method: null }, new_values: { method: 'Automate Mindray' } },
+      { occurred_at: '2026-12-27T09:00:00Z', table_name: 'lab_reference_ranges', action: 'REPLACE', user_name: 'Laborantin',
+        parameter_name: 'Hémoglobine', changed_fields: null, old_values: null,
+        new_values: [{ sex: null, age_min_days: 0, age_max_days: null, low: 12, high: 17, critical_low: null, critical_high: null }] },
+      { occurred_at: '2026-12-27T08:00:00Z', table_name: 'lab_test_parameters', action: 'UPDATE', user_name: 'Laborantin',
+        parameter_name: 'Résultat', changed_fields: ['default_choice'], old_values: { default_choice: null }, new_values: { default_choice: 'Négatif' } },
+    ])
+    renderAt('/laboratoire/catalogue/t-nfs')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Modifier l’examen' }))
+    await user.type(screen.getByLabelText('Méthode ou automate (facultatif)'), 'Automate Mindray')
+    await user.type(screen.getByLabelText(/Commentaire d’interprétation/), 'À interpréter selon la clinique.')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’examen' }))
+    await waitFor(() => expect(service.saveLabTest).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'Automate Mindray', interpretation: 'À interpréter selon la clinique.',
+    }), expect.anything()))
+    await user.click(screen.getByRole('button', { name: 'Historique des changements' }))
+    expect(await screen.findByText('Méthode ou automate : (vide) → Automate Mindray')).toBeInTheDocument()
+    expect(screen.getByText('Valeurs de référence de Hémoglobine : Tous, tout âge : 12 – 17')).toBeInTheDocument()
+    expect(screen.getByText('Paramètre Résultat — Proposé d’avance : (vide) → Négatif')).toBeInTheDocument()
   })
 
   it('l’acte (le prix) d’un examen existant est verrouillé sans droit sur les prix', async () => {

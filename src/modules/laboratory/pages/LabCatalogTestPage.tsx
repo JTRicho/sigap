@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { ChangeHistory } from '@/modules/finance/components/ChangeHistory'
+import { describeLabChange } from '../components/catalog/catalogHistory'
 import { formatFcfa } from '@/modules/cash/components/money'
 import { coverageGaps, durationText, rangeSummary, RESULT_TYPE_LABELS } from '../components/catalog/catalogUtils'
 import { ParameterForm } from '../components/catalog/ParameterForm'
@@ -9,7 +11,7 @@ import { RangesEditor } from '../components/catalog/RangesEditor'
 import { TestForm } from '../components/catalog/TestForm'
 import { SAMPLE_LABELS, SECTION_LABELS } from '../components/labDisplay'
 import { formatNumber } from '../components/labResults'
-import { useLabCatalog } from '../hooks/useLab'
+import { useLabCatalog, useLabCatalogHistory } from '../hooks/useLab'
 import type { LabCatalogParameter, LabResultType } from '../types'
 
 type Panel = { kind: 'none' } | { kind: 'test' } | { kind: 'newParam' } | { kind: 'param' | 'ranges'; id: string }
@@ -21,7 +23,8 @@ function parameterDetail(p: LabCatalogParameter): string {
   if (p.result_type === 'NUMERIC') return [p.unit, p.decimals === 0 ? 'sans décimale' : `${p.decimals} décimale${p.decimals > 1 ? 's' : ''}`].filter(Boolean).join(' · ')
   if (p.result_type === 'CHOICE') {
     const normal = p.normal_choices?.length ? ` (normal : ${p.normal_choices.join(', ')})` : ''
-    return `${(p.choices ?? []).join(' / ')}${normal}`
+    const byDefault = p.default_choice ? ` · proposé d’avance : ${p.default_choice}` : ''
+    return `${(p.choices ?? []).join(' / ')}${normal}${byDefault}`
   }
   return ''
 }
@@ -33,6 +36,8 @@ export function LabCatalogTestPage() {
   const test = catalog.data?.find((t) => t.id === testId)
   const [panel, setPanelState] = useState<Panel>({ kind: 'none' })
   const [formKey, setFormKey] = useState(0)
+  const [showHistory, setShowHistory] = useState(false)
+  const history = useLabCatalogHistory(testId, showHistory)
   const setPanel = (p: Panel) => { setFormKey(++openCount); setPanelState(p) }
   const close = () => setPanel({ kind: 'none' })
   const nextOrder = test ? Math.max(0, ...test.parameters.map((p) => p.display_order)) + 1 : 1
@@ -67,10 +72,22 @@ export function LabCatalogTestPage() {
                   {test.service ? `${test.service.code} — ${test.service.name} — ${formatFcfa(Math.round((test.service.unit_price * (100 + test.service.tax_rate)) / 100))}` : '—'}
                   {test.service && !test.service.is_active && <span className="ml-1 font-semibold text-amber-900">(acte désactivé : examen non facturable)</span>}
                 </dd>
+                <dt className="text-slate-600">Méthode ou automate</dt><dd>{test.method ?? '—'}</dd>
+                <dt className="text-slate-600">Commentaire d’interprétation</dt><dd className="whitespace-pre-line">{test.interpretation ?? '—'}</dd>
                 <dt className="text-slate-600">Ordre d’affichage</dt><dd>{test.display_order}</dd>
               </dl>
-              {panel.kind === 'none' && <Button variant="outline" onClick={() => setPanel({ kind: 'test' })}>Modifier l’examen</Button>}
+              <div className="flex flex-col gap-2">
+                {panel.kind === 'none' && <Button variant="outline" onClick={() => setPanel({ kind: 'test' })}>Modifier l’examen</Button>}
+                <Button variant="outline" aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>
+                  {showHistory ? 'Masquer l’historique' : 'Historique des changements'}
+                </Button>
+              </div>
             </div>
+          )}
+ 
+          {showHistory && (
+            <ChangeHistory title={`Historique : ${test.name}`} entries={history.data} isPending={history.isPending}
+              error={history.error} onClose={() => setShowHistory(false)} describe={describeLabChange} />
           )}
 
           <section aria-labelledby="lab-params" className="space-y-2">

@@ -13,6 +13,8 @@ export const labKeys = {
   catalog: ['lab', 'catalog'] as const,
   results: (facilityId: string, prescriberId: string, seen: boolean) => ['lab', 'results', facilityId, prescriberId, seen] as const,
   services: ['lab', 'services'] as const,
+  openOrders: (testId: string) => ['lab', 'open-orders', testId] as const,
+  history: (testId: string) => ['lab', 'catalog-history', testId] as const,
 }
 
 /** Catalogue des examens : change rarement. */
@@ -135,6 +137,19 @@ export function useLabCatalog() {
 }
 export function useLabServices(enabled = true) {
   return useQuery({ queryKey: labKeys.services, queryFn: service.listLabServices, enabled })
+}
+/** Demandes en cours avec cet examen encore à rendre (lu à chaque ouverture : pas de cache). */
+export function useLabTestOpenOrders(testId: string | null) {
+  return useQuery({
+    queryKey: labKeys.openOrders(testId ?? ''),
+    queryFn: () => service.countLabTestOpenOrders(testId ?? ''),
+    enabled: testId !== null,
+    staleTime: 0,
+  })
+}
+/** Historique des changements d'un examen du catalogue. */
+export function useLabCatalogHistory(testId: string, enabled: boolean) {
+  return useQuery({ queryKey: labKeys.history(testId), queryFn: () => service.labCatalogHistory(testId), enabled, staleTime: 0 })
 }
 export function useSaveLabTest() {
   return useLabMutation(service.saveLabTest)

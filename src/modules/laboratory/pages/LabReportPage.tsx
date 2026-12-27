@@ -59,7 +59,9 @@ function ItemReport({ item, sample }: { item: LabItemDetail; sample: LabSample |
               })}
             </tbody>
           </table>
+          {item.test.method && <p className="text-xs text-slate-700">Méthode : {item.test.method}</p>}
           {note && <p><span className="font-semibold">Commentaire :</span> {note.comment}</p>}
+          {item.test.interpretation && <p className="whitespace-pre-line text-sm">{item.test.interpretation}</p>}
           <p className="text-xs text-slate-700">
             Validé le {item.validated_at ? formatDayTime(item.validated_at) : ''}{item.validated_by_name ? ` par ${item.validated_by_name}` : ''}
             {item.version > 1 ? ` — résultat corrigé (version ${item.version})${item.correction_reason ? ` : ${item.correction_reason}` : ''}` : ''}

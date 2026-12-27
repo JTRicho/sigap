@@ -3957,14 +3957,14 @@ isOneToOne: false
                   ]
                 },"lab_test_parameters": {
                   Row: {
-                    "choices": (string)[] | null,"code": string,"created_at": string,"created_by": string | null,"decimals": number,"display_order": number,"id": string,"is_active": boolean,"is_required": boolean,"lab_test_id": string,"loinc_code": string | null,"name": string,"normal_choices": (string)[] | null,"organization_id": string,"result_type": string,"unit": string | null,"updated_at": string,"updated_by": string | null
+                    "choices": (string)[] | null,"code": string,"created_at": string,"created_by": string | null,"decimals": number,"default_choice": string | null,"display_order": number,"id": string,"is_active": boolean,"is_required": boolean,"lab_test_id": string,"loinc_code": string | null,"name": string,"normal_choices": (string)[] | null,"organization_id": string,"result_type": string,"unit": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "choices"?: (string)[] | null,"code": string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id": string,"loinc_code"?: string | null,"name": string,"normal_choices"?: (string)[] | null,"organization_id": string,"result_type": string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "choices"?: (string)[] | null,"code": string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"default_choice"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id": string,"loinc_code"?: string | null,"name": string,"normal_choices"?: (string)[] | null,"organization_id": string,"result_type": string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "choices"?: (string)[] | null,"code"?: string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id"?: string,"loinc_code"?: string | null,"name"?: string,"normal_choices"?: (string)[] | null,"organization_id"?: string,"result_type"?: string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "choices"?: (string)[] | null,"code"?: string,"created_at"?: string,"created_by"?: string | null,"decimals"?: number,"default_choice"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"lab_test_id"?: string,"loinc_code"?: string | null,"name"?: string,"normal_choices"?: (string)[] | null,"organization_id"?: string,"result_type"?: string,"unit"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -3983,14 +3983,14 @@ isOneToOne: false
                   ]
                 },"lab_tests": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"loinc_code": string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
+                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"interpretation": string | null,"is_active": boolean,"loinc_code": string | null,"method": string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"loinc_code"?: string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"loinc_code"?: string | null,"name"?: string,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name"?: string,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -10990,6 +10990,11 @@ isOneToOne: false
               "credit": number,"debit": number,"entries": number,"journal_code": string,"journal_name": string,"month": string
             }[]
                            },
+"lab_catalog_history":
+{ Args: { "p_test_id": string }; Returns: {
+              "action": string,"changed_fields": (string)[],"new_values": Json,"occurred_at": string,"old_values": Json,"parameter_name": string,"table_name": string,"user_name": string
+            }[]
+                           },
 "lab_order_billing":
 { Args: { "p_order_id": string }; Returns: Json
                            },
@@ -11002,6 +11007,9 @@ isOneToOne: false
 { Args: { "p_facility_id": string,"p_patient_id": string,"p_test_ids": (string)[] }; Returns: {
               "lab_test_id": string,"order_number": string
             }[]
+                           },
+"lab_test_open_orders":
+{ Args: { "p_test_id": string }; Returns: number
                            },
 "lab_worklist":
 { Args: { "p_facility_id": string,"p_since"?: string }; Returns: {
@@ -14544,12 +14552,13 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "save_lab_parameter":
-{ Args: { "p_choices"?: (string)[],"p_code": string,"p_decimals"?: number,"p_display_order"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_is_required"?: boolean,"p_lab_test_id": string,"p_name": string,"p_normal_choices"?: (string)[],"p_result_type": string,"p_unit"?: string }; Returns: {
+{ Args: { "p_choices"?: (string)[],"p_code": string,"p_decimals"?: number,"p_default_choice"?: string,"p_display_order"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_is_required"?: boolean,"p_lab_test_id": string,"p_name": string,"p_normal_choices"?: (string)[],"p_result_type": string,"p_unit"?: string }; Returns: {
               "choices": (string)[] | null,
 "code": string,
 "created_at": string,
 "created_by": string | null,
 "decimals": number,
+"default_choice": string | null,
 "display_order": number,
 "id": string,
 "is_active": boolean,
@@ -14571,14 +14580,16 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "save_lab_test":
-{ Args: { "p_code": string,"p_display_order"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_sample_type": string,"p_section": string,"p_service_catalog_id": string,"p_turnaround_minutes"?: number }; Returns: {
+{ Args: { "p_code": string,"p_display_order"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_interpretation"?: string,"p_is_active"?: boolean,"p_method"?: string,"p_name": string,"p_sample_type": string,"p_section": string,"p_service_catalog_id": string,"p_turnaround_minutes"?: number }; Returns: {
               "code": string,
 "created_at": string,
 "created_by": string | null,
 "display_order": number,
 "id": string,
+"interpretation": string | null,
 "is_active": boolean,
 "loinc_code": string | null,
+"method": string | null,
 "name": string,
 "organization_id": string,
 "sample_type": string,

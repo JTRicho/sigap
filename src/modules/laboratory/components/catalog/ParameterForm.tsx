@@ -2,12 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
-import { useSaveLabParameter } from '../../hooks/useLab'
+import { useLabTestOpenOrders, useSaveLabParameter } from '../../hooks/useLab'
 import type { LabCatalogParameter, LabResultType } from '../../types'
 import { TextAreaField } from '../TextAreaField'
 import { parseWhole, RESULT_TYPE_LABELS } from './catalogUtils'
-
-
+import { OpenOrdersLine } from './OpenOrdersLine'
 interface Props {
   testId: string
   parameter: LabCatalogParameter | null
@@ -28,6 +27,7 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
   const [isRequired, setIsRequired] = useState(parameter?.is_required ?? true)
   const [order, setOrder] = useState(String(parameter?.display_order ?? nextOrder))
   const [isActive, setIsActive] = useState(parameter?.is_active ?? true)
+  const [defaultChoice, setDefaultChoice] = useState(parameter?.default_choice ?? '')
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   // Version lue à l'ouverture : un enregistrement fait entre-temps par un autre est signalé (40001).
@@ -39,6 +39,7 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
   const erasesRanges = hasRanges && (unitChanged || typeChanged)
   const deactivates = parameter !== null && parameter.is_active && !isActive
   const needsConfirm = erasesRanges || deactivates
+  const openOrders = useLabTestOpenOrders(deactivates ? testId : null)
   const lostNormal = type === 'CHOICE' ? (parameter?.normal_choices ?? []).filter((n) => !choices.includes(n)) : []
   const noNormal = type === 'CHOICE' && choices.length > 0 && !normal.some((n) => choices.includes(n))
 
@@ -64,6 +65,7 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
       decimals: type === 'NUMERIC' ? Number(decimals) : 0,
       choices: type === 'CHOICE' ? choices : null,
       normalChoices: type === 'CHOICE' && keptNormal.length > 0 ? keptNormal : null,
+      defaultChoice: type === 'CHOICE' && choices.includes(defaultChoice) ? defaultChoice : null,
       isRequired,
       displayOrder: orderValue,
       isActive,
@@ -105,6 +107,14 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
               ) : (
                 <p className="mt-0.5 text-xs text-slate-600">Les autres choix seront signalés « Anormal ».</p>
               )}
+              {choices.length > 0 && (
+                <div className="mt-2">
+                  <SelectField label="Proposé d’avance à la saisie (facultatif)" value={choices.includes(defaultChoice) ? defaultChoice : ''}
+                    onChange={(e) => setDefaultChoice(e.target.value)} placeholder="— aucun —"
+                    options={choices.map((c) => ({ value: c, label: c }))} />
+                  <p className="mt-0.5 text-xs text-slate-600">Le laborantin le vérifie avant d’enregistrer.</p>
+                </div>
+              )}
               {lostNormal.length > 0 && (
                 <p className="mt-0.5 text-sm text-amber-900">
                   {lostNormal.map((n) => `« ${n} »`).join(', ')} {lostNormal.length > 1 ? 'étaient des valeurs normales et ne sont' : 'était une valeur normale et n’est'} plus dans la liste.
@@ -130,7 +140,10 @@ export function ParameterForm({ testId, parameter, nextOrder, onDone }: Props) {
             </p>
           )}
           {deactivates && (
-            <p className="font-semibold">Ce paramètre ne sera plus saisi, y compris sur les examens en cours qui ne sont pas encore saisis.</p>
+            <>
+              <p className="font-semibold">Ce paramètre ne sera plus saisi, y compris sur les examens en cours qui ne sont pas encore saisis.</p>
+              <OpenOrdersLine query={openOrders} />
+            </>
           )}
           <label className="flex items-center gap-2">
             <input type="checkbox" className="size-4 accent-(--mod)" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />

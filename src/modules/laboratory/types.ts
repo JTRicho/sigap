@@ -109,6 +109,8 @@ export interface LabItemDetail {
     name: string
     sample_type: string
     display_order: number
+    method: string | null
+    interpretation: string | null
   }
   parameters: LabParameterWithRanges[]
   /** Toutes les versions lisibles (le prescripteur ne voit que les versions validées). */
@@ -168,7 +170,21 @@ export interface LabTestInput {
   turnaroundMinutes: number | null
   displayOrder: number
   isActive: boolean
+  method?: string | null
+  interpretation?: string | null
   expectedUpdatedAt?: string
+}
+
+/** Une ligne de l'historique du catalogue ; REPLACE = nouvelle grille de valeurs de référence. */
+export interface LabCatalogChange {
+  occurred_at: string
+  table_name: 'lab_tests' | 'lab_test_parameters' | 'lab_reference_ranges'
+  action: 'INSERT' | 'UPDATE' | 'DELETE' | 'REPLACE'
+  user_name: string
+  parameter_name: string | null
+  changed_fields: string[] | null
+  old_values: Record<string, unknown> | null
+  new_values: Record<string, unknown> | Record<string, unknown>[] | null
 }
 
 export interface LabParameterInput {
@@ -184,6 +200,7 @@ export interface LabParameterInput {
   isRequired: boolean
   displayOrder: number
   isActive: boolean
+  defaultChoice?: string | null
   expectedUpdatedAt?: string
 }
 

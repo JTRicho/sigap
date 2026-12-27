@@ -3,9 +3,13 @@ import type { ChangeEntry } from '../types'
 import { describeChange } from './historyText'
 
 /** Historique des modifications (le plus récent d'abord) : date et heure, auteur, avant → après. */
-export function ChangeHistory({ title, entries, isPending, error, onClose }: {
+export function ChangeHistory<E extends { occurred_at: string; user_name: string } = ChangeEntry>({
+  title, entries, isPending, error, onClose, describe = describeChange as unknown as (e: E) => string,
+}: {
   title: string
-  entries: ChangeEntry[] | undefined
+  entries: E[] | undefined
+  /** Texte d'une ligne (par défaut : catalogue des prix et assureurs). */
+  describe?: (e: E) => string
   isPending: boolean
   error: Error | null
   onClose: () => void
@@ -28,7 +32,7 @@ export function ChangeHistory({ title, entries, isPending, error, onClose }: {
             <li key={i} className="grid gap-1 py-1.5 sm:grid-cols-[11rem_12rem_1fr]">
               <span className="text-slate-600">{formatDayTime(e.occurred_at)}</span>
               <span className="font-medium">{e.user_name}</span>
-              <span>{describeChange(e)}</span>
+              <span>{describe(e)}</span>
             </li>
           ))}
         </ol>

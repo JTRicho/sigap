@@ -163,7 +163,16 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
   const params = item.parameters.filter((p) => p.is_active)
   const retired = retiredParameters(item, item.version)
   const [confirming, setConfirming] = useState(false)
-  const [values, setValues] = useState<Record<string, string>>(() => initialValues(item, item.version))
+  // Première saisie : les valeurs « proposées d'avance » du catalogue sont préremplies (à vérifier).
+  const [prefilled] = useState<Set<string>>(() => new Set(
+    mode === 'enter' && !item.results.some((r) => r.version === item.version)
+      ? params.filter((p) => p.result_type === 'CHOICE' && p.default_choice).map((p) => p.id) : [],
+  ))
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const out = initialValues(item, item.version)
+    for (const p of params) if (prefilled.has(p.id) && p.default_choice) out[p.id] = p.default_choice
+    return out
+  })
   const [comment, setComment] = useState(() => item.notes.find((n) => n.version === item.version)?.comment ?? '')
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -241,6 +250,9 @@ function ResultForm({ item, patient, ageDays, mode, canValidate, onDone }: FormP
               )}
               <div className="mt-0.5 flex flex-wrap items-center gap-2" aria-live="polite">
                 {hint && <p className="text-xs text-slate-600">{hint}</p>}
+                {prefilled.has(p.id) && values[p.id] === p.default_choice && (
+                  <p className="text-xs font-semibold text-amber-900">Proposé d’avance : vérifiez</p>
+                )}
                 <FlagBadge flag={flag} />
               </div>
             </div>
