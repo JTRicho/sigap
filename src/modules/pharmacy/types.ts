@@ -273,6 +273,8 @@ export interface SubmitRequestInput {
   encounterId: string | null
   surgeryId: string | null
   deliveryId: string | null
+  /** Soin du plan de soins pour lequel l'infirmier demande ces articles. */
+  careId?: string | null
   lines: RequestLineInput[]
   requestId: string
 }

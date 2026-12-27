@@ -574,6 +574,7 @@ export async function submitRequest(input: SubmitRequestInput): Promise<RequestR
     p_surgery_id: input.surgeryId ?? undefined,
     p_delivery_id: input.deliveryId ?? undefined,
     p_request_id: input.requestId,
+    p_care_id: input.careId ?? undefined,
   })
   if (error) throw toServiceError(error)
   return data

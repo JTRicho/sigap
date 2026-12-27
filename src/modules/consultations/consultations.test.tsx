@@ -684,6 +684,31 @@ describe('feuille de soins', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Arrêter le soin' }))
     await waitFor(() => expect(sheet.stopCare).toHaveBeenCalledWith(expect.objectContaining({ id: 'k1', updated_at: 'V7' }), 'Plaie fermée'))
   })
+  it('l’infirmier demande à la pharmacie les articles d’un soin en cours', async () => {
+    loginAs({ ...INFIRMIER, permissions: [...INFIRMIER.permissions, 'pharmacy.request'] })
+    sheet.listPatientCares.mockResolvedValue([{
+      ...ROW, id: 'k1', starts_on: null, organization_id: 'o1', facility_id: 'f1', position: 1, status: 'ACTIVE', ordered_by: 'u-med', stopped_at: null, stopped_by: null,
+      stop_reason: null, created_at: '', created_by: null, updated_at: 'V7', updated_by: null, orderedByName: 'Dr Mensah', stoppedByName: null,
+      sessions: [],
+    }])
+    renderAt('/feuille-de-soins/p1')
+    const link = await screen.findByRole('link', { name: 'Articles pour ce soin : Pansement du genou' })
+    const url = new URL(link.getAttribute('href') as string, 'http://x')
+    expect(url.pathname).toBe('/pharmacie/demandes/nouvelle')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ patient: 'p1', soin: 'k1', soinLibelle: 'Pansement du genou', retour: '/feuille-de-soins/p1' })
+  })
+
+  it('sans droit de demander à la pharmacie, pas de bouton « Articles pour ce soin »', async () => {
+    loginAs(INFIRMIER)
+    sheet.listPatientCares.mockResolvedValue([{
+      ...ROW, id: 'k1', starts_on: null, organization_id: 'o1', facility_id: 'f1', position: 1, status: 'ACTIVE', ordered_by: 'u-med', stopped_at: null, stopped_by: null,
+      stop_reason: null, created_at: '', created_by: null, updated_at: 'V7', updated_by: null, orderedByName: 'Dr Mensah', stoppedByName: null,
+      sessions: [],
+    }])
+    renderAt('/feuille-de-soins/p1')
+    expect(await screen.findByRole('button', { name: 'Noter une séance : Pansement du genou' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Articles pour ce soin/ })).not.toBeInTheDocument()
+  })
 })
 
 describe('contrôle de l’ordonnance et renouvellement', () => {

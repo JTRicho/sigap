@@ -5435,17 +5435,23 @@ isOneToOne: false
                   ]
                 },"pharmacy_requests": {
                   Row: {
-                    "close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"created_at": string,"created_by": string | null,"delivery_id": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"organization_id": string,"patient_id": string | null,"priority": string,"reason": string,"request_id": string | null,"request_number": string,"requested_at": string,"requested_by": string,"review_note": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"service_id": string,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
+                    "care_id": string | null,"close_reason": string | null,"closed_at": string | null,"closed_by": string | null,"created_at": string,"created_by": string | null,"delivery_id": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"organization_id": string,"patient_id": string | null,"priority": string,"reason": string,"request_id": string | null,"request_number": string,"requested_at": string,"requested_by": string,"review_note": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"service_id": string,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"patient_id"?: string | null,"priority"?: string,"reason": string,"request_id"?: string | null,"request_number": string,"requested_at"?: string,"requested_by": string,"review_note"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"service_id": string,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "care_id"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"patient_id"?: string | null,"priority"?: string,"reason": string,"request_id"?: string | null,"request_number": string,"requested_at"?: string,"requested_by": string,"review_note"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"service_id": string,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"patient_id"?: string | null,"priority"?: string,"reason"?: string,"request_id"?: string | null,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"review_note"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"service_id"?: string,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "care_id"?: string | null,"close_reason"?: string | null,"closed_at"?: string | null,"closed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"patient_id"?: string | null,"priority"?: string,"reason"?: string,"request_id"?: string | null,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"review_note"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"service_id"?: string,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "pharmacy_requests_care"
+      columns: ["care_id","facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "consultation_cares"
+      referencedColumns: ["id","facility_id","organization_id"]
+    },{
       foreignKeyName: "pharmacy_requests_closed_by_fkey"
       columns: ["closed_by"]
 isOneToOne: false
@@ -9034,7 +9040,8 @@ isOneToOne: false
       } },
 "cancel_pharmacy_request":
 { Args: { "p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
-              "close_reason": string | null,
+              "care_id": string | null,
+"close_reason": string | null,
 "closed_at": string | null,
 "closed_by": string | null,
 "created_at": string,
@@ -9547,7 +9554,8 @@ isOneToOne: false
                            },
 "close_pharmacy_request":
 { Args: { "p_id": string,"p_reason": string }; Returns: {
-              "close_reason": string | null,
+              "care_id": string | null,
+"close_reason": string | null,
 "closed_at": string | null,
 "closed_by": string | null,
 "created_at": string,
@@ -14305,7 +14313,8 @@ isOneToOne: false
       } },
 "review_pharmacy_request":
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_items"?: Json,"p_note"?: string }; Returns: {
-              "close_reason": string | null,
+              "care_id": string | null,
+"close_reason": string | null,
 "closed_at": string | null,
 "closed_by": string | null,
 "created_at": string,
@@ -16138,8 +16147,9 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "submit_pharmacy_request":
-{ Args: { "p_delivery_id"?: string,"p_encounter_id"?: string,"p_facility_id": string,"p_lines": Json,"p_patient_id"?: string,"p_priority"?: string,"p_reason": string,"p_request_id"?: string,"p_service_id": string,"p_surgery_id"?: string }; Returns: {
-              "close_reason": string | null,
+{ Args: { "p_care_id"?: string,"p_delivery_id"?: string,"p_encounter_id"?: string,"p_facility_id": string,"p_lines": Json,"p_patient_id"?: string,"p_priority"?: string,"p_reason": string,"p_request_id"?: string,"p_service_id": string,"p_surgery_id"?: string }; Returns: {
+              "care_id": string | null,
+"close_reason": string | null,
 "closed_at": string | null,
 "closed_by": string | null,
 "created_at": string,
@@ -16784,7 +16794,8 @@ isOneToOne: false
       } },
 "update_pharmacy_request":
 { Args: { "p_expected_updated_at": string,"p_id": string,"p_lines": Json,"p_priority"?: string,"p_reason": string }; Returns: {
-              "close_reason": string | null,
+              "care_id": string | null,
+"close_reason": string | null,
 "closed_at": string | null,
 "closed_by": string | null,
 "created_at": string,

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
@@ -65,6 +66,12 @@ function SessionLine({ session: s, onDone }: { session: CareSession; onDone: (me
   )
 }
 
+/** Demande à la pharmacie des articles d'un soin (cathéter, gants, seringues…), puis retour ici. */
+function suppliesPath(c: SheetCare, here: string): string {
+  const p = new URLSearchParams({ patient: c.patient_id, soin: c.id, soinLibelle: careText(c), retour: here })
+  return `/pharmacie/demandes/nouvelle?${p.toString()}`
+}
+
 function CareLine({ care: c, patientName, onDone, onHold }: {
   care: SheetCare
   patientName: string
@@ -74,6 +81,8 @@ function CareLine({ care: c, patientName, onDone, onHold }: {
 }) {
   const canCare = useCan('consultation.care')
   const canStop = useCan('consultation.sign')
+  const canRequest = useCan('pharmacy.request')
+  const location = useLocation()
   const stop = useStopCare()
   const [action, setShown] = useState<'note' | 'stop' | null>(null)
   const setAction = (next: 'note' | 'stop' | null) => { setShown(next); onHold(next !== null) }
@@ -102,6 +111,12 @@ function CareLine({ care: c, patientName, onDone, onHold }: {
             {canCare && <Button variant={open ? 'module' : 'outline'} aria-label={`Noter une séance : ${c.label}`} onClick={() => setAction('note')}>
               {open ? 'Noter le soin' : 'Noter un oubli'}
             </Button>}
+            {canRequest && (canCare || canStop) && c.status === 'ACTIVE' && (
+              <Link to={suppliesPath(c, `${location.pathname}${location.search}`)} aria-label={`Articles pour ce soin : ${c.label}`}
+                className="inline-flex min-h-10 items-center rounded-sm border border-slate-300 px-3 text-sm text-slate-800 hover:bg-slate-50">
+                Articles pour ce soin
+              </Link>
+            )}
             {canStop && open && <Button variant="outline" aria-label={`Arrêter : ${c.label}`} onClick={() => setAction('stop')}>Arrêter</Button>}
           </>
         )}
