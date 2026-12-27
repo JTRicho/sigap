@@ -2,19 +2,19 @@ import type { DraftPayload } from '../services/consultationService'
 import { careProblem, isDrug } from '@/modules/hospitalization/components/careDisplay'
 import { parseWhole } from '@/modules/pharmacy/components/pharmacyChecks'
 import {
-  EMPTY_CARE, EMPTY_DIAGNOSIS, EMPTY_ITEM, FREE_TEXT,
-  type CareInput, type ConsultationDetail, type ConsultationFormValues, type DiagnosisInput, type ItemInput,
+  EMPTY_CARE, newDiagnosis, newItem,
+  type CareInput, type ConsultationDetail, type ConsultationFormValues, type DiagnosisInput, type ItemInput, type PastPrescription,
 } from '../types'
 
 const blank = (s: string) => s.trim() === ''
 const orNull = (s: string) => (blank(s) ? null : s.trim())
 
 function isEmptyDiagnosis(d: DiagnosisInput): boolean {
-  return blank(d.diagnosisId) || (d.diagnosisId === FREE_TEXT && blank(d.freeText))
+  return blank(d.diagnosisId) && blank(d.freeText)
 }
 
 function diagnosisJson(d: DiagnosisInput, type: 'PRIMARY' | 'SECONDARY'): Record<string, string> {
-  return d.diagnosisId === FREE_TEXT
+  return blank(d.diagnosisId)
     ? { free_text: d.freeText.trim(), diagnosis_type: type }
     : { diagnosis_id: d.diagnosisId, diagnosis_type: type }
 }
@@ -50,11 +50,20 @@ function careJson({ what, instructions, sessions, interval, startsOn }: CareInpu
 }
 
 export function isEmptyItem(i: ItemInput): boolean {
-  return Object.entries(i).every(([key, value]) => key === 'medicationId' ? blank(value) || value === FREE_TEXT : blank(value))
+  return Object.entries(i).every(([field, value]) => field === 'key' || blank(value))
+}
+
+/** Le médicament d'une ligne envoyée, pour rattacher ses alertes à la bonne ligne même si l'ordre change. */
+export const drugOf = (json: Record<string, string>): string => json.medication_id ?? json.free_text ?? ''
+export const drugOfItem = (i: ItemInput): string => i.medicationId || i.freeText.trim()
+
+/** Un médicament ou un diagnostic tapé sans être choisi : le premier trouvé, ou null. */
+export function pendingText(values: ConsultationFormValues): string | null {
+  return [values.primary, ...values.secondary, ...values.items].find((x) => !blank(x.pending))?.pending ?? null
 }
 
 function itemJson(i: ItemInput): Record<string, string> {
-  const json: Record<string, string> = i.medicationId === FREE_TEXT || blank(i.medicationId)
+  const json: Record<string, string> = blank(i.medicationId)
     ? { free_text: i.freeText.trim() }
     : { medication_id: i.medicationId }
   for (const [key, column] of [
@@ -93,7 +102,7 @@ export function toPayload(values: ConsultationFormValues): DraftPayload {
 export function fromDetail(detail: ConsultationDetail): ConsultationFormValues {
   const c = detail.consultation
   const toInput = (d: ConsultationDetail['diagnoses'][number]): DiagnosisInput =>
-    d.diagnosis_id ? { diagnosisId: d.diagnosis_id, freeText: '' } : { diagnosisId: FREE_TEXT, freeText: d.free_text ?? '' }
+    ({ ...newDiagnosis(), diagnosisId: d.diagnosis_id ?? '', code: d.diagnosis?.code ?? '', name: d.diagnosis?.name ?? '', freeText: d.free_text ?? '' })
   const primary = detail.diagnoses.find((d) => d.diagnosis_type === 'PRIMARY')
   return {
     reason: c.reason ?? '',
@@ -101,7 +110,7 @@ export function fromDetail(detail: ConsultationDetail): ConsultationFormValues {
     clinicalNotes: c.clinical_notes ?? '',
     treatmentPlan: c.treatment_plan ?? '',
     followUpDate: c.follow_up_date ?? '',
-    primary: primary ? toInput(primary) : EMPTY_DIAGNOSIS,
+    primary: primary ? toInput(primary) : newDiagnosis(),
     secondary: detail.diagnoses.filter((d) => d.diagnosis_type === 'SECONDARY').map(toInput),
     cares: detail.cares.map((x) => ({
       what: { type: x.care_type, productId: x.product_id ?? '', label: x.label, dose: x.dose ?? '', route: x.route ?? '' },
@@ -111,7 +120,9 @@ export function fromDetail(detail: ConsultationDetail): ConsultationFormValues {
       startsOn: x.starts_on ?? '',
     })),
     items: (detail.prescription?.items ?? []).map((i) => ({
-      medicationId: i.medication_id ?? FREE_TEXT,
+      ...newItem(),
+      medicationId: i.medication_id ?? '',
+      name: i.medication ? medicationName(i.medication) : '',
       freeText: i.free_text ?? '',
       dosage: i.dosage ?? '',
       frequency: i.frequency ?? '',
@@ -124,7 +135,30 @@ export function fromDetail(detail: ConsultationDetail): ConsultationFormValues {
   }
 }
 
-export { EMPTY_CARE, EMPTY_DIAGNOSIS, EMPTY_ITEM }
+/**
+ * Renouvelle une ordonnance : ses médicaments s'ajoutent, sauf ceux déjà là. Un médicament retiré du
+ * référentiel est repris en clair. Vingt lignes au plus.
+ */
+export function renewItems(items: ItemInput[], past: PastPrescription): { items: ItemInput[]; added: number; skipped: number } {
+  const kept = items.filter((i) => !isEmptyItem(i))
+  const known = new Set(kept.map(itemKey))
+  const next = past.items.map((i): ItemInput => {
+    const active = !!i.medication?.is_active && !!i.medication_id
+    const name = i.medication ? medicationName(i.medication) : ''
+    return {
+      ...newItem(),
+      medicationId: active ? (i.medication_id as string) : '',
+      name: active ? name : '',
+      freeText: active ? '' : i.free_text ?? name,
+      dosage: i.dosage ?? '', frequency: i.frequency ?? '', route: i.route ?? '',
+      duration: i.duration ?? '', quantity: i.quantity ?? '', instructions: i.instructions ?? '',
+    }
+  }).filter((i) => !known.has(itemKey(i))).slice(0, 20 - kept.length)
+  return { items: [...kept, ...next], added: next.length, skipped: past.items.length - next.length }
+}
+const itemKey = (i: ItemInput) => i.medicationId || i.freeText.trim().toLowerCase()
+
+export { EMPTY_CARE }
 
 /** Libellé d'un diagnostic enregistré. */
 export function diagnosisLabel(d: ConsultationDetail['diagnoses'][number]): string {

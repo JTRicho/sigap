@@ -4147,6 +4147,34 @@ isOneToOne: false
       referencedColumns: ["id","facility_id","organization_id"]
     }
                   ]
+                },"medication_known_names": {
+                  Row: {
+                    "atc_code": string,"term": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "atc_code": string,"term": string
+                  }
+                  Update: {
+                    "atc_code"?: string,"term"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"medication_safety_rules": {
+                  Row: {
+                    "atc_a": (string)[],"atc_b": (string)[] | null,"code": string,"icd": (string)[] | null,"kind": string,"lookback_days": number,"message": string,"range_from": number | null,"range_to": number | null,"severity": string,"source": string | null,"terms": (string)[] | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "atc_a": (string)[],"atc_b"?: (string)[] | null,"code": string,"icd"?: (string)[] | null,"kind": string,"lookback_days"?: number,"message": string,"range_from"?: number | null,"range_to"?: number | null,"severity": string,"source"?: string | null,"terms"?: (string)[] | null
+                  }
+                  Update: {
+                    "atc_a"?: (string)[],"atc_b"?: (string)[] | null,"code"?: string,"icd"?: (string)[] | null,"kind"?: string,"lookback_days"?: number,"message"?: string,"range_from"?: number | null,"range_to"?: number | null,"severity"?: string,"source"?: string | null,"terms"?: (string)[] | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"medications": {
                   Row: {
                     "atc_code": string | null,"code": string,"created_at": string,"created_by": string | null,"form": string,"generic_name": string,"id": string,"ingredients": (string)[],"is_active": boolean,"name": string,"organization_id": string,"requires_prescription": boolean,"search_text": string | null,"source": string | null,"strength": string | null,"updated_at": string,"updated_by": string | null
@@ -5815,6 +5843,38 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "prescriptions"
       referencedColumns: ["id","facility_id","organization_id"]
+    }
+                  ]
+                },"prescription_safety_checks": {
+                  Row: {
+                    "alerts": NonNullable<Json>,"checked_at": string,"checked_by": string,"consultation_id": string,"facility_id": string,"id": string,"organization_id": string,"override_reason": string | null,"patient_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "alerts": NonNullable<Json>,"checked_at"?: string,"checked_by": string,"consultation_id": string,"facility_id": string,"id"?: string,"organization_id": string,"override_reason"?: string | null,"patient_id": string
+                  }
+                  Update: {
+                    "alerts"?: NonNullable<Json>,"checked_at"?: string,"checked_by"?: string,"consultation_id"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"override_reason"?: string | null,"patient_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "prescription_safety_checks_checked_by_fkey"
+      columns: ["checked_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "prescription_safety_checks_consultation"
+      columns: ["consultation_id","facility_id","organization_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id","facility_id","organization_id","patient_id"]
+    },{
+      foreignKeyName: "prescription_safety_checks_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
     }
                   ]
                 },"prescriptions": {
@@ -9218,6 +9278,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"check_prescription":
+{ Args: { "p_cares"?: Json,"p_consultation_id": string,"p_diagnoses"?: Json,"p_items"?: Json }; Returns: Json
+                           },
 "claim_appointment_reminders":
 { Args: { "p_channel": string,"p_limit"?: number,"p_now"?: string }; Returns: {
               "at_time": string,"day": string,"facility_name": string,"facility_phone": string,"phone": string,"reminder_id": string
@@ -15330,7 +15393,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "sign_consultation":
-{ Args: { "p_complete_ticket_id"?: string,"p_consultation_id": string,"p_expected_updated_at": string }; Returns: {
+{ Args: { "p_complete_ticket_id"?: string,"p_consultation_id": string,"p_expected_updated_at": string,"p_safety_fingerprint"?: string,"p_safety_reason"?: string }; Returns: {
               "abandon_reason": string | null,
 "abandoned_at": string | null,
 "abandoned_by": string | null,
