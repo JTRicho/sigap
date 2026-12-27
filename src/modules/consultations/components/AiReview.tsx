@@ -6,7 +6,7 @@ import type { Decision, ReviewRemark } from '../services/reviewService'
 
 const KINDS: Record<string, string> = { OMISSION: 'Oubli possible', INCONSISTENCY: 'À vérifier' }
 const SECTIONS: Record<string, string> = {
-  REASON: 'Motif', NOTES: 'Observation', DIAGNOSIS: 'Diagnostics', PRESCRIPTION: 'Ordonnance', PLAN: 'Conduite à tenir',
+  REASON: 'Motif ou histoire', NOTES: 'Observation', DIAGNOSIS: 'Diagnostics', PRESCRIPTION: 'Ordonnance ou soins', PLAN: 'Conduite à tenir',
 }
 
 function Remark({ remark, disabled, onDecide }: {

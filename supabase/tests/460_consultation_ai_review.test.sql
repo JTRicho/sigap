@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(47);
+select plan(49);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -42,7 +42,8 @@ select public.start_consultation((select t.id from public.queue_tickets t where 
 select public.add_patient_allergy(pg_temp.pid(), 'Pénicilline', 'MEDICATION', 'Urticaire', 'SEVERE');
 select public.save_consultation_draft((pg_temp.cons()).id, (pg_temp.cons()).updated_at, 'Toux', 'Fièvre depuis 3 jours', null, null,
   '[{"free_text": "Bronchite", "diagnosis_type": "PRIMARY"}]',
-  jsonb_build_array(jsonb_build_object('medication_id', (select id from public.medications where code = 'AMOX-500'), 'dosage', '1 gélule')));
+  jsonb_build_array(jsonb_build_object('medication_id', (select id from public.medications where code = 'AMOX-500'), 'dosage', '1 gélule')),
+  p_history_of_illness => 'Début brutal après un voyage', p_cares => '[{"care_type": "INFUSION", "label": "Sérum salé", "dose": "500 ml", "sessions_planned": 2, "interval_hours": 12}]');
 
 -- Deux relevés incomplets, et une radio corrigée, demandée pendant la même venue hors de cette consultation.
 select public.record_vital_signs(pg_temp.pid(), '00000000-0000-4000-8000-000000000101', (pg_temp.cons()).encounter_id,
@@ -97,6 +98,10 @@ select lives_ok('insert into asked select pg_temp.ask()', 'le médecin fait reli
 select is((select body -> 'content' #>> '{consultation,reason}' from asked), 'Toux', 'le motif est transmis');
 select is((select body -> 'content' #>> '{consultation,prescription,0,dosage}' from asked), '1 gélule', 'l''ordonnance est transmise');
 select is((select body -> 'content' #>> '{allergies,items,0,substance}' from asked), 'Pénicilline', 'les allergies sont transmises');
+select is((select body #>> '{content,consultation,history_of_illness}' from asked), 'Début brutal après un voyage', 'l''histoire de la maladie est transmise');
+select is((select body #> '{content,consultation,cares}' from asked),
+          '[{"care_type": "INFUSION", "label": "Sérum salé", "dose": "500 ml", "route": null, "instructions": null,
+             "sessions_planned": 2, "interval_hours": 12, "starts_in_days": null}]'::jsonb, 'les soins prescrits sont transmis');
 select is((select body #>> '{content,history,state}' from asked), 'NONE_KNOWN', '« aucun antécédent » est dit');
 select is((select body #>> '{content,long_term_treatments,state}' from asked), 'NOT_RECORDED', 'des traitements non renseignés ne sont pas « aucun »');
 select is((select body #>> '{content,pregnancy,state}' from asked), 'NOT_RECORDED', 'aucune grossesse notée');
