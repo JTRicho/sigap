@@ -247,7 +247,7 @@ select is(pg_temp.to_bill(), array[pg_temp.pnum('KPADONOU'), pg_temp.pnum('ADJOV
 
 -- Rendez-vous -------------------------------------------------------------------------------
 select pg_temp.login(5);
-select is(public.imaging_order_billing((pg_temp.ord('AGOSSOU')).id) ->> 'status', 'WAIVER_PENDING', 'dispense en attente visible du médecin');
+select is(public.imaging_order_billing((pg_temp.ord('AGOSSOU')).id) ->> 'status', 'DUE', 'le médecin voit que c''est à payer, pas la dispense demandée');
 select throws_ok($$select public.schedule_imaging_order((pg_temp.ord('DOSSOU')).id, (pg_temp.ord('DOSSOU')).updated_at, now() + interval '1 day')$$,
                  '42501', 'Vous n''avez pas le droit de donner un rendez-vous.', 'le médecin ne fixe pas le rendez-vous');
 select pg_temp.login(19);

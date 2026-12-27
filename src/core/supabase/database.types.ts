@@ -16704,6 +16704,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"waiver_report":
+{ Args: { "p_facility_id": string,"p_month"?: string }; Returns: Json
+                           },
 "withdraw_contract_term":
 { Args: { "p_term_id": string }; Returns: undefined
                            },

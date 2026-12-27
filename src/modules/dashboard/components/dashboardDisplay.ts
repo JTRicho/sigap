@@ -231,6 +231,7 @@ export const FIGURES: Record<string, FigureText> = {
   stock_loss_month: { label: 'Pertes, casses et périmés ce mois', unit: 'fcfa' },
   billed_month: { label: 'Facturé ce mois', unit: 'fcfa', period: 'month' },
   collected_month: { label: 'Encaissé ce mois, patients et assureurs', unit: 'fcfa', period: 'month' },
+  waived_amount_month: { label: 'Dispenses accordées ce mois', unit: 'fcfa', period: 'month', base: (n) => `pour ${plural(n, 'facture')}` },
   encounters_month: { label: 'Venues ce mois', period: 'month' },
   bed_occupancy: { label: 'Lits occupés en ce moment', unit: 'percent', empty: 'Aucun lit ouvert', base: (n) => `sur ${plural(n, 'lit ouvert', 'lits ouverts')}` },
   treasury_bank: { label: 'Banques et mobile money, solde comptable', unit: 'fcfa', empty: NOT_STARTED, base: notPosted },
