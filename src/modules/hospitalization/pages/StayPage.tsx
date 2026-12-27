@@ -10,7 +10,8 @@ import { OpenCaresNotice } from '@/modules/consultations/components/OpenCaresNot
 import { PatientAllergiesLine } from '@/modules/patients/components/PatientAllergiesLine'
 import { canCorrectTime, canStillUndo, installPath, TYPE_LABELS } from '../components/hospitalizationDisplay'
 import { CareSection } from '../components/CareSection'
-import { CorrectTimePanel, DeparturePanel, OrderDischargePanel, RevokeDischargePanel } from '../components/DischargePanels'
+import { useCanCorrectDeath } from '../components/deathCorrectionRules'
+import { CorrectDeathPanel, CorrectTimePanel, DeparturePanel, OrderDischargePanel, RevokeDischargePanel } from '../components/DischargePanels'
 import { DischargeSection } from '../components/DischargeSection'
 import { DeceasedBadge, Field, Notice, Section, StaleNotice, StatusBadge } from '../components/Parts'
 import { Allergies, NotesSection, RecordUnavailable, VisitsSection } from '../components/RecordSections'
@@ -20,7 +21,7 @@ import { useAdmission } from '../hooks/useHospitalization'
 import { useStayRecord } from '../hooks/useStayRecord'
 import type { AdmissionDetail, AdmissionStatus, AdmissionType } from '../types'
 
-type Panel = 'transfer' | 'cancel' | 'undo' | 'edit' | 'discharge' | 'revoke' | 'departure' | 'time'
+type Panel = 'transfer' | 'cancel' | 'undo' | 'edit' | 'discharge' | 'revoke' | 'departure' | 'time' | 'death'
 
 function Summary({ detail }: { detail: AdmissionDetail }) {
   const a = detail.admission
@@ -79,6 +80,7 @@ function Stay({ admissionId }: { admissionId: string }) {
   const canManage = useCan('hospitalization.manage_beds')
   const canRequest = useCan('hospitalization.request')
   const canDischarge = useCan('hospitalization.discharge')
+  const canCorrectDeath = useCanCorrectDeath()
   const { user } = useAuth()
   const query = useAdmission(admissionId)
   const { data, isPending, isError, error } = query
@@ -114,6 +116,7 @@ function Stay({ admissionId }: { admissionId: string }) {
     revoke: status === 'DISCHARGE_ORDERED' && canDischarge && signed !== undefined && signed.discharge_type !== 'DECEASED',
     departure: status === 'DISCHARGE_ORDERED' && canManage && here && !deathToSign,
     time: inBed && canManage && here && canCorrectTime(data?.beds ?? []),
+    death: signed?.discharge_type === 'DECEASED' && canCorrectDeath(signed.doctor_id),
   }
   // On relit le séjour avant d'ouvrir : le panneau part de la dernière version.
   const open = (p: Panel) => {
@@ -183,6 +186,7 @@ function Stay({ admissionId }: { admissionId: string }) {
               {allowed.edit && <Button variant="outline" disabled={opening} onClick={() => open('edit')}>Modifier la demande</Button>}
               {allowed.cancel && <Button variant="outline" disabled={opening} onClick={() => open('cancel')}>Annuler la demande</Button>}
               {allowed.time && <Button variant="outline" disabled={opening} onClick={() => open('time')}>Corriger l’heure d’installation</Button>}
+              {allowed.death && <Button variant="outline" disabled={opening} onClick={() => open('death')}>Corriger un décès déclaré par erreur…</Button>}
               {allowed.undo && <Button variant="outline" disabled={opening} onClick={() => open('undo')}>Annuler l’installation (erreur)</Button>}
             </div>
           )}
@@ -194,6 +198,7 @@ function Stay({ admissionId }: { admissionId: string }) {
           {panel === 'revoke' && allowed.revoke && <RevokeDischargePanel detail={data} onDone={done} onClose={close} />}
           {panel === 'departure' && allowed.departure && <DeparturePanel detail={data} onDone={done} onClose={close} />}
           {panel === 'time' && allowed.time && <CorrectTimePanel detail={data} onDone={done} onClose={close} />}
+          {panel === 'death' && allowed.death && <CorrectDeathPanel detail={data} onDone={done} onClose={close} />}
           {panel && !allowed[panel] && (
             <Notice tone="info">
               Ce séjour a changé entre-temps : cette action n’est plus possible.{' '}

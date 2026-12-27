@@ -1,4 +1,5 @@
 import { toServiceError } from '@/core/data/serviceError'
+import type { DeathCorrectionResult } from '@/modules/hospitalization/components/deathCorrectionRules'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   AnesthesiaRecord, Assessment, Destination, ExtraMember, OperatingRoom, OperativeReport, PatientRef, SafetyCheck,
@@ -235,11 +236,12 @@ export async function recordTime(id: string, event: TimeEvent, at?: string, dest
 }
 
 /** Décès déclaré par erreur : la vraie destination remplace « décédé », le dossier du patient redevient actif. */
-export async function correctDeath(id: string, reason: string, destination: Destination): Promise<void> {
-  const { error } = await getSupabase().rpc('correct_surgery_death', {
+export async function correctDeath(id: string, reason: string, destination: Destination): Promise<DeathCorrectionResult> {
+  const { data, error } = await getSupabase().rpc('correct_surgery_death', {
     p_surgery_id: id, p_reason: reason, p_destination: destination,
   })
   if (error) throw toServiceError(error)
+  return data as unknown as DeathCorrectionResult
 }
 
 export async function abortSurgery(id: string, reason: string, destination: Destination, at?: string): Promise<void> {

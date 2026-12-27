@@ -105,7 +105,7 @@ export function CancelAdmissionSection({ deliveryId, onDone }: { deliveryId: str
           <div className="space-y-2">
             <Notice tone="info">
               {type === 'MATERNAL_DEATH'
-                ? 'La patiente sera enregistrée comme décédée. Cette action est définitive.'
+                ? 'La patiente sera enregistrée comme décédée. En cas d’erreur, vous ou le médecin-chef pourrez corriger.'
                 : type === 'REFERRED'
                   ? 'L’admission sera close et le suivi de grossesse noté « suivi ailleurs ».'
                   : 'L’admission sera close. Cette action est définitive.'}

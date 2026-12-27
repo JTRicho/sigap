@@ -19,7 +19,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 vi.mock('./services/emergencyService', () => ({ getBoard: vi.fn(), listLevels: vi.fn(), listSigns: vi.fn() }))
 vi.mock('./services/recordService', () => ({
   getRecord: vi.fn(), getVisitOfEncounter: vi.fn(), listForPatient: vi.fn(), getBilling: vi.fn(), listDoctors: vi.fn(), startCare: vi.fn(), restartConsultation: vi.fn(),
-  updateVisit: vi.fn(), decideOutcome: vi.fn(), revokeOutcome: vi.fn(), confirmDeparture: vi.fn(), listCares: vi.fn(), listPendingOrders: vi.fn(),
+  updateVisit: vi.fn(), decideOutcome: vi.fn(), revokeOutcome: vi.fn(), correctDeath: vi.fn(), confirmDeparture: vi.fn(), listCares: vi.fn(), listPendingOrders: vi.fn(),
   listUnlinked: vi.fn(), orderCare: vi.fn(), recordCare: vi.fn(), recordVerbalCare: vi.fn(), answerVerbalCare: vi.fn(), closeCare: vi.fn(),
 }))
 vi.mock('@/modules/hospitalization/services/hospitalizationService', () => ({
@@ -51,7 +51,7 @@ function record(visit: Partial<Visit> = {}, over: Partial<VisitRecord> = {}): Vi
       id: 'p1', patient_number: 'PAT-1', last_name: 'TOSSOU', first_name: 'Gildas', middle_name: null, gender: 'M', birth_date: '1980-01-01',
       birth_date_is_estimated: false, status: 'ACTIVE',
     } as VisitRecord['patient'],
-    registeredByName: null, careStartedByName: 'Dr Bio', outcomeByName: null, departedByName: null, cancelledByName: null, admission: null,
+    registeredByName: null, careStartedByName: 'Dr Bio', outcomeByName: null, departedByName: null, deathCorrectedByName: null, cancelledByName: null, admission: null,
     triages: [], consultations: [SIGNED], ...over,
   }
 }
@@ -62,13 +62,13 @@ const care = (over: Partial<Care> = {}) => ({
   product_source: null, products: [], updated_at: VERSION, ...over,
 }) as Care
 
-function open(permissions: string[], userId = 'u1', path = '/urgences/v1') {
+function open(permissions: string[], userId = 'u1', path = '/urgences/v1', roleCodes: string[] = []) {
   vi.mocked(authService).onSessionChange.mockImplementation((callback) => {
     queueMicrotask(() => callback({ user: { id: userId } } as never))
     return () => {}
   })
   vi.mocked(authService).loadUserContext.mockResolvedValue({
-    userId, displayName: 'Moi', roleLabels: [], facilityId: 'f1', facilityName: 'Clinique', permissions,
+    userId, displayName: 'Moi', roleLabels: [], facilityId: 'f1', facilityName: 'Clinique', permissions, roleCodes,
   })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   render(<RouterProvider router={router} />)
@@ -270,5 +270,45 @@ describe('dossier des urgences : soins', () => {
     await user.click(screen.getByRole('button', { name: 'Enregistrer : soin fait' }))
     expect(await screen.findByText(/Ce soin a changé pendant votre saisie/)).toBeInTheDocument()
     expect(screen.getByLabelText('Résultat relevé')).toHaveValue('0,45')
+  })
+})
+
+describe('décès déclaré par erreur', () => {
+  const dead = (over: Partial<Visit> = {}) => record({ status: 'ORIENTED', outcome: 'DECEASED', outcome_by: 'u1', ...over })
+  const BUTTON = 'Corriger un décès déclaré par erreur…'
+
+  it('l’auteur corrige : motif obligatoire, le patient redevient pris en charge', async () => {
+    vi.mocked(recordService).getRecord.mockResolvedValue(dead())
+    vi.mocked(recordService).correctDeath.mockResolvedValue({ still_declared: 'au bloc opératoire' })
+    open(MEDECIN)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: BUTTON }))
+    expect(await screen.findByText(/redevient « pris en charge »/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Vraie suite du passage')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Confirmer la correction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez le motif de la correction.')
+    await user.type(screen.getByLabelText('Motif de la correction'), 'Mauvais dossier')
+    await user.click(screen.getByRole('button', { name: 'Confirmer la correction' }))
+    expect(await screen.findByText(/Un décès reste déclaré au bloc opératoire/)).toBeInTheDocument()
+    expect(vi.mocked(recordService).correctDeath).toHaveBeenCalledWith({ id: 'v1', updatedAt: VERSION }, { reason: 'Mauvais dossier', outcome: '', destination: '' })
+  })
+
+  it('un autre médecin ne voit pas le bouton', async () => {
+    vi.mocked(recordService).getRecord.mockResolvedValue(dead())
+    open(MEDECIN, 'u2')
+    await screen.findByText('Morsure de serpent')
+    expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument()
+  })
+
+  it('le médecin-chef corrige ; patient déjà parti : la vraie suite est demandée', async () => {
+    vi.mocked(recordService).getRecord.mockResolvedValue(dead({ status: 'CLOSED', departed_at: '2026-12-23T10:00:00Z' }))
+    open(MEDECIN, 'u2', '/urgences/v1', ['MEDECIN_CHEF'])
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: BUTTON }))
+    await user.type(await screen.findByLabelText('Motif de la correction'), 'Erreur')
+    await user.selectOptions(screen.getByLabelText('Vraie suite du passage'), 'TRANSFERRED')
+    await user.click(screen.getByRole('button', { name: 'Confirmer la correction' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez l’établissement d’accueil.')
+    expect(vi.mocked(recordService).correctDeath).not.toHaveBeenCalled()
   })
 })

@@ -98,6 +98,7 @@ export interface VisitRecord {
   careStartedByName: string | null
   outcomeByName: string | null
   departedByName: string | null
+  deathCorrectedByName: string | null
   cancelledByName: string | null
   admission: { id: string; admission_number: string; status: AdmissionStatus } | null
   /** Du plus récent au plus ancien. */

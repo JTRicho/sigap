@@ -5,6 +5,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
 import { AddendaSection, type AddendumTarget } from '../components/AddendaSection'
+import { DeathCorrections } from '../components/DeathCorrections'
 import { DeliveryForm } from '../components/DeliveryForm'
 import { CancelAdmissionSection, CorrectModeSection, DischargeSection, LaborSection } from '../components/LaborSections'
 import {
@@ -238,6 +239,8 @@ export function DeliveryPage() {
             {d.discharge_notes ? ` ${d.discharge_notes}` : ''}
           </Notice>
         )}
+
+        <DeathCorrections detail={data} onDone={reload} />
 
         <AddendaSection
           addenda={data.addenda}
