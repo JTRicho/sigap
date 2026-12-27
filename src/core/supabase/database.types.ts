@@ -1483,6 +1483,100 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"body_release_approvals": {
+                  Row: {
+                    "amount_due": number,"approved_at": string,"approved_by": string,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"organization_id": string,"patient_id": string,"reason": string,"unbilled": (string)[],"updated_at": string,"updated_by": string | null,"withdraw_reason": string | null,"withdrawn_at": string | null,"withdrawn_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_due": number,"approved_at"?: string,"approved_by": string,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"organization_id": string,"patient_id": string,"reason": string,"unbilled"?: (string)[],"updated_at"?: string,"updated_by"?: string | null,"withdraw_reason"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Update: {
+                    "amount_due"?: number,"approved_at"?: string,"approved_by"?: string,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"organization_id"?: string,"patient_id"?: string,"reason"?: string,"unbilled"?: (string)[],"updated_at"?: string,"updated_by"?: string | null,"withdraw_reason"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "body_release_approvals_approved_by_fkey"
+      columns: ["approved_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "body_release_approvals_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "body_release_approvals_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "body_release_approvals_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "body_release_approvals_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"body_releases": {
+                  Row: {
+                    "approval_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"created_at": string,"created_by": string | null,"facility_id": string,"id": string,"identity_document": string,"organization_id": string,"patient_id": string,"received_by": string,"relationship": string,"released_at": string,"released_by": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approval_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"id"?: string,"identity_document": string,"organization_id": string,"patient_id": string,"received_by": string,"relationship": string,"released_at": string,"released_by": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "approval_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"id"?: string,"identity_document"?: string,"organization_id"?: string,"patient_id"?: string,"received_by"?: string,"relationship"?: string,"released_at"?: string,"released_by"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "body_releases_approval_id_fkey"
+      columns: ["approval_id"]
+isOneToOne: false
+      referencedRelation: "body_release_approvals"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "body_releases_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "body_releases_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "body_releases_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "body_releases_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "body_releases_released_by_fkey"
+      columns: ["released_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"care_orders": {
                   Row: {
                     "admission_id": string,"as_needed_reason": string | null,"care_type": string,"client_request_id": string | null,"created_at": string,"created_by": string | null,"daily_times": (string)[] | null,"dose": string | null,"end_at": string | null,"facility_id": string,"id": string,"instructions": string | null,"interval_minutes": number | null,"label": string,"max_per_24h": number | null,"min_interval_minutes": number | null,"organization_id": string,"prescribed_by": string,"product_id": string | null,"request_hash": string | null,"route": string | null,"schedule_type": string,"start_at": string,"status": string,"stop_reason": string | null,"stopped_at": string | null,"stopped_by": string | null,"updated_at": string,"updated_by": string | null
@@ -8372,6 +8466,9 @@ isOneToOne: false
               "absent": boolean,"ends_at": string,"starts_at": string,"taken": boolean
             }[]
                            },
+"approve_body_release":
+{ Args: { "p_facility_id": string,"p_patient_id": string,"p_reason": string }; Returns: string
+                           },
 "approve_pharmacy_supplier":
 { Args: { "p_authorization_expires_on": string,"p_authorization_reference": string,"p_expected_updated_at": string,"p_id": string }; Returns: {
               "address": string | null,
@@ -8508,6 +8605,9 @@ isOneToOne: false
                            },
 "bill_surgery":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
+                           },
+"body_release_status":
+{ Args: { "p_facility_id": string,"p_patient_id": string }; Returns: Json
                            },
 "book_appointment":
 { Args: { "p_confirmed"?: (string)[],"p_duration_minutes"?: number,"p_facility_id": string,"p_notes"?: string,"p_patient_id": string,"p_practitioner_id": string,"p_reason": string,"p_request_id"?: string,"p_starts_at": string,"p_type"?: string }; Returns: {
@@ -8762,6 +8862,9 @@ isOneToOne: false
       } },
 "cancel_attendance":
 { Args: { "p_id": string,"p_reason": string }; Returns: undefined
+                           },
+"cancel_body_release":
+{ Args: { "p_facility_id": string,"p_patient_id": string,"p_reason": string }; Returns: undefined
                            },
 "cancel_contract_term":
 { Args: { "p_reason": string,"p_term_id": string }; Returns: undefined
@@ -12755,6 +12858,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"record_body_release":
+{ Args: { "p_facility_id": string,"p_identity_document": string,"p_patient_id": string,"p_received_by": string,"p_relationship": string }; Returns: string
+                           },
 "record_consultation_care":
 { Args: { "p_care_id": string,"p_dose_given"?: string,"p_not_done_reason"?: string,"p_note"?: string,"p_outcome": string,"p_override_reason"?: string,"p_performed_at"?: string,"p_product_source"?: string,"p_products"?: Json,"p_request_id"?: string,"p_result"?: string }; Returns: {
               "care_id": string,
@@ -17370,6 +17476,9 @@ isOneToOne: false
       } },
 "waiver_report":
 { Args: { "p_facility_id": string,"p_month"?: string }; Returns: Json
+                           },
+"withdraw_body_release_approval":
+{ Args: { "p_facility_id": string,"p_patient_id": string,"p_reason": string }; Returns: undefined
                            },
 "withdraw_contract_term":
 { Args: { "p_term_id": string }; Returns: undefined

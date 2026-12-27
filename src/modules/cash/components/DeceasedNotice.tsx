@@ -2,7 +2,7 @@ import { useMaternalDeath, usePatientDue } from '../hooks/useCash'
 import { formatFcfa } from './money'
 
 /**
- * Patient décédé : simple rappel, rien n'est bloqué. La famille règle avant le retrait du corps ;
+ * Patient décédé : la famille règle avant le retrait du corps, bloqué jusque-là sur sa fiche (BodyReleaseCard) ;
  * pour une mère décédée en maternité, la caisse voit d'abord avec la direction, quelle que soit la facture.
  */
 export function DeceasedNotice({ patientId, due }: { patientId: string; due?: number }) {
