@@ -36,11 +36,24 @@ create function pg_temp.bci(p_notes text, p_n int default 1) returns uuid langua
   select i.id from public.purchase_order_items i join public.purchase_orders o on o.id = i.purchase_order_id
   where o.notes = p_notes and i.line_number = p_n
 $$;
+-- Prix saisis par la responsable des achats, le même pour chaque ligne ; rend la main à p_n.
+create function pg_temp.price(p_n int, p_reason text, p_price int) returns text language plpgsql as $$
+declare v_status text;
+begin
+  perform pg_temp.login(20);
+  v_status := (public.price_purchase_request((pg_temp.da(p_reason)).id,
+    (select jsonb_agg(jsonb_build_object('item_id', i.id, 'estimated_unit_price', p_price)) from public.purchase_request_items i
+     where i.purchase_request_id = (pg_temp.da(p_reason)).id), (pg_temp.da(p_reason)).updated_at)).status;
+  perform pg_temp.login(p_n);
+  return v_status;
+end;
+$$;
 create function pg_temp.ask(p_n int, p_reason text, p_qty int, p_price int) returns void language plpgsql as $$
 begin
   perform pg_temp.login(p_n);
   perform public.submit_purchase_request(pg_temp.fac(), 'GENERAL', p_reason,
-    jsonb_build_array(jsonb_build_object('description', 'Article ' || p_reason, 'quantity', p_qty, 'estimated_unit_price', p_price)));
+    jsonb_build_array(jsonb_build_object('description', 'Article ' || p_reason, 'quantity', p_qty)));
+  perform pg_temp.price(p_n, p_reason, p_price);
 end;
 $$;
 create function pg_temp.decide(p_n int, p_reason text, p_decision text default 'APPROVED', p_why text default null)

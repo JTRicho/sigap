@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { AuthContext, type AuthState } from './authContext'
 import * as authService from './authService'
 import { clearOpenRecords } from '@/core/workspace/openRecordsStorage'
+import { clearDismissed } from '@/core/workspace/dismissedNotices'
 import type { UserContext } from './authService'
 
 // Deux allers-retours vers le serveur : on laisse de la marge pour les réseaux mobiles lents.
@@ -55,7 +56,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let previous: string | null = null
     return authService.onSessionChange((session) => {
       const next = session?.user.id ?? null
-      if (previous && previous !== next) clearOpenRecords(previous)
+      if (previous && previous !== next) {
+        clearOpenRecords(previous)
+        clearDismissed(previous)
+      }
       previous = next
       setSessionUserId(next)
     })

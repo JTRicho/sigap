@@ -165,13 +165,13 @@ describe('règles des formulaires', () => {
 
 describe('annuaire et dossier personnel', () => {
   it('l’accueil cherche dans l’annuaire et ne voit pas les autres onglets', async () => {
-    renderAs(ACCUEIL, '/personnel')
+    renderAs(ACCUEIL, '/personnel/annuaire')
     const table = await screen.findByRole('table', { name: 'Annuaire' })
     expect(within(table).getAllByRole('row')).toHaveLength(3)
     await userEvent.type(screen.getByLabelText(/Chercher un nom/), 'medecin')
     expect(within(screen.getByRole('table', { name: 'Annuaire' })).getAllByRole('row')).toHaveLength(2)
     const nav = screen.getByRole('navigation', { name: 'Personnel' })
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Annuaire', 'Mon dossier', 'Planning', 'Pointage', 'Congés', 'Avances'])
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Mon dossier', 'Planning', 'Pointage', 'Annuaire', 'Congés', 'Avances'])
   })
 
   it('explique un compte sans dossier', async () => {

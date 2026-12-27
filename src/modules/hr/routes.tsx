@@ -1,4 +1,4 @@
-import { Navigate, Outlet, type RouteObject } from 'react-router'
+import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { AdvancesPage } from './pages/AdvancesPage'
 import { AlertsPage } from './pages/AlertsPage'
@@ -7,6 +7,7 @@ import { ClockPage } from './pages/ClockPage'
 import { DirectoryPage } from './pages/DirectoryPage'
 import { EmployeePage } from './pages/EmployeePage'
 import { HirePage } from './pages/HirePage'
+import { HrIndexPage } from './pages/HrIndexPage'
 import { LeavePage } from './pages/LeavePage'
 import { OvertimePage } from './pages/OvertimePage'
 import { OwnPage } from './pages/OwnPage'
@@ -30,7 +31,7 @@ export const hrRoutes: RouteObject = {
   path: 'personnel',
   element: <RequirePermission anyOf={['hr.self']} what="le personnel"><Outlet /></RequirePermission>,
   children: [
-    { index: true, element: <Navigate to="/personnel/annuaire" replace /> },
+    { index: true, element: <HrIndexPage /> },
     { path: 'annuaire', element: <DirectoryPage /> },
     { path: 'mon-dossier', element: <OwnPage /> },
     { path: 'planning', element: <PlanningPage /> },

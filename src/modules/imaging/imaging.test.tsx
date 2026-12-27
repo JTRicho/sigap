@@ -29,7 +29,7 @@ vi.mock('./services/imagingService', () => ({
   cancelOrder: vi.fn(), listForPatient: vi.fn(), getOrder: vi.fn(), getOrderBilling: vi.fn(), getWorklist: vi.fn(),
   scheduleOrder: vi.fn(), performExam: vi.fn(), redoExam: vi.fn(), markNotDone: vi.fn(), restoreItem: vi.fn(), saveReport: vi.fn(),
   validateReport: vi.fn(), correctReport: vi.fn(), listCatalogExams: vi.fn(), listImagingServices: vi.fn(), saveExam: vi.fn(),
-  listToRead: vi.fn(), markSeen: vi.fn(), attachFile: vi.fn(), downloadFile: vi.fn(), withdrawFile: vi.fn(),
+  listOwnResults: vi.fn(), markSeen: vi.fn(), attachFile: vi.fn(), downloadFile: vi.fn(), withdrawFile: vi.fn(),
 }))
 
 const auth = vi.mocked(authService)
@@ -130,13 +130,14 @@ beforeEach(() => {
   service.getOrder.mockResolvedValue(ORDER)
   service.getOrderBilling.mockResolvedValue({ status: 'NOT_BILLED', invoice_number: null })
   service.getWorklist.mockResolvedValue([])
+  service.listOwnResults.mockResolvedValue({ rows: [], truncated: false })
 })
 
 const SEND = 'Envoyer la demande à la radiologie'
 const REASON = 'Motif de l’examen : ce que vous cherchez'
 
 describe('demande du médecin', () => {
-  it('côté et motif obligatoires, les deux côtés comptent double, demande rattachée à la consultation', async () => {
+  it('côté et motif obligatoires, aucun prix affiché, demande rattachée à la consultation', async () => {
     loginAs(MEDECIN)
     service.requestOrder.mockResolvedValue(ORDER)
     const router = renderAt(imagingRequestPath('p1', { consultationId: 'c1' }, '/consultations/c1'))
@@ -144,7 +145,8 @@ describe('demande du médecin', () => {
     await userEvent.click(screen.getByRole('button', { name: SEND }))
     expect(screen.getByRole('alert')).toHaveTextContent('Précisez le côté pour « Radiographie du genou ».')
     await userEvent.click(screen.getByLabelText('les deux côtés'))
-    expect(screen.getByText('14 000 FCFA')).toBeInTheDocument()
+    expect(screen.queryByText(/FCFA|Total indicatif/)).not.toBeInTheDocument()
+    expect(service.listExams).toHaveBeenCalledWith(false)
     await userEvent.click(screen.getByRole('button', { name: SEND }))
     expect(screen.getByRole('alert')).toHaveTextContent('Écrivez le motif')
     expect(service.requestOrder).not.toHaveBeenCalled()
@@ -554,19 +556,11 @@ describe('lecture par le médecin', () => {
     return renderAt(path)
   }
 
-  it('accueil du médecin : ses comptes rendus à voir, puis ceux de la clinique', async () => {
+  it('l’ancienne adresse des comptes rendus mène aux résultats du médecin', async () => {
     loginAs(MEDECIN)
-    service.listToRead.mockResolvedValue({ truncated: false, rows: [{
-      id: 'io1', order_number: 'RAD-2026-000001', priority: 'ROUTINE', requested_at: '2026-12-23T08:00:00Z', prescriber_name: 'Dr Mensah',
-      patient: { id: 'p1', last_name: 'DOSSOU', first_name: 'Aïcha', patient_number: 'PAT-2026-000002' },
-      validated: [{ label: 'Radiographie du thorax', critical: true, corrected: true }], not_done: [], retracted: ['Radiographie du genou, côté gauche'], pending_count: 1,
-    }] })
-    renderAt('/radiologie')
-    expect(await screen.findByText('Résultat grave')).toBeInTheDocument()
-    expect(screen.getByText('Compte rendu ANNULÉ : Radiographie du genou, côté gauche')).toBeInTheDocument()
-    expect(service.listToRead).toHaveBeenCalledWith('f1', 'u-med')
-    await userEvent.click(screen.getByRole('button', { name: 'Toute la clinique' }))
-    await waitFor(() => expect(service.listToRead).toHaveBeenCalledWith('f1', null))
+    const router = renderAt('/radiologie/a-voir')
+    expect(await screen.findByRole('heading', { name: 'Radiologie' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/examens')
   })
 
   it('« J’ai vu » envoie exactement ce qui est lu, annulé compris', async () => {

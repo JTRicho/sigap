@@ -57,9 +57,14 @@ select throws_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('
 select throws_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('M'), array[]::date[])$$, '22023', null, 'au moins un jour');
 select pg_temp.login(4);
 select throws_ok($$select public.plan_shifts(pg_temp.emp('Caisse'), pg_temp.st('M'), array[current_date])$$, '42501', null, 'un agent ne se place pas');
-select ok((select jsonb_array_length(shifts) from public.schedule(pg_temp.fac(), pg_temp.monday(), pg_temp.monday() + 6) where employee_name like 'Finances%') = 1, 'mais lit le planning de tous');
+select is((select count(*) || ' ' || bool_and(is_self) || ' ' || sum(jsonb_array_length(shifts)) from public.schedule(pg_temp.fac(), pg_temp.monday(), pg_temp.monday() + 6)), '1 true 3', 'et ne lit que son propre planning');
 select is((select count(*)::int from public.schedule(pg_temp.fac(), pg_temp.monday(), pg_temp.monday() + 6) where can_plan), 0, 'sans rien pouvoir y changer');
-select is((select count(*)::int from public.shifts where employee_id <> app.current_employee_id()), 0, 'et ne lit pas la table, où sont les motifs');
+select is((select count(*)::int from public.shifts where employee_id <> app.current_employee_id()), 0, 'ni la table des collègues');
+select pg_temp.login(9);
+select is((select string_agg(split_part(employee_name, ' ', 1), ',' order by employee_name) from public.schedule(pg_temp.fac(), pg_temp.monday(), pg_temp.monday() + 6)),
+          (select string_agg(split_part(n, ' ', 1), ',' order by n) from (select employee_name as n from public.my_team(pg_temp.fac()) union select 'Finances') x), 'un responsable lit son équipe et lui-même, rien d''autre');
+select pg_temp.login(12);
+select ok((select count(*) from public.schedule(pg_temp.fac(), pg_temp.monday(), pg_temp.monday() + 6)) > 10, 'la direction lit le planning de tous');
 select pg_temp.login(21);
 select lives_ok($$select public.plan_shifts(pg_temp.emp('Tossou'), pg_temp.st('N'), array[pg_temp.monday()])$$, 'les RH placent un agent sans compte');
 select is((pg_temp.sh('Tossou', pg_temp.monday())).ends_at, (pg_temp.monday() + 1 + time '07:00') at time zone 'Africa/Porto-Novo', 'la nuit finit le lendemain');

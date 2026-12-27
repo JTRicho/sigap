@@ -37,9 +37,20 @@ export interface AppModule {
   icon: IconName
   /** Le module est visible si l'utilisateur a AU MOINS UNE de ces permissions. */
   anyOf: string[]
+  /** Codes de rôle pour qui la tuile n'est pas utile : masquée si TOUS les rôles de la personne y sont. */
+  hiddenFor?: string[]
   /** Phrase d'accueil de l'écran (en attendant le vrai contenu). */
   description: string
 }
+
+/** Les médecins complètent ou corrigent les constantes dans la consultation, sans tuile à part. */
+const DOCTORS = ['MEDECIN_GENERALISTE', 'URGENTISTE', 'CHIRURGIEN', 'ANESTHESISTE', 'GYNECOLOGUE', 'MEDECIN_CHEF']
+
+/** Qui ouvre l'agenda : il n'a pas de tuile de module, la tuile du jour y mène (l'administrateur y règle les rappels). */
+export const AGENDA_PERMISSIONS = ['appointment.view', 'admin.manage_settings']
+
+/** Qui gère le personnel : les autres n'ont que la tuile « Mon dossier ». */
+export const HR_PERMISSIONS = ['hr.view', 'hr.view_salary', 'hr.pay_salaries']
 
 /**
  * Catalogue des modules, dans l'ordre du menu.
@@ -56,16 +67,6 @@ export const APP_MODULES: AppModule[] = [
     icon: 'users',
     anyOf: ['patient.view'],
     description: 'Recherche, création et dossier administratif des patients.',
-  },
-  {
-    key: 'appointment',
-    label: 'Rendez-vous',
-    shortLabel: 'agenda',
-    path: '/rendez-vous',
-    color: 'appointment',
-    icon: 'calendar',
-    anyOf: ['appointment.view', 'admin.manage_settings'],
-    description: 'Agenda des praticiens : donner, confirmer, déplacer un rendez-vous et noter les arrivées.',
   },
   {
     key: 'queue',
@@ -85,6 +86,7 @@ export const APP_MODULES: AppModule[] = [
     color: 'vitals',
     icon: 'pulse',
     anyOf: ['vitals.view'],
+    hiddenFor: DOCTORS,
     description: 'Prise des constantes : poids, taille, tension, température, pouls.',
   },
   {
@@ -146,6 +148,8 @@ export const APP_MODULES: AppModule[] = [
     color: 'surgery',
     icon: 'scalpel',
     anyOf: ['surgery.view'],
+    // Le généraliste demande une intervention et lit son suivi depuis le dossier du patient.
+    hiddenFor: ['MEDECIN_GENERALISTE'],
     description: 'Demandes, planning des salles, check-list et comptes rendus opératoires.',
   },
   {
@@ -167,7 +171,18 @@ export const APP_MODULES: AppModule[] = [
     color: 'maternity',
     icon: 'baby',
     anyOf: ['maternity.view'],
+    hiddenFor: ['MEDECIN_GENERALISTE'],
     description: 'Suivi des grossesses, consultations prénatales et accouchements.',
+  },
+  {
+    key: 'exams',
+    label: 'Examens',
+    shortLabel: 'examens',
+    path: '/examens',
+    color: 'lab',
+    icon: 'flask',
+    anyOf: ['lab.request', 'imaging.request'],
+    description: 'Résultats de biologie et comptes rendus de radiologie des examens que vous avez demandés.',
   },
   {
     key: 'lab',
@@ -176,7 +191,8 @@ export const APP_MODULES: AppModule[] = [
     path: '/laboratoire',
     color: 'lab',
     icon: 'flask',
-    anyOf: ['lab.view'],
+    // Ceux qui y travaillent ; les prescripteurs passent par « Examens ».
+    anyOf: ['lab.collect', 'lab.enter_result', 'lab.validate', 'lab.manage_catalog'],
     description: 'Demandes d’examens, prélèvements, saisie et validation des résultats.',
   },
   {
@@ -186,8 +202,18 @@ export const APP_MODULES: AppModule[] = [
     path: '/radiologie',
     color: 'imaging',
     icon: 'scan',
-    anyOf: ['imaging.view'],
+    anyOf: ['imaging.perform', 'imaging.report', 'imaging.manage_catalog'],
     description: 'Radios, échographies et scanners : demandes, réalisation et comptes rendus.',
+  },
+  {
+    key: 'requests',
+    label: 'Demandes',
+    shortLabel: 'demandes',
+    path: '/demandes',
+    color: 'purchasing',
+    icon: 'edit',
+    anyOf: ['pharmacy.request', 'purchasing.request', 'purchasing.receive'],
+    description: 'Fournitures, consommables, matériels et équipements dont votre service a besoin.',
   },
   {
     key: 'pharmacy',
@@ -196,7 +222,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/pharmacie',
     color: 'pharmacy',
     icon: 'pill',
-    anyOf: ['pharmacy.view', 'pharmacy.request', 'pharmacy.dispense', 'pharmacy.reports', 'admin.manage_users'],
+    anyOf: ['pharmacy.view', 'pharmacy.dispense', 'pharmacy.reports', 'admin.manage_users'],
     description: 'Pharmacie à usage intérieur : demandes des services, stock, réceptions, fournisseurs.',
   },
   {
@@ -206,7 +232,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/achats',
     color: 'purchasing',
     icon: 'cart',
-    anyOf: ['purchasing.view', 'purchasing.request', 'purchasing.receive'],
+    anyOf: ['purchasing.view'],
     description: 'Demandes d’achat, validations et fournisseurs.',
   },
   {
@@ -246,8 +272,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/personnel',
     color: 'hr',
     icon: 'id-card',
-    // Chacun y trouve l'annuaire et son propre dossier.
-    anyOf: ['hr.self'],
+    anyOf: HR_PERMISSIONS,
     description: 'Annuaire, dossiers du personnel, contrats et salaires.',
   },
   {
@@ -273,9 +298,10 @@ export const APP_MODULES: AppModule[] = [
 ]
 
 /** Modules que l'utilisateur peut voir, dans l'ordre du menu. */
-export function visibleModules(permissions: Iterable<string>): AppModule[] {
+export function visibleModules(permissions: Iterable<string>, roleCodes: string[] = []): AppModule[] {
   const granted = new Set(permissions)
-  return APP_MODULES.filter((m) => m.anyOf.some((code) => granted.has(code)))
+  return APP_MODULES.filter((m) => m.anyOf.some((code) => granted.has(code))
+    && !(m.hiddenFor && roleCodes.length > 0 && roleCodes.every((code) => m.hiddenFor?.includes(code))))
 }
 
 /** Variable CSS de la couleur d'un module, à utiliser dans un style inline. */

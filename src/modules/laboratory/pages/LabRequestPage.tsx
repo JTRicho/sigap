@@ -37,7 +37,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const patientQuery = usePatient(patientId)
-  const tests = useLabTests()
+  const tests = useLabTests(external)
   const internalRequest = useRequestLabOrder()
   const externalRequest = useRequestExternalLabOrder()
   const request = external ? externalRequest : internalRequest
@@ -120,7 +120,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
   }
 
   return (
-    <ModulePage color="lab" title={external ? 'Examens sur ordonnance extérieure' : 'Demander des examens'} icon="flask">
+    <ModulePage color="lab" title={external ? 'Examens sur ordonnance extérieure' : 'Demander des examens de laboratoire'} icon="flask">
       {done ? (
         <div role="status" className="max-w-xl space-y-3">
           <p className="text-lg font-semibold text-(--mod)">Demande {done.order_number} enregistrée.</p>
@@ -186,7 +186,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
                                 {t.turnaround_minutes ? ` · résultat en ${formatTurnaround(t.turnaround_minutes)} environ` : ''}
                               </span>
                             </span>
-                            <span className="font-mono text-xs text-slate-700">{t.price === null ? '—' : formatFcfa(t.price)}</span>
+                            {external && <span className="font-mono text-xs text-slate-700">{t.price === null ? '—' : formatFcfa(t.price)}</span>}
                           </label>
                         </li>
                       ))}
@@ -221,7 +221,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
                   ))}
                 </ul>
               )}
-              {chosen.length > 0 && (
+              {external && chosen.length > 0 && (
                 <p className="mt-2 text-sm text-slate-700">
                   Total indicatif : <strong className="font-mono">{formatFcfa(total)}</strong>
                   <span className="block text-xs text-slate-600">

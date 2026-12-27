@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useCan } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { useDecideOrder } from '../hooks/useOrders'
@@ -10,6 +10,7 @@ import { stillNeededAfter } from './purchasingChecks'
 
 /** Accord ou refus d'une commande qui dépasse le montant validé de sa demande. */
 export function OrderDecisionPanel({ order }: { order: PurchaseOrder }) {
+  const { user } = useAuth()
   const finance = useCan('purchasing.approve')
   const direction = useCan('purchasing.approve_high')
   const decide = useDecideOrder()
@@ -21,7 +22,9 @@ export function OrderDecisionPanel({ order }: { order: PurchaseOrder }) {
   const changed = readVersion !== order.updated_at && !decide.isPending
   const inFlight = useRef(false)
   const amount = order.approval_amount ?? order.total_amount
-  const next = stillNeededAfter({ missing: order.missing, estimated_total: amount, approval_threshold: order.approval_threshold }, { userId: '', finance, direction })
+  // Sur sa propre demande, le directeur ne parle qu'au titre de la direction (règle de la base).
+  const own = order.requested_by === user?.userId
+  const next = stillNeededAfter({ missing: order.missing, estimated_total: amount, approval_threshold: order.approval_threshold }, { userId: '', finance: finance && !own, direction })
   const message = error ?? decide.error?.message
 
   function send() {

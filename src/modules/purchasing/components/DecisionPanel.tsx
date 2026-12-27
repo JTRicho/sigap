@@ -6,8 +6,8 @@ import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { useDecideRequest, useRelatedRequests } from '../hooks/usePurchasing'
 import type { Decision, PurchaseRequest } from '../types'
 import { ErrorText, RequestStatusBadge } from './Parts'
-import { needsBoth, stillNeededAfter, type Decider } from './purchasingChecks'
-import { formatFcfa } from './purchasingDisplay'
+import { acceptsOwnAmount, needsBoth, stillNeededAfter, type Decider } from './purchasingChecks'
+import { formatFcfa, requestTotal } from './purchasingDisplay'
 
 const RELATED_DAYS = 30
 
@@ -29,7 +29,7 @@ function RelatedRequests({ request }: { request: PurchaseRequest }) {
         {related.data.map((r) => (
           <li key={r.id}>
             <Link className="text-(--mod) underline" to={`/achats/demandes/${r.id}`}>{r.request_number}</Link>
-            {' '}du {formatTimestampDate(r.requested_at)}, {formatFcfa(r.estimated_total)} : {r.reason} <RequestStatusBadge status={r.status} />
+            {' '}du {formatTimestampDate(r.requested_at)}, {requestTotal(r)} : {r.reason} <RequestStatusBadge status={r.status} />
           </li>
         ))}
       </ul>
@@ -65,13 +65,16 @@ export function DecisionPanel({ request, me }: { request: PurchaseRequest; me: D
   const changed = readVersion !== request.updated_at && !decide.isPending
   const inFlight = useRef(false)
   const returned = request.status === 'CHANGES_REQUESTED'
-  const next = stillNeededAfter(request, me)
-  const choices = returned ? OTHER_CHOICES.filter((c) => c.value === 'REFUSED') : [
+  const unpriced = request.status === 'TO_PRICE'
+  const own = acceptsOwnAmount(request, me)
+  // Pour sa propre demande, le directeur ne parle qu'au titre de la direction.
+  const next = stillNeededAfter(request, own ? { ...me, finance: false } : me)
+  const choices = returned || unpriced ? OTHER_CHOICES.filter((c) => c.value === 'REFUSED') : [
     {
       value: 'APPROVED' as const, label: 'Valider',
       hint: `${next ? `Il faudra encore ${next}.` : 'Votre accord suffit : l’achat pourra se faire.'} Vous ne pourrez pas revenir dessus.`,
     },
-    ...OTHER_CHOICES,
+    ...(own ? [] : OTHER_CHOICES),
   ]
   const message = error ?? decide.error?.message
 
@@ -94,6 +97,8 @@ export function DecisionPanel({ request, me }: { request: PurchaseRequest; me: D
     <section aria-labelledby="decision" className="space-y-3 rounded-sm border-2 border-(--mod) p-4">
       <h2 id="decision" className="font-semibold text-(--mod)">Votre décision</h2>
       {returned && <p className="text-sm">Cette demande a été renvoyée au demandeur. S’il ne répond plus, vous pouvez encore la refuser.</p>}
+      {unpriced && <p className="text-sm">Les prix ne sont pas encore indiqués : la validation viendra après. Si cette demande n’est pas utile, vous pouvez déjà la refuser.</p>}
+      {own && <p className="text-sm">C’est votre demande, mais le prix a été fixé par le responsable des achats : acceptez-vous ce montant ? Sinon, retirez la demande.</p>}
       <RelatedRequests request={request} />
       <form noValidate aria-label="Décision sur la demande" className="space-y-3" onSubmit={(e) => { e.preventDefault(); send() }}>
         <fieldset disabled={decide.isPending} className="space-y-1 text-sm">

@@ -15,7 +15,7 @@ export interface LabTestChoice {
   section: LabSection
   sample_type: string
   turnaround_minutes: number | null
-  /** Prix non assuré TTC (null : acte désactivé au catalogue des prix). */
+  /** Prix non assuré TTC (null : acte désactivé au catalogue des prix, ou prix pas demandé). */
   price: number | null
 }
 

@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(86);
+select plan(87);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -125,10 +125,10 @@ select pg_temp.put('accounting_entries', jsonb_build_object('origin', 'MANUAL', 
 from (values ('TO_VALIDATE', 11, null::timestamptz), ('TO_VALIDATE', 9, null), ('REFUSED', 11, now() - interval '1 day'), ('REFUSED', 11, now() - interval '60 days')) v (st, by, at);
 select pg_temp.put('accounting_period_reopenings', jsonb_build_object('reopened_at', now()));
 
--- Achats. d1 demande sous le seuil ; d2 demande urgente du directeur, au-dessus du seuil ; d3 validée, rien de commandé ; d4 validée, tout commandé.
+-- Achats. d1 demande sous le seuil ; d2 demande urgente du directeur, au-dessus du seuil ; d3 validée, rien de commandé ; d4 validée, tout commandé ; d5 à chiffrer.
 insert into k select v.code, pg_temp.put('purchase_requests', jsonb_build_object('kind', 'GENERAL', 'priority', v.prio, 'status', v.st, 'round', 1, 'approval_threshold', 100000, 'estimated_total', v.total,
                                                                                  'requested_by', pg_temp.usr(v.by), 'created_by', pg_temp.usr(v.by), 'requested_at', now(), 'approved_at', case when v.st = 'APPROVED' then now() end))
-from (values ('d1', 'NORMAL', 'SUBMITTED', 5000, 5), ('d2', 'URGENT', 'SUBMITTED', 900000, 12), ('d3', 'URGENT', 'APPROVED', 5000, 5), ('d4', 'NORMAL', 'APPROVED', 5000, 5)) v (code, prio, st, total, by);
+from (values ('d1', 'NORMAL', 'SUBMITTED', 5000, 5), ('d2', 'URGENT', 'SUBMITTED', 900000, 12), ('d3', 'URGENT', 'APPROVED', 5000, 5), ('d4', 'NORMAL', 'APPROVED', 5000, 5), ('d5', 'URGENT', 'TO_PRICE', 0, 5)) v (code, prio, st, total, by);
 insert into k select v.code, pg_temp.put('purchase_request_items', jsonb_build_object('purchase_request_id', pg_temp.id(v.req), 'line_number', 1, 'units_per_unit', 1, 'quantity', 10, 'estimated_unit_price', 500))
 from (values ('l3', 'd3'), ('l4', 'd4')) v (code, req);
 -- Commandes : c1 livrée en 4 jours, à temps ; c2 livrée en 6 jours, en retard ; c3 en retard, à moitié livrée ; c4 prévue demain ; c5 attend un accord ; c6 du mois passé, hors délai.
@@ -278,6 +278,7 @@ select is(pg_temp.chart(), 'NOT_DUE=[1000] UP_TO_30=[2000] UP_TO_60=[3700] OVER_
 -- Achats ----------------------------------------------------------------------------------------------------
 select pg_temp.login(20);
 select is(pg_temp.role(), 'ACHETEUR', 'la responsable des achats a son tableau de bord');
+select is(pg_temp.task('requests_to_price'), '1/1', 'demande urgente à chiffrer');
 select is(pg_temp.task('requests_to_order'), '1/1', 'demande validée pas encore commandée');
 select is(pg_temp.task('orders_late'), '1/1', 'commande en retard : pas celle entièrement livrée');
 select is(pg_temp.task('orders_waiting'), '1/0', 'commande qui attend un accord');
