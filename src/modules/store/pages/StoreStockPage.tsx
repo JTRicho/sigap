@@ -1,0 +1,123 @@
+import { useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useAuth, useCan } from '@/core/auth/useAuth'
+import { formatDate } from '@/core/format/dates'
+import { Button } from '@/core/ui/Button'
+import { SelectField } from '@/core/ui/SelectField'
+import { TextField } from '@/core/ui/TextField'
+import { formatFcfa } from '@/modules/cash/components/money'
+import { Badge } from '@/modules/pharmacy/components/Parts'
+import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { fold } from '@/modules/purchasing/components/purchasingChecks'
+import { StorePage } from '../components/Parts'
+import { categoryLabel, restockText, toRestock } from '../components/storeDisplay'
+import { useStock } from '../hooks/useStore'
+import type { StockRow } from '../types'
+
+const FILTERS: { key: string; label: string; test: (r: StockRow) => boolean }[] = [
+  { key: 'all', label: 'Tous les articles', test: () => true },
+  { key: 'critical', label: 'Seuil critique atteint', test: (r) => r.at_critical },
+  { key: 'out', label: 'En rupture', test: (r) => r.out_of_stock },
+  { key: 'expiring', label: 'Péremption proche', test: (r) => r.expiring_soon },
+  { key: 'expired', label: 'Périmés à sortir', test: (r) => r.quantity_expired > 0 },
+  { key: 'level', label: 'Sans seuil critique', test: (r) => r.status === 'ACTIVE' && r.critical_level === 0 && r.quantity_available + r.quantity_blocked + r.quantity_expired > 0 },
+  { key: 'blocked', label: 'Lots bloqués', test: (r) => r.quantity_blocked > 0 },
+]
+
+function Alerts({ r }: { r: StockRow }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {r.out_of_stock && <Badge tone="red">Rupture</Badge>}
+      {r.at_critical && !r.out_of_stock && <Badge tone="red">Seuil critique atteint</Badge>}
+      {r.expiring_soon && <Badge tone="amber">Péremption proche</Badge>}
+      {r.quantity_expired > 0 && <Badge tone="red">Lot périmé</Badge>}
+      {r.quantity_blocked > 0 && <Badge tone="amber">Lot bloqué</Badge>}
+      {r.status !== 'ACTIVE' && <Badge tone="slate">Ne sort plus</Badge>}
+    </div>
+  )
+}
+
+/** Accueil du magasin : l'état du stock, article par article, avec les seuils critiques atteints. */
+export function StoreStockPage() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const canManage = useCan('store.manage_catalog')
+  const stock = useStock(user?.facilityId ?? '')
+  const [params] = useSearchParams()
+  // Un compteur du tableau de bord ouvre son filtre (`?filtre=`).
+  const [filter, setFilter] = useState(FILTERS.find((f) => f.key === params.get('filtre'))?.key ?? 'all')
+  const [kind, setKind] = useState('')
+  const [search, setSearch] = useState('')
+  const rows = useMemo(() => (stock.data ?? []).filter((r) => !kind || r.kind === kind), [stock.data, kind])
+  const q = fold(search.trim())
+  const test = FILTERS.find((f) => f.key === filter)?.test ?? (() => true)
+  const shown = rows.filter((r) => test(r) && (!q || fold(`${r.name} ${r.code ?? ''}`).includes(q)))
+
+  return (
+    <StorePage title="état du stock">
+      <div className="space-y-4">
+        <div role="group" aria-label="Filtrer les articles" className="flex flex-wrap gap-2">
+          {FILTERS.map((f) => (
+            <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}
+              className={`rounded-sm border px-3 py-1.5 text-sm ${filter === f.key
+                ? 'border-(--mod) bg-(--mod) text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}>
+              {f.label}{stock.data ? ` (${rows.filter(f.test).length})` : ''}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <TextField label="Rechercher un article" type="search" className="w-72" value={search} placeholder="ex. gants, papier"
+            onChange={(e) => setSearch(e.target.value)} />
+          <SelectField label="Type d’article" className="w-64" value={kind} placeholder="Tous"
+            options={[{ value: 'MEDICAL', label: 'Produits médicaux' }, { value: 'GENERAL', label: 'Fournitures' }]}
+            onChange={(e) => setKind(e.target.value)} />
+          {canManage && <Button variant="module" icon="plus" onClick={() => navigate('/magasin/articles/nouveau')}>Nouvelle fourniture</Button>}
+        </div>
+        {stock.isPending ? <p className="text-slate-600">Chargement…</p>
+          : stock.isError ? <p role="alert" className="text-red-800">{stock.error.message}</p>
+            : shown.length === 0 ? <p className="text-slate-600">{stock.data.length === 0 ? 'Aucun article pour l’instant.' : 'Aucun article ne correspond.'}</p> : (
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-600">
+                  <tr>
+                    <th className="py-1 pr-3 font-medium">Article</th>
+                    <th className="py-1 pr-3 font-medium">Catégorie</th>
+                    <th className="py-1 pr-3 text-right font-medium">En stock</th>
+                    <th className="py-1 pr-3 text-right font-medium">Seuil critique</th>
+                    <th className="py-1 pr-3 text-right font-medium">Demandé, à servir</th>
+                    <th className="py-1 pr-3 font-medium">Prochaine péremption</th>
+                    <th className="py-1 pr-3 font-medium">Alertes</th>
+                    <th className="py-1 text-right font-medium">Valeur</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {shown.map((r) => (
+                    <tr key={r.item_id} className="align-top">
+                      <td className="py-1.5 pr-3">
+                        <Link to={`/magasin/articles/${r.item_id}`} className="font-medium text-(--mod) underline">{r.name}</Link>
+                        <div className="text-xs text-slate-600">{[r.code, r.storage_location].filter(Boolean).join(' · ')}</div>
+                      </td>
+                      <td className="py-1.5 pr-3">{categoryLabel(r.kind, r.category)}</td>
+                      <td className="py-1.5 pr-3 text-right font-medium tabular-nums">
+                        {formatQty(r.quantity_available, r.unit_label)}
+                        {r.at_critical && toRestock(r) > 0 && <div className="text-xs font-normal text-slate-600">à commander : {restockText(r)}</div>}
+                      </td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{r.critical_level > 0 ? formatQty(r.critical_level, r.unit_label) : <span className="text-slate-600">pas surveillé</span>}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{r.quantity_awaited > 0 ? formatQty(r.quantity_awaited, r.unit_label) : '—'}</td>
+                      <td className="py-1.5 pr-3">{r.next_expiry ? formatDate(r.next_expiry) : '—'}</td>
+                      <td className="py-1.5 pr-3"><Alerts r={r} /></td>
+                      <td className="py-1.5 text-right whitespace-nowrap tabular-nums">{r.stock_value > 0 ? formatFcfa(r.stock_value) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-slate-300 font-semibold">
+                    <td className="py-2 pr-3" colSpan={7}>Valeur au coût d’achat, hors lots bloqués et périmés</td>
+                    <td className="py-2 text-right whitespace-nowrap tabular-nums">{formatFcfa(shown.reduce((sum, r) => sum + r.stock_value, 0))}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            )}
+      </div>
+    </StorePage>
+  )
+}

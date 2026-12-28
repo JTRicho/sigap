@@ -2,7 +2,7 @@ import { NavLink, useLocation } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 
 const LINKS = [
-  { to: '/demandes', label: 'Mes demandes', anyOf: ['pharmacy.request', 'purchasing.request'] },
+  { to: '/demandes', label: 'Mes demandes', anyOf: ['store.request', 'pharmacy.request', 'purchasing.request'] },
   { to: '/achats/livraisons', label: 'Livraisons', anyOf: ['purchasing.request', 'purchasing.receive'] },
 ]
 
@@ -12,8 +12,8 @@ export function RequestsNav() {
   const { pathname } = useLocation()
   const links = LINKS.filter((l) => l.anyOf.some((code) => user?.permissions.includes(code)))
   if (links.length < 2) return null
-  // Le détail d'une demande reste sous l'adresse de la pharmacie ou des achats.
-  const onRequest = /^\/(pharmacie|achats)\/(demandes|commandes)/.test(pathname)
+  // Le détail d'une demande reste sous l'adresse du magasin, de la pharmacie ou des achats.
+  const onRequest = /^\/(magasin|pharmacie|achats)\/(demandes|commandes)/.test(pathname)
   return (
     <nav aria-label="Demandes" className="-mt-1 mb-4 flex flex-wrap gap-1 border-b border-slate-200">
       {links.map((l) => (

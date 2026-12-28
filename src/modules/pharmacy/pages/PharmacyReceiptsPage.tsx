@@ -7,6 +7,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { awaitsDelivery } from '@/modules/purchasing/components/orderChecks'
 import { useOpenOrders } from '@/modules/purchasing/hooks/useOrders'
+import { TransfersNotice } from '@/modules/store/components/TransfersNotice'
 import { Badge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
 import { addDays } from '../components/pharmacyChecks'
@@ -57,6 +58,7 @@ export function PharmacyReceiptsPage() {
           {canReceive && <Button variant="module" icon="plus" onClick={() => navigate('/pharmacie/receptions/nouvelle')}>Nouvelle réception</Button>}
           <SelectField label="Période" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />
         </div>
+        {canReceive && <TransfersNotice facilityId={user?.facilityId ?? ''} />}
         {canReceive && <AwaitedOrders facilityId={user?.facilityId ?? ''} userId={user?.userId ?? ''} />}
         {list.isPending ? (
           <p className="text-slate-600">Chargement…</p>

@@ -59,7 +59,7 @@ select is(pg_temp.alert('Alpha'), 'NO_CONTRACT, QUALIFICATION_ENDING', 'l''inscr
 -- Comptes ----------------------------------------------------------------------
 select throws_ok($$select public.link_employee_account((pg_temp.emp('Alpha')).id, '00000000-0000-4000-8000-000000001002')$$, '22023', null, 'un compte n''a qu''un dossier');
 select lives_ok($$select public.link_employee_account((pg_temp.emp('Accueil')).id, null)$$, 'compte détaché');
-select is((select count(*)::int from public.linkable_accounts(pg_temp.fac())), 1, 'le compte détaché est proposé');
+select is((select count(*)::int from public.linkable_accounts(pg_temp.fac())), 2, 'le compte détaché est proposé, comme celui du magasinier (sans dossier)');
 select lives_ok($$select public.link_employee_account((pg_temp.emp('Accueil')).id, '00000000-0000-4000-8000-000000001002')$$, 'compte relié à nouveau');
 
 -- Contrats ---------------------------------------------------------------------

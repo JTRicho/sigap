@@ -6,14 +6,14 @@ set search_path = public, extensions;
 select plan(37);
 
 -- Référentiel ----------------------------------------------------------------
-select is((select count(*)::int from public.roles), 22, '22 rôles au référentiel');
-select is((select count(*)::int from public.roles where is_active), 21, '21 rôles actifs');
+select is((select count(*)::int from public.roles), 23, '23 rôles au référentiel');
+select is((select count(*)::int from public.roles where is_active), 22, '22 rôles actifs');
 select is(
   (select array_agg(code::text order by code) from public.roles where is_active),
   array['ACHETEUR', 'ADMIN_SYSTEME', 'AGENT_ACCUEIL', 'AIDE_SOIGNANT', 'ANESTHESISTE', 'CAISSIER',
         'CHIRURGIEN', 'COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER', 'GYNECOLOGUE', 'INFIRMIER', 'LABORANTIN',
-        'MANIPULATEUR_RADIO', 'MEDECIN_CHEF', 'MEDECIN_GENERALISTE', 'PHARMACIEN', 'RADIOLOGUE', 'RH', 'SAGE_FEMME', 'URGENTISTE'],
-  'les 21 rôles actifs (MVP + laboratoire + pharmacie + infirmier + urgentiste + radiologie + achats + RH)'
+        'MAGASINIER', 'MANIPULATEUR_RADIO', 'MEDECIN_CHEF', 'MEDECIN_GENERALISTE', 'PHARMACIEN', 'RADIOLOGUE', 'RH', 'SAGE_FEMME', 'URGENTISTE'],
+  'les 22 rôles actifs (MVP + laboratoire + pharmacie + infirmier + urgentiste + radiologie + achats + RH + magasin)'
 );
 select throws_ok(
   $$insert into public.permissions (code, module, action, description) values ('Billing.Validate', 'Billing', 'Validate', 'x')$$,

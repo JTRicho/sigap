@@ -1,0 +1,154 @@
+import { useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { useAuth } from '@/core/auth/useAuth'
+import { ServiceError } from '@/core/data/serviceError'
+import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
+import { SelectField } from '@/core/ui/SelectField'
+import { TextField } from '@/core/ui/TextField'
+import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
+import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { ErrorText } from '@/modules/purchasing/components/Parts'
+import { fold, numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
+import { useAvailability, useServices, useSubmitRequest } from '../hooks/useStore'
+import type { AvailabilityRow, Destination, Priority } from '../types'
+import { requestLineIssue, type RequestLineDraft } from './storeChecks'
+
+let counter = 0
+function newLine(): RequestLineDraft {
+  counter += 1
+  return { key: `m${counter}`, itemId: '', free: false, description: '', unitLabel: '', quantity: '', note: '' }
+}
+const isBlank = (l: RequestLineDraft) => !l.itemId && !l.description.trim() && !l.quantity.trim() && !l.note.trim()
+
+function LineFields({ line, items, allowFree, onChange }: {
+  line: RequestLineDraft
+  items: AvailabilityRow[]
+  allowFree: boolean
+  onChange: (patch: Partial<RequestLineDraft>) => void
+}) {
+  const [search, setSearch] = useState('')
+  const item = items.find((i) => i.item_id === line.itemId)
+  const q = fold(search.trim())
+  const options = items.filter((i) => i.item_id === line.itemId || !q || fold(i.name).includes(q))
+  return (
+    <div className="space-y-2">
+      <div className="grid items-end gap-3 sm:grid-cols-6">
+        {line.free ? (
+          <>
+            <TextField label="Article dont vous avez besoin" className="sm:col-span-3" value={line.description} maxLength={200} placeholder="ex. multiprise 5 prises"
+              onChange={(e) => onChange({ description: e.target.value })} />
+            <TextField label="Unité (facult.)" className="sm:col-span-1" value={line.unitLabel} maxLength={30} placeholder="ex. pièce" onChange={(e) => onChange({ unitLabel: e.target.value })} />
+          </>
+        ) : (
+          <>
+            <TextField label="Chercher" className="sm:col-span-1" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <SelectField label="Article" className="sm:col-span-3" value={line.itemId} placeholder={options.length === 0 ? '— aucun article trouvé —' : '— choisir —'}
+              options={options.map((i) => ({ value: i.item_id, label: i.name }))} onChange={(e) => onChange({ itemId: e.target.value })} />
+          </>
+        )}
+        <TextField label={`Quantité${item && !line.free ? ` (${item.unit_label})` : ''}`} className="sm:col-span-1" inputMode="numeric" value={line.quantity}
+          onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
+        <TextField label="Précision (facult.)" className="sm:col-span-1" value={line.note} maxLength={300} onChange={(e) => onChange({ note: e.target.value })} />
+      </div>
+      {item && !line.free && (
+        <p className="text-xs text-slate-600">
+          Au magasin : <strong>{formatQty(item.quantity_available, item.unit_label)}</strong>
+          {item.quantity_awaited > 0 && <>, dont d’autres demandes attendent {formatQty(item.quantity_awaited, item.unit_label)}</>}
+          {(parseWhole(line.quantity) ?? 0) > item.quantity_available && <strong className="text-amber-900"> · plus que le stock : le reste viendra plus tard</strong>}
+        </p>
+      )}
+      {allowFree && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={line.free} onChange={(e) => onChange({ free: e.target.checked, itemId: '', description: e.target.checked ? search : '' })} />
+          L’article n’est pas dans la liste
+        </label>
+      )}
+    </div>
+  )
+}
+
+/** Demande au magasin, sans son cadre : fournitures d'un service, ou réassort de la pharmacie. */
+export function StoreRequestForm({ destination }: { destination: Destination }) {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const facilityId = user?.facilityId ?? ''
+  const pharmacy = destination === 'PHARMACY'
+  const items = useAvailability(facilityId, destination)
+  const services = useServices(facilityId, !pharmacy)
+  const submit = useSubmitRequest()
+  const inFlight = useRef(false)
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID())
+  const [serviceId, setServiceId] = useState('')
+  const [priority, setPriority] = useState<Priority>('NORMAL')
+  const [reason, setReason] = useState('')
+  const [lines, setLines] = useState<RequestLineDraft[]>(() => [newLine()])
+  const [error, setError] = useState<string | null>(null)
+  const list = items.data ?? []
+  const busy = submit.isPending
+  const issueOf = (l: RequestLineDraft) => requestLineIssue(l, lines.filter((x) => x.key !== l.key), list)
+
+  function edited() {
+    // Après un refus de la base, une saisie modifiée repart avec un nouvel identifiant.
+    if (submit.error instanceof ServiceError && submit.error.code !== null) {
+      submit.reset()
+      setRequestId(crypto.randomUUID())
+    }
+  }
+
+  function send() {
+    if (inFlight.current) return
+    const kept = lines.length > 1 && isBlank(lines[lines.length - 1]) ? lines.slice(0, -1) : lines
+    const bad = kept.findIndex((l) => issueOf(l) !== null)
+    const problem = !pharmacy && !serviceId ? 'Choisissez le service qui demande.'
+      : !reason.trim() ? 'Indiquez pourquoi vous faites cette demande.'
+        : kept.length === 0 ? 'Ajoutez au moins un article.'
+          : bad >= 0 ? `Article ${bad + 1} : ${issueOf(kept[bad])}` : null
+    setError(problem)
+    if (problem) return
+    inFlight.current = true
+    submit.mutateAsync({
+      facilityId, destination, serviceId: pharmacy ? null : serviceId, priority, reason, requestId,
+      lines: kept.map((l) => ({
+        itemId: l.free ? null : l.itemId, description: l.description, unitLabel: l.unitLabel, quantity: parseWhole(l.quantity) ?? 0, note: l.note,
+      })),
+    }).then((r) => navigate(`/magasin/demandes/${r.id}`, { replace: true }), () => { inFlight.current = false })
+  }
+
+  const loadError = [items, ...(pharmacy ? [] : [services])].find((x) => x.isLoadingError)?.error
+  if (loadError) return <ErrorText>{loadError.message}</ErrorText>
+  if (items.isPending || (!pharmacy && services.isPending)) return <p className="text-slate-600">Chargement…</p>
+  const message = error ?? submit.error?.message
+  return (
+    <form noValidate aria-label="Nouvelle demande au magasin" className="max-w-5xl space-y-4" onChange={edited} onSubmit={(e) => { e.preventDefault(); send() }}>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {!pharmacy && (
+          <SelectField label="Service qui demande" value={serviceId} disabled={busy} placeholder="— choisir —"
+            options={(services.data ?? []).map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setServiceId(e.target.value)} />
+        )}
+        <SelectField label="Priorité" value={priority} disabled={busy} placeholder={null}
+          options={[{ value: 'NORMAL', label: 'Normale' }, { value: 'URGENT', label: 'Urgente' }]} onChange={(e) => setPriority(e.target.value as Priority)} />
+      </div>
+      <TextAreaField label="Pourquoi cette demande" rows={2} maxLength={500} value={reason} disabled={busy}
+        placeholder="ex. réapprovisionnement du mois" onChange={(e) => setReason(e.target.value)} />
+      <fieldset disabled={busy} aria-label="Articles demandés" className="min-w-0">
+        <EntryList entries={lines} onChange={(next) => { edited(); setLines(next) }} create={newLine} startOpen confirmOnEnter max={50} noun="article"
+          confirmLabel="Ajouter à la demande" problemOf={issueOf}
+          summaryOf={(l) => {
+            const item = list.find((i) => i.item_id === l.itemId)
+            return {
+              title: l.free ? (l.description.trim() || 'Article à préciser') : (item?.name ?? 'Article à choisir'),
+              details: [formatQty(parseWhole(l.quantity) ?? 0, l.free ? (l.unitLabel.trim() || 'pièce') : item?.unit_label), l.free && 'pas tenu au magasin', l.note.trim()].filter(Boolean).join(', '),
+              missing: issueOf(l) ?? undefined,
+            }
+          }}
+          renderForm={(l, _rank, change) => <LineFields line={l} items={list} allowFree={!pharmacy} onChange={(patch) => change({ ...l, ...patch })} />} />
+      </fieldset>
+      {message && <ErrorText>{message}</ErrorText>}
+      <div className="flex gap-2">
+        <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : 'Envoyer la demande'}</Button>
+        {!busy && <Link to="/demandes" className="inline-flex items-center px-3 text-sm underline">Annuler</Link>}
+      </div>
+    </form>
+  )
+}

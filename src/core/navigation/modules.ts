@@ -15,6 +15,7 @@ export type ModuleColor =
   | 'imaging'
   | 'pharmacy'
   | 'purchasing'
+  | 'store'
   | 'accounting'
   | 'treasury'
   | 'assets'
@@ -233,7 +234,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/demandes',
     color: 'purchasing',
     icon: 'edit',
-    anyOf: ['pharmacy.request', 'purchasing.request', 'purchasing.receive'],
+    anyOf: ['store.request', 'pharmacy.request', 'purchasing.request', 'purchasing.receive'],
     description: 'Fournitures, consommables, matériels et équipements dont votre service a besoin.',
   },
   {
@@ -245,6 +246,16 @@ export const APP_MODULES: AppModule[] = [
     icon: 'pill',
     anyOf: ['pharmacy.view', 'pharmacy.dispense', 'pharmacy.reports', 'pharmacy.supplier_approve', 'pharmacy.supplier_confirm', 'admin.manage_users'],
     description: 'Pharmacie à usage intérieur : demandes des services, stock, réceptions, fournisseurs.',
+  },
+  {
+    key: 'store',
+    label: 'Magasin',
+    shortLabel: 'Magasin',
+    path: '/magasin',
+    color: 'store',
+    icon: 'box',
+    anyOf: ['store.view'],
+    description: 'Stock de la clinique : entrées, demandes des services et de la pharmacie, seuils critiques.',
   },
   {
     key: 'purchasing',

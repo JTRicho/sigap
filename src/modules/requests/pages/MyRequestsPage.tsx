@@ -15,6 +15,10 @@ import { KIND_LABELS } from '@/modules/purchasing/components/purchasingDisplay'
 import { useRequests as usePurchaseRequests } from '@/modules/purchasing/hooks/usePurchasing'
 import { REQUESTS_LIMIT as PURCHASE_LIMIT } from '@/modules/purchasing/services/purchasingService'
 import type { PurchaseRequest } from '@/modules/purchasing/types'
+import { ReceivedByMe } from '@/modules/store/components/ReceivedByMe'
+import { StoreRequestsTable } from '@/modules/store/components/StoreRequestsTable'
+import { useRequests as useStoreRequests } from '@/modules/store/hooks/useStore'
+import { LIST_LIMIT as STORE_LIMIT } from '@/modules/store/services/storeService'
 import { RequestsNav } from '../components/RequestsNav'
 
 const PERIODS = [
@@ -45,6 +49,21 @@ interface ListProps { facilityId: string; userId: string; view: View; since: str
 
 function empty(view: View): string {
   return view === 'OPEN' ? 'Aucune demande en cours.' : 'Aucune demande terminée sur cette période.'
+}
+
+/** Demandes au magasin ; le pharmacien suit aussi les réassorts de ses collègues. */
+function StoreRequests({ facilityId, userId, view, since, pharmacist }: ListProps & { pharmacist: boolean }) {
+  const list = useStoreRequests(facilityId, view === 'OPEN', since, userId, pharmacist)
+  return (
+    <section aria-labelledby="magasin" className="space-y-2">
+      <h2 id="magasin" className="font-semibold text-(--mod)">Demandes au magasin</h2>
+      {list.isPending ? <p className="text-slate-600">Chargement…</p>
+        : list.isError ? <ErrorText>{list.error.message}</ErrorText>
+          : list.data.length === 0 ? <p className="text-sm text-slate-600">{empty(view)}</p>
+            : <StoreRequestsTable requests={list.data} userId={userId} />}
+      {(list.data?.length ?? 0) >= STORE_LIMIT && <p className="text-xs text-slate-600">Seules {STORE_LIMIT} demandes sont affichées.</p>}
+    </section>
+  )
 }
 
 /** Demandes faites à la pharmacie, pour le service ou pour un patient. */
@@ -129,10 +148,11 @@ function PurchaseRequests({ facilityId, userId, view, since, pharmacist }: ListP
   )
 }
 
-/** Mes demandes, à la pharmacie et aux achats, sur un seul écran. */
+/** Mes demandes, au magasin, à la pharmacie et aux achats, sur un seul écran. */
 export function MyRequestsPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const toStore = useCan('store.request')
   const toPharmacy = useCan('pharmacy.request')
   const toPurchasing = useCan('purchasing.request')
   const pharmacist = useCan('pharmacy.manage_stock')
@@ -142,7 +162,7 @@ export function MyRequestsPage() {
   const props = { facilityId: user?.facilityId ?? '', userId: user?.userId ?? '', view, since: addDays(todayIso(), -Number(days || 30)) }
 
   // Qui note seulement les livraisons n'a pas de demandes.
-  if (!toPharmacy && !toPurchasing) return <Navigate to="/achats/livraisons" replace />
+  if (!toStore && !toPharmacy && !toPurchasing) return <Navigate to="/achats/livraisons" replace />
   return (
     <ModulePage color="purchasing" icon="edit" title="Demandes">
       <RequestsNav />
@@ -156,6 +176,8 @@ export function MyRequestsPage() {
         {toPharmacy && seesPatients && (
           <p className="text-xs text-slate-600">Pour un patient, faites la demande depuis son dossier (encadré « Pharmacie »).</p>
         )}
+        {toStore && <StoreRequests {...props} pharmacist={pharmacist} />}
+        {toStore && <ReceivedByMe facilityId={props.facilityId} userId={props.userId} />}
         {toPharmacy && <PharmacyRequests {...props} />}
         {toPurchasing && <PurchaseRequests {...props} pharmacist={pharmacist} />}
       </div>

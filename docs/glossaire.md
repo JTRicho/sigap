@@ -346,6 +346,20 @@ Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `mana
 
 Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_high` (direction), `order`, `receive` (livraisons à la place du demandeur), `manage_suppliers`, `manage_settings`.
 
+## Magasin
+
+| Français | Table / code | Remarque |
+| --- | --- | --- |
+| Article du magasin | `store_items` | `MEDICAL` : produit de la pharmacie ; `GENERAL` : fourniture (`CLEANING`, `OFFICE`, `IT`, `LINEN`, `MAINTENANCE`, `OTHER`) |
+| Seuil critique | `critical_level` | atteint dès que le stock est égal ou inférieur ; 0 = pas surveillé |
+| Entrée au magasin | `store_receipts` | n° `BEM` ; `DELIVERY` livraison, `OPENING` stock de départ |
+| Lot du magasin | `store_lots` | une ligne d'entrée |
+| Demande au magasin | `store_requests`, `store_request_items` | n° `DMG` ; pour un service (`SERVICE`) ou la pharmacie (`PHARMACY`) |
+| Remise, envoi | `store_handovers` | bon de sortie, n° `BSM` ; `IN_TRANSIT` jusqu'au contrôle du pharmacien ; `CANCELLED` annulé |
+| Mouvement de stock | `store_movements` | entrée positive, sortie négative ; `ISSUE_CANCEL` et `EXIT_CANCEL` annulent une sortie |
+
+Permissions `store.` : `view`, `manage_catalog`, `receive`, `issue`, `manage_stock` (magasinier) ; `request` (tous les services). Le responsable des achats, le directeur financier, le directeur, le comptable et l'auditeur consultent le stock.
+
 ## Répertoire national des produits de santé
 
 | Français | Table | Notes |
@@ -488,9 +502,9 @@ puis les libellés de ses indicateurs.
 - Actions courantes : `view`, `create`, `update`, `cancel`, `validate`, `sign`, `manage`. Des actions métier précises sont permises quand elles parlent mieux (`queue.call`, `surgery.schedule`, `anesthesia.assess`, `maternity.record_delivery`).
 - Les gestes automatiques du circuit (passer à la file suivante, créer la venue, créer le dossier du nouveau-né) sont faits par la fonction serveur du geste principal, sans permission séparée.
 
-## Rôles (22)
+## Rôles (23)
 
-21 rôles sont actifs (marqués ✓) ; le dernier existe dans le référentiel mais reste inactif.
+22 rôles sont actifs (marqués ✓) ; le dernier existe dans le référentiel mais reste inactif.
 Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier encaisse et clôture ; le comptable clôture à la place d'un caissier absent (jamais le directeur financier) ; le directeur financier valide les clôtures de caisse, gère le catalogue des prix, et seul lui annule une facture ou un paiement (jamais un paiement qu'il a encaissé lui-même).
 
 | Code | Libellé | MVP |
@@ -512,6 +526,7 @@ Séparation des tâches à la caisse (décision du 13/12/2026) : le caissier enc
 | `MANIPULATEUR_RADIO` | Manipulateur en imagerie (ajouté le 23/12/2026 : rendez-vous, réalisation des examens) | ✓ |
 | `PHARMACIEN` | Pharmacien | ✓ |
 | `ACHETEUR` | Responsable des achats (ajouté le 24/12/2026 : fournisseurs, devis, commandes ; ne valide pas et ne reçoit pas ce qu'il commande) | ✓ |
+| `MAGASINIER` | Magasinier (ajouté le 28/12/2026 : stock du magasin, seuils critiques, sorties vers les services et la pharmacie) | ✓ |
 | `COMPTABLE` | Comptable (activé le 13/12/2026 : clôture la caisse d'un caissier absent, consulte factures et encaissements) | ✓ |
 | `DIRECTEUR_FINANCIER` | Directeur financier | ✓ |
 | `MEDECIN_CHEF` | Médecin-chef (ajouté le 13/12/2026 : rôle EN PLUS de celui de médecin ; depuis le 25/12/2026, ni montants ni dispenses) | ✓ |

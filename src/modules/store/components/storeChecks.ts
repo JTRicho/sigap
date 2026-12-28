@@ -1,0 +1,115 @@
+import { parseExpiry } from '@/modules/pharmacy/components/pharmacyChecks'
+import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { parseWhole } from '@/modules/purchasing/components/purchasingChecks'
+import type { HandoverLine, ItemInput, Outcome, StoreRequestItemRow } from '../types'
+
+// Ce que la base refuserait, dit avant l'envoi. Chaque contrôle rend le premier problème, ou null.
+
+export function checkLevels(critical: string, maximum: string): string | null {
+  const c = parseWhole(critical)
+  if (c == null || c > 1_000_000) return 'Indiquez le seuil critique : un nombre entier, ou 0 si l’article n’est pas à surveiller.'
+  if (!maximum.trim()) return null
+  const m = parseWhole(maximum)
+  if (m == null || m > 1_000_000) return 'Stock maximum : un nombre entier, ou laissez vide.'
+  return m > c ? null : 'Le stock maximum doit dépasser le seuil critique.'
+}
+
+export function checkItem(v: Pick<ItemInput, 'name' | 'category' | 'unitLabel' | 'purchaseUnit' | 'withdrawn' | 'statusReason'>, perPack: string): string | null {
+  if (!v.name.trim()) return 'Indiquez le nom de l’article.'
+  if (!v.category) return 'Choisissez la catégorie.'
+  if (!v.unitLabel.trim()) return 'Indiquez l’unité dans laquelle le stock se compte (pièce, ramette, flacon…).'
+  const n = parseWhole(perPack)
+  if (v.purchaseUnit.trim() && (n == null || n < 1 || n > 100_000)) return 'Indiquez combien d’unités contient le conditionnement d’achat.'
+  if (v.withdrawn && !v.statusReason.trim()) return 'Indiquez pourquoi cet article est retiré.'
+  return null
+}
+
+export interface ReceiptLineDraft {
+  key: string
+  itemId: string
+  batchNumber: string
+  expiry: string
+  quantity: string
+  inPacks: boolean
+  cost: string
+}
+
+export interface ReceiptItem {
+  item_id: string
+  name: string
+  kind: string
+  units_per_purchase_unit: number
+}
+
+export function receiptLineIssue(line: ReceiptLineDraft, items: ReceiptItem[], today: string): string | null {
+  const item = items.find((i) => i.item_id === line.itemId)
+  if (!item) return 'choisissez l’article.'
+  if (item.kind === 'MEDICAL' && !line.batchNumber.trim()) return 'indiquez le numéro de lot écrit sur la boîte.'
+  // La péremption est facultative pour une fourniture (eau de Javel, piles, toner…).
+  if (item.kind === 'MEDICAL' || line.expiry.trim()) {
+    const expiry = parseExpiry(line.expiry)
+    if (!expiry) return 'indiquez la péremption, par exemple 03/2028.'
+    if (expiry < today) return 'cet article est périmé, il n’entre pas en stock.'
+  }
+  const quantity = parseWhole(line.quantity)
+  if (!quantity) return 'indiquez la quantité reçue.'
+  if (line.cost.trim() && parseWhole(line.cost) == null) return 'le coût est un nombre entier de FCFA.'
+  return null
+}
+
+export interface RequestLineDraft {
+  key: string
+  itemId: string
+  /** Article qui n'est pas au magasin : il est décrit au lieu d'être choisi. */
+  free: boolean
+  description: string
+  unitLabel: string
+  quantity: string
+  note: string
+}
+
+export function requestLineIssue(line: RequestLineDraft, others: RequestLineDraft[], items: { item_id: string }[]): string | null {
+  if (line.free ? !line.description.trim() : !items.some((i) => i.item_id === line.itemId)) {
+    return line.free ? 'écrivez l’article dont vous avez besoin.' : 'choisissez l’article.'
+  }
+  if (!line.free && others.some((o) => !o.free && o.itemId === line.itemId)) return 'cet article figure déjà dans la demande.'
+  const quantity = parseWhole(line.quantity)
+  if (!quantity || quantity > 100_000) return 'indiquez la quantité.'
+  return null
+}
+
+const left = (i: StoreRequestItemRow) => i.quantity_requested - i.quantity_served
+
+/** Quantités à remettre, saisies ligne par ligne (vide ou 0 : rien pour cette ligne). */
+export function checkServe(items: StoreRequestItemRow[], values: Record<string, string>, available: Map<string, number>): string | null {
+  let some = false
+  for (const i of items) {
+    const text = (values[i.id] ?? '').trim()
+    const quantity = text ? parseWhole(text) : 0
+    if (quantity == null) return `${i.description} : la quantité est un nombre entier.`
+    if (quantity > left(i)) return `${i.description} : il reste ${formatQty(left(i), i.unit_label)} à remettre.`
+    if (i.item_id && quantity > (available.get(i.item_id) ?? 0)) return `${i.description} : il y a ${formatQty(available.get(i.item_id) ?? 0, i.unit_label)} au magasin.`
+    if (quantity > 0) some = true
+  }
+  return some ? null : 'Indiquez au moins une quantité remise.'
+}
+
+export const OUTCOMES: { value: Outcome; label: string }[] = [
+  { value: 'DAMAGED', label: 'Abîmé (noté en casse)' },
+  { value: 'MISSING', label: 'Manquant (noté en perte)' },
+  { value: 'RETURNED', label: 'En bon état, rendu' },
+]
+
+export interface TransferDraft { accepted: string; outcome: Outcome | ''; reason: string; quarantine: boolean }
+
+export function checkTransfer(lines: HandoverLine[], drafts: Record<string, TransferDraft>): string | null {
+  for (const l of lines) {
+    const d = drafts[l.movement_id]
+    const accepted = d ? parseWhole(d.accepted) : null
+    if (accepted == null || accepted > l.quantity) return `${l.name}, lot ${l.batch_number} : indiquez la quantité acceptée, de 0 à ${l.quantity}.`
+    if (accepted > 0 && !l.usable) return `${l.name}, lot ${l.batch_number} : ce lot est bloqué, rappelé ou périmé, refusez-le (0 accepté).`
+    if (accepted < l.quantity && !d.outcome) return `${l.name}, lot ${l.batch_number} : dites ce qu’il en est du reste (abîmé, manquant, rendu).`
+    if (accepted < l.quantity && !d.reason.trim()) return `${l.name}, lot ${l.batch_number} : expliquez en quelques mots pourquoi une partie est refusée.`
+  }
+  return null
+}
