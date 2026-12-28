@@ -10,15 +10,14 @@ import { formatQty, formatUnitCost } from '@/modules/pharmacy/components/pharmac
 import { addDays } from '@/modules/purchasing/components/purchasingChecks'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { Info, StorePage } from '../components/Parts'
-import { PERIODS } from '../components/storeDisplay'
+import { PERIODS, withinCancelDays } from '../components/storeDisplay'
 import { useCancelReceipt, useReceipt, useReceipts } from '../hooks/useStore'
 import type { Receipt } from '../types'
 
 const TH = 'py-2 pr-3 font-medium'
 const TD = 'py-1.5 pr-3'
-const CANCEL_DAYS = 7
 
-const origin = (r: Receipt) => (r.kind === 'OPENING' ? 'Stock de départ' : (r.supplier_name ?? '—'))
+const origin = (r: Receipt) => (r.kind === 'OPENING' ? `Stock de départ${r.supplier_name ? ` (${r.supplier_name})` : ''}` : (r.supplier_name ?? '—'))
 const papers = (r: Receipt) => [r.invoice_number && `Facture ${r.invoice_number}`, r.delivery_note_number && `Bon de livraison ${r.delivery_note_number}`]
   .filter(Boolean).join(' · ') || '—'
 
@@ -41,7 +40,7 @@ export function StoreReceiptsPage() {
             : list.data.length === 0 ? <p className="text-slate-600">Aucune entrée sur cette période.</p> : (
               <table className="w-full text-left text-sm">
                 <thead><tr className="border-b border-slate-200 text-slate-600">
-                  <th className={TH}>N°</th><th className={TH}>Reçu le</th><th className={TH}>Origine</th><th className={TH}>Pièces</th>
+                  <th className={TH}>N°</th><th className={TH}>Reçu le</th><th className={TH}>Origine</th><th className={TH}>Facture ou bon</th>
                   <th className={TH}>Articles</th><th className={TH}>Reçu par</th><th className={TH}>État</th>
                 </tr></thead>
                 <tbody>
@@ -75,7 +74,7 @@ export function StoreReceiptPage() {
   const receipt = detail.data?.receipt
   const lines = detail.data?.lines ?? []
   const total = lines.reduce((sum, l) => sum + (l.unit_cost ?? 0) * l.quantity_received, 0)
-  const cancellable = !!receipt && !receipt.cancelled_at && now - new Date(receipt.created_at).getTime() < CANCEL_DAYS * 86_400_000
+  const cancellable = !!receipt && !receipt.cancelled_at && withinCancelDays(receipt.created_at, now)
     && lines.every((l) => l.quantity_available === l.quantity_received)
   return (
     <StorePage title={receipt ? `entrée ${receipt.receipt_number}` : 'entrée'}>
@@ -85,7 +84,7 @@ export function StoreReceiptPage() {
             <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
               <Info label="Origine">{origin(receipt)}</Info>
               <Info label="Reçu le">{formatDate(receipt.received_on)}</Info>
-              <Info label="Pièces">{papers(receipt)}</Info>
+              <Info label="Facture ou bon">{papers(receipt)}</Info>
               <Info label="Enregistré par">{receipt.received_by_name ?? '—'}, {formatDayTime(receipt.created_at)}</Info>
               {receipt.notes && <Info label="Remarques">{receipt.notes}</Info>}
             </dl>

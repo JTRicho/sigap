@@ -21,7 +21,8 @@ export function StorePage({ title, children }: { title: string; children: ReactN
 
 const TONES = { SUBMITTED: 'amber', PARTIALLY_SERVED: 'amber', SERVED: 'green', REFUSED: 'red' } as const
 
-export function StoreRequestBadge({ status }: { status: string }) {
+export function StoreRequestBadge({ status, inTransit = false }: { status: string; inTransit?: boolean }) {
+  if (status === 'SERVED' && inTransit) return <Badge tone="amber">Envoyée, à contrôler</Badge>
   return <Badge tone={TONES[status as keyof typeof TONES] ?? 'slate'}>{REQUEST_STATUS_LABELS[status] ?? status}</Badge>
 }
 

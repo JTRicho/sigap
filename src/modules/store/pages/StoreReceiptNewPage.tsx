@@ -24,7 +24,7 @@ function newLine(): ReceiptLineDraft {
 }
 const isBlank = (l: ReceiptLineDraft) => !l.itemId && !l.quantity.trim() && !l.batchNumber.trim()
 
-function LineFields({ line, items, onChange }: { line: ReceiptLineDraft; items: StockRow[]; onChange: (patch: Partial<ReceiptLineDraft>) => void }) {
+function LineFields({ line, items, noHealth, onChange }: { line: ReceiptLineDraft; items: StockRow[]; noHealth: string | null; onChange: (patch: Partial<ReceiptLineDraft>) => void }) {
   const [search, setSearch] = useState('')
   const item = items.find((i) => i.item_id === line.itemId)
   const q = fold(search.trim())
@@ -38,6 +38,10 @@ function LineFields({ line, items, onChange }: { line: ReceiptLineDraft; items: 
         <SelectField label="Article" className="sm:col-span-4" value={line.itemId} placeholder={options.length === 0 ? '— aucun article trouvé —' : '— choisir —'}
           options={options.map((i) => ({ value: i.item_id, label: i.name }))}
           onChange={(e) => onChange({ itemId: e.target.value, inPacks: false, quantity: '', cost: '', batchNumber: '', expiry: '' })} />
+        {noHealth && q && options.length === 0 && <p className="text-sm text-slate-700 sm:col-span-6">{noHealth}</p>}
+        {item?.kind === 'GENERAL' && (
+          <TextField label="Péremption (facult.)" className="sm:col-span-2" value={line.expiry} maxLength={10} placeholder="ex. 03/2028" onChange={(e) => onChange({ expiry: e.target.value })} />
+        )}
         {item?.kind === 'MEDICAL' && (
           <>
             <TextField label="N° de lot" className="sm:col-span-3" value={line.batchNumber} maxLength={50} onChange={(e) => onChange({ batchNumber: e.target.value })} />
@@ -50,7 +54,7 @@ function LineFields({ line, items, onChange }: { line: ReceiptLineDraft; items: 
               { value: 'packs', label: `${pluralUnit(item.purchase_unit ?? 'conditionnement', 2)} (${formatQty(item.units_per_purchase_unit, item.unit_label)})` }]}
             onChange={(e) => onChange({ inPacks: e.target.value === 'packs' })} />
         )}
-        <TextField label={`Quantité (${unit})`} className="sm:col-span-2" inputMode="numeric" value={line.quantity} onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
+        <TextField label={`Quantité (en ${pluralUnit(unit, 2)})`} className="sm:col-span-2" inputMode="numeric" value={line.quantity} onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         <TextField label={`Coût pour 1 ${unit} (FCFA, facult.)`} className="sm:col-span-2" inputMode="numeric" value={line.cost} onChange={(e) => onChange({ cost: numberInput(e.target.value) })} />
       </div>
     </div>
@@ -63,7 +67,7 @@ export function StoreReceiptNewPage() {
   const navigate = useNavigate()
   const facilityId = user?.facilityId ?? ''
   const stock = useStock(facilityId)
-  const suppliers = useSuppliers()
+  const suppliers = useSuppliers(facilityId)
   const record = useRecordReceipt()
   const today = todayIso()
   const inFlight = useRef(false)
@@ -79,8 +83,13 @@ export function StoreReceiptNewPage() {
   const delivery = kind === 'DELIVERY'
   const supplier = suppliers.data?.find((s) => s.id === supplierId)
   const health = !!supplier && supplier.supplies_health_products && canDeliver(supplier, today)
-  const items = (stock.data ?? []).filter((i) => i.status === 'ACTIVE' && (i.kind === 'GENERAL' || (delivery && health)))
+  const items = (stock.data ?? []).filter((i) => i.status === 'ACTIVE' && (i.kind === 'GENERAL' || health))
   const busy = record.isPending
+  const noHealth = !supplier ? 'Un produit médical ? Choisissez d’abord son fournisseur, en haut.'
+    : health ? null
+      : supplier.supplies_health_products && supplier.authorization_expires_on && supplier.authorization_expires_on < today
+        ? 'L’agrément de ce fournisseur pour les produits de santé est expiré : seules les fournitures sont proposées. Prévenez le médecin-chef.'
+        : 'Ce fournisseur n’est pas agréé pour les produits de santé : seules les fournitures sont proposées.'
   const issueOf = (l: ReceiptLineDraft) => receiptLineIssue(l, items, today)
 
   function edited() {
@@ -98,7 +107,7 @@ export function StoreReceiptNewPage() {
     const cost = parseWhole(l.cost)
     return {
       title: item?.name ?? 'Article à choisir',
-      details: [formatQty(units, item?.unit_label), l.batchNumber.trim() && `lot ${l.batchNumber.trim()}, périme ${l.expiry}`, cost != null && formatFcfa(cost * quantity)]
+      details: [formatQty(units, item?.unit_label), l.batchNumber.trim() && `lot ${l.batchNumber.trim()}`, l.expiry.trim() && `périme ${l.expiry.trim()}`, cost != null && formatFcfa(cost * quantity)]
         .filter(Boolean).join(', '),
       missing: issueOf(l) ?? undefined,
     }
@@ -117,12 +126,12 @@ export function StoreReceiptNewPage() {
     if (problem) return
     inFlight.current = true
     record.mutateAsync({
-      facilityId, kind, supplierId: delivery ? supplierId : null, invoiceNumber: delivery ? invoice : '', deliveryNoteNumber: delivery ? note : '',
+      facilityId, kind, supplierId: supplierId || null, invoiceNumber: delivery ? invoice : '', deliveryNoteNumber: delivery ? note : '',
       receivedOn, notes, requestId,
       lines: kept.map((l) => {
         const medical = items.find((i) => i.item_id === l.itemId)?.kind === 'MEDICAL'
         return {
-          itemId: l.itemId, batchNumber: medical ? l.batchNumber.trim() : null, expiryDate: medical ? parseExpiry(l.expiry) : null,
+          itemId: l.itemId, batchNumber: medical ? l.batchNumber.trim() : null, expiryDate: l.expiry.trim() ? parseExpiry(l.expiry) : null,
           quantity: parseWhole(l.quantity) ?? 0, inPacks: l.inPacks, cost: parseWhole(l.cost),
         }
       }),
@@ -137,12 +146,12 @@ export function StoreReceiptNewPage() {
         <form noValidate aria-label="Nouvelle entrée" className="max-w-5xl space-y-4" onChange={edited} onSubmit={(e) => { e.preventDefault(); send() }}>
           <div className="grid gap-3 sm:grid-cols-4">
             <SelectField label="Ce qui entre" value={kind} disabled={busy} placeholder={null}
-              options={[{ value: 'DELIVERY', label: 'Livraison d’un fournisseur' }, { value: 'OPENING', label: 'Fournitures déjà présentes' }]}
+              options={[{ value: 'DELIVERY', label: 'Livraison' }, { value: 'OPENING', label: 'Stock de départ' }]}
               onChange={(e) => setKind(e.target.value as typeof kind)} />
+            <SelectField label={delivery ? 'Fournisseur' : 'Fournisseur d’origine (médical)'} value={supplierId} disabled={busy} placeholder="— choisir —"
+              options={(suppliers.data ?? []).filter((s) => s.status !== 'SUSPENDED').map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setSupplierId(e.target.value)} />
             {delivery && (
               <>
-                <SelectField label="Fournisseur" value={supplierId} disabled={busy} placeholder="— choisir —"
-                  options={(suppliers.data ?? []).map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setSupplierId(e.target.value)} />
                 <TextField label="N° de facture" value={invoice} maxLength={50} disabled={busy} onChange={(e) => setInvoice(e.target.value)} />
                 <TextField label="N° du bon de livraison" value={note} maxLength={50} disabled={busy} onChange={(e) => setNote(e.target.value)} />
               </>
@@ -150,12 +159,13 @@ export function StoreReceiptNewPage() {
             <TextField label="Date d’entrée" type="date" value={receivedOn} max={today} min={addDays(today, -90)} disabled={busy} onChange={(e) => setReceivedOn(e.target.value)} />
             <TextField label="Remarques (facult.)" className="sm:col-span-3" value={notes} maxLength={500} disabled={busy} onChange={(e) => setNotes(e.target.value)} />
           </div>
-          {!delivery ? <p className="text-sm text-slate-700">Pour noter, au démarrage, les fournitures déjà sur les étagères. Un produit médical entre toujours avec la livraison d’un fournisseur agréé.</p>
-            : supplier && !health && <p className="text-sm text-slate-700">Ce fournisseur n’est pas agréé pour les produits de santé : seules les fournitures sont proposées.</p>}
+          {!delivery && <p className="text-sm text-slate-700">Pour noter, au démarrage, ce qui est déjà sur les étagères. Un article qui a déjà des livraisons ou des sorties n’a plus de stock de départ. Pour un produit médical, indiquez aussi le fournisseur agréé qui l’avait livré.</p>}
+          {supplier && noHealth && <p className="text-sm text-slate-700">{noHealth}</p>}
+          <p className="text-xs text-slate-600">Fournisseur absent de la liste ? Demandez au responsable des achats de l’ajouter.</p>
           <fieldset disabled={busy} aria-label="Articles reçus" className="min-w-0">
             <EntryList entries={lines} onChange={(next) => { edited(); setLines(next) }} create={newLine} startOpen confirmOnEnter max={100} noun="article"
               confirmLabel="Ajouter à l’entrée" problemOf={issueOf} summaryOf={summary}
-              renderForm={(l, _rank, change) => <LineFields line={l} items={items} onChange={(patch) => change({ ...l, ...patch })} />} />
+              renderForm={(l, _rank, change) => <LineFields line={l} items={items} noHealth={noHealth} onChange={(patch) => change({ ...l, ...patch })} />} />
           </fieldset>
           {message && <ErrorText>{message}</ErrorText>}
           <div className="flex gap-2">

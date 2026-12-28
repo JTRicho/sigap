@@ -13,7 +13,7 @@ export function StoreRequestsTable({ requests, userId }: { requests: StoreReques
   return (
     <table className="w-full table-fixed text-left text-sm">
       <thead><tr className="border-b border-slate-200 text-slate-600">
-        <th className={TH}>N°</th><th className={TH}>Demandée</th><th className={TH}>Pour</th><th className={TH}>Pour quoi</th><th className={TH}>État</th>
+        <th className={TH}>N°</th><th className={TH}>Demandée</th><th className={TH}>Pour</th><th className={TH}>Motif</th><th className={TH}>État</th>
       </tr></thead>
       <tbody>
         {requests.map((r) => (
@@ -28,7 +28,7 @@ export function StoreRequestsTable({ requests, userId }: { requests: StoreReques
             </td>
             <td className={TD}>{forWhom(r)}</td>
             <td className={TD}>{r.reason}<div className="text-xs text-slate-600">{r.item_count} article{r.item_count > 1 ? 's' : ''}</div></td>
-            <td className={TD}><StoreRequestBadge status={r.status} /></td>
+            <td className={TD}><StoreRequestBadge status={r.status} inTransit={r.in_transit} /></td>
           </tr>
         ))}
       </tbody>

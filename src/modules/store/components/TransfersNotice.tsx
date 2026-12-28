@@ -11,7 +11,7 @@ export function TransfersNotice({ facilityId }: { facilityId: string }) {
   if (!transfers.data?.length) return null
   return (
     <section aria-labelledby="envois" className="space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-      <h2 id="envois" className="font-semibold">{pharmacist ? 'Envois du magasin à contrôler' : 'Envois que la pharmacie n’a pas encore contrôlés'}</h2>
+      <h2 id="envois" className="font-semibold">{pharmacist ? 'Envois du magasin à contrôler' : 'En attente du contrôle de la pharmacie'}</h2>
       <ul className="space-y-1">
         {transfers.data.map((h) => (
           <li key={h.id}>

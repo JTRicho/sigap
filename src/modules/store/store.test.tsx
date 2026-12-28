@@ -50,7 +50,7 @@ function request(over: Partial<StoreRequest> = {}): StoreRequest {
     id: 'r1', organization_id: 'o1', facility_id: 'f1', request_number: 'DMG-2026-000001', destination: 'SERVICE', service_id: 's1', requested_by: 'u-acc',
     requested_at: '2026-12-28T09:00:00Z', priority: 'NORMAL', reason: 'Plus de papier', status: 'SUBMITTED', ended_at: null, ended_by: null, end_reason: null,
     request_id: null, created_at: '', created_by: 'u-acc', updated_at: 'v1', updated_by: null, service_name: 'Accueil', requested_by_name: 'Awa',
-    ended_by_name: null, item_count: 1, ...over,
+    ended_by_name: null, item_count: 1, in_transit: false, ...over,
   }
 }
 function item(over: Partial<StoreRequestItemRow> = {}): StoreRequestItemRow {
@@ -61,11 +61,11 @@ function item(over: Partial<StoreRequestItemRow> = {}): StoreRequestItemRow {
 }
 const line = (over: Partial<HandoverLine> = {}): HandoverLine => ({
   movement_id: 'm1', item_id: 'i-gan', product_id: 'p1', name: 'Gants', unit_label: 'paire', batch_number: 'G1', expiry_date: '2028-03-31',
-  quantity: 100, quantity_refused: 0, refusal_reason: '', ...over,
+  quantity: 100, quantity_refused: 0, refusal_reason: '', usable: true, ...over,
 })
 const handover = (over: Partial<Handover> = {}): Handover => ({
   id: 'h1', organization_id: 'o1', facility_id: 'f1', handover_number: 'BSM-2026-000001', store_request_id: 'r1', handed_by: 'u-mag', handed_at: '2026-12-28T10:00:00Z',
-  status: 'IN_TRANSIT', received_by: null, received_at: null, client_request_id: null, created_at: '', created_by: null, handed_by_name: 'Firmin', received_by_name: null,
+  status: 'IN_TRANSIT', received_by: null, received_at: null, cancelled_at: null, cancelled_by: null, cancel_reason: null, client_request_id: null, created_at: '', created_by: null, handed_by_name: 'Firmin', received_by_name: null,
   lines: [line()], ...over,
 })
 const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({ request: request(), items: [item()], handovers: [], ...over })
@@ -108,7 +108,7 @@ describe('contrôles', () => {
     expect(checkLevels('10', '')).toBeNull()
     expect(checkLevels('0', '5')).toBeNull()
     expect(checkLevels('10', '10')).toMatch(/dépasser/)
-    expect(checkLevels('', '')).toMatch(/Seuil critique/)
+    expect(checkLevels('', '')).toMatch(/seuil critique/)
   })
   it('propose de remonter au maximum, sinon au double du seuil', () => {
     expect(toRestock(stock())).toBe(32)
@@ -138,18 +138,20 @@ describe('contrôles', () => {
   })
   it('un refus de la pharmacie se motive', () => {
     expect(checkTransfer([line()], {})).toMatch(/acceptée/)
-    expect(checkTransfer([line()], { m1: { accepted: '90', reason: '', quarantine: false } })).toMatch(/pourquoi/)
-    expect(checkTransfer([line()], { m1: { accepted: '0', reason: 'Écrasé', quarantine: false } })).toBeNull()
+    expect(checkTransfer([line()], { m1: { accepted: '90', outcome: '', reason: '', quarantine: false } })).toMatch(/abîmé, manquant/)
+    expect(checkTransfer([line()], { m1: { accepted: '90', outcome: 'MISSING', reason: '', quarantine: false } })).toMatch(/pourquoi/)
+    expect(checkTransfer([line({ usable: false })], { m1: { accepted: '100', outcome: '', reason: '', quarantine: false } })).toMatch(/bloqué/)
+    expect(checkTransfer([line()], { m1: { accepted: '0', outcome: 'DAMAGED', reason: 'Écrasé', quarantine: false } })).toBeNull()
   })
 })
 
 describe('magasinier', () => {
-  it('voit les articles au seuil critique et quoi racheter', async () => {
+  it('voit les articles au seuil critique et quoi commander', async () => {
     loginAs(MAGASINIER)
     renderAt('/magasin?filtre=critical')
     const row = await screen.findByRole('row', { name: /Papier A4/ })
     expect(row).toHaveTextContent('Seuil critique atteint')
-    expect(row).toHaveTextContent('à racheter : 32 ramettes')
+    expect(row).toHaveTextContent('à commander : 7 cartons (35 ramettes)')
     expect(screen.queryByRole('link', { name: 'Savon liquide' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Tous les articles/ }))
     expect(screen.getByRole('link', { name: 'Savon liquide' })).toBeInTheDocument()
@@ -165,6 +167,48 @@ describe('magasinier', () => {
     await userEvent.dblClick(within(form).getByRole('button', { name: 'Confirmer la remise' }))
     await waitFor(() => expect(service.serveRequest).toHaveBeenCalledTimes(1))
     expect(service.serveRequest.mock.calls[0][0]).toMatchObject({ id: 'r1', receivedBy: 'u-acc', items: [{ requestItemId: 'ri1', quantity: 8 }] })
+  })
+
+  it('après un refus de la base, garde le motif, la personne et la quantité saisies', async () => {
+    loginAs(MAGASINIER)
+    service.serveRequest.mockRejectedValue(new ServiceError('Il n’en reste que 3.', '22023'))
+    renderAt('/magasin/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Remettre au service' })
+    await screen.findByRole('option', { name: /Rita/ })
+    await userEvent.selectOptions(within(form).getByLabelText('Personne qui reçoit'), 'u-inf')
+    await userEvent.clear(within(form).getByLabelText('Papier A4 (ramette)'))
+    await userEvent.type(within(form).getByLabelText('Papier A4 (ramette)'), '5')
+    service.getAvailability.mockResolvedValue([{ ...AVAILABLE[0], quantity_available: 3 }])
+    await userEvent.click(within(form).getByRole('button', { name: 'Confirmer la remise' }))
+    expect(await screen.findByText('Il n’en reste que 3.')).toBeInTheDocument()
+    expect(await screen.findByText(/au magasin : 3 ramettes/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Personne qui reçoit')).toHaveValue('u-inf')
+    expect(screen.getByLabelText('Papier A4 (ramette)')).toHaveValue('5')
+  })
+
+  it('annule une remise mal notée', async () => {
+    loginAs(MAGASINIER)
+    service.getRequest.mockResolvedValue(detail({
+      request: request({ status: 'SERVED' }), items: [item({ quantity_served: 12 })],
+      handovers: [handover({ status: 'RECEIVED', handed_at: new Date().toISOString(), received_at: new Date().toISOString(), received_by: 'u-acc', received_by_name: 'Awa' })],
+    }))
+    service.cancelHandover.mockResolvedValue()
+    renderAt('/magasin/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler la remise…' }))
+    await userEvent.type(screen.getByLabelText('Motif'), 'Mauvaise quantité')
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler la remise' }))
+    await waitFor(() => expect(service.cancelHandover.mock.calls[0][0]).toEqual({ id: 'h1', reason: 'Mauvaise quantité' }))
+  })
+
+  it('rattache à une fiche un article demandé en toutes lettres', async () => {
+    loginAs(MAGASINIER)
+    service.getRequest.mockResolvedValue(detail({ items: [item({ item_id: null, description: 'Savon mains', unit_label: 'pièce', quantity_requested: 2 })] }))
+    service.linkRequestItem.mockResolvedValue()
+    renderAt('/magasin/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Rattacher à une fiche…' }))
+    await userEvent.selectOptions(screen.getByLabelText('Fiche de l’article'), 'i-sav')
+    await userEvent.click(screen.getByRole('button', { name: 'Rattacher' }))
+    await waitFor(() => expect(service.linkRequestItem.mock.calls[0][0]).toEqual({ requestItemId: 'ri1', itemId: 'i-sav', quantity: 2 }))
   })
 
   it('dit pourquoi il ne sert pas une demande', async () => {
@@ -191,7 +235,7 @@ describe('magasinier', () => {
     expect(within(article).queryByRole('option', { name: 'Gants' })).not.toBeInTheDocument()
     await userEvent.selectOptions(article, 'i-pap')
     await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'packs')
-    await userEvent.type(within(form).getByLabelText('Quantité (carton)'), '4')
+    await userEvent.type(within(form).getByLabelText('Quantité (en cartons)'), '4')
     await userEvent.type(within(form).getByLabelText(/Coût pour 1 carton/), '12 500')
     await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer l’entrée' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('facture')
@@ -233,7 +277,7 @@ describe('demandeurs', () => {
   it('le demandeur suit sa demande sans pouvoir la servir ni voir le stock', async () => {
     loginAs(ACCUEIL)
     renderAt('/magasin/demandes/r1')
-    expect(await screen.findByRole('button', { name: 'Retirer la demande…' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Annuler la demande…' })).toBeInTheDocument()
     expect(screen.queryByRole('form')).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Magasin' })).not.toBeInTheDocument()
     expect(service.getAvailability).not.toHaveBeenCalled()
@@ -257,11 +301,12 @@ describe('demandeurs', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Confirmer la réception' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('quantité acceptée')
     await userEvent.type(within(form).getByLabelText('Quantité acceptée'), '90')
-    await userEvent.type(within(form).getByLabelText('Pourquoi le reste est refusé'), 'Boîte écrasée')
+    await userEvent.selectOptions(within(form).getByLabelText('Le reste est'), 'DAMAGED')
+    await userEvent.type(within(form).getByLabelText('Explication'), 'Boîte écrasée')
     await userEvent.dblClick(within(form).getByRole('button', { name: 'Confirmer la réception' }))
     await waitFor(() => expect(service.receiveTransfer).toHaveBeenCalledTimes(1))
     expect(service.receiveTransfer.mock.calls[0][0]).toEqual({
-      handoverId: 'h1', lines: [{ movementId: 'm1', accepted: 90, reason: 'Boîte écrasée', quarantine: false }],
+      handoverId: 'h1', lines: [{ movementId: 'm1', accepted: 90, outcome: 'DAMAGED', reason: 'Boîte écrasée', quarantine: false }],
     })
   })
 })

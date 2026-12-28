@@ -15,6 +15,7 @@ import { KIND_LABELS } from '@/modules/purchasing/components/purchasingDisplay'
 import { useRequests as usePurchaseRequests } from '@/modules/purchasing/hooks/usePurchasing'
 import { REQUESTS_LIMIT as PURCHASE_LIMIT } from '@/modules/purchasing/services/purchasingService'
 import type { PurchaseRequest } from '@/modules/purchasing/types'
+import { ReceivedByMe } from '@/modules/store/components/ReceivedByMe'
 import { StoreRequestsTable } from '@/modules/store/components/StoreRequestsTable'
 import { useRequests as useStoreRequests } from '@/modules/store/hooks/useStore'
 import { LIST_LIMIT as STORE_LIMIT } from '@/modules/store/services/storeService'
@@ -176,6 +177,7 @@ export function MyRequestsPage() {
           <p className="text-xs text-slate-600">Pour un patient, faites la demande depuis son dossier (encadré « Pharmacie »).</p>
         )}
         {toStore && <StoreRequests {...props} pharmacist={pharmacist} />}
+        {toStore && <ReceivedByMe facilityId={props.facilityId} userId={props.userId} />}
         {toPharmacy && <PharmacyRequests {...props} />}
         {toPurchasing && <PurchaseRequests {...props} pharmacist={pharmacist} />}
       </div>

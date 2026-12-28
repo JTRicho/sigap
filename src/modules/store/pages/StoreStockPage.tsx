@@ -10,7 +10,7 @@ import { Badge } from '@/modules/pharmacy/components/Parts'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { fold } from '@/modules/purchasing/components/purchasingChecks'
 import { StorePage } from '../components/Parts'
-import { categoryLabel, toRestock } from '../components/storeDisplay'
+import { categoryLabel, restockText, toRestock } from '../components/storeDisplay'
 import { useStock } from '../hooks/useStore'
 import type { StockRow } from '../types'
 
@@ -20,6 +20,7 @@ const FILTERS: { key: string; label: string; test: (r: StockRow) => boolean }[] 
   { key: 'out', label: 'En rupture', test: (r) => r.out_of_stock },
   { key: 'expiring', label: 'Péremption proche', test: (r) => r.expiring_soon },
   { key: 'expired', label: 'Périmés à sortir', test: (r) => r.quantity_expired > 0 },
+  { key: 'level', label: 'Sans seuil critique', test: (r) => r.status === 'ACTIVE' && r.critical_level === 0 && r.quantity_available + r.quantity_blocked + r.quantity_expired > 0 },
   { key: 'blocked', label: 'Lots bloqués', test: (r) => r.quantity_blocked > 0 },
 ]
 
@@ -67,7 +68,7 @@ export function StoreStockPage() {
         <div className="flex flex-wrap items-end gap-3">
           <TextField label="Rechercher un article" type="search" className="w-72" value={search} placeholder="ex. gants, papier"
             onChange={(e) => setSearch(e.target.value)} />
-          <SelectField label="Nature" className="w-64" value={kind} placeholder="Tous"
+          <SelectField label="Type d’article" className="w-64" value={kind} placeholder="Tous"
             options={[{ value: 'MEDICAL', label: 'Produits médicaux' }, { value: 'GENERAL', label: 'Fournitures' }]}
             onChange={(e) => setKind(e.target.value)} />
           {canManage && <Button variant="module" icon="plus" onClick={() => navigate('/magasin/articles/nouveau')}>Nouvelle fourniture</Button>}
@@ -98,7 +99,7 @@ export function StoreStockPage() {
                       <td className="py-1.5 pr-3">{categoryLabel(r.kind, r.category)}</td>
                       <td className="py-1.5 pr-3 text-right font-medium tabular-nums">
                         {formatQty(r.quantity_available, r.unit_label)}
-                        {r.at_critical && toRestock(r) > 0 && <div className="text-xs font-normal text-slate-600">à racheter : {formatQty(toRestock(r), r.unit_label)}</div>}
+                        {r.at_critical && toRestock(r) > 0 && <div className="text-xs font-normal text-slate-600">à commander : {restockText(r)}</div>}
                       </td>
                       <td className="py-1.5 pr-3 text-right tabular-nums">{r.critical_level > 0 ? formatQty(r.critical_level, r.unit_label) : <span className="text-slate-600">pas surveillé</span>}</td>
                       <td className="py-1.5 pr-3 text-right tabular-nums">{r.quantity_awaited > 0 ? formatQty(r.quantity_awaited, r.unit_label) : '—'}</td>

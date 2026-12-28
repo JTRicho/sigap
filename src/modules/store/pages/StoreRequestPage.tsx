@@ -8,16 +8,32 @@ import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { Info, StorePage, StoreRequestBadge } from '../components/Parts'
+import { LinkItemForm } from '../components/LinkItemForm'
 import { ServeForm } from '../components/ServeForm'
-import { forWhom } from '../components/storeDisplay'
+import { forWhom, withinCancelDays } from '../components/storeDisplay'
 import { TransferForm } from '../components/TransferForm'
-import { useAvailability, useEndRequest, useRequest } from '../hooks/useStore'
+import { useAvailability, useCancelHandover, useEndRequest, useRequest } from '../hooks/useStore'
 import type { Destination, Handover, RequestDetail } from '../types'
 
 const TH = 'py-2 pr-3 font-medium'
 const TD = 'py-1.5 pr-3'
 
-function Handovers({ handovers, pharmacy }: { handovers: Handover[]; pharmacy: boolean }) {
+/** Une remise mal notée, ou un envoi pas encore contrôlé, revient entièrement en stock. */
+function CancelHandover({ handover, pharmacy }: { handover: Handover; pharmacy: boolean }) {
+  const cancel = useCancelHandover()
+  const [open, setOpen] = useState(false)
+  const label = pharmacy ? 'Annuler l’envoi' : 'Annuler la remise'
+  if (!open) return <Button variant="outline" onClick={() => setOpen(true)}>{label}…</Button>
+  return (
+    <ReasonForm title={`${label} ${handover.handover_number}`} label="Motif" placeholder="ex. mauvaise quantité notée" submitLabel={label} missing="Indiquez le motif."
+      warning="Tous les articles de ce bon reviennent en stock, et la demande est de nouveau à servir. Vérifiez qu’ils sont bien au magasin."
+      onDone={() => setOpen(false)}
+      action={{ mutateAsync: (reason) => cancel.mutateAsync({ id: handover.id, reason }), isPending: cancel.isPending, error: cancel.error }} />
+  )
+}
+
+function Handovers({ handovers, pharmacy, canIssue }: { handovers: Handover[]; pharmacy: boolean; canIssue: boolean }) {
+  const [now] = useState(() => Date.now())
   if (handovers.length === 0) return null
   return (
     <section aria-labelledby="remises" className="space-y-2">
@@ -27,7 +43,7 @@ function Handovers({ handovers, pharmacy }: { handovers: Handover[]; pharmacy: b
           <li key={h.id} className="rounded-sm border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
             <p>
               <strong>{h.handover_number}</strong>, le {formatDayTime(h.handed_at)} par {h.handed_by_name ?? '—'}
-              {h.received_at ? <>, reçu par {h.received_by_name ?? '—'}{pharmacy && ` le ${formatDayTime(h.received_at)}`}</> : <> <Badge tone="amber">En attente du contrôle de la pharmacie</Badge></>}
+              {h.status === 'CANCELLED' ? <> <Badge tone="red">Annulé</Badge> le {h.cancelled_at && formatDayTime(h.cancelled_at)} : {h.cancel_reason}</> : h.received_at ? <>, reçu par {h.received_by_name ?? '—'}{pharmacy && ` le ${formatDayTime(h.received_at)}`}</> : <> <Badge tone="amber">En attente du contrôle de la pharmacie</Badge></>}
             </p>
             <ul className="list-disc pl-5 text-slate-700">
               {h.lines.map((l) => (
@@ -37,6 +53,7 @@ function Handovers({ handovers, pharmacy }: { handovers: Handover[]; pharmacy: b
                 </li>
               ))}
             </ul>
+            {canIssue && withinCancelDays(h.handed_at, now) && h.status === (pharmacy ? 'IN_TRANSIT' : 'RECEIVED') && <div className="mt-2"><CancelHandover handover={h} pharmacy={pharmacy} /></div>}
           </li>
         ))}
       </ul>
@@ -56,20 +73,20 @@ function Detail({ detail }: { detail: RequestDetail }) {
   const mine = r.requested_by === user?.userId || (pharmacy && managesPharmacy)
   const serves = open && canIssue && r.requested_by !== user?.userId
   const availability = useAvailability(r.facility_id, r.destination as Destination, serves)
-  const stockKey = items.map((i) => availability.data?.find((a) => a.item_id === i.item_id)?.quantity_available ?? 0).join('-')
   const end = useEndRequest()
   const [ending, setEnding] = useState(false)
+  const [linking, setLinking] = useState<string | null>(null)
+  const toLink = items.find((i) => i.id === linking && !i.item_id)
   const partly = r.status === 'PARTIALLY_SERVED'
   const transit = handovers.filter((h) => h.status === 'IN_TRANSIT' && h.handed_by !== user?.userId)
-  const verb = partly ? 'Clore sans remettre le reste' : mine ? 'Retirer la demande' : 'Ne pas servir la demande'
+  const verb = partly ? 'Terminer sans remettre le reste' : mine ? 'Annuler la demande' : 'Ne pas servir la demande'
   return (
     <div className="space-y-5">
       <dl className="grid max-w-5xl gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
         <Info label="Pour">{forWhom(r)}</Info>
         <Info label="Demandée par">{r.requested_by_name ?? '—'}, {formatDayTime(r.requested_at)}</Info>
-        <Info label="État">{r.status === 'SERVED' && handovers.some((h) => h.status === 'IN_TRANSIT')
-          ? <Badge tone="amber">Envoyée, à contrôler</Badge> : <StoreRequestBadge status={r.status} />} {r.priority === 'URGENT' && <UrgentBadge />}</Info>
-        <Info label="Pour quoi">{r.reason}</Info>
+        <Info label="État"><StoreRequestBadge status={r.status} inTransit={r.in_transit} /> {r.priority === 'URGENT' && <UrgentBadge />}</Info>
+        <Info label="Motif">{r.reason}</Info>
       </dl>
       {r.ended_at && <p role="status" className="text-sm">Terminée le {formatDayTime(r.ended_at)} par {r.ended_by_name ?? '—'} : {r.end_reason}</p>}
 
@@ -77,13 +94,14 @@ function Detail({ detail }: { detail: RequestDetail }) {
 
       <table className="w-full max-w-5xl text-left text-sm">
         <thead><tr className="border-b border-slate-200 text-slate-600">
-          <th className={TH}>Article</th><th className={`${TH} text-right`}>Demandé</th><th className={`${TH} text-right`}>{pharmacy ? 'Envoyé, hors refus' : 'Remis'}</th>
+          <th className={TH}>Article</th><th className={`${TH} text-right`}>Demandé</th><th className={`${TH} text-right`}>{pharmacy ? 'Envoyé' : 'Remis'}</th>
         </tr></thead>
         <tbody>
           {items.map((i) => (
             <tr key={i.id} className="border-b border-slate-100 align-top">
               <td className={TD}>
-                {i.description} {!i.item_id && <Badge tone="amber">Pas tenu au magasin</Badge>}
+                {i.description} {!i.item_id && <Badge tone="amber">Pas tenu au magasin</Badge>}{' '}
+                {!i.item_id && serves && availability.data && <button type="button" className="text-(--mod) underline" onClick={() => setLinking(i.id)}>Rattacher à une fiche…</button>}
                 {i.note && <div className="text-xs text-slate-600">{i.note}</div>}
               </td>
               <td className={`${TD} text-right`}>{formatQty(i.quantity_requested, i.unit_label)}</td>
@@ -93,12 +111,17 @@ function Detail({ detail }: { detail: RequestDetail }) {
         </tbody>
       </table>
 
-      <Handovers handovers={handovers} pharmacy={pharmacy} />
+      {toLink && serves && availability.data && (
+        <LinkItemForm key={toLink.id} item={toLink} onDone={() => setLinking(null)}
+          choices={availability.data.filter((a) => !items.some((i) => i.item_id === a.item_id))} />
+      )}
+
+      <Handovers handovers={handovers} pharmacy={pharmacy} canIssue={canIssue} />
 
       {serves && (availability.isPending ? <p className="text-slate-600">Chargement du stock…</p>
         : availability.isError ? <ErrorText>{availability.error.message}</ErrorText>
-          // Une remise, ou un stock qui a bougé, change ce qui se propose : le formulaire repart des nouvelles quantités.
-          : <ServeForm key={`${r.updated_at}-${stockKey}`} detail={detail} availability={availability.data} />)}
+          // Après une remise, le formulaire repart à neuf ; après un refus, il garde la saisie et le motif.
+          : <ServeForm key={handovers.length} detail={detail} availability={availability.data} />)}
 
       {open && (mine || canIssue) && (ending ? (
         <ReasonForm title={verb} label="Motif" placeholder={mine ? 'ex. plus besoin' : 'ex. article en rupture'} submitLabel={verb}

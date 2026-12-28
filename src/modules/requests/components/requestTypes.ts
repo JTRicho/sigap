@@ -26,12 +26,12 @@ const TYPES: RequestTypeOption[] = [
   {
     value: 'equipements',
     label: 'Matériels et équipements du service',
-    hint: 'Tensiomètre, imprimante, mobilier… Indiquez seulement la quantité : le responsable des achats donnera le prix, puis la direction donnera son accord.',
+    hint: 'Tensiomètre, imprimante, mobilier… Ce qui dure, pas ce qui se consomme. Indiquez seulement la quantité : le responsable des achats donnera le prix, puis la direction donnera son accord.',
     allOf: ['purchasing.request'],
   },
   {
     value: 'reassort',
-    label: 'Réassort de la pharmacie par le magasin',
+    label: 'Réapprovisionner la pharmacie depuis le magasin',
     hint: 'Médicaments et consommables tenus au magasin. Le magasinier les envoie, vous contrôlez l’envoi à son arrivée.',
     allOf: ['pharmacy.manage_stock'],
   },

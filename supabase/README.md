@@ -360,8 +360,11 @@ Le magasin de la clinique (`20261228170100_store.sql`) alimente la pharmacie en 
 - `store_items` : un article `MEDICAL` est la copie d'un produit de la pharmacie (déclencheur `app.sync_store_item`), un article `GENERAL` a sa fiche au magasin. Le magasinier règle le seuil critique des deux ; 0 = pas surveillé.
 - `record_store_receipt` : une ligne d'entrée = un lot. Un produit médical exige un fournisseur agréé, un numéro de lot et une péremption. `cancel_store_receipt` : 7 jours, si rien n'est sorti.
 - `submit_store_request` : fournitures d'un service (`store.request`) ou réassort de la pharmacie (`pharmacy.manage_stock`). Un article non stocké se décrit en toutes lettres (`item_id` vide).
-- `serve_store_request` : le lot qui périme le premier sort le premier. Personne ne sert sa propre demande ni ne se remet des articles à soi-même. Vers la pharmacie, l'envoi reste `IN_TRANSIT` jusqu'à `receive_store_transfer`, où le pharmacien contrôle chaque lot : l'accepté crée une réception `REC`, le refusé revient dans son lot.
+- `serve_store_request` : le lot qui périme le premier sort le premier. Personne ne sert sa propre demande ni ne se remet des articles à soi-même. Vers la pharmacie, l'envoi reste `IN_TRANSIT` jusqu'à `receive_store_transfer`, où le pharmacien contrôle chaque lot : l'accepté crée une réception `REC` ; le refusé revient dans son lot et en ressort en casse (`DAMAGED`) ou en perte (`MISSING`), sauf s'il est rendu en bon état (`RETURNED`).
 - Un lot bloqué, périmé ou rappelé à la pharmacie ne sort plus que par `record_store_exit` (perte, casse, péremption).
+- Erreurs : `cancel_store_handover` (remise, ou envoi pas encore contrôlé), `cancel_store_exit` (perte, casse, péremption), 7 jours. `correct_store_lot` corrige un numéro ou une péremption tant que la pharmacie n'a pas reçu le lot ; ensuite elle corrige et le magasin suit (`app.sync_store_lot`).
+- `link_store_request_item` rattache une fois un article décrit en toutes lettres à sa fiche.
+- Stock de départ (`OPENING`) : seulement tant que l'article n'a ni livraison ni sortie ; un produit médical y garde son fournisseur d'origine.
 - Rien ne s'efface : `app.guard_store` n'accepte que les changements prévus et vérifie que les soldes sont la somme des mouvements.
 - Pas encore là : demande d'achat depuis le seuil critique, réception d'une commande au magasin, inventaire. D'ici là, la pharmacie reçoit encore directement ses commandes.
 

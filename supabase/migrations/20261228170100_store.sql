@@ -11,6 +11,7 @@
 --     Le magasinier sert, lot par lot, et n'est jamais celui qui demande ni celui qui reçoit.
 --   * Un envoi à la pharmacie est EN ROUTE jusqu'au contrôle du pharmacien : ce qu'il accepte entre
 --     dans le stock de la pharmacie (réception REC), ce qu'il refuse revient au magasin.
+--   * Une remise, un envoi pas encore contrôlé ou une perte notés par erreur s'annulent (7 jours).
 -- La demande d'achat au seuil critique (avis motivé, accord du directeur) et la réception des
 -- commandes au magasin viendront dans les étapes suivantes. D'ici là, la pharmacie peut encore
 -- recevoir directement une commande de produits de santé.
@@ -105,7 +106,7 @@ create table public.store_receipts (
   facility_id          uuid         not null,
   receipt_number       varchar(30)  not null,
   -- DELIVERY livraison d'un fournisseur, justifiée par une pièce ; OPENING stock déjà présent au
-  -- démarrage du magasin (fournitures seulement).
+  -- démarrage du magasin (pour un produit médical : fournisseur d'origine, lot et péremption).
   kind                 varchar(10)  not null check (kind in ('DELIVERY', 'OPENING')),
   supplier_id          uuid,
   invoice_number       varchar(50),
@@ -124,7 +125,7 @@ create table public.store_receipts (
   constraint store_receipts_same_facility unique (id, facility_id),
   constraint store_receipts_document
     check (case when kind = 'DELIVERY' then supplier_id is not null and num_nonnulls(invoice_number, delivery_note_number) >= 1
-                else num_nonnulls(supplier_id, invoice_number, delivery_note_number) = 0 end),
+                else num_nonnulls(invoice_number, delivery_note_number) = 0 end),
   constraint store_receipts_cancel check (num_nonnulls(cancelled_at, cancelled_by, cancel_reason) in (0, 3)),
   constraint store_receipts_facility_same_org
     foreign key (facility_id, organization_id) references public.facilities (id, organization_id),
@@ -153,13 +154,15 @@ create table public.store_lots (
   blocked_at         timestamptz,
   blocked_by         uuid          references public.profiles (id),
   block_reason       varchar(300),
+  -- Pourquoi le numéro ou la péremption a été corrigé (correct_store_lot, ou correction à la pharmacie).
+  correction_reason  varchar(300),
   created_at         timestamptz   not null default now(),
   created_by         uuid          default auth.uid(),
   updated_at         timestamptz   not null default now(),
   updated_by         uuid,
   constraint store_lots_line_unique unique (receipt_id, line_no),
   constraint store_lots_same_scope unique (id, facility_id, item_id),
-  constraint store_lots_batch check ((batch_number is null) = (expiry_date is null)),
+  constraint store_lots_batch check (batch_number is null or expiry_date is not null),
   constraint store_lots_blocked check (num_nonnulls(blocked_at, blocked_by, block_reason) in (0, 3)),
   constraint store_lots_receipt foreign key (receipt_id, facility_id) references public.store_receipts (id, facility_id),
   constraint store_lots_item_same_org foreign key (item_id, organization_id) references public.store_items (id, organization_id),
@@ -247,17 +250,23 @@ create table public.store_handovers (
   store_request_id  uuid         not null,
   handed_by         uuid         not null references public.profiles (id),
   handed_at         timestamptz  not null default now(),
-  -- IN_TRANSIT envoyé à la pharmacie, à contrôler ; RECEIVED reçu.
-  status            varchar(20)  not null check (status in ('IN_TRANSIT', 'RECEIVED')),
+  -- IN_TRANSIT envoyé à la pharmacie, à contrôler ; RECEIVED reçu ; CANCELLED annulé (erreur de saisie,
+  -- envoi repris) : tout est revenu dans les lots.
+  status            varchar(20)  not null check (status in ('IN_TRANSIT', 'RECEIVED', 'CANCELLED')),
   received_by       uuid         references public.profiles (id),
   received_at       timestamptz,
+  cancelled_at      timestamptz,
+  cancelled_by      uuid         references public.profiles (id),
+  cancel_reason     varchar(300),
   client_request_id uuid,
   created_at        timestamptz  not null default now(),
   created_by        uuid         default auth.uid(),
   constraint store_handovers_number_unique unique (organization_id, handover_number),
   constraint store_handovers_request_unique unique (organization_id, client_request_id),
   constraint store_handovers_same_facility unique (id, facility_id),
-  constraint store_handovers_received check (num_nonnulls(received_by, received_at) = case status when 'RECEIVED' then 2 else 0 end),
+  constraint store_handovers_received check (num_nonnulls(received_by, received_at) in (0, 2)
+                                                and case status when 'RECEIVED' then received_at is not null when 'IN_TRANSIT' then received_at is null else true end),
+  constraint store_handovers_cancelled check (num_nonnulls(cancelled_at, cancelled_by, cancel_reason) = case status when 'CANCELLED' then 3 else 0 end),
   constraint store_handovers_two_people check (received_by <> handed_by),
   constraint store_handovers_store_request
     foreign key (store_request_id, facility_id) references public.store_requests (id, facility_id),
@@ -276,16 +285,17 @@ create table public.store_movements (
   item_id         uuid          not null,
   -- RECEIPT entrée ; RECEIPT_CANCEL entrée annulée ; ISSUE_SERVICE remise à un service ;
   -- TRANSFER_PHARMACY envoi à la pharmacie ; TRANSFER_REFUSED retour de ce qu'elle a refusé ;
-  -- LOSS perte ; DAMAGE casse ; EXPIRY péremption.
+  -- LOSS perte ; DAMAGE casse ; EXPIRY péremption ; ISSUE_CANCEL remise ou envoi annulé ;
+  -- EXIT_CANCEL perte, casse ou péremption annulée.
   movement_type   varchar(20)   not null
                     check (movement_type in ('RECEIPT', 'RECEIPT_CANCEL', 'ISSUE_SERVICE', 'TRANSFER_PHARMACY',
-                                             'TRANSFER_REFUSED', 'LOSS', 'DAMAGE', 'EXPIRY')),
+                                             'TRANSFER_REFUSED', 'LOSS', 'DAMAGE', 'EXPIRY', 'ISSUE_CANCEL', 'EXIT_CANCEL')),
   quantity        integer       not null check (quantity <> 0 and quantity between -1000000 and 1000000),
   unit_cost       numeric(14,4),
   handover_id     uuid,
   request_item_id uuid,
-  -- Envoi que ce retour corrige.
-  refused_movement_id uuid      unique references public.store_movements (id),
+  -- Sortie que ce retour corrige, une seule fois.
+  corrected_movement_id uuid    unique references public.store_movements (id),
   reason          varchar(300),
   occurred_on     date,
   performed_by    uuid          not null references public.profiles (id),
@@ -297,13 +307,13 @@ create table public.store_movements (
   constraint store_movements_lot foreign key (lot_id, facility_id, item_id) references public.store_lots (id, facility_id, item_id),
   constraint store_movements_handover foreign key (handover_id, facility_id) references public.store_handovers (id, facility_id),
   constraint store_movements_request_item foreign key (request_item_id, item_id) references public.store_request_items (id, item_id),
-  constraint store_movements_sign check ((movement_type in ('RECEIPT', 'TRANSFER_REFUSED')) = (quantity > 0)),
+  constraint store_movements_sign check ((movement_type in ('RECEIPT', 'TRANSFER_REFUSED', 'ISSUE_CANCEL', 'EXIT_CANCEL')) = (quantity > 0)),
   constraint store_movements_handover_link
     check (num_nonnulls(handover_id, request_item_id)
-           = case when movement_type in ('ISSUE_SERVICE', 'TRANSFER_PHARMACY', 'TRANSFER_REFUSED') then 2 else 0 end),
-  constraint store_movements_refused check ((movement_type = 'TRANSFER_REFUSED') = (refused_movement_id is not null)),
+           = case when movement_type in ('ISSUE_SERVICE', 'TRANSFER_PHARMACY', 'TRANSFER_REFUSED', 'ISSUE_CANCEL') then 2 else 0 end),
+  constraint store_movements_corrected check ((movement_type in ('TRANSFER_REFUSED', 'ISSUE_CANCEL', 'EXIT_CANCEL')) = (corrected_movement_id is not null)),
   constraint store_movements_reason
-    check (movement_type not in ('RECEIPT_CANCEL', 'TRANSFER_REFUSED', 'LOSS', 'DAMAGE') or btrim(coalesce(reason, '')) <> '')
+    check (movement_type in ('RECEIPT', 'ISSUE_SERVICE', 'TRANSFER_PHARMACY', 'EXPIRY') or btrim(coalesce(reason, '')) <> '')
 );
 comment on table public.store_movements is 'Mouvements de stock du magasin (entrée positive, sortie négative) ; jamais modifiés ni effacés.';
 create index store_movements_lot_idx on public.store_movements (lot_id);
@@ -377,8 +387,24 @@ $$;
 create trigger apply_movement after insert on public.store_movements
   for each row execute function app.apply_store_movement();
 
+-- Verrou du stock des articles, toujours pris dans le même ordre : deux opérations simultanées sur
+-- plusieurs lots ne se bloquent pas l'une l'autre.
+create or replace function app.lock_store_stock(p_facility_id uuid, p_items uuid[])
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  for v_id in select distinct x.id from unnest(p_items) as x (id) order by x.id loop
+    perform pg_advisory_xact_lock(hashtextextended('store_stock:' || p_facility_id::text || ':' || v_id::text, 0));
+  end loop;
+end;
+$$;
+
 -- Verrou en base, quel que soit le chemin : rien ne s'efface ; un mouvement et une ligne d'entrée ne
--- se modifient pas ; une entrée ne change que pour être annulée ; une remise que pour être reçue ;
+-- se modifient pas ; une entrée ne change que pour être annulée ; une remise que pour être reçue ou annulée ;
 -- les soldes sont toujours les sommes des mouvements.
 create or replace function app.guard_store()
 returns trigger
@@ -394,9 +420,14 @@ begin
   v_free := case tg_table_name
     when 'store_receipts' then case when to_jsonb(old) ->> 'cancelled_at' is null then array['cancelled_at', 'cancelled_by', 'cancel_reason'] end
     when 'store_lots' then array['quantity_received', 'quantity_available', 'blocked_at', 'blocked_by', 'block_reason', 'updated_at', 'updated_by']
+      || case when current_setting('sigap.store_lot_correction', true) = 'on' then array['batch_number', 'expiry_date', 'correction_reason'] else array[]::text[] end
     when 'store_requests' then array['status', 'ended_at', 'ended_by', 'end_reason', 'updated_at', 'updated_by']
+    -- Un article décrit en toutes lettres se rattache une fois à un article du magasin.
     when 'store_request_items' then array['quantity_served', 'updated_at', 'updated_by']
-    when 'store_handovers' then case when to_jsonb(old) ->> 'status' = 'IN_TRANSIT' then array['status', 'received_by', 'received_at'] end
+      || case when to_jsonb(old) ->> 'item_id' is null then array['item_id', 'description', 'unit_label', 'quantity_requested', 'note'] else array[]::text[] end
+    when 'store_handovers' then case when to_jsonb(old) ->> 'status' = 'IN_TRANSIT' then array['status', 'received_by', 'received_at', 'cancelled_at', 'cancelled_by', 'cancel_reason']
+                                      when to_jsonb(old) ->> 'status' = 'RECEIVED' and to_jsonb(new) ->> 'status' = 'CANCELLED'
+                                      then array['status', 'cancelled_at', 'cancelled_by', 'cancel_reason'] end
     when 'store_items' then array['name', 'category', 'unit_label', 'purchase_unit', 'units_per_purchase_unit', 'critical_level', 'maximum_level',
                                   'storage_location', 'notes', 'status', 'status_reason', 'updated_at', 'updated_by']
   end;
@@ -481,6 +512,28 @@ create trigger sync_store_item_update after update on public.pharmacy_products
                      is distinct from (old.name, old.dispensing_unit, old.purchase_unit, old.units_per_purchase_unit, old.status, old.status_reason))
   execute function app.sync_store_item();
 
+-- Numéro ou péremption corrigés à la pharmacie : les lots du magasin suivent, pour qu'un rappel les
+-- retrouve et que le même lot n'ait pas deux dates.
+create or replace function app.sync_store_lot()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform set_config('sigap.store_lot_correction', 'on', true);
+  update public.store_lots l
+     set batch_number = new.batch_number, expiry_date = new.expiry_date, correction_reason = 'Corrigé à la pharmacie'
+    from public.store_items i
+   where i.id = l.item_id and i.product_id = new.product_id and l.facility_id = new.facility_id and l.batch_number = old.batch_number
+     and (l.batch_number, l.expiry_date) is distinct from (new.batch_number, new.expiry_date);
+  perform set_config('sigap.store_lot_correction', '', true);
+  return null;
+end;
+$$;
+create trigger sync_store_lot after update on public.pharmacy_batches
+  for each row when ((new.batch_number, new.expiry_date) is distinct from (old.batch_number, old.expiry_date)) execute function app.sync_store_lot();
+
 -- Une réception venue du magasin ne s'annule pas à la pharmacie : le stock serait perdu des deux côtés.
 create or replace function app.guard_store_transfer_receipt()
 returns trigger
@@ -524,11 +577,9 @@ create policy store_request_items_select on public.store_request_items
 create policy store_handovers_select on public.store_handovers
   for select to authenticated
   using (organization_id = (select app.current_organization_id())
-         and exists (select 1 from public.store_requests r where r.id = store_handovers.store_request_id));
--- Le magasinier choisit le fournisseur d'une livraison.
-create policy pharmacy_suppliers_select_store on public.pharmacy_suppliers
-  for select to authenticated
-  using (organization_id = (select app.current_organization_id()) and (select app.has_permission('store.view')));
+         -- La personne nommée comme receveur le voit : elle peut signaler une erreur.
+         and (received_by = (select auth.uid())
+              or exists (select 1 from public.store_requests r where r.id = store_handovers.store_request_id)));
 create policy audit_logs_store on public.audit_logs
   as restrictive for select to authenticated
   using (module <> 'store' or app.has_scoped_permission('store.view', facility_id));
@@ -715,6 +766,7 @@ declare
   v_qty     bigint;
   v_cost    numeric;
   v_medical boolean := false;
+  v_twin    text;
   v_invoice text := app.optional_text(p_invoice_number, 50, 'Numéro de facture');
   v_note    text := app.optional_text(p_delivery_note_number, 50, 'Numéro du bon de livraison');
 begin
@@ -743,8 +795,8 @@ begin
   if p_kind = 'DELIVERY' and v_invoice is null and v_note is null then
     raise exception 'Indiquez la pièce qui justifie la livraison : numéro de facture ou de bon de livraison.' using errcode = '22023';
   end if;
-  if p_kind = 'OPENING' and num_nonnulls(p_supplier_id, v_invoice, v_note) > 0 then
-    raise exception 'Le stock de départ n''a ni fournisseur ni pièce.' using errcode = '22023';
+  if p_kind = 'OPENING' and num_nonnulls(v_invoice, v_note) > 0 then
+    raise exception 'Le stock de départ n''a ni facture ni bon de livraison.' using errcode = '22023';
   end if;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' then
     raise exception 'Entrée invalide : la liste des articles est illisible.' using errcode = '22023';
@@ -752,8 +804,24 @@ begin
   if jsonb_array_length(p_lines) not between 1 and 100 then
     raise exception 'Une entrée contient de 1 à 100 articles.' using errcode = '22023';
   end if;
-  if p_kind = 'DELIVERY' then
+  if p_kind = 'DELIVERY' or p_supplier_id is not null then
     perform app.check_purchase_supplier(v_org, p_supplier_id, 'GENERAL');
+  end if;
+  -- La même livraison n'entre pas deux fois, au magasin ou à la pharmacie.
+  if v_invoice is not null or v_note is not null then
+    perform pg_advisory_xact_lock(hashtextextended('store_delivery:' || p_supplier_id::text, 0));
+    select x.receipt_number into v_twin from (
+      select r.receipt_number from public.store_receipts r
+      where r.facility_id = p_facility_id and r.supplier_id = p_supplier_id and r.cancelled_at is null
+        and (lower(r.invoice_number), lower(r.delivery_note_number)) is not distinct from (lower(v_invoice), lower(v_note))
+      union all
+      select r.receipt_number from public.pharmacy_receipts r
+      where r.facility_id = p_facility_id and r.supplier_id = p_supplier_id and r.cancelled_at is null
+        and (lower(r.invoice_number), lower(r.delivery_note_number)) is not distinct from (lower(v_invoice), lower(v_note))) x limit 1;
+    if v_twin is not null then
+      raise exception 'Cette livraison est déjà enregistrée (%). Si c''en est une autre, indiquez aussi son numéro de bon de livraison.', v_twin
+        using errcode = '22023';
+    end if;
   end if;
 
   insert into public.store_receipts (organization_id, facility_id, kind, supplier_id, invoice_number, delivery_note_number,
@@ -778,40 +846,48 @@ begin
       raise exception '% : cet article est suspendu ou retiré, il ne se reçoit plus.', v_label using errcode = '22023';
     end if;
     if v_item.kind = 'MEDICAL' and not v_medical then
-      if p_kind = 'OPENING' then
-        raise exception '% : un produit médical entre avec la livraison d''un fournisseur agréé, pas en stock de départ.', v_label
-          using errcode = '22023';
+      if p_supplier_id is null then
+        raise exception '% : pour un produit médical, indiquez le fournisseur agréé qui l''a livré.', v_label using errcode = '22023';
       end if;
       perform app.check_purchase_supplier(v_org, p_supplier_id, 'HEALTH');
       v_medical := true;
     end if;
 
+    -- Le stock de départ se note avant tout le reste ; ensuite, il cacherait un manquant.
+    if p_kind = 'OPENING' and exists (
+         select 1 from public.store_movements m join public.store_lots l on l.id = m.lot_id join public.store_receipts r on r.id = l.receipt_id
+         where m.facility_id = p_facility_id and m.item_id = v_item.id and r.cancelled_at is null and (r.kind = 'DELIVERY' or m.movement_type <> 'RECEIPT')) then
+      raise exception '% : cet article a déjà des livraisons ou des sorties, son stock de départ ne se note plus.', v_label using errcode = '22023';
+    end if;
+
     v_batch := upper(app.clean_text(app.json_text(v_line, 'batch_number', 50, v_label || ' : numéro de lot')));
-    v_expiry := null;
+    if v_item.kind = 'MEDICAL' and v_batch is null then
+      raise exception '% : numéro de lot obligatoire.', v_label using errcode = '22023';
+    end if;
+    v_expiry := app.parse_expiry_date(v_line ->> 'expiry_date');
+    if v_expiry is null and (v_item.kind = 'MEDICAL' or btrim(coalesce(v_line ->> 'expiry_date', '')) <> '') then
+      raise exception '% : date de péremption%, au format 31/03/2028 ou 03/2028.', v_label,
+        case when v_item.kind = 'MEDICAL' then ' obligatoire' else ' illisible' end using errcode = '22023';
+    end if;
+    if v_expiry < v_today then
+      raise exception '% : cet article est périmé, il n''entre pas en stock.', v_label using errcode = '22023';
+    end if;
+    if v_expiry > v_today + 3653 then
+      raise exception '% : date de péremption invraisemblable (plus de 10 ans).', v_label using errcode = '22023';
+    end if;
     if v_item.kind = 'MEDICAL' then
-      if v_batch is null then
-        raise exception '% : numéro de lot obligatoire.', v_label using errcode = '22023';
-      end if;
-      v_expiry := app.parse_expiry_date(v_line ->> 'expiry_date');
-      if v_expiry is null then
-        raise exception '% : date de péremption obligatoire, au format 31/03/2028 ou 03/2028.', v_label using errcode = '22023';
-      end if;
-      if v_expiry < v_today then
-        raise exception '% : le lot % est périmé, il n''entre pas en stock.', v_label, v_batch using errcode = '22023';
-      end if;
-      if v_expiry > v_today + 3653 then
-        raise exception '% : date de péremption invraisemblable (plus de 10 ans).', v_label using errcode = '22023';
-      end if;
       if exists (select 1 from public.pharmacy_batches b
                  where b.organization_id = v_org and b.product_id = v_item.product_id and b.batch_number = v_batch and b.status = 'RECALLED') then
         raise exception '% : le lot % est rappelé, il ne se reçoit plus.', v_label, v_batch using errcode = '22023';
       end if;
       -- Un même numéro de lot a une seule péremption, au magasin comme à la pharmacie.
       if exists (select 1 from public.store_lots l where l.facility_id = p_facility_id and l.item_id = v_item.id and l.batch_number = v_batch
-                   and l.quantity_received > 0 and l.expiry_date <> v_expiry)
+                   and l.expiry_date <> v_expiry
+                   and (l.quantity_available > 0 or exists (select 1 from public.store_movements m join public.store_handovers h on h.id = m.handover_id
+                                                            where m.lot_id = l.id and h.status = 'IN_TRANSIT')))
          or exists (select 1 from public.pharmacy_batches b where b.facility_id = p_facility_id and b.product_id = v_item.product_id
                       and b.batch_number = v_batch and b.quantity_received > 0 and b.expiry_date <> v_expiry) then
-        raise exception '% : le lot % est déjà connu avec une autre date de péremption. Vérifiez la date.', v_label, v_batch
+        raise exception '% : le lot % est déjà connu avec une autre date de péremption. Vérifiez la boîte, puis corrigez la date ici ou sur la fiche de l''article.', v_label, v_batch
           using errcode = '22023';
       end if;
     elsif v_batch is not null then
@@ -847,7 +923,7 @@ begin
 end;
 $$;
 comment on function public.record_store_receipt is
-  'Enregistre une entrée au magasin : livraison justifiée d''un fournisseur, ou stock de départ des fournitures (store.receive).';
+  'Enregistre une entrée au magasin : livraison justifiée d''un fournisseur, ou stock de départ (store.receive).';
 
 create or replace function public.cancel_store_receipt(p_id uuid, p_reason text)
 returns public.store_receipts
@@ -875,9 +951,9 @@ begin
   if v_row.created_at < now() - interval '7 days' then
     raise exception 'Une entrée s''annule dans les 7 jours.' using errcode = '22023';
   end if;
+  perform app.lock_store_stock(v_row.facility_id, array(select l.item_id from public.store_lots l where l.receipt_id = p_id));
   perform 1 from public.store_lots l where l.receipt_id = p_id order by l.id for update;
-  if exists (select 1 from public.store_movements m join public.store_lots l on l.id = m.lot_id
-             where l.receipt_id = p_id and m.movement_type <> 'RECEIPT') then
+  if exists (select 1 from public.store_lots l where l.receipt_id = p_id and l.quantity_available <> l.quantity_received) then
     raise exception 'Des articles de cette entrée sont déjà sortis : elle ne s''annule plus.' using errcode = '22023';
   end if;
   insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost, reason, performed_by)
@@ -1161,8 +1237,13 @@ begin
     select h.* into v_handover from public.store_handovers h
     where h.organization_id = v_row.organization_id and h.client_request_id = p_request_id;
     if v_handover.id is not null then
-      if v_handover.handed_by <> auth.uid() or v_handover.store_request_id <> p_id then
-        raise exception 'Cette opération a déjà été enregistrée avec d''autres données.' using errcode = '22023';
+      if v_handover.handed_by <> auth.uid() or v_handover.store_request_id <> p_id
+         or (not v_pharmacy and v_handover.received_by is distinct from p_received_by)
+         or (select jsonb_object_agg(x.id, x.quantity) from (select m.request_item_id as id, -sum(m.quantity) as quantity from public.store_movements m
+               where m.handover_id = v_handover.id and m.movement_type in ('ISSUE_SERVICE', 'TRANSFER_PHARMACY') group by m.request_item_id) x)
+            is distinct from (select jsonb_object_agg(coalesce(l.value ->> 'request_item_id', ''), l.value -> 'quantity')
+                              from jsonb_array_elements(case jsonb_typeof(p_items) when 'array' then p_items end) l) then
+        raise exception 'Cette remise est déjà enregistrée, avec d''autres quantités ou une autre personne. Rechargez la page.' using errcode = '22023';
       end if;
       return v_handover;
     end if;
@@ -1211,10 +1292,10 @@ begin
     perform pg_advisory_xact_lock(hashtextextended('store_stock:' || v_row.facility_id::text || ':' || v_item.item_id::text, 0));
     v_left := v_qty;
     for v_lot in
-      select l.id, l.quantity_available, l.unit_cost from public.store_lots l
+      select l.id, l.quantity_available, l.unit_cost from public.store_lots l join public.store_receipts r on r.id = l.receipt_id
       where l.facility_id = v_row.facility_id and l.item_id = v_item.item_id and l.quantity_available > 0 and app.store_lot_usable(l)
-      order by l.expiry_date nulls last, l.created_at, l.id
-      for update
+      order by l.expiry_date nulls last, r.received_on, l.created_at, l.id
+      for update of l
     loop
       exit when v_left = 0;
       v_take := least(v_left, v_lot.quantity_available);
@@ -1238,10 +1319,10 @@ $$;
 comment on function public.serve_store_request is
   'Remet au service, ou envoie à la pharmacie, tout ou partie d''une demande ; le lot qui périme le premier sort le premier (store.issue).';
 
--- Lignes d'une remise (lots, sans coût) : le magasin, le demandeur, la pharmacie pour ses réassorts.
+-- Lignes d'une remise (lots, sans coût) : le magasin, le demandeur, le receveur, la pharmacie pour ses réassorts.
 create or replace function public.store_handover_lines(p_handover_id uuid)
 returns table (movement_id uuid, item_id uuid, product_id uuid, name varchar, unit_label varchar, batch_number varchar, expiry_date date,
-               quantity integer, quantity_refused integer, refusal_reason varchar)
+               quantity integer, quantity_refused integer, refusal_reason varchar, usable boolean)
 language plpgsql
 stable
 security definer
@@ -1251,16 +1332,16 @@ begin
   if not exists (select 1 from public.store_handovers h join public.store_requests r on r.id = h.store_request_id
                  where h.id = p_handover_id and h.organization_id = app.current_organization_id()
                    and h.facility_id in (select app.current_facility_ids())
-                   and (r.requested_by = auth.uid() or app.has_permission('store.view', h.facility_id)
+                   and (auth.uid() in (r.requested_by, h.received_by) or app.has_permission('store.view', h.facility_id)
                         or (r.destination = 'PHARMACY' and app.has_permission('pharmacy.view', h.facility_id)))) then
     raise exception 'Cette remise est introuvable.' using errcode = 'P0002';
   end if;
   return query
-  select m.id, i.id, i.product_id, i.name, i.unit_label, l.batch_number, l.expiry_date, -m.quantity, coalesce(x.quantity, 0), x.reason
+  select m.id, i.id, i.product_id, i.name, i.unit_label, l.batch_number, l.expiry_date, -m.quantity, coalesce(x.quantity, 0), x.reason, app.store_lot_usable(l)
   from public.store_movements m
   join public.store_items i on i.id = m.item_id
   join public.store_lots l on l.id = m.lot_id
-  left join public.store_movements x on x.refused_movement_id = m.id
+  left join public.store_movements x on x.corrected_movement_id = m.id and x.movement_type = 'TRANSFER_REFUSED'
   where m.handover_id = p_handover_id and m.movement_type in ('ISSUE_SERVICE', 'TRANSFER_PHARMACY')
   order by i.name, l.expiry_date;
 end;
@@ -1268,9 +1349,10 @@ $$;
 comment on function public.store_handover_lines is 'Lots remis par le magasin, sans les coûts, avec ce que la pharmacie a refusé.';
 
 -- receive_store_transfer : le pharmacien contrôle CHAQUE ligne de l'envoi :
--- [{"movement_id", "accepted" (0 à la quantité envoyée), "reason" (si une part est refusée), "quarantine"}].
--- L'accepté entre dans le stock de la pharmacie, une réception REC par fournisseur d'origine ; le
--- refusé revient dans son lot au magasin.
+-- [{"movement_id", "accepted" (0 à la quantité envoyée), "outcome" et "reason" (si une part est refusée), "quarantine"}].
+-- L'accepté entre dans le stock de la pharmacie, une réception REC par fournisseur d'origine. Le refusé
+-- revient dans son lot au magasin ; il en ressort aussitôt en casse (outcome DAMAGED) ou en perte
+-- (MISSING : pas arrivé), et n'est de nouveau disponible que s'il est bon à remettre (RETURNED).
 create or replace function public.receive_store_transfer(p_handover_id uuid, p_lines jsonb)
 returns public.store_handovers
 language plpgsql
@@ -1285,6 +1367,8 @@ declare
   v_accepted   bigint;
   v_reason     text;
   v_quarantine boolean;
+  v_outcome    text;
+  v_lot        public.store_lots;
   v_receipt    uuid;
   v_batch      public.pharmacy_batches;
 begin
@@ -1295,7 +1379,7 @@ begin
     raise exception 'Seule la pharmacie contrôle et reçoit cet envoi.' using errcode = '42501';
   end if;
   if v_row.status <> 'IN_TRANSIT' then
-    raise exception 'Cet envoi est déjà reçu.' using errcode = '22023';
+    raise exception '%', case v_row.status when 'CANCELLED' then 'Le magasin a annulé cet envoi.' else 'Cet envoi est déjà reçu.' end using errcode = '22023';
   end if;
   if v_row.handed_by = auth.uid() then
     raise exception 'La personne qui a préparé l''envoi ne le reçoit pas.' using errcode = '42501';
@@ -1305,6 +1389,16 @@ begin
      or (select count(*) from jsonb_array_elements(p_lines)) <> (select count(*) from public.store_movements m
                                                                 where m.handover_id = p_handover_id and m.movement_type = 'TRANSFER_PHARMACY') then
     raise exception 'Contrôlez chaque ligne de l''envoi avant de confirmer.' using errcode = '22023';
+  end if;
+  perform app.lock_store_stock(v_row.facility_id, array(select m.item_id from public.store_movements m where m.handover_id = p_handover_id));
+  -- Un même lot venu de deux entrées a deux lignes, mais un seul état à la pharmacie.
+  if exists (
+       select 1 from jsonb_array_elements(p_lines) e
+       join public.store_movements m on m.id::text = e.value ->> 'movement_id' and m.handover_id = p_handover_id
+       join public.store_lots l on l.id = m.lot_id
+       where app.jsonb_int(e.value -> 'accepted') > 0
+       group by l.item_id, l.batch_number having count(distinct coalesce(e.value ->> 'quarantine', 'false')) > 1) then
+    raise exception 'Le même lot figure sur deux lignes : mettez les deux en quarantaine, ou aucune.' using errcode = '22023';
   end if;
   for v_rec in
     select m.*, l.batch_number, l.expiry_date, l.unit_cost as lot_cost, i.name, i.product_id, i.status as item_status, r.supplier_id, x.line
@@ -1333,10 +1427,21 @@ begin
       if v_reason is null then
         raise exception '% : indiquez pourquoi une partie est refusée.', v_label using errcode = '22023';
       end if;
+      v_outcome := v_rec.line ->> 'outcome';
+      if v_outcome is null or v_outcome not in ('RETURNED', 'DAMAGED', 'MISSING') then
+        raise exception '% : dites si le reste est rendu en bon état, abîmé, ou manquant à l''arrivée.', v_label using errcode = '22023';
+      end if;
       insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost,
-                                          handover_id, request_item_id, refused_movement_id, reason, performed_by)
+                                          handover_id, request_item_id, corrected_movement_id, reason, performed_by)
       values (v_rec.organization_id, v_rec.facility_id, v_rec.lot_id, v_rec.item_id, 'TRANSFER_REFUSED', -v_rec.quantity - v_accepted,
               v_rec.unit_cost, p_handover_id, v_rec.request_item_id, v_rec.id, v_reason, auth.uid());
+      if v_outcome <> 'RETURNED' then
+        insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost, reason, occurred_on, performed_by)
+        values (v_rec.organization_id, v_rec.facility_id, v_rec.lot_id, v_rec.item_id, case v_outcome when 'DAMAGED' then 'DAMAGE' else 'LOSS' end,
+                v_rec.quantity + v_accepted, v_rec.unit_cost,
+                left(format('%s par la pharmacie (%s) : %s', case v_outcome when 'DAMAGED' then 'Refusé' else 'Pas reçu' end, v_row.handover_number, v_reason), 300),
+                app.org_today(v_rec.organization_id), auth.uid());
+      end if;
       update public.store_request_items set quantity_served = quantity_served - (-v_rec.quantity - v_accepted)::integer where id = v_rec.request_item_id;
     end if;
     continue when v_accepted = 0;
@@ -1346,6 +1451,11 @@ begin
     end if;
     if v_rec.expiry_date < app.org_today(v_rec.organization_id) then
       raise exception '% : ce lot est périmé. Refusez cette ligne.', v_label using errcode = '22023';
+    end if;
+    -- Bloqué au magasin, ou rappelé, pendant le trajet.
+    select l.* into v_lot from public.store_lots l where l.id = v_rec.lot_id for update;
+    if not app.store_lot_usable(v_lot) then
+      raise exception '% : ce lot vient d''être bloqué ou rappelé. Refusez cette ligne.', v_label using errcode = '22023';
     end if;
     select r.id into v_receipt from public.pharmacy_receipts r where r.store_handover_id = p_handover_id and r.supplier_id = v_rec.supplier_id;
     if v_receipt is null then
@@ -1400,6 +1510,99 @@ $$;
 comment on function public.receive_store_transfer is
   'Le pharmacien contrôle un envoi du magasin : l''accepté entre en stock à la pharmacie, le refusé revient au magasin (pharmacy.receive).';
 
+-- cancel_store_handover : une remise mal notée, ou un envoi que la pharmacie n'a pas encore contrôlé,
+-- revient entièrement dans ses lots.
+create or replace function public.cancel_store_handover(p_handover_id uuid, p_reason text)
+returns public.store_handovers
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_reason  text := app.optional_text(p_reason, 300, 'Motif');
+  v_request uuid;
+  v_row     public.store_handovers;
+begin
+  select h.store_request_id into v_request from public.store_handovers h where h.id = p_handover_id;
+  perform app.lock_store_request(v_request);
+  select h.* into v_row from public.store_handovers h where h.id = p_handover_id for update;
+  if not app.has_permission('store.issue', v_row.facility_id) then
+    raise exception 'Vous n''avez pas le droit d''annuler une remise du magasin.' using errcode = '42501';
+  end if;
+  if v_row.status = 'CANCELLED' then
+    raise exception 'Cette remise est déjà annulée.' using errcode = '22023';
+  end if;
+  if v_reason is null then
+    raise exception 'Indiquez pourquoi cette remise est annulée.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.store_requests r where r.id = v_request and r.destination = 'PHARMACY') and v_row.status = 'RECEIVED' then
+    raise exception 'La pharmacie a déjà contrôlé cet envoi : il ne s''annule plus.' using errcode = '22023';
+  end if;
+  if v_row.handed_at < now() - interval '7 days' then
+    raise exception 'Une remise s''annule dans les 7 jours.' using errcode = '22023';
+  end if;
+  perform app.lock_store_stock(v_row.facility_id, array(select m.item_id from public.store_movements m where m.handover_id = p_handover_id));
+  insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost,
+                                      handover_id, request_item_id, corrected_movement_id, reason, performed_by)
+  select m.organization_id, m.facility_id, m.lot_id, m.item_id, 'ISSUE_CANCEL', -m.quantity, m.unit_cost, m.handover_id, m.request_item_id, m.id, v_reason, auth.uid()
+  from public.store_movements m where m.handover_id = p_handover_id and m.movement_type in ('ISSUE_SERVICE', 'TRANSFER_PHARMACY') order by m.lot_id;
+  update public.store_request_items i set quantity_served = i.quantity_served - x.quantity
+  from (select m.request_item_id, -sum(m.quantity)::integer as quantity from public.store_movements m
+        where m.handover_id = p_handover_id and m.movement_type in ('ISSUE_SERVICE', 'TRANSFER_PHARMACY') group by m.request_item_id) x
+  where i.id = x.request_item_id;
+  update public.store_handovers set status = 'CANCELLED', cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = v_reason
+  where id = p_handover_id returning * into v_row;
+  perform app.refresh_store_request(v_request);
+  perform app.emit_event('store.handover_cancelled', 'store_handover', p_handover_id, v_row.facility_id, '{}'::jsonb);
+  return v_row;
+end;
+$$;
+comment on function public.cancel_store_handover is
+  'Annule une remise mal notée (7 jours), ou un envoi que la pharmacie n''a pas encore contrôlé : tout revient dans les lots (store.issue).';
+
+-- link_store_request_item : l'article demandé en toutes lettres a maintenant sa fiche au magasin.
+create or replace function public.link_store_request_item(p_request_item_id uuid, p_item_id uuid, p_quantity integer)
+returns public.store_request_items
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_request public.store_requests;
+  v_row     public.store_request_items;
+  v_item    public.store_items;
+begin
+  v_request := app.lock_store_request((select i.store_request_id from public.store_request_items i where i.id = p_request_item_id));
+  if not app.has_permission('store.issue', v_request.facility_id) then
+    raise exception 'Vous n''avez pas le droit de servir les demandes de cet établissement.' using errcode = '42501';
+  end if;
+  if v_request.status not in ('SUBMITTED', 'PARTIALLY_SERVED') then
+    raise exception 'Cette demande est terminée.' using errcode = '22023';
+  end if;
+  select i.* into v_row from public.store_request_items i where i.id = p_request_item_id for update;
+  if v_row.item_id is not null then
+    raise exception 'Cet article est déjà rattaché au magasin. Rechargez la page.' using errcode = '40001';
+  end if;
+  select i.* into v_item from public.store_items i where i.id = p_item_id and i.organization_id = v_request.organization_id for share;
+  if v_item.id is null or v_item.kind <> 'GENERAL' or v_item.status <> 'ACTIVE' then
+    raise exception 'Choisissez une fourniture du magasin.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.store_request_items i where i.store_request_id = v_request.id and i.item_id = p_item_id) then
+    raise exception '« % » figure déjà dans cette demande.', v_item.name using errcode = '22023';
+  end if;
+  if p_quantity is null or p_quantity not between 1 and 100000 then
+    raise exception 'La quantité est un nombre entier de 1 à 100 000 (unité : %).', v_item.unit_label using errcode = '22023';
+  end if;
+  update public.store_request_items
+     set item_id = v_item.id, description = v_item.name, unit_label = v_item.unit_label, quantity_requested = p_quantity,
+         note = left(format('Demandé : %s, %s %s', v_row.description, v_row.quantity_requested, v_row.unit_label) || coalesce(' · ' || v_row.note, ''), 300)
+   where id = p_request_item_id returning * into v_row;
+  return v_row;
+end;
+$$;
+comment on function public.link_store_request_item is
+  'Rattache un article demandé en toutes lettres à une fourniture du magasin, une seule fois, avec la quantité dans son unité (store.issue).';
+
 -- =============================================================================
 -- Lots : blocage, pertes
 -- =============================================================================
@@ -1447,6 +1650,63 @@ end;
 $$;
 comment on function public.set_store_lot_blocked is 'Bloque ou débloque un lot du magasin (store.manage_stock).';
 
+-- correct_store_lot : numéro ou péremption mal recopiés. Le même numéro dans plusieurs entrées se
+-- corrige partout. Dès que la pharmacie a reçu ce lot, c'est elle qui corrige et le magasin suit.
+create or replace function public.correct_store_lot(p_lot_id uuid, p_batch_number text, p_expiry_date text, p_reason text)
+returns public.store_lots
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_reason  text := app.optional_text(p_reason, 300, 'Motif');
+  v_batch   text := upper(app.optional_text(p_batch_number, 50, 'Numéro de lot'));
+  v_expiry  date := app.parse_expiry_date(p_expiry_date);
+  v_product uuid;
+  v_row     public.store_lots;
+begin
+  select l.* into v_row from public.store_lots l where l.id = p_lot_id and l.organization_id = app.current_organization_id();
+  if v_row.id is not null then
+    perform app.lock_store_stock(v_row.facility_id, array[v_row.item_id]);
+  end if;
+  v_row := app.lock_store_lot(p_lot_id);
+  select i.product_id into v_product from public.store_items i where i.id = v_row.item_id;
+  if v_row.batch_number is null then
+    raise exception 'Cette entrée n''a pas de numéro de lot à corriger.' using errcode = '22023';
+  end if;
+  if v_batch is null or v_expiry is null then
+    raise exception 'Indiquez le numéro de lot et la péremption écrits sur la boîte (31/03/2028 ou 03/2028).' using errcode = '22023';
+  end if;
+  if v_reason is null then
+    raise exception 'Indiquez pourquoi ce lot est corrigé.' using errcode = '22023';
+  end if;
+  if (v_batch, v_expiry) is not distinct from (v_row.batch_number::text, v_row.expiry_date) then
+    raise exception 'Rien n''a changé.' using errcode = '22023';
+  end if;
+  if v_expiry > app.org_today(v_row.organization_id) + 3653 then
+    raise exception 'Date de péremption invraisemblable (plus de 10 ans).' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.pharmacy_batches b where b.facility_id = v_row.facility_id and b.product_id = v_product
+               and b.batch_number = v_row.batch_number and b.quantity_received > 0) then
+    raise exception 'La pharmacie a déjà reçu ce lot : c''est elle qui le corrige, et le magasin suit.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.pharmacy_batches b where b.facility_id = v_row.facility_id and b.product_id = v_product
+               and b.batch_number = v_batch and b.quantity_received > 0 and b.expiry_date <> v_expiry)
+     or exists (select 1 from public.store_lots l where l.facility_id = v_row.facility_id and l.item_id = v_row.item_id
+                  and l.batch_number = v_batch and l.batch_number <> v_row.batch_number and l.quantity_available > 0 and l.expiry_date <> v_expiry) then
+    raise exception 'Le lot % est déjà connu avec une autre date de péremption. Vérifiez la boîte.', v_batch using errcode = '22023';
+  end if;
+  perform set_config('sigap.store_lot_correction', 'on', true);
+  update public.store_lots l set batch_number = v_batch, expiry_date = v_expiry, correction_reason = v_reason
+  where l.facility_id = v_row.facility_id and l.item_id = v_row.item_id and l.batch_number = v_row.batch_number;
+  perform set_config('sigap.store_lot_correction', '', true);
+  select l.* into v_row from public.store_lots l where l.id = p_lot_id;
+  return v_row;
+end;
+$$;
+comment on function public.correct_store_lot is
+  'Corrige le numéro ou la péremption d''un lot mal recopié, tant que la pharmacie ne l''a pas reçu (store.manage_stock).';
+
 create or replace function public.record_store_exit(
   p_lot_id uuid, p_movement_type text, p_quantity integer, p_reason text default null, p_occurred_on date default null, p_request_id uuid default null
 )
@@ -1489,11 +1749,84 @@ begin
   values (v_lot.organization_id, v_lot.facility_id, v_lot.id, v_lot.item_id, p_movement_type, -p_quantity, v_lot.unit_cost,
           coalesce(v_reason, 'Lot périmé'), coalesce(p_occurred_on, v_today), auth.uid(), p_request_id)
   returning * into v_row;
-  perform app.emit_event('store.exit_recorded', 'store_lot', v_lot.id, v_lot.facility_id, jsonb_build_object('type', p_movement_type));
+  perform app.emit_event('store.exit_recorded', 'store_lot', v_lot.id, v_lot.facility_id, '{}'::jsonb);
   return v_row;
 end;
 $$;
 comment on function public.record_store_exit is 'Sort du magasin une quantité perdue, cassée ou périmée (store.manage_stock).';
+
+create or replace function public.cancel_store_exit(p_movement_id uuid, p_reason text)
+returns public.store_movements
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_reason text := app.optional_text(p_reason, 300, 'Motif');
+  v_lot    public.store_lots;
+  v_old    public.store_movements;
+  v_row    public.store_movements;
+begin
+  v_lot := app.lock_store_lot((select m.lot_id from public.store_movements m where m.id = p_movement_id));
+  select m.* into v_old from public.store_movements m where m.id = p_movement_id;
+  if v_old.movement_type not in ('LOSS', 'DAMAGE', 'EXPIRY') then
+    raise exception 'Seule une perte, une casse ou une péremption s''annule ici.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.store_movements m where m.corrected_movement_id = p_movement_id) then
+    raise exception 'Cette sortie est déjà annulée.' using errcode = '22023';
+  end if;
+  if v_reason is null then
+    raise exception 'Indiquez pourquoi cette sortie est annulée.' using errcode = '22023';
+  end if;
+  if v_old.performed_at < now() - interval '7 days' then
+    raise exception 'Une sortie s''annule dans les 7 jours.' using errcode = '22023';
+  end if;
+  insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost, corrected_movement_id, reason, performed_by)
+  values (v_lot.organization_id, v_lot.facility_id, v_lot.id, v_lot.item_id, 'EXIT_CANCEL', -v_old.quantity, v_old.unit_cost, v_old.id, v_reason, auth.uid())
+  returning * into v_row;
+  perform app.emit_event('store.exit_cancelled', 'store_lot', v_lot.id, v_lot.facility_id, '{}'::jsonb);
+  return v_row;
+end;
+$$;
+comment on function public.cancel_store_exit is 'Annule, dans les 7 jours, une perte, une casse ou une péremption notée par erreur (store.manage_stock).';
+
+-- Fournisseurs vus du magasin : sans leurs coordonnées ni leurs conditions.
+create or replace function public.store_suppliers(p_facility_id uuid)
+returns table (id uuid, name varchar, status varchar, supplies_health_products boolean, authorization_expires_on date)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids()) or not app.has_permission('store.view', p_facility_id) then
+    raise exception 'Vous n''avez pas accès au magasin de cet établissement.' using errcode = '42501';
+  end if;
+  return query select s.id, s.name, s.status, s.supplies_health_products, s.authorization_expires_on
+  from public.pharmacy_suppliers s where s.organization_id = app.current_organization_id() order by s.name;
+end;
+$$;
+comment on function public.store_suppliers is 'Fournisseurs que le magasin peut choisir, sans leurs coordonnées (store.view).';
+
+-- Lots d'un article que la pharmacie a rappelés : le magasin ne lit pas les lots de la pharmacie.
+create or replace function public.store_recalled_lots(p_facility_id uuid, p_item_id uuid)
+returns setof uuid
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids()) or not app.has_permission('store.view', p_facility_id) then
+    raise exception 'Vous n''avez pas accès au magasin de cet établissement.' using errcode = '42501';
+  end if;
+  return query select l.id from public.store_lots l
+  join public.store_items i on i.id = l.item_id
+  where l.facility_id = p_facility_id and l.item_id = p_item_id and l.quantity_available > 0
+    and exists (select 1 from public.pharmacy_batches b where b.product_id = i.product_id and b.batch_number = l.batch_number and b.status = 'RECALLED');
+end;
+$$;
+comment on function public.store_recalled_lots is 'Lots du magasin rappelés par la pharmacie (store.view).';
 
 -- =============================================================================
 -- État du stock
@@ -1571,13 +1904,15 @@ begin
         app.dash_task('store_at_critical', count(*) filter (where s.at_critical), count(*) filter (where s.at_critical and s.out_of_stock)),
         (select app.dash_task('store_in_transit', count(*)) from public.store_handovers h where h.facility_id = p_facility_id and h.status = 'IN_TRANSIT'),
         app.dash_task('store_expired', count(*) filter (where s.quantity_expired > 0), count(*) filter (where s.quantity_expired > 0)),
-        app.dash_task('store_expiring', count(*) filter (where s.expiring_soon))),
+        app.dash_task('store_expiring', count(*) filter (where s.expiring_soon)),
+        app.dash_task('store_without_level', count(*) filter (where s.status = 'ACTIVE' and s.critical_level = 0
+                                                              and s.quantity_available + s.quantity_blocked + s.quantity_expired > 0))),
       'figures', jsonb_build_array(
         app.dash_figure('store_out_of_stock', count(*) filter (where s.out_of_stock), null, count(*) filter (where s.status = 'ACTIVE')),
         app.dash_figure('store_value', coalesce(sum(s.stock_value), 0)),
         (select app.dash_figure('store_loss_month', coalesce(round(-sum(m.quantity * m.unit_cost)), 0))
          from public.store_movements m
-         where m.facility_id = p_facility_id and m.movement_type in ('LOSS', 'DAMAGE', 'EXPIRY') and m.performed_at >= w.month_start)),
+         where m.facility_id = p_facility_id and m.movement_type in ('LOSS', 'DAMAGE', 'EXPIRY', 'EXIT_CANCEL') and m.performed_at >= w.month_start)),
       'chart', (
         select jsonb_build_object('key', 'store_issues', 'points',
                                   coalesce(jsonb_agg(jsonb_build_object('label', x.label, 'values', jsonb_build_array(x.value)) order by x.value desc, x.label), '[]'::jsonb))
@@ -1703,7 +2038,8 @@ begin
     where p.pronamespace = 'public'::regnamespace
       and p.proname in ('save_store_item', 'set_store_item_levels', 'record_store_receipt', 'cancel_store_receipt', 'store_availability',
                         'submit_store_request', 'end_store_request', 'store_receivers', 'serve_store_request', 'store_handover_lines',
-                        'receive_store_transfer', 'set_store_lot_blocked', 'record_store_exit', 'store_stock')
+                        'receive_store_transfer', 'set_store_lot_blocked', 'record_store_exit', 'store_stock',
+                        'cancel_store_handover', 'link_store_request_item', 'cancel_store_exit', 'correct_store_lot', 'store_suppliers', 'store_recalled_lots')
   loop
     execute format('revoke all on function %s from public, anon, service_role', f);
     execute format('grant execute on function %s to authenticated', f);
@@ -1711,9 +2047,9 @@ begin
   for f in
     select p.oid::regprocedure from pg_proc p
     where p.pronamespace = 'app'::regnamespace
-      and p.proname in ('apply_store_movement', 'store_lot_usable', 'guard_store', 'sync_store_item', 'guard_store_transfer_receipt',
+      and p.proname in ('apply_store_movement', 'store_lot_usable', 'guard_store', 'sync_store_item', 'sync_store_lot', 'guard_store_transfer_receipt',
                         'check_store_catalog_right', 'check_store_levels', 'store_awaited', 'lock_store_request', 'refresh_store_request',
-                        'lock_store_lot', 'dashboard_magasinier')
+                        'lock_store_lot', 'lock_store_stock', 'dashboard_magasinier')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;

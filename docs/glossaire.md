@@ -355,8 +355,8 @@ Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_hi
 | Entrée au magasin | `store_receipts` | n° `BEM` ; `DELIVERY` livraison, `OPENING` stock de départ |
 | Lot du magasin | `store_lots` | une ligne d'entrée |
 | Demande au magasin | `store_requests`, `store_request_items` | n° `DMG` ; pour un service (`SERVICE`) ou la pharmacie (`PHARMACY`) |
-| Remise, envoi | `store_handovers` | bon de sortie, n° `BSM` ; `IN_TRANSIT` jusqu'au contrôle du pharmacien |
-| Mouvement de stock | `store_movements` | entrée positive, sortie négative |
+| Remise, envoi | `store_handovers` | bon de sortie, n° `BSM` ; `IN_TRANSIT` jusqu'au contrôle du pharmacien ; `CANCELLED` annulé |
+| Mouvement de stock | `store_movements` | entrée positive, sortie négative ; `ISSUE_CANCEL` et `EXIT_CANCEL` annulent une sortie |
 
 Permissions `store.` : `view`, `manage_catalog`, `receive`, `issue`, `manage_stock` (magasinier) ; `request` (tous les services). Le responsable des achats, le directeur financier, le directeur, le comptable et l'auditeur consultent le stock.
 

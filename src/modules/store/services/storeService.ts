@@ -1,7 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AvailabilityRow, Destination, ExitType, Handover, ItemDetail, ItemInput, LevelsInput, Receipt, ReceiptDetail, ReceiptInput, Receiver,
+  AvailabilityRow, Destination, ExitType, Handover, ItemDetail, ItemInput, LevelsInput, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, Receiver,
   RequestDetail, ServeInput, StockRow, StoreHandoverRow, StoreItemRow, StoreLotRow, StoreMovementRow, StoreReceiptRow, StoreRequest,
   StoreRequestRow, StoreSupplier, SubmitInput, TransferLineInput,
 } from '../types'
@@ -39,7 +39,7 @@ const ITEM_NOT_FOUND = 'Cet article est introuvable, ou vous n’y avez pas acc�
 export async function getItem(id: string, facilityId: string): Promise<ItemDetail> {
   checkId(id, ITEM_NOT_FOUND)
   const db = getSupabase()
-  const [item, lots, movements] = await Promise.all([
+  const [item, lots, movements, recalled] = await Promise.all([
     db.from('store_items').select('*').eq('id', id).maybeSingle(),
     db.from('store_lots').select('*, receipt:store_receipts!store_lots_receipt(receipt_number, received_on)')
       .eq('item_id', id).eq('facility_id', facilityId).gt('quantity_available', 0)
@@ -47,19 +47,21 @@ export async function getItem(id: string, facilityId: string): Promise<ItemDetai
     db.from('store_movements')
       .select('*, performer:profiles!store_movements_performed_by_fkey(display_name), lot:store_lots!store_movements_lot(batch_number)')
       .eq('item_id', id).eq('facility_id', facilityId).order('performed_at', { ascending: false }).limit(MOVEMENTS_LIMIT),
+    db.rpc('store_recalled_lots', { p_facility_id: facilityId, p_item_id: id }),
   ])
-  const failed = item.error ?? lots.error ?? movements.error
+  const failed = item.error ?? lots.error ?? movements.error ?? recalled.error
   if (failed) throw toServiceError(failed)
   if (!item.data) throw new ServiceError(ITEM_NOT_FOUND, 'P0002')
   type LotJoin = StoreLotRow & { receipt: { receipt_number: string; received_on: string } | null }
   type MovementJoin = StoreMovementRow & { performer: Name; lot: { batch_number: string | null } | null }
+  const corrected = new Set(movements.data?.map((m) => m.corrected_movement_id))
   return {
     item: item.data,
     lots: (lots.data as unknown as LotJoin[]).map(({ receipt, ...l }) => ({
-      ...l, receipt_number: receipt?.receipt_number ?? null, received_on: receipt?.received_on ?? null,
+      ...l, receipt_number: receipt?.receipt_number ?? null, received_on: receipt?.received_on ?? null, recalled: recalled.data?.includes(l.id) ?? false,
     })),
     movements: (movements.data as unknown as MovementJoin[]).map(({ performer, lot, ...m }) => ({
-      ...m, performed_by_name: performer?.display_name ?? null, batch_number: lot?.batch_number ?? null,
+      ...m, performed_by_name: performer?.display_name ?? null, batch_number: lot?.batch_number ?? null, corrected: corrected.has(m.id),
     })),
   }
 }
@@ -106,26 +108,28 @@ export async function recordExit(input: { lotId: string; type: ExitType; quantit
 }
 
 // ---------------------------------------------------------------- entrées
-const RECEIPT_SELECT = '*, supplier:pharmacy_suppliers!store_receipts_supplier_same_org(name), '
-  + 'receiver:profiles!store_receipts_received_by_fkey(display_name), '
+const RECEIPT_SELECT = '*, receiver:profiles!store_receipts_received_by_fkey(display_name), '
   + 'canceller:profiles!store_receipts_cancelled_by_fkey(display_name), '
   + 'lots:store_lots!store_lots_receipt(id)'
 
-type ReceiptJoin = StoreReceiptRow & { supplier: { name: string } | null; receiver: Name; canceller: Name; lots: { id: string }[] }
+type ReceiptJoin = StoreReceiptRow & { receiver: Name; canceller: Name; lots: { id: string }[] }
 
-function toReceipt({ supplier, receiver, canceller, lots, ...r }: ReceiptJoin): Receipt {
+function toReceipt({ receiver, canceller, lots, ...r }: ReceiptJoin, suppliers: StoreSupplier[]): Receipt {
   return {
-    ...r, supplier_name: supplier?.name ?? null, received_by_name: receiver?.display_name ?? null,
+    ...r, supplier_name: suppliers.find((s) => s.id === r.supplier_id)?.name ?? null, received_by_name: receiver?.display_name ?? null,
     cancelled_by_name: canceller?.display_name ?? null, line_count: lots.length,
   }
 }
 
 export async function listReceipts(facilityId: string, since: string): Promise<Receipt[]> {
-  const { data, error } = await getSupabase().from('store_receipts').select(RECEIPT_SELECT)
-    .eq('facility_id', facilityId).gte('received_on', since)
-    .order('received_on', { ascending: false }).order('created_at', { ascending: false }).limit(LIST_LIMIT)
-  if (error) throw toServiceError(error)
-  return (data as unknown as ReceiptJoin[]).map(toReceipt)
+  const [receipts, suppliers] = await Promise.all([
+    getSupabase().from('store_receipts').select(RECEIPT_SELECT)
+      .eq('facility_id', facilityId).gte('received_on', since)
+      .order('received_on', { ascending: false }).order('created_at', { ascending: false }).limit(LIST_LIMIT),
+    listSuppliers(facilityId),
+  ])
+  if (receipts.error) throw toServiceError(receipts.error)
+  return (receipts.data as unknown as ReceiptJoin[]).map((r) => toReceipt(r, suppliers))
 }
 
 const RECEIPT_NOT_FOUND = 'Cette entrée est introuvable, ou vous n’y avez pas accès.'
@@ -140,8 +144,9 @@ export async function getReceipt(id: string): Promise<ReceiptDetail> {
   const failed = receipt.error ?? lines.error
   if (failed) throw toServiceError(failed)
   if (!receipt.data) throw new ServiceError(RECEIPT_NOT_FOUND, 'P0002')
+  const row = receipt.data as unknown as ReceiptJoin
   return {
-    receipt: toReceipt(receipt.data as unknown as ReceiptJoin),
+    receipt: toReceipt(row, await listSuppliers(row.facility_id)),
     lines: (lines.data as unknown as (StoreLotRow & { item: { name: string; unit_label: string } })[])
       .map(({ item, ...l }) => ({ ...l, item_name: item.name, unit_label: item.unit_label })),
   }
@@ -172,9 +177,8 @@ export async function cancelReceipt(input: { id: string; reason: string }): Prom
   if (error) throw toServiceError(error)
 }
 
-export async function listSuppliers(): Promise<StoreSupplier[]> {
-  const { data, error } = await getSupabase().from('pharmacy_suppliers')
-    .select('id, name, status, supplies_health_products, authorization_expires_on').neq('status', 'SUSPENDED').order('name')
+export async function listSuppliers(facilityId: string): Promise<StoreSupplier[]> {
+  const { data, error } = await getSupabase().rpc('store_suppliers', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
   return data
 }
@@ -183,14 +187,15 @@ export async function listSuppliers(): Promise<StoreSupplier[]> {
 const REQUEST_SELECT = '*, service:services!store_requests_service_id_fkey(name), '
   + 'requester:profiles!store_requests_requested_by_fkey(display_name), '
   + 'ender:profiles!store_requests_ended_by_fkey(display_name), '
-  + 'items:store_request_items!store_request_items_store_request_id_fkey(id)'
+  + 'items:store_request_items!store_request_items_store_request_id_fkey(id), '
+  + 'handovers:store_handovers!store_handovers_store_request(status)'
 
-type RequestJoin = StoreRequestRow & { service: { name: string } | null; requester: Name; ender: Name; items: { id: string }[] }
+type RequestJoin = StoreRequestRow & { service: { name: string } | null; requester: Name; ender: Name; items: { id: string }[]; handovers: { status: string }[] }
 
-function toRequest({ service, requester, ender, items, ...r }: RequestJoin): StoreRequest {
+function toRequest({ service, requester, ender, items, handovers, ...r }: RequestJoin): StoreRequest {
   return {
     ...r, service_name: service?.name ?? null, requested_by_name: requester?.display_name ?? null,
-    ended_by_name: ender?.display_name ?? null, item_count: items.length,
+    ended_by_name: ender?.display_name ?? null, item_count: items.length, in_transit: handovers.some((h) => h.status === 'IN_TRANSIT'),
   }
 }
 
@@ -300,7 +305,46 @@ export async function serveRequest(input: ServeInput): Promise<StoreHandoverRow>
 export async function receiveTransfer(input: { handoverId: string; lines: TransferLineInput[] }): Promise<void> {
   const { error } = await getSupabase().rpc('receive_store_transfer', {
     p_handover_id: input.handoverId,
-    p_lines: input.lines.map((l) => ({ movement_id: l.movementId, accepted: l.accepted, reason: opt(l.reason) ?? null, quarantine: l.quarantine })),
+    p_lines: input.lines.map((l) => ({ movement_id: l.movementId, accepted: l.accepted, outcome: l.outcome, reason: opt(l.reason) ?? null, quarantine: l.quarantine })),
   })
   if (error) throw toServiceError(error)
+}
+
+export async function cancelHandover(input: { id: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_store_handover', { p_handover_id: input.id, p_reason: input.reason })
+  if (error) throw toServiceError(error)
+}
+
+export async function linkRequestItem(input: { requestItemId: string; itemId: string; quantity: number }): Promise<void> {
+  const { error } = await getSupabase().rpc('link_store_request_item', {
+    p_request_item_id: input.requestItemId, p_item_id: input.itemId, p_quantity: input.quantity,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function cancelExit(input: { movementId: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_store_exit', { p_movement_id: input.movementId, p_reason: input.reason })
+  if (error) throw toServiceError(error)
+}
+
+export async function correctLot(input: { lotId: string; batchNumber: string; expiryDate: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('correct_store_lot', {
+    p_lot_id: input.lotId, p_batch_number: input.batchNumber, p_expiry_date: input.expiryDate, p_reason: input.reason,
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** Remises notées au nom de la personne, sur les 30 derniers jours : elle peut signaler une erreur. */
+export async function listReceivedByMe(facilityId: string, userId: string, since: string): Promise<ReceivedHandover[]> {
+  const db = getSupabase()
+  const { data, error } = await db.from('store_handovers')
+    .select('*, hander:profiles!store_handovers_handed_by_fkey(display_name)')
+    .eq('facility_id', facilityId).eq('received_by', userId).eq('status', 'RECEIVED').gte('handed_at', `${since}T00:00:00+01:00`)
+    .order('handed_at', { ascending: false }).limit(10)
+  if (error) throw toServiceError(error)
+  return Promise.all((data as unknown as (StoreHandoverRow & { hander: Name })[]).map(async ({ hander, ...h }) => {
+    const lines = await db.rpc('store_handover_lines', { p_handover_id: h.id })
+    if (lines.error) throw toServiceError(lines.error)
+    return { ...h, handed_by_name: hander?.display_name ?? null, lines: lines.data }
+  }))
 }

@@ -8,7 +8,8 @@ const keys = {
   item: (id: string, facilityId: string) => ['store', 'item', id, facilityId] as const,
   receipts: (facilityId: string, since: string) => ['store', 'receipts', facilityId, since] as const,
   receipt: (id: string) => ['store', 'receipt', id] as const,
-  suppliers: ['store', 'suppliers'] as const,
+  suppliers: (facilityId: string) => ['store', 'suppliers', facilityId] as const,
+  receivedByMe: (...args: string[]) => ['store', 'received-by-me', ...args] as const,
   requests: (...args: (string | boolean | null)[]) => ['store', 'requests', ...args] as const,
   transfers: (facilityId: string) => ['store', 'transfers', facilityId] as const,
   request: (id: string) => ['store', 'request', id] as const,
@@ -33,8 +34,15 @@ export function useReceipt(id: string) {
   return useQuery({ queryKey: keys.receipt(id), queryFn: () => service.getReceipt(id) })
 }
 
-export function useSuppliers() {
-  return useQuery({ queryKey: keys.suppliers, queryFn: service.listSuppliers })
+export function useSuppliers(facilityId: string) {
+  return useQuery({ queryKey: keys.suppliers(facilityId), queryFn: () => service.listSuppliers(facilityId), enabled: facilityId !== '' })
+}
+
+export function useReceivedByMe(facilityId: string, userId: string, since: string) {
+  return useQuery({
+    queryKey: keys.receivedByMe(facilityId, userId, since), queryFn: () => service.listReceivedByMe(facilityId, userId, since),
+    enabled: facilityId !== '' && userId !== '',
+  })
 }
 
 export function useRequests(facilityId: string, open: boolean, since: string, mine: string | null = null, pharmacy = false) {
@@ -109,4 +117,16 @@ export function useServeRequest() {
 }
 export function useReceiveTransfer() {
   return useMutation({ mutationFn: service.receiveTransfer, onSettled: useInvalidate() })
+}
+export function useCancelHandover() {
+  return useMutation({ mutationFn: service.cancelHandover, onSettled: useInvalidate() })
+}
+export function useLinkRequestItem() {
+  return useMutation({ mutationFn: service.linkRequestItem, onSettled: useInvalidate() })
+}
+export function useCancelExit() {
+  return useMutation({ mutationFn: service.cancelExit, onSettled: useInvalidate() })
+}
+export function useCorrectLot() {
+  return useMutation({ mutationFn: service.correctLot, onSettled: useInvalidate() })
 }

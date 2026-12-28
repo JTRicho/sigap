@@ -113,6 +113,7 @@ export const TASKS: Record<string, TaskText> = {
   store_at_critical: { label: 'Articles au seuil critique', one: 'Article au seuil critique', to: () => '/magasin?filtre=critical', alert: (n) => `dont ${formatNumber(n)} en rupture` },
   store_in_transit: { label: 'Envois que la pharmacie doit contrôler', one: 'Envoi que la pharmacie doit contrôler', to: () => '/magasin/demandes' },
   store_expired: { label: 'Articles avec un lot périmé', one: 'Article avec un lot périmé', to: () => '/magasin?filtre=expired', alert: () => 'à sortir du stock' },
+  store_without_level: { label: 'Articles sans seuil critique', one: 'Article sans seuil critique', to: () => '/magasin?filtre=level' },
   store_expiring: { label: 'Articles qui périment bientôt', one: 'Article qui périme bientôt', to: () => '/magasin?filtre=expiring' },
   out_of_stock: { label: 'Produits en rupture', one: 'Produit en rupture', to: () => '/pharmacie?filtre=out', alert: () => 'à commander' },
   batches_expired: { label: 'Lots périmés encore en stock', one: 'Lot périmé encore en stock', to: () => '/pharmacie/etats?etat=lots&lots=EXPIRED', alert: () => 'à retirer' },

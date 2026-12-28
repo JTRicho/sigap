@@ -10,8 +10,7 @@ export type StoreRequestRow = Tables['store_requests']['Row']
 export type StoreRequestItemRow = Tables['store_request_items']['Row']
 export type StoreHandoverRow = Tables['store_handovers']['Row']
 export type StoreMovementRow = Tables['store_movements']['Row']
-export type StoreSupplier = Pick<Tables['pharmacy_suppliers']['Row'],
-  'id' | 'name' | 'status' | 'supplies_health_products' | 'authorization_expires_on'>
+export type StoreSupplier = Omit<Functions['store_suppliers']['Returns'][number], 'authorization_expires_on'> & { authorization_expires_on: string | null }
 
 export type StockRow = Functions['store_stock']['Returns'][number]
 export type AvailabilityRow = Functions['store_availability']['Returns'][number]
@@ -22,12 +21,16 @@ export type HandoverLine = Functions['store_handover_lines']['Returns'][number]
 export type Destination = 'SERVICE' | 'PHARMACY'
 export type Priority = 'NORMAL' | 'URGENT'
 export type ExitType = 'LOSS' | 'DAMAGE' | 'EXPIRY'
+/** Ce que devient la part d'un envoi que la pharmacie n'accepte pas. */
+export type Outcome = 'RETURNED' | 'DAMAGED' | 'MISSING'
 
 export interface StoreRequest extends StoreRequestRow {
   service_name: string | null
   requested_by_name: string | null
   ended_by_name: string | null
   item_count: number
+  /** Un envoi à la pharmacie attend son contrôle. */
+  in_transit: boolean
 }
 
 export interface Handover extends StoreHandoverRow {
@@ -35,6 +38,8 @@ export interface Handover extends StoreHandoverRow {
   received_by_name: string | null
   lines: HandoverLine[]
 }
+
+export type ReceivedHandover = Omit<Handover, 'received_by_name'>
 
 export interface RequestDetail {
   request: StoreRequest
@@ -62,11 +67,15 @@ export interface ReceiptDetail {
 export interface Lot extends StoreLotRow {
   receipt_number: string | null
   received_on: string | null
+  /** Rappelé par la pharmacie : ne sort plus. */
+  recalled: boolean
 }
 
 export interface Movement extends StoreMovementRow {
   performed_by_name: string | null
   batch_number: string | null
+  /** Annulé par un autre mouvement. */
+  corrected: boolean
 }
 
 export interface ItemDetail {
@@ -140,6 +149,7 @@ export interface ServeInput {
 export interface TransferLineInput {
   movementId: string
   accepted: number
+  outcome: Outcome | null
   reason: string
   quarantine: boolean
 }

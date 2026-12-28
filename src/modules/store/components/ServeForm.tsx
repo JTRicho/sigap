@@ -20,11 +20,19 @@ export function ServeForm({ detail, availability }: { detail: RequestDetail; ava
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
   const available = new Map(availability.map((a) => [a.item_id, a.quantity_available]))
   const items = detail.items.filter((i) => i.item_id && i.quantity_served < i.quantity_requested)
-  const propose = () => Object.fromEntries(items.map((i) => [i.id, String(Math.min(i.quantity_requested - i.quantity_served, available.get(i.item_id ?? '') ?? 0))]))
-  const [values, setValues] = useState<Record<string, string>>(propose)
+  // Proposé tant que rien n'est saisi : un stock qui bouge change la proposition, pas la saisie.
+  const [typed, setValues] = useState<Record<string, string>>({})
+  const values: Record<string, string> = Object.fromEntries(items.map((i) => [i.id,
+    typed[i.id] ?? String(Math.min(i.quantity_requested - i.quantity_served, available.get(i.item_id ?? '') ?? 0))]))
   const [receiver, setReceiver] = useState('')
   const [error, setError] = useState<string | null>(null)
-  if (items.length === 0) return <p className="text-sm text-slate-700">Aucun article de cette demande n’est tenu au magasin.</p>
+  if (items.length === 0) {
+    return (
+      <p className="text-sm text-slate-700">
+        Ce qu’il reste à remettre n’est pas tenu au magasin. Créez la fiche de l’article puis rattachez-la, ou terminez la demande en expliquant pourquoi au demandeur.
+      </p>
+    )
+  }
   // Le demandeur est la personne la plus probable ; une autre du service peut venir.
   const people = receivers.data ?? []
   const receivedBy = receiver || (people.some((p) => p.user_id === request.requested_by) ? request.requested_by : '')
@@ -49,7 +57,7 @@ export function ServeForm({ detail, availability }: { detail: RequestDetail; ava
     }}>
       <h2 className="font-semibold text-(--mod)">{pharmacy ? 'Envoyer à la pharmacie' : 'Remettre au service'}</h2>
       <p className="text-sm text-slate-700">
-        {pharmacy ? 'Le lot qui périme le premier part le premier. Le pharmacien contrôle l’envoi à son arrivée : ce qu’il refuse revient au magasin.'
+        {pharmacy ? 'Le lot qui périme le premier part le premier. Le pharmacien contrôle l’envoi à son arrivée.'
           : 'Notez ce que vous remettez vraiment. Le reste pourra être remis plus tard.'}
       </p>
       <div className="space-y-2">

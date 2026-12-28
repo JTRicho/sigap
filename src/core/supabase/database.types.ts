@@ -7985,17 +7985,23 @@ isOneToOne: false
                   ]
                 },"store_handovers": {
                   Row: {
-                    "client_request_id": string | null,"created_at": string,"created_by": string | null,"facility_id": string,"handed_at": string,"handed_by": string,"handover_number": string,"id": string,"organization_id": string,"received_at": string | null,"received_by": string | null,"status": string,"store_request_id": string
+                    "cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string | null,"created_at": string,"created_by": string | null,"facility_id": string,"handed_at": string,"handed_by": string,"handover_number": string,"id": string,"organization_id": string,"received_at": string | null,"received_by": string | null,"status": string,"store_request_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"handed_at"?: string,"handed_by": string,"handover_number": string,"id"?: string,"organization_id": string,"received_at"?: string | null,"received_by"?: string | null,"status": string,"store_request_id": string
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"handed_at"?: string,"handed_by": string,"handover_number": string,"id"?: string,"organization_id": string,"received_at"?: string | null,"received_by"?: string | null,"status": string,"store_request_id": string
                   }
                   Update: {
-                    "client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"handed_at"?: string,"handed_by"?: string,"handover_number"?: string,"id"?: string,"organization_id"?: string,"received_at"?: string | null,"received_by"?: string | null,"status"?: string,"store_request_id"?: string
+                    "cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"handed_at"?: string,"handed_by"?: string,"handover_number"?: string,"id"?: string,"organization_id"?: string,"received_at"?: string | null,"received_by"?: string | null,"status"?: string,"store_request_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "store_handovers_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "store_handovers_facility_same_org"
       columns: ["facility_id","organization_id"]
 isOneToOne: false
@@ -8055,14 +8061,14 @@ isOneToOne: false
                   ]
                 },"store_lots": {
                   Row: {
-                    "batch_number": string | null,"block_reason": string | null,"blocked_at": string | null,"blocked_by": string | null,"created_at": string,"created_by": string | null,"expiry_date": string | null,"facility_id": string,"id": string,"item_id": string,"line_no": number,"organization_id": string,"quantity_available": number,"quantity_received": number,"receipt_id": string,"unit_cost": number | null,"updated_at": string,"updated_by": string | null
+                    "batch_number": string | null,"block_reason": string | null,"blocked_at": string | null,"blocked_by": string | null,"correction_reason": string | null,"created_at": string,"created_by": string | null,"expiry_date": string | null,"facility_id": string,"id": string,"item_id": string,"line_no": number,"organization_id": string,"quantity_available": number,"quantity_received": number,"receipt_id": string,"unit_cost": number | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_number"?: string | null,"block_reason"?: string | null,"blocked_at"?: string | null,"blocked_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"facility_id": string,"id"?: string,"item_id": string,"line_no": number,"organization_id": string,"quantity_available"?: number,"quantity_received"?: number,"receipt_id": string,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "batch_number"?: string | null,"block_reason"?: string | null,"blocked_at"?: string | null,"blocked_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"facility_id": string,"id"?: string,"item_id": string,"line_no": number,"organization_id": string,"quantity_available"?: number,"quantity_received"?: number,"receipt_id": string,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "batch_number"?: string | null,"block_reason"?: string | null,"blocked_at"?: string | null,"blocked_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"facility_id"?: string,"id"?: string,"item_id"?: string,"line_no"?: number,"organization_id"?: string,"quantity_available"?: number,"quantity_received"?: number,"receipt_id"?: string,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "batch_number"?: string | null,"block_reason"?: string | null,"blocked_at"?: string | null,"blocked_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"facility_id"?: string,"id"?: string,"item_id"?: string,"line_no"?: number,"organization_id"?: string,"quantity_available"?: number,"quantity_received"?: number,"receipt_id"?: string,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -8099,17 +8105,23 @@ isOneToOne: false
                   ]
                 },"store_movements": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"facility_id": string,"handover_id": string | null,"id": string,"item_id": string,"lot_id": string,"movement_type": string,"occurred_on": string | null,"organization_id": string,"performed_at": string,"performed_by": string,"quantity": number,"reason": string | null,"refused_movement_id": string | null,"request_id": string | null,"request_item_id": string | null,"unit_cost": number | null
+                    "corrected_movement_id": string | null,"created_at": string,"created_by": string | null,"facility_id": string,"handover_id": string | null,"id": string,"item_id": string,"lot_id": string,"movement_type": string,"occurred_on": string | null,"organization_id": string,"performed_at": string,"performed_by": string,"quantity": number,"reason": string | null,"request_id": string | null,"request_item_id": string | null,"unit_cost": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"facility_id": string,"handover_id"?: string | null,"id"?: string,"item_id": string,"lot_id": string,"movement_type": string,"occurred_on"?: string | null,"organization_id": string,"performed_at"?: string,"performed_by": string,"quantity": number,"reason"?: string | null,"refused_movement_id"?: string | null,"request_id"?: string | null,"request_item_id"?: string | null,"unit_cost"?: number | null
+                    "corrected_movement_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id": string,"handover_id"?: string | null,"id"?: string,"item_id": string,"lot_id": string,"movement_type": string,"occurred_on"?: string | null,"organization_id": string,"performed_at"?: string,"performed_by": string,"quantity": number,"reason"?: string | null,"request_id"?: string | null,"request_item_id"?: string | null,"unit_cost"?: number | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"handover_id"?: string | null,"id"?: string,"item_id"?: string,"lot_id"?: string,"movement_type"?: string,"occurred_on"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string,"quantity"?: number,"reason"?: string | null,"refused_movement_id"?: string | null,"request_id"?: string | null,"request_item_id"?: string | null,"unit_cost"?: number | null
+                    "corrected_movement_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"facility_id"?: string,"handover_id"?: string | null,"id"?: string,"item_id"?: string,"lot_id"?: string,"movement_type"?: string,"occurred_on"?: string | null,"organization_id"?: string,"performed_at"?: string,"performed_by"?: string,"quantity"?: number,"reason"?: string | null,"request_id"?: string | null,"request_item_id"?: string | null,"unit_cost"?: number | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "store_movements_corrected_movement_id_fkey"
+      columns: ["corrected_movement_id"]
+isOneToOne: true
+      referencedRelation: "store_movements"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "store_movements_handover"
       columns: ["handover_id","facility_id"]
 isOneToOne: false
@@ -8132,12 +8144,6 @@ isOneToOne: false
       columns: ["performed_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "store_movements_refused_movement_id_fkey"
-      columns: ["refused_movement_id"]
-isOneToOne: true
-      referencedRelation: "store_movements"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "store_movements_request_item"
@@ -10512,6 +10518,58 @@ isOneToOne: false
 "cancel_staff_payment":
 { Args: { "p_id": string,"p_reason": string }; Returns: undefined
                            },
+"cancel_store_exit":
+{ Args: { "p_movement_id": string,"p_reason": string }; Returns: {
+              "corrected_movement_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"handover_id": string | null,
+"id": string,
+"item_id": string,
+"lot_id": string,
+"movement_type": string,
+"occurred_on": string | null,
+"organization_id": string,
+"performed_at": string,
+"performed_by": string,
+"quantity": number,
+"reason": string | null,
+"request_id": string | null,
+"request_item_id": string | null,
+"unit_cost": number | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "store_movements"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"cancel_store_handover":
+{ Args: { "p_handover_id": string,"p_reason": string }; Returns: {
+              "cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"client_request_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"facility_id": string,
+"handed_at": string,
+"handed_by": string,
+"handover_number": string,
+"id": string,
+"organization_id": string,
+"received_at": string | null,
+"received_by": string | null,
+"status": string,
+"store_request_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "store_handovers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "cancel_store_receipt":
 { Args: { "p_id": string,"p_reason": string }; Returns: {
               "cancel_reason": string | null,
@@ -11530,6 +11588,34 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "pharmacy_batches"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"correct_store_lot":
+{ Args: { "p_batch_number": string,"p_expiry_date": string,"p_lot_id": string,"p_reason": string }; Returns: {
+              "batch_number": string | null,
+"block_reason": string | null,
+"blocked_at": string | null,
+"blocked_by": string | null,
+"correction_reason": string | null,
+"created_at": string,
+"created_by": string | null,
+"expiry_date": string | null,
+"facility_id": string,
+"id": string,
+"item_id": string,
+"line_no": number,
+"organization_id": string,
+"quantity_available": number,
+"quantity_received": number,
+"receipt_id": string,
+"unit_cost": number | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "store_lots"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -12847,6 +12933,29 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"link_store_request_item":
+{ Args: { "p_item_id": string,"p_quantity": number,"p_request_item_id": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"description": string,
+"id": string,
+"item_id": string | null,
+"line_no": number,
+"note": string | null,
+"organization_id": string,
+"quantity_requested": number,
+"quantity_served": number,
+"store_request_id": string,
+"unit_label": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "store_request_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "linkable_accounts":
 { Args: { "p_facility_id": string }; Returns: {
               "display_name": string,"profile_id": string,"username": string
@@ -14074,7 +14183,10 @@ isOneToOne: false
       } },
 "receive_store_transfer":
 { Args: { "p_handover_id": string,"p_lines": Json }; Returns: {
-              "client_request_id": string | null,
+              "cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"client_request_id": string | null,
 "created_at": string,
 "created_by": string | null,
 "facility_id": string,
@@ -14836,7 +14948,8 @@ isOneToOne: false
                            },
 "record_store_exit":
 { Args: { "p_lot_id": string,"p_movement_type": string,"p_occurred_on"?: string,"p_quantity": number,"p_reason"?: string,"p_request_id"?: string }; Returns: {
-              "created_at": string,
+              "corrected_movement_id": string | null,
+"created_at": string,
 "created_by": string | null,
 "facility_id": string,
 "handover_id": string | null,
@@ -14850,7 +14963,6 @@ isOneToOne: false
 "performed_by": string,
 "quantity": number,
 "reason": string | null,
-"refused_movement_id": string | null,
 "request_id": string | null,
 "request_item_id": string | null,
 "unit_cost": number | null
@@ -17188,7 +17300,10 @@ isOneToOne: false
       } },
 "serve_store_request":
 { Args: { "p_id": string,"p_items": Json,"p_received_by"?: string,"p_request_id"?: string }; Returns: {
-              "client_request_id": string | null,
+              "cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"client_request_id": string | null,
 "created_at": string,
 "created_by": string | null,
 "facility_id": string,
@@ -17663,6 +17778,7 @@ isOneToOne: false
 "block_reason": string | null,
 "blocked_at": string | null,
 "blocked_by": string | null,
+"correction_reason": string | null,
 "created_at": string,
 "created_by": string | null,
 "expiry_date": string | null,
@@ -18169,8 +18285,11 @@ isOneToOne: false
                            },
 "store_handover_lines":
 { Args: { "p_handover_id": string }; Returns: {
-              "batch_number": string,"expiry_date": string,"item_id": string,"movement_id": string,"name": string,"product_id": string,"quantity": number,"quantity_refused": number,"refusal_reason": string,"unit_label": string
+              "batch_number": string,"expiry_date": string,"item_id": string,"movement_id": string,"name": string,"product_id": string,"quantity": number,"quantity_refused": number,"refusal_reason": string,"unit_label": string,"usable": boolean
             }[]
+                           },
+"store_recalled_lots":
+{ Args: { "p_facility_id": string,"p_item_id": string }; Returns: string[]
                            },
 "store_receivers":
 { Args: { "p_facility_id": string }; Returns: {
@@ -18180,6 +18299,11 @@ isOneToOne: false
 "store_stock":
 { Args: { "p_facility_id": string }; Returns: {
               "at_critical": boolean,"category": string,"code": string,"critical_level": number,"expiring_soon": boolean,"item_id": string,"kind": string,"maximum_level": number,"name": string,"next_expiry": string,"out_of_stock": boolean,"purchase_unit": string,"quantity_available": number,"quantity_awaited": number,"quantity_blocked": number,"quantity_expired": number,"status": string,"stock_value": number,"storage_location": string,"unit_label": string,"units_per_purchase_unit": number,"updated_at": string
+            }[]
+                           },
+"store_suppliers":
+{ Args: { "p_facility_id": string }; Returns: {
+              "authorization_expires_on": string,"id": string,"name": string,"status": string,"supplies_health_products": boolean
             }[]
                            },
 "submit_asset_inventory":

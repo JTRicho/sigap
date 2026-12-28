@@ -5,11 +5,12 @@ import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { Badge } from '@/modules/pharmacy/components/Parts'
 import { formatQty, formatSigned, formatUnitCost } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { ItemForm, LevelsForm } from '../components/ItemForms'
 import { LotActions } from '../components/LotActions'
 import { Info, StorePage } from '../components/Parts'
-import { CATEGORIES, MOVEMENT_LABELS } from '../components/storeDisplay'
-import { useItem } from '../hooks/useStore'
+import { CATEGORIES, MOVEMENT_LABELS, withinCancelDays } from '../components/storeDisplay'
+import { useCancelExit, useItem } from '../hooks/useStore'
 
 const TH = 'py-2 pr-3 font-medium'
 const TD = 'py-1.5 pr-3'
@@ -25,6 +26,20 @@ export function StoreItemNewPage() {
   )
 }
 
+const EXITS = ['LOSS', 'DAMAGE', 'EXPIRY']
+
+/** Une perte, une casse ou une péremption notée par erreur, ou un article retrouvé. */
+function CancelExit({ movementId }: { movementId: string }) {
+  const cancel = useCancelExit()
+  const [open, setOpen] = useState(false)
+  if (!open) return <button type="button" className="text-xs text-(--mod) underline" onClick={() => setOpen(true)}>Annuler cette sortie…</button>
+  return (
+    <ReasonForm title="Annuler cette sortie" label="Motif" placeholder="ex. article retrouvé" submitLabel="Remettre en stock" missing="Indiquez le motif."
+      warning="La quantité revient en stock, dans le même lot." onDone={() => setOpen(false)}
+      action={{ mutateAsync: (reason) => cancel.mutateAsync({ movementId, reason }), isPending: cancel.isPending, error: cancel.error }} />
+  )
+}
+
 /** Un article : ses réglages, ses lots en stock, ses derniers mouvements. */
 export function StoreItemPage() {
   const { itemId = '' } = useParams()
@@ -34,6 +49,7 @@ export function StoreItemPage() {
   const detail = useItem(itemId, user?.facilityId ?? '')
   const [editing, setEditing] = useState(false)
   const today = todayIso()
+  const [now] = useState(() => Date.now())
   const item = detail.data?.item
   const medical = item?.kind === 'MEDICAL'
 
@@ -47,11 +63,11 @@ export function StoreItemPage() {
               : <ItemForm item={item} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />) : (
               <>
                 <dl className="grid max-w-5xl gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-                  <Info label="Nature">{medical ? 'Produit médical (fiche tenue par la pharmacie)' : `Fourniture, ${CATEGORIES[item.category ?? '']?.toLowerCase() ?? ''}`}</Info>
+                  <Info label="Type d’article">{medical ? 'Produit médical (fiche tenue par la pharmacie)' : `Fourniture, ${CATEGORIES[item.category ?? '']?.toLowerCase() ?? ''}`}</Info>
                   <Info label="Seuil critique">{item.critical_level > 0 ? formatQty(item.critical_level, item.unit_label) : 'pas surveillé'}</Info>
                   <Info label="Stock maximum">{item.maximum_level ? formatQty(item.maximum_level, item.unit_label) : '—'}</Info>
                   <Info label="Emplacement">{item.storage_location ?? '—'}</Info>
-                  {item.purchase_unit && <Info label="Conditionnement d’achat">{item.purchase_unit} ({formatQty(item.units_per_purchase_unit, item.unit_label)})</Info>}
+                  {item.purchase_unit && <Info label="Emballage d’achat">{item.purchase_unit} ({formatQty(item.units_per_purchase_unit, item.unit_label)})</Info>}
                   {item.notes && <Info label="Remarques">{item.notes}</Info>}
                 </dl>
                 {item.status !== 'ACTIVE' && <p className="text-sm"><Badge tone="slate">Ne sort plus</Badge> {item.status_reason}</p>}
@@ -69,12 +85,14 @@ export function StoreItemPage() {
                       <li key={l.id} className="flex flex-wrap items-start gap-x-6 gap-y-2 py-2 text-sm">
                         <div className="min-w-64 flex-1">
                           <strong>{formatQty(l.quantity_available, item.unit_label)}</strong>
-                          {l.batch_number && <>, lot {l.batch_number}, périme le {formatDate(l.expiry_date)}</>}{' '}
-                          {expired && <Badge tone="red">Périmé, à sortir</Badge>} {l.blocked_at && <Badge tone="amber">Bloqué</Badge>}
+                          {l.batch_number && <>, lot {l.batch_number}</>}{l.expiry_date && <>, périme le {formatDate(l.expiry_date)}</>}{' '}
+                          {expired && <Badge tone="red">Périmé, à sortir</Badge>} {l.blocked_at && <Badge tone="amber">Bloqué</Badge>}{' '}
+                          {l.recalled && <Badge tone="red">Rappelé par la pharmacie : ne sort plus</Badge>}
                           <div className="text-xs text-slate-600">
                             Entrée <Link className="underline" to={`/magasin/entrees/${l.receipt_id}`}>{l.receipt_number}</Link> du {formatDate(l.received_on)}
                             {l.unit_cost != null && <> · {formatUnitCost(l.unit_cost)} l’unité</>}
                           </div>
+                          {l.correction_reason && <div className="text-xs text-slate-700">Lot corrigé : {l.correction_reason}</div>}
                           {l.block_reason && <div className="text-xs text-slate-700">Bloqué : {l.block_reason}</div>}
                         </div>
                         {canManage && <LotActions lot={l} />}
@@ -99,6 +117,8 @@ export function StoreItemPage() {
                         <td className={TD}>
                           {MOVEMENT_LABELS[m.movement_type] ?? m.movement_type}{m.batch_number && `, lot ${m.batch_number}`}
                           {m.reason && <div className="text-xs text-slate-600">{m.reason}</div>}
+                          {m.corrected ? <Badge tone="slate">Annulé ou corrigé</Badge>
+                            : canManage && EXITS.includes(m.movement_type) && withinCancelDays(m.performed_at, now) && <CancelExit movementId={m.id} />}
                         </td>
                         <td className={`${TD} text-right tabular-nums`}>{formatSigned(m.quantity)}</td>
                         <td className={TD}>{m.performed_by_name ?? '—'}</td>
