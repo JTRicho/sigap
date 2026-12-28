@@ -44,8 +44,8 @@ describe('submitRequest', () => {
   it('un matériel part sans aucun prix', async () => {
     const { rpc } = fakeDb([])
     await submitRequest({
-      facilityId: 'f1', kind: 'GENERAL', submissionId: 's1', reason: 'R', serviceId: null, neededBy: null, priority: 'NORMAL',
-      lines: [{ productId: null, description: 'Lit', unitLabel: '', quantity: 2, estimatedUnitPrice: null, notes: '' }],
+      facilityId: 'f1', kind: 'GENERAL', submissionId: 's1', reason: 'R', serviceId: null, neededBy: null, priority: 'NORMAL', medical: false,
+      lines: [{ productId: null, description: 'Lit', unitLabel: '', quantity: 2, storeItemId: null, notes: '' }],
     })
     expect(JSON.stringify(rpc.mock.calls)).not.toContain('price')
   })

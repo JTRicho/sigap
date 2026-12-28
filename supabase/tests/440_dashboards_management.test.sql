@@ -218,7 +218,7 @@ set local role authenticated;
 -- Directeur -----------------------------------------------------------------------------------------------
 select pg_temp.login(12);
 select is(pg_temp.role(), 'DIRECTEUR', 'le directeur a son tableau de bord');
-select is(pg_temp.parts('purchases_to_decide'), 'REQUESTS=1 ORDERS=1 → REQUESTS', 'achats : pas sa propre demande, ni la facture qui n''attend que les finances');
+select is(pg_temp.parts('purchases_to_decide'), 'ORDERS=1 → ORDERS', 'achats : aucune demande avant l''avis, ni la facture qui n''attend que les finances');
 select is(pg_temp.parts('payments_to_sign'), 'SUPPLIERS=1 STAFF=1 → SUPPLIERS', 'paiements à signer : pas celui qu''il a préparé');
 select is(pg_temp.task('waivers_to_decide'), '1/1', 'dispenses : pas celle qu''il a demandée ; en alerte après un jour');
 select is(pg_temp.parts('staff_to_decide'), 'CONTRACTS=1 ADVANCES=2 LEAVES=2 → CONTRACTS', 'personnel : ni son contrat, ni son congé, ni la paie');
@@ -252,7 +252,7 @@ select pg_temp.login(9);
 select is(pg_temp.role(), 'DIRECTEUR_FINANCIER', 'le directeur financier a son tableau de bord');
 select is(pg_temp.task('sessions_to_validate'), '3/3', 'caisses à valider : pas celle qu''il a clôturée ; trois ont un écart');
 select is(pg_temp.parts('entries_to_decide'), 'ENTRIES=1 SETTLEMENTS=1 TRANSFERS=1 → ENTRIES', 'écriture, règlement et mouvement saisis par un autre');
-select is(pg_temp.parts('purchases_to_decide'), 'REQUESTS=2 ORDERS=1 INVOICES=1 → REQUESTS', 'achats : deux demandes, une commande, une facture');
+select is(pg_temp.parts('purchases_to_decide'), 'REQUESTS=2 ORDERS=1 INVOICES=1 → REQUESTS', 'achats : deux avis à donner, une commande, une facture');
 select is(pg_temp.task('purchases_to_decide'), '4/1', 'dont une demande urgente');
 select is(pg_temp.parts('payments_to_sign'), 'SUPPLIERS=2 STAFF=1 → SUPPLIERS', 'paiements à signer');
 select is(pg_temp.parts('staff_to_decide'), 'CONTRACTS=2 PAYROLL=1 ADVANCES=1 → CONTRACTS', 'personnel : la paie envoyée, pas sa propre avance');

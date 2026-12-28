@@ -7,7 +7,8 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as pharmacyService from '@/modules/pharmacy/services/pharmacyService'
-import { awaitingText, canDecide, checkLines, checkPrices, checkSupplier, lineTotal, parseWhole, stillNeededAfter, type LineDraft } from './components/purchasingChecks'
+import { checkLines, checkPrices, checkSupplier, lineTotal, orderAwaitingText, parseWhole, progressText, type LineDraft } from './components/purchasingChecks'
+import * as storeService from '@/modules/store/services/storeService'
 import * as invoicesService from './services/invoicesService'
 import * as ordersService from './services/ordersService'
 import * as purchasingService from './services/purchasingService'
@@ -23,7 +24,7 @@ vi.mock('./services/purchasingService', async (importOriginal) => {
     ...original,
     listRequests: vi.fn(), getRequest: vi.fn(), listRelatedRequests: vi.fn(), submitRequest: vi.fn(), updateRequest: vi.fn(),
     priceRequest: vi.fn(), returnRequest: vi.fn(), cancelRequest: vi.fn(), closeRequest: vi.fn(), decideRequest: vi.fn(), listServices: vi.fn(), listHealthProducts: vi.fn(),
-    listPurchaseNeeds: vi.fn(), getSettings: vi.fn(), saveSettings: vi.fn(), listSuppliers: vi.fn(), saveSupplier: vi.fn(), setPaymentDays: vi.fn(),
+    listPurchaseNeeds: vi.fn(), listStoreNeeds: vi.fn(), listLastPrices: vi.fn(), listMedicalAdvice: vi.fn(), adviseRequest: vi.fn(), getSettings: vi.fn(), saveSettings: vi.fn(), listSuppliers: vi.fn(), saveSupplier: vi.fn(), setPaymentDays: vi.fn(),
   }
 })
 vi.mock('./services/ordersService', async (importOriginal) => {
@@ -33,6 +34,10 @@ vi.mock('./services/ordersService', async (importOriginal) => {
 vi.mock('@/modules/pharmacy/services/pharmacyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/pharmacy/services/pharmacyService')>()
   return { ...original, getAvailability: vi.fn(), listCareServices: vi.fn(), listSuppliers: vi.fn(), listPurchasingSuppliers: vi.fn(), addHealthSupplier: vi.fn() }
+})
+vi.mock('@/modules/store/services/storeService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/store/services/storeService')>()
+  return { ...original, getStock: vi.fn() }
 })
 vi.mock('./services/invoicesService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/invoicesService')>()
@@ -58,6 +63,11 @@ const PHARMACIEN: UserContext = {
   permissions: ['purchasing.request', 'pharmacy.view', 'pharmacy.manage_stock', 'pharmacy.receive', 'pharmacy.manage_catalog'],
 }
 
+const MAGASINIER: UserContext = {
+  ...BASE, userId: 'u-mag', displayName: 'Koffi', permissions: ['purchasing.request', 'store.view', 'store.issue'],
+}
+const MEDECIN_CHEF: UserContext = { ...BASE, userId: 'u-mc', displayName: 'Dr Zinsou', permissions: ['purchasing.advise_medical'] }
+
 function mark(over: Partial<ApprovalMark> = {}): ApprovalMark {
   return { capacity: 'FINANCE', decision: 'APPROVED', round: 1, decided_by: 'u-fin', purchase_order_id: null, ...over }
 }
@@ -65,18 +75,18 @@ function mark(over: Partial<ApprovalMark> = {}): ApprovalMark {
 function request(over: Partial<PurchaseRequest> = {}): PurchaseRequest {
   return {
     id: 'r1', organization_id: 'o1', facility_id: 'f1', request_number: 'DA-2026-000001', kind: 'GENERAL', service_id: 's1',
-    reason: 'Imprimante en panne', priority: 'NORMAL', needed_by: null, estimated_total: 236000, status: 'SUBMITTED', round: 1,
+    medical: false, content_round: 1, reason: 'Imprimante en panne', priority: 'NORMAL', needed_by: null, estimated_total: 236000, status: 'SUBMITTED', round: 1,
     approval_threshold: 500000, requested_by: 'u-acc', requested_at: '2026-12-24T09:00:00Z', approved_at: null, ended_at: null, priced_by: null, pricers: [], priced_at: null, priced_by_name: null,
     ended_by: null, end_reason: null, submission_id: null, created_at: '', created_by: 'u-acc', updated_at: 'v1', updated_by: null,
     service_name: 'Accueil', requested_by_name: 'Awa', ended_by_name: null, item_count: 1, approvals: [],
-    missing: ['FINANCE', 'DIRECTION'], requested_by_direction: false,
+    missing: ['FINANCE', 'DIRECTION'], action: null, requested_by_direction: false,
     ...over,
   }
 }
 
 function item(over: Partial<RequestItem> = {}): RequestItem {
   return {
-    id: 'i1', organization_id: 'o1', facility_id: 'f1', purchase_request_id: 'r1', line_number: 1, product_id: null,
+    id: 'i1', organization_id: 'o1', facility_id: 'f1', purchase_request_id: 'r1', line_number: 1, product_id: null, store_item_id: null,
     description: 'Imprimante laser', unit_label: 'pièce', units_per_unit: 1, quantity: 1, estimated_unit_price: 236000,
     estimated_total: 236000, notes: null, created_at: '', quantity_ordered: 0, quantity_left: 1,
     ...over,
@@ -131,6 +141,10 @@ beforeEach(() => {
     { id: 'p-sro', name: 'Sels de réhydratation', code: 'SRO', dispensing_unit: 'sachet', purchase_unit: null, units_per_purchase_unit: 1 },
   ])
   service.listPurchaseNeeds.mockResolvedValue([])
+  service.listStoreNeeds.mockResolvedValue([])
+  service.listLastPrices.mockResolvedValue([])
+  service.adviseRequest.mockResolvedValue()
+  vi.mocked(storeService.getStock).mockResolvedValue([])
   service.getSettings.mockResolvedValue({ highValueThreshold: 500000, orderTolerancePercent: 10, quotesRequired: 3 })
   vi.mocked(ordersService.listOrders).mockResolvedValue([])
   vi.mocked(invoicesService.listInvoices).mockResolvedValue([])
@@ -141,46 +155,31 @@ beforeEach(() => {
 })
 
 describe('règles de validation', () => {
-  const me = { userId: 'u-fin', finance: true, direction: false }
-  const director = { userId: 'u-dir', finance: false, direction: true }
-  it('sous le seuil, un seul accord suffit', () => {
-    expect(awaitingText(request())).toBe('l’accord du directeur financier ou du directeur')
-    expect(stillNeededAfter(request(), me)).toBeNull()
+  it('dit qui doit se prononcer : l’avis selon la catégorie, puis le directeur', () => {
+    expect(progressText(request())).toBe('attend l’avis du directeur financier')
+    expect(progressText(request({ medical: true, missing: ['MEDICAL', 'DIRECTION'] }))).toBe('attend l’avis du médecin-chef')
+    expect(progressText(request({ missing: ['DIRECTION'] }))).toBe('attend l’accord du directeur')
+    expect(progressText(request({ status: 'TO_PRICE' }))).toBe('attend les prix du responsable des achats')
+    expect(progressText(request({ status: 'TO_PRICE', missing: ['MEDICAL', 'DIRECTION'] }))).toMatch(/prix .* et l’avis du médecin-chef/)
+    expect(progressText(request({ status: 'APPROVED', missing: [] }))).toBeNull()
   })
-  it('au seuil exact, il en faut deux', () => {
-    const both = request({ estimated_total: 500000 })
-    expect(awaitingText(both)).toBe('l’accord du directeur financier et celui du directeur')
-    expect(stillNeededAfter(both, me)).toBe('l’accord du directeur')
-    const r = request({ estimated_total: 500000, approvals: [mark()], missing: ['DIRECTION'] })
-    expect(awaitingText(r)).toBe('l’accord du directeur')
-    expect(canDecide(r, me)).toBe(false)
-    expect(canDecide(r, director)).toBe(true)
-    expect(stillNeededAfter(r, director)).toBeNull()
-  })
-  it('demande du directeur : seul le directeur financier la valide', () => {
-    const r = request({ estimated_total: 900000, requested_by: 'u-dir2', created_by: 'u-dir2', missing: ['FINANCE'], requested_by_direction: true })
-    expect(canDecide(r, director)).toBe(false)
-    expect(canDecide(r, me)).toBe(true)
-    expect(stillNeededAfter(r, me)).toBeNull()
-  })
-  it('personne ne valide sa demande, même reprise par un collègue', () => {
-    expect(canDecide(request(), me)).toBe(true)
-    expect(canDecide(request({ requested_by: 'u-fin' }), me)).toBe(false)
-    expect(canDecide(request({ created_by: 'u-fin' }), me)).toBe(false)
-    expect(canDecide(request({ status: 'APPROVED' }), me)).toBe(false)
+  it('une commande qui dépasse attend deux accords, puis celui qui manque', () => {
+    expect(orderAwaitingText({ missing: ['FINANCE', 'DIRECTION'] })).toBe('l’accord du directeur financier et celui du directeur')
+    expect(orderAwaitingText({ missing: ['FINANCE'] })).toBe('l’accord du directeur financier')
   })
   it('refuse les décimales au lieu de les multiplier', () => {
     expect(parseWhole('1500,50')).toBeNull()
     expect(parseWhole('2.5')).toBeNull()
   })
   it('contrôle les articles', () => {
-    const l: LineDraft = { key: 'a', productId: '', description: 'Papier', unitLabel: '', quantity: '1 000', price: '14 000', notes: '' }
-    expect(lineTotal(l)).toBe(14_000_000)
+    const l: LineDraft = { key: 'a', productId: '', storeItemId: '', description: 'Papier', unitLabel: '', quantity: '1 000', notes: '' }
+    expect(lineTotal({ quantity: '1 000', price: '14 000' })).toBe(14_000_000)
     expect(checkLines('GENERAL', [l], [])).toBeNull()
-    expect(checkLines('GENERAL', [{ ...l, description: ' ' }], [])).toMatch(/écrivez le matériel/)
+    expect(checkLines('GENERAL', [{ ...l, description: ' ' }], [])).toMatch(/écrivez l’article/)
     expect(checkLines('GENERAL', [{ ...l, quantity: '0' }], [])).toMatch(/quantité/)
-    expect(checkLines('GENERAL', [{ ...l, price: '' }], [])).toBeNull()
-    expect(checkLines('HEALTH', [{ ...l, productId: 'p', price: '0' }], [{ id: 'p', name: 'X' }])).toMatch(/prix estimé/)
+    const stored = { ...l, storeItemId: 's1', description: '' }
+    expect(checkLines('GENERAL', [stored], [])).toBeNull()
+    expect(checkLines('GENERAL', [stored, { ...stored, key: 'b' }], [])).toMatch(/deux fois/)
     expect(checkPrices([{ description: 'Lit' }, { description: 'Potence' }], ['1 000', '10,5'])).toMatch(/Article 2 \(Potence\)/)
     expect(checkPrices([{ description: 'Lit' }], ['1 000'])).toBeNull()
     const p = { ...l, productId: 'p' }
@@ -229,7 +228,7 @@ describe('demandes d’achat', () => {
     expect(screen.getByLabelText('Pourquoi cette demande')).toHaveValue('En panne')
   })
 
-  it('le responsable des achats indique les prix, puis la demande part à la validation', async () => {
+  it('le responsable des achats indique les prix, puis la demande poursuit son circuit', async () => {
     loginAs(ACHETEUR)
     const bare = { status: 'TO_PRICE', estimated_total: 0, missing: [] }
     service.getRequest.mockResolvedValue(detail(bare, [item({ quantity: 2, estimated_unit_price: null, estimated_total: null })]))
@@ -237,11 +236,11 @@ describe('demandes d’achat', () => {
     renderAt('/achats/demandes/r1')
     const form = await screen.findByRole('form', { name: 'Prix de la demande' })
     expect(screen.queryByRole('columnheader', { name: /Prix estimé/ })).not.toBeInTheDocument()
-    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer à la validation' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer les prix' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Article 1 (Imprimante laser)')
     await userEvent.type(within(form).getByLabelText(/Prix pour 1 pièce/), '250 000')
     expect(form).toHaveTextContent(/500\s000 FCFA/)
-    await userEvent.dblClick(within(form).getByRole('button', { name: 'Envoyer à la validation' }))
+    await userEvent.dblClick(within(form).getByRole('button', { name: 'Enregistrer les prix' }))
     await waitFor(() => expect(service.priceRequest).toHaveBeenCalledTimes(1))
     expect(service.priceRequest.mock.calls[0][0]).toEqual({ id: 'r1', expectedUpdatedAt: 'v1', prices: [{ itemId: 'i1', unitPrice: 250000 }] })
   })
@@ -254,20 +253,30 @@ describe('demandes d’achat', () => {
     renderAt('/achats/demandes/r1')
     await userEvent.type(await screen.findByLabelText(/Prix pour 1 pièce/), '5000')
     service.getRequest.mockResolvedValue(detail({ ...bare, updated_at: 'v2' }, [item({ id: 'i2', quantity: 3, estimated_unit_price: null })]))
-    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la validation' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
     expect(await screen.findByText(/vos prix n’ont pas été enregistrés/)).toBeInTheDocument()
     expect(screen.getByLabelText(/Prix pour 1 pièce/)).toHaveValue('')
   })
 
+  it('le dernier prix payé se reprend d’un clic', async () => {
+    loginAs(ACHETEUR)
+    service.getRequest.mockResolvedValue(detail({ status: 'TO_PRICE', estimated_total: 0, kind: 'HEALTH', medical: true }, [item({ estimated_unit_price: null })]))
+    service.listLastPrices.mockResolvedValue([{ request_item_id: 'i1', unit_price: 1500, order_date: '2026-11-02', supplier_name: 'Grossiste Démo' }])
+    renderAt('/achats/demandes/r1')
+    await userEvent.click(await screen.findByRole('button', { name: /Reprendre le dernier prix/ }))
+    expect(screen.getByLabelText(/Prix pour 1 pièce/)).toHaveValue('1500')
+    await userEvent.type(screen.getByLabelText(/Prix pour 1 pièce/), '0')
+    expect(screen.getByText(/dépasse trois fois le dernier/)).toBeInTheDocument()
+  })
+
   it('le directeur accepte le montant de sa propre demande, sans pouvoir la refuser', async () => {
     loginAs(DIRECTEUR)
-    service.getRequest.mockResolvedValue(detail({
-      requested_by: 'u-dir', created_by: 'u-dir', priced_by: 'u-ach', pricers: ['u-ach'], priced_at: '2026-12-24T10:00:00Z', estimated_total: 900000, requested_by_direction: true,
-    }))
+    service.getRequest.mockResolvedValue(detail(
+      { requested_by: 'u-dir', created_by: 'u-dir', requested_by_direction: true, missing: ['DIRECTION'], action: 'DECIDE' }, [item()], [approval({})]))
     renderAt('/achats/demandes/r1')
     const form = await screen.findByRole('form', { name: 'Décision sur la demande' })
     expect(within(form).getAllByRole('radio')).toHaveLength(1)
-    expect(form).toHaveTextContent('Il faudra encore l’accord du directeur financier')
+    expect(screen.getByText('Avis favorable')).toBeInTheDocument()
   })
 
   it('l’accueil signale une demande renvoyée et un refus récent', async () => {
@@ -295,16 +304,16 @@ describe('demandes d’achat', () => {
     loginAs(ACCUEIL)
     service.getRequest.mockResolvedValue(detail({ status: 'TO_PRICE', estimated_total: 0 }, [item({ estimated_unit_price: null })]))
     renderAt('/achats/demandes/r1')
-    expect(await screen.findByText(/doit indiquer les prix/)).toBeInTheDocument()
+    expect(await screen.findByText(/attend les prix du responsable des achats/)).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Prix de la demande' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Modifier la demande' })).toBeInTheDocument()
     expect(screen.queryByText(/FCFA/)).not.toBeInTheDocument()
   })
 
-  it('le directeur financier arrive sur ce qui attend sa décision', async () => {
+  it('le directeur financier arrive sur ce qui attend son avis', async () => {
     loginAs(FINANCES)
     service.listRequests.mockResolvedValue([
-      request(), request({ id: 'r2', request_number: 'DA-2026-000002', estimated_total: 900000, approvals: [mark()], missing: ['DIRECTION'] }),
+      request({ action: 'ADVISE' }), request({ id: 'r2', request_number: 'DA-2026-000002', estimated_total: 900000, approvals: [mark()], missing: ['DIRECTION'] }),
     ])
     renderAt('/achats')
     expect(await screen.findByRole('link', { name: 'DA-2026-000001' })).toBeInTheDocument()
@@ -318,16 +327,20 @@ describe('demandes d’achat', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Expliquez pourquoi')
     await userEvent.type(within(form).getByLabelText('Pourquoi cette demande'), 'Imprimante en panne')
-    await userEvent.type(within(form).getByLabelText('Matériel ou équipement'), 'Imprimante')
+    await userEvent.type(within(form).getByLabelText('Article demandé'), 'Imprimante')
     await userEvent.type(within(form).getByLabelText('Quantité'), '2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('médicaux ou non')
+    await userEvent.click(within(form).getByRole('radio', { name: /^Non médicaux/ }))
+    expect(form).toHaveTextContent('Le directeur financier donnera ensuite son avis')
     expect(form).not.toHaveTextContent(/FCFA/)
     expect(within(form).queryByLabelText(/Prix/)).not.toBeInTheDocument()
     await userEvent.dblClick(within(form).getByRole('button', { name: 'Envoyer la demande' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/achats/demandes/r-new'))
     expect(service.submitRequest).toHaveBeenCalledTimes(1)
     expect(service.submitRequest.mock.calls[0][0]).toMatchObject({
-      facilityId: 'f1', kind: 'GENERAL', serviceId: null, neededBy: null, priority: 'NORMAL',
-      lines: [{ productId: null, description: 'Imprimante', quantity: 2, estimatedUnitPrice: null }],
+      facilityId: 'f1', kind: 'GENERAL', serviceId: null, neededBy: null, priority: 'NORMAL', medical: false,
+      lines: [{ productId: null, storeItemId: null, description: 'Imprimante', quantity: 2 }],
     })
   })
 
@@ -336,16 +349,17 @@ describe('demandes d’achat', () => {
     renderAt('/demandes/nouvelle?type=equipements')
     const form = await screen.findByRole('form', { name: 'Nouvelle demande d’achat' })
     await userEvent.type(within(form).getByLabelText('Pourquoi cette demande'), 'Salle 2')
-    await userEvent.type(within(form).getByLabelText('Matériel ou équipement'), 'Tensiomètre')
+    await userEvent.click(within(form).getByRole('radio', { name: /^Médicaux/ }))
+    await userEvent.type(within(form).getByLabelText('Article demandé'), 'Tensiomètre')
     await userEvent.type(within(form).getByLabelText('Unité'), 'pièce')
     await userEvent.type(within(form).getByLabelText('Quantité'), '3')
     await userEvent.type(within(form).getByLabelText(/^Précisions/), 'brassard adulte')
     await userEvent.click(within(form).getByRole('button', { name: 'Ajouter à la demande' }))
     expect(form).toHaveTextContent('1. Tensiomètre : 3 × pièce, brassard adulte')
-    expect(within(form).queryByLabelText('Matériel ou équipement')).not.toBeInTheDocument()
+    expect(within(form).queryByLabelText('Article demandé')).not.toBeInTheDocument()
     await userEvent.click(within(form).getByRole('button', { name: 'Ajouter un article' }))
     // Un article encore ouvert part avec la demande.
-    await userEvent.type(within(form).getByLabelText('Matériel ou équipement'), 'Chaise')
+    await userEvent.type(within(form).getByLabelText('Article demandé'), 'Chaise')
     await userEvent.type(within(form).getByLabelText('Quantité'), '2')
     await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
     await waitFor(() => expect(service.submitRequest).toHaveBeenCalledTimes(1))
@@ -361,25 +375,47 @@ describe('demandes d’achat', () => {
         suggested_quantity: 10, last_unit_cost: 1500 },
     ])
     renderAt('/achats/demandes/nouvelle?type=sante')
-    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter ce produit' }))
-    // Le produit proposé arrive replié, avec sa quantité et son total.
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter cet article' }))
+    // Le produit proposé arrive replié, avec sa quantité, sans prix.
     expect(screen.queryByRole('group', { name: 'Article 1' })).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Articles demandés' })).toHaveTextContent(/10 × boîte, soit 1 000 × comprimé, total 15 000 FCFA/)
+    expect(screen.getByRole('group', { name: 'Articles demandés' })).toHaveTextContent(/10 × boîte, soit 1 000 × comprimé/)
+    expect(screen.queryByText(/FCFA/)).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Pourquoi cette demande'), 'Stock bas')
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande' }))
     await waitFor(() => expect(service.submitRequest).toHaveBeenCalled())
-    expect(service.submitRequest.mock.calls[0][0]).toMatchObject({ kind: 'HEALTH', lines: [{ productId: 'p-para', quantity: 10, estimatedUnitPrice: 1500 }] })
+    expect(service.submitRequest.mock.calls[0][0]).toMatchObject({ kind: 'HEALTH', medical: true, lines: [{ productId: 'p-para', quantity: 10 }] })
   })
 
-  it('un produit proposé sans prix connu dit qu’il manque le prix', async () => {
-    loginAs(PHARMACIEN)
-    service.listPurchaseNeeds.mockResolvedValue([
-      { product_id: 'p-para', name: 'Paracétamol 500 mg', unit_label: 'boîte', quantity_available: 20, minimum_stock: 500, quantity_expected: 0,
-        suggested_quantity: 10, last_unit_cost: null },
+  it('le magasinier part des articles au seuil critique, catégorie par catégorie', async () => {
+    loginAs(MAGASINIER)
+    const need = { stock_unit: 'ramette', units_per_unit: 5, maximum_level: null, quantity_expected: 0 }
+    service.listStoreNeeds.mockResolvedValue([
+      { ...need, item_id: 'm-gants', product_id: 'p-para', kind: 'MEDICAL', name: 'Paracétamol 500 mg', unit_label: 'boîte', critical_level: 500, quantity_available: 100, suggested_quantity: 9 },
+      { ...need, item_id: 'm-pap', product_id: null, kind: 'GENERAL', name: 'Papier A4', unit_label: 'carton', critical_level: 20, quantity_available: 5, suggested_quantity: 7 },
     ])
-    renderAt('/demandes/nouvelle?type=sante')
-    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter ce produit' }))
-    expect(screen.getByText(/^Donnez un prix estimé/)).toBeInTheDocument()
+    vi.mocked(storeService.getStock).mockResolvedValue([{
+      item_id: 'm-pap', kind: 'GENERAL', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5, status: 'ACTIVE',
+    } as never])
+    renderAt('/demandes/nouvelle?type=achat-non-medical')
+    expect(await screen.findByText(/Papier A4 : 5 ramettes en stock pour un seuil critique de 20/)).toBeInTheDocument()
+    expect(screen.queryByText(/Paracétamol/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter cet article' }))
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Articles demandés' })).toHaveTextContent(/Papier A4.*7 × carton, soit 35 × ramette/)
+    await userEvent.type(screen.getByLabelText('Pourquoi cette demande'), 'Seuil atteint')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande' }))
+    await waitFor(() => expect(service.submitRequest).toHaveBeenCalled())
+    expect(service.submitRequest.mock.calls[0][0]).toMatchObject({ kind: 'GENERAL', medical: false, lines: [{ storeItemId: 'm-pap', quantity: 7 }] })
+  })
+
+  it('le magasinier demande aussi les articles médicaux', async () => {
+    loginAs(MAGASINIER)
+    renderAt('/demandes/nouvelle?type=achat-medical')
+    const type = await screen.findByLabelText('Type de demande')
+    expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      '— choisir —', expect.stringMatching(/^Achat d’articles médicaux/), expect.stringMatching(/^Achat d’équipements médicaux/), expect.stringMatching(/^Achat d’articles non médicaux/)])
+    expect(await screen.findByLabelText('Produit')).toBeInTheDocument()
+    expect(screen.getByText(/Le médecin-chef donnera ensuite son avis/)).toBeInTheDocument()
   })
 
   it('les produits de santé sont réservés au pharmacien', async () => {
@@ -387,7 +423,7 @@ describe('demandes d’achat', () => {
     renderAt('/demandes/nouvelle?type=sante')
     const type = await screen.findByLabelText('Type de demande')
     expect(within(type).queryByRole('option', { name: /Produits de santé/ })).not.toBeInTheDocument()
-    expect(await screen.findByLabelText('Matériel ou équipement')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Article demandé')).toBeInTheDocument()
   })
 
   it('modifie sur la version lue et garde la saisie après un conflit', async () => {
@@ -406,7 +442,7 @@ describe('demandes d’achat', () => {
     expect(service.updateRequest.mock.calls[0][0]).toMatchObject({ id: 'r1', expectedUpdatedAt: 'v1' })
   })
 
-  it('changer de produit efface la quantité et le prix de l’ancien', async () => {
+  it('changer de produit efface la quantité de l’ancien', async () => {
     loginAs(PHARMACIEN)
     renderAt('/achats/demandes/nouvelle?type=sante')
     const line = await screen.findByRole('group', { name: 'Article 1' })
@@ -446,8 +482,89 @@ describe('demandes d’achat', () => {
 })
 
 describe('décision', () => {
-  it('refuse avec un motif et signale un achat découpé', async () => {
+  const DECIDE = { action: 'DECIDE' as const, missing: ['DIRECTION' as const] }
+
+  it('le directeur financier donne un avis motivé, sans approuver', async () => {
     loginAs(FINANCES)
+    service.getRequest.mockResolvedValue(detail({ action: 'ADVISE', round: 3 }))
+    renderAt('/achats/demandes/r1')
+    const form = await screen.findByRole('form', { name: /^Avis sur la demande/ })
+    expect(screen.queryByRole('radio', { name: /^Approuver/ })).not.toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('radio', { name: /^Avis favorable/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer mon avis' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Un avis est motivé')
+    await userEvent.type(within(form).getByLabelText(/^Motif/), 'Prévu au budget')
+    await userEvent.dblClick(within(form).getByRole('button', { name: 'Enregistrer mon avis' }))
+    await waitFor(() => expect(service.adviseRequest).toHaveBeenCalledTimes(1))
+    expect(service.adviseRequest.mock.calls[0][0]).toEqual({ id: 'r1', opinion: 'FAVORABLE', reason: 'Prévu au budget', expectedRound: 3 })
+  })
+
+  it('le directeur motive un accord donné contre l’avis', async () => {
+    loginAs(DIRECTEUR)
+    service.getRequest.mockResolvedValue(detail(DECIDE, [item()], [approval({ decision: 'UNFAVORABLE', reason: 'Trop cher' })]))
+    renderAt('/achats/demandes/r1')
+    expect(await screen.findByText('Avis défavorable')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: /^Approuver/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer ma décision' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('L’avis est défavorable')
+    expect(service.decideRequest).not.toHaveBeenCalled()
+  })
+
+  it('avant l’avis, le directeur ne peut que refuser', async () => {
+    loginAs(DIRECTEUR)
+    service.getRequest.mockResolvedValue(detail({ action: 'REFUSE' }))
+    renderAt('/achats/demandes/r1')
+    expect(await screen.findByText(/attend encore l’avis du directeur financier/)).toBeInTheDocument()
+    expect(screen.getAllByRole('radio')).toHaveLength(1)
+  })
+
+  it('le médecin-chef donne son avis sur les besoins, sans voir de montant', async () => {
+    loginAs(MEDECIN_CHEF)
+    service.listMedicalAdvice.mockResolvedValue([{
+      request_id: 'r1', request_number: 'DA-2026-000001', content_round: 2, service_name: null, reason: 'Seuil critique', priority: 'URGENT', needed_by: null,
+      requested_at: '2026-12-24T09:00:00Z', requested_by_name: 'Koffi', status: 'TO_PRICE', can_advise: true,
+      opinion: null, opinion_reason: null, advised_at: null, advised_by_name: null,
+      items: [{ description: 'Gants', quantity: 5, unit_label: 'boîte', units_per_unit: 100, notes: null, stock_unit: 'paire', store_available: 40, critical_level: 100, pharmacy_available: 12, pharmacy_minimum: 0 }],
+    }])
+    const router = renderAt('/achats')
+    const request1 = await screen.findByRole('article', { name: 'Demande DA-2026-000001' })
+    expect(router.state.location.pathname).toBe('/achats/avis')
+    expect(request1).toHaveTextContent('40 paires (seuil critique : 100)')
+    expect(request1).not.toHaveTextContent('FCFA')
+    await userEvent.click(within(request1).getByRole('radio', { name: /^Avis défavorable/ }))
+    await userEvent.type(within(request1).getByLabelText(/^Motif/), 'Stock suffisant')
+    await userEvent.click(within(request1).getByRole('button', { name: 'Enregistrer mon avis' }))
+    await waitFor(() => expect(service.adviseRequest.mock.calls[0][0]).toEqual({ id: 'r1', opinion: 'UNFAVORABLE', reason: 'Stock suffisant', expectedRound: 2 }))
+  })
+
+  it('une coupure pendant l’envoi garde l’avis du médecin-chef', async () => {
+    loginAs(MEDECIN_CHEF)
+    service.listMedicalAdvice.mockResolvedValueOnce([{
+      request_id: 'r1', request_number: 'DA-2026-000001', content_round: 1, service_name: null, reason: 'x', priority: 'NORMAL', needed_by: null,
+      requested_at: '2026-12-24T09:00:00Z', requested_by_name: 'Koffi', status: 'SUBMITTED', can_advise: true,
+      opinion: null, opinion_reason: null, advised_at: null, advised_by_name: null, items: [],
+    }]).mockRejectedValue(new ServiceError('Réseau coupé', '22023'))
+    service.adviseRequest.mockRejectedValue(new ServiceError('Réseau coupé', null))
+    renderAt('/achats/avis')
+    await userEvent.click(await screen.findByRole('radio', { name: /^Avis favorable/ }))
+    await userEvent.type(screen.getByLabelText(/^Motif/), 'Utile')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer mon avis' }))
+    await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(1), { timeout: 8000 })
+    expect(screen.getByLabelText(/^Motif/)).toHaveValue('Utile')
+  }, 10000)
+
+  it('un article retiré du magasin se dit avant l’envoi', async () => {
+    loginAs(MAGASINIER)
+    service.getRequest.mockResolvedValue(detail({ requested_by: 'u-mag', status: 'CHANGES_REQUESTED' }, [item({ store_item_id: 'vieux', description: 'Papier A3' })]))
+    renderAt('/achats/demandes/r1/modifier')
+    await userEvent.click(await screen.findByRole('button', { name: 'Renvoyer la demande' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('n’est plus tenu au magasin')
+    expect(service.updateRequest).not.toHaveBeenCalled()
+  })
+
+  it('refuse avec un motif et signale un achat découpé', async () => {
+    loginAs(DIRECTEUR)
+    service.getRequest.mockResolvedValue(detail(DECIDE))
     service.listRelatedRequests.mockResolvedValue([request({ id: 'r9', request_number: 'DA-2026-000009', estimated_total: 300000 })])
     renderAt('/achats/demandes/r1')
     expect(await screen.findByText(/Vérifiez qu’il ne s’agit pas d’un même achat découpé/)).toBeInTheDocument()
@@ -460,23 +577,25 @@ describe('décision', () => {
   })
 
   it('la demande change pendant la lecture : il faut la relire', async () => {
-    loginAs(FINANCES)
+    loginAs(DIRECTEUR)
+    service.getRequest.mockResolvedValue(detail(DECIDE))
     service.decideRequest.mockRejectedValueOnce(new ServiceError('Modifiée entre-temps', '40001'))
     renderAt('/achats/demandes/r1')
-    await userEvent.click(await screen.findByRole('radio', { name: /^Valider/ }))
-    service.getRequest.mockResolvedValue(detail({ updated_at: 'v2', estimated_total: 400000 }))
+    await userEvent.click(await screen.findByRole('radio', { name: /^Approuver/ }))
+    service.getRequest.mockResolvedValue(detail({ ...DECIDE, updated_at: 'v2', estimated_total: 400000 }))
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer ma décision' }))
     await userEvent.click(await screen.findByRole('button', { name: 'J’ai relu la demande' }))
-    await userEvent.click(screen.getByRole('radio', { name: /^Valider/ }))
+    await userEvent.click(screen.getByRole('radio', { name: /^Approuver/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer ma décision' }))
     await waitFor(() => expect(service.decideRequest).toHaveBeenCalledTimes(2))
     expect(service.decideRequest.mock.calls[1][0]).toMatchObject({ expectedUpdatedAt: 'v2' })
   })
 
   it('après son propre renvoi, l’écran repart à neuf, sans dire que la demande a changé', async () => {
-    loginAs(FINANCES)
+    loginAs(DIRECTEUR)
+    service.getRequest.mockResolvedValue(detail(DECIDE))
     service.decideRequest.mockImplementation(async () => {
-      service.getRequest.mockResolvedValue(detail({ status: 'CHANGES_REQUESTED', updated_at: 'v2', missing: [] }))
+      service.getRequest.mockResolvedValue(detail({ status: 'CHANGES_REQUESTED', updated_at: 'v2', missing: [], action: 'REFUSE' }))
       return request({ status: 'CHANGES_REQUESTED', updated_at: 'v2' })
     })
     renderAt('/achats/demandes/r1')
@@ -489,7 +608,8 @@ describe('décision', () => {
   })
 
   it('montre une demande proche déjà refusée, sans la compter', async () => {
-    loginAs(FINANCES)
+    loginAs(DIRECTEUR)
+    service.getRequest.mockResolvedValue(detail(DECIDE))
     service.listRelatedRequests.mockResolvedValue([request({ id: 'r9', estimated_total: 400000, status: 'REFUSED' })])
     renderAt('/achats/demandes/r1')
     expect(await screen.findByText(/proche a été refusée récemment/)).toBeInTheDocument()
@@ -506,11 +626,11 @@ describe('décision', () => {
     await waitFor(() => expect(service.cancelRequest.mock.calls[0][0]).toEqual({ id: 'r1', reason: 'Doublon' }))
   })
 
-  it('le directeur ne valide pas sa propre demande', async () => {
+  it('le directeur ne décide pas de sa propre demande avant l’avis', async () => {
     loginAs(DIRECTEUR)
-    service.getRequest.mockResolvedValue(detail({ requested_by: 'u-dir', created_by: 'u-dir', missing: ['FINANCE'], requested_by_direction: true }))
+    service.getRequest.mockResolvedValue(detail({ requested_by: 'u-dir', created_by: 'u-dir', requested_by_direction: true }))
     renderAt('/achats/demandes/r1')
-    expect(await screen.findByText(/vous ne validez pas votre propre demande/)).toBeInTheDocument()
+    expect(await screen.findByText(/attend l’avis du directeur financier/)).toBeInTheDocument()
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()
   })
 
@@ -553,7 +673,7 @@ describe('fournisseurs et règles', () => {
     loginAs(DIRECTEUR)
     renderAt('/achats/regles')
     await userEvent.click(await screen.findByRole('button', { name: 'Modifier les règles' }))
-    const field = screen.getByLabelText(/Deux accords/)
+    const field = screen.getByLabelText(/^Montant à partir duquel/)
     await userEvent.clear(field)
     await userEvent.type(field, '400 000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))

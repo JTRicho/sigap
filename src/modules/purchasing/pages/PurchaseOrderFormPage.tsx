@@ -79,9 +79,9 @@ export function PurchaseOrderFormPage() {
     )
   }
   const r = opened.request
-  const problem = r.status !== 'APPROVED' ? 'Seule une demande validée se commande.'
+  const problem = r.status !== 'APPROVED' ? 'Seule une demande approuvée se commande.'
     : opened.approvals.some((a) => a.decision === 'APPROVED' && a.decided_by === user?.userId)
-      ? 'Vous avez validé cette demande : une autre personne doit passer la commande.'
+      ? 'Vous avez donné un avis ou un accord sur cette demande : une autre personne doit passer la commande.'
       : opened.items.every((i) => i.quantity_left === 0) ? 'Tout a déjà été commandé.' : null
   if (problem) {
     return (

@@ -5,8 +5,12 @@ type Tables = Database['public']['Tables']
 export type PurchaseKind = 'HEALTH' | 'GENERAL'
 export type PurchasePriority = 'NORMAL' | 'URGENT'
 export type Decision = 'APPROVED' | 'REFUSED' | 'CHANGES_REQUESTED'
-/** Qualité au titre de laquelle une validation est donnée. */
-export type Capacity = 'FINANCE' | 'DIRECTION'
+/** Avis motivé, donné avant la décision du directeur. */
+export type Opinion = 'FAVORABLE' | 'UNFAVORABLE' | 'CHANGES_REQUESTED'
+/** Qualité au titre de laquelle un avis ou un accord est donné. */
+export type Capacity = 'MEDICAL' | 'FINANCE' | 'DIRECTION'
+/** Ce que la personne peut faire d'une demande : donner l'avis, décider, ou refuser seulement. */
+export type RequestAction = 'ADVISE' | 'DECIDE' | 'REFUSE'
 
 export type RequestRow = Tables['purchase_requests']['Row']
 export type RequestItemRow = Tables['purchase_request_items']['Row']
@@ -26,9 +30,10 @@ export interface PurchaseRequest extends RequestRow {
   ended_by_name: string | null
   item_count: number
   approvals: ApprovalMark[]
-  /** Accords encore attendus, calculés par la base (vide si la demande n'est pas à valider). */
+  /** Qui doit encore se prononcer, dans l'ordre, calculé par la base (vide si personne). */
   missing: Capacity[]
-  /** Demande du directeur : elle vaut accord de la direction, les finances la valident toujours. */
+  /** Calculé par la base pour la personne connectée. */
+  action: RequestAction | null
   requested_by_direction: boolean
 }
 
@@ -53,11 +58,11 @@ export type RequestView = 'TO_DECIDE' | 'TO_PRICE' | 'OPEN' | 'ENDED'
 
 export interface RequestLineInput {
   productId: string | null
+  /** Fourniture tenue au magasin, choisie par le magasinier. */
+  storeItemId: string | null
   description: string
   unitLabel: string
   quantity: number
-  /** Vide pour un matériel : le demandeur ne donne pas de prix. */
-  estimatedUnitPrice: number | null
   notes: string
 }
 
@@ -66,6 +71,8 @@ export interface RequestInput {
   serviceId: string | null
   neededBy: string | null
   priority: PurchasePriority
+  /** Article de nature médicale : l'avis est celui du médecin-chef. */
+  medical: boolean
   lines: RequestLineInput[]
 }
 
@@ -98,6 +105,71 @@ export interface DecideRequestInput {
   decision: Decision
   reason: string
   expectedUpdatedAt: string
+}
+
+export interface AdviseRequestInput {
+  id: string
+  opinion: Opinion
+  reason: string
+  /** Version lue : celle du contenu pour un achat médical, celle des prix pour les autres. */
+  expectedRound: number
+}
+
+/** Demande médicale vue par le médecin-chef : aucun montant. */
+export interface MedicalAdvice {
+  request_id: string
+  request_number: string
+  content_round: number
+  service_name: string | null
+  reason: string
+  priority: string
+  needed_by: string | null
+  requested_at: string
+  requested_by_name: string
+  status: string
+  can_advise: boolean
+  /** Dernier avis donné, ou vide. */
+  opinion: string | null
+  opinion_reason: string | null
+  advised_at: string | null
+  advised_by_name: string | null
+  items: MedicalAdviceItem[]
+}
+
+export interface MedicalAdviceItem {
+  description: string
+  quantity: number
+  unit_label: string
+  units_per_unit: number
+  notes: string | null
+  /** Vides pour un article qui n'est tenu ni au magasin ni à la pharmacie. */
+  stock_unit: string | null
+  store_available: number | null
+  critical_level: number | null
+  pharmacy_available: number | null
+  pharmacy_minimum: number | null
+}
+
+/** Article du magasin à son seuil critique, et la quantité à proposer. */
+export interface StoreNeed {
+  item_id: string
+  product_id: string | null
+  kind: string
+  name: string
+  unit_label: string
+  stock_unit: string
+  units_per_unit: number
+  critical_level: number
+  quantity_available: number
+  suggested_quantity: number
+}
+
+/** Dernier prix payé pour un article d'une demande. */
+export interface LastPrice {
+  request_item_id: string
+  unit_price: number
+  order_date: string
+  supplier_name: string
 }
 
 /** Produit de la pharmacie, tel qu'il s'achète. */
@@ -184,7 +256,9 @@ export interface PurchaseOrder extends OrderRow {
   request_reason: string
   /** Montant validé de la demande. */
   request_total: number
-  /** Seuil des deux accords, figé sur la demande. */
+  /** Commande d'articles médicaux. */
+  medical: boolean
+  /** Montant à partir duquel il faut comparer des devis, figé sur la demande. */
   approval_threshold: number
   /** Accords encore attendus (vide si la commande n'est pas à valider). */
   missing: Capacity[]

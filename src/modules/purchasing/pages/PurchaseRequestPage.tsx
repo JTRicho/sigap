@@ -3,17 +3,17 @@ import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
-import { DecisionPanel } from '../components/DecisionPanel'
+import { AdvicePanel, DecisionPanel } from '../components/DecisionPanel'
 import { OrdersTable } from '../components/OrderParts'
-import { Badge, ErrorText, PurchasingPage, RequestStatusBadge } from '../components/Parts'
+import { Badge, CategoryBadge, ErrorText, PurchasingPage, RequestStatusBadge } from '../components/Parts'
 import { PricingPanel } from '../components/PricingPanel'
-import { EDITABLE_STATUSES, OPEN_STATUSES, awaitingText, canDecide, needsBoth } from '../components/purchasingChecks'
-import { CAPACITY_LABELS, DECISION_LABELS, KIND_LABELS, REQUEST_STATUS_LABELS, formatFcfa, formatNumber } from '../components/purchasingDisplay'
+import { EDITABLE_STATUSES, OPEN_STATUSES, progressText } from '../components/purchasingChecks'
+import { CAPACITY_LABELS, REQUEST_STATUS_LABELS, decisionLabel, formatFcfa, formatNumber } from '../components/purchasingDisplay'
 import { QuotesSection } from '../components/QuotesSection'
 import { ReasonForm } from '../components/ReasonForm'
 import { useRequestOrders } from '../hooks/useOrders'
 import { useCancelRequest, useCloseRequest, useRequest } from '../hooks/usePurchasing'
-import type { PurchaseKind, RequestDetail } from '../types'
+import type { Approval, PurchaseKind, RequestDetail } from '../types'
 
 function Items({ detail }: { detail: RequestDetail }) {
   const ordered = detail.items.some((i) => i.quantity_ordered > 0)
@@ -58,16 +58,19 @@ function Items({ detail }: { detail: RequestDetail }) {
 
 function Decisions({ detail }: { detail: RequestDetail }) {
   if (detail.approvals.length === 0) return null
+  const { round, content_round: contentRound } = detail.request
+  // Corriger les prix ne change rien à l'avis du médecin-chef, qui ne porte que sur les articles.
+  const outdated = (a: Approval) => !a.purchase_order_id && a.round < (a.capacity === 'MEDICAL' ? contentRound : round)
   return (
     <section aria-labelledby="decisions" className="space-y-2">
-      <h2 id="decisions" className="font-semibold text-(--mod)">Décisions</h2>
+      <h2 id="decisions" className="font-semibold text-(--mod)">Avis et décisions</h2>
       <ul className="space-y-1 text-sm">
         {detail.approvals.map((a) => (
           <li key={a.id}>
-            <Badge tone={a.decision === 'APPROVED' ? 'green' : a.decision === 'REFUSED' ? 'red' : 'amber'}>{DECISION_LABELS[a.decision] ?? a.decision}</Badge>
+            <Badge tone={a.decision === 'APPROVED' ? 'green' : a.decision === 'REFUSED' || a.decision === 'UNFAVORABLE' ? 'red' : 'amber'}>{decisionLabel(a)}</Badge>
             {' '}par {a.decided_by_name ?? '—'} ({CAPACITY_LABELS[a.capacity] ?? a.capacity}) le {formatDayTime(a.decided_at)}{a.amount > 0 && `, pour ${formatFcfa(a.amount)}`}
             {a.purchase_order_id && ' (sur une commande)'}
-            {!a.purchase_order_id && a.round < detail.request.round && <span className="text-slate-600"> · avant modification, ne compte plus</span>}
+            {outdated(a) && <span className="text-slate-600"> · avant modification, ne compte plus</span>}
             {a.reason && <div className="text-slate-700">« {a.reason} »</div>}
           </li>
         ))}
@@ -99,8 +102,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
   const { user } = useAuth()
   const canRequest = useCan('purchasing.request')
   const pharmacist = useCan('pharmacy.manage_stock')
-  const finance = useCan('purchasing.approve')
-  const direction = useCan('purchasing.approve_high')
+  const storekeeper = useCan('store.issue')
   const canOrder = useCan('purchasing.order')
   const canView = useCan('purchasing.view')
   const list = canView ? '/achats/demandes' : '/demandes'
@@ -119,7 +121,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
   }
   const items = detail.data?.items ?? []
   const mine = r.requested_by === user?.userId
-  const team = r.kind === 'HEALTH' && pharmacist && canRequest
+  const team = r.kind === 'HEALTH' && (pharmacist || storekeeper) && canRequest
   const canEdit = EDITABLE_STATUSES.includes(r.status) && canRequest && (r.kind === 'HEALTH' ? team : mine)
   // Commandée : c'est aux achats de clore, plus au demandeur de retirer.
   const canCancel = OPEN_STATUSES.includes(r.status) && (mine || team) && items.every((i) => i.quantity_ordered === 0)
@@ -127,12 +129,18 @@ function RequestScreen({ requestId }: { requestId: string }) {
   const allOrdered = items.length > 0 && items.every((i) => i.quantity_left === 0)
   // Même la validation d'un dépassement compte.
   const approvedByMe = r.approvals.some((a) => a.decision === 'APPROVED' && a.decided_by === user?.userId)
-  const me = { userId: user?.userId ?? '', finance, direction }
-  const decides = canDecide(r, me)
+  const decides = r.action === 'DECIDE' || r.action === 'REFUSE'
   const lastReturn = r.status === 'CHANGES_REQUESTED' ? detail.data?.approvals.filter((a) => a.decision === 'CHANGES_REQUESTED').at(-1) : undefined
-  // Personne ne chiffre sa propre demande ; les produits de santé arrivent avec leur prix.
-  const canPrice = canOrder && r.kind === 'GENERAL' && !mine
-  const partlyApproved = r.status === 'SUBMITTED' && r.approvals.some((a) => a.round === r.round && a.decision === 'APPROVED')
+  // Personne ne chiffre sa propre demande.
+  const canPrice = canOrder && !mine
+  // Dernier avis encore valable : le directeur décide en le connaissant.
+  const advice = detail.data?.approvals.filter((a) => a.purchase_order_id === null && ['APPROVED', 'UNFAVORABLE'].includes(a.decision)
+    && (a.capacity === 'MEDICAL' ? r.medical && a.round >= r.content_round : !r.medical && a.capacity === 'FINANCE' && a.round === r.round)).at(-1)
+
+  const refusedToSelf = mine && r.requested_by_direction && r.status === 'SUBMITTED' && advice?.decision === 'UNFAVORABLE'
+  const progress = refusedToSelf ? 'a reçu un avis défavorable : modifiez-la ou retirez-la' : progressText(r)
+  // Un médecin-chef ou un directeur financier n'a pas à donner d'avis sur sa propre demande.
+  const skipsAdvice = r.status !== 'CHANGES_REQUESTED' && r.missing[0] === 'DIRECTION' && !advice
 
   return (
     <PurchasingPage title={`Achats : demande ${r.request_number}`}>
@@ -140,21 +148,16 @@ function RequestScreen({ requestId }: { requestId: string }) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <RequestStatusBadge status={r.status} mine={mine} />
           {r.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
-          {r.status === 'SUBMITTED' && (
-            <span>Attend {awaitingText(r)}{mine && !decides && !approvedByMe && (finance || direction) && ' (vous ne validez pas votre propre demande)'}.</span>
-          )}
-          {r.status === 'TO_PRICE' && <span>Le responsable des achats doit indiquer les prix, puis la demande partira à la validation.</span>}
+          {progress && <span>La demande {progress}.</span>}
           {r.status === 'APPROVED' && <span>{allOrdered ? 'Tout est commandé.' : 'Le responsable des achats peut passer la commande.'}</span>}
         </div>
-        {r.requested_by_direction && r.status !== 'TO_PRICE' && !(needsBoth(r) && r.priced_by) ? (
-          <p className="text-xs text-slate-600">La demande du directeur vaut son accord : seul le directeur financier la valide.</p>
-        ) : needsBoth(r) && (
+        {EDITABLE_STATUSES.includes(r.status) && (
           <p className="text-xs text-slate-600">
-            À partir de {formatFcfa(r.approval_threshold)}, il faut deux accords : celui du directeur financier et celui du directeur.
+            Circuit : prix du responsable des achats, {!skipsAdvice && `avis motivé du ${r.medical ? 'médecin-chef' : 'directeur financier'}, `}puis accord du directeur, quel que soit le montant.
           </p>
         )}
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-          <div><dt className="text-xs text-slate-600">Type de demande</dt><dd>{KIND_LABELS[r.kind]}</dd></div>
+          <div><dt className="text-xs text-slate-600">Catégorie</dt><dd><CategoryBadge medical={r.medical} /></dd></div>
           <div><dt className="text-xs text-slate-600">Service</dt><dd>{r.service_name ?? 'Non précisé'}</dd></div>
           <div><dt className="text-xs text-slate-600">Demandée par</dt><dd>{r.requested_by_name}, {formatDayTime(r.requested_at)}</dd></div>
           <div><dt className="text-xs text-slate-600">Souhaité pour le</dt><dd>{r.needed_by ? formatDate(r.needed_by) : 'Pas de date'}</dd></div>
@@ -172,7 +175,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
 
         {r.status === 'CHANGES_REQUESTED' && canEdit && (
           <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-            <strong>{lastReturn?.decided_by_name ?? 'La personne qui valide'} vous a renvoyé cette demande</strong>{lastReturn?.reason && ` : « ${lastReturn.reason} »`}. Modifiez-la pour la renvoyer, ou retirez-la.
+            <strong>{lastReturn?.decided_by_name ?? 'La personne qui l’étudie'} vous a renvoyé cette demande</strong>{lastReturn?.reason && ` : « ${lastReturn.reason} »`}. Modifiez-la pour la renvoyer, ou retirez-la.
           </p>
         )}
         {canClose && allOrdered && (
@@ -184,16 +187,17 @@ function RequestScreen({ requestId }: { requestId: string }) {
         <Items detail={detail.data as RequestDetail} />
         <Decisions detail={detail.data as RequestDetail} />
         {canPrice && (r.status === 'TO_PRICE' || (r.status === 'SUBMITTED' && action === 'price')) && (
-          <PricingPanel request={r} items={items} partlyApproved={partlyApproved} onDone={() => setAction(null)} />
+          <PricingPanel request={r} items={items} partlyApproved={advice?.capacity === 'FINANCE'} onDone={() => setAction(null)} />
         )}
         {canView && (
           <QuotesSection requestId={r.id} kind={r.kind as PurchaseKind} open={['TO_PRICE', 'SUBMITTED', 'APPROVED'].includes(r.status)}
             ordered={items.some((i) => i.quantity_ordered > 0)} />
         )}
         <Orders requestId={r.id} />
-        {decides && <DecisionPanel request={r} me={me} />}
+        {r.action === 'ADVISE' && <AdvicePanel request={r} />}
+        {decides && <DecisionPanel request={r} own={mine} unfavorable={advice?.decision === 'UNFAVORABLE'} />}
 
-        {canClose && approvedByMe && !allOrdered && <p className="text-sm text-slate-700">Vous avez validé cette demande : une autre personne passera la commande.</p>}
+        {canClose && approvedByMe && !allOrdered && <p className="text-sm text-slate-700">Vous avez donné un avis ou un accord sur cette demande : une autre personne passera la commande.</p>}
         {action === null && (canEdit || canCancel || canClose || (canPrice && r.status === 'SUBMITTED')) && (
           <div className="flex flex-wrap items-center gap-2">
             {canClose && !allOrdered && !approvedByMe && (
@@ -211,10 +215,10 @@ function RequestScreen({ requestId }: { requestId: string }) {
             {canClose && <Button variant="outline" onClick={() => { close.reset(); setAction('close') }}>Clore la demande…</Button>}
             {canEdit && r.priced_at && (
               <span className="text-xs text-slate-600">
-                La modifier la renvoie au responsable des achats, qui indiquera de nouveau les prix{partlyApproved && ', et annule l’accord déjà donné'}.
+                La modifier la renvoie au responsable des achats, qui indiquera de nouveau les prix{advice && ', et annule l’avis déjà donné'}.
               </span>
             )}
-            {canEdit && !r.priced_at && partlyApproved && <span className="text-xs text-slate-600">La modifier annule l’accord déjà donné.</span>}
+            {canEdit && !r.priced_at && advice && <span className="text-xs text-slate-600">La modifier annule l’avis déjà donné.</span>}
           </div>
         )}
         {action === 'cancel' && (

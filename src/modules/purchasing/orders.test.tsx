@@ -70,7 +70,7 @@ function order(over: Partial<PurchaseOrder> = {}): PurchaseOrder {
     subtotal: 200000, tax_amount: 36000, delivery_fee: 0, total_amount: 236000, status: 'ISSUED', approval_amount: null, ordered_by: 'u-ach',
     ordered_at: '2026-12-20T09:00:00Z', issued_at: '2026-12-20T09:00:00Z', ended_at: null, end_reason: null, reopened_at: null, reopen_reason: null, updated_at: 'v1',
     ordered_by_name: 'Nadège', requested_by_name: 'Awa', ended_by_name: null, reopened_by_name: null, request_number: 'DA-2026-000001',
-    request_reason: 'Imprimante en panne', request_total: 236000, approval_threshold: 500000, missing: [], can_decide: false, delivery: 'NONE',
+    request_reason: 'Imprimante en panne', request_total: 236000, approval_threshold: 500000, medical: false, missing: [], can_decide: false, delivery: 'NONE',
     correctable: false, ...over,
   } as PurchaseOrder
 }
@@ -332,7 +332,7 @@ describe('commandes', () => {
     ])
     renderAt('/achats/commandes')
     expect(await screen.findByRole('link', { name: 'BC-2026-000001' })).toBeInTheDocument()
-    expect(screen.getByText('attend l’accord du directeur financier ou du directeur')).toBeInTheDocument()
+    expect(screen.getByText('attend l’accord du directeur financier et celui du directeur')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'BC-2026-000002' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Toutes' }))
     expect(await screen.findByRole('link', { name: 'BC-2026-000002' })).toBeInTheDocument()

@@ -7125,14 +7125,14 @@ isOneToOne: false
                   ]
                 },"purchase_request_items": {
                   Row: {
-                    "created_at": string,"description": string,"estimated_total": number | null,"estimated_unit_price": number | null,"facility_id": string,"id": string,"line_number": number,"notes": string | null,"organization_id": string,"product_id": string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit": number
+                    "created_at": string,"description": string,"estimated_total": number | null,"estimated_unit_price": number | null,"facility_id": string,"id": string,"line_number": number,"notes": string | null,"organization_id": string,"product_id": string | null,"purchase_request_id": string,"quantity": number,"store_item_id": string | null,"unit_label": string,"units_per_unit": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"description": string,"estimated_total"?: never,"estimated_unit_price"?: number | null,"facility_id": string,"id"?: string,"line_number": number,"notes"?: string | null,"organization_id": string,"product_id"?: string | null,"purchase_request_id": string,"quantity": number,"unit_label": string,"units_per_unit"?: number
+                    "created_at"?: string,"description": string,"estimated_total"?: never,"estimated_unit_price"?: number | null,"facility_id": string,"id"?: string,"line_number": number,"notes"?: string | null,"organization_id": string,"product_id"?: string | null,"purchase_request_id": string,"quantity": number,"store_item_id"?: string | null,"unit_label": string,"units_per_unit"?: number
                   }
                   Update: {
-                    "created_at"?: string,"description"?: string,"estimated_total"?: never,"estimated_unit_price"?: number | null,"facility_id"?: string,"id"?: string,"line_number"?: number,"notes"?: string | null,"organization_id"?: string,"product_id"?: string | null,"purchase_request_id"?: string,"quantity"?: number,"unit_label"?: string,"units_per_unit"?: number
+                    "created_at"?: string,"description"?: string,"estimated_total"?: never,"estimated_unit_price"?: number | null,"facility_id"?: string,"id"?: string,"line_number"?: number,"notes"?: string | null,"organization_id"?: string,"product_id"?: string | null,"purchase_request_id"?: string,"quantity"?: number,"store_item_id"?: string | null,"unit_label"?: string,"units_per_unit"?: number
                   }
                   Relationships: [
                     {
@@ -7165,18 +7165,24 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "purchase_requests"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_request_items_store_item"
+      columns: ["store_item_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "store_items"
+      referencedColumns: ["id","organization_id"]
     }
                   ]
                 },"purchase_requests": {
                   Row: {
-                    "approval_threshold": number,"approved_at": string | null,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"estimated_total": number,"facility_id": string,"id": string,"kind": string,"needed_by": string | null,"organization_id": string,"priced_at": string | null,"priced_by": string | null,"pricers": (string)[],"priority": string,"reason": string,"request_number": string,"requested_at": string,"requested_by": string,"round": number,"service_id": string | null,"status": string,"submission_id": string | null,"updated_at": string,"updated_by": string | null
+                    "approval_threshold": number,"approved_at": string | null,"content_round": number,"created_at": string,"created_by": string | null,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"estimated_total": number,"facility_id": string,"id": string,"kind": string,"medical": boolean,"needed_by": string | null,"organization_id": string,"priced_at": string | null,"priced_by": string | null,"pricers": (string)[],"priority": string,"reason": string,"request_number": string,"requested_at": string,"requested_by": string,"round": number,"service_id": string | null,"status": string,"submission_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approval_threshold": number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total": number,"facility_id": string,"id"?: string,"kind": string,"needed_by"?: string | null,"organization_id": string,"priced_at"?: string | null,"priced_by"?: string | null,"pricers"?: (string)[],"priority"?: string,"reason": string,"request_number": string,"requested_at"?: string,"requested_by": string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_threshold": number,"approved_at"?: string | null,"content_round"?: number,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total": number,"facility_id": string,"id"?: string,"kind": string,"medical"?: boolean,"needed_by"?: string | null,"organization_id": string,"priced_at"?: string | null,"priced_by"?: string | null,"pricers"?: (string)[],"priority"?: string,"reason": string,"request_number": string,"requested_at"?: string,"requested_by": string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "approval_threshold"?: number,"approved_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total"?: number,"facility_id"?: string,"id"?: string,"kind"?: string,"needed_by"?: string | null,"organization_id"?: string,"priced_at"?: string | null,"priced_by"?: string | null,"pricers"?: (string)[],"priority"?: string,"reason"?: string,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "approval_threshold"?: number,"approved_at"?: string | null,"content_round"?: number,"created_at"?: string,"created_by"?: string | null,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"estimated_total"?: number,"facility_id"?: string,"id"?: string,"kind"?: string,"medical"?: boolean,"needed_by"?: string | null,"organization_id"?: string,"priced_at"?: string | null,"priced_by"?: string | null,"pricers"?: (string)[],"priority"?: string,"reason"?: string,"request_number"?: string,"requested_at"?: string,"requested_by"?: string,"round"?: number,"service_id"?: string | null,"status"?: string,"submission_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -9424,6 +9430,9 @@ isOneToOne: false
 "admit_patient":
 { Args: { "p_admission_id": string,"p_admitted_at"?: string,"p_bed_id": string,"p_expected_updated_at": string }; Returns: Json
                            },
+"advise_purchase_request":
+{ Args: { "p_expected_round": number,"p_id": string,"p_opinion": string,"p_reason": string }; Returns: undefined
+                           },
 "answer_verbal_emergency_care":
 { Args: { "p_care_id": string,"p_confirmed": boolean,"p_expected_updated_at": string,"p_note"?: string }; Returns: {
               "care_type": string,
@@ -10446,6 +10455,7 @@ isOneToOne: false
 { Args: { "p_id": string,"p_reason": string }; Returns: {
               "approval_threshold": number,
 "approved_at": string | null,
+"content_round": number,
 "created_at": string,
 "created_by": string | null,
 "end_reason": string | null,
@@ -10455,6 +10465,7 @@ isOneToOne: false
 "facility_id": string,
 "id": string,
 "kind": string,
+"medical": boolean,
 "needed_by": string | null,
 "organization_id": string,
 "priced_at": string | null,
@@ -11081,6 +11092,7 @@ isOneToOne: false
 { Args: { "p_id": string,"p_reason": string }; Returns: {
               "approval_threshold": number,
 "approved_at": string | null,
+"content_round": number,
 "created_at": string,
 "created_by": string | null,
 "end_reason": string | null,
@@ -11090,6 +11102,7 @@ isOneToOne: false
 "facility_id": string,
 "id": string,
 "kind": string,
+"medical": boolean,
 "needed_by": string | null,
 "organization_id": string,
 "priced_at": string | null,
@@ -12204,6 +12217,7 @@ isOneToOne: false
 { Args: { "p_decision": string,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "approval_threshold": number,
 "approved_at": string | null,
+"content_round": number,
 "created_at": string,
 "created_by": string | null,
 "end_reason": string | null,
@@ -12213,6 +12227,7 @@ isOneToOne: false
 "facility_id": string,
 "id": string,
 "kind": string,
+"medical": boolean,
 "needed_by": string | null,
 "organization_id": string,
 "priced_at": string | null,
@@ -13972,6 +13987,7 @@ isOneToOne: false
 { Args: { "p_expected_updated_at": string,"p_id": string,"p_prices": Json }; Returns: {
               "approval_threshold": number,
 "approved_at": string | null,
+"content_round": number,
 "created_at": string,
 "created_by": string | null,
 "end_reason": string | null,
@@ -13981,6 +13997,7 @@ isOneToOne: false
 "facility_id": string,
 "id": string,
 "kind": string,
+"medical": boolean,
 "needed_by": string | null,
 "organization_id": string,
 "priced_at": string | null,
@@ -14076,9 +14093,19 @@ isOneToOne: false
               "can_receive": boolean,"description": string,"expected_on": string,"line_number": number,"order_date": string,"order_id": string,"order_item_id": string,"order_number": string,"quantity_left": number,"quantity_ordered": number,"quantity_received": number,"requester_name": string,"supplier_name": string,"unit_label": string
             }[]
                            },
+"purchase_last_prices":
+{ Args: { "p_request_id": string }; Returns: {
+              "order_date": string,"request_item_id": string,"supplier_name": string,"unit_price": number
+            }[]
+                           },
+"purchase_medical_advice":
+{ Args: { "p_facility_id": string,"p_pending"?: boolean,"p_since"?: string }; Returns: {
+              "advised_at": string,"advised_by_name": string,"can_advise": boolean,"content_round": number,"items": Json,"kind": string,"needed_by": string,"opinion": string,"opinion_reason": string,"priority": string,"reason": string,"request_id": string,"request_number": string,"requested_at": string,"requested_by_name": string,"service_name": string,"status": string
+            }[]
+                           },
 "purchase_missing_approvals":
 { Args: { "p_request_ids": (string)[] }; Returns: {
-              "missing": (string)[],"request_id": string,"requested_by_direction": boolean
+              "action": string,"missing": (string)[],"request_id": string,"requested_by_direction": boolean
             }[]
                            },
 "purchase_open_orders":
@@ -16242,6 +16269,7 @@ isOneToOne: false
 { Args: { "p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "approval_threshold": number,
 "approved_at": string | null,
+"content_round": number,
 "created_at": string,
 "created_by": string | null,
 "end_reason": string | null,
@@ -16251,6 +16279,7 @@ isOneToOne: false
 "facility_id": string,
 "id": string,
 "kind": string,
+"medical": boolean,
 "needed_by": string | null,
 "organization_id": string,
 "priced_at": string | null,
@@ -18288,6 +18317,11 @@ isOneToOne: false
               "batch_number": string,"expiry_date": string,"item_id": string,"movement_id": string,"name": string,"product_id": string,"quantity": number,"quantity_refused": number,"refusal_reason": string,"unit_label": string,"usable": boolean
             }[]
                            },
+"store_purchase_needs":
+{ Args: { "p_facility_id": string }; Returns: {
+              "critical_level": number,"item_id": string,"kind": string,"maximum_level": number,"name": string,"product_id": string,"quantity_available": number,"quantity_expected": number,"stock_unit": string,"suggested_quantity": number,"unit_label": string,"units_per_unit": number
+            }[]
+                           },
 "store_recalled_lots":
 { Args: { "p_facility_id": string,"p_item_id": string }; Returns: string[]
                            },
@@ -18410,9 +18444,10 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "submit_purchase_request":
-{ Args: { "p_facility_id": string,"p_kind": string,"p_lines": Json,"p_needed_by"?: string,"p_priority"?: string,"p_reason": string,"p_service_id"?: string,"p_submission_id"?: string }; Returns: {
+{ Args: { "p_facility_id": string,"p_kind": string,"p_lines": Json,"p_medical"?: boolean,"p_needed_by"?: string,"p_priority"?: string,"p_reason": string,"p_service_id"?: string,"p_submission_id"?: string }; Returns: {
               "approval_threshold": number,
 "approved_at": string | null,
+"content_round": number,
 "created_at": string,
 "created_by": string | null,
 "end_reason": string | null,
@@ -18422,6 +18457,7 @@ isOneToOne: false
 "facility_id": string,
 "id": string,
 "kind": string,
+"medical": boolean,
 "needed_by": string | null,
 "organization_id": string,
 "priced_at": string | null,
@@ -19158,9 +19194,10 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "update_purchase_request":
-{ Args: { "p_expected_updated_at": string,"p_id": string,"p_lines": Json,"p_needed_by": string,"p_priority": string,"p_reason": string,"p_service_id": string }; Returns: {
+{ Args: { "p_expected_updated_at": string,"p_id": string,"p_lines": Json,"p_medical"?: boolean,"p_needed_by": string,"p_priority": string,"p_reason": string,"p_service_id": string }; Returns: {
               "approval_threshold": number,
 "approved_at": string | null,
+"content_round": number,
 "created_at": string,
 "created_by": string | null,
 "end_reason": string | null,
@@ -19170,6 +19207,7 @@ isOneToOne: false
 "facility_id": string,
 "id": string,
 "kind": string,
+"medical": boolean,
 "needed_by": string | null,
 "organization_id": string,
 "priced_at": string | null,

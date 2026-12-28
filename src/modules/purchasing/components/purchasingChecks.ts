@@ -29,15 +29,16 @@ export function addDays(iso: string, days: number): string {
 export interface LineDraft {
   key: string
   productId: string
+  /** Fourniture du magasin, ou vide pour un article écrit librement. */
+  storeItemId: string
   description: string
   unitLabel: string
   quantity: string
-  price: string
   notes: string
 }
 
 /** Total d'une ligne, ou null tant qu'elle n'est pas complète. */
-export function lineTotal(line: Pick<LineDraft, 'quantity' | 'price'>): number | null {
+export function lineTotal(line: { quantity: string; price: string }): number | null {
   const q = parseWhole(line.quantity)
   const p = parseWhole(line.price)
   return q == null || p == null ? null : q * p
@@ -61,12 +62,13 @@ export function lineIssue(kind: PurchaseKind, line: LineDraft, others: LineDraft
     if (!line.productId) return 'choisissez le produit.'
     if (!products.some((p) => p.id === line.productId)) return 'ce produit est suspendu ou retiré, enlevez-le de la demande.'
     if (others.some((o) => o.productId === line.productId)) return 'ce produit figure deux fois, regroupez les quantités.'
+  } else if (line.storeItemId) {
+    if (others.some((o) => o.storeItemId === line.storeItemId)) return 'cet article figure deux fois, regroupez les quantités.'
   } else if (!line.description.trim()) {
-    return 'écrivez le matériel ou l’équipement demandé.'
+    return 'écrivez l’article demandé.'
   }
   const qty = parseWhole(line.quantity)
   if (qty == null || qty < 1 || qty > 1_000_000) return 'la quantité est un nombre entier de 1 à 1 000 000, sans virgule ni point.'
-  if (kind === 'HEALTH' && !isPrice(line.price)) return 'donnez un prix estimé, en FCFA entiers (sans virgule ni point), même approximatif.'
   return null
 }
 
@@ -82,60 +84,26 @@ export function checkLines(kind: PurchaseKind, lines: LineDraft[], products: Pic
   return null
 }
 
-type Decidable = Pick<PurchaseRequest, 'status' | 'round' | 'estimated_total' | 'approval_threshold' | 'approvals' | 'missing'
-  | 'requested_by' | 'created_by' | 'priced_by' | 'pricers'>
-
-/** Montant à partir duquel les finances ET la direction s'engagent. */
-export function needsBoth(r: Pick<PurchaseRequest, 'estimated_total' | 'approval_threshold'>): boolean {
-  return r.estimated_total >= r.approval_threshold
+const CAPACITY_TEXT: Record<Capacity, string> = {
+  MEDICAL: 'l’avis du médecin-chef', FINANCE: 'l’avis du directeur financier', DIRECTION: 'l’accord du directeur',
 }
 
-export interface Decider {
-  userId: string
-  finance: boolean
-  direction: boolean
+/** Qui doit se prononcer maintenant : l'avis d'abord, puis le directeur. */
+export function awaitingText(r: Pick<PurchaseRequest, 'missing'>): string {
+  return CAPACITY_TEXT[r.missing[0] ?? 'DIRECTION']
 }
 
-/** Qualité au titre de laquelle la personne validerait, parmi les accords attendus. */
-function capacityOf(r: Pick<PurchaseRequest, 'missing'>, me: Decider): Capacity | null {
-  if (me.finance && r.missing.includes('FINANCE')) return 'FINANCE'
-  return me.direction && r.missing.includes('DIRECTION') ? 'DIRECTION' : null
+/** Où en est une demande, quand son état seul ne le dit pas. */
+export function progressText(r: Pick<PurchaseRequest, 'status' | 'missing'>): string | null {
+  // L'avis du médecin-chef ne porte pas sur les prix : il peut venir avant eux.
+  if (r.status === 'TO_PRICE') return `attend les prix du responsable des achats${r.missing[0] === 'MEDICAL' ? ' et l’avis du médecin-chef' : ''}`
+  return r.status === 'SUBMITTED' ? `attend ${awaitingText(r)}` : null
 }
 
-/** Le directeur accepte le montant que les achats ont fixé pour sa propre demande, à partir du seuil ; les finances valident aussi. */
-export function acceptsOwnAmount(r: Omit<Decidable, 'created_by'>, me: Decider): boolean {
-  return r.requested_by === me.userId && me.direction && r.priced_by !== null && r.status === 'SUBMITTED' && needsBoth(r) && r.missing.includes('DIRECTION')
-}
-
-/** La personne peut-elle décider maintenant ? Confort d'affichage : la base refait le contrôle. */
-export function canDecide(r: Decidable, me: Decider): boolean {
-  if (r.pricers.includes(me.userId)) return false
-  if (acceptsOwnAmount(r, me)) return !r.approvals.some((a) => a.purchase_order_id === null && a.round === r.round && a.decision === 'APPROVED' && a.decided_by === me.userId)
-  if (r.requested_by === me.userId || r.created_by === me.userId) return false
-  // Renvoyée ou sans prix : elle peut déjà être refusée.
-  if (r.status === 'CHANGES_REQUESTED' || r.status === 'TO_PRICE') return me.finance || me.direction
-  const already = r.approvals.some((a) => a.purchase_order_id === null && a.round === r.round && a.decision === 'APPROVED' && a.decided_by === me.userId)
-  return r.status === 'SUBMITTED' && !already && capacityOf(r, me) !== null
-}
-
-const CAPACITY_TEXT: Record<Capacity, string> = { FINANCE: 'l’accord du directeur financier', DIRECTION: 'l’accord du directeur' }
-
-/** Accord qui resterait à obtenir après celui de cette personne, ou null si le sien suffit. */
-export function stillNeededAfter(r: Pick<PurchaseRequest, 'missing' | 'estimated_total' | 'approval_threshold'>, me: Decider): string | null {
-  if (!needsBoth(r)) return null
-  const left = r.missing.filter((c) => c !== capacityOf(r, me))
-  return left.length > 0 ? CAPACITY_TEXT[left[0]] : null
-}
-
-/** Qui doit encore se prononcer, en une phrase. */
-export function awaitingText(r: Pick<PurchaseRequest, 'missing' | 'estimated_total' | 'approval_threshold'>): string {
-  if (r.missing.length === 1) return CAPACITY_TEXT[r.missing[0]]
-  return needsBoth(r) ? 'l’accord du directeur financier et celui du directeur' : 'l’accord du directeur financier ou du directeur'
-}
-
-/** Même phrase pour une commande qui dépasse le montant validé. */
-export function orderAwaitingText(o: Pick<PurchaseOrder, 'missing' | 'approval_amount' | 'approval_threshold'>): string {
-  return awaitingText({ missing: o.missing, estimated_total: o.approval_amount ?? 0, approval_threshold: o.approval_threshold })
+/** Commande qui dépasse le montant approuvé : les finances et la direction, sans ordre. */
+export function orderAwaitingText(o: Pick<PurchaseOrder, 'missing'>): string {
+  if (o.missing.length > 1) return 'l’accord du directeur financier et celui du directeur'
+  return o.missing[0] === 'FINANCE' ? 'l’accord du directeur financier' : 'l’accord du directeur'
 }
 
 export function checkSupplier(v: GeneralSupplierInput): string | null {

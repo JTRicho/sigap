@@ -1,8 +1,8 @@
 export const REQUEST_STATUS_LABELS: Record<string, string> = {
   TO_PRICE: 'Prix à indiquer',
-  SUBMITTED: 'À valider',
+  SUBMITTED: 'À l’étude',
   CHANGES_REQUESTED: 'À revoir par le demandeur',
-  APPROVED: 'Validée',
+  APPROVED: 'Approuvée',
   REFUSED: 'Refusée',
   CANCELLED: 'Retirée',
   CLOSED: 'Close',
@@ -13,16 +13,33 @@ export const KIND_LABELS: Record<string, string> = {
   GENERAL: 'Matériels et équipements',
 }
 
+/** « 3 articles ». */
+export function articlesText(count: number): string {
+  return `${count} article${count > 1 ? 's' : ''}`
+}
+
 export const CAPACITY_LABELS: Record<string, string> = {
+  MEDICAL: 'Médecin-chef',
   FINANCE: 'Directeur financier',
   DIRECTION: 'Directeur',
   PURCHASING: 'Responsable des achats',
 }
 
-export const DECISION_LABELS: Record<string, string> = {
-  APPROVED: 'Validée',
+const DECISION_LABELS: Record<string, string> = {
+  APPROVED: 'Approuvée',
   REFUSED: 'Refusée',
   CHANGES_REQUESTED: 'Renvoyée au demandeur',
+}
+
+const OPINION_LABELS: Record<string, string> = {
+  APPROVED: 'Avis favorable',
+  UNFAVORABLE: 'Avis défavorable',
+}
+
+/** Un avis sur la demande, ou une décision (celle du directeur, ou sur une commande qui dépasse). */
+export function decisionLabel(a: { capacity: string; decision: string; purchase_order_id: string | null }): string {
+  const advice = a.purchase_order_id === null && (a.capacity === 'MEDICAL' || a.capacity === 'FINANCE')
+  return (advice ? OPINION_LABELS[a.decision] : undefined) ?? DECISION_LABELS[a.decision] ?? a.decision
 }
 
 export const SUPPLIER_TYPE_LABELS: Record<string, string> = {

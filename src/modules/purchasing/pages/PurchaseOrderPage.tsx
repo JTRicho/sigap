@@ -8,7 +8,7 @@ import { OrderDecisionPanel } from '../components/OrderDecisionPanel'
 import { OrderStatusBadge, OrdersTable } from '../components/OrderParts'
 import { Badge, ErrorText, PurchasingPage } from '../components/Parts'
 import { orderAwaitingText } from '../components/purchasingChecks'
-import { CAPACITY_LABELS, DECISION_LABELS, formatFcfa, formatNumber, paymentDaysLabel } from '../components/purchasingDisplay'
+import { CAPACITY_LABELS, decisionLabel, formatFcfa, formatNumber, paymentDaysLabel } from '../components/purchasingDisplay'
 import { QuotesSection } from '../components/QuotesSection'
 import { ReasonForm } from '../components/ReasonForm'
 import { InvoicesTable } from '../components/InvoiceParts'
@@ -180,7 +180,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
         </div>
         {o.approval_amount != null && (
           <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-            La demande a été validée pour {formatFcfa(o.request_total)}. Avec cette commande, elle {o.status === 'TO_APPROVE' ? 'monterait' : 'montait'} à{' '}
+            La demande a été approuvée pour {formatFcfa(o.request_total)}. Avec cette commande, elle {o.status === 'TO_APPROVE' ? 'monterait' : 'montait'} à{' '}
             <strong>{formatFcfa(o.approval_amount)}</strong>{gap != null && gap > 0 && ` (+${gap} %)`}.
           </p>
         )}
@@ -217,7 +217,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
             <ul className="space-y-1">
               {detail.data.approvals.map((a) => (
                 <li key={a.id}>
-                  <Badge tone={a.decision === 'APPROVED' ? 'green' : 'red'}>{DECISION_LABELS[a.decision] ?? a.decision}</Badge>
+                  <Badge tone={a.decision === 'APPROVED' ? 'green' : 'red'}>{decisionLabel(a)}</Badge>
                   {' '}par {a.decided_by_name ?? '—'} ({CAPACITY_LABELS[a.capacity] ?? a.capacity}) le {formatDayTime(a.decided_at)}, pour {formatFcfa(a.amount)}
                   {a.reason && <div className="text-slate-700">« {a.reason} »</div>}
                 </li>

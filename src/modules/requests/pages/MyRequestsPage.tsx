@@ -9,12 +9,11 @@ import { RequestStatusBadge as PharmacyStatusBadge } from '@/modules/pharmacy/co
 import { patientLabel } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { useRequests as usePharmacyRequests } from '@/modules/pharmacy/hooks/usePharmacy'
 import { REQUESTS_LIMIT as PHARMACY_LIMIT } from '@/modules/pharmacy/services/pharmacyService'
-import { Badge, ErrorText, RequestStatusBadge, ViewSwitch } from '@/modules/purchasing/components/Parts'
-import { addDays, awaitingText } from '@/modules/purchasing/components/purchasingChecks'
-import { KIND_LABELS } from '@/modules/purchasing/components/purchasingDisplay'
+import { Badge, CategoryBadge, ErrorText, RequestStatusBadge, ViewSwitch } from '@/modules/purchasing/components/Parts'
+import { addDays, progressText } from '@/modules/purchasing/components/purchasingChecks'
+import { articlesText } from '@/modules/purchasing/components/purchasingDisplay'
 import { useRequests as usePurchaseRequests } from '@/modules/purchasing/hooks/usePurchasing'
 import { REQUESTS_LIMIT as PURCHASE_LIMIT } from '@/modules/purchasing/services/purchasingService'
-import type { PurchaseRequest } from '@/modules/purchasing/types'
 import { ReceivedByMe } from '@/modules/store/components/ReceivedByMe'
 import { StoreRequestsTable } from '@/modules/store/components/StoreRequestsTable'
 import { useRequests as useStoreRequests } from '@/modules/store/hooks/useStore'
@@ -101,13 +100,7 @@ function PharmacyRequests({ facilityId, userId, view, since }: ListProps) {
   )
 }
 
-/** Où en est la demande, quand son état seul ne le dit pas. */
-function waiting(r: PurchaseRequest): string | null {
-  if (r.status === 'TO_PRICE') return 'le responsable des achats indique les prix'
-  return r.status === 'SUBMITTED' ? `attend ${awaitingText(r)}` : null
-}
-
-/** Demandes d'achat ; le pharmacien suit aussi celles que ses collègues ont faites pour la pharmacie. */
+/** Demandes d'achat ; le pharmacien et le magasinier suivent aussi celles de produits de santé faites par leurs collègues. */
 function PurchaseRequests({ facilityId, userId, view, since, pharmacist }: ListProps & { pharmacist: boolean }) {
   const list = usePurchaseRequests(facilityId, view, since, pharmacist ? null : userId)
   return (
@@ -132,11 +125,11 @@ function PurchaseRequests({ facilityId, userId, view, since, pharmacist }: ListP
                     <td className="py-1.5 pr-3">{r.service_name ?? '—'}</td>
                     <td className="py-1.5 pr-3">
                       {r.reason}
-                      <div className="text-xs text-slate-600">{KIND_LABELS[r.kind]}, {r.item_count} article{r.item_count > 1 ? 's' : ''}</div>
+                      <div className="text-xs text-slate-600"><CategoryBadge medical={r.medical} /> {articlesText(r.item_count)}</div>
                     </td>
                     <td className="py-1.5">
                       <RequestStatusBadge status={r.status} mine={r.requested_by === userId} />
-                      {waiting(r) && <div className="text-xs text-slate-600">{waiting(r)}</div>}
+                      {progressText(r) && <div className="text-xs text-slate-600">{progressText(r)}</div>}
                     </td>
                   </tr>
                 ))}
@@ -156,6 +149,7 @@ export function MyRequestsPage() {
   const toPharmacy = useCan('pharmacy.request')
   const toPurchasing = useCan('purchasing.request')
   const pharmacist = useCan('pharmacy.manage_stock')
+  const storekeeper = useCan('store.issue')
   const seesPatients = useCan('patient.view')
   const [view, setView] = useState<View>('OPEN')
   const [days, setDays] = useState('30')
@@ -179,7 +173,7 @@ export function MyRequestsPage() {
         {toStore && <StoreRequests {...props} pharmacist={pharmacist} />}
         {toStore && <ReceivedByMe facilityId={props.facilityId} userId={props.userId} />}
         {toPharmacy && <PharmacyRequests {...props} />}
-        {toPurchasing && <PurchaseRequests {...props} pharmacist={pharmacist} />}
+        {toPurchasing && <PurchaseRequests {...props} pharmacist={pharmacist || storekeeper} />}
       </div>
     </ModulePage>
   )

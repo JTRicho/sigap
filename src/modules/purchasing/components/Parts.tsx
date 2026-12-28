@@ -19,6 +19,11 @@ export function Badge({ tone, children }: { tone: Tone; children: string }) {
   return <span className={`inline-block rounded-sm px-1.5 py-0.5 text-xs font-medium ${TONES[tone]}`}>{children}</span>
 }
 
+/** Les deux grandes catégories d'articles, toujours écrites. */
+export function CategoryBadge({ medical }: { medical: boolean }) {
+  return <Badge tone={medical ? 'green' : 'slate'}>{medical ? 'Médical' : 'Non médical'}</Badge>
+}
+
 const REQUEST_TONES: Record<string, Tone> = {
   TO_PRICE: 'amber', SUBMITTED: 'amber', CHANGES_REQUESTED: 'amber', APPROVED: 'green', REFUSED: 'red', CANCELLED: 'slate', CLOSED: 'slate',
 }

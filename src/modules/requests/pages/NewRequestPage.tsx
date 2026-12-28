@@ -1,26 +1,30 @@
 import { useIsMutating } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { PharmacyRequestForm } from '@/modules/pharmacy/components/PharmacyRequestForm'
-import { PurchaseRequestForm } from '@/modules/purchasing/components/PurchaseRequestForm'
+import { PurchaseRequestForm, type PurchasePrefill } from '@/modules/purchasing/components/PurchaseRequestForm'
 import { StoreRequestForm } from '@/modules/store/components/StoreRequestForm'
 import { RequestsNav } from '../components/RequestsNav'
 import { requestTypesFor, type RequestType } from '../components/requestTypes'
 
-function TypeForm({ type }: { type: RequestType }) {
+function TypeForm({ type, prefill }: { type: RequestType; prefill?: PurchasePrefill }) {
   if (type === 'fournitures') return <StoreRequestForm destination="SERVICE" />
   if (type === 'reassort') return <StoreRequestForm destination="PHARMACY" />
   if (type === 'consommables') return <PharmacyRequestForm existing={null} />
-  return <PurchaseRequestForm kind={type === 'sante' ? 'HEALTH' : 'GENERAL'} existing={null} />
+  return <PurchaseRequestForm kind={type === 'sante' || type === 'achat-medical' ? 'HEALTH' : 'GENERAL'} existing={null}
+    category={type === 'achat-non-medical' ? false : type === 'achat-equipement-medical' ? true : undefined}
+    prefill={type === 'achat-non-medical' || type === 'achat-equipement-medical' ? prefill : undefined} />
 }
 
 /** Une seule entrée pour toutes les demandes d'un service : le type choisi décide qui la reçoit. */
 export function NewRequestPage() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
+  // Article demandé au magasin mais pas tenu en stock : la demande d'achat arrive préparée.
+  const [prefill] = useState((useLocation().state as { prefill?: PurchasePrefill } | null)?.prefill)
   const sending = useIsMutating() > 0
   const types = requestTypesFor(user?.permissions ?? [])
   // Un seul type possible : rien à choisir.
@@ -40,7 +44,7 @@ export function NewRequestPage() {
             onChange={(e) => setParams(e.target.value ? { type: e.target.value } : {}, { replace: true })} />
           <p className="text-sm text-slate-700">{type ? type.hint : 'Choisissez d’abord ce que vous demandez : le formulaire s’affichera ici.'}</p>
         </div>
-        {opened.map((t) => <div key={t} hidden={t !== type?.value}><TypeForm type={t} /></div>)}
+        {opened.map((t) => <div key={t} hidden={t !== type?.value}><TypeForm type={t} prefill={prefill} /></div>)}
       </div>
     </ModulePage>
   )

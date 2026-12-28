@@ -6,7 +6,7 @@ import { useDecideOrder } from '../hooks/useOrders'
 import type { PurchaseOrder } from '../types'
 import { ErrorText } from './Parts'
 import { formatFcfa } from './purchasingDisplay'
-import { stillNeededAfter } from './purchasingChecks'
+import { orderAwaitingText } from './purchasingChecks'
 
 /** Accord ou refus d'une commande qui dépasse le montant validé de sa demande. */
 export function OrderDecisionPanel({ order }: { order: PurchaseOrder }) {
@@ -24,7 +24,9 @@ export function OrderDecisionPanel({ order }: { order: PurchaseOrder }) {
   const amount = order.approval_amount ?? order.total_amount
   // Sur sa propre demande, le directeur ne parle qu'au titre de la direction (règle de la base).
   const own = order.requested_by === user?.userId
-  const next = stillNeededAfter({ missing: order.missing, estimated_total: amount, approval_threshold: order.approval_threshold }, { userId: '', finance: finance && !own, direction })
+  const mineIs = finance && !own && order.missing.includes('FINANCE') ? 'FINANCE' : direction ? 'DIRECTION' : null
+  const left = order.missing.filter((c) => c !== mineIs)
+  const next = left.length > 0 ? orderAwaitingText({ missing: left }) : null
   const message = error ?? decide.error?.message
 
   function send() {

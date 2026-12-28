@@ -22,7 +22,7 @@ function SettingsForm({ settings, onDone }: { settings: PurchasingSettings; onDo
     const t = parseWhole(threshold)
     const p = parseWhole(tolerance)
     const q = parseWhole(quotes)
-    if (t == null || t > 1_000_000_000) return setError('Le seuil est un montant entier de 0 à 1 000 000 000 FCFA.')
+    if (t == null || t > 1_000_000_000) return setError('Ce montant est un nombre entier de 0 à 1 000 000 000 FCFA.')
     if (p == null || p > 100) return setError('La tolérance est un pourcentage entier de 0 à 100.')
     if (q == null || q < 1 || q > 10) return setError('Le nombre de devis va de 1 à 10.')
     setError(null)
@@ -33,10 +33,10 @@ function SettingsForm({ settings, onDone }: { settings: PurchasingSettings; onDo
 
   return (
     <form noValidate aria-label="Régler les achats" className="max-w-xl space-y-3 rounded-sm border border-slate-200 p-4" onSubmit={(e) => { e.preventDefault(); send() }}>
-      <TextField label="Deux accords à partir de (FCFA)" inputMode="numeric" value={threshold} disabled={save.isPending} onChange={(e) => setThreshold(numberInput(e.target.value))} />
+      <TextField label="Montant à partir duquel on contrôle plus (FCFA)" inputMode="numeric" value={threshold} disabled={save.isPending} onChange={(e) => setThreshold(numberInput(e.target.value))} />
       <TextField label="Dépassement toléré à la commande (%)" inputMode="numeric" value={tolerance} disabled={save.isPending} onChange={(e) => setTolerance(numberInput(e.target.value))} />
       <TextField label="Nombre de devis à comparer" inputMode="numeric" value={quotes} disabled={save.isPending} onChange={(e) => setQuotes(numberInput(e.target.value))} />
-      <p className="text-xs text-slate-600">Pour les deux accords, le nouveau seuil vaut pour les demandes envoyées ou modifiées après ce réglage. Pour les devis à comparer et la tolérance, le réglage vaut tout de suite, pour toutes les commandes à venir.</p>
+      <p className="text-xs text-slate-600">Ce montant décide des devis à comparer, mais aussi de l’accord du directeur sur certaines factures et sur les paiements au personnel. Les factures déjà saisies gardent l’ancien montant ; pour le reste, le réglage vaut tout de suite.</p>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>{save.isPending ? 'Enregistrement…' : 'Enregistrer'}</Button>
@@ -60,16 +60,20 @@ export function PurchasingRulesPage() {
           {!editing && (
             <dl className="space-y-3 text-sm">
               <div>
-                <dt className="font-semibold">Deux accords à partir de {formatFcfa(s.highValueThreshold)}</dt>
-                <dd>En dessous, l’accord du directeur financier ou du directeur suffit. À partir de ce montant, il faut les deux. Personne ne valide sa propre demande : celle du directeur vaut son accord, et le directeur financier doit toujours la valider.</dd>
+                <dt className="font-semibold">Un avis motivé, puis l’accord du directeur, quel que soit le montant</dt>
+                <dd>Le médecin-chef donne son avis sur les articles médicaux, le directeur financier sur les articles non médicaux. Ensuite le directeur approuve l’achat, ou non. Personne ne donne un avis sur sa propre demande.</dd>
               </div>
               <div>
                 <dt className="font-semibold">Dépassement toléré : {s.orderTolerancePercent} %</dt>
-                <dd>Si la commande dépasse le montant validé de plus que cela, elle doit être validée à nouveau. La tolérance ne permet jamais d’atteindre le montant qui demande deux accords.</dd>
+                <dd>Si la commande dépasse le montant approuvé de plus que cela, il faut un nouvel accord : celui du directeur financier et celui du directeur.</dd>
               </div>
               <div>
-                <dt className="font-semibold">{s.quotesRequired} devis à comparer à partir du même montant</dt>
+                <dt className="font-semibold">{s.quotesRequired} devis à comparer à partir de {formatFcfa(s.highValueThreshold)}</dt>
                 <dd>S’il y en a moins, le responsable des achats doit écrire pourquoi.</dd>
+              </div>
+              <div>
+                <dt className="font-semibold">Le même montant, {formatFcfa(s.highValueThreshold)}, sert aux factures et aux paiements</dt>
+                <dd>À partir de ce montant, le directeur donne aussi son accord sur une facture qui dépasse sa commande ou n’en a pas, et sur un paiement au personnel par virement, chèque ou Mobile Money.</dd>
               </div>
             </dl>
           )}

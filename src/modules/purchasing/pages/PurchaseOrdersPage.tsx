@@ -49,7 +49,7 @@ export function PurchaseOrdersPage() {
           {view === 'ALL' && <SelectField label="Commandées depuis" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />}
           <TextField label="Chercher" type="search" className="w-64" value={search} placeholder="n° BC, fournisseur, demande" onChange={(e) => setSearch(e.target.value)} />
         </div>
-        {canOrder && <p className="text-xs text-slate-600">Une commande se passe depuis une demande validée : ouvrez la demande, puis « Passer une commande ».</p>}
+        {canOrder && <p className="text-xs text-slate-600">Une commande se passe depuis une demande approuvée : ouvrez la demande, puis « Passer une commande ».</p>}
         {list.isPending ? <p className="text-slate-600">Chargement…</p>
           : list.isError ? <ErrorText>{list.error.message}</ErrorText>
             : !rows || rows.length === 0 ? <p className="text-slate-600">{q ? 'Aucune commande trouvée dans cette liste.' : EMPTY[view]}</p>

@@ -38,11 +38,9 @@ begin
   v_req := public.price_purchase_request(v_req.id, (select jsonb_agg(jsonb_build_object('item_id', i.id, 'estimated_unit_price', ceil(v_total::numeric / p_qty)))
     from public.purchase_request_items i where i.purchase_request_id = v_req.id), v_req.updated_at);
   perform pg_temp.login(9);
-  v_req := public.decide_purchase_request(v_req.id, 'APPROVED', null, v_req.updated_at);
-  if v_req.status = 'SUBMITTED' then
-    perform pg_temp.login(12);
-    perform public.decide_purchase_request(v_req.id, 'APPROVED', null, v_req.updated_at);
-  end if;
+  perform public.advise_purchase_request(v_req.id, 'FAVORABLE', 'Utile', v_req.round);
+  perform pg_temp.login(12);
+  perform public.decide_purchase_request(v_req.id, 'APPROVED', null, (select r.updated_at from public.purchase_requests r where r.id = v_req.id));
   perform pg_temp.login(20);
   perform public.create_purchase_order(v_req.id, pg_temp.sup('Papeterie'), jsonb_build_array(jsonb_build_object(
     'request_item_id', (select id from public.purchase_request_items where purchase_request_id = v_req.id), 'quantity', p_qty, 'unit_price', p_price, 'tax_rate', 18)),

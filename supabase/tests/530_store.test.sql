@@ -68,7 +68,7 @@ grant execute on function pg_temp.v(text) to authenticated;
 -- Droits ----------------------------------------------------------------------------------
 select is((select array_agg(p.code::text order by p.code) from public.role_permissions rp join public.roles r on r.id = rp.role_id
            join public.permissions p on p.id = rp.permission_id where r.code = 'MAGASINIER'),
-          array['hr.self', 'store.issue', 'store.manage_catalog', 'store.manage_stock', 'store.receive', 'store.view'], 'droits du magasinier');
+          array['hr.self', 'purchasing.request', 'store.issue', 'store.manage_catalog', 'store.manage_stock', 'store.receive', 'store.view'], 'droits du magasinier');
 select is((select count(*)::int from public.role_permissions rp join public.permissions p on p.id = rp.permission_id where p.code = 'store.request'),
           21, 'tous les profils actifs demandent au magasin, sauf le magasinier');
 select is((select count(*)::int from public.store_items where kind = 'MEDICAL'), (select count(*)::int from public.pharmacy_products),

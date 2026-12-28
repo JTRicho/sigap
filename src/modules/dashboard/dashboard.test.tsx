@@ -118,7 +118,7 @@ describe('DashboardPanel', () => {
       chart: { key: 'billed_collected_by_month', points: [{ label: '2026-11-01', values: [900, 700] }, { label: '2026-12-01', values: [500, 0] }] },
     }))
     show()
-    const purchases = await screen.findByRole('link', { name: /Achats à valider/ })
+    const purchases = await screen.findByRole('link', { name: /Achats qui attendent votre avis ou votre accord/ })
     expect(purchases).toHaveAttribute('href', '/achats/commandes')
     expect(purchases).toHaveTextContent(/dont 1 urgente.*1 commande · 2 factures/)
     expect(screen.getByRole('link', { name: /Paiements à signer/ })).toHaveAttribute('href', '/tresorerie/paiements')
