@@ -60,8 +60,8 @@ select is(
    where p.code = 'billing.manage_prices'),
   array['COMPTABLE', 'DIRECTEUR', 'DIRECTEUR_FINANCIER'],
   'billing.manage_prices : les mêmes trois rôles');
-select is((pg_temp.svc('PANS')).insured_price, 2500, 'tarif assuré de démonstration du pansement');
-select is((pg_temp.svc('CHIR-CESAR')).insured_price, (pg_temp.svc('CHIR-CESAR')).unit_price,
+select is((pg_temp.svc('PA-SIM')).insured_price, 2500, 'tarif assuré de démonstration du pansement');
+select is((pg_temp.svc('CH-CES')).insured_price, (pg_temp.svc('CH-CES')).unit_price,
           'sans tarif assuré fourni, il vaut le tarif non assuré');
 insert into public.service_catalog (organization_id, code, name, category, unit_price)
 values ('00000000-0000-4000-8000-000000000001', 'TEST-DEF', 'Acte de test', 'OTHER', 1234);
@@ -292,30 +292,30 @@ select throws_ok($$insert into public.insurers (organization_id, code, name)
 
 -- Catalogue : tarif assuré et historique ------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001011');  -- comptable
-select lives_ok($$select public.save_catalog_item((pg_temp.svc('INJ')).id, 'INJ', 'Injection', 'NURSING', 1200, 0, true,
-                                                  (pg_temp.svc('INJ')).updated_at, 1800)$$,
+select lives_ok($$select public.save_catalog_item((pg_temp.svc('IN-INJ')).id, 'IN-INJ', 'Injection', 'NURSING', 1200, 0, true,
+                                                  (pg_temp.svc('IN-INJ')).updated_at, 1800)$$,
                 'le comptable modifie les deux tarifs');
-select is(array[(pg_temp.svc('INJ')).unit_price, (pg_temp.svc('INJ')).insured_price], array[1200, 1800],
+select is(array[(pg_temp.svc('IN-INJ')).unit_price, (pg_temp.svc('IN-INJ')).insured_price], array[1200, 1800],
           'tarif non assuré et tarif assuré enregistrés');
-select lives_ok($$select public.save_catalog_item((pg_temp.svc('INJ')).id, 'INJ', 'Injection', 'NURSING', 1300, 0, true,
-                                                  (pg_temp.svc('INJ')).updated_at)$$,
+select lives_ok($$select public.save_catalog_item((pg_temp.svc('IN-INJ')).id, 'IN-INJ', 'Injection', 'NURSING', 1300, 0, true,
+                                                  (pg_temp.svc('IN-INJ')).updated_at)$$,
                 'ancien écran (sans tarif assuré)');
-select is((pg_temp.svc('INJ')).insured_price, 1800, 'sans tarif assuré envoyé, il reste inchangé');
-select throws_ok($$select public.save_catalog_item((pg_temp.svc('INJ')).id, 'INJ', 'Injection', 'NURSING', 1300, 0, true,
-                                                   (pg_temp.svc('INJ')).updated_at, -5)$$,
+select is((pg_temp.svc('IN-INJ')).insured_price, 1800, 'sans tarif assuré envoyé, il reste inchangé');
+select throws_ok($$select public.save_catalog_item((pg_temp.svc('IN-INJ')).id, 'IN-INJ', 'Injection', 'NURSING', 1300, 0, true,
+                                                   (pg_temp.svc('IN-INJ')).updated_at, -5)$$,
                  '22023', 'Tarif assuré invalide (0 à 100 000 000 FCFA).', 'tarif assuré négatif refusé');
-select is((select array_agg(h.user_name order by h.occurred_at) from public.catalog_item_history((pg_temp.svc('INJ')).id) h
-           where h.action = 'UPDATE'), array['Système', 'Marc Comptable', 'Marc Comptable'],
-          'historique des prix : qui a modifié (le seed, puis le comptable deux fois)');
+select is((select array_agg(h.user_name order by h.occurred_at) from public.catalog_item_history((pg_temp.svc('IN-INJ')).id) h
+           where h.action = 'UPDATE'), array['Système', 'Système', 'Marc Comptable', 'Marc Comptable'],
+          'historique des prix : qui a modifié (le seed, tarif et famille, puis le comptable deux fois)');
 select ok((select h.old_values ->> 'insured_price' = '1500' and h.new_values ->> 'insured_price' = '1800'
-           from public.catalog_item_history((pg_temp.svc('INJ')).id) h
+           from public.catalog_item_history((pg_temp.svc('IN-INJ')).id) h
            where 'insured_price' = any (h.changed_fields) and h.user_name = 'Marc Comptable'),
           'historique des prix : valeur avant et après');
 select ok((select count(*) = 1 from public.insurer_history((pg_temp.ins('NEW-1')).id) h
            where h.table_name = 'insurer_default_rates' and h.action = 'DELETE'),
           'historique de l''assureur : taux retiré');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');  -- caissier
-select throws_ok($$select * from public.catalog_item_history((pg_temp.svc('INJ')).id)$$, '42501', null,
+select throws_ok($$select * from public.catalog_item_history((pg_temp.svc('IN-INJ')).id)$$, '42501', null,
                  'le caissier ne voit pas l''historique des prix');
 select throws_ok($$select * from public.insurer_history((pg_temp.ins('ASD')).id)$$, '42501', null,
                  'ni celui des assureurs');
@@ -334,7 +334,7 @@ select is(app.applicable_patient_insurance(pg_temp.pid('KPADONOU'), current_date
 -- Historique lisible avec audit.view seul (administrateur système, affecté à toute l'organisation).
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-8000-000000001001');
-select ok((select count(*) > 0 from public.catalog_item_history((pg_temp.svc('INJ')).id)),
+select ok((select count(*) > 0 from public.catalog_item_history((pg_temp.svc('IN-INJ')).id)),
           'avec audit.view seul, on lit l''historique des prix');
 select ok((select count(*) > 0 from public.insurer_history((pg_temp.ins('ASD')).id)), 'et celui des assureurs');
 

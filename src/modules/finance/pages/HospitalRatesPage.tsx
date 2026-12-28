@@ -55,9 +55,9 @@ export function HospitalRatesPage() {
   const rates = useHospitalRates()
   const error = catalog.error ?? rates.error
   const used = new Set(Object.values({ ...rates.data?.rooms, ...rates.data?.cares }))
-  // Un acte ne sert que pour une seule catégorie ; un acte retiré n'est montré que s'il est déjà choisi.
+  // Un acte ne sert que pour une seule catégorie ; un acte désactivé ou sans prix n'est montré que s'il est déjà choisi.
   const optionsFor = (category: string, current: string | undefined) =>
-    (catalog.data ?? []).filter((c) => c.id === current || (c.category === category && c.is_active && !used.has(c.id)))
+    (catalog.data ?? []).filter((c) => c.id === current || (c.category === category && c.is_active && !c.price_to_set && !used.has(c.id)))
   return (
     <ModulePage color="finance" title="Finances" icon="shield-check" actions={<FinanceTabs />}>
       <div className="max-w-4xl space-y-6">

@@ -39,6 +39,10 @@ vi.mock('./services/financeService', async (importOriginal) => {
     listFullCatalog: vi.fn(),
     saveCatalogItem: vi.fn(),
     catalogItemHistory: vi.fn(),
+    listServiceFamilies: vi.fn(async () => []),
+    listServiceUses: vi.fn(async () => new Map()),
+    saveServicePrices: vi.fn(),
+    setServicesActive: vi.fn(),
     listInsurers: vi.fn(),
     saveInsurer: vi.fn(),
     insurerHistory: vi.fn(),
@@ -109,7 +113,7 @@ const PAYMENTS: SessionPayment[] = [
 
 function item(id: string, code: string, name: string, price: number, active = true): CatalogItem {
   return { id, organization_id: 'o1', code, name, category: 'CONSULTATION', unit_price: price, insured_price: price, tax_rate: 0,
-           is_active: active, created_at: '', created_by: null, updated_at: `2026-12-13T08:00:00.00000${id.length}Z`, updated_by: null }
+           is_active: active, family_code: null, price_to_set: false, created_at: '', created_by: null, updated_at: `2026-12-13T08:00:00.00000${id.length}Z`, updated_by: null }
 }
 
 function loginAs(user: UserContext) {
@@ -359,18 +363,18 @@ describe('détails', () => {
 describe('catalogue des prix', () => {
   it('modifie un prix en envoyant la version lue', async () => {
     loginAs(DF)
-    const cons = item('c1', 'CONS-GEN', 'Consultation générale', 5000)
+    const cons = item('c1', 'CO-GEN', 'Consultation générale', 5000)
     service.listFullCatalog.mockResolvedValue([cons, item('c22', 'OLD', 'Ancien acte', 100, false)])
     service.saveCatalogItem.mockResolvedValue({ ...cons, unit_price: 6000 })
     renderAt('/finances/catalogue')
-    expect(await screen.findByText('retiré')).toBeInTheDocument()
+    expect(await screen.findByText('désactivée')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Modifier Consultation générale' }))
     const price = screen.getByLabelText('Prix non assuré (FCFA)')
     await userEvent.clear(price)
     await userEvent.type(price, '6 000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'c1', code: 'CONS-GEN', unitPrice: 6000, taxRate: 0, isActive: true, expectedUpdatedAt: cons.updated_at,
+      id: 'c1', code: 'CO-GEN', unitPrice: 6000, taxRate: 0, isActive: true, expectedUpdatedAt: cons.updated_at,
     })))
     expect(await screen.findByText('« Consultation générale » enregistré.')).toBeInTheDocument()
   })
@@ -396,7 +400,7 @@ describe('catalogue des prix', () => {
 
   it('modifié par quelqu’un d’autre : garde la saisie, montre la version à jour, puis réessaie', async () => {
     loginAs(DF)
-    const cons = item('c1', 'CONS-GEN', 'Consultation générale', 5000)
+    const cons = item('c1', 'CO-GEN', 'Consultation générale', 5000)
     const newer = { ...cons, unit_price: 5500, updated_at: '2026-12-13T09:00:00.000001Z' }
     service.listFullCatalog.mockResolvedValueOnce([cons]).mockResolvedValue([newer])
     service.saveCatalogItem
@@ -418,9 +422,9 @@ describe('catalogue des prix', () => {
 
   it('accepte un taux avec virgule et refuse un taux invalide', async () => {
     loginAs(DF)
-    const cons = item('c1', 'CONS-GEN', 'Consultation générale', 5000)
+    const cons = item('c1', 'CO-GEN', 'Consultation générale', 5000)
     service.listFullCatalog.mockResolvedValue([cons])
-    service.saveCatalogItem.mockResolvedValue({ ...cons, tax_rate: 18.5, is_active: false })
+    service.saveCatalogItem.mockResolvedValue({ ...cons, tax_rate: 18.5 })
     renderAt('/finances/catalogue')
     await userEvent.click(await screen.findByRole('button', { name: 'Modifier Consultation générale' }))
     const rate = screen.getByLabelText('Taxe (%)')
@@ -430,10 +434,9 @@ describe('catalogue des prix', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('taux de taxe')
     await userEvent.clear(rate)
     await userEvent.type(rate, '18,5')
-    await userEvent.click(screen.getByLabelText(/Proposé à la caisse/))
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({
-      taxRate: 18.5, isActive: false,
+      taxRate: 18.5, isActive: true,
     })))
   })
 })
@@ -441,7 +444,7 @@ describe('catalogue des prix', () => {
 describe('catalogue : tarif assuré et historique', () => {
   it('enregistre les deux prix ; prix assuré vide = même prix', async () => {
     loginAs(DF)
-    const cons = item('c1', 'CONS-GEN', 'Consultation générale', 5000)
+    const cons = item('c1', 'CO-GEN', 'Consultation générale', 5000)
     service.listFullCatalog.mockResolvedValue([{ ...cons, insured_price: 4000 }])
     service.saveCatalogItem.mockResolvedValue(cons)
     renderAt('/finances/catalogue')
@@ -460,7 +463,7 @@ describe('catalogue : tarif assuré et historique', () => {
 
   it('montre qui a changé un prix, quand, avant et après', async () => {
     loginAs(DF)
-    service.listFullCatalog.mockResolvedValue([item('c1', 'CONS-GEN', 'Consultation générale', 5000)])
+    service.listFullCatalog.mockResolvedValue([item('c1', 'CO-GEN', 'Consultation générale', 5000)])
     service.catalogItemHistory.mockResolvedValue([
       { occurred_at: '2026-12-16T09:15:00Z', action: 'UPDATE', user_name: 'Directeur Finances', changed_fields: ['insured_price'],
         old_values: { insured_price: 5000 }, new_values: { insured_price: 4000 } },
@@ -471,6 +474,179 @@ describe('catalogue : tarif assuré et historique', () => {
     expect(await within(box).findByText(/Prix assuré : 5\u202f?\s?000 FCFA → 4\u202f?\s?000 FCFA/)).toBeInTheDocument()
     expect(within(box).getByText('Directeur Finances')).toBeInTheDocument()
     expect(service.catalogItemHistory).toHaveBeenCalledWith('c1')
+  })
+})
+
+describe('catalogue : catégories, prix en lot, désactivation', () => {
+  const FAMILIES = [
+    { code: '01-03', name: 'Pédiatrie', group_code: '01', group_name: 'Consultations' },
+    { code: '07-02', name: 'Échographie', group_code: '07', group_name: 'Imagerie' },
+  ]
+  const PED = { ...item('p1', 'CO-PED', 'Consultation pédiatrique', 0), family_code: '01-03', price_to_set: true }
+  const VAC = { ...item('p2', 'CO-VAC', 'Conseil vaccinal', 3000), family_code: '01-03' }
+  const PEL = { ...item('e1', 'EC-PEL', 'Échographie pelvienne', 15000), family_code: '07-02', category: 'IMAGING' }
+  const CHIEF: UserContext = { ...DF, userId: 'u-chef', roleLabels: ['Médecin-chef'], permissions: ['billing.toggle_services'] }
+
+  beforeEach(() => {
+    service.listServiceFamilies.mockResolvedValue(FAMILIES)
+    service.listFullCatalog.mockResolvedValue([PED, VAC, PEL])
+    service.listServiceUses.mockResolvedValue(new Map([['p1', 'types de venue de l’accueil']]))
+  })
+
+  it('range par catégorie et par famille, repliées, et trouve sans les accents', async () => {
+    loginAs(DF)
+    renderAt('/finances/catalogue')
+    const group = await screen.findByRole('button', { name: /^Consultations 2 prestations · 1 prix à fixer/ })
+    expect(screen.queryByText('CO-PED')).not.toBeInTheDocument()
+    await userEvent.click(group)
+    const family = screen.getByRole('region', { name: 'Pédiatrie' })
+    expect(within(family).getByText('CO-PED')).toBeInTheDocument()
+    expect(within(family).getByText('prix à fixer')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Rechercher une prestation'), 'echographie pel')
+    expect(await screen.findByText('1 prestation trouvée.')).toBeInTheDocument()
+    expect(screen.getByText('EC-PEL')).toBeInTheDocument()
+    expect(screen.queryByText('CO-PED')).not.toBeInTheDocument()
+  })
+
+  it('saisit les prix d’une famille : seules les lignes remplies partent, assuré vide = même prix', async () => {
+    loginAs(DF)
+    service.saveServicePrices.mockResolvedValue(1)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Saisir les prix de Pédiatrie' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Aucun prix n’a changé.')
+    await userEvent.type(screen.getByLabelText('Prix assuré de Consultation pédiatrique'), '4000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('le prix non assuré est obligatoire')
+    await userEvent.clear(screen.getByLabelText('Prix assuré de Consultation pédiatrique'))
+    await userEvent.type(screen.getByLabelText('Prix non assuré de Consultation pédiatrique'), '5 000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
+    await waitFor(() => expect(service.saveServicePrices).toHaveBeenCalledWith([
+      { id: 'p1', unitPrice: 5000, insuredPrice: 5000, expectedUpdatedAt: PED.updated_at },
+    ]))
+    expect(await screen.findByText('1 prix enregistré dans « Pédiatrie ».')).toBeInTheDocument()
+  })
+
+  it('prix changé entre-temps : garde la saisie, montre la nouvelle valeur et réessaie avec sa version', async () => {
+    loginAs(DF)
+    const newer = { ...VAC, unit_price: 3500, insured_price: 3500, updated_at: '2026-12-13T09:00:00.000001Z' }
+    service.listFullCatalog.mockResolvedValueOnce([PED, VAC, PEL]).mockResolvedValue([PED, newer, PEL])
+    service.saveServicePrices.mockRejectedValueOnce(new ServiceError('La prestation « Conseil vaccinal » a été modifiée entre-temps.', '40001')).mockResolvedValue(1)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Saisir les prix de Pédiatrie' }))
+    const price = screen.getByLabelText('Prix non assuré de Conseil vaccinal')
+    await userEvent.clear(price)
+    await userEvent.type(price, '4000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
+    expect(await screen.findByText(/Modifiée entre-temps : 3\s500 FCFA/)).toBeInTheDocument()
+    expect(price).toHaveValue('4000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
+    await waitFor(() => expect(service.saveServicePrices).toHaveBeenLastCalledWith([
+      { id: 'p2', unitPrice: 4000, insuredPrice: 3500, expectedUpdatedAt: newer.updated_at },
+    ]))
+    expect(service.saveServicePrices.mock.calls[0][0]).toEqual([{ id: 'p2', unitPrice: 4000, insuredPrice: 3000, expectedUpdatedAt: VAC.updated_at }])
+  })
+
+  it('le catalogue relu pendant une modification ne cache pas le changement de prix d’un autre', async () => {
+    loginAs(DF)
+    const newer = { ...VAC, unit_price: 6000, insured_price: 6000, updated_at: '2026-12-13T09:00:00.000001Z' }
+    service.listFullCatalog.mockResolvedValueOnce([PED, VAC, PEL]).mockResolvedValue([PED, newer, PEL])
+    service.saveServicePrices.mockResolvedValue(1)
+    service.saveCatalogItem.mockRejectedValueOnce(new ServiceError('Cet acte a été modifié entre-temps.', '40001')).mockResolvedValue(newer)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Modifier Conseil vaccinal' }))
+    await userEvent.type(screen.getByLabelText('Libellé'), ' annuel')
+    // Un enregistrement ailleurs dans la page relit la liste.
+    await userEvent.click(screen.getByRole('button', { name: 'Saisir les prix de Pédiatrie' }))
+    await userEvent.type(screen.getByLabelText('Prix non assuré de Consultation pédiatrique'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
+    await screen.findByText(/1 prix enregistré/)
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({ unitPrice: 3000, expectedUpdatedAt: VAC.updated_at })))
+    expect(await screen.findByText(/modifié par quelqu’un d’autre/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Prix non assuré (FCFA)')).toHaveValue('6000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenLastCalledWith(expect.objectContaining({
+      name: 'Conseil vaccinal annuel', unitPrice: 6000, insuredPrice: 6000, expectedUpdatedAt: newer.updated_at,
+    })))
+  })
+
+  it('ne perd pas des prix commencés en ouvrant une autre famille', async () => {
+    loginAs(DF)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Imagerie/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Saisir les prix de Pédiatrie' }))
+    await userEvent.type(screen.getByLabelText('Prix non assuré de Consultation pédiatrique'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Saisir les prix de Échographie' }))
+    expect(await screen.findByText(/Des prix sont en cours de saisie dans « Pédiatrie »/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Prix non assuré de Consultation pédiatrique')).toHaveValue('5000')
+  })
+
+  it('famille en partie désactivée : tout activer et tout désactiver, chacun pour ce qui change', async () => {
+    loginAs({ ...DF, permissions: [...DF.permissions, 'billing.toggle_services'] })
+    service.listFullCatalog.mockResolvedValue([{ ...PED, is_active: false }, VAC, PEL])
+    service.setServicesActive.mockRejectedValue(new ServiceError('Refus de la base.', '42501'))
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    expect(screen.getByRole('button', { name: 'Désactiver la famille Pédiatrie' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Activer la famille Pédiatrie' }))
+    const box = await screen.findByRole('dialog')
+    await userEvent.click(within(box).getByRole('button', { name: 'Activer' }))
+    await waitFor(() => expect(service.setServicesActive).toHaveBeenCalledWith(['p1'], true))
+    expect(await within(box).findByRole('alert')).toHaveTextContent('Refus de la base.')
+  })
+
+  it('modifie une prestation sans fixer son prix', async () => {
+    loginAs(DF)
+    service.saveCatalogItem.mockResolvedValue(PED)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Modifier Consultation pédiatrique' }))
+    expect(screen.getByLabelText('Famille')).toHaveValue('01-03')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'p1', unitPrice: null, insuredPrice: null, familyCode: '01-03',
+    })))
+    expect(await screen.findByText(/Son prix reste à fixer/)).toBeInTheDocument()
+  })
+
+  it('le médecin-chef désactive une prestation après avertissement, sans voir les prix', async () => {
+    loginAs(CHIEF)
+    service.setServicesActive.mockResolvedValue(1)
+    renderAt('/finances')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    expect(screen.queryByText(/FCFA/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Saisir les prix|Modifier|Ajouter un acte|Historique/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Désactiver Consultation pédiatrique' }))
+    const box = await screen.findByRole('dialog')
+    expect(await within(box).findByText(/types de venue de l’accueil/)).toBeInTheDocument()
+    expect(service.setServicesActive).not.toHaveBeenCalled()
+    await userEvent.click(within(box).getByRole('button', { name: 'Désactiver' }))
+    await waitFor(() => expect(service.setServicesActive).toHaveBeenCalledWith(['p1'], false))
+    expect(await screen.findByText('« Consultation pédiatrique » est désactivée.')).toBeInTheDocument()
+  })
+
+  it('désactive toute une catégorie', async () => {
+    loginAs({ ...DF, permissions: [...DF.permissions, 'billing.toggle_services'] })
+    service.setServicesActive.mockResolvedValue(2)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: 'Désactiver la catégorie Consultations' }))
+    const box = await screen.findByRole('dialog', { name: 'Désactiver 2 prestations' })
+    await waitFor(() => expect(within(box).getByRole('button', { name: 'Désactiver' })).toBeEnabled())
+    await userEvent.click(within(box).getByRole('button', { name: 'Désactiver' }))
+    await waitFor(() => expect(service.setServicesActive).toHaveBeenCalledWith(['p1', 'p2'], false))
+  })
+
+  it('le comptable fixe les prix mais ne désactive pas', async () => {
+    loginAs({ ...COMPTABLE, permissions: ['billing.manage_prices'] })
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    expect(screen.getByRole('button', { name: 'Modifier Conseil vaccinal' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /ésactiver/ })).not.toBeInTheDocument()
   })
 })
 
@@ -597,7 +773,7 @@ describe('assureurs', () => {
 
 describe('prix de l’hospitalisation', () => {
   const NIGHT = { ...item('n1', 'NUIT-COM', 'Nuit en salle commune', 5000), category: 'HOSPITALIZATION' }
-  const NIGHT_VIP = { ...item('n2', 'NUIT-VIP', 'Nuit VIP', 40000), category: 'HOSPITALIZATION' }
+  const NIGHT_VIP = { ...item('n2', 'HO-VIP', 'Nuit VIP', 40000), category: 'HOSPITALIZATION' }
   const DRESSING = { ...item('n3', 'PANS', 'Pansement simple', 1500), category: 'NURSING' }
 
   it('choisit l’acte d’un soin sans prix, parmi les soins seulement', async () => {
@@ -691,8 +867,8 @@ describe('types de venue', () => {
   const visitTypes = vi.mocked(visitTypesService)
   beforeEach(() => {
     cash.listCatalog.mockResolvedValue([
-      item('c1', 'CONS-GEN', 'Consultation générale', 5000),
-      item('c2', 'CONS-PED', 'Consultation pédiatrique', 8000),
+      item('c1', 'CO-GEN', 'Consultation générale', 5000),
+      item('c2', 'CO-PED', 'Consultation pédiatrique', 8000),
       { ...item('c3', 'NFS', 'Numération', 4000), category: 'LAB' },
     ])
     visitTypes.listVisitTypeSettings.mockResolvedValue([{

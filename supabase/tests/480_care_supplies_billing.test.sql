@@ -102,7 +102,7 @@ select throws_ok($$select public.bill_care_supplies((pg_temp.req()).id, pg_temp.
                  'Aucun article chiffré à encaisser sur cette demande.', 'pas de deuxième facture');
 -- Un identifiant d'encaissement déjà servi pour une autre facture ne marque pas les articles payés.
 select lives_ok($$select public.create_invoice_and_pay((select id from public.patients where last_name = 'ADJOVI'), pg_temp.fac(),
-      jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'INJ'))),
+      jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'IN-INJ'))),
       pg_temp.mid('CASH'), null, 1000, p_request_id => 'c0000000-0000-4000-8000-0000000004ff')$$, 'autre facture');
 select throws_ok($$select public.bill_care_supplies((pg_temp.req()).id, pg_temp.mid('CASH'), null, null, null,
                                                    'c0000000-0000-4000-8000-0000000004ff')$$, '22023',

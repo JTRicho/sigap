@@ -66,8 +66,8 @@ grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.room(t
 
 select is((select array_agg(f.delivery_mode || f.baby_count || '=' || c.code order by f.delivery_mode, f.baby_count)::text[]
            from public.delivery_forfaits f join public.service_catalog c on c.id = f.service_catalog_id),
-          array['ASSISTED1=ACC-VBA', 'ASSISTED2=ACC-VBA-2', 'ASSISTED3=ACC-VBA-3', 'CESAREAN2=ACC-CES-2', 'CESAREAN3=ACC-CES-3',
-                'VAGINAL1=ACC-VB', 'VAGINAL2=ACC-VB-2', 'VAGINAL3=ACC-VB-3'],
+          array['ASSISTED1=AC-VBA', 'ASSISTED2=AC-VBA2', 'ASSISTED3=AC-VBA3', 'CESAREAN2=AC-CES2', 'CESAREAN3=AC-CES3',
+                'VAGINAL1=AC-VB', 'VAGINAL2=AC-VB2', 'VAGINAL3=AC-VB3'],
           'un prix par mode et nombre d''enfants ; césarienne : complément à partir de 2 enfants');
 
 insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
@@ -148,7 +148,7 @@ select throws_ok($$select public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.
 select lives_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$, 'session ouverte');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('ACC-VB'))), pg_temp.mid('CASH'), null, 35000)$$,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('AC-VB'))), pg_temp.mid('CASH'), null, 35000)$$,
   '22023', 'Un forfait d''accouchement se facture depuis l''accouchement (liste « Forfaits d''accouchement à facturer » de la caisse).',
   'un forfait d''accouchement ne se facture pas à la main');
 select throws_ok($$select public.bill_delivery(pg_temp.did('ADJOVI'), pg_temp.mid('CASH'), 35000)$$, '22023',
@@ -221,7 +221,7 @@ select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select lives_ok($$select public.cancel_invoice((pg_temp.inv('HOUNKPÈ')).id, 'Erreur de patiente')$$,
                 'le directeur financier annule la facture du forfait');
 select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, c.category, c.unit_price, 0, false, c.updated_at)
-                  from public.service_catalog c where c.code = 'ACC-VB'$$, 'forfait voie basse désactivé');
+                  from public.service_catalog c where c.code = 'AC-VB'$$, 'forfait voie basse désactivé');
 select pg_temp.login('00000000-0000-4000-8000-000000001008');
 select is(public.delivery_billing(pg_temp.did('HOUNKPÈ')) ->> 'status', 'NOT_BILLED',
           'facture annulée : forfait de nouveau à facturer');
@@ -237,12 +237,12 @@ select throws_ok($$select public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.
                  'forfait désactivé : message clair');
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, 'PROCEDURE', c.unit_price, 0, true, c.updated_at)
-                  from public.service_catalog c where c.code = 'ACC-VB'$$,
+                  from public.service_catalog c where c.code = 'AC-VB'$$,
                 'forfait réactivé (et rangé dans une autre catégorie)');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('ACC-VB'))), pg_temp.mid('CASH'), null, 35000)$$,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('AC-VB'))), pg_temp.mid('CASH'), null, 35000)$$,
   '22023', 'Un forfait d''accouchement se facture depuis l''accouchement (liste « Forfaits d''accouchement à facturer » de la caisse).',
   'toujours interdit à la main, quelle que soit sa catégorie');
 select lives_ok($$select public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.mid('CASH'), 35000)$$,
@@ -253,11 +253,11 @@ select is((select count(*)::int from public.invoices where delivery_id = pg_temp
 -- Catalogue : un forfait d'accouchement ne devient pas un forfait du bloc --------------
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select throws_ok($$select public.save_catalog_item(c.id, c.code, c.name, 'SURGERY', c.unit_price, 0, true, c.updated_at)
-                   from public.service_catalog c where c.code = 'ACC-VBA'$$, '22023',
+                   from public.service_catalog c where c.code = 'AC-VBA'$$, '22023',
                  'Ce forfait d''accouchement ne peut pas être rangé dans le bloc opératoire.',
                  'un forfait d''accouchement ne passe pas dans la catégorie du bloc');
 reset role;
-select throws_ok($$update public.delivery_forfaits set service_catalog_id = (select id from public.service_catalog where code = 'CHIR-CESAR')
+select throws_ok($$update public.delivery_forfaits set service_catalog_id = (select id from public.service_catalog where code = 'CH-CES')
                    where delivery_mode = 'VAGINAL'$$, '22023', 'Un forfait du bloc ne peut pas servir de forfait d''accouchement.',
                  'un forfait du bloc ne sert pas de forfait d''accouchement');
 set local role authenticated;

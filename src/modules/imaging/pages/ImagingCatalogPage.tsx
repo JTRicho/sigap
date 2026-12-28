@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { formatFcfa } from '@/modules/cash/components/money'
+import { formatServicePrice } from '@/modules/cash/components/money'
 import { ExamForm } from '../components/ExamForm'
 import { MODALITY_LABELS, MODALITY_ORDER } from '../components/imagingDisplay'
 import { useImagingCatalog } from '../hooks/useImaging'
@@ -61,7 +61,7 @@ export function ImagingCatalogPage() {
                           )}
                         </td>
                         <td className="py-1.5 pr-3 text-right font-mono">
-                          {e.service ? formatFcfa(Math.round((e.service.unit_price * (100 + e.service.tax_rate)) / 100)) : '—'}
+                          {e.service ? formatServicePrice(e.service) : '—'}
                           {e.service && !e.service.is_active && <span className="block text-xs text-amber-900">acte désactivé</span>}
                         </td>
                         <td className="py-1.5 pr-3">{e.report_findings ? 'Oui' : 'Non'}</td>

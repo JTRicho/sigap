@@ -1,8 +1,9 @@
 import { toServiceError } from '@/core/data/serviceError'
+import { readAll } from '@/core/data/readAll'
 import { getSupabase } from '@/core/supabase/client'
 import type { CashSession, CatalogItem, Invoice } from '@/modules/cash/types'
 import type { CareType, RoomType } from '@/modules/hospitalization/types'
-import type { ChangeEntry, Insurer, InsurerReceivable, RenewalAttestation, SessionSummary } from '../types'
+import type { ChangeEntry, Insurer, InsurerReceivable, RenewalAttestation, ServiceFamily, SessionSummary } from '../types'
 
 const SESSION_SELECT = `*,
   cashier:profiles!cash_sessions_cashier_id_fkey(display_name),
@@ -90,13 +91,7 @@ export async function cancelInvoice(invoiceId: string, reason: string): Promise<
 
 /** Tout le catalogue, actes désactivés compris. */
 export async function listFullCatalog(): Promise<CatalogItem[]> {
-  const { data, error } = await getSupabase()
-    .from('service_catalog')
-    .select('*')
-    .order('category')
-    .order('name')
-  if (error) throw toServiceError(error)
-  return data
+  return readAll((from, to) => getSupabase().from('service_catalog').select('*').order('category').order('name').order('id').range(from, to))
 }
 
 export interface CatalogItemInput {
@@ -105,11 +100,14 @@ export interface CatalogItemInput {
   code: string
   name: string
   category: string
-  unitPrice: number
+  /** null : le prix reste à fixer (admis seulement s'il l'était déjà). */
+  unitPrice: number | null
   /** Tarif assuré (FCFA). */
-  insuredPrice: number
+  insuredPrice: number | null
   taxRate: number
   isActive: boolean
+  /** Famille du catalogue (« 01-03 »). */
+  familyCode?: string
   /** Date de modification lue : la base refuse (40001) si l'acte a changé entre-temps. */
   expectedUpdatedAt?: string
 }
@@ -121,14 +119,76 @@ export async function saveCatalogItem(input: CatalogItemInput): Promise<CatalogI
     p_code: input.code,
     p_name: input.name,
     p_category: input.category,
-    p_unit_price: input.unitPrice,
-    p_insured_price: input.insuredPrice,
+    p_unit_price: input.unitPrice as number,
+    p_insured_price: input.insuredPrice ?? undefined,
     p_tax_rate: input.taxRate,
     p_is_active: input.isActive,
     p_expected_updated_at: input.expectedUpdatedAt,
+    p_family_code: input.familyCode,
   })
   if (error) throw toServiceError(error)
   return data
+}
+
+/** Familles de prestations, avec leur catégorie (référentiel commun à toutes les cliniques). */
+export async function listServiceFamilies(): Promise<ServiceFamily[]> {
+  const { data, error } = await getSupabase()
+    .from('service_families')
+    .select('code, name, group_code, group:service_groups(name)')
+    .order('code')
+  if (error) throw toServiceError(error)
+  return data.map(({ group, ...f }) => ({ ...f, group_name: group.name }))
+}
+
+/** Prix d'une prestation saisi dans la liste. */
+export interface ServicePriceInput {
+  id: string
+  unitPrice: number
+  insuredPrice: number
+  expectedUpdatedAt: string
+}
+
+/** Enregistre les prix de plusieurs prestations, tout ou rien (40001 si l'une a changé entre-temps). */
+export async function saveServicePrices(prices: ServicePriceInput[]): Promise<number> {
+  const { data, error } = await getSupabase().rpc('save_service_prices', {
+    p_prices: prices.map((p) => ({ id: p.id, unit_price: p.unitPrice, insured_price: p.insuredPrice, expected_updated_at: p.expectedUpdatedAt })),
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Active ou désactive des prestations ; renvoie combien ont changé. */
+export async function setServicesActive(ids: string[], active: boolean): Promise<number> {
+  const { data, error } = await getSupabase().rpc('set_services_active', { p_service_ids: ids, p_active: active })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** À quoi sert une prestation facturée d'office ou proposée à l'accueil (identifiant → usage). */
+export async function listServiceUses(): Promise<Map<string, string>> {
+  const sb = getSupabase()
+  const [rooms, cares, emergency, deliveries, visits] = await Promise.all([
+    sb.from('room_night_rates').select('service_catalog_id'),
+    sb.from('care_rates').select('service_catalog_id'),
+    sb.from('emergency_rates').select('service_catalog_id'),
+    sb.from('delivery_forfaits').select('service_catalog_id'),
+    sb.from('visit_types').select('service_catalog_id').eq('is_active', true),
+  ])
+  const uses = new Map<string, string>()
+  for (const [result, use] of [
+    [rooms, 'nuits d’hospitalisation'],
+    [cares, 'soins donnés aux patients'],
+    [emergency, 'passages aux urgences'],
+    [deliveries, 'accouchements'],
+    [visits, 'types de venue de l’accueil'],
+  ] as const) {
+    if (result.error) throw toServiceError(result.error)
+    for (const row of result.data) if (row.service_catalog_id) {
+      const known = uses.get(row.service_catalog_id)
+      if (!known?.includes(use)) uses.set(row.service_catalog_id, known ? `${known}, ${use}` : use)
+    }
+  }
+  return uses
 }
 
 /** Historique des prix d'un acte (date, heure, auteur, avant / après). */

@@ -95,20 +95,20 @@ select throws_ok($$select * from public.policy_rates(pg_temp.ins('ASD'), 'POL-20
                  '42501', null, 'le caissier ne consulte pas les polices');
 
 -- n°42 / n°62 : arrondi au franc le plus proche, ligne par ligne ----------------------
--- CONS-GEN 6 000 F × 12,5 % = 750 F ; CONS-CTL 3 500 F × 12,5 % = 437,5 F → 438 F (avant : 437 F).
+-- CO-GEN 6 000 F × 12,5 % = 750 F ; CO-CTL 3 500 F × 12,5 % = 437,5 F → 438 F (avant : 437 F).
 select is((select array[(q ->> 'total_amount')::integer, (q ->> 'insurer_amount')::integer, (q ->> 'patient_amount')::integer]
            from (select public.quote_invoice(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
-                                             pg_temp.items('CONS-GEN,CONS-CTL'))::jsonb as q) x),
+                                             pg_temp.items('CO-GEN,CO-CTL'))::jsonb as q) x),
           array[9500, 1188, 8312], 'devis : 437,5 F arrondi à 438 F pour l''assureur');
 select lives_ok($$select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000)$$,
                 'session de caisse ouverte');
 select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
-                                                       pg_temp.items('CONS-GEN,CONS-CTL'),
+                                                       pg_temp.items('CO-GEN,CO-CTL'),
                                                        (select id from public.payment_methods where code = 'CASH'),
                                                        p_amount_received => 10000, p_expected_total => 9500,
                                                        p_expected_patient_amount => 8312)$$,
                 'facture encaissée pour la part patient arrondie');
-select is(pg_temp.lines(pg_temp.last_invoice('KPADONOU')), 'CONS-GEN:750/5250 CONS-CTL:438/3062',
+select is(pg_temp.lines(pg_temp.last_invoice('KPADONOU')), 'CO-GEN:750/5250 CO-CTL:438/3062',
           'parts figées ligne par ligne, au franc le plus proche');
 
 select * from finish();

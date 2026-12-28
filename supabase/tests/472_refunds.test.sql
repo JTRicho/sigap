@@ -38,8 +38,8 @@ set local role authenticated;
 
 select pg_temp.login(4);
 select pg_temp.open(10000);
-select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), pg_temp.mode('CASH'), null, 5000);
-select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), pg_temp.mode('MTN'), null, null, 'MTN-1');
+select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN'), pg_temp.mode('CASH'), null, 5000);
+select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CO-GEN'), pg_temp.mode('MTN'), null, null, 'MTN-1');
 select pg_temp.login(9);
 select throws_ok($$select public.order_refund((pg_temp.inv('AGOSSOU')).id, 'Erreur')$$, '22023',
   'La caisse de ce paiement est encore ouverte : annulez simplement la facture.', 'caisse encore ouverte : annulation simple');
@@ -69,7 +69,7 @@ select throws_ok($$select public.pay_refund((pg_temp.ref('AGOSSOU')).id, pg_temp
 select pg_temp.open(3000);
 select is((select t ->> 'value' from jsonb_array_elements(public.dashboard(pg_temp.fac()) -> 'tasks') t where t ->> 'key' = 'refunds_to_pay'), '1', 'le caissier le voit à son tableau de bord');
 select throws_like($$select public.pay_refund((pg_temp.ref('AGOSSOU')).id, pg_temp.mode('CASH'), 'Agossou')$$, '%pas assez d''espèces%', 'le tiroir doit suffire');
-select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), pg_temp.mode('CASH'), null, 5000);
+select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN'), pg_temp.mode('CASH'), null, 5000);
 select throws_ok($$select public.pay_refund((pg_temp.ref('AGOSSOU')).id, pg_temp.mode('CASH'), ' ')$$, '22023', null, 'qui reçoit : obligatoire');
 select throws_ok($$select public.pay_refund((pg_temp.ref('AGOSSOU')).id, pg_temp.mode('MTN'), 'Agossou')$$, '22023', null, 'mobile money : référence obligatoire');
 select lives_ok($$select public.pay_refund((pg_temp.ref('AGOSSOU')).id, pg_temp.mode('CASH'), 'Agossou elle-même')$$, 'le caissier rend l''argent');

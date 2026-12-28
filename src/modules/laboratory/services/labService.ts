@@ -65,7 +65,7 @@ function toOrder({ prescriber, lab_order_items, ...row }: OrderJoin): LabOrder {
 }
 
 interface TestJoin extends Omit<LabTestChoice, 'price'> {
-  service_catalog?: { unit_price: number; tax_rate: number; is_active: boolean } | null
+  service_catalog?: { unit_price: number; tax_rate: number; is_active: boolean; price_to_set: boolean } | null
   lab_test_parameters: { is_active: boolean }[]
 }
 
@@ -73,7 +73,7 @@ interface TestJoin extends Omit<LabTestChoice, 'price'> {
 export async function listLabTests(withPrices: boolean): Promise<LabTestChoice[]> {
   const { data, error } = await getSupabase()
     .from('lab_tests')
-    .select(`id, code, name, section, sample_type, turnaround_minutes, display_order, ${withPrices ? 'service_catalog(unit_price, tax_rate, is_active), ' : ''}lab_test_parameters(is_active)`)
+    .select(`id, code, name, section, sample_type, turnaround_minutes, display_order, ${withPrices ? 'service_catalog(unit_price, tax_rate, is_active, price_to_set), ' : ''}lab_test_parameters(is_active)`)
     .eq('is_active', true)
     .order('display_order')
     .order('name')
@@ -90,7 +90,7 @@ export async function listLabTests(withPrices: boolean): Promise<LabTestChoice[]
         section: t.section,
         sample_type: t.sample_type,
         turnaround_minutes: t.turnaround_minutes,
-        price: c && c.is_active ? Math.round((c.unit_price * (100 + c.tax_rate)) / 100) : null,
+        price: c && c.is_active && !c.price_to_set ? Math.round((c.unit_price * (100 + c.tax_rate)) / 100) : null,
       }
     })
 }
@@ -426,7 +426,7 @@ export async function markNotDone(itemId: string, reason: string): Promise<void>
 // -----------------------------------------------------------------------------
 // Catalogue du laboratoire
 // -----------------------------------------------------------------------------
-const CATALOG_SELECT = '*, service:service_catalog(id, code, name, unit_price, tax_rate, is_active), lab_test_parameters(*, lab_reference_ranges(*))'
+const CATALOG_SELECT = '*, service:service_catalog(id, code, name, unit_price, tax_rate, is_active, price_to_set), lab_test_parameters(*, lab_reference_ranges(*))'
 
 /** Tous les examens (actifs ou non), avec paramètres et valeurs de référence, triés. */
 export async function listLabCatalog(): Promise<LabCatalogTest[]> {
@@ -448,7 +448,7 @@ export async function listLabCatalog(): Promise<LabCatalogTest[]> {
 export async function listLabServices(): Promise<LabServiceChoice[]> {
   const sb = getSupabase()
   const [services, tests] = await Promise.all([
-    sb.from('service_catalog').select('id, code, name, unit_price, tax_rate, is_active').eq('category', 'LABORATORY').order('name'),
+    sb.from('service_catalog').select('id, code, name, unit_price, tax_rate, is_active, price_to_set').eq('category', 'LABORATORY').order('name'),
     sb.from('lab_tests').select('id, service_catalog_id'),
   ])
   if (services.error) throw toServiceError(services.error)

@@ -120,7 +120,7 @@ rollback to surplus;
 set local role authenticated;
 
 -- Une autre facture ne se paie pas en plusieurs fois
-select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), 'INDIGENT', 'Sans ressources');
+select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN'), 'INDIGENT', 'Sans ressources');
 select public.withdraw_invoice_waiver((select id from public.invoice_waivers where invoice_id = (pg_temp.inv('DOSSOU')).id));
 select throws_like($$select public.pay_invoice_balance((pg_temp.inv('DOSSOU')).id, pg_temp.mode('CASH'), 1000, null, null, 1000, 5000)$$, 'Seul un forfait%', 'une consultation se paie en une fois');
 

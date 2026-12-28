@@ -66,14 +66,14 @@ function toOrder({ prescriber, imaging_order_items, ...row }: OrderJoin): Imagin
 
 interface ExamJoin extends Omit<ImagingExamChoice, 'price' | 'uses_radiation'> {
   uses_radiation: boolean | null
-  service_catalog?: { unit_price: number; tax_rate: number; is_active: boolean } | null
+  service_catalog?: { unit_price: number; tax_rate: number; is_active: boolean; price_to_set: boolean } | null
 }
 
 /** Examens actifs. Le prix non assuré TTC de l'acte relié n'est lu que pour une ordonnance extérieure : le prescripteur ne le voit pas. */
 export async function listExams(withPrices: boolean): Promise<ImagingExamChoice[]> {
   const { data, error } = await getSupabase()
     .from('imaging_exams')
-    .select(`id, code, name, modality, uses_radiation, requires_side, uses_contrast, preparation${withPrices ? ', service_catalog(unit_price, tax_rate, is_active)' : ''}`)
+    .select(`id, code, name, modality, uses_radiation, requires_side, uses_contrast, preparation${withPrices ? ', service_catalog(unit_price, tax_rate, is_active, price_to_set)' : ''}`)
     .eq('is_active', true)
     .order('display_order')
     .order('name')
@@ -81,7 +81,7 @@ export async function listExams(withPrices: boolean): Promise<ImagingExamChoice[
   return (data as unknown as ExamJoin[]).map(({ service_catalog: c, ...e }) => ({
     ...e,
     uses_radiation: e.uses_radiation ?? true,
-    price: c && c.is_active ? Math.round((c.unit_price * (100 + c.tax_rate)) / 100) : null,
+    price: c && c.is_active && !c.price_to_set ? Math.round((c.unit_price * (100 + c.tax_rate)) / 100) : null,
   }))
 }
 
@@ -336,7 +336,7 @@ export async function correctReport(input: ItemRef & ReportText & { reason: stri
 export async function listCatalogExams(): Promise<ImagingCatalogExam[]> {
   const { data, error } = await getSupabase()
     .from('imaging_exams')
-    .select('*, service:service_catalog(code, unit_price, tax_rate, is_active)')
+    .select('*, service:service_catalog(code, unit_price, tax_rate, is_active, price_to_set)')
     .order('display_order')
     .order('name')
   if (error) throw toServiceError(error)
@@ -346,7 +346,7 @@ export async function listCatalogExams(): Promise<ImagingCatalogExam[]> {
 export async function listImagingServices(): Promise<ImagingServiceChoice[]> {
   const sb = getSupabase()
   const [services, exams] = await Promise.all([
-    sb.from('service_catalog').select('id, code, name, unit_price, tax_rate, is_active').eq('category', 'IMAGING').order('name'),
+    sb.from('service_catalog').select('id, code, name, unit_price, tax_rate, is_active, price_to_set').eq('category', 'IMAGING').order('name'),
     sb.from('imaging_exams').select('id, service_catalog_id'),
   ])
   if (services.error) throw toServiceError(services.error)

@@ -209,7 +209,7 @@ select is((select patient_id from public.call_next_ticket(pg_temp.qid('CASHIER')
           'puis l''urgence est rappelée');
 select lives_ok(
   $$select public.create_invoice_and_pay(st.patient_id, st.facility_id,
-             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
+             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CO-GEN'))),
              (select id from public.payment_methods where code = 'CASH'), st.encounter_id, 5000, null, st.id)
     from public.queue_tickets t cross join lateral public.start_ticket(t.id) st
     where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
@@ -220,7 +220,7 @@ select is((select patient_id from public.call_next_ticket(pg_temp.qid('CASHIER')
 -- Payé depuis la fiche (sans ticket), puis « Déjà payé » dans la file.
 select lives_ok(
   $$select public.create_invoice_and_pay(st.patient_id, st.facility_id,
-             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
+             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CO-GEN'))),
              (select id from public.payment_methods where code = 'CASH'), null, 5000)
     from public.queue_tickets t cross join lateral public.start_ticket(t.id) st
     where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
@@ -228,7 +228,7 @@ select lives_ok(
 );
 select throws_like(
   $$select public.create_invoice_and_pay(t.patient_id, t.facility_id,
-             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
+             jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CO-GEN'))),
              (select id from public.payment_methods where code = 'CASH'), t.encounter_id, 5000, null, t.id)
     from public.queue_tickets t where t.status = 'IN_SERVICE' and t.queue_id = pg_temp.qid('CASHIER')$$,
   'Cette venue est déjà payée (FAC-%', 'pas de seconde facture depuis la file pour une venue payée'

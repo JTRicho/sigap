@@ -1,4 +1,5 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
+import { readAll } from '@/core/data/readAll'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   AccountRow, AgingRow, BalanceRow, Entry, EntryInput, EntryLine, EntryRow, EntryView, IncomeRow, Journal, JournalLine, JournalTotal, LedgerRow, OpeningDocument, Party, PartyBalance, PeriodCheck,
@@ -21,18 +22,6 @@ function toError(error: Parameters<typeof toServiceError>[0]): ServiceError {
 function opt(value: string): string | undefined {
   const t = value.trim()
   return t === '' ? undefined : t
-}
-
-/** Lit toutes les pages d'une fonction : la passerelle coupe une réponse à 1 000 lignes, et un total tronqué serait faux. */
-async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: Parameters<typeof toServiceError>[0] | null }>): Promise<T[]> {
-  const size = 1000
-  const rows: T[] = []
-  for (;;) {
-    const { data, error } = await page(rows.length, rows.length + size - 1)
-    if (error) throw toServiceError(error)
-    rows.push(...(data ?? []))
-    if ((data?.length ?? 0) < size) return rows
-  }
 }
 
 // ------------------------------------------------------------------ réglages, mois, comptes

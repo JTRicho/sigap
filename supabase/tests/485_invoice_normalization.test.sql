@@ -41,7 +41,7 @@ set local role authenticated;
 
 select pg_temp.login(4);
 select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000);
-select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN', 2), pg_temp.mode('CASH'), null, 10000);
+select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN', 2), pg_temp.mode('CASH'), null, 10000);
 select throws_like($$select public.request_invoice_normalization((pg_temp.inv('AGOSSOU')).id)$$, '%pas encore activée%', 'sans accès : le bouton ne fait rien');
 select is(public.invoice_normalization((pg_temp.inv('AGOSSOU')).id) ->> 'enabled', 'false', 'le reçu sait que ce n''est pas activé');
 select is((select count(*)::int from public.normalizations_to_do(pg_temp.fac())), 0, 'rien à réclamer');
@@ -95,7 +95,7 @@ select is((select count(*)::int from public.normalizations_to_do(pg_temp.fac()))
 
 -- Assurée : la part de l'assureur est à crédit.
 select pg_temp.login(4);
-select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), pg_temp.mode('MTN'), null, null, 'MTN-1');
+select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CO-GEN'), pg_temp.mode('MTN'), null, null, 'MTN-1');
 select ok((select r @> jsonb_build_array(jsonb_build_object('name', 'CREDIT', 'amount', (pg_temp.inv('HOUNSOU')).insurer_amount))
                   and r @> jsonb_build_array(jsonb_build_object('name', 'MOBILEMONEY', 'amount', (pg_temp.inv('HOUNSOU')).patient_amount))
            from (select public.request_invoice_normalization((pg_temp.inv('HOUNSOU')).id) -> 'request' -> 'payment' as r) x), 'assureur à crédit, patient par mobile money');
@@ -116,7 +116,7 @@ select throws_like($$select public.resolve_invoice_normalization((pg_temp.nor('H
 
 -- Dispense partielle, avec une quantité : une réduction sur la ligne, au franc près.
 select pg_temp.login(4);
-select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN', 3), 'INDIGENT', 'Sans ressources');
+select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN', 3), 'INDIGENT', 'Sans ressources');
 select throws_like($$select public.request_invoice_normalization((pg_temp.inv('DOSSOU')).id)$$, '%pas encore réglée%', 'pas avant le paiement complet');
 select pg_temp.login(9);
 select public.decide_invoice_waiver((select w.id from public.invoice_waivers w where w.invoice_id = (pg_temp.inv('DOSSOU')).id), true, 1000, 'ok');

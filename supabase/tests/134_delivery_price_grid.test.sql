@@ -106,12 +106,12 @@ select lives_ok($$select public.open_cash_session((select id from public.cash_re
                 'session de caisse ouverte');
 select lives_ok($$select public.bill_delivery(pg_temp.did('ALLAGBÉ'), pg_temp.mid('CASH'), 50000, p_expected_total => 50000)$$,
                 'ALLAGBÉ : forfait 2 enfants encaissé');
-select is(pg_temp.items('ALLAGBÉ'), array['ACC-VB-2 x1'], 'une seule ligne : le forfait 2 enfants');
+select is(pg_temp.items('ALLAGBÉ'), array['AC-VB2 x1'], 'une seule ligne : le forfait 2 enfants');
 select lives_ok($$select public.bill_delivery(pg_temp.did('HOUNSA'), pg_temp.mid('CASH'), 15000, p_expected_total => 15000)$$,
                 'HOUNSA : complément de césarienne encaissé');
-select is(pg_temp.items('HOUNSA'), array['ACC-CES-2 x1'], 'la facture porte le complément « 2 enfants »');
+select is(pg_temp.items('HOUNSA'), array['AC-CES2 x1'], 'la facture porte le complément « 2 enfants »');
 select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSA'), '00000000-0000-4000-8000-000000000101',
-                     jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'ACC-CES-2'),
+                     jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'AC-CES2'),
                                                           'quantity', 1)),
                      pg_temp.mid('CASH'), null, 15000)$$,
                  '22023', null, 'le complément ne se facture pas hors de l''accouchement');

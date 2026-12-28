@@ -169,9 +169,9 @@ select throws_ok($$select public.bill_delivery(pg_temp.did('AZONHIHO'), pg_temp.
                  '40001', null, 'le total attendu du forfait 1 enfant est refusé (le prix a changé)');
 select lives_ok($$select public.bill_delivery(pg_temp.did('AZONHIHO'), pg_temp.mid('CASH'), 65000, p_expected_total => 65000)$$,
                 'AZONHIHO : forfait triplés encaissé (65 000)');
-select is(pg_temp.items('AZONHIHO'), array['ACC-VB-3 x1'], 'la facture porte le seul forfait 3 enfants ou plus');
+select is(pg_temp.items('AZONHIHO'), array['AC-VB3 x1'], 'la facture porte le seul forfait 3 enfants ou plus');
 select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('GNANCADJA'), '00000000-0000-4000-8000-000000000101',
-                     jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'ACC-VB-2'),
+                     jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'AC-VB2'),
                                                           'quantity', 1)),
                      pg_temp.mid('CASH'), null, 50000)$$,
                  '22023', null, 'un forfait d''accouchement ne se facture pas hors d''un accouchement');

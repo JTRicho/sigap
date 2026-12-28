@@ -7,6 +7,11 @@ export function formatFcfa(amount: number | null | undefined): string {
   return `${amountFormat.format(amount ?? 0)} FCFA`
 }
 
+/** Prix taxe comprise d'un acte du catalogue, ou « prix à fixer » tant que les finances ne l'ont pas saisi. */
+export function formatServicePrice(item: { unit_price: number; tax_rate: number; price_to_set?: boolean }): string {
+  return item.price_to_set ? 'prix à fixer' : formatFcfa(Math.round((item.unit_price * (100 + item.tax_rate)) / 100))
+}
+
 /**
  * Montant saisi par le caissier : chiffres seulement, espaces tolérés (« 10 000 »).
  * Renvoie null si vide ou invalide.
