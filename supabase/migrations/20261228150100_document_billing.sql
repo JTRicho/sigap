@@ -8,7 +8,9 @@
 --   * document annulé : plus rien à facturer. Document remplacé : la ligne suit le nouveau, qui
 --     n'est jamais facturé une deuxième fois ;
 --   * une feuille ratée refaite est gratuite ; un duplicata se facture au plus une fois par jour,
---     et seulement pour un document lui-même payant.
+--     et seulement si le patient a eu ce document à payer. Lancé par erreur, il se retire ;
+--   * une réquisition de police ou de justice n'est jamais réclamée à la victime ;
+--   * un document impayé ne retient pas le corps d'un défunt (patient_unbilled ne change pas).
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -138,6 +140,18 @@ as $$
     and c.is_active and not c.price_to_set and greatest(c.unit_price, c.insured_price) > 0
 $$;
 
+-- Le patient est venu pour ce document : sa venue se facture déjà avec cet acte.
+create function app.document_paid_with_visit(p_document public.medical_documents, p_service_id uuid)
+returns boolean language sql stable set search_path = ''
+as $$
+  select exists (
+    select 1 from public.encounters e cross join lateral app.visit_service(e) v
+    where e.id = coalesce((select c.encounter_id from public.consultations c where c.id = p_document.consultation_id),
+                          (select a.encounter_id from public.antenatal_visits a where a.id = p_document.antenatal_visit_id),
+                          p_document.encounter_id)
+      and v.id = p_service_id)
+$$;
+
 -- Ce que coûte un document qui vient d'être signé (null = gratuit).
 create function app.document_own_service(p_document public.medical_documents)
 returns uuid language sql stable set search_path = ''
@@ -145,16 +159,13 @@ as $$
   select x.service_id
   from (select app.document_paid_service(p_document.organization_id, app.document_service_type(p_document)) as service_id) x
   where x.service_id is not null
-    -- Repos prescrit le jour de l'examen : compris dans la consultation.
-    and not (p_document.kind = 'REST' and (p_document.content -> 'facts' ->> 'examined_on')::date
-               >= (select (p_document.signed_at at time zone o.timezone)::date from public.organizations o where o.id = p_document.organization_id))
-    -- Le patient est venu pour ce certificat : sa venue se facture déjà avec cet acte.
-    and not exists (
-      select 1 from public.encounters e cross join lateral app.visit_service(e) v
-      where e.id = coalesce((select c.encounter_id from public.consultations c where c.id = p_document.consultation_id),
-                            (select a.encounter_id from public.antenatal_visits a where a.id = p_document.antenatal_visit_id),
-                            p_document.encounter_id)
-        and v.id = x.service_id)
+    -- Repos prescrit pendant les soins : examen de moins de 24 heures, ou séjour en cours ou fini depuis moins de 24 heures.
+    and not (p_document.kind = 'REST' and (
+      (p_document.content -> 'facts' ->> 'examined_at')::timestamptz > p_document.signed_at - interval '24 hours'
+      or exists (select 1 from public.admissions a where a.id = p_document.admission_id
+                   and (a.discharged_at is null or a.discharged_at > p_document.signed_at - interval '24 hours'))))
+    and p_document.content -> 'facts' ->> 'requisition' is null
+    and not app.document_paid_with_visit(p_document, x.service_id)
 $$;
 
 create function app.charge_document()
@@ -172,11 +183,16 @@ begin
       -- Corriger ne coûte rien de plus : la ligne, payée ou non, suit le nouveau document.
       if exists (select 1 from public.invoice_sources x where x.document_charge_id = v_charge.id and not x.released) then
         update public.document_charges set document_id = new.id, cancelled_at = null where id = v_charge.id;
-      else
+      elsif app.document_service_type(v_old) <> app.document_service_type(new) then
         update public.document_charges
-        set document_id = new.id, facility_id = new.facility_id,
-            service_id = case when app.document_service_type(v_old) = app.document_service_type(new) then service_id else coalesce(v_service, service_id) end,
-            cancelled_at = case when app.document_service_type(v_old) <> app.document_service_type(new) and v_service is null then now() end
+        set document_id = new.id, service_id = coalesce(v_service, service_id), cancelled_at = case when v_service is null then now() end
+        where id = v_charge.id;
+      else
+        -- L'annulation de l'ancien document vient d'annuler sa ligne : elle revit, sauf si elle portait l'acte d'un autre type.
+        update public.document_charges
+        set document_id = new.id,
+            cancelled_at = case when not exists (select 1 from public.document_services m where m.service_catalog_id = v_charge.service_id
+                                                   and m.document_type = app.document_service_type(new)) then now() end
         where id = v_charge.id;
       end if;
       return new;
@@ -210,7 +226,8 @@ create function app.duplicate_paid_service(p_document public.medical_documents)
 returns uuid language sql stable set search_path = ''
 as $$
   select app.document_paid_service(p_document.organization_id, 'DUPLICATE')
-  where app.document_paid_service(p_document.organization_id, app.document_service_type(p_document)) is not null
+  where (exists (select 1 from public.document_charges c where c.document_id = p_document.id and c.print_id is null and c.cancelled_at is null)
+         or app.document_paid_with_visit(p_document, app.document_paid_service(p_document.organization_id, app.document_service_type(p_document))))
     and not exists (
       select 1 from public.document_charges c join public.organizations o on o.id = c.organization_id
       where c.document_id = p_document.id and c.print_id is not null and c.cancelled_at is null
@@ -236,6 +253,32 @@ $$;
 create trigger charge_print after insert on public.medical_document_prints
   for each row when (new.kind = 'DUPLICATE') execute function app.charge_document_print();
 
+-- Duplicata lancé par erreur : retiré tant qu'il n'est pas facturé. L'impression reste inscrite.
+create function public.withdraw_duplicate_charge(p_charge_id uuid)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_row public.document_charges;
+  v_doc public.medical_documents;
+begin
+  select c.* into v_row from public.document_charges c
+  where c.id = p_charge_id and c.organization_id = app.current_organization_id() and c.print_id is not null for update;
+  select d.* into v_doc from public.medical_documents d where d.id = v_row.document_id;
+  if v_doc.id is null or not app.can_read_document(v_doc.kind, v_doc.facility_id) then
+    raise exception 'Ce duplicata est introuvable.' using errcode = 'P0002';
+  end if;
+  if not app.has_permission('document.cancel_any', v_doc.facility_id)
+     and not exists (select 1 from public.medical_document_prints p where p.id = v_row.print_id and p.printed_by = auth.uid()) then
+    raise exception 'Seuls la personne qui a imprimé ce duplicata et le médecin-chef le retirent.' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.invoice_sources x where x.document_charge_id = v_row.id and not x.released) then
+    raise exception 'Ce duplicata est déjà facturé : voyez avec le directeur financier.' using errcode = '22023';
+  end if;
+  update public.document_charges set cancelled_at = now() where id = v_row.id and cancelled_at is null;
+end;
+$$;
+comment on function public.withdraw_duplicate_charge is 'Retire de la caisse un duplicata lancé par erreur, pas encore facturé (qui l''a imprimé, ou document.cancel_any).';
+
 -- -----------------------------------------------------------------------------
 -- 3. Lien facture → document
 -- -----------------------------------------------------------------------------
@@ -250,6 +293,28 @@ create unique index invoice_sources_one_per_document_charge on public.invoice_so
   where document_charge_id is not null and not released;
 comment on table public.invoice_sources is
   'Venues, demandes d''examens et documents médicaux couverts par une facture (une ligne chacun) ; released = facture annulée, donc de nouveau à facturer.';
+
+-- Facture annulée : si le document payé a changé de type entre-temps, la ligne reprend l'acte du document d'aujourd'hui.
+create function app.refresh_released_document_charge()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_doc     public.medical_documents;
+  v_service uuid;
+begin
+  select d.* into v_doc from public.document_charges c join public.medical_documents d on d.id = c.document_id
+  join public.document_services m on m.service_catalog_id = c.service_id and m.document_type <> app.document_service_type(d)
+  where c.id = new.document_charge_id and c.print_id is null and c.cancelled_at is null;
+  if found then
+    v_service := app.document_own_service(v_doc);
+    update public.document_charges set service_id = coalesce(v_service, service_id), cancelled_at = case when v_service is null then now() end
+    where id = new.document_charge_id;
+  end if;
+  return new;
+end;
+$$;
+create trigger refresh_document_charge after update of released on public.invoice_sources
+  for each row when (new.released and not old.released and new.document_charge_id is not null) execute function app.refresh_released_document_charge();
 
 create function app.billing_document_charge_id()
 returns uuid language sql stable set search_path = ''
@@ -284,7 +349,7 @@ as $$
 $$;
 
 -- L'acte d'un document se facture depuis le document délivré, sinon il serait facturé deux fois.
--- Exception : un acte qui est aussi celui d'un type de venue se facture avec la venue.
+-- Exception : l'acte du type de la venue facturée.
 create function app.check_document_invoice_line()
 returns trigger language plpgsql set search_path = ''
 as $$
@@ -293,7 +358,8 @@ declare
 begin
   if v_charge is null then
     if exists (select 1 from public.document_services s where s.service_catalog_id = new.service_id)
-       and not exists (select 1 from public.visit_types v where v.service_catalog_id = new.service_id) then
+       and not exists (select 1 from public.invoices i join public.encounters e on e.id = i.encounter_id cross join lateral app.visit_service(e) v
+                       where i.id = new.invoice_id and v.id = new.service_id) then
       raise exception 'Un certificat ou une attestation se facture depuis le document délivré (liste « À facturer, par patient » de la caisse).'
         using errcode = '22023';
     end if;
@@ -331,13 +397,13 @@ create trigger guard_cancelled_document before insert on public.payment_allocati
 create trigger guard_cancelled_document before insert or update of status on public.invoice_waivers
   for each row execute function app.guard_cancelled_document_invoice();
 
--- Reste à facturer : ni annulée, ni déjà sur une facture, avec un prix pour ce patient (assuré ou non).
+-- Reste à facturer : ni annulée, ni déjà sur une facture, acte proposé, avec un prix pour ce patient (assuré ou non).
 create function app.document_charge_is_due(p_charge public.document_charges)
 returns boolean language sql stable set search_path = ''
 as $$
   select p_charge.cancelled_at is null
      and not exists (select 1 from public.invoice_sources x where x.document_charge_id = p_charge.id and not x.released)
-     and exists (select 1 from public.service_catalog c where c.id = p_charge.service_id and not c.price_to_set
+     and exists (select 1 from public.service_catalog c where c.id = p_charge.service_id and c.is_active and not c.price_to_set
                    and case when app.applicable_patient_insurance(p_charge.patient_id, app.org_today(p_charge.organization_id)) is not null
                             then c.insured_price else c.unit_price end > 0)
 $$;
@@ -462,8 +528,7 @@ returns table (
   service_name    varchar,
   unit_price      integer,
   insured_price   integer,
-  tax_rate        numeric,
-  service_active  boolean
+  tax_rate        numeric
 )
 language plpgsql stable security definer set search_path = ''
 as $$
@@ -475,7 +540,7 @@ begin
   return query
   select h.id, d.document_number, h.print_id is not null, h.created_at,
          pa.id, pa.patient_number, (pa.last_name || ' ' || pa.first_name)::text, pa.status = 'DECEASED',
-         c.id, c.name, c.unit_price, c.insured_price, c.tax_rate, c.is_active
+         c.id, c.name, c.unit_price, c.insured_price, c.tax_rate
   from public.document_charges h
   join public.medical_documents d on d.id = h.document_id
   join public.patients pa on pa.id = h.patient_id
@@ -501,7 +566,7 @@ begin
   return jsonb_build_object(
     'duplicate_charged', v_doc.status = 'ISSUED' and app.duplicate_paid_service(v_doc) is not null,
     'charges', coalesce((
-      select jsonb_agg(jsonb_build_object('is_duplicate', h.print_id is not null, 'charged_at', h.created_at,
+      select jsonb_agg(jsonb_build_object('id', h.id, 'is_duplicate', h.print_id is not null, 'charged_at', h.created_at,
                                           'status', app.visible_payment_status(p.status, h.facility_id)) order by h.print_id is not null, h.created_at)
       from public.document_charges h
       cross join lateral (
@@ -520,76 +585,6 @@ comment on function public.document_billing is 'Où en est le paiement d''un doc
 -- -----------------------------------------------------------------------------
 -- 4. Fonctions reprises de la caisse par patient, avec les documents en plus
 -- -----------------------------------------------------------------------------
-create or replace function app.patient_unbilled(p_patient_id uuid)
- RETURNS text[]
- LANGUAGE sql
- STABLE
- SET search_path TO ''
-AS $function$
-  select array_remove(array[
-    -- Venue urgente passée devant la caisse, ou facture annulée. Les urgences comptent leur consultation elles-mêmes.
-    case when exists (
-      select 1 from public.encounters e
-      where e.patient_id = p_patient_id
-        and (exists (select 1 from public.consultations c where c.encounter_id = e.id and c.status <> 'ABANDONED')
-             or (exists (select 1 from public.antenatal_visits a where a.encounter_id = e.id)
-                 and exists (select 1 from public.payment_deferrals d where d.encounter_id = e.id)))
-        and app.visit_is_unbilled(e))
-      then 'consultation' end,
-    -- Urgence réorientée après paiement : elle voit le médecin avant de payer la différence.
-    case when exists (
-      select 1 from public.consultations c
-      where c.patient_id = p_patient_id and c.status <> 'ABANDONED' and (app.due_visit_complement(c.encounter_id)).id is not null)
-      then 'complément de consultation' end,
-    case when exists (
-      select 1 from public.emergency_visits v
-      where v.patient_id = p_patient_id and v.status <> 'CANCELLED'
-        and app.stay_lines_payable(app.emergency_lines(v.organization_id, app.emergency_items(v.id)), v.patient_id, app.org_today(v.organization_id)))
-      then 'passage aux urgences' end,
-    case when exists (
-      select 1 from public.admissions a
-      where a.patient_id = p_patient_id
-        and app.stay_lines_payable(app.stay_lines(a.organization_id, app.stay_items(a.id)), a.patient_id, app.org_today(a.organization_id)))
-      then 'hospitalisation' end,
-    case when exists (
-      select 1 from public.surgeries s
-      where s.patient_id = p_patient_id and s.status in ('IN_PROGRESS', 'COMPLETED', 'CLOSED')
-        and not exists (select 1 from public.invoices i where i.surgery_id = s.id and i.status <> 'CANCELLED'))
-      then 'intervention au bloc' end,
-    case when exists (
-      select 1 from public.deliveries d
-      where d.patient_id = p_patient_id and app.delivery_desk_billable(d)
-        and not exists (select 1 from public.invoices i where i.delivery_id = d.id and i.status <> 'CANCELLED'))
-      then 'accouchement' end,
-    case when exists (
-      select 1 from public.lab_orders o
-      where o.patient_id = p_patient_id and o.status in ('IN_PROGRESS', 'PARTIAL', 'COMPLETED')
-        and exists (select 1 from public.lab_order_items x where x.lab_order_id = o.id and x.status not in ('PENDING', 'NOT_DONE'))
-        and not exists (select 1 from app.invoices_of(o.id) i where i.status <> 'CANCELLED'))
-      then 'examens de laboratoire' end,
-    case when exists (
-      select 1 from public.imaging_orders o
-      where o.patient_id = p_patient_id and o.status in ('IN_PROGRESS', 'PARTIAL', 'COMPLETED')
-        and exists (select 1 from public.imaging_order_items x where x.imaging_order_id = o.id and x.status <> 'NOT_DONE'
-                      and (x.status <> 'PENDING' or exists (select 1 from public.imaging_performances f where f.imaging_order_item_id = x.id)))
-        and not exists (select 1 from app.invoices_of(o.id) i where i.status <> 'CANCELLED'))
-      then 'examens de radiologie' end,
-    -- Seuls les articles remis comptent, comme pour une demande close : ce qui est validé mais jamais remis n'est pas dû.
-    case when exists (
-      select 1 from public.pharmacy_requests r
-      join public.pharmacy_request_items i on i.request_id = r.id
-      join public.pharmacy_products p on p.id = i.product_id
-      join public.service_catalog c on c.id = p.service_catalog_id
-      where r.patient_id = p_patient_id and r.status in ('APPROVED', 'PARTIALLY_SERVED', 'SERVED', 'CLOSED')
-        and app.supplies_price_applies(c, r.requested_at)
-        and app.care_supplies_to_bill_quantity(i, 'CLOSED') > 0)
-      then 'articles de soins' end,
-    case when exists (
-      select 1 from public.document_charges d where d.patient_id = p_patient_id and app.document_charge_is_due(d))
-      then 'documents médicaux' end
-  ], null)
-$function$;
-
 create or replace function app.dashboard_caissier(p_facility_id uuid)
 returns jsonb
 language plpgsql
@@ -848,13 +843,46 @@ $$;
 comment on function public.bill_together is
   'Facture et encaisse plusieurs prestations du même patient en une fois : [{kind: VISIT, STAY, EMERGENCY, SURGERY, DELIVERY, LAB, IMAGING, SUPPLIES ou DOCUMENT, id}].';
 
+-- Factures payées dont l'intervention, ou le document (30 derniers jours), a été annulé depuis.
+drop function public.refunds_to_order(uuid);
+create function public.refunds_to_order(p_facility_id uuid)
+returns table (invoice_id uuid, invoice_number text, surgery_number text, document_number text, is_grouped boolean, patient_name text, patient_number text, paid integer)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null or p_facility_id is null or p_facility_id not in (select app.current_facility_ids()) or not app.has_permission('payment.cancel', p_facility_id) then
+    raise exception 'Vous n''avez pas le droit d''ordonner un remboursement.' using errcode = '42501';
+  end if;
+  return query
+  select i.id, i.invoice_number::text, w.surgery_number, w.document_number, i.is_grouped, pa.last_name || ' ' || pa.first_name, pa.patient_number::text, x.paid
+  from (
+    select v.id as invoice_id, s.surgery_number::text, null::text as document_number
+    from public.invoices v join public.surgeries s on s.id = v.surgery_id and s.status = 'CANCELLED' where v.facility_id = p_facility_id
+    union all
+    select k.invoice_id, null, string_agg(distinct d.document_number::text, ', ')
+    from public.document_charges c join public.invoice_sources k on k.document_charge_id = c.id and not k.released
+    join public.medical_documents d on d.id = c.document_id
+    where c.facility_id = p_facility_id and c.cancelled_at > now() - interval '30 days'
+    group by k.invoice_id) w
+  join public.invoices i on i.id = w.invoice_id
+  join public.patients pa on pa.id = i.patient_id
+  cross join lateral (select sum(a.amount)::integer as paid from public.payment_allocations a where a.invoice_id = i.id and a.status = 'ACTIVE') x
+  where i.facility_id = p_facility_id and i.status <> 'CANCELLED' and x.paid > 0
+    and not exists (select 1 from public.refunds r where r.invoice_id = i.id and r.status = 'ORDERED')
+  order by i.issued_at;
+end;
+$$;
+comment on function public.refunds_to_order is 'Factures payées d''une intervention ou d''un document médical annulé, à faire rembourser (payment.cancel).';
+
 -- -----------------------------------------------------------------------------
 -- 5. Droits d'exécution
 -- -----------------------------------------------------------------------------
 revoke all on function
   app.document_service_type(public.medical_documents),
   app.document_paid_service(uuid, text),
+  app.document_paid_with_visit(public.medical_documents, uuid),
   app.document_own_service(public.medical_documents),
+  app.refresh_released_document_charge(),
   app.charge_document(),
   app.cancel_document_charges(),
   app.duplicate_paid_service(public.medical_documents),
@@ -869,11 +897,15 @@ revoke all on function
   public.bill_document(uuid, uuid, integer, text, integer, uuid, integer),
   public.request_document_waiver(uuid, text, text, integer, uuid, integer),
   public.documents_to_bill(uuid),
-  public.document_billing(uuid)
+  public.document_billing(uuid),
+  public.withdraw_duplicate_charge(uuid),
+  public.refunds_to_order(uuid)
   from public, anon;
 grant execute on function
   public.bill_document(uuid, uuid, integer, text, integer, uuid, integer),
   public.request_document_waiver(uuid, text, text, integer, uuid, integer),
   public.documents_to_bill(uuid),
-  public.document_billing(uuid)
+  public.document_billing(uuid),
+  public.withdraw_duplicate_charge(uuid),
+  public.refunds_to_order(uuid)
   to authenticated, service_role;

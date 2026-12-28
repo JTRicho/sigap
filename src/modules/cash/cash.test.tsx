@@ -1629,7 +1629,7 @@ describe('documents médicaux payants', () => {
   const CERTIFICATE = {
     charge_id: 'dc1', document_number: 'DOC-2026-000004', is_duplicate: false, issued_at: '2026-12-28T09:00:00Z', patient_id: 'p1',
     patient_number: 'PAT-2026-000001', patient_name: 'ADJOVI Koffi', deceased: false, service_id: 'c70', service_name: 'Certificat médical général',
-    unit_price: 3000, insured_price: 3000, tax_rate: 0, service_active: true,
+    unit_price: 3000, insured_price: 3000, tax_rate: 0,
   }
 
   it('apparaît dans la liste par patient, avec le numéro du document', async () => {

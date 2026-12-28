@@ -40,6 +40,11 @@ export function useCancelDocument() {
   return useMutation({ mutationFn: service.cancelDocument, onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }) })
 }
 
+export function useWithdrawDuplicate() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: service.withdrawDuplicate, onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }) })
+}
+
 export function useRecordPrint() {
   const queryClient = useQueryClient()
   return useMutation({ mutationFn: service.recordPrint, onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }) })

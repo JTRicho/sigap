@@ -214,9 +214,7 @@ export function patientsToBill(lists: BillableLists): PatientToBill[] {
       title: t.service_name, about: `${t.is_duplicate ? 'imprimé' : 'délivré'} le ${formatDayTime(t.issued_at)}`, lines: [],
       amount: withTax(t.unit_price, t.tax_rate), deceased: t.deceased,
       warnings: t.deceased ? ['Patient décédé : voir avec la direction avant de solliciter la famille'] : [],
-      problems: t.service_active ? [] : [`Acte désactivé au catalogue : ${CALL_FINANCE}`],
-      links: t.service_active ? [{ label: 'Facturer', to: billPath(t.patient_id, 'document', t.charge_id) }] : [],
-      canGroup: t.service_active, canDefer: false,
+      problems: [], links: [{ label: 'Facturer', to: billPath(t.patient_id, 'document', t.charge_id) }], canGroup: true, canDefer: false,
     })),
   ]
   const deferred = new Map(lists.deferred.map((d) => [d.source_id, d]))

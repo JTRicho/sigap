@@ -2,7 +2,7 @@
 export interface DocumentBilling {
   /** Imprimer un duplicata maintenant créerait une ligne à la caisse. */
   duplicate_charged: boolean
-  charges: { is_duplicate: boolean; charged_at: string; status: 'NOT_BILLED' | 'DUE' | 'WAIVER_PENDING' | 'WAIVED' | 'PAID' }[]
+  charges: { id: string; is_duplicate: boolean; charged_at: string; status: 'NOT_BILLED' | 'DUE' | 'WAIVER_PENDING' | 'WAIVED' | 'PAID' }[]
 }
 
 export type DocumentKind = 'GENERAL' | 'REST' | 'HOSPITALIZATION' | 'CARE' | 'PRESENCE' | 'DEATH'

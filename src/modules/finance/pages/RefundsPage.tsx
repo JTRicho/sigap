@@ -98,14 +98,17 @@ export function RefundsPage() {
                 </ul>
               )}
             </section>
-            {cancelled.isError && <p role="alert" className="text-red-800">Interventions annulées : {cancelled.error.message}</p>}
+            {cancelled.isError && <p role="alert" className="text-red-800">À faire rembourser : {cancelled.error.message}</p>}
             {(cancelled.data ?? []).length > 0 && (
               <section aria-labelledby="annulees">
-                <h2 id="annulees" className="mb-2 font-semibold text-(--mod)">Interventions annulées dont le forfait est payé</h2>
+                <h2 id="annulees" className="mb-2 font-semibold text-(--mod)">Payé, puis annulé : à rembourser</h2>
                 <ul className="divide-y divide-slate-100 text-sm">
                   {cancelled.data?.map((r) => (
                     <li key={r.invoice_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                      <span>{r.patient_name}, intervention {r.surgery_number}, facture {r.invoice_number}</span>
+                      <span>
+                        {r.patient_name}, {r.document_number ? `document médical ${r.document_number}` : `intervention ${r.surgery_number}`}, facture {r.invoice_number}
+                        {r.document_number && r.is_grouped && <span className="block text-slate-600">Si cette facture couvre d’autres prestations, refacturez-les après le remboursement.</span>}
+                      </span>
                       <span className="ml-auto">versé <span className="font-mono">{formatFcfa(r.paid)}</span></span>
                       <Link to={`/caisse/recu/${r.invoice_id}?retour=/finances/remboursements`} className="font-medium text-(--mod) underline">Ouvrir la facture<span className="sr-only"> {r.invoice_number}</span></Link>
                     </li>

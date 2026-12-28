@@ -136,7 +136,7 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
 export async function listCatalog(): Promise<CatalogItem[]> {
   const data = await readAll((from, to) => getSupabase()
     .from('service_catalog')
-    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id), imaging_exams(id), room_night_rates(id), document_services(document_type), visit_types(id)')
+    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id), imaging_exams(id), room_night_rates(id), document_services(document_type)')
     .eq('is_active', true)
     .eq('price_to_set', false)
     .order('category')
@@ -146,13 +146,11 @@ export async function listCatalog(): Promise<CatalogItem[]> {
   // Lien un-à-un (objet ou null) ou un-à-plusieurs (tableau) selon la relation.
   const linked = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined)
   // Forfaits, examens de laboratoire ou d'imagerie, nuits et documents médicaux : facturés seulement depuis leur dossier (jamais ajoutés à la main).
-  // Un document qui est aussi un type de venue se facture avec la venue.
-  return data.map(({ delivery_forfaits, surgical_procedures, lab_tests, imaging_exams, room_night_rates, document_services, visit_types, ...item }) => ({
+  return data.map(({ delivery_forfaits, surgical_procedures, lab_tests, imaging_exams, room_night_rates, document_services, ...item }) => ({
     ...item,
     forfait:
       item.category === 'SURGERY' ||
-      [delivery_forfaits, surgical_procedures, lab_tests, imaging_exams, room_night_rates].some(linked) ||
-      (linked(document_services) && !linked(visit_types)),
+      [delivery_forfaits, surgical_procedures, lab_tests, imaging_exams, room_night_rates, document_services].some(linked),
   }))
 }
 
@@ -947,7 +945,7 @@ export async function getAdvance(paymentId: string): Promise<AdvanceReceipt | nu
   }
 }
 
-/** Forfaits payés d'une intervention annulée, que le directeur financier doit faire rembourser. */
+/** Factures payées d'une intervention ou d'un document annulé, que le directeur financier doit faire rembourser. */
 export async function listRefundsToOrder(facilityId: string): Promise<RefundToOrder[]> {
   const { data, error } = await getSupabase().rpc('refunds_to_order', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)

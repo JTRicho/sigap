@@ -25,12 +25,11 @@ create function pg_temp.doc(p text) returns public.medical_documents language sq
 create function pg_temp.chg(p text) returns public.document_charges language sql security definer as $$
   select c.* from public.document_charges c where c.document_id = (pg_temp.doc(p)).id and c.print_id is null $$;
 create function pg_temp.dup(p text) returns public.document_charges language sql security definer as $$
-  select c.* from public.document_charges c where c.document_id = (pg_temp.doc(p)).id and c.print_id is not null limit 1 $$;
+  select c.* from public.document_charges c where c.document_id = (pg_temp.doc(p)).id and c.print_id is not null order by c.cancelled_at nulls first limit 1 $$;
 create function pg_temp.dups(p text) returns int language sql security definer as $$
-  select count(*)::int from public.document_charges c where c.document_id = (pg_temp.doc(p)).id and c.print_id is not null $$;
+  select count(*)::int from public.document_charges c where c.document_id = (pg_temp.doc(p)).id and c.print_id is not null and c.cancelled_at is null $$;
 create function pg_temp.inv(p text) returns public.invoices language sql security definer as $$
   select i.* from public.invoices i where i.patient_id = pg_temp.pid(p) order by i.invoice_number desc limit 1 $$;
-create function pg_temp.unbilled(p text) returns text[] language sql security definer as $$ select app.patient_unbilled(pg_temp.pid(p)) $$;
 create function pg_temp.release(p text) returns void language sql security definer as $$
   update public.invoices set status = 'CANCELLED', cancelled_at = now(), cancelled_by = '00000000-0000-4000-8000-000000001009', cancel_reason = 'Essai'
   where id = (pg_temp.inv(p)).id $$;
@@ -103,7 +102,6 @@ select ok(public.document_billing((pg_temp.doc('ZGEN')).id)::text !~ '3000', '�
 select is((select count(*)::int from public.document_charges), 0, 'le médecin ne lit pas les lignes de la caisse');
 select throws_ok($$select public.documents_to_bill(pg_temp.fac())$$, '42501', null, 'ni la liste à facturer');
 select throws_ok($$select pg_temp.pay((pg_temp.chg('ZGEN')).id, 3000)$$, '42501', null, 'et n''encaisse pas');
-select ok('documents médicaux' = any (pg_temp.unbilled('ZGEN')), 'compté dans ce qui reste à facturer au patient');
 
 select pg_temp.login(4);
 select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000);
@@ -128,6 +126,15 @@ select is(pg_temp.dups('ZGEN'), 0, 'original et feuille ratée : gratuits');
 select is(public.document_billing((pg_temp.doc('ZGEN')).id) -> 'duplicate_charged', 'true'::jsonb, 'l''écran prévient : le duplicata sera facturé');
 select public.record_document_print((pg_temp.doc('ZGEN')).id);
 select is(pg_temp.dups('ZGEN'), 1, 'un duplicata crée sa ligne');
+select pg_temp.login(6);
+select throws_ok($$select public.withdraw_duplicate_charge((pg_temp.dup('ZGEN')).id)$$, '42501', null, 'un autre médecin ne le retire pas');
+select pg_temp.login(4);
+select throws_ok($$select public.withdraw_duplicate_charge((pg_temp.dup('ZGEN')).id)$$, 'P0002', null, 'la caisse non plus');
+select pg_temp.login(5);
+select throws_ok($$select public.withdraw_duplicate_charge((pg_temp.chg('ZGEN')).id)$$, 'P0002', null, 'ni la ligne du document lui-même');
+select lives_ok($$select public.withdraw_duplicate_charge((pg_temp.dup('ZGEN')).id)$$, 'lancé par erreur : qui l''a imprimé le retire');
+select is(pg_temp.dups('ZGEN'), 0, 'plus rien à payer pour ce duplicata');
+select public.record_document_print((pg_temp.doc('ZGEN')).id);
 select is(public.document_billing((pg_temp.doc('ZGEN')).id) -> 'duplicate_charged', 'false'::jsonb, 'un seul facturé par jour');
 select public.record_document_print((pg_temp.doc('ZGEN')).id);
 select is(pg_temp.dups('ZGEN'), 1, 'la deuxième feuille du jour ne coûte rien');
@@ -159,6 +166,8 @@ set local role authenticated;
 select pg_temp.login(5);
 select pg_temp.give('ZREPOS', 'REST', p_rest_days => 3);
 select is((pg_temp.chg('ZREPOS')).id, null, 'repos prescrit pendant la consultation : gratuit');
+select public.record_document_print((pg_temp.doc('ZREPOS')).id), public.record_document_print((pg_temp.doc('ZREPOS')).id);
+select is(pg_temp.dups('ZREPOS'), 0, 'son duplicata aussi');
 select pg_temp.give('ZVIEUX', 'REST', p_rest_days => 3);
 select is((pg_temp.chg('ZVIEUX')).service_id, (pg_temp.svc('CE-REP')).id, 'repos demandé après coup : payant');
 
@@ -169,6 +178,29 @@ select pg_temp.fit('ZAPTE', 'WORK', (pg_temp.doc('ZAPTE')).id);
 select is((pg_temp.chg('ZAPTE')).service_id, (pg_temp.svc('CE-PRO')).id, 'corrigée en professionnelle avant paiement : son prix suit');
 select pg_temp.login(4);
 select is(pg_temp.todo('ZAPTE'), array['Certificat d''aptitude professionnelle'], 'une seule ligne après correction');
+reset role;
+select pg_temp.set_price('CE-PRO', 0);
+set local role authenticated;
+select pg_temp.login(5);
+select pg_temp.fit('ZAPTE', 'SPORT', (pg_temp.doc('ZAPTE')).id);
+select is((pg_temp.chg('ZAPTE')).service_id, (pg_temp.svc('CE-SPO')).id, 'corrigée en sportive : payante');
+select pg_temp.fit('ZAPTE', 'WORK', (pg_temp.doc('ZAPTE')).id);
+select isnt((pg_temp.chg('ZAPTE')).cancelled_at, null, 'corrigée en professionnelle, gratuite : plus rien à payer');
+select pg_temp.fit('ZAPTE', 'WORK', (pg_temp.doc('ZAPTE')).id);
+select isnt((pg_temp.chg('ZAPTE')).cancelled_at, null, 'corrigée encore, même type : l''ancien prix ne revient pas');
+-- Payée comme sportive, corrigée en professionnelle, puis facture annulée.
+select pg_temp.fit('ZAPTE', 'SPORT', (pg_temp.doc('ZAPTE')).id);
+select pg_temp.login(4);
+select pg_temp.pay((pg_temp.chg('ZAPTE')).id, 4000);
+reset role;
+select pg_temp.set_price('CE-PRO', 6000);
+set local role authenticated;
+select pg_temp.login(5);
+select pg_temp.fit('ZAPTE', 'WORK', (pg_temp.doc('ZAPTE')).id);
+select is(public.document_billing((pg_temp.doc('ZAPTE')).id) #>> '{charges,0,status}', 'PAID', 'correction après paiement : rien de plus');
+select pg_temp.release('ZAPTE');
+select pg_temp.login(4);
+select is(pg_temp.todo('ZAPTE'), array['Certificat d''aptitude professionnelle'], 'facture annulée : l''acte est celui du document d''aujourd''hui');
 
 -- Attestation gratuite, et son duplicata -------------------------------------------------
 select pg_temp.login(2);
@@ -190,13 +222,35 @@ select is((public.bill_together(pg_temp.pid('ZGROUPE'), pg_temp.fac(), jsonb_bui
 select is(pg_temp.todo('ZGROUPE'), null, 'plus rien à facturer');
 select is((select count(*)::int from public.invoice_sources where invoice_id = (pg_temp.inv('ZGROUPE')).id and document_charge_id is not null), 2, 'la facture dit ce qu''elle couvre');
 
+-- Payé puis annulé : le directeur financier le voit -------------------------------------------
+select pg_temp.login(5);
+select public.cancel_medical_document((pg_temp.doc('ZGROUPE')).id, 'Mauvais patient');
+select pg_temp.login(9);
+select results_eq($$select document_number, is_grouped, paid from public.refunds_to_order(pg_temp.fac())$$,
+  $$select 'DOC-' || extract(year from pg_temp.today()) || '-' || lpad((right((pg_temp.doc('ZGROUPE')).document_number, 6)), 6, '0'), true, 3500$$, 'à faire rembourser');
+select pg_temp.login(4);
+select throws_ok($$select * from public.refunds_to_order(pg_temp.fac())$$, '42501', null, 'pas par le caissier');
+
+-- Réquisition ---------------------------------------------------------------------------
+reset role;
+select pg_temp.set_price('CE-CON', 7000);
+set local role authenticated;
+select pg_temp.login(5);
+select pg_temp.give('ZVENUE', 'INJURY', '{"declared": "Coup reçu", "requisition": "Commissariat, PV 12"}', 'Hématome de la joue');
+select is((pg_temp.chg('ZVENUE')).id, null, 'sur réquisition : rien n''est réclamé à la victime');
+
 -- Acte désactivé ------------------------------------------------------------------------
+select pg_temp.give('ZASSURE', 'GENERAL', p_body => 'Bon état général');
+select pg_temp.login(4);
+select is(pg_temp.todo('ZASSURE'), array['Certificat médical général'], 'à facturer tant que l''acte est proposé');
 reset role;
 select pg_temp.set_price('CE-MED', 3000, false);
 set local role authenticated;
 select pg_temp.login(5);
 select pg_temp.give('ZASSURE', 'GENERAL', p_body => 'Bon état général');
 select is((pg_temp.chg('ZASSURE')).id, null, 'acte désactivé : gratuit');
+select pg_temp.login(4);
+select is(pg_temp.todo('ZASSURE'), null, 'et la ligne d''avant disparaît de la caisse');
 reset role;
 select pg_temp.set_price('CE-MED', 3000);
 
@@ -217,6 +271,8 @@ select pg_temp.login(4);
 select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('ZVENUE'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', (pg_temp.svc('CE-MED')).id)), pg_temp.cash(), (pg_temp.con('ZVENUE')).encounter_id, 5000)$$,
   'l''acte se facture alors avec la venue');
 
+select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('ZGEN'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', (pg_temp.svc('CE-MED')).id)), pg_temp.cash(), null, 5000)$$,
+  '22023', null, 'mais jamais à la main pour une venue d''un autre type');
 select is(public.dashboard(pg_temp.fac()) is not null, true, 'le tableau de bord du caissier se calcule');
 select * from finish();
 rollback;

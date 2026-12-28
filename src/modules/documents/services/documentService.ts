@@ -50,6 +50,12 @@ export async function getDocumentBilling(id: string): Promise<DocumentBilling> {
   return data as unknown as DocumentBilling
 }
 
+/** Duplicata lancé par erreur : retiré de la caisse tant qu'il n'est pas facturé. */
+export async function withdrawDuplicate(chargeId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('withdraw_duplicate_charge', { p_charge_id: chargeId })
+  if (error) throw toServiceError(error)
+}
+
 export async function cancelDocument({ id, reason }: { id: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('cancel_medical_document', { p_document_id: id, p_reason: reason })
   if (error) throw toServiceError(error)

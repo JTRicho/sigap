@@ -11998,7 +11998,7 @@ isOneToOne: false
                            },
 "documents_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
-              "charge_id": string,"deceased": boolean,"document_number": string,"insured_price": number,"is_duplicate": boolean,"issued_at": string,"patient_id": string,"patient_name": string,"patient_number": string,"service_active": boolean,"service_id": string,"service_name": string,"tax_rate": number,"unit_price": number
+              "charge_id": string,"deceased": boolean,"document_number": string,"insured_price": number,"is_duplicate": boolean,"issued_at": string,"patient_id": string,"patient_name": string,"patient_number": string,"service_id": string,"service_name": string,"tax_rate": number,"unit_price": number
             }[]
                            },
 "emergencies_to_bill":
@@ -14683,7 +14683,7 @@ isOneToOne: false
       } },
 "refunds_to_order":
 { Args: { "p_facility_id": string }; Returns: {
-              "invoice_id": string,"invoice_number": string,"paid": number,"patient_name": string,"patient_number": string,"surgery_number": string
+              "document_number": string,"invoice_id": string,"invoice_number": string,"is_grouped": boolean,"paid": number,"patient_name": string,"patient_number": string,"surgery_number": string
             }[]
                            },
 "register_assets":
@@ -18538,6 +18538,9 @@ isOneToOne: false
                            },
 "withdraw_contract_term":
 { Args: { "p_term_id": string }; Returns: undefined
+                           },
+"withdraw_duplicate_charge":
+{ Args: { "p_charge_id": string }; Returns: undefined
                            },
 "withdraw_imaging_file":
 { Args: { "p_file_id": string,"p_reason": string }; Returns: {
