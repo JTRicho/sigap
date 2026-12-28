@@ -105,11 +105,13 @@ Module `documents` (`/documents`, `/documents/:id`, `/patients/:id/documents/nou
 | --- | --- | --- |
 | Document délivré | `medical_documents` | `ISSUED` (délivré) → `CANCELLED` (annulé, avec motif) ; `content` est figé à la signature et s'imprime tel quel ; `replaces_id` : document corrigé |
 | Impression | `medical_document_prints` | `ORIGINAL`, `REPRINT` (feuille ratée : le signataire le jour même, ou tout de suite la personne qui a imprimé), `DUPLICATE` (duplicata) |
+| Document à payer | `document_charges` | Ligne créée à la signature (ou au duplicata) si l'acte du catalogue a un prix ; `document_services` relie chaque type de document à son acte. La caisse la lit sans contenu médical |
 | Type de document | `kind` | `GENERAL` certificat médical, `REST` repos, `HOSPITALIZATION`, `CARE` soins, `PRESENCE`, `DEATH` décès, `PREGNANCY` grossesse, `DELIVERY` accouchement, `FITNESS` aptitude, `INJURY` constatation (coups et blessures), `WORK_ACCIDENT` accident du travail, `WORK_RETURN` reprise du travail, `MEDICAL_REPORT` compte rendu médical, `OPERATIVE_REPORT` compte rendu opératoire ; `patient_documents` rend `OTHER` (« document médical ») à qui ne peut pas ouvrir ces huit derniers |
 | Numéro personnel d'identification (NPI) | `patients.national_id` | 8 à 15 chiffres, un seul dossier par numéro |
 
 - `document.issue_medical` (médecins) ; `document.issue_maternity` (médecins et sage-femme : grossesse, accouchement) ; `document.issue_presence` (accueil, soignants) ; `document.view` (contenu, soignants) ; `document.cancel_any` (médecin-chef) ; `document.view_register` (médecin-chef et directeur, sans contenu ; le directeur ne voit pas les noms).
 - Fonctions : `document_sources`, `issue_medical_document` (`p_preview` : relire sans enregistrer), `cancel_medical_document`, `record_document_print`, `patient_documents`, `document_register`.
+- Caisse : `documents_to_bill`, `bill_document`, `request_document_waiver` ; `withdraw_duplicate_charge` (duplicata lancé par erreur) ; `document_billing` (état du paiement pour les soignants, sans montant).
 - Un certificat médical ou de repos s'appuie sur un examen fait par son signataire (sa consultation, une de ses visites pendant un séjour, ou sa consultation prénatale). Les dates viennent du dossier ; le diagnostic ne s'écrit que si le patient le demande ; la signature reste manuscrite.
 - Lire un document : `document.view`, plus le droit du module d'où il vient (`maternity.view`, `surgery.view`, `consultation.view`) ; le médecin-chef lit tout. Un compte rendu est la copie de ce que l'auteur a signé, avenants compris ; un seul valable par consultation, intervention ou accouchement.
 

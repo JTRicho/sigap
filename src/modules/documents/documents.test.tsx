@@ -24,7 +24,7 @@ vi.mock('@/modules/patients/services/patientService', async (importOriginal) => 
 })
 vi.mock('./services/documentService', () => ({
   getDocumentSources: vi.fn(), previewDocument: vi.fn(), issueDocument: vi.fn(), getDocument: vi.fn(), cancelDocument: vi.fn(),
-  recordPrint: vi.fn(), listPatientDocuments: vi.fn(), getRegister: vi.fn(),
+  recordPrint: vi.fn(), listPatientDocuments: vi.fn(), getRegister: vi.fn(), getDocumentBilling: vi.fn(), withdrawDuplicate: vi.fn(),
 }))
 
 const auth = vi.mocked(authService)
@@ -78,6 +78,7 @@ beforeEach(() => {
   vi.mocked(patientService.getPatient).mockResolvedValue({ patient: PATIENT, contact: null })
   service.getDocumentSources.mockResolvedValue(SOURCES)
   service.getDocument.mockResolvedValue({ document: DOC, prints: [], replacedBy: null })
+  service.getDocumentBilling.mockResolvedValue({ duplicate_charged: false, charges: [] })
 })
 
 describe('règles du formulaire', () => {
@@ -326,5 +327,48 @@ describe('documents spécialisés', () => {
     expect(await screen.findByText('Voie de McBurney')).toBeInTheDocument()
     expect(screen.getByText('Drain retiré')).toBeInTheDocument()
     expect(screen.getByText(/Compte rendu établi par/)).toBeInTheDocument()
+  })
+})
+
+describe('paiement du document', () => {
+  const billing = (status: 'NOT_BILLED' | 'PAID', duplicate = false) => ({
+    duplicate_charged: duplicate, charges: [{ id: 'dc1', is_duplicate: false, charged_at: '2026-12-28T10:00:00Z', status }],
+  })
+  const printed = { id: 'i1', kind: 'ORIGINAL' as const, printed_at: '2026-12-28T10:00:00Z', printed_by: 'u-med', printedByName: null }
+
+  it('dit qu’il reste à payer, sans montant, et prévient du duplicata payant', async () => {
+    service.getDocument.mockResolvedValue({ document: DOC, prints: [printed], replacedBy: null })
+    service.getDocumentBilling.mockResolvedValue(billing('NOT_BILLED', true))
+    open('/documents/d1', MEDECIN)
+    expect(await screen.findByText('À payer à la caisse. Remettez le document sans attendre le paiement.')).toBeInTheDocument()
+    expect(screen.queryByText(/FCFA/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Imprimer un duplicata (payant)' }))
+    expect(service.recordPrint).not.toHaveBeenCalled()
+    service.recordPrint.mockResolvedValue({ ...printed, id: 'i2', kind: 'DUPLICATE' })
+    await userEvent.click(screen.getByRole('button', { name: 'Imprimer le duplicata payant' }))
+    await waitFor(() => expect(service.recordPrint.mock.calls[0][0]).toEqual({ id: 'd1', spoiled: false }))
+  })
+
+  it('duplicata lancé par erreur : se retire de la caisse', async () => {
+    service.getDocument.mockResolvedValue({ document: DOC, prints: [printed, { ...printed, id: 'i2', kind: 'DUPLICATE' }], replacedBy: null })
+    service.getDocumentBilling.mockResolvedValue({ duplicate_charged: false, charges: [{ id: 'dc2', is_duplicate: true, charged_at: '2026-12-28T10:00:00Z', status: 'NOT_BILLED' }] })
+    service.withdrawDuplicate.mockResolvedValue()
+    open('/documents/d1', MEDECIN)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ne pas facturer ce duplicata' }))
+    await waitFor(() => expect(service.withdrawDuplicate.mock.calls[0][0]).toBe('dc2'))
+  })
+
+  it('gratuit : ne parle pas de paiement', async () => {
+    service.getDocument.mockResolvedValue({ document: DOC, prints: [printed], replacedBy: null })
+    open('/documents/d1', MEDECIN)
+    expect(await screen.findByRole('button', { name: 'Imprimer un duplicata' })).toBeInTheDocument()
+    expect(screen.queryByText(/caisse|payé/)).not.toBeInTheDocument()
+  })
+
+  it('annulé après paiement : oriente vers le remboursement', async () => {
+    service.getDocument.mockResolvedValue({ document: { ...DOC, status: 'CANCELLED' }, prints: [], replacedBy: null })
+    service.getDocumentBilling.mockResolvedValue(billing('PAID'))
+    open('/documents/d1', MEDECIN)
+    expect(await screen.findByText(/Si le patient a payé ce document, adressez-le au directeur financier/)).toBeInTheDocument()
   })
 })

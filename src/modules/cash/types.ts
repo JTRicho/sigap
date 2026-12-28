@@ -314,13 +314,16 @@ export type ImagingOrderToBill = Omit<Functions['imaging_orders_to_bill']['Retur
   items: (LabOrderToBillItem & { quantity: number })[]
 }
 
+/** Document médical payant (ou duplicata) sans facture : l'acte et le numéro, jamais le contenu. */
+export type DocumentToBill = Functions['documents_to_bill']['Returns'][number]
+
 /**
  * Facture préparée depuis son dossier : forfait du bloc ou d'accouchement (une ligne), ou demande
  * d'examens (une ligne par examen). Lignes fixes : ni ajout, ni retrait, ni quantité.
  */
 export interface ForfaitToBill {
-  kind: 'surgery' | 'delivery' | 'lab' | 'imaging' | 'stay' | 'emergency' | 'complement' | 'group'
-  /** Intervention, accouchement, demande d'examens, séjour, passage aux urgences, ou venue (complément). */
+  kind: 'surgery' | 'delivery' | 'lab' | 'imaging' | 'stay' | 'emergency' | 'complement' | 'document' | 'group'
+  /** Intervention, accouchement, demande d'examens, séjour, passage aux urgences, document, ou venue (complément). */
   id: string
   number: string
   /** Actes facturés (vide : forfait absent du catalogue). */
@@ -338,7 +341,7 @@ export interface ForfaitToBill {
 }
 
 /** Prestation qui peut aller sur une facture groupée, comme la base la nomme (bill_together). */
-export type BillSourceKind = 'VISIT' | 'STAY' | 'EMERGENCY' | 'SURGERY' | 'DELIVERY' | 'LAB' | 'IMAGING' | 'SUPPLIES'
+export type BillSourceKind = 'VISIT' | 'STAY' | 'EMERGENCY' | 'SURGERY' | 'DELIVERY' | 'LAB' | 'IMAGING' | 'SUPPLIES' | 'DOCUMENT'
 export interface BillSource {
   kind: BillSourceKind
   id: string

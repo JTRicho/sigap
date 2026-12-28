@@ -1,7 +1,7 @@
 import { formatDayTime } from '@/core/format/dates'
 import type { CareSuppliesToBill } from '../services/careSuppliesService'
 import type {
-  BillSource, BillSourceKind, DeferredPayment, DeliveryToBill, DraftLine, EmergencyToBill, ImagingOrderToBill, LabOrderToBill, StayToBill, SurgeryToBill,
+  BillSource, BillSourceKind, DeferredPayment, DeliveryToBill, DocumentToBill, DraftLine, EmergencyToBill, ImagingOrderToBill, LabOrderToBill, StayToBill, SurgeryToBill,
   VisitComplement, VisitToBill,
 } from '../types'
 import { babyCountText, deliveryProblem, deliveryTotal } from './deliveryBilling'
@@ -62,6 +62,7 @@ export interface BillableLists {
   stays: StayToBill[]
   surgeries: SurgeryToBill[]
   deliveries: DeliveryToBill[]
+  documents: DocumentToBill[]
   deferred: DeferredPayment[]
 }
 
@@ -208,6 +209,13 @@ export function patientsToBill(lists: BillableLists): PatientToBill[] {
         canGroup: problem === null, canDefer: false, leaving: t.discharged_at !== null,
       }
     }),
+    ...lists.documents.map((t): Billable => ({
+      ...patientOf(t), kind: 'DOCUMENT', id: t.charge_id, number: t.document_number,
+      title: t.service_name, about: `${t.is_duplicate ? 'imprimé' : 'délivré'} le ${formatDayTime(t.issued_at)}`, lines: [],
+      amount: withTax(t.unit_price, t.tax_rate), deceased: t.deceased,
+      warnings: t.deceased ? ['Patient décédé : voir avec la direction avant de solliciter la famille'] : [],
+      problems: [], links: [{ label: 'Facturer', to: billPath(t.patient_id, 'document', t.charge_id) }], canGroup: true, canDefer: false,
+    })),
   ]
   const deferred = new Map(lists.deferred.map((d) => [d.source_id, d]))
   const patients = new Map<string, PatientToBill>()
@@ -221,7 +229,7 @@ export function patientsToBill(lists: BillableLists): PatientToBill[] {
   return [...patients.values()].sort((a, b) => leaving(a) - leaving(b) || a.name.localeCompare(b.name, 'fr'))
 }
 
-const KINDS: BillSourceKind[] = ['VISIT', 'STAY', 'EMERGENCY', 'SURGERY', 'DELIVERY', 'LAB', 'IMAGING', 'SUPPLIES']
+const KINDS: BillSourceKind[] = ['VISIT', 'STAY', 'EMERGENCY', 'SURGERY', 'DELIVERY', 'LAB', 'IMAGING', 'SUPPLIES', 'DOCUMENT']
 
 export const itemKey = (i: Pick<Billable, 'kind' | 'id'>) => `${i.kind}:${i.id}`
 

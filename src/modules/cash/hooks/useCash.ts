@@ -14,6 +14,7 @@ export const cashKeys = {
   surgeriesToBill: (facilityId: string) => ['cash', 'surgeries-to-bill', facilityId] as const,
   deliveriesToBill: (facilityId: string) => ['cash', 'deliveries-to-bill', facilityId] as const,
   imagingOrdersToBill: (facilityId: string) => ['cash', 'imaging-orders-to-bill', facilityId] as const,
+  documentsToBill: (facilityId: string) => ['cash', 'documents-to-bill', facilityId] as const,
   labOrdersToBill: (facilityId: string) => ['cash', 'lab-orders-to-bill', facilityId] as const,
   staysToBill: (facilityId: string) => ['cash', 'stays-to-bill', facilityId] as const,
   staysToCheck: (facilityId: string) => ['cash', 'stays-to-check', facilityId] as const,
@@ -149,6 +150,16 @@ export function useImagingOrdersToBill(facilityId: string) {
   return useQuery({
     queryKey: cashKeys.imagingOrdersToBill(facilityId),
     queryFn: () => service.listImagingOrdersToBill(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Documents médicaux payants et duplicata à encaisser. */
+export function useDocumentsToBill(facilityId: string) {
+  return useQuery({
+    queryKey: cashKeys.documentsToBill(facilityId),
+    queryFn: () => service.listDocumentsToBill(facilityId),
     enabled: facilityId !== '',
     refetchInterval: 60_000,
   })

@@ -84,7 +84,8 @@ select pg_temp.login('00000000-0000-4000-8000-000000001002');
 select is((select count(*)::int from public.service_catalog where is_active and category not in ('SURGERY', 'HOSPITALIZATION') and code !~ '^(SI|PE)-' and not price_to_set
              and id not in (select service_catalog_id from public.delivery_forfaits)
              and id not in (select service_catalog_id from public.lab_tests)
-             and id not in (select service_catalog_id from public.imaging_exams)), 9, 'l''accueil voit le catalogue');
+             and id not in (select service_catalog_id from public.imaging_exams)
+             and id not in (select service_catalog_id from public.document_services)), 9, 'l''accueil voit le catalogue');
 select lives_ok($$select public.open_encounter(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101')$$,
                 'venue ouverte pour DOSSOU');
 -- Urgence envoyée directement en consultation : elle paiera après.

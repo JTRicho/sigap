@@ -27,7 +27,7 @@ end $$;
 
 -- Liste par défaut -----------------------------------------------------------------
 select is((select count(*)::int from public.service_groups), 18, '18 catégories');
-select is((select count(*)::int from app.default_services), 614, '614 prestations par défaut (628 lignes, 14 doublons)');
+select is((select count(*)::int from app.default_services), 618, '618 prestations par défaut (628 lignes, 14 doublons, 4 certificats ajoutés)');
 select is((select count(*)::int from app.default_services where code !~ '^[A-Z]{2}-[A-Z0-9]{1,8}$'), 0, 'codes courts : deux lettres, un tiret, l''acte');
 select is((select count(*)::int from (select 1 from app.default_services group by family_code, lower(name) having count(*) > 1) x), 0,
           'pas deux fois le même libellé dans une famille');
@@ -40,13 +40,13 @@ select is((pg_temp.svc('EC-PEL')).family_code::text, '07-02', 'EC-PEL est une é
 insert into public.organizations (id, code, name) values ('51000000-0000-4000-8000-000000000001', 'N-51', 'Nouvelle clinique');
 insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price)
 values ('51000000-0000-4000-8000-000000000001', 'CO-GEN', 'Consultation maison', 'CONSULTATION', 7000, 6000);
-select is(app.load_default_catalog('51000000-0000-4000-8000-000000000001'), 613, 'une nouvelle clinique reçoit la liste, sauf l''acte qu''elle a déjà');
+select is(app.load_default_catalog('51000000-0000-4000-8000-000000000001'), 617, 'une nouvelle clinique reçoit la liste, sauf l''acte qu''elle a déjà');
 select is(app.load_default_catalog('51000000-0000-4000-8000-000000000001'), 0, 'recommencer n''ajoute rien');
 select results_eq($$select name::text, unit_price from public.service_catalog
                     where organization_id = '51000000-0000-4000-8000-000000000001' and code = 'CO-GEN'$$,
                   $$values ('Consultation maison', 7000)$$, 'et ne touche pas à l''acte de la clinique');
 select is((select count(*)::int from public.service_catalog where organization_id = '51000000-0000-4000-8000-000000000001' and price_to_set and unit_price = 0),
-          613, 'les autres arrivent sans prix');
+          611, 'les autres arrivent sans prix, sauf 6 documents gratuits d''office');
 select throws_ok($$update public.service_catalog set unit_price = 5 where price_to_set$$, '23514', null, 'un prix ne peut pas exister « à fixer »');
 
 set local role authenticated;

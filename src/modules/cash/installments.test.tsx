@@ -47,7 +47,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     ...original,
     getMyOpenSession: vi.fn(), listRegisters: none(), listSessionPayments: vi.fn(), listCatalog: vi.fn(), listPaymentMethods: vi.fn(),
     createInvoiceAndPay: vi.fn(), getReceipt: vi.fn(), getInvoiceDue: vi.fn(), payInvoiceBalance: vi.fn(), quoteInvoice: vi.fn(),
-    listSurgeriesToBill: vi.fn(), listDeliveriesToBill: vi.fn(), listLabOrdersToBill: none(), listImagingOrdersToBill: none(),
+    listSurgeriesToBill: vi.fn(), listDeliveriesToBill: vi.fn(), listLabOrdersToBill: none(), listImagingOrdersToBill: none(), listDocumentsToBill: none(),
     listStaysToBill: none(), listStaysToCheck: none(), listEmergenciesToBill: none(), listEmergenciesToCheck: none(), listVisitComplements: none(), listVisitOverpayments: none(),
     getVisitBilling: vi.fn(async () => ({ visit_type_name: null, service_id: null, complement: null })),
     getForfaitAdvance: vi.fn(), billForfait: vi.fn(), listForfaitsToComplete: vi.fn(), listDeliveryAdvances: vi.fn(), takeDeliveryAdvance: vi.fn(),
@@ -252,7 +252,7 @@ describe('intervention annulée', () => {
 
   it('le directeur financier la trouve dans les remboursements', async () => {
     loginAs(DF)
-    service.listRefundsToOrder.mockResolvedValue([{ invoice_id: 'i6', invoice_number: 'FAC-6', surgery_number: 'INT-1', patient_name: 'DOSSOU Jean', patient_number: 'PAT-1', paid: 50000 }])
+    service.listRefundsToOrder.mockResolvedValue([{ invoice_id: 'i6', invoice_number: 'FAC-6', surgery_number: 'INT-1', document_number: null as unknown as string, is_grouped: false, patient_name: 'DOSSOU Jean', patient_number: 'PAT-1', paid: 50000 }])
     renderAt('/finances/remboursements')
     expect(await screen.findByRole('link', { name: /Ouvrir la facture.*FAC-6/ })).toHaveAttribute('href', '/caisse/recu/i6?retour=/finances/remboursements')
   })

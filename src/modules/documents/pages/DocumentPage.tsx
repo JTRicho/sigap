@@ -9,8 +9,8 @@ import { TextField } from '@/core/ui/TextField'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { DocumentSheet } from '../components/DocumentSheet'
 import { KIND_LABELS, PRINT_LABELS, documentPath, isRecent, isToday, issuePermission, newDocumentPath } from '../components/documentDisplay'
-import { useCancelDocument, useDocument, useRecordPrint } from '../hooks/useDocuments'
-import type { DocumentDetail, PrintKind } from '../types'
+import { useCancelDocument, useDocument, useDocumentBilling, useRecordPrint, useWithdrawDuplicate } from '../hooks/useDocuments'
+import type { DocumentBilling, DocumentDetail, PrintKind } from '../types'
 
 function CancelForm({ id, onClose }: { id: string; onClose: () => void }) {
   const cancel = useCancelDocument()
@@ -35,12 +35,35 @@ function CancelForm({ id, onClose }: { id: string; onClose: () => void }) {
   )
 }
 
+const PAID = ['PAID', 'WAIVED']
+
+/** Où en est le paiement, en mots simples et sans montant. */
+function billingText(billing: DocumentBilling, issued: boolean): string[] {
+  const texts = (duplicate: boolean) => {
+    const charges = billing.charges.filter((c) => c.is_duplicate === duplicate)
+    if (charges.length === 0) return []
+    const name = duplicate ? (charges.length > 1 ? 'Duplicatas' : 'Duplicata') : 'Document'
+    if (!issued) {
+      return charges.some((c) => c.status === 'PAID') ? [`Si le patient a payé ${duplicate ? 'le duplicata' : 'ce document'}, adressez-le au directeur financier pour le remboursement.`] : []
+    }
+    if (charges.every((c) => PAID.includes(c.status))) return [`${name} : payé${charges.length > 1 ? 's' : ''}.`]
+    if (charges.some((c) => c.status === 'WAIVER_PENDING')) return [`${name} : dispense de paiement demandée.`]
+    return [duplicate ? 'Duplicata à payer à la caisse.' : 'À payer à la caisse. Remettez le document sans attendre le paiement.']
+  }
+  return [...texts(false), ...texts(true)]
+}
+
 function Content({ detail }: { detail: DocumentDetail }) {
   const { document: d, prints, replacedBy } = detail
   const { user } = useAuth()
   const canCancelAny = useCan('document.cancel_any')
   const canIssue = useCan(issuePermission(d.kind))
+  const billingQuery = useDocumentBilling(d.id)
+  const billing = billingQuery.data
   const record = useRecordPrint()
+  const withdraw = useWithdrawDuplicate()
+  // Un duplicata payant se confirme : le patient aura à le régler.
+  const [confirming, setConfirming] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   // Une impression n'existe qu'après sa trace : la feuille n'est imprimable qu'entre les deux.
   const [printing, setPrinting] = useState<PrintKind | null>(null)
@@ -62,6 +85,8 @@ function Content({ detail }: { detail: DocumentDetail }) {
   // Un certificat dit ce que son signataire a constaté : personne d'autre ne le récrit.
   const canReplace = canIssue && issued && (mine || (canCancelAny && d.kind !== 'GENERAL' && d.kind !== 'REST'))
   const last = prints.at(-1)
+  const toWithdraw = issued && last?.kind === 'DUPLICATE' && (last.printed_by === user?.userId || canCancelAny)
+    ? billing?.charges.find((c) => c.is_duplicate && c.status === 'NOT_BILLED') : undefined
   const canReprint = issued && last !== undefined && ((mine && isToday(d.signed_at))
     || (last.printed_by === user?.userId && last.kind !== 'DUPLICATE' && isRecent(last.printed_at)))
   function print(spoiled: boolean) {
@@ -93,10 +118,28 @@ function Content({ detail }: { detail: DocumentDetail }) {
             Document délivré. Imprimez-le, signez-le à la main et mettez le cachet avant de le remettre.
           </p>
         )}
+        {billing && billingText(billing, issued).map((t) => <p key={t} className="text-sm text-slate-800">{t}</p>)}
+        {toWithdraw && (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-slate-800">
+            Imprimé par erreur ?
+            <Button variant="outline" disabled={withdraw.isPending} onClick={() => withdraw.mutate(toWithdraw.id)}>Ne pas facturer ce duplicata</Button>
+          </p>
+        )}
+        {withdraw.error && <p role="alert" className="text-sm text-red-800">{withdraw.error.message}</p>}
+        {confirming && (
+          <div role="group" aria-label="Duplicata payant" className="space-y-2 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+            <p>Le patient aura à payer ce duplicata à la caisse.{canReprint && ' Si la première feuille est ratée, choisissez plutôt «\u00a0Refaire une feuille ratée\u00a0», gratuit.'}</p>
+            <div className="flex gap-2">
+              <Button variant="module" autoFocus disabled={record.isPending} onClick={() => { setConfirming(false); print(false) }}>Imprimer le duplicata payant</Button>
+              <Button variant="outline" onClick={() => setConfirming(false)}>Retour</Button>
+            </div>
+          </div>
+        )}
         {record.error && <p role="alert" className="text-sm text-red-800">{record.error.message}</p>}
         {cancelling && canChange ? <CancelForm id={d.id} onClose={() => setCancelling(false)} /> : (
           <div className="flex flex-wrap gap-2 empty:hidden">
-            {issued && <Button variant="module" disabled={record.isPending} onClick={() => print(false)}>{prints.length === 0 ? 'Imprimer' : 'Imprimer un duplicata'}</Button>}
+            {issued && <Button variant="module" disabled={record.isPending || confirming || (prints.length > 0 && billing === undefined && !billingQuery.isError)}
+              onClick={() => (prints.length > 0 && billing?.duplicate_charged ? setConfirming(true) : print(false))}>{prints.length === 0 ? 'Imprimer' : `Imprimer un duplicata${billing?.duplicate_charged ? ' (payant)' : ''}`}</Button>}
             {canReprint && (
               <Button variant="outline" disabled={record.isPending} onClick={() => print(true)}>Refaire une feuille ratée</Button>
             )}

@@ -1,3 +1,10 @@
+/** Suivi du paiement, sans montant. NOT_BILLED et DUE : reste à payer. */
+export interface DocumentBilling {
+  /** Imprimer un duplicata maintenant créerait une ligne à la caisse. */
+  duplicate_charged: boolean
+  charges: { id: string; is_duplicate: boolean; charged_at: string; status: 'NOT_BILLED' | 'DUE' | 'WAIVER_PENDING' | 'WAIVED' | 'PAID' }[]
+}
+
 export type DocumentKind = 'GENERAL' | 'REST' | 'HOSPITALIZATION' | 'CARE' | 'PRESENCE' | 'DEATH'
   | 'PREGNANCY' | 'DELIVERY' | 'FITNESS' | 'INJURY' | 'WORK_ACCIDENT' | 'WORK_RETURN' | 'MEDICAL_REPORT' | 'OPERATIVE_REPORT'
 export type DocumentStatus = 'ISSUED' | 'CANCELLED'

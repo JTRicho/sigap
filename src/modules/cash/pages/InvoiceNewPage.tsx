@@ -13,7 +13,7 @@ import { emergencyToForfait } from '../components/emergencyBilling'
 import { InvoiceForm, type KeptEntry } from '../components/InvoiceForm'
 import { stayNights, stayToForfait } from '../components/stayBilling'
 import { DeceasedNotice } from '../components/DeceasedNotice'
-import { useCatalog, useDeliveriesToBill, useEmergenciesToBill, useImagingOrdersToBill, useLabOrdersToBill, useEncounterOpenInvoice, useMyOpenSession, usePaymentMethods, useStaysToBill, useSurgeriesToBill, useVisitBilling } from '../hooks/useCash'
+import { useCatalog, useDeliveriesToBill, useDocumentsToBill, useEmergenciesToBill, useImagingOrdersToBill, useLabOrdersToBill, useEncounterOpenInvoice, useMyOpenSession, usePaymentMethods, useStaysToBill, useSurgeriesToBill, useVisitBilling } from '../hooks/useCash'
 import type { EmergencyToBill, ForfaitToBill, StayToBill } from '../types'
 
 /**
@@ -23,6 +23,7 @@ import type { EmergencyToBill, ForfaitToBill, StayToBill } from '../types'
  * Forfait d'accouchement : ?patient=…&accouchement=… → le forfait du mode d'accouchement.
  * Examens : ?patient=…&examens=… → un acte par examen de la demande.
  * Séjour : ?patient=…&sejour=…(&partie=nuits|soins)(&jusqu=AAAA-MM-JJ) → ses nuits (jusqu'à cette date) et ses soins pas encore facturés.
+ * Document médical : ?patient=…&document=… → le document payant ou son duplicata.
  * Complément : ?patient=…&complement=<venue>(&ticket=…) → l'écart de prix après une réorientation.
  * Urgences : ?patient=…&urgence=… → la consultation et les soins du passage pas encore facturés.
  */
@@ -37,14 +38,15 @@ export function InvoiceNewPage() {
   const deliveryId = complementId || surgeryId ? '' : (params.get('accouchement') ?? '')
   const labOrderId = complementId || surgeryId || deliveryId ? '' : (params.get('examens') ?? '')
   const imagingOrderId = complementId || surgeryId || deliveryId || labOrderId ? '' : (params.get('radiologie') ?? '')
-  const stayId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId ? '' : (params.get('sejour') ?? '')
+  const documentId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId ? '' : (params.get('document') ?? '')
+  const stayId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId || documentId ? '' : (params.get('sejour') ?? '')
   const partParam = params.get('partie')
   const stayPart = partParam === 'nuits' ? 'nights' : partParam === 'soins' ? 'cares' : 'all'
   const stayUntil = params.get('jusqu') ?? undefined
-  const emergencyId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId || stayId ? '' : (params.get('urgence') ?? '')
+  const emergencyId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId || documentId || stayId ? '' : (params.get('urgence') ?? '')
   // Séjour ou passage : des soins peuvent s'ajouter pendant l'encaissement, la liste se relit.
   const liveId = stayId || emergencyId
-  const forfaitId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId || liveId
+  const forfaitId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId || documentId || liveId
   const { user } = useAuth()
   const session = useMyOpenSession(user?.userId ?? '')
   // Liste de l'établissement de la session de caisse (c'est là que la base facture).
@@ -53,18 +55,20 @@ export function InvoiceNewPage() {
   const deliveries = useDeliveriesToBill(deliveryId ? sessionFacility : '')
   const labOrders = useLabOrdersToBill(labOrderId ? sessionFacility : '')
   const imagingOrders = useImagingOrdersToBill(imagingOrderId ? sessionFacility : '')
+  const documents = useDocumentsToBill(documentId ? sessionFacility : '')
   const stays = useStaysToBill(stayId ? sessionFacility : '')
   const emergencies = useEmergenciesToBill(emergencyId ? sessionFacility : '')
   // Acte du type de venue (proposé d'office), ou complément dû après une réorientation.
   const complementBilling = useVisitBilling(complementId)
   const complementDue = complementBilling.data?.complement
-  const toBill = complementId ? complementBilling : surgeryId ? surgeries : deliveryId ? deliveries : stayId ? stays : emergencyId ? emergencies : imagingOrderId ? imagingOrders : labOrders
+  const toBill = complementId ? complementBilling : surgeryId ? surgeries : deliveryId ? deliveries : stayId ? stays : emergencyId ? emergencies : imagingOrderId ? imagingOrders : documentId ? documents : labOrders
   const emergencyFound = emergencies.data?.find((t) => t.visit_id === emergencyId && t.patient_id === patientId)
   const stayFound = stays.data?.find((t) => t.admission_id === stayId && t.patient_id === patientId)
   const surgeryFound = surgeries.data?.find((t) => t.surgery_id === surgeryId && t.patient_id === patientId)
   const deliveryFound = deliveries.data?.find((t) => t.delivery_id === deliveryId && t.patient_id === patientId)
   const labFound = labOrders.data?.find((t) => t.lab_order_id === labOrderId && t.patient_id === patientId)
   const imagingFound = imagingOrders.data?.find((t) => t.imaging_order_id === imagingOrderId && t.patient_id === patientId)
+  const documentFound = documents.data?.find((t) => t.charge_id === documentId && t.patient_id === patientId)
   const foundRow: ForfaitToBill | undefined = complementDue
     ? { kind: 'complement', id: complementId, number: complementBilling.data?.visit_type_name ?? '', serviceIds: [complementDue.service_id] }
     : surgeryFound
@@ -80,7 +84,9 @@ export function InvoiceNewPage() {
               quantities: Object.fromEntries(imagingFound.items.map((i) => [i.service_id, i.quantity])),
               details: Object.fromEntries(imagingFound.items.filter((i) => i.quantity > 1).map((i) => [i.service_id, 'les deux côtés'])),
             }
-          : undefined
+          : documentFound
+            ? { kind: 'document', id: documentFound.charge_id, number: documentFound.document_number, serviceIds: [documentFound.service_id] }
+            : undefined
   // Gardée une fois trouvée : la ligne ne disparaît pas de l'écran quand la liste est rafraîchie
   // (pendant l'encaissement) ; si un autre poste l'a facturée entre-temps, la base le dira.
   const [keptRow, setKeptRow] = useState<ForfaitToBill | undefined>(undefined)
@@ -176,6 +182,7 @@ export function InvoiceNewPage() {
             : deliveryId ? 'Cet accouchement n’est pas (ou plus) à facturer dans votre établissement.'
               : stayId ? 'Cette hospitalisation n’a rien à encaisser pour l’instant.'
               : emergencyId ? 'Ce passage aux urgences n’a rien à encaisser pour l’instant.'
+              : documentId ? 'Ce document n’est pas (ou plus) à facturer (déjà facturé ou annulé).'
               : 'Ces examens ne sont pas (ou plus) à encaisser dans votre établissement (déjà facturés ou demande annulée).'}{' '}
           <Link to="/caisse" className="font-medium text-(--mod) underline">Revenir à la caisse</Link>
         </p>
@@ -185,6 +192,7 @@ export function InvoiceNewPage() {
             ? 'Un examen de cette demande n’est plus au catalogue des prix'
             : forfaitRow.kind === 'stay' ? 'Une nuit ou un soin de ce séjour n’a pas de prix au catalogue'
             : forfaitRow.kind === 'emergency' ? 'La consultation ou un soin de ce passage n’a pas de prix au catalogue'
+            : forfaitRow.kind === 'document' ? 'L’acte de ce document n’est plus au catalogue des prix'
             : forfaitRow.kind === 'complement' ? 'Cette consultation n’est plus au catalogue des prix'
             : `Le forfait ${forfaitRow.kind === 'surgery' ? 'de cette intervention' : 'de cet accouchement'} n’est plus au catalogue des prix`} : prévenez le directeur financier.
         </p>

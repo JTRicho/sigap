@@ -28,7 +28,7 @@ import type {
   Receipt,
   SessionPayment,
   SurgeryToBill,
-  DeliveryToBill,
+  DeliveryToBill, DocumentToBill,
   ImagingOrderToBill,
   LabOrderToBill,
   StayScope,
@@ -136,7 +136,7 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
 export async function listCatalog(): Promise<CatalogItem[]> {
   const data = await readAll((from, to) => getSupabase()
     .from('service_catalog')
-    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id), imaging_exams(id), room_night_rates(id)')
+    .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id), imaging_exams(id), room_night_rates(id), document_services(document_type)')
     .eq('is_active', true)
     .eq('price_to_set', false)
     .order('category')
@@ -145,12 +145,12 @@ export async function listCatalog(): Promise<CatalogItem[]> {
     .range(from, to))
   // Lien un-à-un (objet ou null) ou un-à-plusieurs (tableau) selon la relation.
   const linked = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined)
-  // Forfaits, examens de laboratoire ou d'imagerie et nuits : facturés seulement depuis leur dossier (jamais ajoutés à la main).
-  return data.map(({ delivery_forfaits, surgical_procedures, lab_tests, imaging_exams, room_night_rates, ...item }) => ({
+  // Forfaits, examens de laboratoire ou d'imagerie, nuits et documents médicaux : facturés seulement depuis leur dossier (jamais ajoutés à la main).
+  return data.map(({ delivery_forfaits, surgical_procedures, lab_tests, imaging_exams, room_night_rates, document_services, ...item }) => ({
     ...item,
     forfait:
       item.category === 'SURGERY' ||
-      [delivery_forfaits, surgical_procedures, lab_tests, imaging_exams, room_night_rates].some(linked),
+      [delivery_forfaits, surgical_procedures, lab_tests, imaging_exams, room_night_rates, document_services].some(linked),
   }))
 }
 
@@ -188,6 +188,8 @@ export interface InvoiceAndPayInput {
   labOrderId?: string
   /** Demande de radiologie : la base facture ses examens (lines ignorées). */
   imagingOrderId?: string
+  /** Document médical payant ou duplicata : la base facture son acte (lines ignorées). */
+  documentChargeId?: string
   /** Séjour : la base facture ses nuits et ses soins jusqu'à ces bornes (lines ignorées). */
   stay?: StayScope & { admissionId: string }
   /** Passage aux urgences : la base facture sa consultation et ses soins notés jusqu'à cette heure (lines ignorées). */
@@ -305,6 +307,19 @@ export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<Pa
   if (input.labOrderId) {
     const { data, error } = await getSupabase().rpc('bill_lab_order', {
       p_order_id: input.labOrderId,
+      p_payment_method_id: input.paymentMethodId,
+      p_amount_received: input.amountReceived,
+      p_reference: input.reference?.trim() || undefined,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as PaymentResult
+  }
+  if (input.documentChargeId) {
+    const { data, error } = await getSupabase().rpc('bill_document', {
+      p_charge_id: input.documentChargeId,
       p_payment_method_id: input.paymentMethodId,
       p_amount_received: input.amountReceived,
       p_reference: input.reference?.trim() || undefined,
@@ -578,6 +593,8 @@ export interface WaiverRequestInput {
   labOrderId?: string
   /** Demande de radiologie : la base facture ses examens (lines ignorées). */
   imagingOrderId?: string
+  /** Document médical payant ou duplicata : la base facture son acte (lines ignorées). */
+  documentChargeId?: string
   /** Séjour : la base facture ses nuits et ses soins jusqu'à ces bornes (lines ignorées). */
   stay?: StayScope & { admissionId: string }
   /** Passage aux urgences : la base facture sa consultation et ses soins notés jusqu'à cette heure (lines ignorées). */
@@ -641,6 +658,18 @@ export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRe
   if (input.labOrderId) {
     const { data, error } = await getSupabase().rpc('request_lab_order_waiver', {
       p_order_id: input.labOrderId,
+      p_reason_type: input.reason,
+      p_comment: input.comment,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as WaiverRequestResult
+  }
+  if (input.documentChargeId) {
+    const { data, error } = await getSupabase().rpc('request_document_waiver', {
+      p_charge_id: input.documentChargeId,
       p_reason_type: input.reason,
       p_comment: input.comment,
       p_expected_total: input.expectedTotal,
@@ -758,6 +787,13 @@ export async function listImagingOrdersToBill(facilityId: string): Promise<Imagi
   const { data, error } = await getSupabase().rpc('imaging_orders_to_bill', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
   return data as unknown as ImagingOrderToBill[]
+}
+
+/** Documents médicaux payants et duplicata à encaisser dans l'établissement. */
+export async function listDocumentsToBill(facilityId: string): Promise<DocumentToBill[]> {
+  const { data, error } = await getSupabase().rpc('documents_to_bill', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
 }
 
 /**
@@ -909,7 +945,7 @@ export async function getAdvance(paymentId: string): Promise<AdvanceReceipt | nu
   }
 }
 
-/** Forfaits payés d'une intervention annulée, que le directeur financier doit faire rembourser. */
+/** Factures payées d'une intervention ou d'un document annulé, que le directeur financier doit faire rembourser. */
 export async function listRefundsToOrder(facilityId: string): Promise<RefundToOrder[]> {
   const { data, error } = await getSupabase().rpc('refunds_to_order', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
