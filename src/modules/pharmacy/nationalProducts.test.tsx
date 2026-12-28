@@ -80,19 +80,36 @@ describe('fiche proposée depuis la désignation', () => {
     ['MUCOTEST 1 500mg Comprimé B/10'],
     ['DUOTEST 100 + 25mg Comprimé B/10'],
     ['DUOTEST 0,3+ 25mg Comprimé B/10'],
+    ['RENERVE PLUS BT 102.00 mg +2.2500 mg +100.00 mg +2 2500mg Capsule B/30'],
+    ['CAROFIT 100 mg +40 mg +45,90 mcg 0,08 mg Comprimé B/30'],
+    ['FLUTINI 150mg Gélule + 600mg Comprimé pelliculé B/2+2'],
   ])('ne propose jamais un dosage coupé : %s', (designation) => {
     expect(draft(designation)).toMatchObject({ strength: '', brandName: '' })
   })
 
   it.each([
     ['PLASMOLYZ 80mg+480mg Comprimé B 50*4'], ['KIT 100mg+1% Comprimé Vaginal+Crème B/6+T/15g'],
-    ['MEDABON 200mg + 200mcg Comprimés B/1+4'], ['PARATEST 500mg Comprimé B/10 blisters de 10'], ['INDOZONE 1g Solution injectable B/5'],
-  ])('laisse l’unité vide quand la boîte est ambiguë : %s', (designation) => {
-    expect(draft(designation)).toMatchObject({ dispensingUnit: '', unitsPerPurchaseUnit: 1, purchaseUnit: '' })
+    ['MEDABON 200mg + 200mcg Comprimés B/1+4'], ['PARATEST 500mg Comprimé B/10 blisters de 10'],
+    ['METRONIDAZOLE TM 250mg Comprimé B/10x10'], ['PARAFUSIV 10mg/mL Solution pour perfusion B/10 x Fl/100mL'], ['AFSC KIT 150mg+1g+1g Comprimé B/4'],
+    ['MIFEPACK 200mg+0,2mg Comprimé B/5'], ['FLUTINI 150mg Gélule + 600mg Comprimé pelliculé B/2+2'], ['PROPOFOL-LIPURO 1% Emulsion injectable en ampoule Fl/20 mL'],
+  ])('laisse l’unité et le nombre vides quand la boîte est ambiguë : %s', (designation) => {
+    const d = draft(designation)
+    expect(d).toMatchObject({ dispensingUnit: '', purchaseUnit: '' })
+    expect(d.unitsPerPurchaseUnit).toBeUndefined()
+  })
+
+  it('garde le nombre quand seule l’unité manque', () => {
+    expect(draft('R-LUME 80mg/mL Solution injectable B/6')).toMatchObject({ dispensingUnit: '', unitsPerPurchaseUnit: 6, purchaseUnit: 'boîte de 6' })
+    expect(draft('HEMAX 2000UI/mL Lyophilisat en flacon et solvant en seringue pré-remplie B/1').dispensingUnit).toBe('')
+  })
+
+  it('ne coupe pas une désignation trop longue', () => {
+    expect(draft(`LONG ${'1mg+'.repeat(50)}1mg Comprimé B/30`).name).toBe('')
   })
 
   it('ne prend pas un produit AC ou un test pour un médicament', () => {
     expect(draft('TOPICREM 10% Crème T/50 g', 'AC_2020_1').category).toBe('OTHER')
+    expect(draft('GLUCOSE LIQUICOLOR KIT DE REACTIFS').category).toBe('REAGENT')
     expect(draft('VIDAS TOXO IgG II B/60 kits de tests', 'AC_2021_1').category).toBe('REAGENT')
   })
 })
@@ -144,6 +161,18 @@ describe('écran du répertoire', () => {
     open(PHARMACIEN)
     await userEvent.click(await screen.findByRole('button', { name: /Créer la fiche/ }))
     expect(screen.getByRole('note')).toHaveTextContent(/Vérifiez auprès de l’ABMed/)
+  })
+
+  it('exige le nombre d’unités quand la boîte n’est pas comprise', async () => {
+    service.searchNationalProducts.mockResolvedValue([national({ designation: 'METROTEST 250mg Comprimé B/10x10' })])
+    open(PHARMACIEN)
+    await userEvent.click(await screen.findByRole('button', { name: /Créer la fiche/ }))
+    await userEvent.type(screen.getByLabelText('Unité de délivrance'), 'comprimé')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/nombre d’unités par conditionnement/)
+    expect(service.saveProduct).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler' }))
+    expect(screen.getByLabelText('Rechercher')).toHaveFocus()
   })
 
   it('cherche, et revient à la première page quand la recherche change', async () => {

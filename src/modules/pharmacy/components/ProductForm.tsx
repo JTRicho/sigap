@@ -49,7 +49,7 @@ function intOrNull(text: string): number | null {
  */
 export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
   product: ProductRow | null
-  /** Valeurs proposées pour un nouveau produit (répertoire national). */
+  /** Valeurs proposées pour un nouveau produit (répertoire national) ; une valeur absente reste à saisir. */
   draft?: Partial<ProductInput>
   /** Le produit a déjà des lots. */
   locked: boolean
@@ -60,7 +60,7 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
   const [v, setV] = useState<ProductInput>(() => initial(product, draft))
   const [minText, setMinText] = useState(String(v.minimumStock))
   const [maxText, setMaxText] = useState(v.maximumStock == null ? '' : String(v.maximumStock))
-  const [packText, setPackText] = useState(String(v.unitsPerPurchaseUnit))
+  const [packText, setPackText] = useState(draft && draft.unitsPerPurchaseUnit === undefined ? '' : String(v.unitsPerPurchaseUnit))
   const [error, setError] = useState<string | null>(null)
   const busy = save.isPending
   const set = <K extends keyof ProductInput>(key: K, value: ProductInput[K]) => setV((old) => ({ ...old, [key]: value }))
@@ -76,7 +76,9 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
           maximumStock: intOrNull(maxText),
           unitsPerPurchaseUnit: intOrNull(packText) ?? 1,
         }
+        // Fiche proposée dont la boîte n'a pas été comprise : jamais « 1 » sans que le pharmacien l'ait dit.
         const problem = checkProduct(input)
+          ?? (draft && packText.trim() === '' ? 'Indiquez le nombre d’unités par conditionnement d’achat (1 si le produit s’achète à l’unité).' : null)
         setError(problem)
         if (!problem) save.mutateAsync(input).then(onSaved, () => undefined)
       }}>

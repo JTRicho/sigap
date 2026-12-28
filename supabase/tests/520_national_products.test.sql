@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(48);
+select plan(51);
 
 create function pg_temp.today() returns date language sql as $$
   select app.org_today('00000000-0000-4000-8000-000000000001')
@@ -69,6 +69,10 @@ select throws_ok($$ select public.import_national_products(pg_temp.today(), pg_t
                  '22023', 'Produit n° 5 du fichier : prix illisible. Rien n''a été importé.', 'prix illisible');
 select throws_ok($$ select public.import_national_products(pg_temp.today(), pg_temp.list1() || pg_temp.line('N5', 'X', null, '{"price": "-5"}')) $$,
                  '22023', null, 'prix négatif refusé');
+select throws_ok($$ select public.import_national_products(pg_temp.today(), pg_temp.list1() || pg_temp.line('N5', 'X', null, '{"price": "9999999999.99999"}')) $$,
+                 '22023', null, 'prix démesuré refusé proprement');
+select throws_ok($$ select public.import_national_products(pg_temp.today(), pg_temp.list1() || pg_temp.line('N5', 'X', null, '{"designation": {"a": 1}}')) $$,
+                 '22023', 'Produit n° 5 du fichier : désignation absente. Rien n''a été importé.', 'une désignation est un texte');
 select is((select count(*)::int from public.national_products), 0, 'aucun refus n''a laissé de produit');
 
 -- Premier import ----------------------------------------------------------------------------
@@ -103,6 +107,9 @@ select throws_ok($$ select public.save_pharmacy_product(null, 'ZZ-501', 'X', 'ME
 select throws_ok($$ select public.import_national_products(pg_temp.today() - 3, pg_temp.list1()) $$, '22023', null, 'liste plus ancienne refusée');
 select throws_ok($$ select public.import_national_products(pg_temp.today(), jsonb_build_array(pg_temp.line('AMM_T_1', 'X', null))) $$, '22023',
                  'Le fichier contient 1 produits alors que la liste actuelle en compte 4 : il semble incomplet, rien n''a été changé.', 'fichier tronqué refusé');
+select throws_ok($$ select public.import_national_products(pg_temp.today(), jsonb_build_array(
+                      pg_temp.line('Y1', 'A', null), pg_temp.line('Y2', 'B', null), pg_temp.line('Y3', 'C', null))) $$, '22023',
+                 'Ce fichier retirerait 4 produits sur 4 : ce n''est sans doute pas la bonne liste, rien n''a été changé.', 'liste étrangère refusée');
 select results_eq($$ select added_count, changed_count, removed_count from public.import_national_products(pg_temp.today() - 1, pg_temp.list1()) $$,
                   $$ values (0, 0, 0) $$, 'même liste : rien ne change');
 select results_eq($$ select added_count, changed_count, removed_count from public.import_national_products(pg_temp.today() - 1, jsonb_build_array(

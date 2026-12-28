@@ -21,7 +21,7 @@ create table public.national_products (
   wholesale_price      numeric(14, 4) check (wholesale_price >= 0),
   expires_on           date,
   is_vaccine           boolean       not null default false,
-  -- Dernière liste où le produit figurait ; vide = il y figure toujours.
+  -- Première liste où le produit ne figurait plus ; vide = il y figure toujours.
   removed_on           date,
   search_text          text generated always as (
     app.normalize_text(designation || ' ' || coalesce(inn, '') || ' ' || coalesce(holder, '') || ' ' || authorization_number)
@@ -83,7 +83,7 @@ revoke insert, update, delete, truncate, references, trigger
   on public.national_products, public.national_product_imports from authenticated;
 grant select on public.national_products, public.national_product_imports to authenticated;
 
--- Fiche de la pharmacie créée depuis le répertoire (ou reliée après coup).
+-- Fiche de la pharmacie créée depuis le répertoire.
 alter table public.pharmacy_products
   add column national_product_id uuid,
   add constraint pharmacy_products_national_product
@@ -97,7 +97,7 @@ comment on column public.pharmacy_products.national_product_id is
 -- Chaque ligne : {"designation", "inn", "holder", "country", "price", "number", "expires_on"
 -- (AAAA-MM-JJ), "vaccine" (true/false)}. Le numéro d'autorisation reconnaît un produit d'une
 -- liste à l'autre. Garde-fous : pas de liste plus ancienne que la dernière, et pas de fichier
--- tronqué (moins de la moitié de la liste actuelle).
+-- tronqué ou étranger (moitié de la liste actuelle perdue).
 -- -----------------------------------------------------------------------------
 create or replace function public.import_national_products(p_extracted_on date, p_rows jsonb)
 returns public.national_product_imports
@@ -145,14 +145,16 @@ begin
     select e.n,
            case
              when jsonb_typeof(e.line) <> 'object' then 'ligne illisible'
-             when app.clean_text(e.line ->> 'designation') is null then 'désignation absente'
+             when jsonb_typeof(e.line -> 'designation') is distinct from 'string'
+                  or app.normalize_text(e.line ->> 'designation') = '' then 'désignation absente'
              when length(e.line ->> 'designation') > 500 then 'désignation trop longue'
-             when app.clean_text(e.line ->> 'number') is null then 'numéro d''autorisation absent'
+             when jsonb_typeof(e.line -> 'number') is distinct from 'string'
+                  or app.normalize_text(e.line ->> 'number') = '' then 'numéro d''autorisation absent'
              when length(e.line ->> 'number') > 50 then 'numéro d''autorisation trop long'
              when length(e.line ->> 'inn') > 2000 then 'DCI trop longue'
              when length(e.line ->> 'holder') > 300 then 'titulaire trop long'
              when length(e.line ->> 'country') > 100 then 'pays trop long'
-             when app.clean_text(e.line ->> 'price') !~ '^[0-9]{1,10}(\.[0-9]+)?$' then 'prix illisible'
+             when app.clean_text(e.line ->> 'price') !~ '^[0-9]{1,9}(\.[0-9]+)?$' then 'prix illisible'
              when app.clean_text(e.line ->> 'expires_on') is not null
                   and not (e.line ->> 'expires_on' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
                            and pg_input_is_valid(e.line ->> 'expires_on', 'date')) then 'date d''expiration illisible'
@@ -195,6 +197,10 @@ begin
    where n.organization_id = v_org and n.removed_on is null
      and n.authorization_number not in (select app.clean_text(e.line ->> 'number') from jsonb_array_elements(p_rows) as e (line));
   get diagnostics v_removed = row_count;
+  if v_removed * 2 > v_current then
+    raise exception 'Ce fichier retirerait % produits sur % : ce n''est sans doute pas la bonne liste, rien n''a été changé.',
+      v_removed, v_current using errcode = '22023';
+  end if;
 
   insert into public.national_product_imports (organization_id, extracted_on, row_count, added_count, changed_count,
                                                removed_count, imported_by)
@@ -219,7 +225,7 @@ as $$
               else 'VALID' end
 $$;
 
--- search_national_products : tous les mots doivent être trouvés (nom, DCI, titulaire ou numéro).
+-- search_national_products : tous les mots (5 au plus) doivent être trouvés (nom, DCI, titulaire ou numéro).
 -- Sans texte, toute la liste. Les autorisations en cours d'abord. Soumise à la RLS.
 create or replace function public.search_national_products(
   p_query         text    default null,
@@ -237,7 +243,8 @@ stable
 security invoker
 set search_path = ''
 as $$
-  with input as (
+  -- MATERIALIZED : la date du jour se calcule une fois, pas pour chaque produit.
+  with input as materialized (
     select app.normalize_text(p_query) as text, app.search_patterns(p_query) as patterns,
            app.org_today((select app.current_organization_id())) as today
   ), found as (

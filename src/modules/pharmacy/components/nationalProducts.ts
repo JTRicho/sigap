@@ -21,14 +21,14 @@ const STRENGTH = new RegExp(String.raw`(?:^|\s)(\(${DOSE}(?:\s*\+\s*${DOSE})*\)|
 const FORM = /\s((?:Comprimés?|Gélules?|Capsules?|Suppositoires?|Ovules?|Solution|Suspension|Sirop|Poudre|Granulé|Crème|Pommade|Gel|Collyre|Gouttes|Aérosol|Spray|Lyophilisat|Collutoire|Emulsion|Ampoule|Pastille|Implant)(?=\s|$).*)$/
 const PACK = /\s(B|Fl|T)\s*\/\s*(\d+)(?:\s*(?:,\d+)?\s*(mL|ml|g|L))?$/i
 
-/** Unité comptée quand la forme la dit sans ambiguïté. */
+/** Unité comptée, d'après la forme. */
 const COUNTED: [RegExp, string][] = [
   [/^Comprimé/i, 'comprimé'], [/^Gélule/i, 'gélule'], [/^Capsule/i, 'capsule'], [/^Suppositoire/i, 'suppositoire'],
   [/^Ovule/i, 'ovule'], [/ampoule/i, 'ampoule'], [/seringue/i, 'seringue'], [/sachet/i, 'sachet'], [/flacon/i, 'flacon'],
 ]
 
 function categoryOf(p: Pick<NationalProductRow, 'designation' | 'authorization_number'>): ProductCategory {
-  if (/\btests?\b|réactif|\bVIDAS\b/i.test(p.designation)) return 'REAGENT'
+  if (/\btests?\b|r[ée]actif|\bVIDAS\b|LIQUICOLOR|LIQUIUV/i.test(p.designation)) return 'REAGENT'
   // « AC » : compléments alimentaires, cosmétiques, produits de laboratoire. Au pharmacien de préciser.
   return /^AC/i.test(p.authorization_number) ? 'OTHER' : 'MEDICATION'
 }
@@ -39,6 +39,7 @@ function categoryOf(p: Pick<NationalProductRow, 'designation' | 'authorization_n
  */
 function isCutNumber(brand: string, strength: string): boolean {
   if (/^\(?0\d/.test(strength) || /[^\p{L}\p{N})%\]'"]$/u.test(brand)) return true
+  if (/\+\s*\d/.test(brand)) return true
   const last = /(?:^|\s)([\d.,]+)$/.exec(brand)?.[1]
   return last !== undefined && !strength.split(/[^\d.,]+/).includes(last)
 }
@@ -69,27 +70,32 @@ export function draftFromNational(p: Pick<NationalProductRow, 'id' | 'designatio
   const before = formMatch ? body.slice(0, formMatch.index) : body
   const strengthMatch = formMatch ? STRENGTH.exec(before) : null
   const found = strengthMatch ? { brand: before.slice(0, strengthMatch.index).trim(), strength: `${strengthMatch[1]}${strengthMatch[2] ?? ''}`.trim() } : null
-  const { brand, strength } = found && !isCutNumber(found.brand, found.strength) ? found : { brand: '', strength: '' }
+  // « 150mg Gélule + 600mg Comprimé » : plusieurs médicaments dans la boîte, pas de dosage unique.
+  const several = /\+/.test(form) && /\d/.test(form)
+  const { brand, strength } = found && !several && !isCutNumber(found.brand, found.strength) ? found : { brand: '', strength: '' }
 
-  let dispensingUnit = ''
-  let purchaseUnit = ''
-  let unitsPerPurchaseUnit = 1
+  // Contenants cités par la forme ; deux à la fois (« flacon et solvant en seringue ») : rien n'est deviné.
+  const units = form.includes('+') ? [] : COUNTED.filter(([re]) => re.test(form)).map(([, unit]) => unit)
   const kind = pack?.[1].toUpperCase()
-  if (kind === 'B' && !pack?.[3]) {
-    const count = Number(pack?.[2])
-    // Deux formes dans la boîte (« Comprimé + Crème ») : rien n'est deviné.
-    dispensingUnit = form.includes('+') ? '' : COUNTED.find(([re]) => re.test(form))?.[1] ?? ''
-    if (dispensingUnit && count >= 1 && count <= 100000) {
-      unitsPerPurchaseUnit = count
-      if (count > 1) purchaseUnit = `boîte de ${count}`
-    }
-  } else if (kind === 'FL') dispensingUnit = 'flacon'
-  else if (kind === 'T') dispensingUnit = 'tube'
+  const container = kind === 'FL' ? 'flacon' : kind === 'T' ? 'tube' : null
+  let dispensingUnit = ''
+  // Absent quand la boîte n'est pas comprise (« B/10x10 », kit, « B/10 x Fl/100mL ») : la fiche le demande alors.
+  let packSize: number | undefined
+  if (!pack || /\bB\s*\/\s*\d/.test(body) || /\bKITS?\b|PACK\b/i.test(text) || form.includes('+')) {
+    // Rien de sûr.
+  } else if (container) {
+    if (units.every((u) => u === container)) { dispensingUnit = container; packSize = 1 }
+  } else if (!pack[3]) {
+    dispensingUnit = units.length === 1 ? units[0] : ''
+    const count = Number(pack[2])
+    if (count >= 1 && count <= 100000) packSize = count
+  }
 
   return {
     nationalProductId: p.id,
     code: codeOf(brand, strength),
-    name: text.slice(0, 150),
+    // Trop longue : à écrire par le pharmacien, plutôt qu'un dosage coupé au milieu.
+    name: fits(text, 150),
     category: categoryOf(p),
     inn: fits(p.inn ?? '', 150),
     brandName: fits(brand, 100),
@@ -97,8 +103,8 @@ export function draftFromNational(p: Pick<NationalProductRow, 'id' | 'designatio
     // Un chiffre dans la forme : la boîte n'a pas été reconnue (« Comprimé B/10 blisters de 10 »).
     form: /\d/.test(form) ? '' : fits(form, 50),
     dispensingUnit,
-    purchaseUnit,
-    unitsPerPurchaseUnit,
+    purchaseUnit: packSize && packSize > 1 ? `boîte de ${packSize}` : '',
+    ...(packSize ? { unitsPerPurchaseUnit: packSize } : {}),
   }
 }
 

@@ -37,16 +37,19 @@ function NewFromNational({ source, onCancel }: { source: NationalProductRow; onC
       <h2 id="from-national" ref={heading} tabIndex={-1} className="font-semibold text-(--mod) outline-none">Nouvelle fiche depuis le répertoire national</h2>
       <p className="text-sm text-slate-700">
         {source.designation} · {source.authorization_number} <NationalStatusBadge status={source.status} />
-        {source.expires_on && ` (${source.status === 'EXPIRED' ? 'expirée le' : 'jusqu’au'} ${formatDate(source.expires_on)})`}
+        {source.expires_on && source.status !== 'REMOVED' && ` (${source.status === 'EXPIRED' ? 'expirée le' : 'jusqu’au'} ${formatDate(source.expires_on)})`}
       </p>
       {source.status !== 'VALID' && (
         <p role="note" className="max-w-3xl rounded-sm bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          Cette autorisation n’est pas en cours d’après la liste. Vérifiez auprès de l’ABMed avant d’acheter ce produit.
+          {source.status === 'EXPIRED' ? 'D’après la liste, cette autorisation est expirée.'
+            : source.status === 'REMOVED' ? 'Ce produit ne figure plus dans la liste.'
+            : 'La liste ne donne pas de date d’expiration.'}{' '}
+          Vérifiez auprès de l’ABMed avant d’acheter ce produit.
         </p>
       )}
       <p className="max-w-3xl text-sm text-slate-700">
-        La fiche est proposée d’après la désignation : vérifiez le dosage, la forme, l’unité et le nombre d’unités par boîte, puis
-        cochez s’il faut une prescription.
+        Vérifiez d’abord que ce produit n’est pas déjà dans vos « Produits ». La fiche est proposée d’après la désignation : vérifiez le dosage, la forme, l’unité et le nombre
+        d’unités par boîte, complétez ce qui est vide, puis cochez s’il faut une prescription.
       </p>
       <ProductForm key={source.id} product={null} draft={draftFromNational(source)} locked={false} onCancel={onCancel}
         onSaved={(p) => navigate(`/pharmacie/produits/${p.id}`)} />
@@ -70,6 +73,15 @@ export function NationalProductsPage() {
   const [importing, setImporting] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [source, setSource] = useState<NationalProductRow | null>(null)
+  // « Annuler » ramène à la recherche, clavier compris.
+  const searchInput = useRef<HTMLInputElement>(null)
+  const backToSearch = useRef(false)
+  useEffect(() => {
+    if (!source && backToSearch.current) {
+      backToSearch.current = false
+      searchInput.current?.focus()
+    }
+  }, [source])
 
   const rows = results.data ?? []
   const total = rows[0]?.total_count ?? 0
@@ -78,7 +90,7 @@ export function NationalProductsPage() {
   return (
     <ModulePage color="pharmacy" icon="pill" title="Pharmacie : répertoire national">
       <PharmacyNav />
-      {source ? <NewFromNational source={source} onCancel={() => setSource(null)} /> : (
+      {source ? <NewFromNational source={source} onCancel={() => { backToSearch.current = true; setSource(null) }} /> : (
         <div className="space-y-4">
           <div className="max-w-4xl space-y-1 text-sm text-slate-700">
             <p>
@@ -106,7 +118,7 @@ export function NationalProductsPage() {
               <div className="flex flex-wrap items-end gap-4">
                 <div className="w-96 max-w-full">
                   <label htmlFor="national-search" className="mb-1 block text-sm font-semibold text-(--mod)">Rechercher</label>
-                  <input id="national-search" type="search" value={text} onChange={(e) => setText(e.target.value)}
+                  <input id="national-search" ref={searchInput} type="search" value={text} onChange={(e) => setText(e.target.value)}
                     placeholder="nom, DCI, titulaire ou numéro d’AMM"
                     className="w-full rounded-sm border border-slate-300 px-3 py-2 outline-none focus:border-(--mod) focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)]" />
                 </div>

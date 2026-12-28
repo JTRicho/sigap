@@ -44,7 +44,10 @@ export function NationalImportForm({ onDone, onCancel }: { onDone: (result: Nati
       <div>
         <label htmlFor="national-file" className="mb-1 block text-sm font-semibold text-(--mod)">Fichier de la liste (.csv)</label>
         <input id="national-file" type="file" accept=".csv,text/csv" disabled={busy} className="text-sm"
+          // Rechoisir le même fichier, une fois corrigé, doit le relire.
+          onClick={(e) => { e.currentTarget.value = '' }}
           onChange={(e) => void read(e.target.files?.[0])} />
+        <p className="mt-1 text-xs text-slate-600">Prenez le fichier tel que reçu : un tableur peut transformer d’anciens numéros d’AMM en dates.</p>
       </div>
       {file && (
         <>
