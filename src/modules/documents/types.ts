@@ -1,0 +1,138 @@
+export type DocumentKind = 'GENERAL' | 'REST' | 'HOSPITALIZATION' | 'CARE' | 'PRESENCE' | 'DEATH'
+export type DocumentStatus = 'ISSUED' | 'CANCELLED'
+export type PrintKind = 'ORIGINAL' | 'REPRINT' | 'DUPLICATE'
+
+/** Contenu figé à la signature : il s'imprime tel quel, même si le dossier change ensuite. */
+export interface DocumentContent {
+  patient: {
+    last_name: string
+    first_name: string
+    middle_name?: string
+    gender: string
+    birth_date: string
+    birth_date_is_estimated: boolean
+    birth_place?: string
+    patient_number: string
+    national_id?: string
+  }
+  facility: { name: string; address?: string; phone?: string }
+  signer: { name?: string; title?: string; license?: string }
+  facts: {
+    examined_on?: string
+    body?: string
+    rest_from?: string
+    rest_until?: string
+    rest_days?: number
+    extends_number?: string
+    admitted_at?: string
+    discharged_at?: string | null
+    service?: string | null
+    care_days?: CareDay[]
+    arrived_at?: string
+    left_at?: string | null
+    present_at?: string | null
+    died_at?: string
+    examined_at?: string
+    legal_obstacle?: boolean
+    diagnosis?: string
+    replaces_number?: string
+  }
+}
+
+export interface CareDay {
+  day: string
+  label: string
+}
+
+export interface MedicalDocument {
+  id: string
+  patient_id: string
+  facility_id: string
+  /** Vide sur un aperçu : le numéro est donné à la signature. */
+  document_number: string | null
+  kind: DocumentKind
+  status: DocumentStatus
+  content: DocumentContent
+  consultation_id: string | null
+  admission_id: string | null
+  emergency_visit_id: string | null
+  encounter_id: string | null
+  extends_document_id: string | null
+  signed_at: string
+  signed_by: string
+  cancelled_at: string | null
+  cancel_reason: string | null
+}
+
+export interface DocumentPrint {
+  id: string
+  kind: PrintKind
+  printed_at: string
+  printedByName: string | null
+}
+
+export interface DocumentDetail {
+  document: MedicalDocument
+  prints: DocumentPrint[]
+  /** Document qui remplace celui-ci. */
+  replacedBy: { id: string; document_number: string } | null
+}
+
+export interface PatientDocumentRow {
+  id: string
+  document_number: string
+  kind: DocumentKind
+  status: DocumentStatus
+  signed_at: string
+  signer_name: string | null
+  cancel_reason: string | null
+  replaced_by_number: string | null
+  prints: number
+  can_open: boolean
+}
+
+export interface RegisterRow {
+  id: string
+  document_number: string
+  kind: DocumentKind
+  status: DocumentStatus
+  signed_at: string
+  signer_name: string | null
+  facility_name: string
+  prints: number
+  patient_name: string | null
+  can_open: boolean
+}
+
+/** Ce sur quoi un document peut s'appuyer. Les listes médicales sont vides (null) pour l'accueil. */
+export interface DocumentSources {
+  encounters: { id: string; arrived_at: string; closed_at: string | null }[]
+  consultations: { id: string; examined_at: string; draft: boolean }[] | null
+  emergencies: { id: string; examined_at: string }[] | null
+  admissions: { id: string; admitted_at: string; discharged_at: string | null; service: string | null }[] | null
+  care_days: CareDay[] | null
+  rests: { id: string; number: string; rest_from: string; rest_until: string }[] | null
+  death: { died_at: string | null; national_id: string | null; issued_number: string | null } | null
+}
+
+/** Valeurs du formulaire (texte, comme les champs HTML). */
+export interface DocumentDraft {
+  kind: DocumentKind | ''
+  /** « consultation:<id> », « urgence:<id> » ou « sejour:<id> ». */
+  exam: string
+  admissionId: string
+  encounterId: string
+  body: string
+  diagnosisRequested: boolean
+  diagnosis: string
+  restFrom: string
+  restDays: string
+  extendsId: string
+  confirmLong: boolean
+  careFrom: string
+  careTo: string
+  diedAt: string
+  examinedAt: string
+  legalObstacle: '' | 'oui' | 'non'
+  replaceReason: string
+}

@@ -49,7 +49,7 @@ const VERSION = '2026-12-13T09:00:00.123456+00:00'
 const PATIENT = {
   id: 'p1', organization_id: 'o1', facility_id: 'f1', patient_number: 'PAT-2026-000003', last_name: 'AGOSSOU',
   first_name: 'Rachidatou', middle_name: null, gender: 'F', birth_date: '1998-09-30', birth_date_is_estimated: false,
-  birth_place: null, nationality: null, marital_status: null, occupation: null, phone: null, email: null,
+  birth_place: null, national_id: null, nationality: null, marital_status: null, occupation: null, phone: null, email: null,
   address: null, blood_group: null, photo_path: null, status: 'ACTIVE', search_text: '', created_at: '', created_by: null,
   updated_at: '', updated_by: null,
 } as Patient

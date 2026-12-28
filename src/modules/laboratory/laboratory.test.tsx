@@ -49,7 +49,7 @@ const CAISSIER: UserContext = {
 const PATIENT = {
   id: 'p1', organization_id: 'o1', facility_id: 'f1', patient_number: 'PAT-2026-000002', last_name: 'DOSSOU',
   first_name: 'Jean-Marc', middle_name: null, gender: 'M', birth_date: '1985-01-01', birth_date_is_estimated: true,
-  birth_place: null, nationality: null, marital_status: null, occupation: null, phone: null, email: null,
+  birth_place: null, national_id: null, nationality: null, marital_status: null, occupation: null, phone: null, email: null,
   address: null, blood_group: null, photo_path: null, status: 'ACTIVE', search_text: '', created_at: '', created_by: null,
   updated_at: '', updated_by: null,
 } as Patient

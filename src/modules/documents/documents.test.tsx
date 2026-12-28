@@ -1,0 +1,218 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { routes } from '@/app/routes'
+import * as authService from '@/core/auth/authService'
+import type { UserContext } from '@/core/auth/authService'
+import * as patientService from '@/modules/patients/services/patientService'
+import { validatePatientForm } from '@/modules/patients/components/validatePatientForm'
+import { EMPTY_PATIENT_FORM, type Patient } from '@/modules/patients/types'
+import * as documentService from './services/documentService'
+import { EMPTY_DRAFT, draftFrom, draftProblem, initialDraft, restUntil, toIssueInput, unavailable } from './components/documentDraft'
+import { birthText, presenceText } from './components/documentDisplay'
+import type { DocumentSources, MedicalDocument } from './types'
+
+vi.mock('@/core/auth/authService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/core/auth/authService')>()
+  return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn() }
+})
+vi.mock('@/modules/patients/services/patientService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/patients/services/patientService')>()
+  return { ...original, getPatient: vi.fn() }
+})
+vi.mock('./services/documentService', () => ({
+  getDocumentSources: vi.fn(), previewDocument: vi.fn(), issueDocument: vi.fn(), getDocument: vi.fn(), cancelDocument: vi.fn(),
+  recordPrint: vi.fn(), listPatientDocuments: vi.fn(), getRegister: vi.fn(),
+}))
+
+const auth = vi.mocked(authService)
+const service = vi.mocked(documentService)
+
+const MEDECIN: UserContext = {
+  userId: 'u-med', displayName: 'Dr Test', roleLabels: ['Médecin généraliste'], facilityId: 'f1', facilityName: 'Clinique test',
+  permissions: ['patient.view', 'document.issue_medical', 'document.issue_presence', 'document.view'],
+}
+const ACCUEIL: UserContext = { ...MEDECIN, userId: 'u-acc', permissions: ['patient.view', 'document.issue_presence'] }
+const DIRECTEUR: UserContext = { ...MEDECIN, userId: 'u-dir', permissions: ['patient.view', 'document.view_register'] }
+
+const PATIENT = {
+  id: 'p1', facility_id: 'f1', patient_number: 'PAT-1', last_name: 'HOUNKPÈ', first_name: 'Aïcha', middle_name: null, gender: 'F',
+  birth_date: '1990-04-12', birth_date_is_estimated: false, birth_place: 'Cotonou', status: 'ACTIVE', created_at: '2026-12-13T07:00:00Z', updated_at: 'x',
+} as Patient
+
+const SOURCES: DocumentSources = {
+  encounters: [{ id: 'e1', arrived_at: '2026-12-28T07:00:00Z', closed_at: '2026-12-28T09:30:00Z' }],
+  consultations: [{ id: 'c1', examined_at: '2026-12-28T08:00:00Z', draft: true }],
+  emergencies: [], admissions: [], care_days: [{ day: '2026-12-28', label: 'Consultation' }],
+  rests: [{ id: 'r1', number: 'DOC-2026-000001', rest_from: '2026-12-20', rest_until: '2026-12-27' }], death: null,
+}
+
+const DOC: MedicalDocument = {
+  id: 'd1', patient_id: 'p1', facility_id: 'f1', document_number: 'DOC-2026-000007', kind: 'REST', status: 'ISSUED',
+  content: {
+    patient: { last_name: 'HOUNKPÈ', first_name: 'Aïcha', gender: 'F', birth_date: '1990-04-12', birth_date_is_estimated: false, birth_place: 'Cotonou', patient_number: 'PAT-1' },
+    facility: { name: 'Clinique test', phone: '+229 01 02 03 04' }, signer: { name: 'Dr Test', title: 'Médecin généraliste' },
+    facts: { examined_on: '2026-12-28', rest_from: '2026-12-28', rest_until: '2026-12-30', rest_days: 3 },
+  },
+  consultation_id: 'c1', admission_id: null, emergency_visit_id: null, encounter_id: null, extends_document_id: null,
+  signed_at: new Date().toISOString(), signed_by: 'u-med', cancelled_at: null, cancel_reason: null,
+}
+
+function open(path: string, user: UserContext) {
+  auth.onSessionChange.mockImplementation((callback) => {
+    queueMicrotask(() => callback({ user: { id: user.userId } } as never))
+    return () => {}
+  })
+  auth.loadUserContext.mockResolvedValue(user)
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(patientService.getPatient).mockResolvedValue({ patient: PATIENT, contact: null })
+  service.getDocumentSources.mockResolvedValue(SOURCES)
+  service.getDocument.mockResolvedValue({ document: DOC, prints: [], replacedBy: null })
+})
+
+describe('règles du formulaire', () => {
+  it('part de l’examen d’où l’on vient, sinon du plus récent', () => {
+    const none = { consultation: null, sejour: null, urgence: null, venue: null }
+    const s = { ...SOURCES, emergencies: [{ id: 'u1', examined_at: '2026-12-28T10:00:00Z' }] }
+    expect(initialDraft(s, none, '2026-12-28').exam).toBe('urgence:u1')
+    expect(initialDraft(s, { ...none, consultation: 'c1' }, '2026-12-28').exam).toBe('consultation:c1')
+    expect(initialDraft(s, { ...none, consultation: 'autre' }, '2026-12-28').exam).toBe('urgence:u1')
+  })
+
+  it('compte le premier jour dans le repos et demande de confirmer plus de 30 jours', () => {
+    expect(restUntil({ restFrom: '2026-12-30', restDays: '3' })).toBe('2027-01-01')
+    expect(restUntil({ restFrom: '2026-12-30', restDays: '1.5' })).toBe('')
+    const long = { ...EMPTY_DRAFT, kind: 'REST' as const, exam: 'consultation:c1', restFrom: '2026-12-30', restDays: '31' }
+    expect(draftProblem(long, false)).toMatch('30 jours')
+    expect(draftProblem({ ...long, confirmLong: true }, false)).toBeNull()
+  })
+
+  it('n’envoie jamais un diagnostic décoché, ni les champs d’un autre document', () => {
+    const draft = { ...EMPTY_DRAFT, kind: 'REST' as const, exam: 'consultation:c1', restFrom: '2026-12-28', restDays: '3', diagnosis: 'Paludisme', body: 'secret' }
+    const input = toIssueInput(draft, 'p1', null)
+    expect(input).not.toHaveProperty('p_diagnosis')
+    expect(input).not.toHaveProperty('p_body')
+    expect(input).toMatchObject({ p_consultation_id: 'c1', p_rest_days: 3 })
+    expect(toIssueInput({ ...draft, diagnosisRequested: true }, 'p1', null).p_diagnosis).toBe('Paludisme')
+  })
+
+  it('dit pourquoi un document n’est pas possible', () => {
+    expect(unavailable('HOSPITALIZATION', SOURCES, false, false)).toMatch('jamais été installé')
+    expect(unavailable('DEATH', SOURCES, false, false)).toMatch('pas déclaré')
+    const death = { ...SOURCES, death: { died_at: null, national_id: null, issued_number: 'DOC-9' } }
+    expect(unavailable('DEATH', death, true, false)).toMatch('DOC-9')
+    expect(unavailable('DEATH', death, true, true)).toBeNull()
+    expect(unavailable('REST', SOURCES, true, false)).toMatch('décédé')
+  })
+
+  it('reprend le document à corriger', () => {
+    expect(draftFrom(DOC, EMPTY_DRAFT)).toMatchObject({ kind: 'REST', exam: 'consultation:c1', restDays: '3', diagnosisRequested: false })
+  })
+
+  it('écrit la naissance et la présence en toutes lettres', () => {
+    expect(birthText(DOC.content.patient)).toBe('née le 12/04/1990 à Cotonou')
+    expect(birthText({ ...DOC.content.patient, birth_date_is_estimated: true, gender: 'M' })).toBe('né vers 1990 à Cotonou')
+    expect(presenceText({ arrived_at: '2026-12-28T07:00:00Z', left_at: '2026-12-28T09:30:00Z' })).toBe('le 28/12/2026 de 08:00 à 10:30')
+    expect(presenceText({ arrived_at: '2026-12-28T07:00:00Z', present_at: '2026-12-28T09:30:00Z' })).toBe('le 28/12/2026 depuis 08:00, et l’est encore à 10:30')
+  })
+
+  it('contrôle le NPI de la fiche patient', () => {
+    const v = { ...EMPTY_PATIENT_FORM, lastName: 'A', firstName: 'B', gender: 'F' as const, birthDate: '1990-01-01' }
+    expect(validatePatientForm({ ...v, nationalId: 'AB12' })?.field).toBe('nationalId')
+    expect(validatePatientForm({ ...v, nationalId: '12 3456 7890' })).toBeNull()
+  })
+})
+
+describe('délivrer un document', () => {
+  it('montre le document avant de le délivrer, puis ouvre la page d’impression', async () => {
+    service.previewDocument.mockResolvedValue({ ...DOC, document_number: null })
+    service.issueDocument.mockResolvedValue(DOC)
+    const router = open('/patients/p1/documents/nouveau?consultation=c1', MEDECIN)
+    await userEvent.click(await screen.findByRole('radio', { name: /Certificat de repos/ }))
+    await userEvent.type(screen.getByLabelText('Nombre de jours'), '3')
+    await userEvent.click(screen.getByRole('button', { name: 'Voir le document' }))
+    expect(await screen.findByText('Numéro donné à la signature')).toBeInTheDocument()
+    expect(screen.getByText(/ressources humaines/)).toBeInTheDocument()
+    expect(service.issueDocument).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Délivrer ce document' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/documents/d1'))
+    expect(service.issueDocument.mock.calls[0][0].input).toMatchObject({ p_kind: 'REST', p_consultation_id: 'c1' })
+  })
+
+  it('ouvre le nouveau document après un remplacement', async () => {
+    service.previewDocument.mockResolvedValue({ ...DOC, document_number: null })
+    service.issueDocument.mockImplementation(async () => {
+      service.getDocument.mockImplementation(async (id) => ({ document: { ...DOC, id, status: id === 'd1' ? 'CANCELLED' : 'ISSUED' }, prints: [], replacedBy: null }))
+      return { ...DOC, id: 'd2' }
+    })
+    const router = open('/patients/p1/documents/nouveau?remplace=d1', MEDECIN)
+    await userEvent.click(await screen.findByRole('button', { name: 'Voir le document' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('motif du remplacement')
+    await userEvent.type(screen.getByLabelText('Motif du remplacement'), 'Faute')
+    await userEvent.click(screen.getByRole('button', { name: 'Voir le document' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Délivrer ce document' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/documents/d2'))
+    expect(service.issueDocument.mock.calls[0][0].input).toMatchObject({ p_replaces_id: 'd1', p_replace_reason: 'Faute' })
+  })
+
+  it('ne propose à l’accueil que l’attestation de présence', async () => {
+    service.getDocumentSources.mockResolvedValue({ ...SOURCES, consultations: null, emergencies: null, admissions: null, care_days: null, rests: null })
+    open('/patients/p1/documents/nouveau', ACCUEIL)
+    expect(await screen.findByRole('radio', { name: /Attestation de présence/ })).toBeChecked()
+    expect(screen.getAllByRole('radio')).toHaveLength(1)
+  })
+
+  it('refuse l’écran à qui ne délivre rien', async () => {
+    open('/patients/p1/documents/nouveau', DIRECTEUR)
+    expect(await screen.findByText(/ne donne pas accès/)).toBeInTheDocument()
+  })
+})
+
+describe('imprimer et annuler', () => {
+  it('trace l’impression avant d’imprimer, et n’imprime rien si la trace échoue', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    service.recordPrint.mockRejectedValueOnce(new Error('Réseau coupé'))
+    open('/documents/d1', MEDECIN)
+    await userEvent.click(await screen.findByRole('button', { name: 'Imprimer' }))
+    expect(await screen.findByText('Réseau coupé')).toBeInTheDocument()
+    expect(print).not.toHaveBeenCalled()
+    service.recordPrint.mockResolvedValue({ id: 'i1', kind: 'DUPLICATE', printed_at: new Date().toISOString(), printedByName: null })
+    await userEvent.click(screen.getByRole('button', { name: 'Imprimer' }))
+    await waitFor(() => expect(print).toHaveBeenCalledOnce())
+    expect(screen.getByText('Duplicata')).toBeInTheDocument()
+    print.mockRestore()
+  })
+
+  it('demande un motif pour annuler, et ne laisse pas un confrère annuler', async () => {
+    open('/documents/d1', MEDECIN)
+    await userEvent.click(await screen.findByRole('button', { name: 'Annuler…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler ce document' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('motif')
+    expect(service.cancelDocument).not.toHaveBeenCalled()
+  })
+
+  it('ne montre pas « Annuler » à un confrère', async () => {
+    open('/documents/d1', { ...MEDECIN, userId: 'u-autre' })
+    await screen.findByRole('button', { name: 'Imprimer' })
+    expect(screen.queryByRole('button', { name: 'Annuler…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Corriger et remplacer' })).not.toBeInTheDocument()
+  })
+})
+
+describe('registre', () => {
+  it('ne montre au directeur ni nom de patient ni lien', async () => {
+    service.getRegister.mockResolvedValue([{ id: 'd1', document_number: 'DOC-2026-000007', kind: 'REST', status: 'ISSUED', signed_at: '2026-12-28T08:00:00Z',
+      signer_name: 'Dr Test', facility_name: 'Cotonou', prints: 1, patient_name: null, can_open: false }])
+    open('/documents', DIRECTEUR)
+    expect(await screen.findByText('DOC-2026-000007')).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Patient' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'DOC-2026-000007' })).not.toBeInTheDocument()
+  })
+})

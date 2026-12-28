@@ -4,6 +4,7 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { IssueDocumentLink } from '@/modules/documents/components/IssueDocumentLink'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { CorrectedDeathNotice } from '@/modules/hospitalization/components/DeathCorrection'
 import { useCanCorrectDeath } from '@/modules/hospitalization/components/deathCorrectionRules'
@@ -193,6 +194,7 @@ function Record({ visitId }: { visitId: string }) {
             {v.identity_pending && (canTriage || canTreat) && <Link to={identityPath(v.id)} className={OUTLINE}>Compléter l’identité</Link>}
           </div>
         )}
+        {!panel && v.status !== 'WAITING' && !v.identity_pending && <IssueDocumentLink patientId={patient.id} urgence={v.id} venue={v.encounter_id} />}
         {!panel && allowed.death && (
           <Button variant="outline" disabled={opening} onClick={() => open('death')}>Corriger un décès déclaré par erreur…</Button>
         )}

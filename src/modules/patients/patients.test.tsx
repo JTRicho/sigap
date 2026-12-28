@@ -84,7 +84,7 @@ const AICHA: Patient = {
   gender: 'F',
   birth_date: '1990-04-12',
   birth_date_is_estimated: false,
-  birth_place: 'Cotonou',
+  birth_place: 'Cotonou', national_id: null,
   nationality: 'Béninoise',
   marital_status: 'MARRIED',
   occupation: 'Commerçante',

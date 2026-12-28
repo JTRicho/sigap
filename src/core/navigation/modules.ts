@@ -110,6 +110,17 @@ export const APP_MODULES: AppModule[] = [
     description: 'Soins prescrits en consultation : injections, pansements, lavages, à faire et à noter.',
   },
   {
+    key: 'documents',
+    label: 'Certificats et attestations',
+    shortLabel: 'Certificats',
+    path: '/documents',
+    color: 'patients',
+    icon: 'folder',
+    // Le registre ; chaque document se délivre depuis le dossier du patient.
+    anyOf: ['document.view_register'],
+    description: 'Registre des certificats et attestations délivrés aux patients.',
+  },
+  {
     key: 'cash',
     label: 'Caisse',
     shortLabel: 'Caisse',

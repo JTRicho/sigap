@@ -35,6 +35,7 @@ function toRpcArgs(values: PatientFormValues) {
     p_email: empty(values.email),
     p_address: empty(values.address),
     p_birth_place: empty(values.birthPlace),
+    p_national_id: empty(values.nationalId),
     p_nationality: empty(values.nationality),
     p_marital_status: empty(values.maritalStatus),
     p_occupation: empty(values.occupation),

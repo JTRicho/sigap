@@ -4,6 +4,7 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { IssueDocumentLink } from '@/modules/documents/components/IssueDocumentLink'
 import { useOpenRecords } from '@/core/workspace/useOpenRecords'
 import { patientFullName, patientOpenRecord, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { OpenCaresNotice } from '@/modules/consultations/components/OpenCaresNotice'
@@ -187,6 +188,7 @@ function Stay({ admissionId }: { admissionId: string }) {
               {allowed.cancel && <Button variant="outline" disabled={opening} onClick={() => open('cancel')}>Annuler la demande</Button>}
               {allowed.time && <Button variant="outline" disabled={opening} onClick={() => open('time')}>Corriger l’heure d’installation</Button>}
               {allowed.death && <Button variant="outline" disabled={opening} onClick={() => open('death')}>Corriger un décès déclaré par erreur…</Button>}
+              {data.patient && (inBed || status === 'DISCHARGED') && <IssueDocumentLink patientId={data.patient.id} sejour={a.id} />}
               {allowed.undo && <Button variant="outline" disabled={opening} onClick={() => open('undo')}>Annuler l’installation (erreur)</Button>}
             </div>
           )}
