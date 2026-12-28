@@ -207,6 +207,45 @@ describe('demandes des services', () => {
     expect(service.submitRequest.mock.calls[1][0]).toMatchObject({ patientId: null, lines: [{ productId: 'p-para', quantity: 90 }] })
   })
 
+  it('chaque produit ajouté se replie sur un résumé, et se rouvre pour être modifié', async () => {
+    loginAs(MEDECIN)
+    renderAt('/pharmacie/demandes/nouvelle?patient=pat1')
+    const form = await screen.findByRole('form', { name: 'Nouvelle demande' })
+    const line = (n: number) => within(within(form).getByRole('group', { name: `Produit ${n}` }))
+    const add = () => userEvent.click(within(form).getByRole('button', { name: 'Ajouter à la demande' }))
+    await userEvent.selectOptions(within(form).getByLabelText('Service qui demande'), 's-cons')
+    await userEvent.type(within(form).getByLabelText('Motif'), 'Soins')
+    await add()
+    expect(within(form).getByRole('alert')).toHaveTextContent('Choisissez le produit.')
+    await userEvent.selectOptions(line(1).getByLabelText('Produit'), 'p-amox')
+    // Entrée valide le produit, sans envoyer la demande.
+    await userEvent.type(line(1).getByLabelText(/^Quantité/), '40{Enter}')
+    expect(service.submitRequest).not.toHaveBeenCalled()
+    expect(within(form).queryByRole('group', { name: 'Produit 1' })).not.toBeInTheDocument()
+    expect(form).toHaveTextContent('1. Amoxicilline 500 mg : 40 gélules')
+    expect(form).toHaveTextContent('Disponible à la pharmacie : 30 gélules. Le pharmacien pourra n’en servir qu’une partie.')
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter un produit' }))
+    await userEvent.selectOptions(line(2).getByLabelText('Produit'), 'p-amox')
+    await userEvent.type(line(2).getByLabelText(/^Quantité/), '5')
+    await add()
+    expect(within(form).getByRole('alert')).toHaveTextContent('Ce produit figure deux fois')
+    await userEvent.selectOptions(line(2).getByLabelText('Produit'), 'p-para')
+    await add()
+    await userEvent.click(within(form).getByRole('button', { name: 'Modifier le produit 1' }))
+    await userEvent.clear(line(1).getByLabelText(/^Quantité/))
+    await userEvent.type(line(1).getByLabelText(/^Quantité/), '20')
+    await userEvent.click(within(form).getByRole('button', { name: 'Valider la modification' }))
+    expect(form).toHaveTextContent('1. Amoxicilline 500 mg : 20 gélules')
+    // Une ligne ouverte par erreur et laissée vide ne gêne pas l'envoi.
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter un produit' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    await waitFor(() => expect(service.submitRequest).toHaveBeenCalledTimes(1))
+    expect(service.submitRequest.mock.calls[0][0].lines).toEqual([
+      { productId: 'p-amox', quantity: 20, note: '' }, { productId: 'p-para', quantity: 5, note: '' },
+    ])
+  })
+
   it('le demandeur revoit sa demande après une demande de modification', async () => {
     loginAs(MEDECIN)
     service.getRequest.mockResolvedValue(detail({ status: 'CHANGES_REQUESTED', review_note: 'Réduisez à 14 gélules', reviewed_by_name: 'Dr Agossou' }))
@@ -215,6 +254,9 @@ describe('demandes des services', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Modifier la demande' }))
     const form = await screen.findByRole('form', { name: 'Modifier la demande' })
     expect(form).toHaveTextContent('Réduisez à 14 gélules')
+    // Les produits déjà demandés arrivent repliés.
+    expect(form).toHaveTextContent('1. Amoxicilline 500 mg : 21 gélules')
+    await userEvent.click(within(form).getByRole('button', { name: 'Modifier le produit 1' }))
     const qty = within(within(form).getByRole('group', { name: 'Produit 1' })).getByLabelText(/^Quantité/)
     expect(qty).toHaveValue('21')
     await userEvent.clear(qty)
@@ -240,6 +282,7 @@ describe('demandes des services', () => {
     service.getRequest.mockResolvedValue(detail({}, [item({ product_id: 'p-old', product_name: 'Ancien sirop' })]))
     renderAt('/pharmacie/demandes/r1/modifier')
     const form = await screen.findByRole('form', { name: 'Modifier la demande' })
+    expect(form).toHaveTextContent('Ce produit n’est plus disponible à la demande, retirez-le.')
     await userEvent.click(within(form).getByRole('button', { name: 'Renvoyer la demande' }))
     expect(await within(form).findByRole('alert')).toHaveTextContent('Ligne 1 (Ancien sirop) : ce produit n’est plus disponible')
     expect(service.updateRequest).not.toHaveBeenCalled()

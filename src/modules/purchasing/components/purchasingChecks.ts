@@ -55,26 +55,29 @@ export function checkPrices(items: { description: string }[], prices: string[]):
   return `Article ${missing + 1} (${items[missing].description}) : donnez un prix estimé, en FCFA entiers (sans virgule ni point), même approximatif.`
 }
 
+/** Ce qui manque à un article, ou null. `others` : articles avec lesquels il ne doit pas faire double emploi. */
+export function lineIssue(kind: PurchaseKind, line: LineDraft, others: LineDraft[], products: Pick<HealthProduct, 'id' | 'name'>[]): string | null {
+  if (kind === 'HEALTH') {
+    if (!line.productId) return 'choisissez le produit.'
+    if (!products.some((p) => p.id === line.productId)) return 'ce produit est suspendu ou retiré, enlevez-le de la demande.'
+    if (others.some((o) => o.productId === line.productId)) return 'ce produit figure deux fois, regroupez les quantités.'
+  } else if (!line.description.trim()) {
+    return 'écrivez le matériel ou l’équipement demandé.'
+  }
+  const qty = parseWhole(line.quantity)
+  if (qty == null || qty < 1 || qty > 1_000_000) return 'la quantité est un nombre entier de 1 à 1 000 000, sans virgule ni point.'
+  if (kind === 'HEALTH' && !isPrice(line.price)) return 'donnez un prix estimé, en FCFA entiers (sans virgule ni point), même approximatif.'
+  return null
+}
+
 /** Ce que la base refuserait, dit avant l'envoi. Renvoie le premier problème, ou null. */
 export function checkLines(kind: PurchaseKind, lines: LineDraft[], products: Pick<HealthProduct, 'id' | 'name'>[]): string | null {
   if (lines.length === 0) return 'Ajoutez au moins un article.'
   if (lines.length > 100) return 'Une demande contient 100 articles au plus : faites-en deux.'
-  const seen = new Set<string>()
   for (const [i, l] of lines.entries()) {
-    let label = `Article ${i + 1}`
-    if (kind === 'HEALTH') {
-      if (!l.productId) return `${label} : choisissez le produit.`
-      const product = products.find((p) => p.id === l.productId)
-      if (!product) return `${label} : ce produit est suspendu ou retiré, enlevez-le de la demande.`
-      label = `${label} (${product.name})`
-      if (seen.has(l.productId)) return `${label} : ce produit figure deux fois, regroupez les quantités.`
-      seen.add(l.productId)
-    } else if (!l.description.trim()) {
-      return `${label} : écrivez le matériel ou l’équipement demandé.`
-    }
-    const qty = parseWhole(l.quantity)
-    if (qty == null || qty < 1 || qty > 1_000_000) return `${label} : la quantité est un nombre entier de 1 à 1 000 000, sans virgule ni point.`
-    if (kind === 'HEALTH' && !isPrice(l.price)) return `${label} : donnez un prix estimé, en FCFA entiers (sans virgule ni point), même approximatif.`
+    const product = kind === 'HEALTH' ? products.find((p) => p.id === l.productId) : undefined
+    const issue = lineIssue(kind, l, lines.slice(0, i), products)
+    if (issue) return `Article ${i + 1}${product ? ` (${product.name})` : ''} : ${issue}`
   }
   return null
 }
