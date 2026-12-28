@@ -8,7 +8,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { DocumentSheet } from '../components/DocumentSheet'
-import { KIND_LABELS, PRINT_LABELS, documentPath, isRecent, isToday, newDocumentPath } from '../components/documentDisplay'
+import { KIND_LABELS, PRINT_LABELS, documentPath, isRecent, isToday, issuePermission, newDocumentPath } from '../components/documentDisplay'
 import { useCancelDocument, useDocument, useRecordPrint } from '../hooks/useDocuments'
 import type { DocumentDetail, PrintKind } from '../types'
 
@@ -39,7 +39,7 @@ function Content({ detail }: { detail: DocumentDetail }) {
   const { document: d, prints, replacedBy } = detail
   const { user } = useAuth()
   const canCancelAny = useCan('document.cancel_any')
-  const canIssue = useCan(d.kind === 'PRESENCE' ? 'document.issue_presence' : 'document.issue_medical')
+  const canIssue = useCan(issuePermission(d.kind))
   const record = useRecordPrint()
   const [cancelling, setCancelling] = useState(false)
   // Une impression n'existe qu'après sa trace : la feuille n'est imprimable qu'entre les deux.

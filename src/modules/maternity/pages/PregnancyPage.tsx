@@ -15,6 +15,7 @@ import { ScreeningSection } from '../components/ScreeningSection'
 import { VisitsSection } from '../components/VisitsSection'
 import { useCompleteTicket, usePregnancy, useUpdatePregnancy } from '../hooks/useMaternity'
 import type { EndType, PregnancyDetail, PregnancyStatus, RiskLevel } from '../types'
+import { IssueDocumentLink } from '@/modules/documents/components/IssueDocumentLink'
 import { ImagingOrdersCard } from '@/modules/imaging/components/ImagingOrdersCard'
 import { LabOrdersCard } from '@/modules/laboratory/components/LabOrdersCard'
 
@@ -143,6 +144,7 @@ export function PregnancyPage() {
           <div className="ml-auto flex items-center gap-2">
             <HighRiskBadge high={p.risk_level === 'HIGH'} />
             <PregnancyBadge status={p.status as PregnancyStatus} />
+            {data.patient && ongoing && <IssueDocumentLink patientId={data.patient.id} grossesse={p.id} />}
           </div>
         </div>
 

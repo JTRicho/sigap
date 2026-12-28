@@ -205,7 +205,7 @@ select ok((pg_temp.doc('ZLIT', 'HOSPITALIZATION')).content -> 'facts' -> 'discha
 select pg_temp.login(17);
 select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZLIT'), 'GENERAL', gen_random_uuid(), p_admission_id => (pg_temp.adm('ZLIT')).id, p_body => 'x')$$,
   '22023', 'Vous n''avez noté aucune visite pendant ce séjour : notez-la d''abord.', 'pas de certificat sur le séjour d''un confrère sans l''avoir examiné');
-select is(public.document_sources(pg_temp.pid('ZLIT')) #>> '{admissions,0,examined_at}', null, '… et le formulaire le sait');
+select is(public.document_sources(pg_temp.pid('ZLIT')) #> '{admissions,0,exams}', '[]'::jsonb, '… et le formulaire le sait');
 select pg_temp.login(5);
 select public.record_inpatient_visit((pg_temp.adm('ZLIT')).id, 'Bon état', p_request_id => gen_random_uuid());
 select lives_ok($$select public.issue_medical_document(pg_temp.pid('ZLIT'), 'GENERAL', gen_random_uuid(), p_admission_id => (pg_temp.adm('ZLIT')).id, p_body => 'x')$$,

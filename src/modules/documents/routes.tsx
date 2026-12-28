@@ -25,7 +25,7 @@ export const documentRoutes: RouteObject[] = [
   {
     path: 'patients/:patientId/documents/nouveau',
     element: (
-      <RequirePermission anyOf={['document.issue_medical', 'document.issue_presence']} what="la délivrance des documents">
+      <RequirePermission anyOf={['document.issue_medical', 'document.issue_maternity', 'document.issue_presence']} what="la délivrance des documents">
         <NewDocumentPage />
       </RequirePermission>
     ),
