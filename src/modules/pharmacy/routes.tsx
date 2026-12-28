@@ -1,6 +1,7 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { InventoriesOnly, RequestsOnly, StockOnly } from './components/StockOnly'
+import { NationalProductsPage } from './pages/NationalProductsPage'
 import { PharmacyCatalogPage } from './pages/PharmacyCatalogPage'
 import { PharmacyDashboardPage } from './pages/PharmacyDashboardPage'
 import { PharmacyHome } from './pages/PharmacyHome'
@@ -29,6 +30,7 @@ export const pharmacyRoutes: RouteObject = {
   children: [
     { index: true, element: <PharmacyHome /> },
     { path: 'catalogue', element: <StockOnly><PharmacyCatalogPage /></StockOnly> },
+    { path: 'repertoire', element: <StockOnly><NationalProductsPage /></StockOnly> },
     { path: 'produits/:productId', element: <StockOnly><PharmacyProductPage /></StockOnly> },
     { path: 'receptions', element: <StockOnly><PharmacyReceiptsPage /></StockOnly> },
     {

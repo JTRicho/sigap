@@ -11,7 +11,7 @@ import { ServiceError } from '@/core/data/serviceError'
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as ProductCategory[]
 const STATUSES = Object.keys(PRODUCT_STATUS_LABELS) as ProductStatus[]
 
-function initial(p: ProductRow | null): ProductInput {
+function initial(p: ProductRow | null, draft?: Partial<ProductInput>): ProductInput {
   return {
     id: p?.id ?? null,
     code: p?.code ?? '',
@@ -32,6 +32,8 @@ function initial(p: ProductRow | null): ProductInput {
     status: (p?.status as ProductStatus | undefined) ?? 'ACTIVE',
     statusReason: p?.status_reason ?? '',
     expectedUpdatedAt: p?.updated_at ?? null,
+    nationalProductId: p?.national_product_id ?? null,
+    ...draft,
   }
 }
 
@@ -45,15 +47,17 @@ function intOrNull(text: string): number | null {
  * Fiche produit (création ou modification). Un produit qui a déjà du stock garde sa catégorie,
  * sa forme, son dosage et son unité : la base le refuse, on ne les propose donc pas.
  */
-export function ProductForm({ product, locked, onCancel, onSaved }: {
+export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
   product: ProductRow | null
+  /** Valeurs proposées pour un nouveau produit (répertoire national). */
+  draft?: Partial<ProductInput>
   /** Le produit a déjà des lots. */
   locked: boolean
   onCancel: () => void
   onSaved: (product: ProductRow) => void
 }) {
   const save = useSaveProduct()
-  const [v, setV] = useState<ProductInput>(() => initial(product))
+  const [v, setV] = useState<ProductInput>(() => initial(product, draft))
   const [minText, setMinText] = useState(String(v.minimumStock))
   const [maxText, setMaxText] = useState(v.maximumStock == null ? '' : String(v.maximumStock))
   const [packText, setPackText] = useState(String(v.unitsPerPurchaseUnit))

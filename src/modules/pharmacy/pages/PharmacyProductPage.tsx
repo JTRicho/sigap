@@ -5,14 +5,15 @@ import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { BatchStatusForm, StockExitForm } from '../components/BatchActions'
-import { Badge, BatchStatusBadge } from '../components/Parts'
+import { nationalStatusOf } from '../components/nationalProducts'
+import { Badge, BatchStatusBadge, NationalStatusBadge } from '../components/Parts'
 import { PharmacyNav } from '../components/PharmacyNav'
 import { ProductForm } from '../components/ProductForm'
 import {
   batchStatusChoices, CATEGORY_LABELS, daysUntil, formatQty, formatSigned, formatUnitCost, MOVEMENT_LABELS, PRODUCT_STATUS_LABELS,
 } from '../components/pharmacyDisplay'
 import { HISTORY_LIMIT } from '../services/pharmacyService'
-import { useBatchMovements, useProductStock } from '../hooks/usePharmacy'
+import { useBatchMovements, useNationalProduct, useProductStock } from '../hooks/usePharmacy'
 import type { BatchRow, BatchStatus, MovementType } from '../types'
 
 function ExpiryCell({ expiry, today, alertDays }: { expiry: string; today: string; alertDays: number }) {
@@ -24,6 +25,24 @@ function ExpiryCell({ expiry, today, alertDays }: { expiry: string; today: strin
         : days === 0 ? <Badge tone="amber">Dernier jour</Badge>
         : days <= alertDays ? <Badge tone="amber">{`dans ${days} j`}</Badge> : null}
     </span>
+  )
+}
+
+/** Autorisation du produit d'après le répertoire national dont vient la fiche. */
+function NationalAuthorization({ id, today }: { id: string; today: string }) {
+  const national = useNationalProduct(id)
+  return (
+    <div className="col-span-2">
+      <dt className="text-xs text-slate-600">Autorisation (répertoire national)</dt>
+      <dd>
+        {national.isPending ? 'Chargement…' : national.isError ? national.error.message : !national.data ? '—' : (
+          <>
+            {national.data.authorization_number} <NationalStatusBadge status={nationalStatusOf(national.data, today)} />
+            {national.data.expires_on && ` ${formatDate(national.data.expires_on)}`}
+          </>
+        )}
+      </dd>
+    </div>
   )
 }
 
@@ -114,6 +133,7 @@ export function PharmacyProductPage() {
               <div><dt className="text-xs text-slate-600">Stock maximum</dt><dd>{product.maximum_stock ? formatQty(product.maximum_stock, unit) : '—'}</dd></div>
               <div><dt className="text-xs text-slate-600">Conservation</dt><dd>{product.storage_conditions || '—'}</dd></div>
               <div><dt className="text-xs text-slate-600">État</dt><dd>{PRODUCT_STATUS_LABELS[product.status] ?? product.status}{product.status_reason ? ` (${product.status_reason})` : ''}</dd></div>
+              {product.national_product_id && <NationalAuthorization id={product.national_product_id} today={today} />}
             </dl>
             {canEditProduct && <Button variant="outline" icon="edit" onClick={() => setEditingProduct(true)}>Modifier la fiche</Button>}
             </>

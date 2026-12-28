@@ -2,6 +2,7 @@ import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
 import type {
+  NationalProduct, NationalProductImport, NationalProductLine, NationalProductRow, NationalProductSearch,
   AvailabilityRow, CareService, Handover, RecordReturnInput, ReturnRow, ItemBatch, PatientAdministration, PatientItem, RecordAdministrationInput, ServiceItem, HandoverRow, PharmacyRequest, Receiver, ReviewRequestInput, ServeRequestInput, RequestDetail, RequestItem, RequestRow, SubmitRequestInput, UpdateRequestInput,
   BatchMovement, BatchRow, BatchStatusInput, MovementRow, PharmacistChoice, ProductInput, ProductRow, ProductStock, Receipt,
   ActConsumptionRow, BatchReportRow, DashboardRow, InventoryReportRow, MovementReportRow, PatientConsumptionRow, ReceiptReportRow, ReportPeriod, ServiceIssueRow,
@@ -108,8 +109,46 @@ export async function saveProduct(input: ProductInput): Promise<ProductRow> {
     p_status: input.status,
     p_status_reason: opt(input.statusReason),
     p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+    p_national_product_id: input.nationalProductId ?? undefined,
   })
   if (error) throw toError(error)
+  return data
+}
+
+export const NATIONAL_PAGE_SIZE = 50
+
+/** Répertoire national : une page de résultats (sans texte, toute la liste). */
+export async function searchNationalProducts(search: NationalProductSearch): Promise<NationalProductRow[]> {
+  const { data, error } = await getSupabase().rpc('search_national_products', {
+    p_query: search.query,
+    p_status: search.status || undefined,
+    p_vaccines_only: search.vaccinesOnly,
+    p_limit: NATIONAL_PAGE_SIZE,
+    p_offset: search.page * NATIONAL_PAGE_SIZE,
+  })
+  if (error) throw toServiceError(error)
+  return data as NationalProductRow[]
+}
+
+export async function getNationalProduct(id: string): Promise<NationalProduct | null> {
+  const { data, error } = await getSupabase().from('national_products').select('*').eq('id', id).maybeSingle()
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Dernière liste importée (null tant qu'il n'y en a pas). */
+export async function getLastNationalImport(): Promise<NationalProductImport | null> {
+  const { data, error } = await getSupabase().from('national_product_imports').select('*')
+    .order('extracted_on', { ascending: false }).order('imported_at', { ascending: false }).limit(1).maybeSingle()
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function importNationalProducts(input: { extractedOn: string; lines: NationalProductLine[] }): Promise<NationalProductImport> {
+  const { data, error } = await getSupabase().rpc('import_national_products', {
+    p_extracted_on: input.extractedOn, p_rows: input.lines as unknown as Json,
+  })
+  if (error) throw toServiceError(error)
   return data
 }
 

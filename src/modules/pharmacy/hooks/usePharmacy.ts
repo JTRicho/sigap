@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/pharmacyService'
+import type { NationalProductSearch } from '../types'
 
 export const pharmacyKeys = {
   all: ['pharmacy'] as const,
@@ -7,6 +8,9 @@ export const pharmacyKeys = {
   product: (productId: string, facilityId: string) => ['pharmacy', 'product', productId, facilityId] as const,
   movements: (batchId: string) => ['pharmacy', 'movements', batchId] as const,
   products: ['pharmacy', 'products'] as const,
+  national: (search: NationalProductSearch) => ['pharmacy', 'national', search] as const,
+  nationalProduct: (id: string) => ['pharmacy', 'national-product', id] as const,
+  nationalImport: ['pharmacy', 'national-import'] as const,
   settings: ['pharmacy', 'settings'] as const,
   suppliers: ['pharmacy', 'suppliers'] as const,
   purchasingSuppliers: ['pharmacy', 'purchasing-suppliers'] as const,
@@ -109,6 +113,31 @@ export function usePharmacists(facilityId: string, enabled: boolean) {
 export function useSaveProduct() {
   const invalidate = useInvalidate()
   return useMutation({ mutationFn: service.saveProduct, onSettled: invalidate })
+}
+
+export function useNationalProducts(search: NationalProductSearch) {
+  return useQuery({
+    queryKey: pharmacyKeys.national(search),
+    queryFn: () => service.searchNationalProducts(search),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useNationalProduct(id: string | null | undefined) {
+  return useQuery({
+    queryKey: pharmacyKeys.nationalProduct(id ?? ''),
+    queryFn: () => service.getNationalProduct(id ?? ''),
+    enabled: !!id,
+  })
+}
+
+export function useLastNationalImport() {
+  return useQuery({ queryKey: pharmacyKeys.nationalImport, queryFn: service.getLastNationalImport })
+}
+
+export function useImportNationalProducts() {
+  const invalidate = useInvalidate()
+  return useMutation({ mutationFn: service.importNationalProducts, onSettled: invalidate })
 }
 
 export function useSetExpiryAlertDays() {
