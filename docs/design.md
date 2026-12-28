@@ -73,7 +73,7 @@ Dans un écran, la couleur du module est disponible dans la variable CSS `--mod`
 | `Icon` | icônes SVG maison, trait fin |
 | `FullScreenStatus` | attente ou erreur plein écran, sur fond sombre |
 | `FoldingSection` (module Consultations) | section repliable d'un long formulaire : résumé et alertes visibles une fois repliée |
-| `EntryList` | lignes saisies une à une, repliées sur un résumé après « Ajouter à l’ordonnance », « Ajouter au plan » ou « Ajouter à la demande » |
+| `EntryList` | lignes saisies une à une, repliées sur un résumé après « Ajouter à l’ordonnance », « Ajouter au plan » ou « Ajouter à la demande » ; `guided` pour des lignes déjà préparées (commande, facture) : la première incomplète s'ouvre, puis la suivante |
 
 ## Tableau de bord
 

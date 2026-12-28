@@ -4,10 +4,11 @@ import { useAuth } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
-import { checkInvoice, invoiceSum, isInvoiced, parsePrice, priceInput, ROUNDING_LIMIT, type InvoiceLineDraft } from '../components/invoiceChecks'
+import { checkInvoice, invoiceLineIssue, invoiceSum, isInvoiced, lineAmounts, parsePrice, priceInput, ROUNDING_LIMIT, type InvoiceLineDraft } from '../components/invoiceChecks'
 import { inPurchaseUnits, parseRate } from '../components/orderChecks'
 import { ErrorText, PurchasingPage } from '../components/Parts'
 import { addDays, numberInput, parseWhole } from '../components/purchasingChecks'
@@ -90,33 +91,28 @@ function OrderLoader({ orderId, copy }: { orderId: string; copy: InvoiceDetail |
   return <InvoiceForm order={opened.order} invoicing={opened.invoicing} copy={copy} />
 }
 
-function LineFields({ line, index, hint, includesTax, disabled, onChange, onRemove }: {
+function LineFields({ line, rank, hint, includesTax, onChange }: {
   line: InvoiceLineDraft
-  index: number
+  rank: number
   hint: string | null
   includesTax: boolean
-  disabled: boolean
   onChange: (patch: Partial<InvoiceLineDraft>) => void
-  onRemove?: () => void
 }) {
   const ordered = line.orderItemId !== ''
   return (
-    <fieldset aria-label={ordered ? line.description : `Ligne ${index + 1}`} className="space-y-2 rounded-sm border border-slate-200 p-3">
-      <legend className="px-1 text-sm font-semibold text-slate-700">{ordered ? line.description : `Ligne ${index + 1}`}</legend>
+    <fieldset aria-label={ordered ? line.description : `Ligne ${rank}`} className="space-y-2">
+      <legend className="mb-2 text-sm font-semibold text-slate-800">{ordered ? line.description : `Ligne ${rank}`}</legend>
       <div className="grid items-end gap-3 sm:grid-cols-4">
-        {!ordered && <TextField label="Ce qui est facturé" className="sm:col-span-4" value={line.description} maxLength={200} disabled={disabled}
+        {!ordered && <TextField label="Ce qui est facturé" className="sm:col-span-4" value={line.description} maxLength={200}
           placeholder="ex. consommation de novembre" onChange={(e) => onChange({ description: e.target.value })} />}
-        <TextField label={ordered ? `Quantité facturée (${line.unitLabel})` : 'Quantité'} inputMode="numeric" value={line.quantity} disabled={disabled}
+        <TextField label={ordered ? `Quantité facturée (${line.unitLabel})` : 'Quantité'} inputMode="numeric" value={line.quantity}
           onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         <TextField label={`${ordered ? 'Prix' : 'Montant'} ${includesTax ? 'taxes comprises' : 'hors taxes'} pour 1${ordered ? ` ${line.unitLabel}` : ''}`} className="sm:col-span-2" inputMode="decimal" value={line.price}
-          disabled={disabled} placeholder="FCFA" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
-        <TextField label="TVA (%)" inputMode="decimal" value={line.rate} maxLength={6} disabled={disabled} placeholder="18, ou 0"
+          placeholder="FCFA" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
+        <TextField label="TVA (%)" inputMode="decimal" value={line.rate} maxLength={6} placeholder="18, ou 0"
           onChange={(e) => onChange({ rate: numberInput(e.target.value) })} />
       </div>
-      <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
-        <span>{hint}{!isInvoiced(line) && <strong> Pas sur cette facture.</strong>}</span>
-        {onRemove && !disabled && <button type="button" className="text-red-800 underline" onClick={onRemove}>Retirer la ligne {index + 1}</button>}
-      </div>
+      <p className="text-xs text-slate-600">{hint}{!isInvoiced(line) && <strong> Pas sur cette facture.</strong>}</p>
     </fieldset>
   )
 }
@@ -173,10 +169,6 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
     }
   }
 
-  function change(key: string, patch: Partial<InvoiceLineDraft>) {
-    setLines((all) => all.map((x) => (x.key === key ? { ...x, ...patch } : x)))
-  }
-
   /** Une facture à refaire garde son délai quand sa date est corrigée. */
   function changeDate(date: string) {
     if (old && date && typedDue === (invoiceDate ? dueAfter(old, invoiceDate) : old.due_date)) setTypedDue(dueAfter(old, date))
@@ -217,6 +209,24 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
       + `Prix du bon : ${decimals.format(includesTax ? (item.unit_price * (100 + item.tax_rate)) / 100 : item.unit_price)} FCFA ${includesTax ? 'taxes comprises' : 'hors taxes'}.`
   }
 
+  function summary(l: InvoiceLineDraft) {
+    const title = l.description.trim() || 'À décrire'
+    if (!isInvoiced(l)) return { title, details: 'pas sur cette facture' }
+    const quantity = parseWhole(l.quantity)
+    const price = parsePrice(l.price)
+    const rate = parseRate(l.rate)
+    const amounts = quantity != null && price != null && rate != null ? lineAmounts(quantity, price, rate, includesTax) : null
+    return {
+      title,
+      details: [
+        `${l.quantity || '?'}${l.unitLabel ? ` × ${l.unitLabel}` : ''}${price != null ? ` à ${decimals.format(price)} FCFA ${includesTax ? 'taxes comprises' : 'hors taxes'}` : ''}`,
+        rate != null && `TVA ${decimals.format(rate)} %`,
+        amounts && `${formatFcfa(amounts.subtotal + amounts.tax)} en tout`,
+      ].filter(Boolean).join(', '),
+      missing: invoiceLineIssue(l) ?? undefined,
+    }
+  }
+
   const message = error ?? record.error?.message
   const uncertain = !error && record.error instanceof ServiceError && record.error.code === null
   return (
@@ -254,13 +264,27 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
               </label>
             ))}
           </fieldset>
-          <div className="space-y-3">
-            {lines.map((l, n) => (
-              <LineFields key={l.key} line={l} index={n} hint={hintOf(l)} includesTax={includesTax} disabled={busy} onChange={(patch) => change(l.key, patch)}
-                onRemove={!l.orderItemId && lines.length > 1 ? () => { edited(); setLines((all) => all.filter((x) => x.key !== l.key)) } : undefined} />
-            ))}
-            {!busy && lines.length < 100 && <Button variant="outline" icon="plus" onClick={() => { edited(); setLines((all) => [...all, freeLine()]) }}>{order ? 'Ajouter une ligne absente de la commande' : 'Ajouter une ligne'}</Button>}
-          </div>
+          <fieldset disabled={busy} aria-label="Lignes de la facture" className="min-w-0">
+            <EntryList
+              entries={lines}
+              onChange={(next) => { edited(); setLines(next) }}
+              create={freeLine}
+              startOpen={!order && !copy}
+              guided={!!order || !!copy}
+              confirmOnEnter
+              max={100}
+              noun="ligne"
+              feminine
+              confirmLabel="Ajouter à la facture"
+              addLabel={order ? 'Ajouter une ligne absente de la commande' : undefined}
+              canRemove={(l) => !l.orderItemId && lines.length > 1}
+              problemOf={invoiceLineIssue}
+              summaryOf={summary}
+              renderForm={(l, rank, change) => (
+                <LineFields line={l} rank={rank} hint={hintOf(l)} includesTax={includesTax} onChange={(patch) => change({ ...l, ...patch })} />
+              )}
+            />
+          </fieldset>
           <div className="grid items-end gap-3 sm:grid-cols-2">
             <TextField label="Frais de livraison, taxes comprises" inputMode="numeric" value={fee} disabled={busy} placeholder="FCFA, vide si aucun" onChange={(e) => setFee(numberInput(e.target.value))} />
             <TextField label="AIB ajouté sur la facture" inputMode="numeric" value={aib} disabled={busy} placeholder="FCFA, vide si aucun" onChange={(e) => setAib(numberInput(e.target.value))} />

@@ -197,14 +197,24 @@ describe('liste des factures', () => {
   })
 })
 
+/** Les lignes venues de la commande sont repliées : ouvre l'une d'elles. */
+async function openLine(rank: number, name: string): Promise<HTMLElement> {
+  await userEvent.click(await screen.findByRole('button', { name: `Modifier la ligne ${rank}` }))
+  return screen.getByRole('group', { name })
+}
+
 describe('saisie d’une facture', () => {
   it('propose le reçu pas encore facturé, au prix du bon, et exige le total', async () => {
     service.recordInvoice.mockResolvedValue(invoice())
     loginAs(COMPTABLE)
     const router = renderAt('/achats/factures/nouvelle?commande=o1')
-    const ramette = await screen.findByRole('group', { name: 'Ramette' })
+    const items = await screen.findByRole('group', { name: 'Lignes de la facture' })
+    expect(items).toHaveTextContent(/1\. Ramette : 4 × carton à 12\s500 FCFA hors taxes, TVA 18 %, 59\s000 FCFA en tout/)
+    expect(items).toHaveTextContent('2. Stylo : pas sur cette facture')
+    // Ce qui est commandé ne se retire pas : on vide la quantité.
+    expect(within(items).queryByRole('button', { name: /^Retirer/ })).not.toBeInTheDocument()
+    const ramette = await openLine(1, 'Ramette')
     expect(within(ramette).getByLabelText(/^Quantité/)).toHaveValue('4')
-    expect(within(screen.getByRole('group', { name: 'Stylo' })).getByText('Pas sur cette facture.')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Numéro écrit sur la facture'), 'F-88')
     await userEvent.type(screen.getByLabelText('Date de la facture'), '2026-12-20')
     expect(screen.getByLabelText('À payer au plus tard le')).toHaveValue('2027-01-19')
@@ -227,6 +237,37 @@ describe('saisie d’une facture', () => {
     expect(screen.getByText(/pas encore livrée/)).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Fournisseur'), 's3')
     expect(screen.queryByRole('link', { name: /Facture de la commande/ })).not.toBeInTheDocument()
+  })
+
+  it('sans commande : chaque ligne validée se replie, une ligne ouverte compte aussi', async () => {
+    service.recordInvoice.mockResolvedValue(invoice())
+    loginAs(COMPTABLE)
+    renderAt('/achats/factures/nouvelle')
+    await userEvent.selectOptions(await screen.findByLabelText('Fournisseur'), 's3')
+    const first = screen.getByRole('group', { name: 'Ligne 1' })
+    await userEvent.type(within(first).getByLabelText('Ce qui est facturé'), 'Eau{Enter}')
+    expect(service.recordInvoice).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Donnez le prix en FCFA')
+    await userEvent.type(within(first).getByLabelText(/^Montant/), '10000')
+    await userEvent.type(within(first).getByLabelText('TVA (%)'), '0')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter à la facture' }))
+    expect(screen.queryByRole('group', { name: 'Ligne 1' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
+    const second = screen.getByRole('group', { name: 'Ligne 2' })
+    await userEvent.type(within(second).getByLabelText('Ce qui est facturé'), 'Entretien')
+    await userEvent.type(within(second).getByLabelText(/^Montant/), '5000')
+    await userEvent.type(within(second).getByLabelText('TVA (%)'), '0')
+    await userEvent.type(screen.getByLabelText('Numéro écrit sur la facture'), 'E-1')
+    await userEvent.type(screen.getByLabelText('Date de la facture'), '2026-12-20')
+    const due = screen.getByLabelText('À payer au plus tard le')
+    await userEvent.clear(due)
+    await userEvent.type(due, '2027-01-05')
+    await userEvent.type(screen.getByLabelText('Pour quoi'), 'Eau')
+    await userEvent.type(screen.getByLabelText(/^Total à payer écrit/), '15000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la facture' }))
+    await waitFor(() => expect(service.recordInvoice.mock.calls[0]?.[0]).toMatchObject({
+      total: 15000, lines: [{ description: 'Eau', unitPrice: 10000 }, { description: 'Entretien', unitPrice: 5000 }],
+    }))
   })
 
   it('garde l’identifiant d’envoi après une coupure, le change après un refus corrigé', async () => {
@@ -252,7 +293,7 @@ describe('saisie d’une facture', () => {
   it('passe les prix du bon en taxes comprises, sans toucher un prix tapé', async () => {
     loginAs(COMPTABLE)
     renderAt('/achats/factures/nouvelle?commande=o1')
-    const ramette = await screen.findByRole('group', { name: 'Ramette' })
+    const ramette = await openLine(1, 'Ramette')
     await userEvent.click(screen.getByRole('radio', { name: 'taxes comprises' }))
     const price = within(ramette).getByLabelText('Prix taxes comprises pour 1 carton')
     expect(price).toHaveValue('14750')
@@ -266,7 +307,7 @@ describe('saisie d’une facture', () => {
     service.getInvoice.mockResolvedValue(detail({ status: 'REFUSED', invoice_date: '2026-12-10', due_date: '2026-12-20', ended_at: '2026-12-22T09:00:00Z', end_reason: 'x' }))
     loginAs(COMPTABLE)
     const router = renderAt('/achats/factures/nouvelle?commande=o1')
-    await screen.findByRole('group', { name: 'Ramette' })
+    await screen.findByRole('button', { name: 'Modifier la ligne 1' })
     await router.navigate('/achats/factures/nouvelle?copie=fi1')
     await waitFor(() => expect(screen.getByLabelText('Date de la facture')).toHaveValue('2026-12-10'))
     await userEvent.clear(screen.getByLabelText('Date de la facture'))
@@ -280,8 +321,9 @@ describe('saisie d’une facture', () => {
     loginAs(COMPTABLE)
     renderAt('/achats/factures/nouvelle?copie=fi1')
     await userEvent.click(await screen.findByRole('link', { name: 'Facture de la commande BC-2026-000001' }))
-    expect(await screen.findByRole('group', { name: 'Ramette' })).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: /^Ligne/ })).not.toBeInTheDocument()
+    const items = await screen.findByRole('group', { name: 'Lignes de la facture' })
+    expect(items).toHaveTextContent('1. Ramette')
+    expect(within(items).getAllByRole('listitem')).toHaveLength(2)
     await userEvent.type(screen.getByLabelText(/^Total à payer écrit/), '59000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la facture' }))
     await waitFor(() => expect(service.recordInvoice.mock.calls[0][0]).toMatchObject({ orderId: 'o1', replacesId: 'fi1', reference: 'F-88' }))

@@ -282,6 +282,24 @@ describe('passer une commande', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/achats/commandes/o-new'))
   })
 
+  it('un article validé se replie sur son résumé, sans pouvoir être retiré', async () => {
+    loginAs(ACHETEUR)
+    renderAt('/achats/demandes/r1/commander')
+    const line = await fill('200000')
+    await userEvent.click(screen.getByRole('button', { name: 'Valider l’article' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez la TVA')
+    await userEvent.type(within(line).getByLabelText('TVA (%)'), '18{Enter}')
+    expect(service.createOrder).not.toHaveBeenCalled()
+    expect(screen.queryByRole('group', { name: 'Imprimante laser' })).not.toBeInTheDocument()
+    const items = screen.getByRole('group', { name: 'Articles à commander' })
+    expect(items).toHaveTextContent(/1\. Imprimante laser : 1 × \S+, 236\s000 FCFA taxes comprises/)
+    expect(within(items).queryByRole('button', { name: /^(Retirer|Ajouter)/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Modifier l’article 1' }))
+    await userEvent.clear(within(screen.getByRole('group', { name: 'Imprimante laser' })).getByLabelText(/^Quantité/))
+    await userEvent.click(screen.getByRole('button', { name: 'Valider l’article' }))
+    expect(items).toHaveTextContent('pas commandé cette fois')
+  })
+
   it('prévient quand la commande devra être validée, et exige une raison faute de devis', async () => {
     loginAs(ACHETEUR)
     renderAt('/achats/demandes/r1/commander')
