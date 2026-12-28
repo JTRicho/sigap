@@ -54,7 +54,7 @@ function useInvalidate() {
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: labKeys.all }),
-      // Liste « Examens à encaisser » de la caisse.
+      // Liste « À facturer, par patient » de la caisse.
       queryClient.invalidateQueries({ queryKey: ['cash'] }),
     ])
 }

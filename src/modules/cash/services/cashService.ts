@@ -3,6 +3,9 @@ import { readAll } from '@/core/data/readAll'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   AdvanceReceipt,
+  BillSource,
+  DeferredPayment,
+  VisitToBill,
   BalancePaymentResult,
   InvoiceDue,
   InvoiceInsurer,
@@ -191,9 +194,58 @@ export interface InvoiceAndPayInput {
   emergency?: { visitId: string; until?: string }
   /** Venue réorientée : la base facture seulement l'écart de prix (lines ignorées). */
   complementEncounterId?: string
+  /** Plusieurs prestations du patient : la base recalcule leurs lignes (lines ignorées). */
+  sources?: BillSource[]
+}
+
+/** Consultations à facturer. */
+export async function listVisitsToBill(facilityId: string): Promise<VisitToBill[]> {
+  const { data, error } = await getSupabase().rpc('visits_to_bill', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Prestations que la caisse a accepté d'encaisser plus tard, pas encore facturées. */
+export async function listDeferredPayments(facilityId: string): Promise<DeferredPayment[]> {
+  const { data, error } = await getSupabase().rpc('deferred_payments', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Envoie le patient à la suite sans l'encaisser : termine son passage à la caisse. */
+export async function deferVisitPayment(ticketId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('defer_visit_payment', { p_ticket_id: ticketId })
+  if (error) throw toServiceError(error)
+}
+
+/** Laisse faire des examens, ou remettre des articles, à encaisser plus tard. */
+export async function deferItemPayment(source: BillSource): Promise<void> {
+  const { error } = await getSupabase().rpc('defer_item_payment', { p_kind: source.kind, p_source_id: source.id })
+  if (error) throw toServiceError(error)
+}
+
+/** Retire l'accord d'encaisser plus tard. */
+export async function cancelPaymentDeferral(deferralId: string): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_payment_deferral', { p_deferral_id: deferralId })
+  if (error) throw toServiceError(error)
 }
 
 export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<PaymentResult> {
+  if (input.sources) {
+    const { data, error } = await getSupabase().rpc('bill_together', {
+      p_patient_id: input.patientId,
+      p_facility_id: input.facilityId,
+      p_sources: input.sources.map((s) => ({ kind: s.kind, id: s.id })),
+      p_payment_method_id: input.paymentMethodId,
+      p_amount_received: input.amountReceived,
+      p_reference: input.reference?.trim() || undefined,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as PaymentResult
+  }
   if (input.complementEncounterId) {
     const { data, error } = await getSupabase().rpc('bill_visit_complement', {
       p_encounter_id: input.complementEncounterId,
@@ -373,7 +425,7 @@ type ReceiptRow = Receipt['invoice'] & InsurerEmbed & {
   nights: { night: string }[] | null
 }
 
-/** Facture, lignes, patient et paiement pour le reçu (null si introuvable ou non visible). */
+/** Facture, lignes, patient et paiement, pour l'imprimer (null si introuvable ou non visible). */
 export async function getReceipt(invoiceId: string): Promise<Receipt | null> {
   const { data, error } = await getSupabase()
     .from('invoices')
@@ -433,8 +485,8 @@ export async function listPatientInvoices(patientId: string, limit = 10): Promis
 export async function getEncounterPaidInvoice(encounterId: string): Promise<string | null> {
   const { data, error } = await getSupabase()
     .from('invoices')
-    .select('invoice_number')
-    .eq('encounter_id', encounterId)
+    .select('invoice_number, invoice_sources!inner(encounter_id)')
+    .eq('invoice_sources.encounter_id', encounterId)
     .eq('status', 'PAID')
     .limit(1)
     .maybeSingle()
@@ -464,8 +516,8 @@ export function toWaiver(row: WaiverRow): Waiver {
 export async function getEncounterOpenInvoice(encounterId: string): Promise<string | null> {
   const { data, error } = await getSupabase()
     .from('invoices')
-    .select('id')
-    .eq('encounter_id', encounterId)
+    .select('id, invoice_sources!inner(encounter_id)')
+    .eq('invoice_sources.encounter_id', encounterId)
     .eq('status', 'ISSUED')
     .limit(1)
     .maybeSingle()

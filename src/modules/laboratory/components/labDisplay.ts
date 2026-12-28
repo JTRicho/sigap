@@ -56,14 +56,18 @@ export const BILLING_LABELS: Record<LabBillingStatus, string> = {
   WAIVER_PENDING: 'Dispense demandée, en attente',
   PAID: 'Payée',
   WAIVED: 'Dispense accordée',
+  DEFERRED: 'À encaisser plus tard (accord de la caisse)',
 }
+
+/** Le service peut faire l'examen : payé, dispensé, ou accord de la caisse pour payer plus tard. */
+export const isCleared = (status: string | undefined) => status === 'PAID' || status === 'WAIVED' || status === 'DEFERRED'
 
 /** Paiement en clair. Un examen non réalisé n'est pas facturé : s'il n'y a que cela, rien à payer. */
 export function paymentDisplay(status: LabBillingStatus, allNotDone: boolean): { label: string; toPay: boolean } {
-  if (allNotDone && status === 'NOT_BILLED') return { label: 'Rien à payer', toPay: false }
+  if (allNotDone && (status === 'NOT_BILLED' || status === 'DEFERRED')) return { label: 'Rien à payer', toPay: false }
   // Facturé avant : la base refuse désormais le paiement et la dispense.
   if (allNotDone && (status === 'DUE' || status === 'WAIVER_PENDING')) return { label: 'Rien à payer : facture à annuler', toPay: false }
-  return { label: BILLING_LABELS[status] ?? status, toPay: status !== 'PAID' && status !== 'WAIVED' }
+  return { label: BILLING_LABELS[status] ?? status, toPay: !isCleared(status) }
 }
 
 /** Délai habituel en clair (« 30 min », « 2 h », « 3 j »). */

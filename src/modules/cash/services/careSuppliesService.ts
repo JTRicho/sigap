@@ -15,6 +15,7 @@ export interface CareSuppliesToBill {
   item_count: number
   priced_total: number
   unpriced_count: number
+  status: string
 }
 
 /** Article d'une demande encore à encaisser ; sans service_id : pas de prix, non facturé. */

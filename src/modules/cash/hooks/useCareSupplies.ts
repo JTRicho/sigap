@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/careSuppliesService'
 
 const keys = {
@@ -16,19 +16,22 @@ export function useCareSuppliesToBill(facilityId: string) {
   })
 }
 
+/** Articles d'une demande encore à encaisser. */
+export const careSupplyLinesQuery = (requestId: string) => queryOptions({
+  queryKey: keys.lines(requestId),
+  queryFn: () => service.listCareSupplyLines(requestId),
+  enabled: requestId !== '',
+})
+
 export function useCareSupplyLines(requestId: string) {
-  return useQuery({
-    queryKey: keys.lines(requestId),
-    queryFn: () => service.listCareSupplyLines(requestId),
-    enabled: requestId !== '',
-  })
+  return useQuery(careSupplyLinesQuery(requestId))
 }
 
 export function useBillCareSupplies() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: service.billCareSupplies,
-    // Non attendu : le reçu s’ouvre sans attendre que la liste soit relue.
+    // Non attendu : la facture s’ouvre sans attendre que la liste soit relue.
     onSettled: () => { void Promise.all([
       queryClient.invalidateQueries({ queryKey: ['cash'] }),
       queryClient.invalidateQueries({ queryKey: ['pharmacy'] }),

@@ -8,7 +8,7 @@ import { patientFullName, patientSexAge } from '@/modules/patients/components/pa
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { CollectSection } from '../components/CollectSection'
 import { ItemCard, type LabPatientInfo } from '../components/ItemCard'
-import { paymentDisplay } from '../components/labDisplay'
+import { isCleared, paymentDisplay } from '../components/labDisplay'
 import { labReportPath, safeReturn } from '../components/labPaths'
 import { isCritical } from '../components/labResults'
 import { OrderStatusBadge, PriorityBadge } from '../components/Parts'
@@ -66,8 +66,8 @@ export function LabOrderPage() {
   const payment = billing.isSuccess
     ? paymentDisplay(billing.data.status, items.length > 0 && items.every((i) => i.status === 'NOT_DONE')) : undefined
   // Tant que l'état du paiement n'est pas connu, on ne propose ni l'annulation ni le prélèvement.
-  const billed = !billing.isSuccess || billing.data.status !== 'NOT_BILLED'
-  const paid = billing.isSuccess && (billing.data.status === 'PAID' || billing.data.status === 'WAIVED')
+  const billed = !billing.isSuccess || (billing.data.status !== 'NOT_BILLED' && billing.data.status !== 'DEFERRED')
+  const paid = billing.isSuccess && isCleared(billing.data.status)
   const active = order !== undefined && order.status !== 'CANCELLED'
   const patientInfo: LabPatientInfo = {
     name: patient ? patientFullName(patient) : '…',

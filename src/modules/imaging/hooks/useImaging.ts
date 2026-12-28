@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isCleared } from '@/modules/laboratory/components/labDisplay'
 import * as service from '../services/imagingService'
 
 export const imagingKeys = {
@@ -70,7 +71,7 @@ export function useImagingBilling(orderId: string, enabled: boolean) {
     enabled: enabled && orderId !== '',
     staleTime: 0,
     // Le patient paie pendant que la radiologie attend devant l'écran.
-    refetchInterval: ({ state }) => (state.data?.status === 'PAID' || state.data?.status === 'WAIVED' ? false : 30_000),
+    refetchInterval: ({ state }) => (isCleared(state.data?.status) ? false : 30_000),
   })
 }
 

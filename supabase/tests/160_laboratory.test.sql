@@ -181,7 +181,7 @@ select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
       jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'LB-GLY'))),
       pg_temp.mid('CASH'), null, 1500)$$,
-  '22023', 'Un examen de laboratoire se facture depuis sa demande (liste « Examens à encaisser » de la caisse).',
+  '22023', 'Un examen de laboratoire se facture depuis sa demande (liste « À facturer, par patient » de la caisse).',
   'un examen ne se facture pas à la main');
 select lives_ok($$select public.bill_lab_order((pg_temp.ord('DOSSOU')).id, pg_temp.mid('CASH'), 6000, null, 5500,
                                                'b0000000-0000-4000-8000-000000000001')$$,

@@ -237,7 +237,7 @@ export function billingLabel(b: DeliveryBilling): string {
     case 'WAIVED': return `${b.waived_in_full ? 'Dispensé' : 'Réglé, en partie par dispense'} (facture ${b.invoice_number ?? ''})`
     case 'WAIVER_PENDING': return `Dispense demandée, en attente de décision (facture ${b.invoice_number ?? ''})`
     case 'DUE': return `Facturé (${b.invoice_number ?? ''}), pas encore réglé`
-    case 'NOT_BILLED': return 'Pas encore facturé : la caisse le voit dans « Forfaits d’accouchement à facturer »'
+    case 'NOT_BILLED': return 'Pas encore facturé : la caisse le voit dans « À facturer, par patient »'
     default: return 'Pas de forfait d’accouchement (césarienne : forfait du bloc ; naissance hors de la clinique : soins facturés à l’acte)'
   }
 }
