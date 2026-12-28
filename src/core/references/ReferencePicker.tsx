@@ -135,7 +135,7 @@ export function ReferencePicker<T extends { id: string }>({
   }
 
   const option = (index: number) =>
-    `cursor-pointer px-3 py-2 text-slate-900 ${index === active ? 'bg-[color-mix(in_oklab,var(--mod)_15%,white)]' : 'hover:bg-slate-100'}`
+    `cursor-pointer px-3 py-2 text-slate-900 ${index === active ? 'bg-[color-mix(in_oklab,var(--mod)_15%,white)]' : 'bg-white hover:bg-slate-100'}`
   const expanded = open && keys.length > 0
   return (
     <div ref={rootRef} className={`relative ${className}`}>
@@ -169,7 +169,7 @@ export function ReferencePicker<T extends { id: string }>({
                 ? 'Pas de connexion : la recherche est impossible. Vous pouvez écrire en clair.'
               : ready && rows.length === 0
                 ? 'Aucun résultat.'
-                : ''}
+                : ready ? `${rows.length} proposition${rows.length > 1 ? 's' : ''}.` : ''}
       </p>
       {expanded && (
         // onMouseDown : garder le curseur dans le champ, sinon la liste se ferme avant le clic.
@@ -183,7 +183,7 @@ export function ReferencePicker<T extends { id: string }>({
           ))}
           {rows.length >= LONG_LIST && <li role="presentation" className="border-t border-slate-200 px-3 py-2 text-sm text-slate-600">{LONG_LIST_TEXT}</li>}
           <li id={`${id}-${rows.length}`} role="option" aria-selected={active === rows.length}
-            className={`${option(rows.length)} border-t border-slate-200 font-semibold`} onClick={() => chooseAt(rows.length)}>
+            className={`${option(rows.length)} sticky bottom-0 border-t border-slate-200 font-semibold`} onClick={() => chooseAt(rows.length)}>
             Écrire en clair : « {typed} »
           </li>
         </ul>

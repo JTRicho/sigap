@@ -171,6 +171,18 @@ describe('Médicament du répertoire national', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
+  it('plan de soins : Entrée n’envoie pas un nom à moitié tapé', async () => {
+    const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault())
+    vi.mocked(service.searchMedicines).mockResolvedValue([expired])
+    show(<form onSubmit={onSubmit}><Care /><button>Prescrire</button></form>)
+    await userEvent.type(screen.getByLabelText('Médicament'), 'azi{Enter}')
+    await screen.findByRole('option', { name: /AZIBACT/ })
+    await userEvent.keyboard('{Enter}')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}{Enter}')
+    expect(onSubmit).toHaveBeenCalledOnce()
+  })
+
   it('plan de soins : se choisit au clavier, et l’avertissement part si le nom change', async () => {
     vi.mocked(service.searchMedicines).mockResolvedValue([expired])
     show(<Care />)

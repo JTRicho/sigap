@@ -61,7 +61,7 @@ export function CareFields({ what, facilityId, doseLabel, careLabel = 'Soin à f
         </p>
       )}
       {drug && what.productId === '' && (
-        <p className="text-xs text-slate-600 md:col-span-2">Choisissez une proposition, ou écrivez le principe actif (ex. « Paracétamol », pas la marque) : c’est lui qui sert à repérer une double prescription.</p>
+        <p className="text-xs text-slate-600 md:col-span-2">Choisissez une proposition. Si rien ne convient, écrivez le principe actif plutôt que la marque (ex. « Paracétamol ») : il sert à repérer une double prescription.</p>
       )}
       <datalist id={routes}>{ROUTES.map((r) => <option key={r} value={r} />)}</datalist>
     </>

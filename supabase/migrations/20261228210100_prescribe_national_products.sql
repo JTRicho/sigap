@@ -15,14 +15,17 @@ alter policy national_products_select on public.national_products
 -- La DCI écrite dans une ligne
 -- -----------------------------------------------------------------------------
 
--- « … (DCI : X + Y) » → « X + Y » ; null si la DCI n'est pas écrite ou pas connue.
+-- « … (DCI : X + Y) » → « X + Y », même suivi d'un autre texte ; null si la DCI n'est pas écrite ou pas connue.
 create or replace function app.written_inn(p_text text)
 returns text
 language sql
 immutable
 set search_path = ''
 as $$
-  select nullif(nullif(btrim(substring(p_text from '\(DCI : (.*)\)\s*$')), ''), 'non précisée')
+  select nullif(nullif(btrim(coalesce(
+    substring(p_text from '\(DCI : ((?:[^()]|\([^()]*\))*)\)'),
+    -- Parenthèses mal fermées dans la DCI elle-même.
+    substring(p_text from '\(DCI : (.*)\)'))), ''), 'non précisée')
 $$;
 revoke all on function app.written_inn(text) from public;
 
@@ -75,26 +78,36 @@ grant execute on function public.search_national_medicines(text, integer) to aut
 -- qu'il a été vérifié. À VALIDER PAR LE PHARMACIEN, comme le reste de la liste.
 insert into public.medication_known_names (term, atc_code) values
   ('aceclofenac', 'M01AB16'), ('etodolac', 'M01AB08'), ('ketorolac', 'M01AB15'), ('tenoxicam', 'M01AC02'), ('lornoxicam', 'M01AC05'), ('flurbiprofene', 'M01AE09'), ('acide tiaprofenique', 'M01AE11'), ('dexketoprofene', 'M01AE17'), ('etoricoxib', 'M01AH05'), ('nimesulide', 'M01AX17'),
-  ('piperacilline', 'J01CA12'), ('ticarcilline', 'J01CA13'), ('phenoxymethylpenicilline', 'J01CE02'), ('flucloxacilline', 'J01CF05'), ('clavulanate de potassium', 'J01CR02'), ('sultamicilline', 'J01CR04'),
+  ('piperacilline', 'J01CA12'), ('ticarcilline', 'J01CA13'), ('phenoxymethylpenicilline', 'J01CE02'), ('flucloxacilline', 'J01CF05'), ('sultamicilline', 'J01CR04'),
   ('cefazoline', 'J01DB04'), ('cefaclor', 'J01DC04'), ('cefoperazone', 'J01DD12'), ('cefpodoxime', 'J01DD13'), ('cefdinir', 'J01DD15'), ('cefepime', 'J01DE01'),
   ('lomefloxacine', 'J01MA07'), ('sparfloxacine', 'J01MA09'), ('moxifloxacine', 'J01MA14'), ('gemifloxacine', 'J01MA15'), ('gatifloxacine', 'J01MA16'),
   ('lymecycline', 'J01AA04'), ('minocycline', 'J01AA08'), ('tobramycine', 'J01GB01'), ('neomycine', 'J01GB05'), ('netilmicine', 'J01GB07'),
-  ('sulfadiazine', 'J01EC02'), ('sulfalene', 'J01ED02'), ('sulfamethoxypyrazine', 'J01ED02'), ('sulfamethoxypyramine', 'J01ED02'),
+  ('sulfadiazine', 'J01EC02'),
+  -- Sulfalène : n'existe ici qu'associé à la pyriméthamine contre le paludisme, mêmes règles que la sulfadoxine.
+  ('sulfalene', 'P01BD51'), ('sulfamethoxypyrazine', 'P01BD51'), ('sulfamethoxypyramine', 'P01BD51'), ('pyrimethamine', 'P01BD01'),
   ('ornidazole', 'P01AB03'), ('secnidazole', 'P01AB07'), ('artemisinine', 'P01BE01'),
   ('valproate', 'N03AG01'), ('oxcarbazepine', 'N03AF02'),
   ('quinapril', 'C09AA06'), ('benazepril', 'C09AA07'), ('fosinopril', 'C09AA09'), ('trandolapril', 'C09AA10'), ('olmesartan', 'C09CA08'),
   ('pravastatine', 'C10AA03'), ('fluvastatine', 'C10AA04'), ('pitavastatine', 'C10AA08'), ('glipizide', 'A10BB07'),
   ('oxazepam', 'N05BA04'), ('clorazepate', 'N05BA05'), ('lorazepam', 'N05BA06'), ('prazepam', 'N05BA11'),
-  ('triamcinolone', 'H02AB08'), ('chlorpheniramine', 'R06AB04'), ('fer', 'B03AA07'), ('fumarate ferreux', 'B03AA02');
+  ('triamcinolone', 'H02AB08'), ('chlorpheniramine', 'R06AB04'), ('fer', 'B03AA07'), ('fumarate ferreux', 'B03AA02'),
+  -- La liste nationale écrit « acide acétylsalicylique » : mêmes règles que « aspirine », quelle que soit la dose.
+  ('acide acetylsalicylique', 'N02BA01'),
+  ('rivaroxaban', 'B01AF01'), ('apixaban', 'B01AF02'), ('prasugrel', 'B01AC22'), ('ticagrelor', 'B01AC24'),
+  ('indapamide', 'C03BA11'), ('chlortalidone', 'C03BA04'), ('torasemide', 'C03CA04'), ('labetalol', 'C07AG01'), ('lercanidipine', 'C08CA13'), ('zofenopril', 'C09AA15'),
+  ('carteolol', 'S01ED05'), ('fentanyl', 'N02AB03'), ('risperidone', 'N05AX08'), ('deflazacort', 'H02AB13'),
+  ('acemetacine', 'M01AB11'), ('fenoprofene', 'M01AE04'), ('roxithromycine', 'J01FA06'), ('voriconazole', 'J02AC03'),
+  ('gentamycine', 'J01GB03'), ('mynocycline', 'J01AA08'), ('methylergonovine', 'G02AB01');
 
--- Identique, mais lit la DCI quand elle est écrite (une marque peut contenir un autre nom).
+-- Identique, mais lit la DCI quand elle est écrite (une marque peut contenir un autre nom), et ce qui a été
+-- ajouté après elle. Une seule spécialité peut réunir plus de quatre codes : la limite ne vaut que sans DCI.
 create or replace function app.recognize_drugs(p_organization_id uuid, p_text text)
 returns table (atc_code text, ingredients text[])
 language sql
 stable
 set search_path = ''
 as $$
-  with t as (select app.words(coalesce(app.written_inn(p_text), p_text)) as w)
+  with t as (select app.words(case when app.written_inn(p_text) is null then p_text else split_part(p_text, '(DCI : ', 2) end) as w)
   select distinct m.atc_code::text, m.ingredients
   from public.medications m, t
   where m.organization_id = p_organization_id and m.atc_code is not null and cardinality(m.ingredients) > 0
@@ -103,10 +116,11 @@ as $$
   select k.atc_code::text, array[k.term::text]
   from public.medication_known_names k, t
   where strpos(t.w, ' ' || k.term || ' ') > 0
-  order by 1, 2 limit 4
+  order by 1, 2 limit case when app.written_inn(p_text) is null then 4 else 20 end
 $$;
 
--- Principes actifs d'une DCI écrite (« X + Y ») que rien ne reconnaît.
+-- Principes actifs d'une DCI écrite (« X + Y ») que rien ne reconnaît. L'acide clavulanique n'y est pas : il
+-- accompagne toujours une pénicilline ou une céphalosporine, et ce sont leurs règles qui comptent.
 create or replace function app.unknown_ingredients(p_organization_id uuid, p_text text)
 returns setof text
 language sql
@@ -118,6 +132,10 @@ as $$
   )
   select distinct btrim(x) from regexp_split_to_table(app.written_inn(p_text), '\+') x
   where btrim(x) <> '' and not exists (select 1 from known k where strpos(app.words(x), k.w) > 0)
+    and app.words(x) !~ ' (acide clavulanique|clavulanate) '
+  union
+  -- Marque reconnue, mais liste nationale sans DCI ou DCI trop longue : il peut contenir autre chose.
+  select 'le reste de sa composition' where p_text like '%(DCI : non précisée)%'
 $$;
 revoke all on function app.unknown_ingredients(uuid, text) from public;
 
@@ -323,7 +341,7 @@ as $$
     union
     select l.kind, l.idx, 'NON_VERIFIE', 'UNKNOWN', 'UNKNOWN',
            l.name || ' : trop de médicaments sur une seule ligne, tous n''ont pas été vérifiés. Écrivez-en un par ligne.', null
-    from lines l where (select count(*) from drugs d where d.rank = l.rank) >= 4
+    from lines l where app.written_inn(l.name) is null and (select count(*) from drugs d where d.rank = l.rank) >= 4
     union
     -- Association dont une partie seulement est reconnue : le reste n'a pas été vérifié.
     select l.kind, l.idx, 'NON_VERIFIE', 'UNKNOWN', 'UNKNOWN',
@@ -377,7 +395,8 @@ $$;
 -- Même médicament deux fois (hospitalisation, urgences, feuille de soins)
 -- -----------------------------------------------------------------------------
 -- Identique, mais lit la DCI écrite, reconnaît un nom du référentiel, et ne tient plus compte des accents
--- (« PARACETAMOL » et « Paracétamol ») ni de l'ordre des principes actifs.
+-- (« PARACETAMOL » et « Paracétamol »), de l'ordre des principes actifs, ni du sel (« chlorhydrate de … »).
+-- Les solutés gardent leur nom : « Glucose 5 % » et « Glucose 30 % » ne sont pas le même soin.
 create or replace function app.care_drug_key(p_product_id uuid, p_label text)
 returns text
 language sql
@@ -385,10 +404,16 @@ stable
 set search_path = ''
 as $$
   select coalesce(
-    (select string_agg(btrim(x), ' + ' order by btrim(x)) from regexp_split_to_table(nullif(app.normalize_text(coalesce(
-       (select nullif(btrim(p.inn), '') from public.pharmacy_products p where p.id = p_product_id),
-       case when p_product_id is null then coalesce(
-         app.written_inn(p_label),
-         (select m.generic_name from public.medications m where app.normalize_text(m.name) = app.normalize_text(p_label) limit 1)) end)), ''), '\+') x),
+    (select string_agg(y.part, ' + ' order by y.part)
+     from regexp_split_to_table(app.normalize_text(coalesce(
+            (select nullif(btrim(p.inn), '') from public.pharmacy_products p where p.id = p_product_id),
+            case when p_product_id is null then coalesce(
+              app.written_inn(p_label),
+              (select min(m.generic_name) from public.medications m
+               where app.normalize_text(m.name) = app.normalize_text(p_label) and m.atc_code not like 'B05%'),
+              p_label) end)), '\+') x
+     cross join lateral (select btrim(regexp_replace(btrim(x),
+       '^(di)?(chlorhydrate|phosphate|maleate|mesylate|besylate) (de |d'')(?!(sodium|potassium|calcium|magnesium|aluminium))', '')) as part) y
+     where y.part <> ''),
     'product:' || p_product_id::text, app.normalize_text(p_label))
 $$;

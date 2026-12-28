@@ -4,7 +4,9 @@ import { formatTimestampDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
-import { useDiagnoses, useMedications } from '@/modules/consultations/hooks/useConsultations'
+import { MedicationTextField } from '@/core/references/MedicationTextField'
+import { MedicationPicker } from '@/core/references/pickers'
+import { useDiagnoses } from '@/modules/consultations/hooks/useConsultations'
 import { useMedicalChange, useMedicalSummary, type MedicalChange } from '../hooks/useMedicalSummary'
 import {
   ALLERGY_CATEGORIES, ALLERGY_SEVERITIES, HISTORY_CATEGORIES, MENTION_SOURCES,
@@ -90,14 +92,27 @@ function HistoryForm({ busy, submit, cancel, initial }: FormProps) {
 }
 
 function TreatmentForm({ busy, submit, cancel, initial }: FormProps) {
-  const { data: medications = [], isError } = useMedications()
-  const [v, setV] = useState({ medicationId: initial ? FREE_TEXT : '', freeText: initial, posology: '', reason: '', startedOn: '' })
-  const free = v.medicationId === FREE_TEXT || isError
+  const [v, setV] = useState({ medicationId: '', freeText: initial, posology: '', reason: '', startedOn: '' })
+  const [pending, setPending] = useState('')
+  const [missing, setMissing] = useState(false)
+  const save = () => {
+    if (!v.medicationId && !v.freeText.trim()) return setMissing(true)
+    submit({ type: 'treatment', values: v })
+  }
   return (
-    <FormFrame busy={busy} cancel={cancel} onSubmit={() => submit({ type: 'treatment', values: { ...v, medicationId: free ? '' : v.medicationId, freeText: free ? v.freeText : '' } })}>
-      <SelectField label="Médicament" required={!isError} autoFocus placeholder="— choisir —" value={v.medicationId} onChange={(e) => setV({ ...v, medicationId: e.target.value })}
-        options={[{ value: FREE_TEXT, label: 'Autre : à écrire' }, ...medications.map((m) => ({ value: m.id, label: m.name }))]} />
-      {free && <TextField label="Traitement en toutes lettres" required maxLength={200} value={v.freeText} onChange={(e) => setV({ ...v, freeText: e.target.value })} />}
+    <FormFrame busy={busy} cancel={cancel} onSubmit={save}>
+      <div className="sm:col-span-2">
+        {initial
+          // Repris d'un autre document : le texte reste modifiable.
+          ? <MedicationTextField label="Médicament" value={v.freeText} onChange={(freeText) => { setMissing(false); setV({ ...v, freeText }) }} />
+          : <MedicationPicker label="Médicament" value={{ id: v.medicationId || null, freeText: v.freeText }} onPendingText={setPending}
+              onChange={({ id, freeText }) => { setMissing(false); setV({ ...v, medicationId: id ?? '', freeText }) }} />}
+        {missing && (
+          <p role="alert" className="mt-1 text-sm font-semibold text-red-800">
+            {pending ? 'Choisissez une ligne de la liste, ou « Écrire en clair ».' : 'Indiquez le médicament.'}
+          </p>
+        )}
+      </div>
       <TextField label="Posologie (facultatif)" maxLength={300} value={v.posology} onChange={(e) => setV({ ...v, posology: e.target.value })} placeholder="ex. 1 comprimé le matin" />
       <TextField label="Pour quelle maladie (facultatif)" maxLength={200} value={v.reason} onChange={(e) => setV({ ...v, reason: e.target.value })} />
       <TextField label="Depuis le (facultatif)" type="date" max={todayIso()} value={v.startedOn} onChange={(e) => setV({ ...v, startedOn: e.target.value })} />

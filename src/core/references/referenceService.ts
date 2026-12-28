@@ -35,18 +35,27 @@ export interface MedicineOption {
 const nationalNote = (n: NationalMedicineRow) =>
   n.status === 'EXPIRED' ? `autorisation expirée le ${formatDate(n.expires_on)}` : n.status === 'VALID' ? null : 'date d’autorisation inconnue'
 
-/** Le référentiel d'abord, puis les produits du répertoire national (autorisations en cours en premier). */
+async function searchNational(query: string): Promise<NationalMedicineRow[]> {
+  const { data, error } = await getSupabase().rpc('search_national_medicines', { p_query: query, p_limit: 50 })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/**
+ * Le référentiel d'abord, puis les produits du répertoire national (autorisations en cours en premier).
+ * Une des deux listes en panne ne prive pas de l'autre.
+ */
 export async function searchMedicines(query: string): Promise<MedicineOption[]> {
-  const [known, national] = await Promise.all([
-    searchMedications(query),
-    getSupabase().rpc('search_national_medicines', { p_query: query, p_limit: 50 }).then(({ data, error }) => {
-      if (error) throw toServiceError(error)
-      return data
-    }),
-  ])
+  const [known, national] = await Promise.allSettled([searchMedications(query), searchNational(query)])
+  if (known.status === 'rejected' && (national.status === 'rejected' || national.value.length === 0)) throw known.reason
+  if (national.status === 'rejected' && known.status === 'fulfilled' && known.value.length === 0) throw national.reason
+  const rows = known.status === 'fulfilled' ? known.value : []
+  // Même produit autorisé deux fois (ancien et nouveau numéro) : celui en cours, classé premier, suffit.
+  const products = new Map<string, NationalMedicineRow>()
+  for (const n of national.status === 'fulfilled' ? national.value : []) if (!products.has(n.label)) products.set(n.label, n)
   return [
-    ...known.map((m) => ({ id: m.id, label: m.name, row: m, note: null })),
-    ...national.map((n) => ({ id: n.id, label: n.label, row: null, note: nationalNote(n) })),
+    ...rows.map((m) => ({ id: m.id, label: m.name, row: m, note: null })),
+    ...[...products.values()].map((n) => ({ id: n.id, label: n.label, row: null, note: nationalNote(n) })),
   ]
 }
 

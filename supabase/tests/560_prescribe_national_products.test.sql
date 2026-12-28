@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(40);
+select plan(57);
 
 create function pg_temp.login(p_n integer) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-4000-8000-00000000' || lpad((1000 + p_n)::text, 4, '0'),
@@ -29,6 +29,8 @@ select is(app.written_inn('A 1g (DCI : X (10%) + Y)'), 'X (10%) + Y', 'DCI avec 
 select is(app.written_inn('Paracétamol 1 g'), null, 'texte ordinaire : pas de DCI');
 select is(app.written_inn('X (DCI : non précisée)'), null, 'non précisée : pas de DCI');
 
+select is(app.written_inn('A (DCI : X (10%) + Y) x 3/j (matin)'), 'X (10%) + Y', 'texte ajouté après la DCI');
+
 -- Reconnaissance --------------------------------------------------------------------------
 select is(pg_temp.atc('AZIBACT 500mg (DCI : AZITHROMYCINE)'), 'J01FA10', 'une marque inconnue est reconnue par sa DCI');
 select is(pg_temp.atc('PARACETA-WARFARINE (DCI : PARACETAMOL)'), 'N02BE01', 'la DCI l''emporte sur la marque');
@@ -39,12 +41,28 @@ select is(pg_temp.unknown('Z (DCI : PARACETAMOL + CAFEINE)'), 'CAFEINE', 'princi
 select is(pg_temp.unknown('Z (DCI : ARTEMETHER + LUMEFANTRINE)'), '', 'association connue : rien à dire');
 select is(pg_temp.unknown('Z (DCI : AMOXICILLINE + CLAVULANATE DE POTASSIUM)'), '', 'sel d''un principe actif connu');
 select is(pg_temp.unknown('Doliprane'), '', 'texte ordinaire : rien');
+select is(pg_temp.unknown('Z (DCI : PARACETAMOL + CAFEINE) 3 fois par jour.'), 'CAFEINE', 'un texte ajouté ne fait pas taire le contrôle');
+select is(pg_temp.atc('Z (DCI : PARACETAMOL) + warfarine'), 'B01AA03,N02BE01', 'un médicament ajouté après la DCI est lu aussi');
+select ok(pg_temp.atc('Z (DCI : ACIDE ACETYLSALICYLIQUE)') like '%N02BA01%', 'acide acétylsalicylique : règles de l''aspirine');
+select is(pg_temp.atc('Z (DCI : CEFIXIME + CLAVULANATE DE POTASSIUM)'), pg_temp.atc('Céfixime'), 'le clavulanate n''est pas une pénicilline');
+select is(pg_temp.atc('Z (DCI : SULFAMETHOXYPYRAZINE + PYRIMETHAMINE)'), 'P01BD01,P01BD51', 'sulfalène et pyriméthamine : règles des sulfamides antipaludiques');
+select is(pg_temp.unknown('DOLIPRANE (DCI : non précisée)'), 'le reste de sa composition', 'marque reconnue sans DCI : dit');
 
 -- Doublons des plans de soins --------------------------------------------------------------
 select is(pg_temp.key('DOLIPRANE 1g (DCI : PARACETAMOL)'), pg_temp.key('Paracétamol'), 'marque et principe actif : même médicament');
 select is(pg_temp.key('A (DCI : X + Y)'), pg_temp.key('B (DCI : Y + X)'), 'l''ordre des principes actifs ne compte pas');
 select isnt(pg_temp.key('A (DCI : X + Y)'), pg_temp.key('B (DCI : X)'), 'une association n''est pas un seul principe actif');
 select is(pg_temp.key((select name from public.medications where code = 'PARA-500')), pg_temp.key('PARACETAMOL'), 'nom du référentiel : même médicament');
+select is(pg_temp.key('Sulfadoxine + pyriméthamine'), pg_temp.key('A (DCI : PYRIMETHAMINE + SULFADOXINE)'), 'association écrite en clair : même clé');
+insert into public.pharmacy_products (id, organization_id, code, name, inn, category, dispensing_unit)
+  select '00000000-0000-4000-8000-0000000eeeee', organization_id, 'ZZ-SP', 'ZZ SP', 'Sulfadoxine + pyriméthamine', category, dispensing_unit
+  from public.pharmacy_products where category = 'MEDICATION' limit 1;
+select is(app.care_drug_key('00000000-0000-4000-8000-0000000eeeee', 'ZZ SP'), pg_temp.key('Sulfadoxine + pyriméthamine'), 'produit de la pharmacie et texte : même clé');
+select is(pg_temp.key('A (DCI : CHLORHYDRATE DE TRAMADOL)'), pg_temp.key('Tramadol'), 'le sel ne compte pas');
+select isnt(pg_temp.key('A (DCI : CHLORHYDRATE DE TRAMADOL)'), pg_temp.key('Morphine'), 'deux molécules différentes');
+select is((select count(distinct pg_temp.key(name)) from public.medications where atc_code like 'B05%'),
+          (select count(distinct app.normalize_text(name)) from public.medications where atc_code like 'B05%'), 'les solutés gardent leur concentration');
+select is(pg_temp.key('+ X'), 'x', 'signe + oublié');
 select is(app.care_drug_key('00000000-0000-4000-8000-0000000fffff', 'Z'), 'product:00000000-0000-4000-8000-0000000fffff', 'produit sans DCI : lui-même');
 select is(app.care_drug_key(null, null), app.normalize_text(null), 'sans rien : vide');
 
@@ -103,6 +121,10 @@ select is(pg_temp.al('[{"free_text": "COUMA (DCI : WARFARINE)"}, {"free_text": "
 select is(pg_temp.al('[{"free_text": "COUMA (DCI : WARFARINE)"}]', '[{"care_type": "MEDICATION", "label": "ZZAINS (DCI : ACECLOFENAC)"}]'),
           'CARE 1 INTERACTION STRONG', 'le plan de soins est contrôlé de la même façon');
 select is(pg_temp.al('[{"free_text": "A (DCI : PARACETAMOL)"}, {"free_text": "B (DCI : PARACETAMOL)"}]'), 'ITEM 2 DUPLICATE CAUTION', 'deux marques, même principe actif');
+select ok(pg_temp.al('[{"free_text": "COUMA (DCI : WARFARINE)"}, {"free_text": "ZZASP 1000mg (DCI : ACIDE ACETYLSALICYLIQUE)"}]') like '%INTERACTION STRONG%', 'alerte forte avec une antivitamine K');
+select ok(pg_temp.al('[{"free_text": "Cotrimoxazole"}, {"free_text": "ZZSP (DCI : SULFAMETHOXYPYRAZINE + PYRIMETHAMINE + ARTESUNATE)"}]') like '%ITEM 2 INTERACTION STRONG%', 'deux sulfamides');
+select is(pg_temp.al('[{"free_text": "ZZSP (DCI : SULFAMETHOXYPYRAZINE + PYRIMETHAMINE + ARTESUNATE)"}]'), '', 'aucune fausse interaction dans un seul produit');
+select ok(pg_temp.al('[{"free_text": "DOLIPRANE (DCI : non précisée)"}]') like '%UNKNOWN%', 'composition inconnue : dite');
 select lives_ok($$ select public.add_patient_allergy(pg_temp.pid(), 'Pénicilline', 'MEDICATION') $$, 'allergie notée');
 select is(pg_temp.al('[{"free_text": "ZZCLOX (DCI : FLUCLOXACILLINE)"}]'), 'ITEM 1 ALLERGY STRONG', 'allergie reconnue malgré la marque');
 select lives_ok($$ select public.add_patient_treatment(pg_temp.pid(), p_free_text => 'ZZMYST (DCI : ZZINCONNU + PARACETAMOL)') $$, 'traitement noté');

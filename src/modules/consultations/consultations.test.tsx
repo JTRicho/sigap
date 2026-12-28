@@ -59,7 +59,6 @@ vi.mock('./services/consultationService', async (importOriginal) => {
     getConsultation: vi.fn(),
     listToday: vi.fn(),
     listDiagnoses: vi.fn(),
-    listMedications: vi.fn(),
     checkPrescription: vi.fn(),
     listPastPrescriptions: vi.fn(),
     saveDraft: vi.fn(),
@@ -887,7 +886,7 @@ describe('contrôle de l’ordonnance et renouvellement', () => {
     renderAt('/consultations/c1')
     expect(await screen.findByText('Contre-indication : 1 alerte à lire')).toBeInTheDocument()
     await unfold('Plan de soins')
-    expect(screen.getByText(/il ne s’injecte pas/)).toBeVisible()
+    expect(screen.getByText(/ne s’injecte pas/)).toBeVisible()
     expect(screen.getByText('2. Pansement').closest('li')).not.toHaveTextContent('1 g')
   })
 

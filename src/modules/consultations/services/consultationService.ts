@@ -3,7 +3,7 @@ import { todayIso } from '@/core/format/dates'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   Addendum, AddendumRow, Consultation, ConsultationCare, ConsultationDetail, ConsultationDiagnosis, ConsultationSummary, Diagnosis,
-  Medication, PastPrescription, PatientConsultation, Prescription, SafetyCheck,
+  PastPrescription, PatientConsultation, Prescription, SafetyCheck,
 } from '../types'
 import { PATIENT_CONSULTATIONS_LIMIT } from '../types'
 
@@ -84,12 +84,6 @@ export async function listToday(facilityId: string, doctorId?: string): Promise<
 
 export async function listDiagnoses(): Promise<Diagnosis[]> {
   const { data, error } = await getSupabase().from('diagnoses').select('*').eq('is_active', true).order('code')
-  if (error) throw toServiceError(error)
-  return data
-}
-
-export async function listMedications(): Promise<Medication[]> {
-  const { data, error } = await getSupabase().from('medications').select('*').eq('is_active', true).order('name')
   if (error) throw toServiceError(error)
   return data
 }

@@ -367,9 +367,11 @@ Permissions `store.` : `view`, `manage_catalog`, `receive`, `issue`, `manage_sto
 | Produit du répertoire national | `national_products` | liste publiée par l'ABMed, à part de `pharmacy_products` ; reconnu d'une liste à l'autre par `authorization_number` (AMM, AC ou ancien numéro) ; `wholesale_price` = PGHT indicatif, jamais un prix de vente |
 | Import de la liste | `national_product_imports` | date du relevé, ajouts, changements, retraits ; fait par le pharmacien (`pharmacy.manage_catalog`), en une fois |
 | Fiche reliée | `pharmacy_products.national_product_id` | fiche créée depuis le répertoire |
+| Médicament prescrit du répertoire | texte de la ligne (`free_text`, `label`) | « NOM (DCI : X + Y) », 200 caractères au plus ; `search_national_medicines` le rend tout fait, les contrôles lisent la DCI (`app.written_inn`). DCI absente ou trop longue : « non précisée », jamais coupée |
 
 L'état se calcule à la date du jour : `VALID` (en cours), `EXPIRED`, `UNKNOWN` (sans date), `REMOVED` (n'est plus dans la liste). Une
 autorisation expirée ne bloque rien : elle a pu être renouvelée sans que la liste le dise. La liste n'est pas dans le dépôt.
+Tout le personnel peut lire les produits (pour prescrire) ; l'historique des imports reste à la pharmacie.
 
 ## Comptabilité
 

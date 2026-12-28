@@ -47,9 +47,10 @@ export function MedicationTextField({ label, value, readOnly = false, maxLength 
   }
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') setOpen(false)
-    else if (e.key === 'Enter' && active >= 0) {
+    else if (e.key === 'Enter' && searching) {
+      // Liste ouverte : Entrée choisit, et n'envoie jamais un nom à moitié tapé.
       e.preventDefault()
-      choose(active)
+      if (active >= 0) choose(active)
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && expanded) {
       e.preventDefault()
       const step = e.key === 'ArrowDown' ? 1 : -1
@@ -66,6 +67,8 @@ export function MedicationTextField({ label, value, readOnly = false, maxLength 
         onChange={(e) => { setPicked(null); setActiveId(null); setOpen(true); onChange(e.target.value) }}
         onBlur={() => setOpen(false)} onKeyDown={onKeyDown}
         className={`${BOX} outline-none transition focus:border-(--mod) focus:bg-white focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)] disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`} />
+      {/* Le champ tient sur une ligne : un nom long, DCI à la fin, y serait coupé. */}
+      {picked?.label === value && value.length > 40 && <p className="mt-1 text-sm text-slate-700">{value}</p>}
       <p id={`${id}-help`} aria-live="polite" className="mt-1 text-sm text-slate-600">
         {picked?.note && picked.label === value
           ? <span className="font-semibold text-amber-900">Attention : {picked.note}.</span>
@@ -73,7 +76,7 @@ export function MedicationTextField({ label, value, readOnly = false, maxLength 
             : results.isError && !waiting ? 'Recherche impossible : écrivez le médicament en entier.'
               : results.fetchStatus === 'paused' ? 'Pas de connexion : écrivez le médicament en entier.'
                 : waiting ? 'Recherche…'
-                  : rows.length === 0 ? 'Aucune proposition : le texte sera gardé tel quel.' : ''}
+                  : rows.length === 0 ? 'Aucune proposition : le texte sera gardé tel quel.' : `${rows.length} proposition${rows.length > 1 ? 's' : ''}.`}
       </p>
       {expanded && (
         // onMouseDown : garder le curseur dans le champ, sinon la liste se ferme avant le clic.
