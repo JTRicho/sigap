@@ -632,7 +632,9 @@ describe('inventaire physique', () => {
     loginAs(COMPTABLE)
     const router = renderAt('/immobilisations/inventaires')
     await userEvent.click(await screen.findByRole('button', { name: 'Commencer un inventaire' }))
-    await waitFor(() => expect(router.state.location.pathname).toBe(ID))
+    // L'adresse change avant l'écran : l'ancienne liste montre encore un instant le lien « IPH-1 ».
+    expect(await screen.findByRole('heading', { name: 'IPH-1' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe(ID)
     expect(service.startInventory.mock.calls[0][0]).toEqual({ facilityId: 'f1', date: '2026-12-24', serviceId: '', unassigned: false })
     await router.navigate('/immobilisations/inventaires')
     expect(await screen.findByRole('link', { name: 'IPH-1' })).toBeInTheDocument()
