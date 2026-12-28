@@ -40,7 +40,7 @@ export const EMPTY_TERM: TermDraft = { base_salary: '', weekly_hours: '40', allo
 export function termOf(t: Term): TermDraft {
   return {
     base_salary: String(t.base_salary), weekly_hours: t.weekly_hours === null ? '40' : String(t.weekly_hours).replace('.', ','),
-    allowances: t.allowances.map((a) => ({ allowance_type_id: a.allowance_type_id, amount: String(a.amount) })),
+    allowances: t.allowances.map((a) => ({ key: a.allowance_type_id, allowance_type_id: a.allowance_type_id, amount: String(a.amount) })),
   }
 }
 

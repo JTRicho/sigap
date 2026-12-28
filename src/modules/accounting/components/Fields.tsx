@@ -31,18 +31,24 @@ export function AccountInput({ label, listId, value, onChange, disabled = false,
   )
 }
 
-/** Champ simple dans un tableau : le libellé est lu par les lecteurs d'écran. */
-export function CellInput({ label, value, onChange, numeric = false, maxLength, placeholder }: {
+/** Champ simple d'une ligne ou d'un tableau ; sans libellé visible, il reste lu par les lecteurs d'écran. */
+export function CellInput({ label, value, onChange, numeric = false, maxLength, placeholder, visibleLabel = false, className = '' }: {
   label: string
   value: string
   onChange: (text: string) => void
   numeric?: boolean
   maxLength?: number
   placeholder?: string
+  visibleLabel?: boolean
+  className?: string
 }) {
+  const id = useId()
   return (
-    <input aria-label={label} value={value} maxLength={maxLength} placeholder={placeholder} inputMode={numeric ? 'numeric' : undefined} autoComplete="off"
-      className={`${INPUT} ${numeric ? 'text-right' : ''}`} onChange={(e) => onChange(e.target.value)} />
+    <div className={className}>
+      {visibleLabel && <label htmlFor={id} className="mb-1 block text-sm font-semibold text-(--mod)">{label}</label>}
+      <input id={id} aria-label={visibleLabel ? undefined : label} value={value} maxLength={maxLength} placeholder={placeholder} inputMode={numeric ? 'numeric' : undefined} autoComplete="off"
+        className={`${INPUT} ${numeric ? 'text-right' : ''}`} onChange={(e) => onChange(e.target.value)} />
+    </div>
   )
 }
 
@@ -70,8 +76,12 @@ export function PartyInput({ label, type, value, onChange }: {
     <div onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}>
       <input aria-label={label} value={text} placeholder={`Chercher : ${AUXILIARY_ONE[type].toLowerCase()}`} autoComplete="off" className={INPUT}
         onFocus={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setOpen(true) }}
-        // La touche Entrée ne doit pas enregistrer l'écriture pendant la recherche.
-        onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
+        // La touche Entrée ne doit ni valider la ligne ni enregistrer l'écriture pendant la recherche.
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return
+          e.preventDefault()
+          e.stopPropagation()
+        }} />
       {open && (
         <div className="mt-1 max-h-48 overflow-auto rounded-sm border border-slate-200 bg-white text-sm shadow">
           {tooShort ? <p className="px-2 py-1.5 text-slate-600">Tapez au moins trois lettres.</p>

@@ -138,7 +138,7 @@ describe('règles des formulaires', () => {
   })
 
   it('n’envoie ni heures ni primes pour un vacataire', () => {
-    const d = { base_salary: '15000', weekly_hours: '', allowances: [{ allowance_type_id: 'a1', amount: '5' }] }
+    const d = { base_salary: '15000', weekly_hours: '', allowances: [{ key: 'k1', allowance_type_id: 'a1', amount: '5' }] }
     expect(checkTerm('SESSIONAL', d)).toBeNull()
     expect(termValues('SESSIONAL', d)).toEqual({ base_salary: 15000, weekly_hours: null, allowances: [] })
     expect(checkTerm('PERMANENT', { ...d, weekly_hours: '40', allowances: [...d.allowances, ...d.allowances] })).toMatch(/deux fois/)
@@ -231,12 +231,34 @@ describe('dossiers', () => {
     const salary = within(form).getByLabelText(/Salaire de base/)
     await userEvent.clear(salary)
     await userEvent.type(salary, '80 000')
+    // La prime déjà au contrat est repliée ; une seconde, laissée ouverte et vide, bloque l'envoi.
+    expect(within(form).getByRole('listitem')).toHaveTextContent(/10\s000 FCFA par mois/)
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter une prime' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer pour validation' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Chaque prime a un nom et un montant.')
+    await userEvent.click(within(form).getByRole('button', { name: 'Retirer la prime 2' }))
     await userEvent.selectOptions(within(form).getByLabelText('À partir du'), '2027-01-01')
     await userEvent.type(within(form).getByLabelText('Motif'), 'Ancienneté')
     await userEvent.click(within(form).getByRole('button', { name: 'Envoyer pour validation' }))
     await waitFor(() => expect(service.proposeChange).toHaveBeenCalledWith({
       contractId: 'c1', values: { base_salary: 80000, weekly_hours: '40', allowances: [{ allowance_type_id: 'a1', amount: 10000 }] }, date: '2027-01-01', reason: 'Ancienneté',
     }, expect.anything()))
+  })
+
+  it('ajoute une prime au contrat, repliée puis envoyée', async () => {
+    service.listAllowanceTypes.mockResolvedValue([{ ...STAMP, id: 'a1', name: 'Transport', is_active: true }, { ...STAMP, id: 'a2', name: 'Logement', is_active: true }])
+    renderAs(RH, '/personnel/dossiers/e1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Changer le salaire ou les primes' }))
+    const form = within(screen.getByRole('form', { name: 'Changer le salaire' }))
+    await userEvent.click(form.getByRole('button', { name: 'Ajouter une prime' }))
+    await userEvent.selectOptions(form.getByLabelText('Prime'), 'a2')
+    await userEvent.type(form.getByLabelText('Montant par mois (FCFA)'), '5000{Enter}')
+    expect(form.getAllByRole('listitem')[1]).toHaveTextContent(/Logement.*5\s000 FCFA par mois/)
+    await userEvent.selectOptions(form.getByLabelText('À partir du'), '2027-01-01')
+    await userEvent.type(form.getByLabelText('Motif'), 'Logement')
+    await userEvent.click(form.getByRole('button', { name: 'Envoyer pour validation' }))
+    await waitFor(() => expect(service.proposeChange).toHaveBeenCalled())
+    expect(service.proposeChange.mock.calls[0][0].values).toMatchObject({ allowances: [{ allowance_type_id: 'a1', amount: 10000 }, { allowance_type_id: 'a2', amount: 5000 }] })
   })
 
   it('ne propose que des vacations à un prestataire', async () => {

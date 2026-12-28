@@ -59,6 +59,19 @@ export function totals(lines: LineDraft[]): { debit: number; credit: number } {
   }
 }
 
+/** Ce qui manque à une ligne, ou null. */
+export function entryLineIssue(l: LineDraft, accounts: PostingAccount[]): string | null {
+  const account = findAccount(l.account, accounts)
+  if (!account) return 'choisissez un compte de la liste.'
+  if (!account.allows_posting || !account.is_active) return `le compte ${account.account_number} ne reçoit pas d’écritures.`
+  if (account.auxiliary_type && !l.party) return `choisissez le tiers, le compte ${account.account_number} en demande un.`
+  const debit = amount(l.debit)
+  const credit = amount(l.credit)
+  if (debit === null || credit === null) return 'les montants sont en FCFA entiers, sans virgule ni point.'
+  if (debit === 0 && credit === 0) return 'indiquez un débit ou un crédit.'
+  return debit > 0 && credit > 0 ? 'un débit ou un crédit, pas les deux.' : null
+}
+
 /** Ce que la base refuserait, dit avant l'envoi. Les lignes vides sont ignorées. */
 export function checkEntry(
   draft: EntryDraft, accounts: PostingAccount[], rules: Pick<SettingsRow, 'reference_min_length' | 'description_min_length' | 'start_date'>, today: string,
@@ -74,15 +87,8 @@ export function checkEntry(
   if (draft.lines.filter((l) => !isEmpty(l)).length < 2) return 'Une écriture a au moins deux lignes.'
   // Les lignes vides partent avant l'envoi : on compte comme la base, qui nomme elle aussi une ligne par son rang.
   for (const [i, l] of draft.lines.filter((x) => !isEmpty(x)).entries()) {
-    const label = `Ligne ${i + 1}`
-    const account = findAccount(l.account, accounts)
-    if (!account) return `${label} : choisissez un compte de la liste.`
-    if (!account.allows_posting || !account.is_active) return `${label} : le compte ${account.account_number} ne reçoit pas d’écritures.`
-    if (account.auxiliary_type && !l.party) return `${label} : choisissez le tiers, le compte ${account.account_number} en demande un.`
-    const debit = amount(l.debit)
-    const credit = amount(l.credit)
-    if (debit === null || credit === null) return `${label} : les montants sont en FCFA entiers, sans virgule ni point.`
-    if ((debit > 0) === (credit > 0)) return `${label} : un débit ou un crédit, pas les deux.`
+    const issue = entryLineIssue(l, accounts)
+    if (issue) return `Ligne ${i + 1} : ${issue}`
   }
   const t = totals(draft.lines)
   if (t.debit !== t.credit) return `L’écriture n’est pas équilibrée : débit ${formatFcfa(t.debit)}, crédit ${formatFcfa(t.credit)}.`

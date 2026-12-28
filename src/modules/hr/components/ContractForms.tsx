@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
-import { numberInput } from '@/modules/purchasing/components/purchasingChecks'
+import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { useAllowanceTypes, useProposeChange, useProposeContract } from '../hooks/useHr'
 import type { Contract, ContractDraft, PayProfile, PositionCategory, Term, TermDraft } from '../types'
@@ -13,9 +14,17 @@ import { CONTRACT_LABELS, options } from './hrDisplay'
 import { FORM } from './Parts'
 import { useSubmit } from './useSubmit'
 
+type AllowanceDraft = TermDraft['allowances'][number]
+
+function allowanceIssue(a: AllowanceDraft, all: AllowanceDraft[]): string | null {
+  if (!a.allowance_type_id) return 'choisissez la prime.'
+  if (!parseWhole(a.amount)) return 'indiquez le montant par mois.'
+  return all.some((x) => x.key !== a.key && x.allowance_type_id === a.allowance_type_id) ? 'cette prime est notée deux fois.' : null
+}
+
 function TermFields<D extends TermDraft>({ type, value: d, onChange }: { type: string; value: D; onChange: (value: D) => void }) {
   const types = useAllowanceTypes()
-  const setLine = (i: number, change: Partial<TermDraft['allowances'][number]>) => onChange({ ...d, allowances: d.allowances.map((a, n) => (n === i ? { ...a, ...change } : a)) })
+  const nameOf = (id: string) => types.data?.find((t) => t.id === id)?.name
   if (type === 'SESSIONAL') {
     return <TextField label="Montant d’une vacation (FCFA)" className="max-w-xs" inputMode="numeric" value={d.base_salary} onChange={(e) => onChange({ ...d, base_salary: numberInput(e.target.value) })} />
   }
@@ -28,16 +37,29 @@ function TermFields<D extends TermDraft>({ type, value: d, onChange }: { type: s
       {isBelowMinimum(type, d) && <p className="text-sm text-amber-900">C’est moins que le minimum légal : le SMIG est de {formatFcfa(MINIMUM_WAGE)} par mois pour 40 heures par semaine.</p>}
       {(parseHours(d.weekly_hours) ?? 0) > 40 && <p className="text-sm text-amber-900">La durée légale est de 40 heures par semaine : au-delà, ce sont des heures supplémentaires.</p>}
       <p className="text-sm font-semibold text-(--mod)">Primes fixes de chaque mois</p>
-      {d.allowances.map((a, i) => (
-        <div key={i} className="flex flex-wrap items-end gap-2">
-          <SelectField label={`Prime ${i + 1}`} className="w-56" placeholder="Choisir" value={a.allowance_type_id} onChange={(e) => setLine(i, { allowance_type_id: e.target.value })}
-            options={(types.data ?? []).filter((t) => t.is_active || t.id === a.allowance_type_id).map((t) => ({ value: t.id, label: t.name }))} />
-          <TextField label={`Montant ${i + 1} (FCFA)`} className="w-44" inputMode="numeric" value={a.amount} onChange={(e) => setLine(i, { amount: numberInput(e.target.value) })} />
-          <Button variant="outline" aria-label={`Retirer la prime ${i + 1}`} onClick={() => onChange({ ...d, allowances: d.allowances.filter((_, n) => n !== i) })}>Retirer</Button>
-        </div>
-      ))}
+      <EntryList
+        entries={d.allowances}
+        onChange={(allowances) => onChange({ ...d, allowances })}
+        create={() => ({ key: crypto.randomUUID(), allowance_type_id: '', amount: '' })}
+        confirmOnEnter
+        max={20}
+        noun="prime"
+        feminine
+        confirmLabel="Ajouter au contrat"
+        problemOf={allowanceIssue}
+        summaryOf={(a) => ({
+          title: nameOf(a.allowance_type_id) ?? (a.allowance_type_id ? 'Prime' : 'Prime à choisir'), details: parseWhole(a.amount) ? `${formatFcfa(parseWhole(a.amount) ?? 0)} par mois` : '',
+          missing: allowanceIssue(a, d.allowances) ?? undefined,
+        })}
+        renderForm={(a, rank, change) => (
+          <div role="group" aria-label={`Prime ${rank}`} className="flex flex-wrap items-end gap-2">
+            <SelectField label="Prime" className="w-56" placeholder="Choisir" value={a.allowance_type_id} onChange={(e) => change({ ...a, allowance_type_id: e.target.value })}
+              options={(types.data ?? []).filter((t) => t.is_active || t.id === a.allowance_type_id).map((t) => ({ value: t.id, label: t.name }))} />
+            <TextField label="Montant par mois (FCFA)" className="w-52" inputMode="numeric" value={a.amount} onChange={(e) => change({ ...a, amount: numberInput(e.target.value) })} />
+          </div>
+        )}
+      />
       {types.isError && <ErrorText>{types.error.message}</ErrorText>}
-      <Button variant="outline" onClick={() => onChange({ ...d, allowances: [...d.allowances, { allowance_type_id: '', amount: '' }] })}>Ajouter une prime</Button>
       {d.allowances.length > 0 && <p className="text-sm">Total brut par mois : <strong className="font-semibold">{formatFcfa(monthlyTotal(d))}</strong></p>}
     </div>
   )

@@ -3,19 +3,53 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
-import { numberInput } from '@/modules/purchasing/components/purchasingChecks'
+import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { formatFcfa } from '@/modules/purchasing/components/purchasingDisplay'
 import { AUXILIARY_ONE, openDate } from '../components/accountingDisplay'
 import {
-  checkEntry, draftFromEntry, emptyLine, findAccount, isEmpty, linesFromTemplate, missing, postingAccounts, totals, type EntryDraft, type LineDraft,
+  accountText, checkEntry, draftFromEntry, emptyLine, entryLineIssue, findAccount, isEmpty, linesFromTemplate, missing, postingAccounts, totals, type EntryDraft, type LineDraft,
 } from '../components/entryChecks'
 import { AccountInput, AccountOptions, CellInput, PartyInput } from '../components/Fields'
 import { AccountingPage, Hint, Loaded } from '../components/Parts'
 import { useAccounts, useEntry, useJournals, usePeriods, useRecordEntry, useSettings, useTemplates } from '../hooks/useAccounting'
 import type { AccountRow, AuxiliaryType, Journal, PeriodRow, SettingsRow, Template } from '../types'
+
+function LineFields({ line: l, rank, listId, accounts, onChange }: {
+  line: LineDraft
+  rank: number
+  listId: string
+  accounts: AccountRow[]
+  onChange: (over: Partial<LineDraft>) => void
+}) {
+  const type = findAccount(l.account, accounts)?.auxiliary_type as AuxiliaryType | null | undefined
+  return (
+    <fieldset aria-label={`Ligne ${rank}`} className="space-y-3">
+      <legend className="mb-2 text-sm font-semibold text-slate-800">Ligne {rank}</legend>
+      <div className="grid gap-3 md:grid-cols-2">
+        <AccountInput label="Compte" visibleLabel listId={listId} value={l.account} onChange={(account) => {
+          // Un tiers ne suit pas un changement de sorte de compte.
+          const same = findAccount(account, accounts)?.auxiliary_type === type
+          onChange(same ? { account } : { account, party: null })
+        }} />
+        {type && (
+          <div>
+            <p className="mb-1 text-sm font-semibold text-(--mod)" aria-hidden="true">{AUXILIARY_ONE[type]}</p>
+            <PartyInput key={type} label={AUXILIARY_ONE[type]} type={type} value={l.party} onChange={(party) => onChange({ party })} />
+          </div>
+        )}
+      </div>
+      <div className="grid gap-3 md:grid-cols-4">
+        <CellInput visibleLabel label="Débit" numeric value={l.debit} onChange={(t) => onChange({ debit: numberInput(t) })} />
+        <CellInput visibleLabel label="Crédit" numeric value={l.credit} onChange={(t) => onChange({ credit: numberInput(t) })} />
+        <CellInput visibleLabel label="Libellé de la ligne (facultatif)" className="md:col-span-2" value={l.description} maxLength={200} onChange={(description) => onChange({ description })} />
+      </div>
+    </fieldset>
+  )
+}
 
 function EntryForm({ initial, initialTemplate, accounts, journals, periods, settings, templates }: {
   initial: EntryDraft
@@ -35,6 +69,8 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
   const [submissionId] = useState(() => crypto.randomUUID())
   const record = useRecordEntry()
   const inFlight = useRef(false)
+  // Change quand des lignes sont posées d'office (modèle, équilibre) : la première à compléter s'ouvre de nouveau.
+  const [batch, setBatch] = useState(0)
   // Lignes posées par un modèle et pas encore touchées : un autre modèle peut les remplacer.
   const [untouched, setUntouched] = useState(initialTemplate ? initial.lines : null)
   const usable = postingAccounts(accounts)
@@ -54,6 +90,7 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
     if (!t) return
     const lines = linesFromTemplate(t, accounts)
     setUntouched(lines)
+    setBatch((n) => n + 1)
     set({ journalCode: t.journal_code, description: t.description, lines })
   }
 
@@ -63,7 +100,21 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
     const free = [...draft.lines].reverse().find((l) => !l.debit.trim() && !l.credit.trim())
     const value = { [gap.side]: String(gap.amount) }
     if (free) setLine(free.key, value)
-    else set({ lines: [...draft.lines, emptyLine(value)] })
+    else {
+      set({ lines: [...draft.lines, emptyLine(value)] })
+      setBatch((n) => n + 1)
+    }
+  }
+
+  function summary(l: LineDraft) {
+    const account = findAccount(l.account, accounts)
+    const debit = parseWhole(l.debit)
+    const credit = parseWhole(l.credit)
+    return {
+      title: account ? accountText(account) : l.account.trim() || 'Compte à choisir',
+      details: [l.party?.name, debit ? `débit ${formatFcfa(debit)}` : '', credit ? `crédit ${formatFcfa(credit)}` : '', l.description.trim() && `« ${l.description.trim()} »`].filter(Boolean).join(', '),
+      missing: entryLineIssue(l, accounts) ?? undefined,
+    }
   }
 
   async function submit() {
@@ -114,57 +165,25 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
           {draft.journalCode === 'CA' && <p>Si l’argent a été pris dans une caisse ouverte, il apparaîtra comme un manque à sa clôture. Prévenez le directeur financier, pour que la sortie ne soit pas comptée deux fois.</p>}
         </Hint>
       )}
-      <table aria-label="Lignes à saisir" className="w-full max-w-6xl text-left text-sm">
-        <thead>
-          <tr className="text-slate-600">
-            <th className="w-60 pr-2 pb-1 font-medium">Compte</th>
-            <th className="w-48 pr-2 pb-1 font-medium">Tiers</th>
-            <th className="pr-2 pb-1 font-medium">Libellé (facultatif)</th>
-            <th className="w-28 pr-2 pb-1 text-right font-medium">Débit</th>
-            <th className="w-28 pr-2 pb-1 text-right font-medium">Crédit</th>
-            <th className="w-16 pb-1"><span className="sr-only">Enlever</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {draft.lines.map((l, i) => {
-            const n = i + 1
-            const type = findAccount(l.account, accounts)?.auxiliary_type as AuxiliaryType | null | undefined
-            return (
-              <tr key={l.key} className="align-top">
-                <td className="pr-2 pb-2">
-                  <AccountInput label={`Compte, ligne ${n}`} listId={listId} value={l.account} onChange={(account) => {
-                    // Un tiers ne suit pas un changement de sorte de compte.
-                    const same = findAccount(account, accounts)?.auxiliary_type === type
-                    setLine(l.key, same ? { account } : { account, party: null })
-                  }} />
-                </td>
-                <td className="pr-2 pb-2">
-                  {type ? <PartyInput key={type} label={`${AUXILIARY_ONE[type]}, ligne ${n}`} type={type} value={l.party} onChange={(party) => setLine(l.key, { party })} />
-                    : <span className="block py-1.5 text-xs text-slate-500">pas de tiers</span>}
-                </td>
-                <td className="pr-2 pb-2"><CellInput label={`Libellé, ligne ${n}`} value={l.description} maxLength={200} onChange={(description) => setLine(l.key, { description })} /></td>
-                <td className="pr-2 pb-2"><CellInput label={`Débit, ligne ${n}`} numeric value={l.debit} onChange={(t) => setLine(l.key, { debit: numberInput(t) })} /></td>
-                <td className="pr-2 pb-2"><CellInput label={`Crédit, ligne ${n}`} numeric value={l.credit} onChange={(t) => setLine(l.key, { credit: numberInput(t) })} /></td>
-                <td className="pb-2">
-                  {draft.lines.length > 2 && (
-                    <button type="button" aria-label={`Enlever la ligne ${n}`} className="py-1.5 text-xs text-slate-700 underline" onClick={() => set({ lines: draft.lines.filter((x) => x.key !== l.key) })}>Enlever</button>
-                  )}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-        <tfoot>
-          <tr className="font-semibold">
-            <td colSpan={3} className="py-1.5 pr-2">
-              <Button icon="plus" onClick={() => set({ lines: [...draft.lines, emptyLine()] })}>Ajouter une ligne</Button>
-            </td>
-            <td className="py-1.5 pr-2 text-right whitespace-nowrap">{formatFcfa(sum.debit)}</td>
-            <td className="py-1.5 pr-2 text-right whitespace-nowrap">{formatFcfa(sum.credit)}</td>
-            <td />
-          </tr>
-        </tfoot>
-      </table>
+      <div role="group" aria-label="Lignes à saisir" className="max-w-5xl">
+        <EntryList
+          key={batch}
+          entries={draft.lines}
+          onChange={(lines) => set({ lines })}
+          create={emptyLine}
+          guided
+          confirmOnEnter
+          max={200}
+          noun="ligne"
+          feminine
+          confirmLabel="Ajouter à l’écriture"
+          canRemove={() => draft.lines.length > 2}
+          problemOf={(l) => entryLineIssue(l, accounts)}
+          summaryOf={summary}
+          renderForm={(l, rank, change) => <LineFields line={l} rank={rank} listId={listId} accounts={accounts} onChange={(over) => change({ ...l, ...over })} />}
+        />
+      </div>
+      <p className="text-sm font-semibold">Total : débit {formatFcfa(sum.debit)}, crédit {formatFcfa(sum.credit)}</p>
       <div className="flex min-h-9 flex-wrap items-center gap-3 text-sm">
         {gap ? (
           <>

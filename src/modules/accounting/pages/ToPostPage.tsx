@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
@@ -47,7 +48,7 @@ function SettleButton({ d }: { d: ToPost }) {
   )
 }
 
-interface ChargeLine { key: number; account: string; amount: string; description: string }
+interface ChargeLine { key: string; account: string; amount: string; description: string }
 
 /** Répartit une facture de fournisseur entre les comptes. */
 function ChooseAccounts({ d, accounts, startDate }: { d: ToPost; accounts: AccountRow[]; startDate: string }) {
@@ -57,11 +58,12 @@ function ChooseAccounts({ d, accounts, startDate }: { d: ToPost; accounts: Accou
   const usable = invoiceAccounts(accounts, d.operation_date <= startDate)
   const suggested = usable.find((a) => a.id === d.suggested_account_id)
   const nextKey = useRef(1)
-  const [lines, setLines] = useState<ChargeLine[]>([{ key: 0, account: suggested ? accountText(suggested) : '', amount: String(total), description: '' }])
+  const [lines, setLines] = useState<ChargeLine[]>([{ key: '0', account: suggested ? accountText(suggested) : '', amount: String(total), description: '' }])
   const [error, setError] = useState<string | null>(null)
   const post = usePostSupplierInvoice()
   const inFlight = useRef(false)
-  const change = (key: number, over: Partial<ChargeLine>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...over } : l)))
+  const issueOf = (l: ChargeLine) => (!findAccount(l.account, usable) ? 'choisissez un compte de la liste (charge, immobilisation, acompte ou charge d’avance).'
+    : !parseWhole(l.amount) ? 'indiquez un montant en FCFA entiers.' : null)
   const left = total - lines.reduce((sum, l) => sum + (parseWhole(l.amount) ?? 0), 0)
   const message = error ?? post.error?.message
 
@@ -70,10 +72,9 @@ function ChooseAccounts({ d, accounts, startDate }: { d: ToPost; accounts: Accou
     const chosen: { accountId: string; amount: number; description: string }[] = []
     for (const [i, l] of (total === 0 ? [] : lines).entries()) {
       const account = findAccount(l.account, usable)
-      const amount = parseWhole(l.amount)
-      if (!account) return setError(`Ligne ${i + 1} : choisissez un compte de la liste (charge, immobilisation, acompte ou charge d’avance).`)
-      if (!amount) return setError(`Ligne ${i + 1} : indiquez un montant en FCFA entiers.`)
-      chosen.push({ accountId: account.id, amount, description: l.description })
+      const issue = issueOf(l)
+      if (issue || !account) return setError(`Ligne ${i + 1} : ${issue}`)
+      chosen.push({ accountId: account.id, amount: parseWhole(l.amount) ?? 0, description: l.description })
     }
     if (total !== 0 && left !== 0) return setError(left > 0 ? `Il reste ${formatFcfa(left)} à répartir.` : `Les lignes dépassent la facture de ${formatFcfa(-left)}.`)
     setError(null)
@@ -84,24 +85,45 @@ function ChooseAccounts({ d, accounts, startDate }: { d: ToPost; accounts: Accou
   return (
     <form noValidate aria-label={`Comptes de ${d.reference}`} className="max-w-4xl space-y-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
       <AccountOptions id={listId} accounts={usable} />
-      {total === 0 ? <p className="text-sm">Cette facture ne laisse aucune charge : il n’y a pas de compte à choisir.</p> : lines.map((l, i) => (
-        <div key={l.key} className="grid items-center gap-2 md:grid-cols-[1fr_1fr_8rem_4rem]">
-          <AccountInput label={`Compte, ligne ${i + 1}`} listId={listId} value={l.account} onChange={(account) => change(l.key, { account })} />
-          <CellInput label={`Libellé, ligne ${i + 1} (facultatif)`} placeholder="libellé (facultatif)" value={l.description} maxLength={200} onChange={(description) => change(l.key, { description })} />
-          <CellInput label={`Montant, ligne ${i + 1}`} numeric value={l.amount} onChange={(t) => change(l.key, { amount: numberInput(t) })} />
-          {lines.length > 1 && <button type="button" aria-label={`Enlever la ligne ${i + 1}`} className="text-xs underline" onClick={() => setLines(lines.filter((x) => x.key !== l.key))}>Enlever</button>}
-        </div>
-      ))}
+      {total === 0 ? <p className="text-sm">Cette facture ne laisse aucune charge : il n’y a pas de compte à choisir.</p> : (
+        <EntryList
+          entries={lines}
+          onChange={setLines}
+          create={(): ChargeLine => ({ key: String(nextKey.current++), account: '', amount: left > 0 ? String(left) : '', description: '' })}
+          guided
+          confirmOnEnter
+          max={50}
+          noun="ligne"
+          feminine
+          confirmLabel="Ajouter ce compte"
+          addLabel="Partager sur un autre compte"
+          canRemove={() => lines.length > 1}
+          problemOf={issueOf}
+          summaryOf={(l) => {
+            const account = findAccount(l.account, usable)
+            const amount = parseWhole(l.amount)
+            return {
+              title: account ? accountText(account) : l.account.trim() || 'Compte à choisir',
+              details: [amount ? formatFcfa(amount) : '', l.description.trim() && `« ${l.description.trim()} »`].filter(Boolean).join(', '),
+              missing: issueOf(l) ?? undefined,
+            }
+          }}
+          renderForm={(l, rank, change) => (
+            <div role="group" aria-label={`Ligne ${rank}`} className="grid gap-3 md:grid-cols-[1fr_1fr_9rem]">
+              <AccountInput label="Compte" visibleLabel listId={listId} value={l.account} onChange={(account) => change({ ...l, account })} />
+              <CellInput visibleLabel label="Libellé (facultatif)" value={l.description} maxLength={200} onChange={(description) => change({ ...l, description })} />
+              <CellInput visibleLabel label="Montant" numeric value={l.amount} onChange={(t) => change({ ...l, amount: numberInput(t) })} />
+            </div>
+          )}
+        />
+      )}
       {suggested && total !== 0 && (lines[0].account.trim() ? <p className="text-xs text-slate-600">Dernier compte utilisé pour ce fournisseur : {accountText(suggested)}.</p>
-        : <button type="button" className="text-xs text-(--mod) underline" onClick={() => change(lines[0].key, { account: accountText(suggested) })}>Utiliser {accountText(suggested)}, comme la dernière fois</button>)}
+        : <button type="button" className="text-xs text-(--mod) underline" onClick={() => setLines((all) => all.map((l, i) => (i === 0 ? { ...l, account: accountText(suggested) } : l)))}>Utiliser {accountText(suggested)}, comme la dernière fois</button>)}
       {total !== d.amount && total !== 0 && <p className="text-xs text-slate-600">À répartir : {formatFcfa(total)}. Le reste de la facture (TVA récupérée, AIB) va seul dans ses comptes.</p>}
       {(d.cost_amount ?? 0) < 0 && <p className="text-xs text-slate-600">Les déductions dépassent la facture : ce montant viendra en moins des charges.</p>}
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" aria-label={`Comptabiliser ${d.reference}`} disabled={post.isPending}>{post.isPending ? 'Envoi…' : 'Comptabiliser'}</Button>
-        {total !== 0 && (
-          <Button variant="outline" onClick={() => setLines([...lines, { key: nextKey.current++, account: '', amount: left > 0 ? String(left) : '', description: '' }])}>Partager sur un autre compte</Button>
-        )}
       </div>
     </form>
   )
