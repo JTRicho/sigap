@@ -53,9 +53,10 @@ function unitsLeft(item: OrderItem, product: ProductRow | undefined): string {
 
 /** Plus que ce qui reste à livrer, tous lots ensemble ? La base le refuserait aussi. */
 function orderExcess(lines: ReceiptLineDraft[], item: OrderItem, product: ProductRow | undefined): string | null {
-  const units = lines.filter((l) => l.productId === item.product_id).reduce((sum, l) => sum + (lineSummary(l, product).units ?? 0), 0)
+  const lots = lines.filter((l) => l.productId === item.product_id)
+  const units = lots.reduce((sum, l) => sum + (lineSummary(l, product).units ?? 0), 0)
   return units > item.units_left
-    ? `il reste ${unitsLeft(item, product)} à recevoir sur cette commande. Ce qui est en plus (unités gratuites…) se reçoit à part, sans la commande.` : null
+    ? `${lots.length > 1 ? 'tous lots ensemble, ' : ''}il reste ${unitsLeft(item, product)} à recevoir sur cette commande. Ce qui est en plus (unités gratuites…) se reçoit à part, sans la commande.` : null
 }
 
 function checkAgainstOrder(lines: ReceiptLineDraft[], items: OrderItem[], products: ProductRow[]): string | null {

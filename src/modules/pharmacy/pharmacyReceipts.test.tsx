@@ -336,7 +336,7 @@ describe('réception d’une commande des achats', () => {
     await userEvent.type(within(l2).getByLabelText('Péremption'), '11/2030')
     await userEvent.type(within(l2).getByLabelText('Quantité (boîte)'), '3')
     await userEvent.click(screen.getByRole('button', { name: 'Valider la ligne' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Il reste 8 × boîte à recevoir')
+    expect(screen.getByRole('alert')).toHaveTextContent('Tous lots ensemble, il reste 8 × boîte à recevoir')
     await userEvent.click(screen.getByRole('button', { name: 'Retirer la ligne 2' }))
     expect(screen.queryByRole('button', { name: /^Retirer/ })).not.toBeInTheDocument()
   })
