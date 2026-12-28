@@ -279,6 +279,44 @@ describe('écritures', () => {
     })
   })
 
+  it('« Équilibrer » ouvre la ligne qu’il ajoute, et un modèle remplace les lignes', async () => {
+    loginAs(COMPTABLE)
+    renderAt('/comptabilite/ecritures/nouvelle')
+    await userEvent.selectOptions(await screen.findByLabelText('Partir d’un modèle'), 'Loyer')
+    const items = screen.getByRole('group', { name: 'Lignes à saisir' })
+    // La première ligne du modèle a son montant : la seconde s'ouvre.
+    await userEvent.type(within(within(items).getByRole('group', { name: 'Ligne 2' })).getByLabelText('Crédit'), '100000{Enter}')
+    expect(within(items).queryByRole('group')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Équilibrer' }))
+    expect(within(within(items).getByRole('group', { name: 'Ligne 3' })).getByLabelText('Crédit')).toHaveValue('50000')
+    expect(screen.getByText(/Écriture équilibrée/)).toBeInTheDocument()
+  })
+
+  it('modifie un modèle : ajoute une ligne repliée puis enregistre', async () => {
+    loginAs(COMPTABLE)
+    service.saveTemplate.mockResolvedValue(undefined as never)
+    renderAt('/comptabilite/modeles')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier « Loyer »' }))
+    const items = screen.getByRole('group', { name: 'Lignes du modèle' })
+    expect(within(items).getAllByRole('listitem')[1]).toHaveTextContent(/crédit, montant à saisir chaque fois/)
+    // Deux lignes au moins : aucune ne se retire.
+    expect(within(items).queryByRole('button', { name: /Retirer/ })).not.toBeInTheDocument()
+    await userEvent.click(within(items).getByRole('button', { name: 'Ajouter une ligne' }))
+    const third = within(within(items).getByRole('group', { name: 'Ligne 3' }))
+    await userEvent.type(third.getByLabelText('Montant habituel'), '2000{Enter}')
+    expect(within(items).getByRole('alert')).toHaveTextContent('Choisissez un compte de la liste.')
+    // Entrée dans le compte sert à choisir dans la liste : elle ne valide pas la ligne.
+    await userEvent.type(third.getByLabelText('Compte'), '622{Enter}')
+    expect(within(items).getByRole('group', { name: 'Ligne 3' })).toBeInTheDocument()
+    await userEvent.type(third.getByLabelText('Montant habituel'), '{Enter}')
+    expect(within(items).queryByRole('group', { name: 'Ligne 3' })).not.toBeInTheDocument()
+    expect(service.saveTemplate).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le modèle' }))
+    expect(service.saveTemplate.mock.calls[0][0]).toMatchObject({ id: 't1', name: 'Loyer', lines: [
+      { accountId: 'a622', side: 'DEBIT', amount: 150000 }, { accountId: 'a5211', side: 'CREDIT', amount: null }, { accountId: 'a622', side: 'DEBIT', amount: 2000 },
+    ] })
+  })
+
   it('demande le tiers et le cherche', async () => {
     service.searchParties.mockResolvedValue([{ id: 'pers1', name: 'Bella' }])
     loginAs(COMPTABLE)

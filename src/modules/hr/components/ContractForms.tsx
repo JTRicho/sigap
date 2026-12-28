@@ -42,13 +42,13 @@ function TermFields<D extends TermDraft>({ type, value: d, onChange }: { type: s
         onChange={(allowances) => onChange({ ...d, allowances })}
         create={() => ({ key: crypto.randomUUID(), allowance_type_id: '', amount: '' })}
         confirmOnEnter
-        max={30}
+        max={20}
         noun="prime"
         feminine
         confirmLabel="Ajouter au contrat"
         problemOf={allowanceIssue}
         summaryOf={(a) => ({
-          title: nameOf(a.allowance_type_id) ?? 'Prime à choisir', details: parseWhole(a.amount) ? `${formatFcfa(parseWhole(a.amount) ?? 0)} par mois` : '',
+          title: nameOf(a.allowance_type_id) ?? (a.allowance_type_id ? 'Prime' : 'Prime à choisir'), details: parseWhole(a.amount) ? `${formatFcfa(parseWhole(a.amount) ?? 0)} par mois` : '',
           missing: allowanceIssue(a, d.allowances) ?? undefined,
         })}
         renderForm={(a, rank, change) => (

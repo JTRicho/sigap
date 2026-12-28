@@ -7,6 +7,8 @@ interface EntryListProps<T extends { key: string }> {
   /** Nouvelle ligne vide. Absent : la liste est fixée d'avance, rien ne s'ajoute. */
   create?: () => T
   max: number
+  /** Permet d'ouvrir une nouvelle ligne avant d'avoir fini la précédente. */
+  addAnytime?: boolean
   /** Lignes de départ déjà ouvertes, à remplir (sinon repliées). */
   startOpen?: boolean
   /** Lignes déjà préparées (commande…), à compléter : la première incomplète s'ouvre, puis la suivante à chaque validation. */
@@ -45,7 +47,7 @@ function sentence(text: string): string {
  * Une ligne encore ouverte fait déjà partie de la saisie : elle est enregistrée avec le reste.
  */
 export function EntryList<T extends { key: string }>({
-  entries, onChange, create, max, startOpen = false, guided = false, confirmOnEnter = false, noun, feminine = false, confirmLabel, addLabel,
+  entries, onChange, create, max, addAnytime = false, startOpen = false, guided = false, confirmOnEnter = false, noun, feminine = false, confirmLabel, addLabel,
   sibling, canRemove, problemOf, showProblem, summaryOf, noticeOf, renderForm,
 }: EntryListProps<T>) {
   const [open, setOpen] = useState<Record<string, 'new' | 'edit' | undefined>>(() => {
@@ -105,8 +107,8 @@ export function EntryList<T extends { key: string }>({
   function onEnter(event: KeyboardEvent, entry: T) {
     if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return
     event.preventDefault()
-    // Dans un champ de recherche, la ligne n'est pas finie : il reste à choisir.
-    if (event.target.type !== 'search') confirm(entry)
+    // Dans un champ qui cherche ou propose une liste, Entrée sert à choisir : la ligne n'est pas finie.
+    if (event.target.type !== 'search' && !event.target.hasAttribute('list')) confirm(entry)
   }
   function remove(entry: T) {
     const left = entries.filter((e) => e.key !== entry.key)
@@ -169,7 +171,7 @@ export function EntryList<T extends { key: string }>({
           })}
         </ol>
       )}
-      {create && !adding && entries.length < max && (
+      {create && (addAnytime || !adding) && entries.length < max && (
         <Button variant="dark" icon="plus" data-entry="add" onClick={add}>{addLabel ?? `Ajouter ${feminine ? 'une' : 'un'} ${noun}`}</Button>
       )}
     </div>

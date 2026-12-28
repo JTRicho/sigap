@@ -6,7 +6,7 @@ import { TextField } from '@/core/ui/TextField'
 import { useSetLabRanges } from '../../hooks/useLab'
 import type { LabCatalogParameter, LabRange, LabRangeInput } from '../../types'
 import { FLAG_LABELS, numericFlag, pickRange } from '../labResults'
-import { ageToDays, AGE_UNIT_LABELS, coverageGaps, decimalText, parseDecimal, parseWhole, splitAge, type AgeUnit } from './catalogUtils'
+import { ageText, ageToDays, AGE_UNIT_LABELS, coverageGaps, decimalText, parseDecimal, parseWhole, splitAge, type AgeUnit } from './catalogUtils'
 
 interface Row {
   key: string
@@ -83,9 +83,12 @@ function checkRows(rows: Row[]): Checked {
 const SEX_ROW = { '': 'Hommes et femmes', M: 'Hommes', F: 'Femmes' }
 
 function rowSummary(r: Row, rows: Row[]) {
-  const age = (value: string, unit: AgeUnit) => `${value.trim()} ${AGE_UNIT_LABELS[unit]}`
+  const age = (value: string, unit: AgeUnit) => {
+    const n = parseWhole(value)
+    return n == null ? `${value.trim()} ${AGE_UNIT_LABELS[unit]}` : ageText(ageToDays(n, unit))
+  }
   const start = r.from.trim() || '0'
-  const ages = r.to.trim() ? `de ${age(start, r.fromUnit)} à moins de ${age(r.to, r.toUnit)}` : start === '0' ? 'tous les âges' : `à partir de ${age(start, r.fromUnit)}`
+  const ages = r.to.trim() ? `${start === '0' ? '' : `de ${age(start, r.fromUnit)} à `}moins de ${age(r.to, r.toUnit)}` : start === '0' ? 'tous les âges' : `à partir de ${age(start, r.fromUnit)}`
   const low = r.low.trim()
   const high = r.high.trim()
   return {

@@ -69,9 +69,9 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
   const [submissionId] = useState(() => crypto.randomUUID())
   const record = useRecordEntry()
   const inFlight = useRef(false)
-  // Lignes posées par un modèle et pas encore touchées : un autre modèle peut les remplacer.
-  // Change quand un modèle remplace les lignes : la première à compléter s'ouvre de nouveau.
+  // Change quand des lignes sont posées d'office (modèle, équilibre) : la première à compléter s'ouvre de nouveau.
   const [batch, setBatch] = useState(0)
+  // Lignes posées par un modèle et pas encore touchées : un autre modèle peut les remplacer.
   const [untouched, setUntouched] = useState(initialTemplate ? initial.lines : null)
   const usable = postingAccounts(accounts)
   const set = (over: Partial<EntryDraft>) => setDraft((d) => ({ ...d, ...over }))
@@ -100,7 +100,10 @@ function EntryForm({ initial, initialTemplate, accounts, journals, periods, sett
     const free = [...draft.lines].reverse().find((l) => !l.debit.trim() && !l.credit.trim())
     const value = { [gap.side]: String(gap.amount) }
     if (free) setLine(free.key, value)
-    else set({ lines: [...draft.lines, emptyLine(value)] })
+    else {
+      set({ lines: [...draft.lines, emptyLine(value)] })
+      setBatch((n) => n + 1)
+    }
   }
 
   function summary(l: LineDraft) {

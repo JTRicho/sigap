@@ -110,7 +110,8 @@ export function ScheduleForm({ detail, onReload }: { detail: SurgeryDetail; onRe
           confirmLabel="Ajouter à l’équipe"
           problemOf={memberIssue}
           summaryOf={(r) => ({
-            title: r.userId ? (people.find((p) => p.user_id === r.userId)?.display_name ?? 'Compte choisi') : (r.name.trim() || 'Personne à choisir'),
+            title: r.userId ? (people.find((p) => p.user_id === r.userId)?.display_name
+              ?? detail.team.find((m) => m.user_id === r.userId)?.name ?? 'Compte choisi') : (r.name.trim() || 'Personne à choisir'),
             details: `${TEAM_ROLE_LABELS[r.role]}${r.userId ? '' : ', sans compte'}`,
             missing: memberIssue(r) ?? undefined,
           })}

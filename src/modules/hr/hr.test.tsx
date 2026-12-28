@@ -245,6 +245,22 @@ describe('dossiers', () => {
     }, expect.anything()))
   })
 
+  it('ajoute une prime au contrat, repliée puis envoyée', async () => {
+    service.listAllowanceTypes.mockResolvedValue([{ ...STAMP, id: 'a1', name: 'Transport', is_active: true }, { ...STAMP, id: 'a2', name: 'Logement', is_active: true }])
+    renderAs(RH, '/personnel/dossiers/e1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Changer le salaire ou les primes' }))
+    const form = within(screen.getByRole('form', { name: 'Changer le salaire' }))
+    await userEvent.click(form.getByRole('button', { name: 'Ajouter une prime' }))
+    await userEvent.selectOptions(form.getByLabelText('Prime'), 'a2')
+    await userEvent.type(form.getByLabelText('Montant par mois (FCFA)'), '5000{Enter}')
+    expect(form.getAllByRole('listitem')[1]).toHaveTextContent(/Logement.*5\s000 FCFA par mois/)
+    await userEvent.selectOptions(form.getByLabelText('À partir du'), '2027-01-01')
+    await userEvent.type(form.getByLabelText('Motif'), 'Logement')
+    await userEvent.click(form.getByRole('button', { name: 'Envoyer pour validation' }))
+    await waitFor(() => expect(service.proposeChange).toHaveBeenCalled())
+    expect(service.proposeChange.mock.calls[0][0].values).toMatchObject({ allowances: [{ allowance_type_id: 'a1', amount: 10000 }, { allowance_type_id: 'a2', amount: 5000 }] })
+  })
+
   it('ne propose que des vacations à un prestataire', async () => {
     service.getStaffRow.mockResolvedValue(row({ pay_profile: 'PROVIDER', contract_id: null, contract_type: null }))
     service.listContracts.mockResolvedValue([contract({ contract_type: 'FIXED_TERM', end_date: '2026-11-30' })])

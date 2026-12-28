@@ -101,14 +101,17 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
   function summary(b: BabyRow) {
     const apgar = [b.apgar1, b.apgar5, b.apgar10].map((n) => n.trim())
     return {
-      title: `Enfant ${babies.indexOf(b) + 1}`,
+      title: SEX_LABELS[b.sex as keyof typeof SEX_LABELS] ?? 'Enfant',
       details: [
-        SEX_LABELS[b.sex as keyof typeof SEX_LABELS],
-        `${b.outcome === 'LIVE_BIRTH' ? 'vivant' : 'mort-né'}${b.sex === 'F' ? 'e' : ''}`,
-        b.bornAt && `né${b.sex === 'F' ? 'e' : ''} le ${formatDayTime(localInputToIso(b.bornAt) ?? '')}`,
+        b.outcome === 'LIVE_BIRTH' ? (b.sex === 'F' ? 'vivante' : 'vivant') : (STILLBIRTH_LABELS[b.stillbirthType as keyof typeof STILLBIRTH_LABELS] ?? 'mort-né').toLowerCase(),
+        /^\d{4}-/.test(b.bornAt) && `né${b.sex === 'F' ? 'e' : ''} le ${formatDayTime(localInputToIso(b.bornAt) ?? '')}`,
         b.weight.trim() && `${b.weight.trim()} g`,
+        b.length.trim() && `${b.length.trim()} cm`,
+        b.head.trim() && `périmètre crânien ${b.head.trim()} cm`,
+        b.presentation && `présentation : ${PRESENTATION_LABELS[b.presentation as keyof typeof PRESENTATION_LABELS].toLowerCase()}`,
         b.outcome === 'LIVE_BIRTH' && apgar.some(Boolean) && `Apgar ${apgar.map((n) => n || '?').slice(0, apgar[2] ? 3 : 2).join('/')}`,
         b.resuscitation && 'réanimation',
+        b.notes.trim() && `« ${b.notes.trim()} »`,
       ].filter(Boolean).join(', '),
       missing: issueOf(b) ?? undefined,
     }
@@ -192,6 +195,8 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
             onChange={setBabies}
             create={emptyBaby}
             startOpen
+            // Jumeaux : l'heure du second se note parfois avant le poids ou l'Apgar du premier.
+            addAnytime
             confirmOnEnter
             max={6}
             noun="enfant"

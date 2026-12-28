@@ -35,6 +35,8 @@ export function toNewbornPayload(b: BabyRow, rank: number, here: boolean): Newbo
 /** Même contrôle, sans nommer l'enfant dans le message. */
 export function checkNewborn(b: BabyRow, here: boolean): NewbornPayload | string {
   if (b.bornAt === '') return 'indiquez l’heure de naissance.'
+  // Une année tapée avec cinq chiffres passe le champ du navigateur.
+  if (!/^\d{4}-/.test(b.bornAt)) return 'vérifiez la date de naissance.'
   if (!b.sex) return 'indiquez le sexe.'
   const weight = parseOptionalInt(b.weight)
   const apgar = [parseOptionalInt(b.apgar1), parseOptionalInt(b.apgar5), parseOptionalInt(b.apgar10)]

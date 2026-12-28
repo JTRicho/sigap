@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -390,7 +390,7 @@ describe('salle de naissance', () => {
       await user.type(within(group).getByLabelText('Apgar 5 min'), '9')
       await user.click(screen.getByRole('button', { name: 'Valider l’enfant' }))
       // Repliée, la ligne garde ce qui compte ; le faible poids du second se verra aussi.
-      expect(screen.getByRole('listitem')).toHaveTextContent(/1\. Enfant 1 : Fille, vivante, née le .*10:00, 2650 g, Apgar 8\/9/)
+      expect(screen.getByRole('listitem')).toHaveTextContent(/1\. Fille : vivante, née le .*10:00, 2650 g, Apgar 8\/9/)
     }
     await user.click(screen.getByRole('button', { name: 'Enregistrer la naissance' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Indiquez l’état du périnée.')
@@ -406,6 +406,29 @@ describe('salle de naissance', () => {
     expect(input).toMatchObject({ mode: 'VAGINAL', gestationalAgeWeeks: 38, placeOfBirth: 'FACILITY', surgeryId: null, perineum: 'INTACT', deliveredBy: null })
     expect(input.newborns).toHaveLength(2)
     expect(input.newborns[1]).toMatchObject({ born_at: '2026-12-13T10:12', sex: 'M', birth_weight_g: 2480, apgar_1: 8, apgar_5: 9 })
+  })
+
+  it('le second jumeau s’ouvre avant la fin du premier ; repli avec tout ce qui compte, année impossible refusée', async () => {
+    loginAs(SAGE_FEMME)
+    renderAt('/maternite/accouchements/d1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Ajouter un enfant (jumeaux…)' }))
+    expect(screen.getByRole('group', { name: 'Enfant 1' })).toBeInTheDocument()
+    const second = within(screen.getByRole('group', { name: 'Enfant 2' }))
+    fireEvent.change(second.getByLabelText('Heure de naissance'), { target: { value: '20261-12-13T10:00' } })
+    await user.selectOptions(second.getByLabelText('Sexe'), 'M')
+    await user.selectOptions(second.getByLabelText('Issue'), 'STILLBIRTH')
+    await user.selectOptions(second.getByLabelText('Type de mort-né'), 'MACERATED')
+    await user.selectOptions(second.getByLabelText('Présentation'), 'BREECH')
+    await user.type(second.getByLabelText('Poids (g)'), '1900')
+    await user.type(second.getByLabelText('Remarques'), 'Cordon court')
+    const line = screen.getAllByRole('listitem')[1]
+    await user.click(within(line).getByRole('button', { name: 'Valider l’enfant' }))
+    expect(within(line).getByRole('alert')).toHaveTextContent('Vérifiez la date de naissance.')
+    fireEvent.change(second.getByLabelText('Heure de naissance'), { target: { value: '2026-12-13T10:00' } })
+    await user.click(within(line).getByRole('button', { name: 'Valider l’enfant' }))
+    expect(line).toHaveTextContent(/2\. Garçon : mort-né macéré, né le .*, 1900 g, présentation : siège, « Cordon court »/)
+    expect(line).toHaveTextContent('Faible poids de naissance')
   })
 
   it('césarienne : il faut choisir l’intervention du bloc', async () => {
