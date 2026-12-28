@@ -26,7 +26,7 @@ function CancelHandover({ handover, pharmacy }: { handover: Handover; pharmacy: 
   if (!open) return <Button variant="outline" onClick={() => setOpen(true)}>{label}…</Button>
   return (
     <ReasonForm title={`${label} ${handover.handover_number}`} label="Motif" placeholder="ex. mauvaise quantité notée" submitLabel={label} missing="Indiquez le motif."
-      warning="Tous les articles de ce bon reviennent en stock, et la demande est de nouveau à servir. Vérifiez qu’ils sont bien au magasin."
+      warning="Tous les articles de ce bon reviennent en stock, et la demande est de nouveau à servir, sauf si le demandeur l’a arrêtée. Vérifiez qu’ils sont bien au magasin."
       onDone={() => setOpen(false)}
       action={{ mutateAsync: (reason) => cancel.mutateAsync({ id: handover.id, reason }), isPending: cancel.isPending, error: cancel.error }} />
   )

@@ -118,7 +118,7 @@ export function StoreItemPage() {
                           {MOVEMENT_LABELS[m.movement_type] ?? m.movement_type}{m.batch_number && `, lot ${m.batch_number}`}
                           {m.reason && <div className="text-xs text-slate-600">{m.reason}</div>}
                           {m.corrected ? <Badge tone="slate">Annulé ou corrigé</Badge>
-                            : canManage && EXITS.includes(m.movement_type) && withinCancelDays(m.performed_at, now) && <CancelExit movementId={m.id} />}
+                            : canManage && EXITS.includes(m.movement_type) && !(m.movement_type === 'DAMAGE' && m.handover_id) && withinCancelDays(m.performed_at, now) && <CancelExit movementId={m.id} />}
                         </td>
                         <td className={`${TD} text-right tabular-nums`}>{formatSigned(m.quantity)}</td>
                         <td className={TD}>{m.performed_by_name ?? '—'}</td>

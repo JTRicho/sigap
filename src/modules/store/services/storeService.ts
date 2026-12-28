@@ -338,8 +338,9 @@ export async function correctLot(input: { lotId: string; batchNumber: string; ex
 export async function listReceivedByMe(facilityId: string, userId: string, since: string): Promise<ReceivedHandover[]> {
   const db = getSupabase()
   const { data, error } = await db.from('store_handovers')
-    .select('*, hander:profiles!store_handovers_handed_by_fkey(display_name)')
-    .eq('facility_id', facilityId).eq('received_by', userId).eq('status', 'RECEIVED').gte('handed_at', `${since}T00:00:00+01:00`)
+    // Un envoi que le pharmacien a contrôlé n'est pas une remise à son nom.
+    .select('*, hander:profiles!store_handovers_handed_by_fkey(display_name), store_requests!inner(destination)')
+    .eq('store_requests.destination', 'SERVICE').eq('facility_id', facilityId).eq('received_by', userId).eq('status', 'RECEIVED').gte('handed_at', `${since}T00:00:00+01:00`)
     .order('handed_at', { ascending: false }).limit(10)
   if (error) throw toServiceError(error)
   return Promise.all((data as unknown as (StoreHandoverRow & { hander: Name })[]).map(async ({ hander, ...h }) => {

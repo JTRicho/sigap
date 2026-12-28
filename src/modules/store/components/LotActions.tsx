@@ -69,7 +69,7 @@ function CorrectForm({ lot, onDone }: { lot: Lot; onDone: () => void }) {
       setError(problem)
       if (!problem) correct.mutate({ lotId: lot.id, batchNumber: batch, expiryDate: expiry, reason }, { onSuccess: onDone })
     }}>
-      <p className="text-sm">Recopiez ce qui est écrit sur la boîte. La correction vaut pour toutes les entrées de ce numéro de lot.</p>
+      <p className="text-sm">Recopiez ce qui est écrit sur la boîte. Une date corrigée vaut pour toutes les entrées de ce numéro ; un numéro corrigé, pour cette entrée seulement.</p>
       <div className="grid gap-3 sm:grid-cols-4">
         <TextField label="N° de lot" value={batch} maxLength={50} disabled={busy} onChange={(e) => setBatch(e.target.value)} />
         <TextField label="Péremption" value={expiry} maxLength={10} disabled={busy} onChange={(e) => setExpiry(e.target.value)} />

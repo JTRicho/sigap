@@ -310,9 +310,12 @@ select throws_ok($$select public.receive_store_transfer(pg_temp.v('H6'), jsonb_b
                  '22023', null, 'un lot bloqué en route n''entre pas à la pharmacie');
 select pg_temp.login('1022');
 select public.set_store_lot_blocked(pg_temp.lot('GEN-X'), false, null);
+select throws_ok($$select public.correct_store_lot(pg_temp.lot('GEN-X'), 'gen-1', pg_temp.d(320), 'x')$$, '22023',
+                 'Ce lot est en route vers la pharmacie : annulez l''envoi, ou attendez son contrôle.', 'un lot en route ne change pas');
+select is((public.cancel_store_handover(pg_temp.v('H6'), 'Reprise')).status::text, 'CANCELLED', 'un envoi pas encore contrôlé se reprend');
+select throws_ok($$select public.correct_store_lot(pg_temp.lot('GEN-X'), 'GEN-X', pg_temp.d(-3), 'x')$$, '22023', null, 'une correction ne périme pas un lot');
 select lives_ok($$select public.correct_store_lot(pg_temp.lot('GEN-X'), 'gen-1', pg_temp.d(320), 'Mal recopié')$$, 'lot corrigé');
 select is((select expiry_date from public.store_lots where id = pg_temp.lot('GEN-1')), current_date + 320, 'numéro et péremption corrigés');
-select is((public.cancel_store_handover(pg_temp.v('H6'), 'Reprise')).status::text, 'CANCELLED', 'un envoi pas encore contrôlé se reprend');
 insert into t select 'H7', pg_temp.serve(pg_temp.v('P2'), 'GENTA-80', 60);
 select pg_temp.login('1015');
 select throws_ok($$select public.receive_store_transfer(pg_temp.v('H6'), '[]')$$, '22023', 'Le magasin a annulé cet envoi.', 'un envoi annulé ne se reçoit pas');
@@ -331,6 +334,75 @@ select lives_ok($$select public.correct_pharmacy_batch((select id from public.ph
                     (select updated_at from public.pharmacy_batches where batch_number = 'GEN-1'))$$, 'correction à la pharmacie');
 select pg_temp.login('1022');
 select is((select batch_number || ' ' || (expiry_date - current_date) from public.store_lots where id = pg_temp.lot('GEN-2')), 'GEN-2 330', 'le magasin suit');
+
+-- Relecture : le lot de la pharmacie et ceux du magasin ne se mélangent pas
+insert into t select 'R6', (public.record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(
+    pg_temp.line('GENTA-80', 20, jsonb_build_object('batch_number', 'GEN-2', 'expiry_date', pg_temp.d(330))),
+    pg_temp.line('GENTA-80', 30, jsonb_build_object('batch_number', 'GEN-3', 'expiry_date', pg_temp.d(200)))), pg_temp.sup(), 'F-200')).id;
+select pg_temp.login('1015');
+select throws_ok($$select public.record_pharmacy_receipt(pg_temp.fac(), pg_temp.sup(), jsonb_build_array(jsonb_build_object('product_id',
+                     (select product_id from public.store_items where id = pg_temp.it('GENTA-80')), 'quantity', 5, 'batch_number', 'GEN-8', 'expiry_date', pg_temp.d(400))), 'f-200')$$,
+                 '22023', null, 'une livraison entrée au magasin n''entre pas aussi à la pharmacie');
+select throws_ok($$select public.correct_pharmacy_batch((select id from public.pharmacy_batches where batch_number = 'GEN-2'), 'GEN-3', pg_temp.d(330), 'x',
+                     (select updated_at from public.pharmacy_batches where batch_number = 'GEN-2'))$$, '22023', null, 'pas deux dates pour un même numéro');
+select pg_temp.login('1022');
+select lives_ok($$select public.correct_store_lot((select id from public.store_lots where receipt_id = pg_temp.v('R6') and batch_number = 'GEN-2'), 'GEN-7', pg_temp.d(500), 'Autre boîte')$$,
+                'une entrée mal numérotée se corrige même si la pharmacie a le vrai lot');
+select is((select string_agg(batch_number, ',' order by batch_number) from public.store_lots where item_id = pg_temp.it('GENTA-80')), 'GEN-2,GEN-3,GEN-7', 'elle seule change');
+select pg_temp.login('1015');
+select public.correct_pharmacy_batch((select id from public.pharmacy_batches where batch_number = 'GEN-2'), 'GEN-2', pg_temp.d(340), 'x',
+                                     (select updated_at from public.pharmacy_batches where batch_number = 'GEN-2'));
+select pg_temp.login('1022');
+select is((select string_agg((expiry_date - current_date)::text, ',' order by batch_number) from public.store_lots where item_id = pg_temp.it('GENTA-80')),
+          '340,200,500', 'une date corrigée à la pharmacie ne touche que ce numéro');
+reset role;
+select set_config('sigap.pharmacy_batch_reset', (select id::text from public.pharmacy_batches where batch_number = 'GEN-2'), true);
+select set_config('sigap.store_lot_correction', 'on', true);
+update public.store_lots set expiry_date = current_date - 2 where batch_number = 'GEN-3';
+select set_config('sigap.store_lot_correction', '', true), set_config('sigap.pharmacy_batch_reset', '', true);
+set local role authenticated;
+select pg_temp.login('1022');
+select throws_ok($$select public.correct_store_lot(pg_temp.lot('GEN-3'), 'GEN-3', pg_temp.d(700), 'x')$$, '22023', null, 'un lot périmé ne redevient pas utilisable');
+
+-- Casse constatée par la pharmacie, remise annulée après clôture
+select pg_temp.login('1015');
+insert into t select 'P3', pg_temp.ask(jsonb_build_array(pg_temp.line('GENTA-80', 20)), 'PHARMACY');
+select pg_temp.login('1022');
+insert into t select 'H8', pg_temp.serve(pg_temp.v('P3'), 'GENTA-80', 20);
+select pg_temp.login('1015');
+select public.receive_store_transfer(pg_temp.v('H8'), (select jsonb_agg(jsonb_build_object('movement_id', movement_id, 'accepted', 0, 'reason', 'Flacons cassés', 'outcome', 'DAMAGED'))
+                                                       from public.store_handover_lines(pg_temp.v('H8'))));
+select pg_temp.login('1022');
+select throws_ok($$select public.cancel_store_exit((select id from public.store_movements where movement_type = 'DAMAGE' and handover_id = pg_temp.v('H8') limit 1), 'x')$$,
+                 '22023', null, 'le magasin n''annule pas la casse constatée par la pharmacie');
+select lives_ok($$select public.cancel_store_exit((select id from public.store_movements where movement_type = 'LOSS' and handover_id = pg_temp.v('H7')), 'Carton retrouvé')$$,
+                'un manquant retrouvé revient');
+select pg_temp.login('1005');
+insert into t select 'D6', pg_temp.ask(jsonb_build_array(pg_temp.line('Toner', 3)));
+select pg_temp.login('1022');
+insert into t select 'H9', pg_temp.serve(pg_temp.v('D6'), 'Toner', 1, 16, '00000000-0000-4000-8000-00000000d601');
+select public.end_store_request(pg_temp.v('D6'), 'Rupture');
+select public.cancel_store_handover(pg_temp.v('H9'), 'Pas remis');
+select is((select status::text from public.store_requests where id = pg_temp.v('D6')), 'SUBMITTED', 'close par le magasin, la demande redevient à servir');
+select throws_ok($$select pg_temp.serve(pg_temp.v('D6'), 'Toner', 1, 16, '00000000-0000-4000-8000-00000000d601')$$, '40001', null, 'une remise annulée ne se rejoue pas');
+
+-- Cumul de rôles : ni annuler ce qu'on a reçu, ni compléter sa propre demande
+select pg_temp.login('1005');
+insert into t select 'D7', pg_temp.ask(jsonb_build_array(pg_temp.line('Toner', 1), '{"description": "agrafeuse", "quantity": 1, "unit_label": "pièce"}'::jsonb));
+select pg_temp.login('1022');
+insert into t select 'H10', pg_temp.serve(pg_temp.v('D7'), 'Toner', 1, 16);
+reset role;
+insert into public.user_roles (user_id, role_id, facility_id)
+select pg_temp.uid(x), (select id from public.roles where code = 'MAGASINIER'), pg_temp.fac()
+from unnest(array[5, 16]) x;
+set local role authenticated;
+select pg_temp.login('1016');
+select throws_ok($$select public.cancel_store_handover(pg_temp.v('H10'), 'x')$$, '42501', 'Vous avez demandé ou reçu ces articles : une autre personne annule cette remise.', 'celui qui a reçu n''annule pas');
+select pg_temp.login('1005');
+select throws_ok($$select public.link_store_request_item((select id from public.store_request_items where store_request_id = pg_temp.v('D7') and item_id is null), pg_temp.it('Papier'), 9)$$,
+                 '42501', 'Vous ne pouvez pas servir votre propre demande.', 'ni le demandeur ne rattache');
+select pg_temp.login('1022');
+
 select is((select count(*)::int from public.store_recalled_lots(pg_temp.fac(), pg_temp.it('SERING-5'))), 1, 'lot rappelé signalé');
 select ok((select count(*) > 0 from public.store_suppliers(pg_temp.fac())), 'fournisseurs vus du magasin');
 select is((select count(*)::int from public.pharmacy_suppliers), 0, 'pas leurs coordonnées');
