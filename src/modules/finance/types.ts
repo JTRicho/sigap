@@ -26,6 +26,15 @@ export function categoryLabel(code: string): string {
   return CATALOG_CATEGORIES.find((c) => c.value === code)?.label ?? code
 }
 
+/** Famille de prestations et la catégorie qui la contient. */
+export interface ServiceFamily {
+  /** « 01-03 » : catégorie, puis famille. */
+  code: string
+  name: string
+  group_code: string
+  group_name: string
+}
+
 /** Une modification tracée (journal d'audit) : quand, qui, quoi. */
 export interface ChangeEntry {
   occurred_at: string

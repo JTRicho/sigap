@@ -106,7 +106,7 @@ export interface ImagingOrderDetail extends Omit<ImagingOrder, 'items'> {
 
 /** Examen du catalogue de la radiologie, avec l'acte qui porte son prix. */
 export interface ImagingCatalogExam extends ImagingExam {
-  service: { code: string; unit_price: number; tax_rate: number; is_active: boolean } | null
+  service: { code: string; unit_price: number; tax_rate: number; is_active: boolean; price_to_set?: boolean } | null
 }
 
 /** Acte « Imagerie » du catalogue des prix, et l'examen qui l'utilise déjà. */
@@ -115,6 +115,8 @@ export interface ImagingServiceChoice {
   code: string
   name: string
   unit_price: number
+  /** Vrai : prix pas encore fixé par les finances. */
+  price_to_set?: boolean
   tax_rate: number
   is_active: boolean
   used_by_exam_id: string | null

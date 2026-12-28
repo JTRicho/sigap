@@ -25,7 +25,7 @@ const FORFAIT_TITLES: Record<ForfaitToBill['kind'], (n: string) => string> = {
 }
 
 /** Acte proposé d'office quand la venue n'a pas de type : la consultation générale. */
-const DEFAULT_SERVICE_CODE = 'CONS-GEN'
+const DEFAULT_SERVICE_CODE = 'CO-GEN'
 
 /**
  * Identifiant de la demande. Depuis la file (un ticket = un passage à la caisse), il est gardé

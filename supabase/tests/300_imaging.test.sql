@@ -221,7 +221,7 @@ select is((select b.items -> 1 ->> 'quantity' from public.imaging_orders_to_bill
 select lives_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$, 'session de caisse ouverte');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), pg_temp.fac(),
-      jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'RAD-THORAX'))),
+      jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'RX-THO'))),
       pg_temp.mid('CASH'), null, 8000)$$,
   '22023', 'Un examen d''imagerie se facture depuis sa demande (liste « À facturer, par patient » de la caisse).',
   'un examen ne se facture pas à la main');
@@ -466,7 +466,7 @@ select pg_temp.login(5);
 select throws_ok($$select public.save_imaging_exam(null, (select id from public.service_catalog where code = 'RAD-NOUV'), 'NOUV', 'Nouvel examen', 'XRAY')$$,
                  '42501', 'Vous n''avez pas le droit de gérer les examens d''imagerie.', 'le médecin ne gère pas la liste');
 select pg_temp.login(18);
-select throws_ok($$select public.save_imaging_exam(null, (select id from public.service_catalog where code = 'CONS-GEN'), 'NOUV', 'Nouvel examen', 'XRAY')$$,
+select throws_ok($$select public.save_imaging_exam(null, (select id from public.service_catalog where code = 'CO-GEN'), 'NOUV', 'Nouvel examen', 'XRAY')$$,
                  '22023', 'Reliez l''examen à un acte de la catégorie « Imagerie » du catalogue des prix.', 'acte d''une autre catégorie');
 select throws_ok($$select public.save_imaging_exam(null, (select id from public.service_catalog where code = 'RAD-NOUV'), 'NOUV', 'Nouvel examen', 'LASER')$$,
                  '22023', 'Choisissez le type d''appareil.', 'type d''appareil inconnu');
@@ -486,7 +486,7 @@ reset role;
 select throws_like($$update public.imaging_reports set findings = 'x' where validated_at is not null$$, 'Un compte rendu validé ne change plus%', 'compte rendu validé verrouillé');
 select throws_like($$delete from public.imaging_reports where validated_at is not null$$, 'Un compte rendu validé ne change plus%', 'compte rendu validé : pas d''effacement');
 select throws_like($$update public.imaging_performances set dose = 'x' where status = 'DONE'$$, 'Un examen réalisé ne se modifie pas%', 'réalisation verrouillée');
-select throws_ok($$update public.service_catalog set category = 'OTHER' where code = 'RAD-THORAX'$$, '22023', null, 'l''acte reste dans la catégorie Imagerie');
+select throws_ok($$update public.service_catalog set category = 'OTHER' where code = 'RX-THO'$$, '22023', null, 'l''acte reste dans la catégorie Imagerie');
 select is((select count(*)::int from public.domain_events where event_type like 'imaging.%'
            and payload::text ~* '(toux|tuberculose|grossesse|mensah)'), 0, 'les événements ne portent aucune donnée médicale');
 select is((select count(*)::int from public.imaging_performances where pregnancy = 'NO' and pregnancy_note is not null), 0,

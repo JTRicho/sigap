@@ -116,16 +116,16 @@ const CAISSIER: UserContext = {
 const PATIENT = {
   id: 'p1', organization_id: 'o1', facility_id: 'f1', patient_number: 'PAT-2026-000002', last_name: 'DOSSOU',
   first_name: 'Jean-Marc', middle_name: null, gender: 'M', birth_date: '1985-01-01', birth_date_is_estimated: true,
-  birth_place: null, nationality: null, marital_status: null, occupation: null, phone: null, email: null,
+  birth_place: null, national_id: null, nationality: null, marital_status: null, occupation: null, phone: null, email: null,
   address: null, blood_group: null, photo_path: null, status: 'ACTIVE', search_text: '', created_at: '',
   created_by: null, updated_at: '', updated_by: null,
 } as Patient
 
 function item(id: string, code: string, name: string, price: number): CatalogItem {
   return { id, organization_id: 'o1', code, name, category: 'CONSULTATION', unit_price: price, insured_price: price, tax_rate: 0,
-           is_active: true, created_at: '', created_by: null, updated_at: '', updated_by: null }
+           is_active: true, family_code: null, price_to_set: false, created_at: '', created_by: null, updated_at: '', updated_by: null }
 }
-const CATALOG = [item('c1', 'CONS-GEN', 'Consultation générale', 5000), item('c2', 'INJ', 'Injection', 1000)]
+const CATALOG = [item('c1', 'CO-GEN', 'Consultation générale', 5000), item('c2', 'INJ', 'Injection', 1000)]
 
 function method(id: string, code: string, name: string, type: string, ref: boolean): PaymentMethod {
   return { id, organization_id: 'o1', code, name, method_type: type, requires_reference: ref, is_active: true,
@@ -875,7 +875,7 @@ describe('dispense de paiement à la caisse', () => {
   })
 })
 
-const FORFAIT = { ...item('c9', 'CHIR-APPEND', 'Forfait appendicectomie', 200000), category: 'SURGERY', forfait: true }
+const FORFAIT = { ...item('c9', 'CH-APP', 'Forfait appendicectomie', 200000), category: 'SURGERY', forfait: true }
 const TO_BILL: SurgeryToBill = {
   surgery_id: 'sg1', surgery_number: 'INT-2026-000001', status: 'SCHEDULED', planned_start_at: '2026-12-15T07:00:00Z',
   patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc', service_id: 'c9',
@@ -988,7 +988,7 @@ describe('forfaits du bloc', () => {
   })
 })
 
-const ACC_FORFAIT = { ...item('c10', 'ACC-VB', 'Forfait accouchement voie basse', 35000), category: 'MATERNITY', forfait: true }
+const ACC_FORFAIT = { ...item('c10', 'AC-VB', 'Forfait accouchement voie basse', 35000), category: 'MATERNITY', forfait: true }
 const DELIVERY_TO_BILL: DeliveryToBill = {
   delivery_id: 'ac1', delivery_number: 'ACC-2026-000001', delivery_mode: 'VAGINAL', delivered_at: '2026-12-14T05:10:00Z',
   patient_id: 'p1', patient_number: 'PAT-2026-000001', patient_name: 'HOUNKPÈ Aïcha', service_id: 'c10',
@@ -996,7 +996,7 @@ const DELIVERY_TO_BILL: DeliveryToBill = {
   discharged_at: null, discharge_destination: null,
   baby_count: 1,
 }
-const ACC_FORFAIT_2 = { ...item('c13', 'ACC-VB-2', 'Forfait accouchement voie basse, 2 enfants', 50000), category: 'MATERNITY', forfait: true }
+const ACC_FORFAIT_2 = { ...item('c13', 'AC-VB2', 'Forfait accouchement voie basse, 2 enfants', 50000), category: 'MATERNITY', forfait: true }
 const TWINS_TO_BILL: DeliveryToBill = {
   ...DELIVERY_TO_BILL, baby_count: 2, service_id: 'c13', service_name: 'Forfait accouchement voie basse, 2 enfants', unit_price: 50000,
 }
@@ -1112,8 +1112,8 @@ describe('forfaits d’accouchement', () => {
   })
 })
 
-const LAB_GE = { ...item('c20', 'LAB-GE', 'Goutte épaisse', 2000), category: 'LABORATORY', forfait: true }
-const LAB_NFS = { ...item('c21', 'LAB-NFS', 'Numération formule sanguine', 3500), category: 'LABORATORY', forfait: true }
+const LAB_GE = { ...item('c20', 'LB-GE', 'Goutte épaisse', 2000), category: 'LABORATORY', forfait: true }
+const LAB_NFS = { ...item('c21', 'LB-NFS', 'Numération formule sanguine', 3500), category: 'LABORATORY', forfait: true }
 const LAB_TO_BILL: LabOrderToBill = {
   lab_order_id: 'lo1', order_number: 'LAB-2026-000001', priority: 'ROUTINE', status: 'REQUESTED',
   requested_at: '2026-12-16T08:00:00Z', patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc',
@@ -1468,8 +1468,8 @@ describe('urgences à encaisser', () => {
   })
 })
 
-const RAD_THORAX = { ...item('c60', 'RAD-THORAX', 'Radiographie du thorax', 8000), category: 'IMAGING', forfait: true }
-const RAD_GENOU = { ...item('c61', 'RAD-GENOU', 'Radiographie du genou', 7000), category: 'IMAGING', forfait: true }
+const RAD_THORAX = { ...item('c60', 'RX-THO', 'Radiographie du thorax', 8000), category: 'IMAGING', forfait: true }
+const RAD_GENOU = { ...item('c61', 'RX-GEN', 'Radiographie du genou', 7000), category: 'IMAGING', forfait: true }
 const IMAGING_TO_BILL: ImagingOrderToBill = {
   imaging_order_id: 'io1', order_number: 'RAD-2026-000001', priority: 'ROUTINE', status: 'REQUESTED',
   requested_at: '2026-12-23T08:00:00Z', patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc',

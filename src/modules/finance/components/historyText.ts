@@ -9,6 +9,8 @@ const FIELDS: Record<string, { label: string; format?: (v: unknown) => string }>
   unit_price: { label: 'Prix non assuré', format: (v) => formatFcfa(Number(v)) },
   insured_price: { label: 'Prix assuré', format: (v) => formatFcfa(Number(v)) },
   tax_rate: { label: 'Taxe', format: (v) => `${String(v).replace('.', ',')} %` },
+  family_code: { label: 'Famille' },
+  price_to_set: { label: 'Prix à fixer', format: (v) => (v ? 'oui' : 'non') },
   is_active: { label: 'Actif', format: (v) => (v ? 'oui' : 'non') },
   correspondent_name: { label: 'Médecin correspondant' },
   correspondent_phone: { label: 'Téléphone du correspondant' },

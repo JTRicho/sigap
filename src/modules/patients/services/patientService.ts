@@ -35,6 +35,8 @@ function toRpcArgs(values: PatientFormValues) {
     p_email: empty(values.email),
     p_address: empty(values.address),
     p_birth_place: empty(values.birthPlace),
+    // Toujours envoyé : absent, la base garderait l'ancien numéro.
+    p_national_id: values.nationalId.trim(),
     p_nationality: empty(values.nationality),
     p_marital_status: empty(values.maritalStatus),
     p_occupation: empty(values.occupation),

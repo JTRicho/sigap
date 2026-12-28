@@ -47,7 +47,7 @@ create function pg_temp.balance(p_last_name text) returns public.invoice_balance
 $$;
 create function pg_temp.request(p_last_name text, p_reason text default 'INDIGENT') returns jsonb language sql as $$
   select public.request_invoice_waiver(pg_temp.pid(p_last_name), '00000000-0000-4000-8000-000000000101',
-           jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), p_reason,
+           jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), p_reason,
            'Patient sans ressources, famille absente', pg_temp.eid(p_last_name))
 $$;
 grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.qid(text), pg_temp.eid(text),
@@ -103,30 +103,30 @@ select lives_ok($$select public.call_ticket(pg_temp.tid('DOSSOU')), public.start
 -- Demande -------------------------------------------------------------------------
 select throws_ok(
   $$select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), 'AMI', 'x', pg_temp.eid('DOSSOU'))$$,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), 'AMI', 'x', pg_temp.eid('DOSSOU'))$$,
   '22023', 'Choisissez le motif de la dispense (urgence ou patient sans ressources).', 'motif inconnu refusé'
 );
 select throws_ok(
   $$select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), 'EMERGENCY', '   ', pg_temp.eid('DOSSOU'))$$,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), 'EMERGENCY', '   ', pg_temp.eid('DOSSOU'))$$,
   '22023', 'Expliquez la situation du patient (500 caractères au plus).', 'explication obligatoire'
 );
 select throws_ok(
   $$select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), 'EMERGENCY', 'Accident',
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), 'EMERGENCY', 'Accident',
       pg_temp.eid('DOSSOU'), 4000)$$,
   '40001', 'Les prix ont changé depuis l''affichage : vérifiez le nouveau total (5000 FCFA).', 'total affiché périmé : 40001'
 );
 select is(
   (public.request_invoice_waiver(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-     jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), 'EMERGENCY',
+     jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), 'EMERGENCY',
      '  Accident de la route,  sans papiers ', pg_temp.eid('DOSSOU'), 5000,
      'aaaaaaaa-0000-4000-8000-000000000001') ->> 'total_amount')::int,
   5000, 'demande enregistrée : facture de 5 000 FCFA'
 );
 select is(
   public.request_invoice_waiver(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-    jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), 'EMERGENCY',
+    jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), 'EMERGENCY',
     'Accident', pg_temp.eid('DOSSOU'), 5000, 'aaaaaaaa-0000-4000-8000-000000000001') ->> 'waiver_id',
   (pg_temp.waiver('DOSSOU')).id::text, 'double clic : même demande, rien de plus'
 );
@@ -141,7 +141,7 @@ select throws_ok($$select pg_temp.request('DOSSOU')$$, '22023', null,
                  'une seule demande en attente par venue');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('CASH'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('CASH'),
       pg_temp.eid('DOSSOU'), 5000)$$,
   '22023', null, 'pas de deuxième facture sur une venue qui a une facture à payer'
 );
@@ -171,7 +171,7 @@ select is((select count(*)::int from public.invoices), 0, 'ni les factures, mêm
 select is((select count(*)::int from public.invoice_items), 0, 'ni leurs lignes');
 select is((select count(*)::int from public.invoice_balances), 0, 'ni les restes à payer');
 select is((select array_agg(p order by p) from public.my_permissions('00000000-0000-4000-8000-000000000101') p where p ~ '^(billing|payment|cash|insurance|treasury|accounting)\.'),
-          null, 'aucun droit sur l''argent');
+          array['billing.toggle_services'], 'aucun droit sur l''argent, sauf désactiver une prestation');
 select ok('consultation.sign' in (select public.my_permissions('00000000-0000-4000-8000-000000000101')), 'il garde ses droits de médecin');
 select throws_ok($$select public.decide_invoice_waiver((pg_temp.waiver('DOSSOU')).id, true, 5000, 'ok')$$,
                  '42501', 'Vous n''avez pas le droit d''accorder une dispense.', 'il ne décide plus des dispenses');

@@ -3083,14 +3083,14 @@ isOneToOne: false
                   ]
                 },"imaging_exams": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"modality": string,"name": string,"organization_id": string,"preparation": string | null,"report_conclusion": string | null,"report_findings": string | null,"report_technique": string | null,"requires_side": boolean,"service_catalog_id": string,"updated_at": string,"updated_by": string | null,"uses_contrast": boolean,"uses_radiation": boolean | null
+                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"modality": string,"name": string,"off_with_service": boolean,"organization_id": string,"preparation": string | null,"report_conclusion": string | null,"report_findings": string | null,"report_technique": string | null,"requires_side": boolean,"service_catalog_id": string,"updated_at": string,"updated_by": string | null,"uses_contrast": boolean,"uses_radiation": boolean | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality": string,"name": string,"organization_id": string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id": string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality": string,"name": string,"off_with_service"?: boolean,"organization_id": string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id": string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality"?: string,"name"?: string,"organization_id"?: string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id"?: string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality"?: string,"name"?: string,"off_with_service"?: boolean,"organization_id"?: string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id"?: string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
                   }
                   Relationships: [
                     {
@@ -4367,14 +4367,14 @@ isOneToOne: false
                   ]
                 },"lab_tests": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"interpretation": string | null,"is_active": boolean,"loinc_code": string | null,"method": string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
+                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"interpretation": string | null,"is_active": boolean,"loinc_code": string | null,"method": string | null,"name": string,"off_with_service": boolean,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name": string,"off_with_service"?: boolean,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name"?: string,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name"?: string,"off_with_service"?: boolean,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -4529,6 +4529,118 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "pregnancies"
       referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"medical_document_prints": {
+                  Row: {
+                    "document_id": string,"facility_id": string,"id": string,"kind": string,"organization_id": string,"printed_at": string,"printed_by": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "document_id": string,"facility_id": string,"id"?: string,"kind": string,"organization_id": string,"printed_at"?: string,"printed_by": string
+                  }
+                  Update: {
+                    "document_id"?: string,"facility_id"?: string,"id"?: string,"kind"?: string,"organization_id"?: string,"printed_at"?: string,"printed_by"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "medical_document_prints_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "medical_documents"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_document_prints_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "medical_document_prints_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_document_prints_printed_by_fkey"
+      columns: ["printed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"medical_documents": {
+                  Row: {
+                    "admission_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string,"consultation_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"document_number": string,"encounter_id": string | null,"extends_document_id": string | null,"facility_id": string,"id": string,"kind": string,"organization_id": string,"patient_id": string,"replaces_id": string | null,"rest_from": string | null,"rest_until": string | null,"signed_at": string,"signed_by": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id": string,"consultation_id"?: string | null,"content": NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"document_number": string,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id": string,"id"?: string,"kind": string,"organization_id": string,"patient_id": string,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string,"consultation_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"document_number"?: string,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id"?: string,"id"?: string,"kind"?: string,"organization_id"?: string,"patient_id"?: string,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "medical_documents_admission_id_fkey"
+      columns: ["admission_id"]
+isOneToOne: false
+      referencedRelation: "admissions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_cancelled_by_fkey"
+      columns: ["cancelled_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_consultation_id_fkey"
+      columns: ["consultation_id"]
+isOneToOne: false
+      referencedRelation: "consultations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_encounter_id_fkey"
+      columns: ["encounter_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_extends_document_id_fkey"
+      columns: ["extends_document_id"]
+isOneToOne: false
+      referencedRelation: "medical_documents"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_facility_same_org"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "medical_documents_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_patient_same_org"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "medical_documents_replaces_id_fkey"
+      columns: ["replaces_id"]
+isOneToOne: true
+      referencedRelation: "medical_documents"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_signed_by_fkey"
+      columns: ["signed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
     }
                   ]
                 },"medication_known_names": {
@@ -5117,14 +5229,14 @@ isOneToOne: false
                   ]
                 },"patients": {
                   Row: {
-                    "address": string | null,"birth_date": string,"birth_date_is_estimated": boolean,"birth_place": string | null,"blood_group": string | null,"created_at": string,"created_by": string | null,"email": string | null,"facility_id": string,"first_name": string,"gender": string,"id": string,"insurance_type": string,"last_name": string,"marital_status": string | null,"middle_name": string | null,"nationality": string | null,"occupation": string | null,"organization_id": string,"patient_number": string,"phone": string | null,"photo_path": string | null,"search_text": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"birth_date": string,"birth_date_is_estimated": boolean,"birth_place": string | null,"blood_group": string | null,"created_at": string,"created_by": string | null,"email": string | null,"facility_id": string,"first_name": string,"gender": string,"id": string,"insurance_type": string,"last_name": string,"marital_status": string | null,"middle_name": string | null,"national_id": string | null,"nationality": string | null,"occupation": string | null,"organization_id": string,"patient_number": string,"phone": string | null,"photo_path": string | null,"search_text": string | null,"status": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"birth_date": string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id": string,"first_name": string,"gender": string,"id"?: string,"insurance_type"?: string,"last_name": string,"marital_status"?: string | null,"middle_name"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id": string,"patient_number": string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"birth_date": string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id": string,"first_name": string,"gender": string,"id"?: string,"insurance_type"?: string,"last_name": string,"marital_status"?: string | null,"middle_name"?: string | null,"national_id"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id": string,"patient_number": string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"birth_date"?: string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id"?: string,"first_name"?: string,"gender"?: string,"id"?: string,"insurance_type"?: string,"last_name"?: string,"marital_status"?: string | null,"middle_name"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id"?: string,"patient_number"?: string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"birth_date"?: string,"birth_date_is_estimated"?: boolean,"birth_place"?: string | null,"blood_group"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"facility_id"?: string,"first_name"?: string,"gender"?: string,"id"?: string,"insurance_type"?: string,"last_name"?: string,"marital_status"?: string | null,"middle_name"?: string | null,"national_id"?: string | null,"nationality"?: string | null,"occupation"?: string | null,"organization_id"?: string,"patient_number"?: string,"phone"?: string | null,"photo_path"?: string | null,"search_text"?: never,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -7365,23 +7477,63 @@ isOneToOne: false
                   ]
                 },"service_catalog": {
                   Row: {
-                    "category": string,"code": string,"created_at": string,"created_by": string | null,"id": string,"insured_price": number,"is_active": boolean,"name": string,"organization_id": string,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
+                    "category": string,"code": string,"created_at": string,"created_by": string | null,"family_code": string | null,"id": string,"insured_price": number,"is_active": boolean,"name": string,"organization_id": string,"price_to_set": boolean,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insured_price": number,"is_active"?: boolean,"name": string,"organization_id": string,"tax_rate"?: number,"unit_price": number,"updated_at"?: string,"updated_by"?: string | null
+                    "category"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"family_code"?: string | null,"id"?: string,"insured_price": number,"is_active"?: boolean,"name": string,"organization_id": string,"price_to_set"?: boolean,"tax_rate"?: number,"unit_price": number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "category"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insured_price"?: number,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"tax_rate"?: number,"unit_price"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "category"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"family_code"?: string | null,"id"?: string,"insured_price"?: number,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"price_to_set"?: boolean,"tax_rate"?: number,"unit_price"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "service_catalog_family_code_fkey"
+      columns: ["family_code"]
+isOneToOne: false
+      referencedRelation: "service_families"
+      referencedColumns: ["code"]
+    },{
       foreignKeyName: "service_catalog_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
+                  ]
+                },"service_families": {
+                  Row: {
+                    "code": string,"group_code": string,"name": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"group_code": string,"name": string
+                  }
+                  Update: {
+                    "code"?: string,"group_code"?: string,"name"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_families_group_code_fkey"
+      columns: ["group_code"]
+isOneToOne: false
+      referencedRelation: "service_groups"
+      referencedColumns: ["code"]
+    }
+                  ]
+                },"service_groups": {
+                  Row: {
+                    "code": string,"name": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"name": string
+                  }
+                  Update: {
+                    "code"?: string,"name"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"services": {
                   Row: {
@@ -8069,14 +8221,14 @@ isOneToOne: false
                   ]
                 },"surgical_procedures": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"default_duration_minutes": number,"id": string,"is_active": boolean,"is_caesarean": boolean,"name": string,"organization_id": string,"service_catalog_id": string | null,"specialty": string,"updated_at": string,"updated_by": string | null
+                    "code": string,"created_at": string,"created_by": string | null,"default_duration_minutes": number,"id": string,"is_active": boolean,"is_caesarean": boolean,"name": string,"off_with_service": boolean,"organization_id": string,"service_catalog_id": string | null,"specialty": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name": string,"organization_id": string,"service_catalog_id"?: string | null,"specialty": string,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name": string,"off_with_service"?: boolean,"organization_id": string,"service_catalog_id"?: string | null,"specialty": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name"?: string,"organization_id"?: string,"service_catalog_id"?: string | null,"specialty"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name"?: string,"off_with_service"?: boolean,"organization_id"?: string,"service_catalog_id"?: string | null,"specialty"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -9617,6 +9769,40 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"cancel_medical_document":
+{ Args: { "p_document_id": string,"p_reason": string }; Returns: {
+              "admission_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"client_request_id": string,
+"consultation_id": string | null,
+"content": NonNullable<Json>,
+"created_at": string,
+"created_by": string | null,
+"document_number": string,
+"encounter_id": string | null,
+"extends_document_id": string | null,
+"facility_id": string,
+"id": string,
+"kind": string,
+"organization_id": string,
+"patient_id": string,
+"replaces_id": string | null,
+"rest_from": string | null,
+"rest_until": string | null,
+"signed_at": string,
+"signed_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "medical_documents"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "cancel_patient_insurance":
 { Args: { "p_expected_updated_at": string,"p_insurance_id": string,"p_reason": string }; Returns: {
               "cancel_reason": string | null,
@@ -10906,7 +11092,7 @@ isOneToOne: false
 { Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id"?: string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_facility_id": string,"p_items": Json,"p_patient_id": string,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
 "create_patient":
-{ Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_facility_id": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_phone"?: string }; Returns: {
+{ Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_facility_id": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_national_id"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_phone"?: string }; Returns: {
               "address": string | null,
 "birth_date": string,
 "birth_date_is_estimated": boolean,
@@ -10923,6 +11109,7 @@ isOneToOne: false
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
+"national_id": string | null,
 "nationality": string | null,
 "occupation": string | null,
 "organization_id": string,
@@ -11685,6 +11872,14 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"document_register":
+{ Args: { "p_from": string,"p_to": string }; Returns: {
+              "can_open": boolean,"document_number": string,"facility_name": string,"id": string,"kind": string,"patient_name": string,"prints": number,"signed_at": string,"signer_name": string,"status": string
+            }[]
+                           },
+"document_sources":
+{ Args: { "p_patient_id": string }; Returns: Json
+                           },
 "emergencies_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
               "arrived_at": string,"as_of": string,"deceased": boolean,"departed_at": string,"items": Json,"patient_id": string,"patient_name": string,"patient_number": string,"remaining": number,"status": string,"visit_id": string,"visit_number": string
@@ -11831,6 +12026,7 @@ isOneToOne: false
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
+"national_id": string | null,
 "nationality": string | null,
 "occupation": string | null,
 "organization_id": string,
@@ -11980,6 +12176,40 @@ isOneToOne: false
 "is_maternal_death":
 { Args: { "p_patient_id": string }; Returns: boolean
                            },
+"issue_medical_document":
+{ Args: { "p_admission_id"?: string,"p_body"?: string,"p_care_from"?: string,"p_care_to"?: string,"p_confirm_long"?: boolean,"p_consultation_id"?: string,"p_diagnosis"?: string,"p_diagnosis_requested"?: boolean,"p_died_at"?: string,"p_encounter_id"?: string,"p_examined_at"?: string,"p_extends_id"?: string,"p_kind": string,"p_legal_obstacle"?: boolean,"p_patient_id": string,"p_preview"?: boolean,"p_replace_reason"?: string,"p_replaces_id"?: string,"p_request_id": string,"p_rest_days"?: number,"p_rest_from"?: string,"p_still_present"?: boolean }; Returns: {
+              "admission_id": string | null,
+"cancel_reason": string | null,
+"cancelled_at": string | null,
+"cancelled_by": string | null,
+"client_request_id": string,
+"consultation_id": string | null,
+"content": NonNullable<Json>,
+"created_at": string,
+"created_by": string | null,
+"document_number": string,
+"encounter_id": string | null,
+"extends_document_id": string | null,
+"facility_id": string,
+"id": string,
+"kind": string,
+"organization_id": string,
+"patient_id": string,
+"replaces_id": string | null,
+"rest_from": string | null,
+"rest_until": string | null,
+"signed_at": string,
+"signed_by": string,
+"status": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "medical_documents"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "journal_lines":
 { Args: { "p_facility_id"?: string,"p_from": string,"p_journal_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_to": string }; Returns: {
               "account_name": string,"account_number": string,"auxiliary_name": string,"credit": number,"debit": number,"description": string,"document_date": string,"document_reference": string,"entry_date": string,"entry_id": string,"entry_number": string,"is_closing": boolean,"journal_code": string,"line_number": number,"posted_at": string
@@ -12738,6 +12968,11 @@ isOneToOne: false
               "attendance_id": string,"clocked_in_at": string,"clocked_out_at": string,"continued": boolean,"corrected_by_name": string,"correction_reason": string,"early_minutes": number,"employee_id": string,"employee_name": string,"ends_at": string,"handed_to_id": string,"handed_to_name": string,"late_minutes": number,"planned_minutes": number,"service_name": string,"shift_id": string,"shift_name": string,"starts_at": string,"state": string,"updated_at": string,"work_date": string,"worked_minutes": number
             }[]
                            },
+"patient_documents":
+{ Args: { "p_patient_id": string }; Returns: {
+              "can_open": boolean,"cancel_reason": string,"document_number": string,"id": string,"kind": string,"prints": number,"replaced_by_number": string,"signed_at": string,"signer_name": string,"status": string
+            }[]
+                           },
 "patient_export_data":
 { Args: { "p_patient_id": string }; Returns: Json
                            },
@@ -13486,6 +13721,22 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "employees"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"record_document_print":
+{ Args: { "p_document_id": string,"p_spoiled"?: boolean }; Returns: {
+              "document_id": string,
+"facility_id": string,
+"id": string,
+"kind": string,
+"organization_id": string,
+"printed_at": string,
+"printed_by": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "medical_document_prints"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -15588,16 +15839,18 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "save_catalog_item":
-{ Args: { "p_category": string,"p_code": string,"p_expected_updated_at"?: string,"p_id": string,"p_insured_price"?: number,"p_is_active"?: boolean,"p_name": string,"p_tax_rate"?: number,"p_unit_price": number }; Returns: {
+{ Args: { "p_category": string,"p_code": string,"p_expected_updated_at"?: string,"p_family_code"?: string,"p_id": string,"p_insured_price"?: number,"p_is_active"?: boolean,"p_name": string,"p_tax_rate"?: number,"p_unit_price": number }; Returns: {
               "category": string,
 "code": string,
 "created_at": string,
 "created_by": string | null,
+"family_code": string | null,
 "id": string,
 "insured_price": number,
 "is_active": boolean,
 "name": string,
 "organization_id": string,
+"price_to_set": boolean,
 "tax_rate": number,
 "unit_price": number,
 "updated_at": string,
@@ -15728,6 +15981,7 @@ isOneToOne: false
 "is_active": boolean,
 "modality": string,
 "name": string,
+"off_with_service": boolean,
 "organization_id": string,
 "preparation": string | null,
 "report_conclusion": string | null,
@@ -15837,6 +16091,7 @@ isOneToOne: false
 "loinc_code": string | null,
 "method": string | null,
 "name": string,
+"off_with_service": boolean,
 "organization_id": string,
 "sample_type": string,
 "section": string,
@@ -16033,6 +16288,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_service_prices":
+{ Args: { "p_prices": Json }; Returns: number
+                           },
 "save_shift_type":
 { Args: { "p_break_minutes": number,"p_code": string,"p_end": string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_start": string }; Returns: {
               "break_minutes": number,
@@ -16236,6 +16494,7 @@ isOneToOne: false
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
+"national_id": string | null,
 "nationality": string | null,
 "occupation": string | null,
 "organization_id": string,
@@ -16563,6 +16822,7 @@ isOneToOne: false
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
+"national_id": string | null,
 "nationality": string | null,
 "occupation": string | null,
 "organization_id": string,
@@ -16619,11 +16879,13 @@ isOneToOne: false
 "code": string,
 "created_at": string,
 "created_by": string | null,
+"family_code": string | null,
 "id": string,
 "insured_price": number,
 "is_active": boolean,
 "name": string,
 "organization_id": string,
+"price_to_set": boolean,
 "tax_rate": number,
 "unit_price": number,
 "updated_at": string,
@@ -16687,6 +16949,9 @@ isOneToOne: false
       } },
 "set_salary_advance_rules":
 { Args: { "p_max_months": number,"p_max_percent": number }; Returns: undefined
+                           },
+"set_services_active":
+{ Args: { "p_active": boolean,"p_service_ids": (string)[] }; Returns: number
                            },
 "set_supplier_payment_days":
 { Args: { "p_expected_updated_at": string,"p_payment_days": number,"p_supplier_id": string }; Returns: {
@@ -17849,7 +18114,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "update_patient":
-{ Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_expected_updated_at": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_patient_id": string,"p_phone"?: string }; Returns: {
+{ Args: { "p_address"?: string,"p_birth_date": string,"p_birth_date_is_estimated"?: boolean,"p_birth_place"?: string,"p_blood_group"?: string,"p_contact_name"?: string,"p_contact_phone"?: string,"p_contact_relationship"?: string,"p_email"?: string,"p_expected_updated_at": string,"p_first_name": string,"p_gender": string,"p_last_name": string,"p_marital_status"?: string,"p_middle_name"?: string,"p_national_id"?: string,"p_nationality"?: string,"p_occupation"?: string,"p_patient_id": string,"p_phone"?: string }; Returns: {
               "address": string | null,
 "birth_date": string,
 "birth_date_is_estimated": boolean,
@@ -17866,6 +18131,7 @@ isOneToOne: false
 "last_name": string,
 "marital_status": string | null,
 "middle_name": string | null,
+"national_id": string | null,
 "nationality": string | null,
 "occupation": string | null,
 "organization_id": string,

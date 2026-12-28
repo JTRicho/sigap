@@ -190,6 +190,7 @@ export function PatientForm({
         <TextField label="Téléphone" {...fieldProps('phone')} type="tel" inputMode="tel" placeholder="+229 01 97 00 00 00" value={values.phone} onChange={(e) => set('phone', e.target.value)} />
 
         <TextField label="Lieu de naissance" value={values.birthPlace} onChange={(e) => set('birthPlace', e.target.value)} />
+        <TextField label="Numéro personnel d’identification (NPI)" {...fieldProps('nationalId')} inputMode="numeric" value={values.nationalId} onChange={(e) => set('nationalId', e.target.value)} autoComplete="off" />
         <TextField label="Nationalité" value={values.nationality} onChange={(e) => set('nationality', e.target.value)} />
         <SelectField
           label="Situation matrimoniale"

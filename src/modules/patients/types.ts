@@ -14,6 +14,8 @@ export interface PatientFormValues {
   birthDate: string
   birthDateIsEstimated: boolean
   birthPlace: string
+  /** Numéro personnel d'identification (NPI). */
+  nationalId: string
   nationality: string
   maritalStatus: string
   occupation: string
@@ -34,6 +36,7 @@ export const EMPTY_PATIENT_FORM: PatientFormValues = {
   birthDate: '',
   birthDateIsEstimated: false,
   birthPlace: '',
+  nationalId: '',
   nationality: 'Béninoise',
   maritalStatus: '',
   occupation: '',

@@ -28,6 +28,9 @@ export function validatePatientForm(v: PatientFormValues, today: string = todayI
   if (!v.birthDate) return { field: 'birthDate', message: 'Indiquez la date de naissance, ou un âge estimé.' }
   if (v.birthDate > today) return { field: 'birthDate', message: 'La date de naissance ne peut pas être dans le futur.' }
   if (v.birthDate < '1900-01-01') return { field: 'birthDate', message: 'La date de naissance est trop ancienne.' }
+  if (v.nationalId.trim() && !/^\d{8,15}$/.test(v.nationalId.replace(/\s/g, ''))) {
+    return { field: 'nationalId', message: 'Le numéro personnel d’identification (NPI) n’a que des chiffres (8 à 15).' }
+  }
   if (!isValidPhone(v.phone)) {
     return { field: 'phone', message: 'Le numéro de téléphone n’est pas valide (8 à 15 chiffres).' }
   }

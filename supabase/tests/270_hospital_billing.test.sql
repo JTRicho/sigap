@@ -90,7 +90,7 @@ select throws_ok($$select pg_temp.pay('DOSSOU', 20000)$$, '22023', 'Rien à fact
 -- Encaissement
 select throws_ok($$select pg_temp.pay('HOUNKPÈ', 15000, 10000)$$, '40001', null, 'total différent de l''affichage refusé');
 select lives_ok($$select pg_temp.pay('HOUNKPÈ', 15000, 15000, 'c0000000-0000-4000-8000-000000000001')$$, 'trois nuits encaissées');
-select is(pg_temp.lines('HOUNKPÈ'), 'NUIT-COMMUNE x3', 'une ligne de trois nuits');
+select is(pg_temp.lines('HOUNKPÈ'), 'HO-COL x3', 'une ligne de trois nuits');
 select is((pg_temp.inv('HOUNKPÈ')).status::text, 'PAID', 'facture payée');
 select is((select count(*)::int from public.invoice_nights), 3, 'trois nuits retenues');
 select lives_ok($$select pg_temp.pay('HOUNKPÈ', 15000, 15000, 'c0000000-0000-4000-8000-000000000001')$$, 'même envoi rejoué');
@@ -100,10 +100,10 @@ select throws_ok($$select pg_temp.pay('HOUNSOU', 5000, null, 'c0000000-0000-4000
                  'Cette demande a déjà servi pour une autre facture.', 'envoi d''un autre séjour refusé');
 select is(pg_temp.state('HOUNKPÈ'), 'SETTLED:0:0:0', 'tout est réglé');
 select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), pg_temp.fac(),
-                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('NUIT-VIP'), 'quantity', 1)), pg_temp.mid('CASH'), null, 40000)$$,
+                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('HO-VIP'), 'quantity', 1)), pg_temp.mid('CASH'), null, 40000)$$,
                  '22023', null, 'une nuit ne se facture pas à la main');
 select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), pg_temp.fac(),
-                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2000)$$,
+                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PA-SIM'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2000)$$,
                  'les autres factures marchent comme avant');
 select is((pg_temp.inv('DOSSOU')).admission_id, null::uuid, 'sans lien avec le séjour');
 
@@ -130,7 +130,7 @@ select lives_ok($$select public.cancel_invoice((pg_temp.inv('HOUNKPÈ')).id, 'Ma
 select pg_temp.login(4);
 select throws_like($$select pg_temp.pay('HOUNKPÈ', 15000, 15000, 'c0000000-0000-4000-8000-000000000001')$$, '%annulée entre-temps%', 'ancien envoi refusé');
 select lives_ok($$select public.request_admission_waiver((pg_temp.adm('HOUNKPÈ')).id, 'INDIGENT', 'Famille sans ressources', 30000)$$, 'dispense demandée sur les nuits');
-select is(pg_temp.lines('HOUNKPÈ'), 'NUIT-COMMUNE x2, NUIT-INDIV x1', 'une ligne par catégorie');
+select is(pg_temp.lines('HOUNKPÈ'), 'HO-COL x2, HO-IND x1', 'une ligne par catégorie');
 select is(pg_temp.state('HOUNKPÈ'), 'WAIVER_PENDING:0:30000:0', 'dispense en attente');
 select pg_temp.login(13);
 select is(b ->> 'status' || ':' || coalesce(b ->> 'amount_due', 'cachée'), 'DUE:cachée', 'le médecin-chef voit que c''est à payer, ni la somme ni la dispense') from public.admission_billing((pg_temp.adm('HOUNKPÈ')).id) b;
@@ -156,26 +156,26 @@ select is(pg_temp.nights('DOSSOU'), 'PRIVATE', 'une nuit au minimum, dès la sor
 select pg_temp.login(4);
 select is((select split_part(patient_name, ' ', 1) from public.admissions_to_bill(pg_temp.fac()) limit 1), 'DOSSOU', 'la sortie décidée passe en premier');
 reset role;
-update public.service_catalog set is_active = false where code = 'NUIT-INDIV';
+update public.service_catalog set is_active = false where code = 'HO-IND';
 set local role authenticated;
 select throws_like($$select pg_temp.pay('DOSSOU', 20000)$$, '%n''est plus proposé%', 'acte retiré du catalogue : message clair');
 reset role;
-update public.service_catalog set is_active = true where code = 'NUIT-INDIV';
+update public.service_catalog set is_active = true where code = 'HO-IND';
 set local role authenticated;
 select pg_temp.login(16);
 select throws_ok($$select public.confirm_departure((pg_temp.adm('DOSSOU')).id, (pg_temp.adm('DOSSOU')).updated_at, now() + interval '1 day')$$, '22023', null, 'heure future refusée');
 select is(pg_temp.state('DOSSOU'), 'TO_BILL:1:0:0', 'nuit à régler signalée au soignant');
 
 -- Prix des nuits
-select throws_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('NUIT-SI'))$$, '42501', null, 'l''infirmier ne règle pas les prix');
+select throws_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('HO-SI'))$$, '42501', null, 'l''infirmier ne règle pas les prix');
 select pg_temp.login(9);
-select throws_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('PANS'))$$, '22023', null, 'acte d''une autre catégorie refusé');
-select throws_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('NUIT-SI'))$$, '22023', 'Cet acte sert déjà pour une autre catégorie de chambre.', 'acte déjà utilisé');
-select lives_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('NUIT-VIP'))$$, 'réglage du directeur financier');
+select throws_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('PA-SIM'))$$, '22023', null, 'acte d''une autre catégorie refusé');
+select throws_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('HO-SI'))$$, '22023', 'Cet acte sert déjà pour une autre catégorie de chambre.', 'acte déjà utilisé');
+select lives_ok($$select public.set_room_night_rate('VIP', pg_temp.sid('HO-VIP'))$$, 'réglage du directeur financier');
 
-select throws_ok($$update public.service_catalog set category = 'NURSING' where code = 'NUIT-VIP'$$, '42501', null, 'pas d''écriture directe au catalogue');
+select throws_ok($$update public.service_catalog set category = 'NURSING' where code = 'HO-VIP'$$, '42501', null, 'pas d''écriture directe au catalogue');
 reset role;
-select throws_ok($$update public.service_catalog set category = 'NURSING' where code = 'NUIT-VIP'$$, '22023', null, 'l''acte d''une nuit garde sa catégorie');
+select throws_ok($$update public.service_catalog set category = 'NURSING' where code = 'HO-VIP'$$, '22023', null, 'l''acte d''une nuit garde sa catégorie');
 
 -- Heure d'arrivée corrigée après la facture : la nuit payée compte pour la nouvelle date
 set local role authenticated;
@@ -218,7 +218,7 @@ select throws_ok($$select * from public.stays_to_check(pg_temp.fac())$$, '42501'
 
 -- Nuits gratuites
 reset role;
-update public.service_catalog set unit_price = 0, insured_price = 0 where code = 'NUIT-DOUBLE';
+update public.service_catalog set unit_price = 0, insured_price = 0 where code = 'HO-DBL';
 set local session_replication_role = replica;
 update public.admissions set admitted_at = pg_temp.mn(4) + interval '1 hour' where id = (pg_temp.adm('HOUNSOU')).id;
 update public.bed_assignments set start_at = pg_temp.mn(4) + interval '1 hour' where admission_id = (pg_temp.adm('HOUNSOU')).id;
@@ -275,7 +275,7 @@ set local role authenticated;
 select throws_ok($$select pg_temp.pay('ADJOVI', 3500)$$, '40001', null, 'un soin noté entre-temps change le total');
 select lives_ok($$select public.bill_admission((pg_temp.adm('ADJOVI')).id, pg_temp.mid('CASH'), 3500, null, 3500, null, null, null, now())$$,
                 'mais le montant affiché reste encaissable');
-select is(pg_temp.lines('ADJOVI'), 'SOIN-MED x3, PANS x1', 'une ligne par type de soin');
+select is(pg_temp.lines('ADJOVI'), 'SI-MED x3, PA-SIM x1', 'une ligne par type de soin');
 select is(pg_temp.st('ADJOVI'), 'TO_BILL:1:0', 'le soin suivant reste à facturer');
 select is_empty($$select 1 from public.invoice_cares$$, 'la caisse ne lit pas les soins facturés');
 reset role;
@@ -296,13 +296,13 @@ select lives_ok($$select public.cancel_invoice((pg_temp.inv('ADJOVI')).id, 'Pans
 select is(pg_temp.st('ADJOVI'), 'TO_BILL:3:0', 'les vrais soins redeviennent à facturer');
 select pg_temp.login(4);
 select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(),
-                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2500, null, null, null, null)$$,
+                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PA-SIM'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2500, null, null, null, null)$$,
                  'un pansement se facture encore à la main pour un patient non hospitalisé');
 reset role;
 select pg_temp.care('ADJOVI', 'DRESSING', 'Pansement refait', 1);
 set local role authenticated;
 select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ADJOVI'), pg_temp.fac(),
-                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2500)$$,
+                   jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PA-SIM'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2500)$$,
                  '%À facturer, par patient%', 'un soin du séjour à payer ne se facture pas aussi à la main');
 reset role;
 -- Pendant le paiement, un soin facturé est signalé en erreur : la facture garde la trace exacte.
@@ -331,16 +331,16 @@ select is((select i ->> 'care_type' from public.admissions_to_bill(pg_temp.fac()
            where b.patient_name like 'ADJOVI%' and i ->> 'service_id' is null), 'MEDICATION', 'la caisse sait quel type de soin n''a pas de prix');
 select throws_ok($$select pg_temp.pay('ADJOVI', 1500)$$, '22023',
                  'Aucun prix n''est réglé pour un type de soin de ce séjour : prévenez le directeur financier.', 'prix manquant : message clair');
-select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('SOIN-MED'))$$, '42501', null, 'la caisse ne règle pas les prix');
+select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('SI-MED'))$$, '42501', null, 'la caisse ne règle pas les prix');
 select pg_temp.login(9);
-select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('PANS'))$$, '22023', 'Cet acte sert déjà pour un autre type de soin.', 'acte déjà utilisé');
-select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('NUIT-VIP'))$$, '22023', null, 'acte d''une autre catégorie refusé');
-select lives_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('SOIN-MED'))$$, 'prix du soin réglé');
+select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('PA-SIM'))$$, '22023', 'Cet acte sert déjà pour un autre type de soin.', 'acte déjà utilisé');
+select throws_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('HO-VIP'))$$, '22023', null, 'acte d''une autre catégorie refusé');
+select lives_ok($$select public.set_care_rate('MEDICATION', pg_temp.sid('SI-MED'))$$, 'prix du soin réglé');
 reset role;
-select throws_ok($$update public.service_catalog set category = 'PROCEDURE' where code = 'SOIN-MED'$$, '22023', null, 'l''acte d''un soin garde sa catégorie');
+select throws_ok($$update public.service_catalog set category = 'PROCEDURE' where code = 'SI-MED'$$, '22023', null, 'l''acte d''un soin garde sa catégorie');
 -- Soins gratuits : clos au départ, un prix fixé ensuite ne les fait pas revenir.
 select pg_temp.stay('TOSSOU', 'MAT-1', now() - interval '1 minute');
-update public.service_catalog set unit_price = 0, insured_price = 0 where code in ('SOIN-HYG', (
+update public.service_catalog set unit_price = 0, insured_price = 0 where code in ('SI-HYG', (
   select c.code from public.room_night_rates r join public.service_catalog c on c.id = r.service_catalog_id
   where r.room_type = (select room_type from public.rooms where code = 'MAT-1')));
 select pg_temp.care('TOSSOU', 'HYGIENE', 'Toilette', 2);
@@ -350,7 +350,7 @@ select public.order_discharge((pg_temp.adm('TOSSOU')).id, (pg_temp.adm('TOSSOU')
 select pg_temp.login(16);
 select lives_ok($$select public.confirm_departure((pg_temp.adm('TOSSOU')).id, (pg_temp.adm('TOSSOU')).updated_at)$$, 'départ d''un séjour gratuit');
 reset role;
-update public.service_catalog set unit_price = 500 where code = 'SOIN-HYG';
+update public.service_catalog set unit_price = 500 where code = 'SI-HYG';
 set local role authenticated;
 select is(pg_temp.st('TOSSOU'), 'NOTHING_DUE:0:0', 'un prix fixé après le départ ne change rien');
 reset role;

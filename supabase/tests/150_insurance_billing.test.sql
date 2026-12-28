@@ -56,44 +56,44 @@ select lives_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$, 
 
 -- Devis ---------------------------------------------------------------------------
 select is((public.quote_invoice(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                pg_temp.items('CONS-GEN,INJ')) -> 'insurance' ->> 'card_number'),
+                                pg_temp.items('CO-GEN,IN-INJ')) -> 'insurance' ->> 'card_number'),
           'ASD-000123', 'devis : la carte valide est appliquée');
 select is((select array[(q ->> 'total_amount')::integer, (q ->> 'insurer_amount')::integer, (q ->> 'patient_amount')::integer]
            from public.quote_invoice(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                     pg_temp.items('CONS-GEN,INJ')) q),
+                                     pg_temp.items('CO-GEN,IN-INJ')) q),
           array[7500, 6000, 1500], 'devis assuré : 6 000 + 1 500 au tarif assuré, 80 % pour l''assureur');
 select is((select array[(q -> 'insurance') is null or jsonb_typeof(q -> 'insurance') = 'null',
                         (q ->> 'total_amount')::integer = 6000, (q ->> 'patient_amount')::integer = 6000]
            from public.quote_invoice(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-                                     pg_temp.items('CONS-GEN,INJ')) q),
+                                     pg_temp.items('CO-GEN,IN-INJ')) q),
           array[true, true, true], 'devis avec carte expirée : tarif non assuré, tout pour le patient');
 select throws_ok($$select public.quote_invoice(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
                                                '[{"service_id": "x"}]')$$, '22023', null, 'ligne de devis invalide');
 select pg_temp.login('00000000-0000-4000-8000-000000001005');  -- médecin
 select throws_ok($$select public.quote_invoice(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                               pg_temp.items('CONS-GEN'))$$, '42501', null,
+                                               pg_temp.items('CO-GEN'))$$, '42501', null,
                  'le devis est réservé à qui facture');
 
 -- Encaissement d'un patient assuré ---------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                                        pg_temp.items('CONS-GEN,INJ'), pg_temp.mid('CASH'),
+                                                        pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mid('CASH'),
                                                         p_amount_received => 2000, p_expected_total => 6000)$$,
                  '40001', null, 'total attendu au tarif non assuré : refusé (prix changés)');
 select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                                        pg_temp.items('CONS-GEN,INJ'), pg_temp.mid('CASH'),
+                                                        pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mid('CASH'),
                                                         p_amount_received => 1000, p_expected_total => 7500)$$,
                  '22023', 'Le montant remis doit couvrir la part du patient (1500 FCFA).',
                  'les espèces remises doivent couvrir la part du patient');
 select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                                        pg_temp.items('CONS-GEN,INJ'), pg_temp.mid('MTN'),
+                                                        pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mid('MTN'),
                                                         p_reference => 'MTN-1', p_expected_total => 7500,
                                                         p_expected_patient_amount => 7500)$$,
                  '40001', 'La part du patient a changé depuis l''affichage (carte ou taux modifiés) : vérifiez la nouvelle part (1500 FCFA).',
                  'même total mais part patient différente de celle affichée : refusé');
 create temporary table r1 on commit drop as
 select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                     pg_temp.items('CONS-GEN,INJ'), pg_temp.mid('CASH'),
+                                     pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mid('CASH'),
                                      p_amount_received => 2000, p_expected_total => 7500,
                                      p_expected_patient_amount => 1500) as r;
 select is((select array[(r ->> 'total_amount')::integer, (r ->> 'insurer_amount')::integer,
@@ -103,7 +103,7 @@ select is((select r ->> 'insurer_code' from r1), 'ASD', 'le résultat nomme l''a
 select is((pg_temp.inv('HOUNSOU')).status::text, 'PAID', 'facture réglée par le patient');
 select is((pg_temp.inv('HOUNSOU')).patient_insurance_id, (pg_temp.card('HOUNSOU')).id, 'la carte est figée sur la facture');
 select is((pg_temp.inv('HOUNSOU')).insurer_id, pg_temp.ins('ASD'), 'et l''assureur');
-select is(pg_temp.lines((pg_temp.inv('HOUNSOU')).id), 'CONS-GEN:INSURED:6000:80:4800/1200 INJ:INSURED:1500:80:1200/300',
+select is(pg_temp.lines((pg_temp.inv('HOUNSOU')).id), 'CO-GEN:INSURED:6000:80:4800/1200 IN-INJ:INSURED:1500:80:1200/300',
           'chaque ligne : tarif assuré, taux, part assureur, part patient');
 select is((select sum(p.amount)::integer from public.payments p where p.patient_id = pg_temp.pid('HOUNSOU')), 1500,
           'le paiement porte sur la part patient seulement');
@@ -113,13 +113,13 @@ select is((select array[b.insurer_amount, b.patient_amount, b.balance_due] from 
 
 -- Patient non assuré (carte expirée) : rien ne change.
 select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-                                                       pg_temp.items('CONS-GEN'), pg_temp.mid('CASH'),
+                                                       pg_temp.items('CO-GEN'), pg_temp.mid('CASH'),
                                                        p_amount_received => 5000, p_expected_total => 5000)$$,
                 'patient à la carte expirée : tarif non assuré');
 select is(array[(pg_temp.inv('DOSSOU')).insurer_amount, (pg_temp.inv('DOSSOU')).patient_amount], array[0, 5000],
           'aucune part assureur');
 select is((pg_temp.inv('DOSSOU')).patient_insurance_id, null, 'aucune carte sur la facture');
-select is(pg_temp.lines((pg_temp.inv('DOSSOU')).id), 'CONS-GEN:UNINSURED:5000:0:0/5000', 'ligne au tarif non assuré');
+select is(pg_temp.lines((pg_temp.inv('DOSSOU')).id), 'CO-GEN:UNINSURED:5000:0:0/5000', 'ligne au tarif non assuré');
 
 -- Prise en charge à 100 % : réglée sans encaissement, pas de dispense possible.
 select pg_temp.login('00000000-0000-4000-8000-000000001002');  -- accueil
@@ -129,12 +129,12 @@ select lives_ok($$select public.add_patient_insurance(pg_temp.pid('KPADONOU'), p
                 'carte à 100 % pour les consultations');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok($$select public.request_invoice_waiver(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
-                                                        pg_temp.items('CONS-GEN'), 'INDIGENT', 'test')$$,
+                                                        pg_temp.items('CO-GEN'), 'INDIGENT', 'test')$$,
                  '22023', 'La part du patient est nulle (prise en charge à 100 %) : aucune dispense à demander.',
                  'pas de dispense quand la part patient est nulle');
 create temporary table r2 on commit drop as
 select public.create_invoice_and_pay(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
-                                     pg_temp.items('CONS-GEN'), pg_temp.mid('MTN'), p_expected_total => 6000,
+                                     pg_temp.items('CO-GEN'), pg_temp.mid('MTN'), p_expected_total => 6000,
                                      p_expected_patient_amount => 0) as r;
 select is((select r ->> 'payment_id' from r2), null, 'aucun paiement enregistré (mode MTN choisi sans référence : sans objet)');
 select is((pg_temp.inv('KPADONOU')).status::text, 'PAID', 'facture réglée (part patient nulle)');
@@ -143,11 +143,11 @@ select is(array[(pg_temp.inv('KPADONOU')).insurer_amount, (pg_temp.inv('KPADONOU
 
 -- Dispense sur la part patient.
 select throws_ok($$select public.request_invoice_waiver(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                                        pg_temp.items('INJ'), 'INDIGENT', 'Sans ressources',
+                                                        pg_temp.items('IN-INJ'), 'INDIGENT', 'Sans ressources',
                                                         p_expected_total => 1500, p_expected_patient_amount => 1500)$$,
                  '40001', null, 'dispense : part patient affichée différente, refusée');
 select lives_ok($$select public.request_invoice_waiver(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                                       pg_temp.items('INJ'), 'INDIGENT', 'Sans ressources',
+                                                       pg_temp.items('IN-INJ'), 'INDIGENT', 'Sans ressources',
                                                        p_expected_total => 1500, p_expected_patient_amount => 300)$$,
                 'dispense demandée pour une patiente assurée');
 select is(pg_temp.balance((pg_temp.inv('HOUNSOU')).id), 300, 'reste à payer = part patient (300)');
@@ -213,19 +213,19 @@ select lives_ok($$select public.add_patient_insurance(pg_temp.pid('AGOSSOU'), pg
                 'carte qui expire ce soir');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is((public.quote_invoice(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',
-                                pg_temp.items('CONS-GEN')) ->> 'patient_amount')::integer, 1200,
+                                pg_temp.items('CO-GEN')) ->> 'patient_amount')::integer, 1200,
           'le dernier jour de validité, la carte s''applique');
 
 -- Plafond calculé sur le tarif réellement appliqué (assuré), sans erreur de dépassement.
 reset role;
-update public.service_catalog set insured_price = 60000000 where code = 'INJ';
+update public.service_catalog set insured_price = 60000000 where code = 'IN-INJ';
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok($$select public.quote_invoice(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                               ('[{"service_id": "' || pg_temp.sid('INJ') || '", "quantity": 100}]')::jsonb)$$,
+                                               ('[{"service_id": "' || pg_temp.sid('IN-INJ') || '", "quantity": 100}]')::jsonb)$$,
                  '22023', 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).', 'devis : plafond au tarif assuré');
 select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                                        ('[{"service_id": "' || pg_temp.sid('INJ') || '", "quantity": 2}]')::jsonb,
+                                                        ('[{"service_id": "' || pg_temp.sid('IN-INJ') || '", "quantity": 2}]')::jsonb,
                                                         pg_temp.mid('CASH'), p_amount_received => 100000000)$$,
                  '22023', 'Montant trop élevé pour une facture (100 000 000 FCFA au plus).', 'facture : plafond au tarif assuré');
 

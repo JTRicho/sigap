@@ -4,7 +4,7 @@ import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { ChangeHistory } from '@/modules/finance/components/ChangeHistory'
 import { describeLabChange } from '../components/catalog/catalogHistory'
-import { formatFcfa } from '@/modules/cash/components/money'
+import { formatServicePrice } from '@/modules/cash/components/money'
 import { coverageGaps, durationText, rangeSummary, RESULT_TYPE_LABELS } from '../components/catalog/catalogUtils'
 import { ParameterForm } from '../components/catalog/ParameterForm'
 import { RangesEditor } from '../components/catalog/RangesEditor'
@@ -74,7 +74,7 @@ export function LabCatalogTestPage() {
                 <dt className="text-slate-600">Délai de rendu</dt><dd>{test.turnaround_minutes != null ? durationText(test.turnaround_minutes) : '—'}</dd>
                 <dt className="text-slate-600">Acte et prix</dt>
                 <dd>
-                  {test.service ? `${test.service.code} — ${test.service.name} — ${formatFcfa(Math.round((test.service.unit_price * (100 + test.service.tax_rate)) / 100))}` : '—'}
+                  {test.service ? `${test.service.code} — ${test.service.name} — ${formatServicePrice(test.service)}` : '—'}
                   {test.service && !test.service.is_active && <span className="ml-1 font-semibold text-amber-900">(acte désactivé : examen non facturable)</span>}
                 </dd>
                 <dt className="text-slate-600">Méthode ou automate</dt><dd>{test.method ?? '—'}</dd>

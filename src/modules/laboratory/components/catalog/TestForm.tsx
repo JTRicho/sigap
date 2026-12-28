@@ -3,7 +3,7 @@ import { useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
-import { formatFcfa } from '@/modules/cash/components/money'
+import { formatServicePrice } from '@/modules/cash/components/money'
 import { useLabServices, useLabTestOpenOrders, useSaveLabTest } from '../../hooks/useLab'
 import { OpenOrdersLine } from './OpenOrdersLine'
 import type { LabCatalogTest, LabSection } from '../../types'
@@ -52,7 +52,7 @@ export function TestForm({ test, onSaved, onCancel }: Props) {
     .filter((s) => s.used_by_test_id === null || s.used_by_test_id === test?.id)
     .map((s) => ({
       value: s.id,
-      label: `${s.code} — ${s.name} — ${formatFcfa(Math.round((s.unit_price * (100 + s.tax_rate)) / 100))}${s.is_active ? '' : ' (désactivé)'}`,
+      label: `${s.code} — ${s.name} — ${formatServicePrice(s)}${s.is_active ? '' : ' (désactivé)'}`,
     }))
 
   function submit(e: FormEvent) {

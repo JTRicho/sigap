@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const rpc = vi.fn()
 const order2 = vi.fn()
-const from = vi.fn(() => ({ select: () => ({ eq: () => ({ order: () => ({ order: order2 }) }) }) }))
+const priced = vi.fn(() => ({ order: () => ({ order: () => ({ order: () => ({ range: order2 }) }) }) }))
+const from = vi.fn(() => ({ select: () => ({ eq: () => ({ eq: priced }) }) }))
 vi.mock('@/core/supabase/client', () => ({ getSupabase: () => ({ rpc, from }) }))
 
 const { createInvoiceAndPay, listCatalog, requestWaiver } = await import('./services/cashService')
@@ -67,5 +68,7 @@ describe('catalogue de la caisse', () => {
     const items = await listCatalog()
     expect(items.map((i) => [i.id, i.forfait])).toEqual([['c1', false], ['c9', true], ['c10', true], ['c11', true], ['c12', false]])
     expect(items[0]).not.toHaveProperty('delivery_forfaits')
+    // Un acte dont le prix reste à fixer n'est jamais proposé à la caisse.
+    expect(priced).toHaveBeenCalledWith('price_to_set', false)
   })
 })

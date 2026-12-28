@@ -82,14 +82,14 @@ select lives_ok($$select public.open_encounter(pg_temp.pid('TOSSOU'), pg_temp.fa
 -- Caisse : acte du type --------------------------------------------------------------
 select pg_temp.login(4);
 select lives_ok($$select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 0)$$, 'session ouverte');
-select is((public.visit_billing((pg_temp.enc('AGOSSOU')).id) ->> 'service_id')::uuid, pg_temp.sid('CONS-GYN'), 'la caisse reçoit l''acte du type');
+select is((public.visit_billing((pg_temp.enc('AGOSSOU')).id) ->> 'service_id')::uuid, pg_temp.sid('CO-GYN'), 'la caisse reçoit l''acte du type');
 select is(public.visit_billing((pg_temp.enc('TOSSOU')).id) ->> 'service_id', null, 'sans type : pas d''acte imposé');
 select pg_temp.login(5);
 select throws_ok($$select public.visit_billing((pg_temp.enc('AGOSSOU')).id)$$, '42501', null, 'un médecin ne lit pas la caisse');
 
 -- File du médecin --------------------------------------------------------------------
-select pg_temp.to_doctor('AGOSSOU', 'CONS-GYN');
-select pg_temp.to_doctor('DOSSOU', 'CONS-GEN');
+select pg_temp.to_doctor('AGOSSOU', 'CO-GYN');
+select pg_temp.to_doctor('DOSSOU', 'CO-GEN');
 select pg_temp.login(5);
 select is((select array_agg(for_me order by last_name) from public.queue_board(pg_temp.fac()) where last_name in ('AGOSSOU', 'DOSSOU')),
           array[false, true], 'le tableau dit au généraliste qui est pour lui');
@@ -107,7 +107,7 @@ select is((public.call_next_ticket(pg_temp.qid('CONSULTATION'))).patient_id, pg_
 select lives_ok($$select public.requeue_ticket((pg_temp.tick('AGOSSOU')).id)$$, 'remise en attente');
 
 -- Personne de présent pour ce type : le patient revient à tous
-select pg_temp.to_doctor('KPADONOU', 'CONS-CHIR');
+select pg_temp.to_doctor('KPADONOU', 'CO-CHIR');
 select pg_temp.login(8);
 select is((public.call_next_ticket(pg_temp.qid('CONSULTATION'))).patient_id, pg_temp.pid('KPADONOU'),
           'chirurgien absent : le patient n''est pas bloqué');
@@ -162,7 +162,7 @@ select pg_temp.login(4);
 select is((public.visit_billing((pg_temp.enc('DOSSOU')).id) #>> '{complement,amount}')::int, 5000, 'complément : 10 000 − 5 000');
 select is((select amount from public.visit_complements_to_bill(pg_temp.fac())), 5000, 'il figure dans les compléments à encaisser');
 select is((public.quote_visit_complement((pg_temp.enc('DOSSOU')).id) ->> 'patient_amount')::int, 5000, 'le devis est la différence');
-select is((public.quote_invoice(pg_temp.pid('DOSSOU'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-CHIR')))) ->> 'patient_amount')::int,
+select is((public.quote_invoice(pg_temp.pid('DOSSOU'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-CHIR')))) ->> 'patient_amount')::int,
           10000, 'l''acte garde son prix entier ailleurs');
 select lives_ok($$select public.call_ticket((pg_temp.tick('DOSSOU')).id)$$, 'appelé à la caisse');
 select lives_ok($$select public.start_ticket((pg_temp.tick('DOSSOU')).id)$$, 'présent');
@@ -199,7 +199,7 @@ select is(public.change_visit_type((pg_temp.enc('KPADONOU')).id, pg_temp.vt('de 
 -- Dispense du complément
 select pg_temp.login(2);
 select lives_ok($$select public.open_encounter(pg_temp.pid('HOUNKPÈ'), pg_temp.fac(), 'Toux', p_visit_type_id => pg_temp.vt('de contrôle'))$$, 'venue de contrôle');
-select pg_temp.to_doctor('HOUNKPÈ', 'CONS-CTL');
+select pg_temp.to_doctor('HOUNKPÈ', 'CO-CTL');
 select pg_temp.login(2);
 select is(public.change_visit_type((pg_temp.enc('HOUNKPÈ')).id, pg_temp.vt('pédiatrique'), pg_temp.vt('de contrôle')) ->> 'price', 'TO_PAY', 'contrôle vers pédiatrique');
 select is(public.change_visit_type((pg_temp.enc('HOUNKPÈ')).id, pg_temp.vt('générale'), pg_temp.vt('pédiatrique')) ->> 'price', 'TO_PAY', 'puis générale, avant d''avoir payé');
@@ -226,19 +226,19 @@ select pg_temp.login(8);
 select is((public.call_next_ticket(pg_temp.qid('CONSULTATION'))).patient_id, pg_temp.pid('ADJOVI'), 'une urgence est pour tout praticien');
 
 -- Réglage --------------------------------------------------------------------------
-select throws_ok($$select public.save_visit_type(null, 'X', 'CONSULTATION', pg_temp.sid('CONS-GEN'), 1, true, null, array[pg_temp.uid(5)])$$, '42501', null, 'réservé aux finances');
+select throws_ok($$select public.save_visit_type(null, 'X', 'CONSULTATION', pg_temp.sid('CO-GEN'), 1, true, null, array[pg_temp.uid(5)])$$, '42501', null, 'réservé aux finances');
 select pg_temp.login(9);
 select ok(jsonb_array_length(public.visit_type_candidates() -> 'practitioners') >= 5, 'les finances voient les praticiens');
-select throws_ok($$select public.save_visit_type(null, 'Dentaire', 'CONSULTATION', pg_temp.sid('PANS'), 70, true, null, array[pg_temp.uid(5)])$$, '22023', null, 'un pansement n''est pas une consultation');
-select throws_ok($$select public.save_visit_type(null, 'Dentaire', 'CONSULTATION', pg_temp.sid('CONS-GEN'), 70, true, null, null)$$, '22023', null, 'il faut quelqu''un pour recevoir');
-select throws_ok($$select public.save_visit_type(null, 'Dentaire', 'CONSULTATION', pg_temp.sid('CONS-GEN'), 70, true, null, array[pg_temp.uid(4)])$$, '22023', null, 'pas un caissier');
-select throws_ok($$select public.save_visit_type(null, 'consultation Générale', 'CONSULTATION', pg_temp.sid('CONS-GEN'), 70, true, null, array[pg_temp.uid(5)])$$, '22023', 'Un type de venue porte déjà ce nom.', 'nom unique');
-select lives_ok($$select public.save_visit_type(null, 'dentaire', 'CONSULTATION', pg_temp.sid('CONS-GEN'), 70, true, null, array[pg_temp.uid(5)])$$, 'type ajouté, reçu par une personne');
+select throws_ok($$select public.save_visit_type(null, 'Dentaire', 'CONSULTATION', pg_temp.sid('PA-SIM'), 70, true, null, array[pg_temp.uid(5)])$$, '22023', null, 'un pansement n''est pas une consultation');
+select throws_ok($$select public.save_visit_type(null, 'Dentaire', 'CONSULTATION', pg_temp.sid('CO-GEN'), 70, true, null, null)$$, '22023', null, 'il faut quelqu''un pour recevoir');
+select throws_ok($$select public.save_visit_type(null, 'Dentaire', 'CONSULTATION', pg_temp.sid('CO-GEN'), 70, true, null, array[pg_temp.uid(4)])$$, '22023', null, 'pas un caissier');
+select throws_ok($$select public.save_visit_type(null, 'consultation Générale', 'CONSULTATION', pg_temp.sid('CO-GEN'), 70, true, null, array[pg_temp.uid(5)])$$, '22023', 'Un type de venue porte déjà ce nom.', 'nom unique');
+select lives_ok($$select public.save_visit_type(null, 'dentaire', 'CONSULTATION', pg_temp.sid('CO-GEN'), 70, true, null, array[pg_temp.uid(5)])$$, 'type ajouté, reçu par une personne');
 select is((select count(*)::int from public.visit_types where name = 'Dentaire'), 1, 'avec sa majuscule');
-select throws_ok($$select public.save_visit_type(pg_temp.vt('générale'), 'Consultation générale', 'CONSULTATION', pg_temp.sid('CONS-GEN'), 10, false, null, array[pg_temp.uid(5)], now() - interval '1 day')$$, '40001', null, 'modifié entre-temps : refus');
+select throws_ok($$select public.save_visit_type(pg_temp.vt('générale'), 'Consultation générale', 'CONSULTATION', pg_temp.sid('CO-GEN'), 10, false, null, array[pg_temp.uid(5)], now() - interval '1 day')$$, '40001', null, 'modifié entre-temps : refus');
 select lives_ok($$select public.save_visit_type(v.id, v.name, v.kind, v.service_catalog_id, 30, true, null, array[pg_temp.uid(5)], v.updated_at) from public.visit_types v where v.id = pg_temp.vt('gynécologique')$$, 'praticiens remplacés');
 select results_eq($$select practitioner_id from public.visit_type_receivers where visit_type_id = pg_temp.vt('gynécologique')$$, array[pg_temp.uid(5)], 'le rôle est retiré, la personne ajoutée');
-select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, c.category, c.unit_price, c.tax_rate, false, c.updated_at, c.insured_price) from public.service_catalog c where c.code = 'CONS-PED'$$, 'prestation désactivée au catalogue');
+select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, c.category, c.unit_price, c.tax_rate, false, c.updated_at, c.insured_price) from public.service_catalog c where c.code = 'CO-PED'$$, 'prestation désactivée au catalogue');
 select pg_temp.login(2);
 select is((select count(*)::int from public.visit_types_for_reception(pg_temp.fac()) where name = 'Consultation pédiatrique'), 0, 'elle n''est plus proposée à l''accueil');
 
@@ -284,7 +284,7 @@ insert into public.patients (organization_id, facility_id, last_name, first_name
 values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), 'ESSAIANNUL', 'Paul', 'M', '1990-01-01');
 set local role authenticated;
 select lives_ok($$select public.open_encounter(pg_temp.pid('ESSAIANNUL'), pg_temp.fac(), null, p_visit_type_id => pg_temp.vt('générale'))$$, 'venue générale');
-select pg_temp.to_doctor('ESSAIANNUL', 'CONS-GEN');
+select pg_temp.to_doctor('ESSAIANNUL', 'CO-GEN');
 select pg_temp.login(2);
 select is(public.change_visit_type((pg_temp.enc('ESSAIANNUL')).id, pg_temp.vt('de chirurgie'), pg_temp.vt('générale')) ->> 'price', 'TO_PAY', 'complément dû');
 select pg_temp.login(4);
@@ -294,7 +294,7 @@ select lives_ok($$select public.cancel_invoice((select i.id from public.invoices
 select pg_temp.login(4);
 select lives_ok($$select public.call_ticket((pg_temp.tick('ESSAIANNUL')).id)$$, 'appelé à la caisse');
 select lives_ok($$select public.start_ticket((pg_temp.tick('ESSAIANNUL')).id)$$, 'présent');
-select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('ESSAIANNUL'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-CHIR'))),
+select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('ESSAIANNUL'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-CHIR'))),
   pg_temp.cash(), (pg_temp.enc('ESSAIANNUL')).id, 10000, null, (pg_temp.tick('ESSAIANNUL')).id)$$, 'refacturé au prix entier, sans faux complément');
 select is(pg_temp.at_queue('ESSAIANNUL'), 'CONSULTATION', 'et le patient passe');
 
@@ -305,7 +305,7 @@ insert into public.patients (organization_id, facility_id, last_name, first_name
 values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), 'ESSAIRETOUR', 'Jean', 'M', '1990-01-01');
 set local role authenticated;
 select lives_ok($$select public.open_encounter(pg_temp.pid('ESSAIRETOUR'), pg_temp.fac(), null, p_visit_type_id => pg_temp.vt('générale'))$$, 'venue générale');
-select pg_temp.to_doctor('ESSAIRETOUR', 'CONS-GEN');
+select pg_temp.to_doctor('ESSAIRETOUR', 'CO-GEN');
 select pg_temp.login(2);
 select is(public.change_visit_type((pg_temp.enc('ESSAIRETOUR')).id, pg_temp.vt('de chirurgie'), pg_temp.vt('générale')) ->> 'price', 'TO_PAY', 'complément dû');
 select pg_temp.login(4);
@@ -322,7 +322,7 @@ select pg_temp.login(5);
 select throws_ok($$select public.quote_visit_complement((pg_temp.enc('ESSAIRETOUR')).id)$$, '42501', null, 'un médecin n''apprend pas qu''un complément est dû');
 
 -- Accès direct ---------------------------------------------------------------------
-select throws_ok($$insert into public.visit_types (organization_id, name, service_catalog_id) values ('00000000-0000-4000-8000-000000000001', 'X', pg_temp.sid('CONS-GEN'))$$,
+select throws_ok($$insert into public.visit_types (organization_id, name, service_catalog_id) values ('00000000-0000-4000-8000-000000000001', 'X', pg_temp.sid('CO-GEN'))$$,
   '42501', null, 'pas d''écriture directe');
 
 select * from finish();
