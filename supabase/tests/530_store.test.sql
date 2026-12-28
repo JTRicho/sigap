@@ -1,0 +1,276 @@
+-- Magasin : droits, articles et seuils, entrées, demandes des services et de la pharmacie, remises,
+-- contrôle du pharmacien (accepté, refusé), lots bloqués ou rappelés, pertes, lecture et verrous.
+begin;
+create extension if not exists pgtap with schema extensions;
+set search_path = public, extensions;
+
+select no_plan();
+
+create function pg_temp.login(p_user text) returns void language sql as $$
+  select set_config('request.jwt.claims',
+                    json_build_object('sub', '00000000-0000-4000-8000-00000000' || p_user, 'role', 'authenticated')::text, true)
+$$;
+create function pg_temp.fac() returns uuid language sql immutable as $$ select '00000000-0000-4000-8000-000000000101'::uuid $$;
+create function pg_temp.uid(p int) returns uuid language sql immutable as $$ select ('00000000-0000-4000-8000-00000000' || (1000 + p))::uuid $$;
+-- Article par le début de son nom, ou par le code du produit de la pharmacie.
+create function pg_temp.it(p text) returns uuid language sql security definer as $$
+  select i.id from public.store_items i left join public.pharmacy_products p on p.id = i.product_id
+  where i.name like $1 || '%' or p.code = $1 order by i.kind limit 1
+$$;
+create function pg_temp.svc(p text) returns uuid language sql security definer as $$
+  select id from public.services where code = p and facility_id = pg_temp.fac()
+$$;
+create function pg_temp.sup() returns uuid language sql security definer as $$
+  select id from public.pharmacy_suppliers where name like 'Grossiste Démo%'
+$$;
+create function pg_temp.stock(p text) returns bigint language sql security definer as $$
+  select coalesce(sum(quantity_available), 0) from public.store_lots where item_id = pg_temp.it(p)
+$$;
+create function pg_temp.lot(p text) returns uuid language sql security definer as $$
+  select id from public.store_lots where batch_number = p order by created_at limit 1
+$$;
+create function pg_temp.pharma(p text) returns integer language sql security definer as $$
+  select quantity_available from public.pharmacy_batches where batch_number = p
+$$;
+create function pg_temp.ri(p_req uuid, p text) returns uuid language sql security definer as $$
+  select id from public.store_request_items where store_request_id = p_req and item_id = pg_temp.it(p)
+$$;
+create function pg_temp.mv(p_h uuid, p_batch text) returns uuid language sql security definer as $$
+  select m.id from public.store_movements m join public.store_lots l on l.id = m.lot_id
+  where m.handover_id = p_h and l.batch_number = p_batch and m.movement_type = 'TRANSFER_PHARMACY'
+$$;
+create function pg_temp.d(p int) returns text language sql stable as $$ select to_char(current_date + p, 'DD/MM/YYYY') $$;
+create function pg_temp.line(p text, q int, extra jsonb default '{}') returns jsonb language sql as $$
+  select jsonb_build_object('item_id', pg_temp.it(p), 'quantity', q) || extra
+$$;
+create function pg_temp.ask(p_lines jsonb, p_dest text default 'SERVICE', p_key uuid default null) returns uuid language sql as $$
+  select (public.submit_store_request(pg_temp.fac(), p_dest, 'Besoin du mois', p_lines,
+                                      case when p_dest = 'SERVICE' then pg_temp.svc('CONS') end, 'NORMAL', p_key)).id
+$$;
+create function pg_temp.serve(p_req uuid, p text, q int, p_to int default null, p_key uuid default null) returns uuid language sql as $$
+  select (public.serve_store_request(p_req, jsonb_build_array(jsonb_build_object('request_item_id', pg_temp.ri(p_req, p), 'quantity', q)),
+                                     pg_temp.uid(p_to), p_key)).id
+$$;
+do $$
+declare
+  f regprocedure;
+begin
+  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = pg_my_temp_schema() loop
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end;
+$$;
+create temp table t (k text primary key, v uuid);
+grant all on t to authenticated;
+create function pg_temp.v(p text) returns uuid language sql as $$ select v from t where k = p $$;
+grant execute on function pg_temp.v(text) to authenticated;
+
+-- Droits ----------------------------------------------------------------------------------
+select is((select array_agg(p.code::text order by p.code) from public.role_permissions rp join public.roles r on r.id = rp.role_id
+           join public.permissions p on p.id = rp.permission_id where r.code = 'MAGASINIER'),
+          array['hr.self', 'store.issue', 'store.manage_catalog', 'store.manage_stock', 'store.receive', 'store.view'], 'droits du magasinier');
+select is((select count(*)::int from public.role_permissions rp join public.permissions p on p.id = rp.permission_id where p.code = 'store.request'),
+          21, 'tous les profils actifs demandent au magasin, sauf le magasinier');
+select is((select count(*)::int from public.store_items where kind = 'MEDICAL'), (select count(*)::int from public.pharmacy_products),
+          'chaque produit de la pharmacie est un article du magasin');
+
+set local role authenticated;
+
+-- Articles --------------------------------------------------------------------------------
+select pg_temp.login('1022');
+select lives_ok($$select public.save_store_item(null, 'gants de ménage', 'CLEANING', 'paire', 10, 50)$$, 'le magasinier crée une fourniture');
+select is((select name::text from public.store_items where id = pg_temp.it('Gants de ménage')), 'Gants de ménage', 'majuscule en tête');
+select throws_ok($$select public.save_store_item(null, 'GANTS de ménage', 'CLEANING', 'paire')$$, '23505', 'Un article porte déjà ce nom.', 'nom unique');
+select throws_ok($$select public.save_store_item(null, 'x', 'FOOD', 'paire')$$, '22023', null, 'catégorie connue');
+select throws_ok($$select public.save_store_item(null, 'x', 'OTHER', 'paire', 10, 10)$$, '22023', null, 'maximum au-dessus du seuil');
+select throws_ok($$select public.save_store_item(null, 'x', 'OTHER', 'paire', p_units_per_purchase_unit => 5)$$, '22023', null, 'conditionnement nommé');
+select throws_ok($$select public.save_store_item(pg_temp.it('SERING-5'), 'x', 'OTHER', 'paire')$$, '22023', null, 'un produit médical se modifie à la pharmacie');
+select throws_ok($$select public.save_store_item(pg_temp.it('Gants'), 'Gants', 'CLEANING', 'paire', p_expected_updated_at => now() - interval '1 day')$$,
+                 '40001', null, 'fiche modifiée entre-temps');
+select throws_ok($$select public.save_store_item(pg_temp.it('Papier'), 'Papier A4', 'OFFICE', 'feuille',
+                     p_expected_updated_at => (select updated_at from public.store_items where id = pg_temp.it('Papier')))$$,
+                 '22023', null, 'l''unité d''un article déjà en stock ne change plus');
+select lives_ok($$select public.set_store_item_levels(pg_temp.it('PARA-500'), 1000, 8000, 'Réserve',
+                    (select updated_at from public.store_items where id = pg_temp.it('PARA-500')))$$, 'le seuil d''un produit médical se règle au magasin');
+select pg_temp.login('1015');
+select throws_ok($$select public.save_store_item(null, 'y', 'OTHER', 'pièce')$$, '42501', null, 'le pharmacien ne tient pas les fournitures');
+reset role;
+update public.pharmacy_products set status = 'SUSPENDED', status_reason = 'Essai' where code = 'IBU-400';
+select is((select status::text from public.store_items where id = pg_temp.it('IBU-400')), 'SUSPENDED', 'le magasin suit le statut du produit');
+set local role authenticated;
+
+-- Seuils ----------------------------------------------------------------------------------
+select pg_temp.login('1022');
+select ok((select at_critical and not out_of_stock from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Toner')), 'toner : seuil critique atteint');
+select ok((select at_critical and out_of_stock from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Ampoule')), 'ampoules : rupture');
+select ok((select not at_critical from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Papier')), 'papier : au-dessus du seuil');
+select ok((select not at_critical and not out_of_stock from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('GENTA-80')),
+          'un produit jamais tenu au magasin n''alerte pas');
+select pg_temp.login('1005');
+select throws_ok($$select * from public.store_stock(pg_temp.fac())$$, '42501', null, 'le médecin ne voit pas le stock du magasin');
+
+-- Entrées ---------------------------------------------------------------------------------
+select pg_temp.login('1022');
+insert into t select 'R1', (public.record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(
+    pg_temp.line('SERING-5', 600, jsonb_build_object('batch_number', 'mag-a', 'expiry_date', pg_temp.d(400), 'unit_cost', 50)),
+    pg_temp.line('SERING-5', 500, jsonb_build_object('batch_number', 'MAG-B', 'expiry_date', pg_temp.d(200), 'unit_cost', 60)),
+    jsonb_build_object('item_id', pg_temp.it('Papier'), 'packs', 4, 'pack_cost', 15001)),
+  pg_temp.sup(), 'F-100', p_request_id => '00000000-0000-4000-8000-0000000000f1')).id;
+select is((select receipt_number from public.store_receipts where id = pg_temp.v('R1')) ~ '^BEM-', true, 'numéro BEM');
+select is(pg_temp.stock('SERING-5'), 1100::bigint, 'deux lots reçus');
+select is(pg_temp.stock('Papier'), 65::bigint, '4 cartons de 5 ramettes');
+select is((select unit_cost from public.store_lots where receipt_id = pg_temp.v('R1') and line_no = 3), 3000.2, 'coût ramené à l''unité');
+select is((public.record_store_receipt(pg_temp.fac(), 'DELIVERY', '[]', p_request_id => '00000000-0000-4000-8000-0000000000f1')).id, pg_temp.v('R1'), 'rejeu sans doublon');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(pg_temp.line('Papier', 1)), pg_temp.sup())$$,
+                 '22023', null, 'pièce obligatoire');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(pg_temp.line('SERING-5', 1)), pg_temp.sup(), 'F')$$,
+                 '22023', 'Ligne 1 (Seringue 5 ml) : numéro de lot obligatoire.', 'lot obligatoire pour un produit médical');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(pg_temp.line('SERING-5', 1,
+                     jsonb_build_object('batch_number', 'P', 'expiry_date', pg_temp.d(-1)))), pg_temp.sup(), 'F')$$, '22023', null, 'lot périmé refusé');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(pg_temp.line('SERING-5', 1,
+                     jsonb_build_object('batch_number', 'MAG-A', 'expiry_date', pg_temp.d(300)))), pg_temp.sup(), 'F')$$, '22023', null, 'une seule péremption par lot');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(pg_temp.line('SERING-5', 1,
+                     jsonb_build_object('batch_number', 'P', 'expiry_date', pg_temp.d(100)))),
+                     (select id from public.pharmacy_suppliers where name like 'Centrale%'), 'F')$$, '22023', null, 'fournisseur de santé agréé');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'OPENING', jsonb_build_array(pg_temp.line('SERING-5', 1,
+                     jsonb_build_object('batch_number', 'P', 'expiry_date', pg_temp.d(100)))))$$, '22023', null, 'pas de stock de départ médical');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'OPENING', jsonb_build_array(pg_temp.line('Papier', 1, '{"batch_number":"x"}')))$$,
+                 '22023', null, 'pas de lot sur une fourniture');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'OPENING', jsonb_build_array(pg_temp.line('IBU-400', 1)))$$, '22023', null, 'article suspendu');
+insert into t select 'R2', (public.record_store_receipt(pg_temp.fac(), 'OPENING', jsonb_build_array(pg_temp.line('Gants', 30)))).id;
+select throws_ok($$select public.cancel_store_receipt(pg_temp.v('R2'), ' ')$$, '22023', null, 'motif d''annulation');
+select lives_ok($$select public.cancel_store_receipt(pg_temp.v('R2'), 'Saisie en double')$$, 'entrée annulée');
+select is(pg_temp.stock('Gants'), 0::bigint, 'le stock repart');
+select throws_ok($$select public.cancel_store_receipt(pg_temp.v('R2'), 'x')$$, '22023', 'Cette entrée est déjà annulée.', 'une seule fois');
+select pg_temp.login('1020');
+select throws_ok($$select public.record_store_receipt(pg_temp.fac(), 'OPENING', jsonb_build_array(pg_temp.line('Papier', 1)))$$, '42501', null, 'l''acheteur ne reçoit pas');
+
+-- Demande d'un service ---------------------------------------------------------------------
+select pg_temp.login('1005');
+select is((select quantity_available from public.store_availability(pg_temp.fac(), 'SERVICE') where item_id = pg_temp.it('Papier')), 65::bigint, 'disponible vu par le service');
+select is((select count(*)::int from public.store_availability(pg_temp.fac(), 'SERVICE') where item_id = pg_temp.it('SERING-5')), 0, 'pas de produit médical pour un service');
+select throws_ok($$select pg_temp.ask(jsonb_build_array(pg_temp.line('SERING-5', 1)))$$, '22023',
+                 'Ligne 1 (Seringue 5 ml) : un produit médical se demande à la pharmacie, pas au magasin.', 'les produits médicaux passent par la pharmacie');
+select throws_ok($$select pg_temp.ask(jsonb_build_array(pg_temp.line('Papier', 1), pg_temp.line('Papier', 2)))$$, '22023', null, 'un article une fois');
+select throws_ok($$select pg_temp.ask('[{"quantity": 2}]')$$, '22023', null, 'article choisi ou décrit');
+select throws_ok($$select pg_temp.ask(jsonb_build_array(pg_temp.line('Papier', 0)))$$, '22023', null, 'quantité positive');
+select throws_ok($$select pg_temp.ask(jsonb_build_array(pg_temp.line('SERING-5', 1)), 'PHARMACY')$$, '42501', null, 'seule la pharmacie fait son réassort');
+insert into t select 'D1', pg_temp.ask(jsonb_build_array(pg_temp.line('Papier', 50), '{"description": "horloge murale", "quantity": 1}'::jsonb), p_key => '00000000-0000-4000-8000-0000000000d1');
+select is(pg_temp.ask('[]', p_key => '00000000-0000-4000-8000-0000000000d1'), pg_temp.v('D1'), 'rejeu sans doublon');
+select is((select array_agg(description::text order by line_no) from public.store_request_items where store_request_id = pg_temp.v('D1')),
+          array['Papier A4, ramette de 500 feuilles', 'Horloge murale'], 'article du stock et article décrit');
+select throws_ok($$select pg_temp.serve(pg_temp.v('D1'), 'Papier', 1, 16)$$, '42501', null, 'le demandeur ne se sert pas');
+select pg_temp.login('1016');
+select is((select count(*)::int from public.store_requests), 0, 'l''infirmier ne voit pas la demande du médecin');
+
+select pg_temp.login('1022');
+select is((select quantity_awaited from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Papier')), 50::bigint, 'quantité attendue');
+select ok((select count(*) > 10 and bool_and(user_id <> pg_temp.uid(22)) from public.store_receivers(pg_temp.fac())), 'personnes qui peuvent recevoir');
+select throws_ok($$select pg_temp.serve(pg_temp.v('D1'), 'Papier', 10)$$, '22023', 'Indiquez la personne du service qui reçoit les articles.', 'receveur obligatoire');
+select throws_ok($$select pg_temp.serve(pg_temp.v('D1'), 'Papier', 10, 22)$$, '22023', null, 'le magasinier ne reçoit pas lui-même');
+select throws_ok($$select pg_temp.serve(pg_temp.v('D1'), 'Papier', 51, 5)$$, '22023', null, 'pas plus que demandé');
+insert into t select 'H1', pg_temp.serve(pg_temp.v('D1'), 'Papier', 47, 5, '00000000-0000-4000-8000-0000000000e1');
+select is(pg_temp.serve(pg_temp.v('D1'), 'Papier', 47, 5, '00000000-0000-4000-8000-0000000000e1'), pg_temp.v('H1'), 'rejeu de la remise');
+select is(pg_temp.stock('Papier'), 18::bigint, 'le stock baisse une fois');
+select is((select array_agg(-m.quantity order by l.created_at, l.id) from public.store_movements m join public.store_lots l on l.id = m.lot_id
+           where m.handover_id = pg_temp.v('H1')), array[45, 2], 'le plus ancien lot sort le premier');
+select ok((select at_critical from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Papier')), 'le seuil est atteint après la remise');
+select is((select status::text from public.store_requests where id = pg_temp.v('D1')), 'PARTIALLY_SERVED', 'demande servie en partie');
+select is((select status::text from public.store_handovers where id = pg_temp.v('H1')), 'RECEIVED', 'remise au service : reçue');
+select throws_ok($$select public.cancel_store_receipt(pg_temp.v('R1'), 'x')$$, '22023', null, 'une entrée entamée ne s''annule plus');
+select throws_ok($$select public.end_store_request(pg_temp.v('D1'), null)$$, '22023', null, 'motif de clôture');
+select is((public.end_store_request(pg_temp.v('D1'), 'Horloge à acheter')).status::text, 'CLOSED', 'reliquat clos');
+select throws_ok($$select pg_temp.serve(pg_temp.v('D1'), 'Papier', 1, 5)$$, '22023', 'Cette demande n''est pas à servir.', 'une demande close ne se sert plus');
+select pg_temp.login('1005');
+select is((select count(*)::int from public.store_handover_lines(pg_temp.v('H1'))), 2, 'le demandeur lit sa remise');
+insert into t select 'D2', pg_temp.ask(jsonb_build_array(pg_temp.line('Toner', 1)));
+select is((public.end_store_request(pg_temp.v('D2'), 'Plus besoin')).status::text, 'CANCELLED', 'le demandeur retire sa demande');
+insert into t select 'D3', pg_temp.ask(jsonb_build_array(pg_temp.line('Toner', 5)));
+select pg_temp.login('1022');
+select throws_ok($$select pg_temp.serve(pg_temp.v('D3'), 'Toner', 5, 5)$$, '22023', 'Toner noir pour imprimante : il n''en reste que 3 au magasin (unité : pièce).', 'stock insuffisant');
+select is((public.end_store_request(pg_temp.v('D3'), 'Rupture')).status::text, 'REFUSED', 'demande non servie');
+select pg_temp.login('1016');
+select throws_ok($$select public.end_store_request(pg_temp.v('D3'), 'x')$$, '42501', null, 'un tiers ne clôt pas une demande');
+
+-- Réassort de la pharmacie -------------------------------------------------------------------
+select pg_temp.login('1015');
+select throws_ok($$select pg_temp.ask(jsonb_build_array(pg_temp.line('Papier', 1)), 'PHARMACY')$$, '22023', null, 'pas de fourniture dans un réassort');
+insert into t select 'P1', pg_temp.ask(jsonb_build_array(pg_temp.line('SERING-5', 700)), 'PHARMACY');
+select pg_temp.login('1022');
+select throws_ok($$select pg_temp.serve(pg_temp.v('P1'), 'SERING-5', 700, 15)$$, '22023', null, 'la pharmacie confirme elle-même');
+insert into t select 'H2', pg_temp.serve(pg_temp.v('P1'), 'SERING-5', 700);
+select is(pg_temp.stock('SERING-5'), 400::bigint, 'sorti du magasin');
+select is((select status::text from public.store_handovers where id = pg_temp.v('H2')), 'IN_TRANSIT', 'en route');
+select is(pg_temp.pharma('MAG-B'), null, 'pas encore en stock à la pharmacie');
+select throws_ok($$select public.receive_store_transfer(pg_temp.v('H2'), '[]')$$, '42501', null, 'le magasinier ne confirme pas à la place de la pharmacie');
+select pg_temp.login('1015');
+select is((select array_agg(batch_number::text || ' ' || quantity) from public.store_handover_lines(pg_temp.v('H2'))), array['MAG-B 500', 'MAG-A 200'],
+          'le lot qui périme le premier part le premier');
+select is((select count(*)::int from public.store_lots), 0, 'le pharmacien ne lit pas les coûts du magasin');
+select throws_ok($$select public.receive_store_transfer(pg_temp.v('H2'), jsonb_build_array(jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H2'), 'MAG-B'), 'accepted', 500)))$$,
+                 '22023', 'Contrôlez chaque ligne de l''envoi avant de confirmer.', 'chaque ligne est contrôlée');
+select throws_ok($$select public.receive_store_transfer(pg_temp.v('H2'), jsonb_build_array(
+                     jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H2'), 'MAG-B'), 'accepted', 500),
+                     jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H2'), 'MAG-B'), 'accepted', 500)))$$, '22023', null, 'une ligne en double ne remplace pas l''autre');
+select throws_ok($$select public.receive_store_transfer(pg_temp.v('H2'), jsonb_build_array(
+                     jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H2'), 'MAG-B'), 'accepted', 450),
+                     jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H2'), 'MAG-A'), 'accepted', 200)))$$, '22023', null, 'motif de refus');
+select lives_ok($$select public.receive_store_transfer(pg_temp.v('H2'), jsonb_build_array(
+                    jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H2'), 'MAG-B'), 'accepted', 450, 'reason', 'Cartons mouillés'),
+                    jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H2'), 'MAG-A'), 'accepted', 200, 'quarantine', true)))$$, 'envoi contrôlé');
+select is(pg_temp.pharma('MAG-B'), 450, 'l''accepté est en stock à la pharmacie');
+select is((select status::text from public.pharmacy_batches where batch_number = 'MAG-A'), 'QUARANTINE', 'quarantaine demandée');
+select is((select unit_cost from public.pharmacy_batches where batch_number = 'MAG-B'), 60.0000, 'le coût suit le lot');
+select is(pg_temp.stock('SERING-5'), 450::bigint, 'le refusé revient au magasin');
+select is((select status::text from public.store_requests where id = pg_temp.v('P1')), 'PARTIALLY_SERVED', 'le refusé reste à servir');
+select is((select count(*)::int from public.pharmacy_receipts where store_handover_id = pg_temp.v('H2')), 1, 'une réception REC par fournisseur');
+select throws_ok($$select public.cancel_pharmacy_receipt((select id from public.pharmacy_receipts where store_handover_id = pg_temp.v('H2')), 'x')$$,
+                 '22023', null, 'une réception du magasin ne s''annule pas');
+select throws_ok($$select public.receive_store_transfer(pg_temp.v('H2'), '[]')$$, '22023', 'Cet envoi est déjà reçu.', 'une seule réception');
+
+-- Lots bloqués, rappelés, pertes ---------------------------------------------------------------
+select pg_temp.login('1022');
+select lives_ok($$select public.set_store_lot_blocked(pg_temp.lot('MAG-B'), true, 'Cartons mouillés')$$, 'lot bloqué');
+select is((select quantity_blocked from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('SERING-5')), 50::bigint, 'quantité bloquée');
+insert into t select 'H3', pg_temp.serve(pg_temp.v('P1'), 'SERING-5', 50);
+select is((select batch_number::text from public.store_handover_lines(pg_temp.v('H3'))), 'MAG-A', 'un lot bloqué ne sort pas');
+reset role;
+select set_config('sigap.pharmacy_batch_status', (select id::text from public.pharmacy_batches where batch_number = 'MAG-A'), true);
+update public.pharmacy_batches set status = 'RECALLED', status_reason = 'Avis du fabricant' where batch_number = 'MAG-A';
+set local role authenticated;
+select pg_temp.login('1022');
+select is((select quantity_available from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('SERING-5')), 0::bigint, 'un rappel à la pharmacie bloque aussi le magasin');
+select pg_temp.login('1015');
+select throws_ok($$select public.receive_store_transfer(pg_temp.v('H3'), jsonb_build_array(jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H3'), 'MAG-A'), 'accepted', 50)))$$,
+                 '22023', null, 'un lot rappelé en route se refuse');
+select lives_ok($$select public.receive_store_transfer(pg_temp.v('H3'), jsonb_build_array(jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H3'), 'MAG-A'), 'accepted', 0, 'reason', 'Lot rappelé')))$$,
+                'tout refuser reste possible');
+select pg_temp.login('1022');
+select throws_ok($$select public.record_store_exit(pg_temp.lot('MAG-B'), 'LOSS', 10)$$, '22023', null, 'motif de perte');
+select throws_ok($$select public.record_store_exit(pg_temp.lot('MAG-B'), 'EXPIRY', 10)$$, '22023', null, 'lot pas périmé');
+select throws_ok($$select public.record_store_exit(pg_temp.lot('MAG-B'), 'DAMAGE', 51, 'x')$$, '22023', null, 'pas plus que le lot');
+select lives_ok($$select public.record_store_exit(pg_temp.lot('MAG-B'), 'DAMAGE', 50, 'Cartons mouillés')$$, 'casse d''un lot bloqué');
+select pg_temp.login('1015');
+select throws_ok($$select public.set_store_lot_blocked(pg_temp.lot('MAG-A'), true, 'x')$$, '42501', null, 'le pharmacien ne gère pas le stock du magasin');
+
+-- Tableaux de bord --------------------------------------------------------------------------
+select pg_temp.login('1022');
+select is(public.dashboard(pg_temp.fac()) ->> 'role', 'MAGASINIER', 'le magasinier a son tableau de bord');
+select is((select (x ->> 'value')::int from jsonb_array_elements(public.dashboard(pg_temp.fac()) -> 'tasks') x where x ->> 'key' = 'store_at_critical'),
+          (select count(*)::int from public.store_stock(pg_temp.fac()) where at_critical), 'articles au seuil critique');
+select is(public.dashboard(pg_temp.fac()) #>> '{chart,points,0,label}', 'Consultations', 'sorties par service');
+
+-- Verrous ------------------------------------------------------------------------------------
+select throws_ok($$update public.store_lots set quantity_available = 9$$, '42501', null, 'aucune écriture directe');
+reset role;
+select throws_ok($$update public.store_lots set quantity_available = 9 where batch_number = 'MAG-A'$$, '22023', null, 'le solde est la somme des mouvements');
+select throws_ok($$delete from public.store_movements$$, '22023', null, 'un mouvement ne s''efface pas');
+select throws_ok($$update public.store_movements set quantity = 1$$, '22023', null, 'un mouvement ne se modifie pas');
+select throws_ok($$update public.store_requests set requested_by = pg_temp.uid(1)$$, '22023', null, 'le demandeur ne change pas');
+select throws_ok($$update public.store_handovers set handed_by = pg_temp.uid(1)$$, '22023', null, 'une remise ne se modifie pas');
+select throws_ok($$truncate public.store_movements$$, '22023', null, 'pas d''effacement en masse');
+select is((select count(*)::int from public.store_lots l where l.quantity_available <> (select sum(quantity) from public.store_movements m where m.lot_id = l.id)),
+          0, 'tous les soldes tombent juste');
+
+select * from finish();
+rollback;

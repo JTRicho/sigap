@@ -79,7 +79,7 @@ select is(
   array['consultation.care', 'consultation.view', 'document.issue_presence', 'document.view', 'emergency.care', 'emergency.register', 'emergency.triage', 'emergency.view', 'emergency.view_record',
         'hospitalization.admit', 'hospitalization.care', 'hospitalization.clean_beds', 'hospitalization.manage_beds', 'hospitalization.view',
         'hospitalization.view_record', 'hr.self', 'patient.create', 'patient.edit_medical', 'patient.view', 'patient.view_medical', 'pharmacy.administer', 'pharmacy.request', 'purchasing.request', 'queue.call',
-        'queue.view', 'vitals.create', 'vitals.update', 'vitals.view'],
+        'queue.view', 'store.request', 'vitals.create', 'vitals.update', 'vitals.view'],
   'droits de l''infirmier');
 
 set local role authenticated;

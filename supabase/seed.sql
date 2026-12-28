@@ -40,7 +40,7 @@ from (values
 join public.services s on s.facility_id = '00000000-0000-4000-8000-000000000101' and s.code = v.service_code;
 
 -- -----------------------------------------------------------------------------
--- Comptes de démonstration : un par rôle actif (21 comptes ; le médecin-chef est un médecin avec un rôle en plus).
+-- Comptes de démonstration : un par rôle actif (22 comptes ; le médecin-chef est un médecin avec un rôle en plus).
 -- Mot de passe commun (local uniquement) : Sigap2026!
 -- -----------------------------------------------------------------------------
 with demo (n, username, display_name, role_code) as (
@@ -66,7 +66,8 @@ with demo (n, username, display_name, role_code) as (
     (18, 'radiologue',  'Dr Zinsou Radiologue',  'RADIOLOGUE'),
     (19, 'manipulateur', 'Luc Manipulateur',     'MANIPULATEUR_RADIO'),
     (20, 'acheteur',    'Nadège Achats',         'ACHETEUR'),
-    (21, 'rh',          'Solange Personnel',     'RH')
+    (21, 'rh',          'Solange Personnel',     'RH'),
+    (22, 'magasinier',  'Firmin Magasin',        'MAGASINIER')
 ),
 ids as (
   select d.*, ('00000000-0000-4000-8000-0000000' || lpad((1000 + d.n)::text, 5, '0'))::uuid as id,
@@ -1173,3 +1174,53 @@ from (values
 ) as v (code, family_code)
 where v.code = c.code;
 select app.load_default_catalog('00000000-0000-4000-8000-000000000001');
+
+-- -----------------------------------------------------------------------------
+-- Magasin de la clinique : numéros, fournitures de DÉMONSTRATION et stock de départ. Un article est à
+-- son seuil critique (toner), un autre est en rupture (ampoules). Les produits médicaux du magasin sont
+-- ceux de la pharmacie (repris par déclencheur) ; quelques-uns ont un seuil.
+-- -----------------------------------------------------------------------------
+insert into public.numbering_sequences (organization_id, facility_id, document_type, prefix) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'STORE_RECEIPT', 'BEM'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'STORE_REQUEST', 'DMG'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'STORE_HANDOVER', 'BSM');
+
+create temporary table seed_store (n int, name text, category text, unit text, pack text, per_pack int, critical int, maximum int, place text, qty int, cost int);
+insert into seed_store values
+  (1, 'Papier A4, ramette de 500 feuilles', 'OFFICE',      'ramette', 'carton', 5,  20, 100, 'Rayon A1', 45, 3000),
+  (2, 'Stylo à bille bleu',                 'OFFICE',      'pièce',   'boîte',  50, 50, 500, 'Rayon A2', 180, 100),
+  (3, 'Registre 200 pages',                 'OFFICE',      'pièce',   null,     1,  10, 60,  'Rayon A3', 24, 2500),
+  (4, 'Eau de Javel, bidon de 5 litres',    'CLEANING',    'bidon',   'carton', 4,  10, 60,  'Rayon B1', 32, 3500),
+  (5, 'Savon liquide, bidon de 5 litres',   'CLEANING',    'bidon',   'carton', 4,  8,  40,  'Rayon B1', 18, 4500),
+  (6, 'Sac poubelle 100 litres',            'CLEANING',    'pièce',   'rouleau', 10, 100, 1000, 'Rayon B2', 420, 75),
+  (7, 'Toner noir pour imprimante',         'IT',          'pièce',   null,     1,  4,  15,  'Rayon C1', 3, 38000),
+  (8, 'Drap de lit une place',              'LINEN',       'pièce',   null,     1,  20, 120, 'Rayon D1', 64, 5500),
+  (9, 'Ampoule LED 12 W',                   'MAINTENANCE', 'pièce',   null,     1,  15, 80,  'Rayon E1', 0, 1500);
+insert into public.store_items (organization_id, kind, category, name, unit_label, purchase_unit, units_per_purchase_unit,
+                                critical_level, maximum_level, storage_location, created_by)
+select '00000000-0000-4000-8000-000000000001', 'GENERAL', category, name, unit, pack, per_pack, critical, maximum, place,
+       '00000000-0000-4000-8000-000000001022'
+from seed_store order by n;
+update public.store_items i set critical_level = v.critical, maximum_level = v.maximum, storage_location = 'Réserve médicale'
+from (values ('SERING-5', 1000, 10000), ('PERF-SET', 200, 2000), ('RL-500', 100, 1000)) as v (code, critical, maximum)
+join public.pharmacy_products p on p.code = v.code
+where i.product_id = p.id;
+
+with r as (
+  insert into public.store_receipts (organization_id, facility_id, kind, received_on, notes, received_by, created_by)
+  values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'OPENING',
+          app.org_today('00000000-0000-4000-8000-000000000001') - 10, 'Stock présent au démarrage du magasin',
+          '00000000-0000-4000-8000-000000001022', '00000000-0000-4000-8000-000000001022')
+  returning id, organization_id, facility_id, received_on, received_by
+), l as (
+  insert into public.store_lots (organization_id, facility_id, receipt_id, line_no, item_id, unit_cost, created_by)
+  select r.organization_id, r.facility_id, r.id, s.n, i.id, s.cost, r.received_by
+  from r cross join seed_store s join public.store_items i on i.name = s.name and i.kind = 'GENERAL' where s.qty > 0
+  returning id, organization_id, facility_id, item_id, unit_cost, line_no
+)
+select * into temporary table seed_store_lots from l;
+insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost, occurred_on, performed_by, created_by)
+select l.organization_id, l.facility_id, l.id, l.item_id, 'RECEIPT', s.qty, l.unit_cost, app.org_today(l.organization_id) - 10,
+       '00000000-0000-4000-8000-000000001022', '00000000-0000-4000-8000-000000001022'
+from seed_store_lots l join seed_store s on s.n = l.line_no;
+drop table seed_store, seed_store_lots;
