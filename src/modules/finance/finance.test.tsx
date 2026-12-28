@@ -544,8 +544,60 @@ describe('catalogue : catégories, prix en lot, désactivation', () => {
     expect(price).toHaveValue('4000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
     await waitFor(() => expect(service.saveServicePrices).toHaveBeenLastCalledWith([
-      { id: 'p2', unitPrice: 4000, insuredPrice: 3000, expectedUpdatedAt: newer.updated_at },
+      { id: 'p2', unitPrice: 4000, insuredPrice: 3500, expectedUpdatedAt: newer.updated_at },
     ]))
+    expect(service.saveServicePrices.mock.calls[0][0]).toEqual([{ id: 'p2', unitPrice: 4000, insuredPrice: 3000, expectedUpdatedAt: VAC.updated_at }])
+  })
+
+  it('le catalogue relu pendant une modification ne cache pas le changement de prix d’un autre', async () => {
+    loginAs(DF)
+    const newer = { ...VAC, unit_price: 6000, insured_price: 6000, updated_at: '2026-12-13T09:00:00.000001Z' }
+    service.listFullCatalog.mockResolvedValueOnce([PED, VAC, PEL]).mockResolvedValue([PED, newer, PEL])
+    service.saveServicePrices.mockResolvedValue(1)
+    service.saveCatalogItem.mockRejectedValueOnce(new ServiceError('Cet acte a été modifié entre-temps.', '40001')).mockResolvedValue(newer)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Modifier Conseil vaccinal' }))
+    await userEvent.type(screen.getByLabelText('Libellé'), ' annuel')
+    // Un enregistrement ailleurs dans la page relit la liste.
+    await userEvent.click(screen.getByRole('button', { name: 'Saisir les prix de Pédiatrie' }))
+    await userEvent.type(screen.getByLabelText('Prix non assuré de Consultation pédiatrique'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer les prix' }))
+    await screen.findByText(/1 prix enregistré/)
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenCalledWith(expect.objectContaining({ unitPrice: 3000, expectedUpdatedAt: VAC.updated_at })))
+    expect(await screen.findByText(/modifié par quelqu’un d’autre/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Prix non assuré (FCFA)')).toHaveValue('6000')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveCatalogItem).toHaveBeenLastCalledWith(expect.objectContaining({
+      name: 'Conseil vaccinal annuel', unitPrice: 6000, insuredPrice: 6000, expectedUpdatedAt: newer.updated_at,
+    })))
+  })
+
+  it('ne perd pas des prix commencés en ouvrant une autre famille', async () => {
+    loginAs(DF)
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Imagerie/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Saisir les prix de Pédiatrie' }))
+    await userEvent.type(screen.getByLabelText('Prix non assuré de Consultation pédiatrique'), '5000')
+    await userEvent.click(screen.getByRole('button', { name: 'Saisir les prix de Échographie' }))
+    expect(await screen.findByText(/Des prix sont en cours de saisie dans « Pédiatrie »/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Prix non assuré de Consultation pédiatrique')).toHaveValue('5000')
+  })
+
+  it('famille en partie désactivée : tout activer et tout désactiver, chacun pour ce qui change', async () => {
+    loginAs({ ...DF, permissions: [...DF.permissions, 'billing.toggle_services'] })
+    service.listFullCatalog.mockResolvedValue([{ ...PED, is_active: false }, VAC, PEL])
+    service.setServicesActive.mockRejectedValue(new ServiceError('Refus de la base.', '42501'))
+    renderAt('/finances/catalogue')
+    await userEvent.click(await screen.findByRole('button', { name: /^Consultations/ }))
+    expect(screen.getByRole('button', { name: 'Désactiver la famille Pédiatrie' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Activer la famille Pédiatrie' }))
+    const box = await screen.findByRole('dialog')
+    await userEvent.click(within(box).getByRole('button', { name: 'Activer' }))
+    await waitFor(() => expect(service.setServicesActive).toHaveBeenCalledWith(['p1'], true))
+    expect(await within(box).findByRole('alert')).toHaveTextContent('Refus de la base.')
   })
 
   it('modifie une prestation sans fixer son prix', async () => {

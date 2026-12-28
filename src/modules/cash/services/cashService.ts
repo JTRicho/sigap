@@ -1,4 +1,5 @@
 import { toServiceError } from '@/core/data/serviceError'
+import { readAll } from '@/core/data/readAll'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   AdvanceReceipt,
@@ -130,14 +131,15 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
 
 /** Actes proposés à la facturation (jamais ceux dont le prix reste à fixer). */
 export async function listCatalog(): Promise<CatalogItem[]> {
-  const { data, error } = await getSupabase()
+  const data = await readAll((from, to) => getSupabase()
     .from('service_catalog')
     .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id), imaging_exams(id), room_night_rates(id)')
     .eq('is_active', true)
     .eq('price_to_set', false)
     .order('category')
     .order('name')
-  if (error) throw toServiceError(error)
+    .order('id')
+    .range(from, to))
   // Lien un-à-un (objet ou null) ou un-à-plusieurs (tableau) selon la relation.
   const linked = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined)
   // Forfaits, examens de laboratoire ou d'imagerie et nuits : facturés seulement depuis leur dossier (jamais ajoutés à la main).

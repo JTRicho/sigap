@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Button } from '@/core/ui/Button'
 import { formatFcfa } from '@/modules/cash/components/money'
 import type { CatalogItem } from '@/modules/cash/types'
@@ -10,22 +11,23 @@ export interface CatalogRights {
   activity: boolean
 }
 
-/** Bouton « Tout désactiver » (ou « Tout activer » quand rien n'est proposé) d'une famille ou d'une catégorie. */
-export function ActivityButton({ label, kind, items, onToggle }: {
+/** « Tout activer » et « Tout désactiver » d'une famille ou d'une catégorie : seulement ce qui change quelque chose. */
+export function ActivityButtons({ label, kind, items, onToggle }: {
   label: string
   kind: 'family' | 'group'
   items: CatalogItem[]
   onToggle: (target: ActivityTarget) => void
 }) {
-  const offered = items.filter((i) => i.is_active)
-  const active = offered.length === 0
   const what = kind === 'family' ? 'la famille' : 'la catégorie'
-  return (
-    <Button variant="outline" aria-label={`${active ? 'Activer' : 'Désactiver'} ${what} ${label}`}
-      onClick={() => onToggle({ label, kind, active, items: active ? items : offered })}>
-      {active ? 'Tout activer' : 'Tout désactiver'}
-    </Button>
-  )
+  return [true, false].map((active) => {
+    const concerned = items.filter((i) => i.is_active !== active)
+    return concerned.length > 0 && (
+      <Button key={String(active)} variant="outline" aria-label={`${active ? 'Activer' : 'Désactiver'} ${what} ${label}`}
+        onClick={() => onToggle({ label, kind, active, items: concerned })}>
+        {active ? 'Tout activer' : 'Tout désactiver'}
+      </Button>
+    )
+  })
 }
 
 function StateBadge({ item }: { item: CatalogItem }) {
@@ -35,7 +37,7 @@ function StateBadge({ item }: { item: CatalogItem }) {
 }
 
 /** Une famille : ses prestations, et la saisie de tous ses prix à la fois. */
-export function FamilySection({ family, all, rights, entering, onEnter, onClosePrices, onPricesSaved, onEdit, onHistory, onToggle }: {
+export function FamilySection({ family, all, rights, entering, onEnter, onClosePrices, onPricesSaved, onDirty, onEdit, onHistory, onToggle }: {
   /** Prestations trouvées par la recherche. */
   family: FamilyNode
   /** Toutes les prestations de la famille : c'est elles que « Tout désactiver » concerne. */
@@ -45,23 +47,31 @@ export function FamilySection({ family, all, rights, entering, onEnter, onCloseP
   onEnter: () => void
   onClosePrices: () => void
   onPricesSaved: (text: string) => void
+  onDirty: (dirty: boolean) => void
   onEdit: (item: CatalogItem) => void
   onHistory: (item: CatalogItem) => void
   onToggle: (target: ActivityTarget) => void
 }) {
+  // À la fermeture de la saisie, le clavier revient sur le bouton qui l'avait ouverte.
+  const head = useRef<HTMLDivElement>(null)
+  const wasEntering = useRef(entering)
+  useEffect(() => {
+    if (wasEntering.current && !entering) head.current?.querySelector('button')?.focus()
+    wasEntering.current = entering
+  }, [entering])
   return (
     <section aria-label={family.name} className="space-y-1">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-1">
         <h3 className="font-semibold text-slate-800">{family.name}</h3>
-        <div className="ml-auto flex flex-wrap gap-2">
+        <div ref={head} className="ml-auto flex flex-wrap gap-2">
           {rights.prices && !entering && (
             <Button variant="outline" onClick={onEnter} aria-label={`Saisir les prix de ${family.name}`}>Saisir les prix</Button>
           )}
-          {rights.activity && !entering && all.length > 1 && <ActivityButton label={family.name} kind="family" items={all} onToggle={onToggle} />}
+          {rights.activity && !entering && all.length > 1 && <ActivityButtons label={family.name} kind="family" items={all} onToggle={onToggle} />}
         </div>
       </div>
       {entering ? (
-        <PriceEntry title={family.name} items={family.items} onDone={onPricesSaved} onCancel={onClosePrices} />
+        <PriceEntry title={family.name} items={family.items} onDone={onPricesSaved} onCancel={onClosePrices} onDirty={onDirty} />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">

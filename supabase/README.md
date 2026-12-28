@@ -143,6 +143,9 @@ l'acte (`CO-PED`, `EC-PEL`). `service_catalog.category` reste la catégorie tech
   elle n'ajoute que ce qui manque et ne change jamais un acte déjà présent.
 - Une analyse ou un examen de la liste n'est demandé par les médecins qu'une fois relié à un examen du laboratoire ou de la
   radiologie (`lab_tests`, `imaging_exams`).
+- Un examen, une intervention, une nuit, un soin ou un forfait d'accouchement ne se relie jamais à une prestation sans prix ;
+  un examen ne se repropose pas tant que sa prestation est désactivée (`off_with_service` : retiré avec elle).
+- Une intervention de la liste n'est facturée qu'une fois reliée à `surgical_procedures`, qui n'a pas encore d'écran.
 
 ## Consultation
 

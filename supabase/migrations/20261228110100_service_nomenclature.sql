@@ -1020,7 +1020,8 @@ begin
 end;
 $$;
 
-create function app.check_visit_type_price()
+-- Réglages qui font facturer un acte d'office : jamais un acte sans prix (il passerait pour gratuit).
+create function app.check_service_priced()
 returns trigger
 language plpgsql
 security definer
@@ -1030,14 +1031,127 @@ declare
   v_name text;
 begin
   select c.name into v_name from public.service_catalog c where c.id = new.service_catalog_id and c.price_to_set;
-  if found and new.is_active then
+  if found and coalesce((to_jsonb(new) ->> 'is_active')::boolean, true) then
     raise exception 'Fixez d''abord le prix de « % » dans le catalogue.', v_name using errcode = '22023';
   end if;
   return new;
 end;
 $$;
 create trigger check_price before insert or update of service_catalog_id, is_active on public.visit_types
-  for each row execute function app.check_visit_type_price();
+  for each row execute function app.check_service_priced();
+create trigger check_price before insert or update of service_catalog_id on public.room_night_rates
+  for each row execute function app.check_service_priced();
+create trigger check_price before insert or update of service_catalog_id on public.care_rates
+  for each row execute function app.check_service_priced();
+create trigger check_price before insert or update of service_catalog_id on public.emergency_rates
+  for each row execute function app.check_service_priced();
+create trigger check_price before insert or update of service_catalog_id on public.delivery_forfaits
+  for each row execute function app.check_service_priced();
+
+-- Un examen ou une intervention n'est proposé que si sa prestation est active et a un prix : sinon
+-- toute la demande serait bloquée à la caisse.
+create function app.check_linked_service()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_item public.service_catalog;
+begin
+  if not new.is_active then
+    return new;
+  end if;
+  new.off_with_service := false;
+  if tg_op = 'UPDATE' and old.is_active and new.service_catalog_id is not distinct from old.service_catalog_id then
+    return new;
+  end if;
+  select c.* into v_item from public.service_catalog c where c.id = new.service_catalog_id;
+  if found and not v_item.is_active then
+    raise exception 'La prestation « % » est désactivée dans le catalogue des prix. Le directeur, le directeur financier ou le médecin-chef doit d''abord la réactiver.', v_item.name
+      using errcode = '22023';
+  end if;
+  if found and v_item.price_to_set then
+    raise exception 'Le prix de « % » n''est pas encore fixé. Demandez-le au directeur financier avant de proposer cet acte.', v_item.name
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+create trigger check_linked_service before insert or update of is_active, service_catalog_id on public.lab_tests
+  for each row execute function app.check_linked_service();
+create trigger check_linked_service before insert or update of is_active, service_catalog_id on public.imaging_exams
+  for each row execute function app.check_linked_service();
+create trigger check_linked_service before insert or update of is_active, service_catalog_id on public.surgical_procedures
+  for each row execute function app.check_linked_service();
+
+-- Articles de soins : rangés dans une famille, et fixer leur prix ne réactive plus un article désactivé.
+update public.service_catalog c
+set family_code = case when p.category = 'MEDICATION' then '13-01' else '13-06' end
+from public.pharmacy_products p
+where p.service_catalog_id = c.id and c.family_code is null;
+
+create or replace function public.set_pharmacy_product_price(
+  p_product_id          uuid,
+  p_unit_price          integer,
+  p_insured_price       integer     default null,
+  p_expected_updated_at timestamptz default null
+)
+returns public.service_catalog
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org     uuid := app.current_organization_id();
+  v_product public.pharmacy_products;
+  v_item    public.service_catalog;
+begin
+  if v_org is null or not app.has_org_permission('billing.manage_prices') then
+    raise exception 'Vous n''avez pas le droit de fixer le prix des articles de soins.' using errcode = '42501';
+  end if;
+  if p_unit_price is null or p_unit_price not between 0 and 100000000 then
+    raise exception 'Prix non assuré invalide (0 à 100 000 000 FCFA).' using errcode = '22023';
+  end if;
+  if p_insured_price is not null and p_insured_price not between 0 and 100000000 then
+    raise exception 'Prix assuré invalide (0 à 100 000 000 FCFA).' using errcode = '22023';
+  end if;
+  select p.* into v_product from public.pharmacy_products p
+  where p.id = p_product_id and p.organization_id = v_org
+  for update;
+  if not found then
+    raise exception 'Ce produit est introuvable.' using errcode = 'P0002';
+  end if;
+
+  if v_product.service_catalog_id is null then
+    insert into public.service_catalog (organization_id, code, name, category, family_code, unit_price, insured_price, tax_rate, is_active)
+    values (v_org, app.supplies_catalog_code(v_org, v_product.code), left(v_product.name, 150), 'SUPPLIES',
+            case when v_product.category = 'MEDICATION' then '13-01' else '13-06' end,
+            p_unit_price, coalesce(p_insured_price, p_unit_price), 0, true)
+    returning * into v_item;
+    perform set_config('sigap.pharmacy_product_price', v_product.id::text, true);
+    update public.pharmacy_products set service_catalog_id = v_item.id where id = v_product.id;
+    perform set_config('sigap.pharmacy_product_price', '', true);
+  else
+    select c.* into v_item from public.service_catalog c where c.id = v_product.service_catalog_id for update;
+    if p_expected_updated_at is null or v_item.updated_at <> p_expected_updated_at then
+      raise exception 'Ce prix a été modifié entre-temps. Rechargez la liste.' using errcode = '40001';
+    end if;
+    if not v_item.is_active then
+      raise exception '« % » est désactivé dans le catalogue des prix. Le directeur, le directeur financier ou le médecin-chef doit d''abord le réactiver.', v_item.name
+        using errcode = '22023';
+    end if;
+    update public.service_catalog
+       set unit_price = p_unit_price, insured_price = coalesce(p_insured_price, p_unit_price),
+           name = left(v_product.name, 150)
+     where id = v_item.id
+    returning * into v_item;
+  end if;
+  perform app.emit_event('catalog.saved', 'service_catalog', v_item.id, null,
+                         jsonb_build_object('pharmacy_product_id', v_product.id), v_org);
+  return v_item;
+end;
+$$;
 
 -- -----------------------------------------------------------------------------
 -- Activer ou désactiver des prestations (une seule, une famille, une catégorie)
@@ -1263,7 +1377,8 @@ comment on function public.save_catalog_item is
 revoke all on table app.default_services from public, anon, authenticated;
 revoke all on function
   app.load_default_catalog(uuid),
-  app.check_visit_type_price(),
+  app.check_service_priced(),
+  app.check_linked_service(),
   app.apply_services_active(uuid, uuid[], boolean),
   public.set_services_active(uuid[], boolean),
   public.save_service_prices(jsonb),

@@ -113,5 +113,39 @@ reset role;
 select throws_ok($$update public.visit_types set service_catalog_id = (pg_temp.svc('CO-CAR')).id where name = 'Consultation générale'$$,
                  '22023', null, 'un type de venue ne prend pas un acte sans prix');
 
+-- Nuits, soins, urgences : un acte sans prix passerait pour gratuit.
+set local role authenticated;
+select pg_temp.login(11);
+select throws_ok($$select public.set_emergency_rate((pg_temp.svc('CO-DIA')).id)$$, '22023',
+                 'Fixez d''abord le prix de « Consultation diabétologique » dans le catalogue.', 'urgences : pas d''acte sans prix');
+select throws_ok($$select public.set_room_night_rate('WARD', (pg_temp.svc('HO-MED')).id)$$, '22023', null, 'nuits : pas d''acte sans prix');
+
+-- Examens : pas proposés tant que leur prestation est désactivée ou sans prix.
+select pg_temp.login(13);
+select is(public.set_services_active(array[(pg_temp.svc('LB-NFS')).id], false), 1, 'NFS désactivée');
+reset role;
+select throws_ok($$update public.lab_tests set is_active = true where id = (pg_temp.lab('LB-NFS')).id$$, '22023', null,
+                 'le laboratoire ne repropose pas un examen dont la prestation est désactivée');
+select throws_ok($$update public.lab_tests set service_catalog_id = (pg_temp.svc('LB-HB')).id where id = (pg_temp.lab('LB-VS')).id$$, '22023', null,
+                 'ni un examen relié à une prestation sans prix');
+
+-- Article de soins désactivé : fixer son prix ne le réactive pas.
+set local role authenticated;
+select pg_temp.login(11);
+select lives_ok($$select public.set_pharmacy_product_price((select id from public.pharmacy_products where service_catalog_id is null order by code limit 1), 500)$$,
+                'prix d''un article de la pharmacie');
+reset role;
+create temp table article on commit drop as
+  select p.id as product_id, c.id, c.updated_at, c.family_code from public.pharmacy_products p join public.service_catalog c on c.id = p.service_catalog_id
+  where c.category = 'SUPPLIES' order by c.created_at desc limit 1;
+grant select on article to authenticated;
+select ok((select family_code in ('13-01', '13-06') from article), 'l''article est rangé avec la pharmacie');
+update public.service_catalog set is_active = false where id = (select id from article);
+set local role authenticated;
+select throws_ok($$select public.set_pharmacy_product_price((select product_id from article), 700, null,
+                     (select c.updated_at from public.service_catalog c where c.id = (select id from article)))$$, '22023', null,
+                 'fixer le prix d''un article désactivé est refusé');
+reset role;
+
 select * from finish();
 rollback;

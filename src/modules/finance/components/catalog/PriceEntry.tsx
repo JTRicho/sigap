@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
 import { formatFcfa, parseAmount } from '@/modules/cash/components/money'
@@ -14,47 +14,61 @@ const draftOf = (item: CatalogItem): Draft =>
 const inputClass = 'w-28 rounded-sm border border-slate-300 bg-white px-2 py-1.5 text-right font-mono text-slate-900 outline-none focus:border-(--mod) focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)]'
 
 /** Saisie des prix de toute une famille, enregistrée en une fois. Une ligne laissée vide reste « à fixer ». */
-export function PriceEntry({ title, items, onDone, onCancel }: {
+export function PriceEntry({ title, items, onDone, onCancel, onDirty }: {
   title: string
-  /** Relus après un refus : la nouvelle version sert au prochain essai, la saisie est gardée. */
   items: CatalogItem[]
   onDone: (text: string) => void
   onCancel: () => void
+  /** Vrai dès qu'il y a une saisie à ne pas perdre. */
+  onDirty: (dirty: boolean) => void
 }) {
   const save = useSaveServicePrices()
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
-  // Valeurs affichées à l'ouverture : seules les lignes que la personne a changées partent.
-  const [opened] = useState(() => new Map(items.map((i) => [i.id, i])))
+  // Seuls les champs que la personne a touchés ; les autres suivent la version de départ.
+  const [drafts, setDrafts] = useState<Record<string, Partial<Draft>>>({})
+  // Version de départ : une relecture en arrière-plan ne la change pas, la base signale alors le changement (40001).
+  const [base, setBase] = useState(() => new Map(items.map((i) => [i.id, i])))
+  const [conflict, setConflict] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const openedOf = (item: CatalogItem) => opened.get(item.id) ?? item
-  const valueOf = (item: CatalogItem) => drafts[item.id] ?? draftOf(openedOf(item))
-  const change = (item: CatalogItem, part: Partial<Draft>) =>
-    setDrafts((d) => ({ ...d, [item.id]: { ...(d[item.id] ?? draftOf(openedOf(item))), ...part } }))
+  // Refus 40001 : on repart de la version relue. Les champs non touchés prennent la valeur de l'autre personne.
+  const moved = items.filter((i) => base.has(i.id) && base.get(i.id)?.updated_at !== i.updated_at)
+  const [movedIds, setMovedIds] = useState<ReadonlySet<string>>(new Set())
+  if (conflict && moved.length > 0) {
+    setBase(new Map(items.map((i) => [i.id, i])))
+    setMovedIds(new Set([...movedIds, ...moved.map((i) => i.id)]))
+  }
+  const baseOf = (item: CatalogItem) => base.get(item.id) ?? item
+  const valueOf = (item: CatalogItem): Draft => ({ ...draftOf(baseOf(item)), ...drafts[item.id] })
+  const change = (item: CatalogItem, part: Partial<Draft>) => setDrafts((d) => ({ ...d, [item.id]: { ...d[item.id], ...part } }))
+  const dirty = Object.keys(drafts).length > 0
+  useEffect(() => {
+    onDirty(dirty)
+    return () => onDirty(false)
+  }, [dirty, onDirty])
 
   function submit(e: FormEvent) {
     e.preventDefault()
     const prices: ServicePriceInput[] = []
     for (const item of items) {
       const value = valueOf(item)
-      const before = draftOf(openedOf(item))
+      const before = draftOf(baseOf(item))
       if (value.unit === before.unit && value.insured === before.insured) continue
-      if (openedOf(item).price_to_set && !value.unit.trim() && !value.insured.trim()) continue
+      if (baseOf(item).price_to_set && !value.unit.trim() && !value.insured.trim()) continue
       const unitPrice = parseAmount(value.unit)
       // Prix assuré vide : le même que le prix non assuré.
       const insuredPrice = value.insured.trim() === '' ? unitPrice : parseAmount(value.insured)
       if (unitPrice === null || insuredPrice === null) return setProblem(`Prix de « ${item.name} » : écrivez des chiffres seulement, le prix non assuré est obligatoire.`)
-      prices.push({ id: item.id, unitPrice, insuredPrice, expectedUpdatedAt: item.updated_at })
+      prices.push({ id: item.id, unitPrice, insuredPrice, expectedUpdatedAt: baseOf(item).updated_at })
     }
     if (prices.length === 0) return setProblem('Aucun prix n’a changé.')
     setProblem(null)
+    setConflict(false)
     const free = prices.filter((p) => p.unitPrice === 0).length
     save
       .mutateAsync(prices)
       .then((n) => onDone(`${n === 1 ? '1 prix enregistré' : `${n} prix enregistrés`} dans « ${title} ».${free > 0 ? ` Attention : ${free === 1 ? '1 acte est gratuit' : `${free} actes sont gratuits`} (0 FCFA).` : ''}`))
-      .catch(() => undefined) // le refus s'affiche sous la liste
+      .catch((e: unknown) => setConflict(e instanceof ServiceError && e.code === '40001')) // le refus s'affiche sous la liste
   }
 
-  const conflict = save.error instanceof ServiceError && save.error.code === '40001'
   return (
     <form onSubmit={submit} noValidate aria-label={`Prix de la famille ${title}`} className="space-y-3 rounded-sm bg-[color-mix(in_oklab,var(--mod)_6%,white)] p-3">
       <table className="w-full text-left text-sm">
@@ -68,13 +82,12 @@ export function PriceEntry({ title, items, onDone, onCancel }: {
         <tbody>
           {items.map((item, i) => {
             const value = valueOf(item)
-            const changedMeanwhile = openedOf(item).updated_at !== item.updated_at
             return (
               <tr key={item.id}>
                 <td className="py-1 pr-3">
                   {item.name} <span className="font-mono text-xs text-slate-600">{item.code}</span>
                   {!item.is_active && <span className="text-xs text-slate-600"> (désactivée)</span>}
-                  {changedMeanwhile && (
+                  {movedIds.has(item.id) && (
                     <span className="block text-xs font-semibold text-amber-900">
                       Modifiée entre-temps : {item.price_to_set ? 'prix à fixer' : `${formatFcfa(item.unit_price)}, assuré ${formatFcfa(item.insured_price)}`}
                     </span>
@@ -96,7 +109,7 @@ export function PriceEntry({ title, items, onDone, onCancel }: {
       <p className="text-xs text-slate-600">Prix assuré vide : le même que le prix non assuré. Une ligne laissée vide reste « prix à fixer ». 0 rend l’acte gratuit.</p>
       {(problem ?? save.error) && (
         <p role="alert" className="text-sm text-red-800">
-          {problem ?? (conflict ? `${save.error?.message} Rien n’a été enregistré, votre saisie est gardée.` : save.error?.message)}
+          {problem ?? (conflict ? `${save.error?.message} Rien n’a été enregistré, votre saisie est gardée : vérifiez, puis enregistrez de nouveau.` : save.error?.message)}
         </p>
       )}
       <div className="flex gap-2">

@@ -28,7 +28,7 @@ export function ActivityDialog({ target, onClose, onDone }: { target: ActivityTa
   function confirm() {
     change
       .mutateAsync({ ids: items.map((i) => i.id), active })
-      .then((n) => onDone(kind === 'service'
+      .then((n) => onDone(n === 0 ? 'Rien à changer : c’était déjà fait.' : kind === 'service'
         ? `« ${label} » est ${active ? 'activée' : 'désactivée'}.`
         : `${count(n)} ${active ? (n > 1 ? 'activées' : 'activée') : n > 1 ? 'désactivées' : 'désactivée'} dans « ${label} ».`))
       .catch(() => undefined) // le refus s'affiche dans la fenêtre
@@ -37,7 +37,11 @@ export function ActivityDialog({ target, onClose, onDone }: { target: ActivityTa
   return (
     <Dialog title={kind === 'service' ? `${verb} « ${label} »` : `${verb} ${count(items.length)}`} color="finance" locked={change.isPending} onClose={onClose}>
       <div className="space-y-3 text-sm text-slate-800">
-        {kind !== 'service' && <p>Toutes les prestations {active ? 'désactivées' : 'proposées'} {WHERE[kind]}« {label} » sont concernées.</p>}
+        {kind !== 'service' && <p>
+          {active
+            ? <>Toutes les prestations désactivées {WHERE[kind]}« {label} » sont concernées, même celles désactivées il y a longtemps.</>
+            : <>Toutes les prestations actives {WHERE[kind]}« {label} » sont concernées, avec ou sans prix, même celles que la recherche ne montre pas.</>}
+        </p>}
         {active ? (
           <p>
             {kind === 'service' ? 'Elle sera de nouveau proposée' : 'Elles seront de nouveau proposées'}

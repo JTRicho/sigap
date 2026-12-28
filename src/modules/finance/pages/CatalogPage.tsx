@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -7,10 +7,9 @@ import type { CatalogItem } from '@/modules/cash/types'
 import { ActivityDialog, type ActivityTarget } from '../components/catalog/ActivityDialog'
 import { CatalogForm } from '../components/catalog/CatalogForm'
 import { buildTree, countStates, searchItems, type CatalogFilter } from '../components/catalog/catalogTree'
-import { ActivityButton, FamilySection } from '../components/catalog/FamilySection'
+import { ActivityButtons, FamilySection } from '../components/catalog/FamilySection'
 import { ChangeHistory } from '../components/ChangeHistory'
 import { FinanceTabs } from '../components/FinanceTabs'
-import { Notice } from '../components/Notice'
 import { useCatalogHistory, useFullCatalog, useServiceFamilies } from '../hooks/useFinance'
 
 const FILTERS: { value: CatalogFilter; label: string }[] = [
@@ -39,6 +38,17 @@ export function CatalogPage() {
   const [historyOf, setHistoryOf] = useState<CatalogItem | null>(null)
   const [target, setTarget] = useState<ActivityTarget | null>(null)
   const [notice, setNotice] = useState<{ text: string; seq: number } | null>(null)
+  // Une saisie commencée ne se perd pas en ouvrant une autre ligne ou une autre famille.
+  const [formDirty, setFormDirty] = useState(false)
+  const [entryDirty, setEntryDirty] = useState(false)
+  // Bouton qui a ouvert le formulaire ou l'historique : le clavier y revient à la fermeture.
+  const opener = useRef<HTMLElement | null>(null)
+  const historyBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!historyOf) return
+    historyBox.current?.scrollIntoView?.({ block: 'nearest' })
+    historyBox.current?.focus()
+  }, [historyOf])
   const history = useCatalogHistory(historyOf?.id ?? null)
 
   const { data } = catalog
@@ -60,10 +70,27 @@ export function CatalogPage() {
   const say = (text: string) => setNotice((n) => ({ text, seq: (n?.seq ?? 0) + 1 }))
   const itemsOf = (groupCode: string, familyCode?: string) =>
     (all.find((g) => g.code === groupCode)?.families ?? []).filter((f) => familyCode === undefined || f.code === familyCode).flatMap((f) => f.items)
+  const rememberOpener = () => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null }
+  function backToOpener() {
+    if (opener.current?.isConnected) opener.current.focus()
+    opener.current = null
+  }
   function edit(item: CatalogItem | 'new') {
+    if (formDirty) return say('Une modification est en cours en haut de la page : enregistrez-la ou fermez-la d’abord.')
+    rememberOpener()
     setNotice(null)
     setHistoryOf(null)
     setEditing(item)
+  }
+  function closeForm(text?: string) {
+    setEditing(null)
+    backToOpener()
+    if (text) say(text)
+  }
+  function enterPrices(familyCode: string) {
+    if (entryDirty) return say(`Des prix sont en cours de saisie dans « ${families.find((f) => f.code === entering)?.name ?? 'Sans famille'} » : enregistrez-les ou fermez cette saisie d’abord.`)
+    setNotice(null)
+    setEntering(familyCode)
   }
   function toggleGroup(code: string) {
     setOpen((o) => {
@@ -85,19 +112,21 @@ export function CatalogPage() {
             <Button variant="module" className="ml-auto" onClick={() => edit('new')}>Ajouter un acte</Button>
           )}
         </div>
-        <Notice text={notice?.text ?? null} seq={notice?.seq} />
         {editing !== null && !familyList.isPending && (
           <CatalogForm
             key={editing === 'new' ? 'new' : current?.id}
             item={editing === 'new' ? null : current}
             families={families}
-            onCancel={() => setEditing(null)}
-            onDone={(text) => { setEditing(null); say(text) }}
+            onCancel={() => closeForm()}
+            onDone={closeForm}
+            onDirty={setFormDirty}
           />
         )}
         {historyOf && (
-          <ChangeHistory title={`Historique des prix : ${historyOf.name}`} entries={history.data}
-            isPending={history.isPending} error={history.error} onClose={() => setHistoryOf(null)} />
+          <div ref={historyBox} tabIndex={-1} className="outline-none">
+            <ChangeHistory title={`Historique des prix : ${historyOf.name}`} entries={history.data}
+              isPending={history.isPending} error={history.error} onClose={() => { setHistoryOf(null); backToOpener() }} />
+          </div>
         )}
         {error ? (
           <p role="alert" className="text-red-800">{error.message}</p>
@@ -148,17 +177,18 @@ export function CatalogPage() {
                           </span>
                         </button>
                       </h2>
-                      {canActivity && group.code !== '' && <ActivityButton label={group.name} kind="group" items={items} onToggle={setTarget} />}
+                      {canActivity && group.code !== '' && <ActivityButtons label={group.name} kind="group" items={items} onToggle={setTarget} />}
                     </div>
                     <div id={bodyId} hidden={!isOpen} className="space-y-5 px-4 pt-1 pb-4">
                       {isOpen && group.families.map((family) => (
                         <FamilySection key={family.code} family={family} all={itemsOf(group.code, family.code)}
                           rights={{ prices: canPrices, activity: canActivity }}
                           entering={entering === family.code}
-                          onEnter={() => { setNotice(null); setEntering(family.code) }}
+                          onEnter={() => enterPrices(family.code)}
+                          onDirty={setEntryDirty}
                           onClosePrices={() => setEntering(null)}
                           onPricesSaved={(text) => { setEntering(null); say(text) }}
-                          onEdit={edit} onHistory={setHistoryOf} onToggle={setTarget} />
+                          onEdit={edit} onHistory={(item) => { rememberOpener(); setHistoryOf(item) }} onToggle={setTarget} />
                       ))}
                     </div>
                   </section>
@@ -167,6 +197,15 @@ export function CatalogPage() {
             </div>
           </>
         )}
+        {/* Message en bas de l'écran : la personne garde sa place dans la liste. */}
+        <div role="status" className="sticky bottom-3 z-10">
+          {notice && (
+            <div key={notice.seq} className="flex items-center gap-3 rounded-sm border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-950 shadow-md">
+              <p>{notice.text}</p>
+              <button type="button" className="ml-auto font-medium underline" onClick={() => setNotice(null)}>Fermer</button>
+            </div>
+          )}
+        </div>
       </div>
       {target && <ActivityDialog target={target} onClose={() => setTarget(null)} onDone={(text) => { setTarget(null); say(text) }} />}
     </ModulePage>

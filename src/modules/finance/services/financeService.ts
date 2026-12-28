@@ -1,4 +1,5 @@
 import { toServiceError } from '@/core/data/serviceError'
+import { readAll } from '@/core/data/readAll'
 import { getSupabase } from '@/core/supabase/client'
 import type { CashSession, CatalogItem, Invoice } from '@/modules/cash/types'
 import type { CareType, RoomType } from '@/modules/hospitalization/types'
@@ -90,13 +91,7 @@ export async function cancelInvoice(invoiceId: string, reason: string): Promise<
 
 /** Tout le catalogue, actes désactivés compris. */
 export async function listFullCatalog(): Promise<CatalogItem[]> {
-  const { data, error } = await getSupabase()
-    .from('service_catalog')
-    .select('*')
-    .order('category')
-    .order('name')
-  if (error) throw toServiceError(error)
-  return data
+  return readAll((from, to) => getSupabase().from('service_catalog').select('*').order('category').order('name').order('id').range(from, to))
 }
 
 export interface CatalogItemInput {
@@ -188,7 +183,10 @@ export async function listServiceUses(): Promise<Map<string, string>> {
     [visits, 'types de venue de l’accueil'],
   ] as const) {
     if (result.error) throw toServiceError(result.error)
-    for (const row of result.data) if (row.service_catalog_id) uses.set(row.service_catalog_id, use)
+    for (const row of result.data) if (row.service_catalog_id) {
+      const known = uses.get(row.service_catalog_id)
+      if (!known?.includes(use)) uses.set(row.service_catalog_id, known ? `${known}, ${use}` : use)
+    }
   }
   return uses
 }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const rpc = vi.fn()
 const order2 = vi.fn()
-const priced = vi.fn(() => ({ order: () => ({ order: order2 }) }))
+const priced = vi.fn(() => ({ order: () => ({ order: () => ({ order: () => ({ range: order2 }) }) }) }))
 const from = vi.fn(() => ({ select: () => ({ eq: () => ({ eq: priced }) }) }))
 vi.mock('@/core/supabase/client', () => ({ getSupabase: () => ({ rpc, from }) }))
 
