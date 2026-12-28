@@ -30,7 +30,7 @@ export const PRINT_LABELS: Record<PrintKind, string> = { ORIGINAL: 'Original', R
 
 export const documentPath = (id: string) => `/documents/${id}`
 /** origin : l'examen, le séjour ou la venue d'où l'on part, déjà choisi dans le formulaire. */
-export function newDocumentPath(patientId: string, origin: { consultation?: string; sejour?: string; venue?: string; remplace?: string; accouchement?: string; intervention?: string } = {}) {
+export function newDocumentPath(patientId: string, origin: { consultation?: string; sejour?: string; venue?: string; remplace?: string; accouchement?: string; intervention?: string; grossesse?: string } = {}) {
   const query = new URLSearchParams(Object.entries(origin).filter(([, v]) => v)).toString()
   return `/patients/${patientId}/documents/nouveau${query ? `?${query}` : ''}`
 }

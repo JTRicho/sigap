@@ -144,7 +144,7 @@ export function PregnancyPage() {
           <div className="ml-auto flex items-center gap-2">
             <HighRiskBadge high={p.risk_level === 'HIGH'} />
             <PregnancyBadge status={p.status as PregnancyStatus} />
-            {data.patient && ongoing && <IssueDocumentLink patientId={data.patient.id} />}
+            {data.patient && ongoing && <IssueDocumentLink patientId={data.patient.id} grossesse={p.id} />}
           </div>
         </div>
 

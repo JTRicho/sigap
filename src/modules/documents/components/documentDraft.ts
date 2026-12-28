@@ -7,14 +7,14 @@ import type { DocumentDraft, DocumentKind, DocumentSources, MedicalDocument } fr
 export const EMPTY_DRAFT: DocumentDraft = {
   kind: '', exam: '', admissionId: '', encounterId: '', stillPresent: '', body: '', diagnosisRequested: false, diagnosis: '', restFrom: '', restDays: '',
   extendsId: '', confirmLong: false, careFrom: '', careTo: '', diedAt: '', examinedAt: '', legalObstacle: '', replaceReason: '',
-  deliveryId: '', reportId: '', surgeryId: '', purpose: '', activity: '', conclusion: '', limits: '', returnOn: '', declared: '', occurredOn: '', incapacityDays: '',
+  deliveryId: '', reportId: '', surgeryId: '', purpose: '', activity: '', conclusion: '', limits: '', returnOn: '', declared: '', occurredOn: '', incapacityDays: '', requisition: '',
 }
 
 /** Examens faits par la personne connectée, du plus récent au plus ancien : on ne certifie pas l'examen d'un confrère. */
 export function examOptions(s: DocumentSources): { value: string; at: string; label: string }[] {
   return [
     ...(s.consultations ?? []).map((c) => ({ value: `consultation:${c.id}`, at: c.examined_at, label: `Votre consultation du ${formatFullDayTime(c.examined_at)}${c.draft ? ' (en cours)' : ''}` })),
-    ...(s.admissions ?? []).flatMap((a) => (a.examined_at ? [{ value: `sejour:${a.id}`, at: a.examined_at, label: `Votre visite du ${formatFullDayTime(a.examined_at)}, pendant le séjour` }] : [])),
+    ...(s.admissions ?? []).flatMap((a) => a.exams.map((at) => ({ value: `sejour:${a.id}|${at}`, at, label: `Votre visite du ${formatFullDayTime(at)}, pendant le séjour` }))),
     ...(s.antenatal_visits ?? []).map((v) => ({ value: `cpn:${v.id}`, at: v.examined_at, label: `Votre consultation prénatale du ${formatFullDayTime(v.examined_at)}` })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 }
@@ -32,8 +32,9 @@ export const LONG_REST_DAYS = 30
 export const canHaveDiagnosis = (kind: DocumentDraft['kind']) => kind === 'REST' || kind === 'HOSPITALIZATION' || kind === 'CARE'
 
 const NO_EXAM = 'Vous n’avez pas examiné ce patient : ni consultation, ni visite pendant un séjour.'
+const NO_PREGNANCY_EXAM = 'Vous n’avez pas examiné cette patiente : ni consultation, ni consultation prénatale.'
 const already = (rows: { number: string | null }[], replacing: boolean) =>
-  !replacing && rows.length > 0 && rows.every((r) => r.number) ? `Déjà délivré : ${rows[0].number}. Imprimez un duplicata, ou remplacez-le.` : null
+  !replacing && rows.length > 0 && rows.every((r) => r.number) ? `Déjà délivré : ${rows[0].number}. Imprimez un duplicata, ou remplacez-le si le dossier a été complété depuis.` : null
 
 export const signedConsultations = (s: DocumentSources) => (s.consultations ?? []).filter((c) => !c.draft)
 
@@ -57,7 +58,7 @@ export function unavailable(kind: DocumentKind, s: DocumentSources, deceased: bo
       if (deceased) return 'Patiente décédée.'
       if (!s.pregnancy) return 'Aucune grossesse en cours dans SIGAP.'
       if (!s.pregnancy.due_on) return 'Terme prévu non noté : complétez le dossier de grossesse.'
-      return noExam ? NO_EXAM : null
+      return noExam ? NO_PREGNANCY_EXAM : null
     case 'DELIVERY':
       return s.deliveries?.length ? already(s.deliveries.map((d) => ({ number: d.issued_number })), replacing) : 'Aucun accouchement enregistré.'
     case 'FITNESS':
@@ -82,7 +83,7 @@ type Origin = { consultation: string | null; sejour: string | null; venue: strin
 /** Départ du formulaire : l'examen d'où l'on vient, sinon le plus récent. */
 export function initialDraft(s: DocumentSources, origin: Origin, today: string): DocumentDraft {
   const exams = examOptions(s)
-  const from = exams.find((x) => (origin.consultation && x.value === `consultation:${origin.consultation}`) || (origin.sejour && x.value === `sejour:${origin.sejour}`))
+  const from = exams.find((x) => (origin.consultation && x.value === `consultation:${origin.consultation}`) || (origin.sejour && x.value.startsWith(`sejour:${origin.sejour}|`)))
   const deliveries = s.deliveries ?? []
   const surgeries = s.surgeries ?? []
   const reports = signedConsultations(s)
@@ -96,7 +97,6 @@ export function initialDraft(s: DocumentSources, origin: Origin, today: string):
     deliveryId: (deliveries.find((d) => d.id === origin.accouchement) ?? deliveries.find((d) => !d.issued_number) ?? deliveries[0])?.id ?? '',
     surgeryId: (surgeries.find((x) => x.id === origin.intervention) ?? surgeries.find((x) => !x.issued_number) ?? surgeries[0])?.id ?? '',
     reportId: (reports.find((c) => c.id === origin.consultation) ?? reports.find((c) => !c.report_number) ?? reports[0])?.id ?? '',
-    returnOn: today,
     restFrom: today,
     careFrom: lastCare,
     careTo: lastCare,
@@ -111,12 +111,12 @@ export function draftFrom(d: MedicalDocument, base: DocumentDraft): DocumentDraf
   return {
     ...base,
     kind: d.kind,
-    exam: !needsExam(d.kind) ? base.exam : d.consultation_id ? `consultation:${d.consultation_id}` : d.antenatal_visit_id ? `cpn:${d.antenatal_visit_id}` : d.admission_id ? `sejour:${d.admission_id}` : base.exam,
+    exam: !needsExam(d.kind) ? base.exam : d.consultation_id ? `consultation:${d.consultation_id}` : d.antenatal_visit_id ? `cpn:${d.antenatal_visit_id}` : d.admission_id ? `sejour:${d.admission_id}|${f.examined_at ?? ''}` : base.exam,
     admissionId: d.admission_id ?? base.admissionId,
     encounterId: d.encounter_id ?? base.encounterId,
     body: f.body ?? '',
     diagnosis: f.diagnosis ?? '',
-    diagnosisRequested: f.diagnosis !== undefined,
+    diagnosisRequested: f.diagnosis_requested ?? f.diagnosis !== undefined,
     restFrom: f.rest_from ?? base.restFrom,
     restDays: f.rest_days ? String(f.rest_days) : '',
     extendsId: d.extends_document_id ?? '',
@@ -136,6 +136,7 @@ export function draftFrom(d: MedicalDocument, base: DocumentDraft): DocumentDraf
     declared: f.declared ?? '',
     occurredOn: f.occurred_on ?? '',
     incapacityDays: f.incapacity_days === undefined ? '' : String(f.incapacity_days),
+    requisition: f.requisition ?? '',
   }
 }
 
@@ -181,13 +182,15 @@ export function draftProblem(d: DocumentDraft, replacing: boolean): string | nul
 /** Seules les réponses utiles au document choisi partent : un diagnostic décoché ne part jamais. */
 export function toIssueInput(d: DocumentDraft, patientId: string, replacesId: string | null): IssueInput {
   const kind = d.kind as DocumentKind
-  const [source, id] = d.exam.split(':')
+  const source = d.exam.split(':')[0]
+  const [id, visitedAt] = d.exam.slice(source.length + 1).split('|')
   return {
     p_patient_id: patientId,
     p_kind: kind,
     ...(needsExam(kind) && {
       p_consultation_id: source === 'consultation' ? id : undefined,
       p_admission_id: source === 'sejour' ? id : undefined,
+      p_examined_at: source === 'sejour' ? visitedAt || undefined : undefined,
       p_antenatal_visit_id: source === 'cpn' ? id : undefined,
     }),
     ...(kind === 'GENERAL' && { p_body: d.body }),
@@ -201,7 +204,7 @@ export function toIssueInput(d: DocumentDraft, patientId: string, replacesId: st
       p_died_at: toTimestamp(d.diedAt), p_examined_at: toTimestamp(d.examinedAt), p_legal_obstacle: d.legalObstacle === 'oui',
     }),
     ...(kind === 'DELIVERY' && { p_delivery_id: d.deliveryId }),
-    ...(kind === 'MEDICAL_REPORT' && { p_consultation_id: d.reportId }),
+    ...(kind === 'MEDICAL_REPORT' && { p_consultation_id: d.reportId, p_diagnosis_requested: d.diagnosisRequested }),
     ...(kind === 'OPERATIVE_REPORT' && { p_surgery_id: d.surgeryId }),
     ...(kind === 'FITNESS' && {
       p_details: { purpose: d.purpose, activity: d.activity, conclusion: d.conclusion, limits: d.conclusion === 'LIMITED' ? d.limits : null },
@@ -212,6 +215,7 @@ export function toIssueInput(d: DocumentDraft, patientId: string, replacesId: st
       p_details: {
         declared: d.declared, incapacity_days: d.incapacityDays === '' ? null : Number(d.incapacityDays),
         ...(kind === 'WORK_ACCIDENT' && { occurred_on: d.occurredOn }),
+        ...(kind === 'INJURY' && { requisition: d.requisition.trim() || null }),
       },
     }),
     ...(canHaveDiagnosis(kind) && d.diagnosisRequested && { p_diagnosis: d.diagnosis, p_diagnosis_requested: true }),

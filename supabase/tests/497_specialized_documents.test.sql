@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(51);
+select plan(65);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -50,16 +50,18 @@ do $$
 declare
   n text;
   v_enc uuid;
+  v_n int := 0;
 begin
-  foreach n in array array['ZMERE', 'ZACC', 'ZOPERE', 'ZVIEUX', 'ZMORT'] loop
+  foreach n in array array['ZMERE', 'ZACC', 'ZERREUR', 'ZTOT', 'ZOPERE', 'ZVIEUX', 'ZMORT'] loop
     insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
-    values (pg_temp.org(), pg_temp.fac(), n, 'Test', case when n in ('ZMERE', 'ZACC') then 'F' else 'M' end, '1995-01-01');
+    values (pg_temp.org(), pg_temp.fac(), n, 'Test', case when n in ('ZMERE', 'ZACC', 'ZERREUR', 'ZTOT') then 'F' else 'M' end, '1995-01-01');
   end loop;
   -- Faits du dossier posés directement : les parcours eux-mêmes sont testés ailleurs.
   set local session_replication_role = replica;
-  foreach n in array array['ZMERE', 'ZOPERE', 'ZVIEUX', 'ZMORT'] loop
+  foreach n in array array['ZMERE', 'ZERREUR', 'ZTOT', 'ZOPERE', 'ZVIEUX', 'ZMORT'] loop
+    v_n := v_n + 1;
     insert into public.encounters (organization_id, facility_id, patient_id, encounter_number, daily_number, arrived_at, arrival_date)
-    values (pg_temp.org(), pg_temp.fac(), pg_temp.pid(n), 'T-' || n, 9000 + ascii(right(n, 1)) + ascii(substr(n, 2, 1)), now() - interval '1 hour', pg_temp.today()) returning id into v_enc;
+    values (pg_temp.org(), pg_temp.fac(), pg_temp.pid(n), 'T-' || n, 9000 + v_n, now() - interval '1 hour', pg_temp.today()) returning id into v_enc;
     insert into public.consultations (organization_id, facility_id, patient_id, encounter_id, consultation_number, doctor_id, consultation_date,
                                       reason, clinical_notes, treatment_plan, status, signed_at, signed_by)
     values (pg_temp.org(), pg_temp.fac(), pg_temp.pid(n), v_enc, 'T-' || n, pg_temp.usr(5), now() - case when n = 'ZVIEUX' then interval '40 days' else interval '1 minute' end,
@@ -74,6 +76,16 @@ begin
   from public.surgical_procedures p where p.code = 'APPEND';
   insert into public.operative_reports (organization_id, facility_id, surgery_id, surgeon_id, procedure_performed, technique, status, signed_at, signed_by)
   values (pg_temp.org(), pg_temp.fac(), (pg_temp.surg('ZOPERE')).id, pg_temp.usr(6), 'Appendicectomie', 'Voie de McBurney', 'SIGNED', now(), pg_temp.usr(6));
+  -- Séjour : coups vus il y a trois jours, dernière visite aujourd'hui.
+  insert into public.admissions (organization_id, facility_id, patient_id, admission_number, admission_type, service_id, attending_doctor_id, reason,
+                                 requested_by, admitted_at, admitted_by, status)
+  values (pg_temp.org(), pg_temp.fac(), pg_temp.pid('ZOPERE'), 'T-SEJ', 'URGENT', (select id from public.services limit 1), pg_temp.usr(5), 'Chute',
+          pg_temp.usr(5), now() - interval '4 days', pg_temp.usr(5), 'ADMITTED');
+  insert into public.inpatient_visits (organization_id, facility_id, admission_id, visited_at, doctor_id, observations)
+  select pg_temp.org(), pg_temp.fac(), a.id, now() - x.d, pg_temp.usr(5), 'Vu' from public.admissions a, (values (interval '3 days'), (interval '2 minutes')) x(d)
+  where a.admission_number = 'T-SEJ';
+  insert into public.consultation_diagnoses (organization_id, facility_id, consultation_id, free_text, position, diagnosis_type)
+  values (pg_temp.org(), pg_temp.fac(), (pg_temp.con('ZOPERE')).id, 'Paludisme', 1, 'PRIMARY');
   update public.patients set status = 'DECEASED' where last_name = 'ZMORT';
   set local session_replication_role = origin;
   for n in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = pg_my_temp_schema() loop
@@ -104,8 +116,18 @@ select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZMERE'), 'R
   p_rest_from => pg_temp.today(), p_rest_days => 3)$$, '42501', null, 'la sage-femme ne signe pas d''arrêt de travail');
 select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZMERE'), 'INJURY', gen_random_uuid(), p_antenatal_visit_id => (pg_temp.cpn('ZMERE')).id)$$,
   '42501', null, '… ni de constatation');
-select throws_ok($$select public.close_pregnancy((pg_temp.preg('ZMERE')).id, 'CANCELLED', null, 'Erreur')$$, '22023', null,
+select public.admit_for_delivery(pg_temp.pid('ZERREUR'), pg_temp.fac(), p_lmp_date => pg_temp.today() - 270);
+select pg_temp.login(5);
+select lives_ok($$select pg_temp.give('ZERREUR', 'PREGNANCY')$$, 'grossesse ouverte à l''admission : le médecin la certifie');
+select pg_temp.login(8);
+select throws_ok($$select public.cancel_delivery_admission((pg_temp.deliv('ZERREUR')).id, 'ERROR', 'Mauvaise patiente')$$, '22023',
+  'Le document ' || (pg_temp.doc('ZERREUR', 'PREGNANCY')).document_number || ' s''appuie sur cette page du dossier : annulez-le d''abord.',
   'une grossesse citée par un certificat ne s''annule pas');
+select public.register_pregnancy(pg_temp.pid('ZTOT'), pg_temp.fac(), pg_temp.today() - 20, null, 1, 0);
+select pg_temp.login(5);
+select throws_ok($$select pg_temp.give('ZTOT', 'PREGNANCY')$$, '22023', 'Cet examen ne correspond pas à la grossesse en cours : choisissez-en un autre, ou vérifiez le terme prévu.',
+  'trop tôt pour certifier une grossesse');
+select pg_temp.login(8);
 select pg_temp.login(10);
 select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZMERE'), 'PREGNANCY', gen_random_uuid(), p_antenatal_visit_id => (pg_temp.cpn('ZMERE')).id)$$,
   '22023', 'Un certificat s''appuie sur une consultation prénatale que vous avez faite.', 'personne ne certifie l''examen d''un confrère');
@@ -113,6 +135,9 @@ select pg_temp.login(5);
 select lives_ok($$select pg_temp.give('ZMERE', 'PREGNANCY')$$, 'le médecin s''appuie sur sa consultation');
 select pg_temp.login(2);
 select is((select array_agg(distinct d.kind) from public.patient_documents(pg_temp.pid('ZMERE')) d), array['OTHER'], 'l''accueil ne lit pas qu''il s''agit d''une grossesse');
+select is((select count(d.signer_name) from public.patient_documents(pg_temp.pid('ZMERE')) d), 0::bigint, '… ni qu''une sage-femme a signé');
+select pg_temp.login(16);
+select is((select count(*) from public.medical_documents where patient_id = pg_temp.pid('ZMERE')), 0::bigint, 'l''infirmier, sans accès à la maternité, ne lit pas ces certificats');
 select throws_ok($$select pg_temp.give('ZMERE', 'PREGNANCY')$$, '42501', null, '… et n''en délivre pas');
 select pg_temp.login(8);
 select is((select array_agg(distinct d.kind) from public.patient_documents(pg_temp.pid('ZMERE')) d), array['PREGNANCY'], 'la sage-femme, si');
@@ -145,6 +170,7 @@ select lives_ok($$select pg_temp.give('ZOPERE', 'WORK_RETURN', jsonb_build_objec
 select is(pg_temp.facts('ZOPERE', 'WORK_RETURN') ->> 'return_on', (pg_temp.today() + 2)::text, 'la date de reprise s''écrit');
 select throws_ok($$select pg_temp.give('ZOPERE', 'WORK_RETURN', jsonb_build_object('return_on', pg_temp.today() - 3))$$, '22023', null, 'pas de reprise avant l''examen');
 select throws_ok($$select pg_temp.give('ZOPERE', 'WORK_RETURN', '{"return_on":"2026-99-99"}')$$, '22023', null, 'une date mal écrite est refusée');
+select throws_ok($$select pg_temp.give('ZOPERE', 'WORK_RETURN', '{"return_on":"2026-12"}')$$, '22023', 'Date incorrecte.', '… une date incomplète aussi');
 
 -- Constatation et accident du travail ----------------------------------------------
 select lives_ok($$select pg_temp.give('ZOPERE', 'INJURY', '{"declared":"Coup de poing reçu hier","incapacity_days":5}', 'Hématome de 3 cm, joue gauche')$$, 'certificat de constatation');
@@ -155,9 +181,24 @@ select throws_ok($$select pg_temp.give('ZOPERE', 'WORK_ACCIDENT', '{"declared":"
 select throws_ok($$select pg_temp.give('ZOPERE', 'WORK_ACCIDENT', jsonb_build_object('declared', 'Chute', 'occurred_on', pg_temp.today() + 1), 'Plaie')$$, '22023', null, '… et ne suit pas l''examen');
 select lives_ok($$select pg_temp.give('ZOPERE', 'WORK_ACCIDENT', jsonb_build_object('declared', 'Chute', 'occurred_on', pg_temp.today()), 'Plaie')$$, 'certificat d''accident du travail');
 
+select throws_ok($$select pg_temp.give('ZOPERE', 'WORK_ACCIDENT', '{"declared":"Chute","occurred_on":"0012-05-20"}', 'Plaie')$$, '22023', null, 'une année mal tapée est refusée');
+select lives_ok($$select pg_temp.give('ZOPERE', 'INJURY', '{"declared":"Coup","requisition":"Commissariat, PV 12"}', 'Hématome')$$, 'constatation sur réquisition');
+select is(pg_temp.facts('ZOPERE', 'INJURY') ->> 'requisition', 'Commissariat, PV 12', '… l''autorité s''écrit');
+select is(jsonb_array_length(public.document_sources(pg_temp.pid('ZOPERE')) -> 'admissions' -> 0 -> 'exams'), 2, 'chaque visite du séjour est proposée');
+create function pg_temp.stay(p_at timestamptz) returns public.medical_documents language sql as $$
+  select public.issue_medical_document(pg_temp.pid('ZOPERE'), 'INJURY', gen_random_uuid(), p_admission_id => (select id from public.admissions where admission_number = 'T-SEJ'),
+    p_examined_at => p_at, p_body => 'Hématome', p_details => '{"declared":"Coup"}')
+$$;
+select lives_ok($$select pg_temp.stay(now() - interval '3 days')$$, 'le médecin choisit la visite où il a vu les coups');
+select is((pg_temp.facts('ZOPERE', 'INJURY') ->> 'examined_at')::timestamptz, now() - interval '3 days', '… et c''est elle que dit le certificat');
+select throws_ok($$select pg_temp.stay(now() - interval '1 day')$$, '22023', 'Choisissez une visite que vous avez notée pendant ce séjour.', 'une visite qui n''existe pas est refusée');
+
 -- Comptes rendus -------------------------------------------------------------------
 select lives_ok($$select pg_temp.give('ZOPERE', 'MEDICAL_REPORT')$$, 'le médecin délivre le compte rendu de sa consultation signée');
-select is(jsonb_path_query_array(pg_temp.facts('ZOPERE', 'MEDICAL_REPORT'), '$.sections[*].title'), '["Motif", "Examen"]', 'seules les rubriques remplies s''impriment');
+select is(jsonb_path_query_array(pg_temp.facts('ZOPERE', 'MEDICAL_REPORT'), '$.sections[*].title'), '["Motif", "Examen"]', 'seules les rubriques remplies s''impriment, sans le diagnostic');
+select ok(jsonb_path_query_array((public.issue_medical_document(pg_temp.pid('ZOPERE'), 'MEDICAL_REPORT', gen_random_uuid(), true, (pg_temp.con('ZOPERE')).id, p_diagnosis_requested => true,
+  p_replaces_id => (pg_temp.doc('ZOPERE', 'MEDICAL_REPORT')).id, p_replace_reason => 'Diagnostic demandé')).content,
+  '$.facts.sections[*].text') ? 'Paludisme', 'le diagnostic s''écrit si le patient le demande');
 select public.add_consultation_addendum((pg_temp.con('ZOPERE')).id, 'Résultat reçu');
 select throws_ok($$select pg_temp.give('ZOPERE', 'MEDICAL_REPORT')$$, '22023', null, 'un seul compte rendu valable par consultation');
 select lives_ok($$select pg_temp.give('ZOPERE', 'MEDICAL_REPORT', p_replaces => (pg_temp.doc('ZOPERE', 'MEDICAL_REPORT')).id)$$, 'après un avenant, on le remplace');
@@ -165,6 +206,9 @@ select is(pg_temp.facts('ZOPERE', 'MEDICAL_REPORT') -> 'addenda' -> 0 ->> 'text'
 select throws_ok($$select pg_temp.report('ZOPERE')$$, '22023', 'Choisissez une intervention dont vous avez signé le compte rendu.', 'le compte rendu opératoire est délivré par son auteur');
 select pg_temp.login(6);
 select lives_ok($$select pg_temp.report('ZOPERE')$$, '… le chirurgien qui l''a signé');
+select pg_temp.login(16);
+select is((select array_agg(distinct kind order by kind) from public.medical_documents where patient_id = pg_temp.pid('ZOPERE') and kind like '%REPORT'), array['MEDICAL_REPORT']::varchar[], 'l''infirmier lit la consultation, pas le bloc');
+select pg_temp.login(6);
 select is(pg_temp.facts('ZOPERE', 'OPERATIVE_REPORT') -> 'sections' -> 0 ->> 'text', 'Appendicectomie', 'son contenu est celui du bloc');
 select throws_ok($$select pg_temp.give('ZOPERE', 'MEDICAL_REPORT')$$, '22023', null, 'personne ne délivre le compte rendu d''un confrère');
 

@@ -34,8 +34,8 @@ function Editor({ patient, sources, replaces }: { patient: Patient; sources: Doc
       const old = draftFrom(replaces, base)
       return examOptions(sources).some((x) => x.value === old.exam) ? old : { ...old, exam: '' }
     }
-    // Parti d'un accouchement ou d'une intervention : le document est déjà choisi, s'il est possible.
-    const kind = search.get('accouchement') ? 'DELIVERY' : search.get('intervention') ? 'OPERATIVE_REPORT' : null
+    // Parti d'une grossesse, d'un accouchement ou d'une intervention : le document est déjà choisi, s'il est possible.
+    const kind = search.get('accouchement') ? 'DELIVERY' : search.get('grossesse') ? 'PREGNANCY' : search.get('intervention') ? 'OPERATIVE_REPORT' : null
     if (kind && permissions.includes(issuePermission(kind)) && !unavailable(kind, sources, deceased, false)) return { ...base, kind }
     return canMedical || permissions.includes('document.issue_maternity') ? base : { ...base, kind: 'PRESENCE' }
   })
@@ -50,6 +50,7 @@ function Editor({ patient, sources, replaces }: { patient: Patient; sources: Doc
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
+  const formRef = useRef<HTMLDivElement>(null)
   const reviewRef = useRef<HTMLParagraphElement>(null)
   useEffect(() => { if (ready) reviewRef.current?.focus() }, [ready])
   const today = todayIso()
@@ -63,6 +64,11 @@ function Editor({ patient, sources, replaces }: { patient: Patient; sources: Doc
     setDirty(true)
     setProblem(null)
     preview.reset()
+  }
+
+  /** Choix à la souris ou au doigt : les champs, sous la liste, viennent à l'écran. Au clavier, la liste ne bouge pas. */
+  function showForm() {
+    requestAnimationFrame(() => formRef.current?.scrollIntoView?.({ block: 'nearest' }))
   }
 
   function review() {
@@ -141,8 +147,9 @@ function Editor({ patient, sources, replaces }: { patient: Patient; sources: Doc
                   {kinds.filter((k) => k.group === group).map((k) => {
                     const reason = unavailable(k.kind, sources, deceased, !!replaces)
                     return (
-                      <label key={k.kind} className={`flex items-start gap-2 rounded-sm border p-3 ${draft.kind === k.kind ? 'border-(--mod) bg-[color-mix(in_oklab,var(--mod)_6%,white)]' : 'border-slate-200'} ${reason ? 'text-slate-500' : 'cursor-pointer'}`}>
-                        <input type="radio" name="kind" className="mt-1 size-4 accent-(--mod)" disabled={reason !== null} checked={draft.kind === k.kind} onChange={() => set({ kind: k.kind })} />
+                      <label key={k.kind} className={`flex items-start gap-2 rounded-sm border p-3 ${draft.kind === k.kind ? 'border-(--mod) bg-[color-mix(in_oklab,var(--mod)_6%,white)]' : 'border-slate-200'} ${reason ? 'text-slate-600' : 'cursor-pointer'}`}>
+                        <input type="radio" name="kind" className="mt-1 size-4 accent-(--mod)" disabled={reason !== null} checked={draft.kind === k.kind} onChange={() => set({ kind: k.kind })}
+                          onClick={(e) => { if (e.detail > 0) showForm() }} />
                         <span>
                           <span className="block font-semibold">{k.label}</span>
                           <span className="block text-sm">{reason ?? k.help}</span>
@@ -155,7 +162,7 @@ function Editor({ patient, sources, replaces }: { patient: Patient; sources: Doc
             ))}
           </div>
         </fieldset>
-        {draft.kind && !blocked && <DocumentForm draft={draft} sources={sources} deceased={deceased} set={set} />}
+        <div ref={formRef}>{draft.kind && !blocked && <DocumentForm draft={draft} sources={sources} deceased={deceased} set={set} />}</div>
         {replaces && <TextField label="Motif du remplacement" maxLength={300} value={draft.replaceReason} onChange={(e) => set({ replaceReason: e.target.value })} />}
       </fieldset>
       {message && <p role="alert" className="rounded-sm border border-red-200 bg-red-50 p-3 text-sm text-red-900">{message}</p>}

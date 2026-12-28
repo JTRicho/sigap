@@ -84,11 +84,13 @@ describe('règles du formulaire', () => {
   it('part de l’examen d’où l’on vient, sinon du plus récent', () => {
     const none = { consultation: null, sejour: null, venue: null }
     const s = { ...SOURCES, admissions: [
-      { id: 's1', admitted_at: '2026-12-28T09:00:00Z', discharged_at: null, examined_at: '2026-12-28T10:00:00Z', service: null },
-      { id: 's2', admitted_at: '2026-12-28T11:00:00Z', discharged_at: null, examined_at: null, service: null }] }
-    expect(initialDraft(s, none, '2026-12-28').exam).toBe('sejour:s1')
+      { id: 's1', admitted_at: '2026-12-28T09:00:00Z', discharged_at: null, exams: ['2026-12-28T10:00:00Z', '2026-12-28T09:30:00Z'], service: null },
+      { id: 's2', admitted_at: '2026-12-28T11:00:00Z', discharged_at: null, exams: [], service: null }] }
+    expect(initialDraft(s, none, '2026-12-28').exam).toBe('sejour:s1|2026-12-28T10:00:00Z')
     expect(initialDraft(s, { ...none, consultation: 'c1' }, '2026-12-28').exam).toBe('consultation:c1')
-    expect(initialDraft(s, { ...none, consultation: 'autre' }, '2026-12-28').exam).toBe('sejour:s1')
+    expect(initialDraft(s, { ...none, consultation: 'autre' }, '2026-12-28').exam).toBe('sejour:s1|2026-12-28T10:00:00Z')
+    // La visite choisie part avec son heure : le certificat ne dit pas une autre date.
+    expect(toIssueInput({ ...EMPTY_DRAFT, kind: 'INJURY', exam: 'sejour:s1|2026-12-28T09:30:00Z' }, 'p1', null)).toMatchObject({ p_admission_id: 's1', p_examined_at: '2026-12-28T09:30:00Z' })
   })
 
   it('compte le premier jour dans le repos et demande de confirmer plus de 30 jours', () => {
@@ -266,7 +268,7 @@ describe('documents spécialisés', () => {
     ...SOURCES,
     consultations: [{ id: 'c1', examined_at: '2026-12-28T08:00:00Z', draft: true, report_number: null }, { id: 'c0', examined_at: '2026-12-20T08:00:00Z', draft: false, report_number: null }],
     antenatal_visits: [{ id: 'v1', examined_at: '2026-12-28T10:00:00Z' }], pregnancy: { number: 'GRO-1', due_on: '2027-07-23' },
-    deliveries: [{ id: 'a1', number: 'ACC-1', delivered_at: '2026-01-02T08:00:00Z', issued_number: 'DOC-9' }], surgeries: [],
+    deliveries: [{ id: 'a1', number: 'ACC-1', delivered_at: '2026-01-02T08:00:00Z', has_addenda: true, issued_number: 'DOC-9' }], surgeries: [],
   }
   const draft = (change: Partial<typeof EMPTY_DRAFT>) => ({ ...initialDraft(FULL, none, '2026-12-28'), ...change })
 
@@ -293,6 +295,18 @@ describe('documents spécialisés', () => {
     const d = draft({ kind: 'WORK_ACCIDENT', declared: 'Chute', body: 'Plaie' })
     expect(draftProblem(d, false)).toBe('Indiquez la date de l’accident.')
     expect(toIssueInput({ ...d, occurredOn: '2026-12-27' }, 'p1', null)).toMatchObject({ p_body: 'Plaie', p_details: { declared: 'Chute', incapacity_days: null, occurred_on: '2026-12-27' } })
+  })
+  it('n’écrit le diagnostic d’un compte rendu que si le patient le demande', () => {
+    expect(toIssueInput(draft({ kind: 'MEDICAL_REPORT' }), 'p1', null).p_diagnosis_requested).toBe(false)
+    expect(toIssueInput(draft({ kind: 'MEDICAL_REPORT', diagnosisRequested: true }), 'p1', null).p_diagnosis_requested).toBe(true)
+  })
+  it('imprime une réquisition et une incapacité non évaluée', async () => {
+    service.getDocument.mockResolvedValue({ document: { ...DOC, kind: 'INJURY', content: { ...DOC.content, facts: {
+      examined_at: '2026-12-28T08:00:00Z', declared: 'Coup', body: 'Hématome', requisition: 'Commissariat, PV 12' } } }, prints: [], replacedBy: null })
+    open('/documents/d1', MEDECIN)
+    expect(await screen.findByText('non évaluée à ce jour')).toBeInTheDocument()
+    expect(screen.getByText(/sur réquisition \(Commissariat, PV 12\)/)).toBeInTheDocument()
+    expect(screen.queryByText(/remis en main propre/)).not.toBeInTheDocument()
   })
   it('écrit la naissance et l’âge de la grossesse en toutes lettres', () => {
     expect(pregnancyAge(73)).toBe('10 semaines d’aménorrhée et 3 jours')

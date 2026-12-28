@@ -27,6 +27,39 @@ create unique index medical_documents_one_delivery on public.medical_documents (
 create unique index medical_documents_one_medical_report on public.medical_documents (consultation_id) where kind = 'MEDICAL_REPORT' and status = 'ISSUED';
 create unique index medical_documents_one_operative_report on public.medical_documents (surgery_id) where kind = 'OPERATIVE_REPORT' and status = 'ISSUED';
 
+-- Un document tiré d'un module ne se lit que par qui lit ce module ; le médecin-chef lit tout.
+create or replace function app.can_read_document(p_kind text, p_facility_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when p_kind = 'PRESENCE' and app.has_permission('document.issue_presence', p_facility_id) then true
+    when not app.has_permission('document.view', p_facility_id) then false
+    when app.has_permission('document.cancel_any', p_facility_id) then true
+    when p_kind in ('PREGNANCY', 'DELIVERY') then app.has_permission('maternity.view', p_facility_id)
+    when p_kind = 'OPERATIVE_REPORT' then app.has_permission('surgery.view', p_facility_id)
+    when p_kind in ('MEDICAL_REPORT', 'INJURY', 'WORK_ACCIDENT', 'FITNESS', 'WORK_RETURN') then app.has_permission('consultation.view', p_facility_id)
+    else true end
+$$;
+
+-- Tous les examens faits par le signataire pendant un séjour : il choisit celui qu'il certifie.
+create function app.own_stay_exams(p_admission_id uuid)
+returns setof timestamptz
+language sql
+stable
+set search_path = ''
+as $$
+  select v.visited_at from public.inpatient_visits v
+  where v.admission_id = p_admission_id and v.doctor_id = auth.uid() and v.status = 'RECORDED'
+  union
+  select d.signed_at from public.discharges d
+  where d.admission_id = p_admission_id and d.doctor_id = auth.uid() and d.status = 'SIGNED'
+$$;
+revoke all on function app.own_stay_exams(uuid) from public, anon, authenticated;
+
 -- Date envoyée par le formulaire : vide si elle manque, refusée si elle est mal écrite.
 create function app.document_day(p_details jsonb, p_key text)
 returns date
@@ -37,7 +70,10 @@ as $$
 declare
   v_text text := app.json_text(p_details, p_key, 10, 'Date');
 begin
-  return case when v_text is null then null else to_date(v_text, 'YYYY-MM-DD') end;
+  if v_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+    raise exception 'Date incorrecte.' using errcode = '22023';
+  end if;
+  return to_date(v_text, 'YYYY-MM-DD');
 exception when datetime_field_overflow or invalid_datetime_format then
   raise exception 'Date incorrecte.' using errcode = '22023';
 end;
@@ -87,10 +123,10 @@ begin
           'report_number', (select m.document_number from public.medical_documents m where m.consultation_id = c.id and m.kind = 'MEDICAL_REPORT' and m.status = 'ISSUED')) order by c.consultation_date desc)
       from (select * from public.consultations c where c.patient_id = p_patient_id and c.status in ('DRAFT', 'SIGNED')
               and c.doctor_id = auth.uid() and app.has_permission('document.issue_medical', c.facility_id)
-            order by c.consultation_date desc limit 20) c), '[]') end,
+            order by c.consultation_date desc limit 100) c), '[]') end,
     'admissions', case when v_medical then coalesce((
       select jsonb_agg(jsonb_build_object('id', a.id, 'admitted_at', a.admitted_at, 'discharged_at', a.discharged_at,
-                                          'examined_at', app.own_stay_exam(a.id),
+                                          'exams', coalesce((select jsonb_agg(e order by e desc) from app.own_stay_exams(a.id) e), '[]'),
                                           'service', (select s.name from public.services s where s.id = a.service_id)) order by a.admitted_at desc)
       from (select * from public.admissions a where a.patient_id = p_patient_id and a.admitted_at is not null and a.status <> 'CANCELLED'
               and app.has_permission('document.issue_medical', a.facility_id) order by a.admitted_at desc limit 20) a), '[]') end,
@@ -111,6 +147,7 @@ begin
       from public.pregnancies g where g.patient_id = p_patient_id and g.status = 'ONGOING' limit 1) end,
     'deliveries', case when v_maternity then coalesce((
       select jsonb_agg(jsonb_build_object('id', d.id, 'number', d.delivery_number, 'delivered_at', d.delivered_at,
+        'has_addenda', exists (select 1 from public.maternity_addenda a where a.pregnancy_id = d.pregnancy_id and a.document in ('DELIVERY', 'NEWBORN')),
         'issued_number', (select m.document_number from public.medical_documents m where m.delivery_id = d.id and m.kind = 'DELIVERY' and m.status = 'ISSUED'))
         order by d.delivered_at desc)
       from public.deliveries d where d.patient_id = p_patient_id and d.status in ('DELIVERED', 'CLOSED')
@@ -253,16 +290,18 @@ begin
         raise exception 'Un certificat s''appuie sur une consultation prénatale que vous avez faite.' using errcode = '22023';
       end if;
     else
-      select a.facility_id, app.own_stay_exam(a.id) into v_facility, v_exam from public.admissions a
+      select a.facility_id, x.at into v_facility, v_exam from public.admissions a
+      left join lateral (select e as at from app.own_stay_exams(a.id) e where p_examined_at is null or e = p_examined_at order by e desc limit 1) x on true
       where a.id = p_admission_id and a.patient_id = p_patient_id and a.admitted_at is not null and a.status <> 'CANCELLED';
       if v_facility is not null and v_exam is null then
-        raise exception 'Vous n''avez noté aucune visite pendant ce séjour : notez-la d''abord.' using errcode = '22023';
+        raise exception '%', case when p_examined_at is null then 'Vous n''avez noté aucune visite pendant ce séjour : notez-la d''abord.'
+          else 'Choisissez une visite que vous avez notée pendant ce séjour.' end using errcode = '22023';
       end if;
     end if;
     if v_facility is null then
       raise exception 'Cet examen est introuvable pour ce patient.' using errcode = '22023';
     end if;
-    v_facts := jsonb_build_object('examined_on', (v_exam at time zone v_tz)::date);
+    v_facts := jsonb_build_object('examined_on', (v_exam at time zone v_tz)::date, 'examined_at', v_exam);
   end if;
 
   if p_kind = 'GENERAL' then
@@ -386,7 +425,11 @@ begin
     end if;
     v_facts := v_facts || jsonb_build_object('due_on', v_pregnancy.expected_due_date, 'due_is_estimated', v_pregnancy.due_date_is_estimated,
       'gestational_days', 280 - (v_pregnancy.expected_due_date - (v_exam at time zone v_tz)::date));
-    if (v_facts ->> 'gestational_days')::integer not between 1 and 315 then
+    -- Un examen ancien ou fait trop tôt ne dit rien de la grossesse d'aujourd'hui.
+    if (v_exam at time zone v_tz)::date < v_today - 30 then
+      raise exception 'Cet examen date de plus de 30 jours : revoyez la patiente avant de certifier la grossesse.' using errcode = '22023';
+    end if;
+    if (v_facts ->> 'gestational_days')::integer not between 35 and 315 then
       raise exception 'Cet examen ne correspond pas à la grossesse en cours : choisissez-en un autre, ou vérifiez le terme prévu.' using errcode = '22023';
     end if;
 
@@ -431,7 +474,7 @@ begin
       if (v_conclusion = 'LIMITED') <> (v_limits is not null) then
         raise exception 'Les réserves s''écrivent seulement pour une aptitude avec réserves.' using errcode = '22023';
       end if;
-      v_facts := v_facts || jsonb_strip_nulls(jsonb_build_object('purpose', v_details ->> 'purpose',
+      v_facts := v_facts || jsonb_strip_nulls(jsonb_build_object('purpose', app.json_text(v_details, 'purpose', 20, 'Type d''aptitude'),
         'activity', app.json_text(v_details, 'activity', 200, 'Activité'), 'conclusion', v_conclusion, 'limits', v_limits));
     end if;
 
@@ -450,13 +493,14 @@ begin
     v_incapacity := (v_details ->> 'incapacity_days')::integer;
     if p_kind = 'WORK_ACCIDENT' then
       v_day := app.document_day(v_details, 'occurred_on');
-      if v_day is null or v_day > (v_exam at time zone v_tz)::date then
-        raise exception 'Indiquez la date de l''accident : elle ne suit pas l''examen.' using errcode = '22023';
+      if v_day is null or v_day > (v_exam at time zone v_tz)::date or v_day < v_patient.birth_date then
+        raise exception 'Vérifiez la date de l''accident : elle ne suit pas l''examen.' using errcode = '22023';
       end if;
     end if;
     -- L'heure de l'examen compte pour la justice : elle vient du dossier.
-    v_facts := v_facts || jsonb_strip_nulls(jsonb_build_object('examined_at', v_exam, 'declared', v_declared, 'body', v_body,
-      'occurred_on', v_day, 'incapacity_days', v_incapacity));
+    v_facts := v_facts || jsonb_strip_nulls(jsonb_build_object('declared', v_declared, 'body', v_body,
+      'occurred_on', v_day, 'incapacity_days', v_incapacity,
+      'requisition', case when p_kind = 'INJURY' then app.json_text(v_details, 'requisition', 300, 'Réquisition') end));
 
   elsif p_kind in ('MEDICAL_REPORT', 'OPERATIVE_REPORT') then
     -- Copie de ce que l'auteur a déjà signé dans le dossier, avenants compris : rien ne se réécrit ici.
@@ -474,9 +518,11 @@ begin
       v_facts := jsonb_build_object('examined_on', (v_consult.consultation_date at time zone v_tz)::date,
         'sections', app.document_sections(array['Motif', 'Histoire de la maladie', 'Examen', 'Diagnostic', 'Conduite à tenir', 'Prochain rendez-vous'],
           array[v_consult.reason, v_consult.history_of_illness, v_consult.clinical_notes,
-            (select string_agg(coalesce(x.name, cd.free_text), E'\n' order by cd.position) from public.consultation_diagnoses cd
-             left join public.diagnoses x on x.id = cd.diagnosis_id where cd.consultation_id = v_consult.id),
+            -- Le diagnostic, seulement si le patient l'a demandé.
+            case when p_diagnosis_requested then (select string_agg(coalesce(x.name, cd.free_text), E'\n' order by cd.position) from public.consultation_diagnoses cd
+             left join public.diagnoses x on x.id = cd.diagnosis_id where cd.consultation_id = v_consult.id) end,
             v_consult.treatment_plan, to_char(v_consult.follow_up_date, 'DD/MM/YYYY')]),
+        'diagnosis_requested', coalesce(p_diagnosis_requested, false),
         'addenda', coalesce((select jsonb_agg(jsonb_build_object('at', a.created_at, 'author', p.display_name, 'text', a.content) order by a.created_at)
                              from public.consultation_addenda a join public.profiles p on p.id = a.author_id where a.consultation_id = v_consult.id), '[]'));
     else
@@ -489,7 +535,7 @@ begin
       v_source := v_surgery.id;
       v_facts := jsonb_build_object('examined_on', (v_surgery.patient_in_room_at at time zone v_tz)::date, 'surgery_number', v_surgery.surgery_number,
         'sections', app.document_sections(
-          array['Intervention réalisée', 'Indication', 'Anesthésiste', 'Constatations', 'Technique', 'Complications', 'Prélèvements', 'Consignes postopératoires'],
+          array['Intervention réalisée', 'Indication (demande d''intervention)', 'Anesthésiste', 'Constatations', 'Technique', 'Complications', 'Prélèvements', 'Consignes postopératoires'],
           array[v_report.procedure_performed, v_surgery.indication, (select p.display_name from public.profiles p where p.id = v_surgery.anesthetist_id),
             v_report.findings, v_report.technique, v_report.complications, v_report.specimens, v_report.postoperative_orders]),
         'addenda', coalesce((select jsonb_agg(jsonb_build_object('at', a.created_at, 'author', p.display_name, 'text', a.content) order by a.created_at)
@@ -658,7 +704,7 @@ begin
   return query
   select d.id, d.document_number::text,
          -- Le type seul trahirait une grossesse ou des coups : l'accueil lit « document médical ».
-         case when o.readable or d.kind in ('GENERAL', 'REST', 'HOSPITALIZATION', 'CARE', 'PRESENCE', 'DEATH') then d.kind::text else 'OTHER' end, d.status::text, d.signed_at, d.content -> 'signer' ->> 'name',
+         case when o.readable or d.kind in ('GENERAL', 'REST', 'HOSPITALIZATION', 'CARE', 'PRESENCE', 'DEATH') then d.kind::text else 'OTHER' end, d.status::text, d.signed_at, case when o.readable or d.kind in ('GENERAL', 'REST', 'HOSPITALIZATION', 'CARE', 'PRESENCE', 'DEATH') then d.content -> 'signer' ->> 'name' end,
          case when o.readable then d.cancel_reason::text end,
          (select n.document_number::text from public.medical_documents n where n.replaces_id = d.id),
          (select count(*)::integer from public.medical_document_prints p where p.document_id = d.id),
@@ -690,5 +736,9 @@ begin
   return new;
 end;
 $$;
+drop function app.own_stay_exam(uuid);
+-- Le journal garde le contenu de tous les types : seul qui lit tous les documents le voit.
+alter policy audit_logs_documents on public.audit_logs
+  using (module <> 'document' or app.has_scoped_permission('document.cancel_any', facility_id));
 create trigger keep_document_source before update of status on public.pregnancies
   for each row when (new.status = 'CANCELLED' and old.status <> 'CANCELLED') execute function app.keep_document_source();

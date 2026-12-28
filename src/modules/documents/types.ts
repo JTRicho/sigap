@@ -36,6 +36,8 @@ export interface DocumentContent {
     present_at?: string | null
     died_at?: string
     examined_at?: string
+    /** Constatation demandée par la police ou la justice : autorité et référence. */
+    requisition?: string
     legal_obstacle?: boolean
     /** Patient arrivé déjà décédé : l'heure est rapportée. */
     before_arrival?: boolean
@@ -60,6 +62,7 @@ export interface DocumentContent {
     sections?: { title: string; text: string }[]
     addenda?: { at: string; author: string; text: string }[]
     diagnosis?: string
+    diagnosis_requested?: boolean
     replaces_number?: string
   }
 }
@@ -139,15 +142,16 @@ export interface DocumentSources {
   identity_pending: boolean
   encounters: { id: string; arrived_at: string; closed_at: string | null }[]
   consultations: { id: string; examined_at: string; draft: boolean; report_number: string | null }[] | null
-  /** examined_at : dernière visite faite par la personne connectée pendant ce séjour. */
-  admissions: { id: string; admitted_at: string; discharged_at: string | null; examined_at: string | null; service: string | null }[] | null
+  /** exams : visites faites par la personne connectée pendant ce séjour, de la plus récente à la plus ancienne. */
+  admissions: { id: string; admitted_at: string; discharged_at: string | null; exams: string[]; service: string | null }[] | null
   care_days: CareDay[] | null
   rests: { id: string; number: string; rest_from: string; rest_until: string }[] | null
   /** Consultations prénatales faites par la personne connectée. */
   antenatal_visits: { id: string; examined_at: string }[] | null
   /** Grossesse en cours. */
   pregnancy: { number: string; due_on: string | null } | null
-  deliveries: { id: string; number: string; delivered_at: string; issued_number: string | null }[] | null
+  /** has_addenda : un avenant complète l'accouchement ou un nouveau-né, et le certificat ne le reprend pas. */
+  deliveries: { id: string; number: string; delivered_at: string; has_addenda: boolean; issued_number: string | null }[] | null
   /** Interventions dont la personne connectée a signé le compte rendu. */
   surgeries: { id: string; number: string; operated_at: string; issued_number: string | null }[] | null
   death: { died_at: string | null; national_id: string | null; issued_number: string | null } | null
@@ -156,7 +160,7 @@ export interface DocumentSources {
 /** Valeurs du formulaire (texte, comme les champs HTML). */
 export interface DocumentDraft {
   kind: DocumentKind | ''
-  /** « consultation:<id> », « sejour:<id> » ou « cpn:<id> ». */
+  /** « consultation:<id> », « sejour:<id>|<heure de la visite> » ou « cpn:<id> ». */
   exam: string
   admissionId: string
   encounterId: string
@@ -184,5 +188,6 @@ export interface DocumentDraft {
   declared: string
   occurredOn: string
   incapacityDays: string
+  requisition: string
   replaceReason: string
 }

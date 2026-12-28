@@ -51,7 +51,7 @@ function Body({ document: d }: { document: MedicalDocument }) {
     case 'PREGNANCY':
       return (
         <Line>
-          certifie avoir examiné le {formatDate(f.examined_on)} {who}, et qu’elle est enceinte. La grossesse était à cette date de{' '}
+          certifie avoir examiné le {formatDate(f.examined_on)} {who}, et qu’elle était enceinte à cette date. La grossesse était alors de{' '}
           <strong>{pregnancyAge(f.gestational_days ?? 0)}</strong>, pour un terme prévu {f.due_is_estimated ? 'vers le' : 'le'} <strong>{formatDate(f.due_on)}</strong>.
         </Line>
       )
@@ -63,7 +63,7 @@ function Body({ document: d }: { document: MedicalDocument }) {
             <strong>{formatTimestampDate(f.delivered_at)}</strong>{f.outside && ', selon les déclarations recueillies, avant d’être prise en charge ici'}. Elle a mis au monde :
           </Line>
           <ul className="list-disc space-y-0.5 pl-6">{f.babies?.map((b, i) => <li key={i}>{babyText(b)}</li>)}</ul>
-          <Line>Ce certificat ne remplace pas la déclaration de naissance à l’état civil.</Line>
+          <Line>Ce certificat ne remplace pas la déclaration à l’état civil.</Line>
         </>
       )
     case 'FITNESS': {
@@ -99,9 +99,10 @@ function Body({ document: d }: { document: MedicalDocument }) {
             <h3 className="font-semibold">Constatations du médecin</h3>
             <p className="whitespace-pre-wrap break-words leading-relaxed">{f.body}</p>
           </div>
-          {f.incapacity_days !== undefined && (
-            <Line>Incapacité totale de travail : <strong>{f.incapacity_days === 0 ? 'aucune' : `${f.incapacity_days} jour${f.incapacity_days > 1 ? 's' : ''}`}</strong>, sauf complication.</Line>
-          )}
+          <Line>
+            Incapacité totale de travail : {f.incapacity_days === undefined ? <strong>non évaluée à ce jour</strong>
+              : <><strong>{f.incapacity_days === 0 ? 'aucune' : `${f.incapacity_days} jour${f.incapacity_days > 1 ? 's' : ''}`}</strong>, sauf complication</>}.
+          </Line>
         </>
       )
     case 'MEDICAL_REPORT':
@@ -179,8 +180,10 @@ export function DocumentSheet({ document: d, printKind, printing = false }: { do
             ? 'Certificat remis à la famille pour servir et valoir ce que de droit.'
             : isReport(d.kind)
               ? 'Copie du compte rendu signé dans le dossier, remise au patient ou à son représentant légal pour son suivi médical.'
+            : facts.requisition
+              ? `Document établi sur réquisition (${facts.requisition}), et remis à l’autorité qui l’a demandé.`
             : patient.deceased
-              ? 'Document établi à la demande d’un ayant droit du défunt, pour servir et valoir ce que de droit.'
+              ? `Document établi à la demande d’un ayant droit ${patient.gender === 'F' ? 'de la défunte' : 'du défunt'}, pour servir et valoir ce que de droit.`
               : 'Document établi à la demande de la personne concernée ou de son représentant légal, et remis en main propre pour servir et valoir ce que de droit.'}
         </Line>
       </div>

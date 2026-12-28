@@ -7,6 +7,7 @@ import type { DocumentDraft, DocumentSources } from '../types'
 import { LONG_REST_DAYS, canHaveDiagnosis, examOptions, mustSayPresent, needsExam, restUntil, signedConsultations } from './documentDraft'
 
 const NOTE = 'text-sm text-slate-700'
+const WARNING = 'rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'
 const LIMITS_NOTE = 'Ce que la personne doit éviter, sans nommer sa maladie : la feuille peut être lue par l’employeur ou le club.'
 const REPORT_NOTE = 'Tout ce que vous avez signé s’imprime, avenants compris. Relisez bien avant de le remettre au patient.'
 
@@ -47,6 +48,7 @@ export function DocumentForm({ draft, sources, deceased, set }: Props) {
   const today = todayIso()
   const until = restUntil(draft)
   const admissions = sources.admissions ?? []
+  const rest = draft.returnOn ? sources.rests?.find((r) => r.rest_from <= draft.returnOn && r.rest_until >= draft.returnOn) : undefined
   const care = (sources.care_days ?? []).filter((c) => c.day >= draft.careFrom && c.day <= draft.careTo)
   return (
     <div className="space-y-4">
@@ -68,7 +70,10 @@ export function DocumentForm({ draft, sources, deceased, set }: Props) {
         <>
           <SelectField label="Accouchement" value={draft.deliveryId} placeholder={null} onChange={(e) => set({ deliveryId: e.target.value })}
             options={(sources.deliveries ?? []).map((d) => ({ value: d.id, label: `${d.number}, le ${formatFullDayTime(d.delivered_at)}${d.issued_number ? ` (déjà délivré : ${d.issued_number})` : ''}` }))} />
-          <p className={NOTE}>Ce certificat ne remplace pas la déclaration de naissance à l’état civil.</p>
+          {sources.deliveries?.find((d) => d.id === draft.deliveryId)?.has_addenda && (
+            <p role="status" className={WARNING}>Un avenant complète ce dossier d’accouchement. Le certificat ne le reprend pas : relisez l’avenant, et ne délivrez pas le certificat s’il corrige la date, l’heure ou le sexe de l’enfant.</p>
+          )}
+          <p className={NOTE}>Ce certificat ne remplace pas la déclaration à l’état civil.</p>
         </>
       )}
 
@@ -89,6 +94,7 @@ export function DocumentForm({ draft, sources, deceased, set }: Props) {
       {draft.kind === 'WORK_RETURN' && (
         <>
           <TextField label="Date de reprise du travail" type="date" value={draft.returnOn} onChange={(e) => set({ returnOn: e.target.value })} />
+          {rest && <p role="status" className={WARNING}>Le certificat de repos {rest.number} va jusqu’au {formatDate(rest.rest_until)} : la reprise tombe pendant ce repos. Vérifiez la date.</p>}
           <TextArea label="Réserves (facultatif)" max={500} value={draft.limits} onChange={(limits) => set({ limits })} note={LIMITS_NOTE} />
         </>
       )}
@@ -101,6 +107,8 @@ export function DocumentForm({ draft, sources, deceased, set }: Props) {
           <TextArea label="Ce que vous avez constaté" max={4000} value={draft.body} onChange={(body) => set({ body })}
             note="Chaque lésion : son type, sa taille, sa place sur le corps, son côté." />
           <TextField label="Incapacité totale de travail, en jours (facultatif)" type="number" inputMode="numeric" min={0} max={365} value={draft.incapacityDays} onChange={(e) => set({ incapacityDays: e.target.value })} />
+          <p className={NOTE}>Sans nombre de jours, la feuille dit « non évaluée à ce jour ». Pour aucune incapacité, écrivez 0.</p>
+          {draft.kind === 'INJURY' && <TextField label="Réquisition de la police ou de la justice (facultatif)" maxLength={300} value={draft.requisition} onChange={(e) => set({ requisition: e.target.value })} placeholder="Autorité et référence" />}
           <p className={NOTE}>L’incapacité ne vaut pas arrêt de travail : pour un arrêt, délivrez aussi un certificat de repos.</p>
         </>
       )}
@@ -109,7 +117,11 @@ export function DocumentForm({ draft, sources, deceased, set }: Props) {
         <>
           <SelectField label="Consultation" value={draft.reportId} placeholder={null} onChange={(e) => set({ reportId: e.target.value })}
             options={signedConsultations(sources).map((c) => ({ value: c.id, label: `Consultation du ${formatFullDayTime(c.examined_at)}${c.report_number ? ` (déjà délivré : ${c.report_number})` : ''}` }))} />
-          <p className={NOTE}>{REPORT_NOTE}</p>
+          <label className="flex items-start gap-2 text-sm text-slate-800">
+            <input type="checkbox" className="mt-0.5 size-4 accent-(--mod)" checked={draft.diagnosisRequested} onChange={(e) => set({ diagnosisRequested: e.target.checked })} />
+            Le patient demande que son diagnostic soit écrit (sinon, la rubrique n’apparaît pas)
+          </label>
+          <p className={NOTE}>{REPORT_NOTE} Le diagnostic peut aussi se lire dans vos notes ou dans un avenant.</p>
         </>
       )}
 
