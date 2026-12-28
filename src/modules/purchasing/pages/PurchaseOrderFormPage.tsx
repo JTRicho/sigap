@@ -36,16 +36,21 @@ function lineTotal(line: OrderLineDraft): number | null {
   return qty != null && price != null && rate != null ? qty * price + taxOf(qty * price, rate) : null
 }
 
+/** Prix taxes comprises pour une unité, et son écart en % avec le prix estimé dans la demande. */
+function unitPrice(line: OrderLineDraft, item: RequestItem): { withTax: number | null; gap: number } {
+  const price = parseWhole(line.price)
+  const rate = parseRate(line.rate)
+  const withTax = price != null && rate != null ? price + taxOf(price, rate) : null
+  return { withTax, gap: withTax != null && item.estimated_unit_price ? Math.round((withTax / item.estimated_unit_price - 1) * 100) : 0 }
+}
+
 function OrderLine({ line, item, onChange }: {
   line: OrderLineDraft
   item: RequestItem
   onChange: (patch: Partial<OrderLineDraft>) => void
 }) {
-  const price = parseWhole(line.price)
-  const rate = parseRate(line.rate)
   const whole = lineTotal(line)
-  const withTax = price != null && rate != null ? price + taxOf(price, rate) : null
-  const gap = withTax != null && item.estimated_unit_price ? Math.round((withTax / item.estimated_unit_price - 1) * 100) : 0
+  const { withTax, gap } = unitPrice(line, item)
   return (
     <fieldset aria-label={line.description} className="space-y-2">
       <legend className="mb-2 text-sm font-semibold text-slate-800">{line.description}</legend>
@@ -173,12 +178,16 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
       () => { inFlight.current = false })
   }
 
+  const itemOf = (l: OrderEntry) => detail.items.find((i) => i.id === l.requestItemId) as RequestItem
+
   function summary(l: OrderEntry) {
     if (!isOrdered(l)) return { title: l.description, details: 'pas commandé cette fois' }
     const amount = lineTotal(l)
+    const { gap } = unitPrice(l, itemOf(l))
     return {
       title: l.description,
-      details: [`${l.quantity} × ${l.unitLabel}`, amount != null && `${formatFcfa(amount)} taxes comprises`].filter(Boolean).join(', '),
+      details: [`${l.quantity} × ${l.unitLabel}`, amount != null && `${formatFcfa(amount)} taxes comprises`,
+        gap !== 0 && `${gap > 0 ? '+' : ''}${gap} % par rapport au prix estimé`].filter(Boolean).join(', '),
       missing: orderLineIssue(l) ?? undefined,
     }
   }
@@ -218,8 +227,9 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
               confirmLabel="Valider l’article"
               problemOf={orderLineIssue}
               summaryOf={summary}
+              noticeOf={(l, folded) => folded && itemOf(l).notes && <p className="text-xs text-slate-600">{itemOf(l).notes}</p>}
               renderForm={(l, _rank, change) => (
-                <OrderLine line={l} item={detail.items.find((i) => i.id === l.requestItemId) as RequestItem} onChange={(patch) => change({ ...l, ...patch })} />
+                <OrderLine line={l} item={itemOf(l)} onChange={(patch) => change({ ...l, ...patch })} />
               )}
             />
           </fieldset>

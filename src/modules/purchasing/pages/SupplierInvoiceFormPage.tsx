@@ -280,6 +280,8 @@ function InvoiceForm({ order: detail, invoicing, copy }: { order: OrderDetail | 
               canRemove={(l) => !l.orderItemId && lines.length > 1}
               problemOf={invoiceLineIssue}
               summaryOf={summary}
+              // Commandé, reçu, prix du bon : à comparer avec la facture sans ouvrir la ligne.
+              noticeOf={(l, folded) => folded && hintOf(l) && <p className="text-xs text-slate-600">{hintOf(l)}</p>}
               renderForm={(l, rank, change) => (
                 <LineFields line={l} rank={rank} hint={hintOf(l)} includesTax={includesTax} onChange={(patch) => change({ ...l, ...patch })} />
               )}

@@ -25,8 +25,8 @@ interface EntryListProps<T extends { key: string }> {
   sibling?: { label: string; create: (entry: T) => T; when: (entry: T) => boolean }
   /** Faux : la ligne ne se retire pas. */
   canRemove?: (entry: T) => boolean
-  /** Ce qui empêche de valider la ligne, ou null. */
-  problemOf: (entry: T) => string | null
+  /** Ce qui empêche de valider la ligne parmi `entries`, ou null. */
+  problemOf: (entry: T, entries: T[]) => string | null
   /** Vrai pour dire ce qui manque sans attendre le bouton (après un enregistrement refusé). */
   showProblem?: (entry: T) => boolean
   summaryOf: (entry: T) => { title: string; details: string; missing?: string }
@@ -50,7 +50,7 @@ export function EntryList<T extends { key: string }>({
 }: EntryListProps<T>) {
   const [open, setOpen] = useState<Record<string, 'new' | 'edit' | undefined>>(() => {
     if (startOpen) return Object.fromEntries(entries.map((e) => [e.key, 'new' as const]))
-    const first = guided ? entries.find((e) => problemOf(e) !== null) : undefined
+    const first = guided ? entries.find((e) => problemOf(e, entries) !== null) : undefined
     return first ? { [first.key]: 'edit' } : {}
   })
   const [refused, setRefused] = useState<string | null>(null)
@@ -61,7 +61,7 @@ export function EntryList<T extends { key: string }>({
     if (focus.current === null) return
     const target = root.current?.querySelector(`[data-entry="${focus.current}"]`)
     focus.current = null
-    const field = target?.matches('button') ? target : target?.querySelector('input, select, button')
+    const field = target?.matches('button') ? target : target?.querySelector('[data-first]') ?? target?.querySelector('input, select, button')
     if (field instanceof HTMLElement) field.focus()
   })
 
@@ -77,15 +77,15 @@ export function EntryList<T extends { key: string }>({
     focus.current = entry.key
   }
   /** Saisie guidée : ouvre la ligne incomplète qui suit, et renvoie sa clé. */
-  function openNext(entry: T): string | undefined {
+  function openNext(entry: T, left = entries): string | undefined {
     if (!guided) return undefined
     const at = entries.indexOf(entry)
-    const next = [...entries.slice(at + 1), ...entries.slice(0, at)].find((e) => problemOf(e) !== null)
+    const next = [...entries.slice(at + 1), ...entries.slice(0, at)].find((e) => problemOf(e, left) !== null)
     if (next && !open[next.key]) show(next.key, 'edit')
     return next?.key
   }
   function confirm(entry: T) {
-    if (problemOf(entry) !== null) {
+    if (problemOf(entry, entries) !== null) {
       setRefused(entry.key)
       return
     }
@@ -98,7 +98,7 @@ export function EntryList<T extends { key: string }>({
     const at = entries.indexOf(entry) + 1
     onChange([...entries.slice(0, at), added, ...entries.slice(at)])
     // La ligne d'origine se replie si elle est complète.
-    if (problemOf(entry) === null) show(entry.key, undefined)
+    if (problemOf(entry, entries) === null) show(entry.key, undefined)
     show(added.key, 'edit')
     focus.current = added.key
   }
@@ -109,10 +109,11 @@ export function EntryList<T extends { key: string }>({
     if (event.target.type !== 'search') confirm(entry)
   }
   function remove(entry: T) {
+    const left = entries.filter((e) => e.key !== entry.key)
     // Le bouton d'ajout est masqué tant qu'une autre ligne est en cours : le curseur va alors sur elle.
     focus.current = entries.find((e) => e.key !== entry.key && open[e.key] === 'new')?.key
-      ?? (open[entry.key] ? openNext(entry) : undefined) ?? 'add'
-    onChange(entries.filter((e) => e.key !== entry.key))
+      ?? (open[entry.key] ? openNext(entry, left) : undefined) ?? 'add'
+    onChange(left)
   }
 
   return (
@@ -122,7 +123,7 @@ export function EntryList<T extends { key: string }>({
           {entries.map((entry, i) => {
             const rank = i + 1
             const mode = open[entry.key]
-            const problem = mode && (refused === entry.key || showProblem?.(entry)) ? problemOf(entry) : null
+            const problem = mode && (refused === entry.key || showProblem?.(entry)) ? problemOf(entry, entries) : null
             const otherButtons = (
               <>
                 {sibling?.when(entry) && entries.length < max && (

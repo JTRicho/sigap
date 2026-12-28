@@ -67,6 +67,15 @@ function checkAgainstOrder(lines: ReceiptLineDraft[], items: OrderItem[], produc
   return null
 }
 
+function KnownBatch({ batch }: { batch: BatchRow }) {
+  return (
+    <p className="text-xs text-slate-700">
+      Lot déjà en stock ({BATCH_STATUS_LABELS[batch.status as BatchStatus] ?? batch.status}, péremption {frDate(batch.expiry_date)}) : la quantité s’y ajoute
+      {batch.status === 'QUARANTINE' || batch.status === 'SUSPENDED' ? ' et reste bloquée comme lui.' : '.'}
+    </p>
+  )
+}
+
 function LineEditor({ rank, line, ordered, products, batches, onChange }: {
   rank: number
   line: ReceiptLineDraft
@@ -99,7 +108,7 @@ function LineEditor({ rank, line, ordered, products, batches, onChange }: {
           placeholder={options.length === 0 ? '— aucun produit trouvé —' : '— choisir —'}
           options={options.map((p) => ({ value: p.id, label: `${p.name} (${p.code})` }))}
           onChange={(e) => onChange({ productId: e.target.value, inPacks: false })} />
-        <TextField label="N° de lot" className="sm:col-span-1" value={line.batchNumber} maxLength={50}
+        <TextField label="N° de lot" data-first={ordered ? '' : undefined} className="sm:col-span-1" value={line.batchNumber} maxLength={50}
           list={productBatches.length > 0 ? listId : undefined}
           onChange={(e) => {
             const value = e.target.value
@@ -145,12 +154,7 @@ function LineEditor({ rank, line, ordered, products, batches, onChange }: {
           )}
         </p>
       )}
-      {known && (
-        <p className="text-xs text-slate-700">
-          Lot déjà en stock ({BATCH_STATUS_LABELS[known.status as BatchStatus] ?? known.status}, péremption {frDate(known.expiry_date)}) : la quantité s’y ajoute
-          {known.status === 'QUARANTINE' || known.status === 'SUSPENDED' ? ' et reste bloquée comme lui.' : '.'}
-        </p>
-      )}
+      {known && <KnownBatch batch={known} />}
       <p className="text-xs text-slate-600">
         {product && units != null && units > 0 && <>Entre en stock : <strong>{formatQty(units, product.dispensing_unit)}</strong></>}
         {expiry && <> · périme le {expiry.split('-').reverse().join('/')}</>}
@@ -239,12 +243,12 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
     return sum == null || t == null ? null : sum + t
   }, 0)
 
-  const issueOf = (l: ReceiptLineDraft): string | null => {
+  const issueOf = (l: ReceiptLineDraft, all: ReceiptLineDraft[]): string | null => {
     const item = awaited.find((i) => i.product_id === l.productId)
     const product = activeProducts.find((p) => p.id === l.productId)
     if (item && !product) return 'ne peut pas être reçu.'
-    return receiptLineIssue(l, lines.filter((x) => x.key !== l.key), activeProducts, receivedOn, today, batches.data ?? [])
-      ?? (item ? orderExcess(lines, item, product) : null)
+    return receiptLineIssue(l, all.filter((x) => x.key !== l.key), activeProducts, receivedOn, today, batches.data ?? [])
+      ?? (item ? orderExcess(all, item, product) : null)
   }
 
   function summary(l: ReceiptLineDraft) {
@@ -256,11 +260,12 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
       details: [
         l.batchNumber.trim() && `lot ${l.batchNumber.trim().toUpperCase()}`,
         expiry && `périme le ${frDate(expiry)}`,
+        l.manufactured.trim() && `fabriqué le ${frDate(parseManufacturing(l.manufactured) ?? l.manufactured.trim())}`,
         product && units ? formatQty(units, product.dispensing_unit) : '',
         total != null && formatFcfa(total),
         l.quarantine && 'à contrôler (quarantaine)',
       ].filter(Boolean).join(', '),
-      missing: issueOf(l) ?? undefined,
+      missing: issueOf(l, lines) ?? undefined,
     }
   }
 
@@ -372,6 +377,11 @@ function ReceiptForm({ order: detail }: { order: OrderDetail | null }) {
               canRemove={() => lines.length > 1}
               problemOf={issueOf}
               summaryOf={summary}
+              // Ligne ouverte : le formulaire le dit déjà.
+              noticeOf={(l, folded) => {
+                const known = folded ? existingBatch(batches.data ?? [], l.productId, l.batchNumber) : undefined
+                return known && <KnownBatch batch={known} />
+              }}
               renderForm={(l, rank, change) => (
                 <LineEditor rank={rank} line={l} ordered={awaited.find((x) => x.product_id === l.productId)} products={activeProducts} batches={batches.data ?? []}
                   // Produit d'une commande : compté comme il a été commandé.

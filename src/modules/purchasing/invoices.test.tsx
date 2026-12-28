@@ -211,6 +211,7 @@ describe('saisie d’une facture', () => {
     const items = await screen.findByRole('group', { name: 'Lignes de la facture' })
     expect(items).toHaveTextContent(/1\. Ramette : 4 × carton à 12\s500 FCFA hors taxes, TVA 18 %, 59\s000 FCFA en tout/)
     expect(items).toHaveTextContent('2. Stylo : pas sur cette facture')
+    expect(items).toHaveTextContent(/Prix du bon : 12\s500 FCFA hors taxes/)
     // Ce qui est commandé ne se retire pas : on vide la quantité.
     expect(within(items).queryByRole('button', { name: /^Retirer/ })).not.toBeInTheDocument()
     const ramette = await openLine(1, 'Ramette')
