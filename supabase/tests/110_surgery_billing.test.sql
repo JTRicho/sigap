@@ -121,7 +121,7 @@ select lives_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$, 
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
       jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CHIR-APPEND'))), pg_temp.mid('CASH'), null, 200000)$$,
-  '22023', 'Un forfait du bloc se facture depuis l''intervention (liste « Forfaits du bloc à facturer » de la caisse).',
+  '22023', 'Un forfait du bloc se facture depuis l''intervention (liste « À facturer, par patient » de la caisse).',
   'un forfait du bloc ne se facture pas à la main');
 select throws_ok($$select public.bill_surgery(pg_temp.sid('AGOSSOU'), pg_temp.mid('CASH'), 50000)$$,
                  '22023', 'Cette intervention n''est pas encore programmée : rien à facturer pour l''instant.',
@@ -240,7 +240,7 @@ select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',
       jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CHIR-PARAGE'))), pg_temp.mid('CASH'), null, 40000)$$,
-  '22023', 'Un forfait du bloc se facture depuis l''intervention (liste « Forfaits du bloc à facturer » de la caisse).',
+  '22023', 'Un forfait du bloc se facture depuis l''intervention (liste « À facturer, par patient » de la caisse).',
   'un forfait relié à une intervention reste interdit à la main, quelle que soit sa catégorie');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001005');

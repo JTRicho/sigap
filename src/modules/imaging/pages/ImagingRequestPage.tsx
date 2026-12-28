@@ -170,7 +170,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
               {preparations.length > 0 && <p className="mt-1">Si le patient n’est pas prêt (repas déjà pris, par exemple), envoyez-le d’abord en radiologie pour un rendez-vous.</p>}
             </div>
           )}
-          <p className="text-sm text-slate-700">La caisse retrouve la demande dans « Examens de radiologie à encaisser ».</p>
+          <p className="text-sm text-slate-700">La caisse retrouve la demande dans « À facturer, par patient ».</p>
           <p className="text-sm text-slate-700">Erreur de saisie ? Demandez à la radiologie d’annuler la demande {done.order_number}.</p>
           <Link to={backTo} className="inline-block text-sm font-medium text-(--mod) underline">Retour au dossier du patient</Link>
         </div>

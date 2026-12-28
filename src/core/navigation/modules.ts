@@ -117,7 +117,7 @@ export const APP_MODULES: AppModule[] = [
     color: 'cash',
     icon: 'cash',
     anyOf: ['payment.create', 'cash.open_session'],
-    description: 'Encaissements, reçus et clôture de caisse.',
+    description: 'Encaissements, factures et clôture de caisse.',
   },
   {
     key: 'finance',

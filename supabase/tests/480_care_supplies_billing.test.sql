@@ -78,7 +78,7 @@ select lives_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$, 
 select throws_ok($$select public.create_invoice_and_pay((select id from public.patients where last_name = 'ADJOVI'), pg_temp.fac(),
       jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'ART-PARA-500'))),
       pg_temp.mid('CASH'), null, 100)$$,
-  '22023', 'Un article de soins se facture depuis la demande à la pharmacie (liste « Articles de soins à encaisser »).',
+  '22023', 'Un article de soins se facture depuis la demande à la pharmacie (liste « À facturer, par patient »).',
   'un article ne se facture pas à la main');
 select results_eq($$select priced_total, unpriced_count, item_count from public.care_supplies_to_bill(pg_temp.fac())$$,
                   $$values (500, 1, 2)$$, 'à encaisser : 10 × 50 F, l''amoxicilline sans prix');

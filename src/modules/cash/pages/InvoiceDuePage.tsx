@@ -251,7 +251,7 @@ function DueActions({ due, flow }: { due: InvoiceDue; flow: Flow }) {
         </p>
         {canCash && <FinishPassage flow={flow} />}
         <Link to={`/caisse/recu/${due.invoice.id}?retour=${encodeURIComponent(flow.backTo)}`} className="block text-center text-sm font-medium text-(--mod) underline">
-          Voir et imprimer le reçu
+          Voir et imprimer la facture
         </Link>
       </div>
     )

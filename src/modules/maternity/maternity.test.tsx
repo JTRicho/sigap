@@ -428,7 +428,7 @@ describe('salle de naissance', () => {
     renderAt('/maternite/accouchements/d1')
     const user = userEvent.setup()
     expect(await screen.findByText('Mort-né macéré')).toBeInTheDocument()
-    expect(await screen.findByText(/la caisse le voit dans « Forfaits d’accouchement à facturer »/)).toBeInTheDocument()
+    expect(await screen.findByText(/la caisse le voit dans « À facturer, par patient »/)).toBeInTheDocument()
     expect(service.getDeliveryBilling).toHaveBeenCalledWith('d1')
     // Seul l'enfant né vivant a un devenir à la sortie.
     expect(screen.queryByLabelText(/Enfant 2/)).not.toBeInTheDocument()

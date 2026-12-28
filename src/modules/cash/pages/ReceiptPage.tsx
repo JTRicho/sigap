@@ -27,7 +27,7 @@ function fullDateTime(timestamp: string): string {
 
 const STATUS_LABELS: Record<string, string> = { PAID: 'Payée', ISSUED: 'Émise', CANCELLED: 'Annulée' }
 
-/** Reçu de paiement, prévu pour l'impression depuis le navigateur. */
+/** Facture, payée ou non, prévue pour l'impression depuis le navigateur. */
 export function ReceiptPage() {
   const { invoiceId = '' } = useParams()
   const [params] = useSearchParams()
@@ -57,7 +57,7 @@ export function ReceiptPage() {
   return (
     <ModulePage
       color="cash"
-      title="Reçu"
+      title="Facture"
       icon="cash"
       actions={data ? <Button variant="ghost" onClick={() => window.print()}>Imprimer</Button> : undefined}
       footer={
@@ -83,9 +83,7 @@ export function ReceiptPage() {
                 ? 'Facture annulée'
                 : data.insurer && data.invoice.patient_amount === 0
                   ? `Prise en charge 100 % — à la charge de ${data.insurer.name}`
-                  : data.payment
-                  ? 'Reçu de paiement'
-                  : data.invoice.status === 'PAID' && data.waivedAmount > 0
+                  : !data.payment && data.invoice.status === 'PAID' && data.waivedAmount > 0
                     ? 'Facture réglée par dispense'
                     : 'Facture'}
             </p>
@@ -169,7 +167,7 @@ export function ReceiptPage() {
           <footer className="text-center text-slate-600">
             {!several && data.payment && <p>Paiement <span className="font-mono">{data.payment.payment_number}</span></p>}
             {data.issuedByName && <p>Caissier : {data.issuedByName}</p>}
-            {data.invoice.status === 'PAID' && <p className="mt-2">Merci de conserver ce reçu.</p>}
+            {data.invoice.status === 'PAID' && <p className="mt-2">Merci de conserver cette facture.</p>}
             {data.insurer && data.invoice.status !== 'CANCELLED' && (
               <div className="mt-6 grid grid-cols-2 gap-6 text-left">
                 <p className="border-t border-slate-400 pt-1">Signature de l’assuré</p>

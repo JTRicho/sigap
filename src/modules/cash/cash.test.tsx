@@ -67,6 +67,11 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listEmergenciesToBill: vi.fn(),
     listEmergenciesToCheck: vi.fn(),
     listVisitComplements: vi.fn(),
+    listVisitsToBill: vi.fn(),
+    listDeferredPayments: vi.fn(),
+    deferVisitPayment: vi.fn(),
+    deferItemPayment: vi.fn(),
+    cancelPaymentDeferral: vi.fn(),
     getVisitBilling: vi.fn(),
     quoteVisitComplement: vi.fn(),
     cancelUnpaidInvoice: vi.fn(),
@@ -149,6 +154,11 @@ function renderAt(path: string) {
   return router
 }
 
+/** Caisse : déplie les prestations d'un patient. */
+async function openPatient(name = /DOSSOU Jean-Marc/) {
+  await userEvent.click(await screen.findByRole('button', { name, expanded: false }))
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   sessionStorage.clear()
@@ -181,12 +191,125 @@ beforeEach(() => {
   service.listEmergenciesToBill.mockResolvedValue([])
   service.listEmergenciesToCheck.mockResolvedValue([])
   service.listVisitComplements.mockResolvedValue([])
+  service.listVisitsToBill.mockResolvedValue([])
+  service.listDeferredPayments.mockResolvedValue([])
   service.getVisitBilling.mockResolvedValue({ visit_type_name: null, service_id: null, complement: null })
   supplies.listCareSuppliesToBill.mockResolvedValue([])
   service.getForfaitAdvance.mockResolvedValue(0)
   service.listForfaitsToComplete.mockResolvedValue([])
   service.listDeliveryAdvances.mockResolvedValue([])
   service.listRefunds.mockResolvedValue([])
+})
+
+describe('à facturer, par patient', () => {
+  const VISIT = {
+    encounter_id: 'e1', encounter_number: 'VIS-1', arrived_at: '2026-12-16T07:00:00Z', patient_id: 'p1', patient_number: 'PAT-2026-000002',
+    patient_name: 'DOSSOU Jean-Marc', visit_type_name: 'Consultation générale', service_id: 'c1', service_name: 'Consultation générale',
+    unit_price: 5000, tax_rate: 0, seen: true,
+  }
+  const SUPPLIES: CareSuppliesToBill = {
+    request_id: 'pq1', request_number: 'DPH-1', requested_at: '2026-12-16T09:00:00Z', priority: 'NORMAL', reason: 'Soin', patient_id: 'p1',
+    patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc', item_count: 1, priced_total: 2000, unpriced_count: 0,
+  }
+  beforeEach(() => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, LAB_GE, LAB_NFS, NIGHT_ACT, CARE_ACT])
+    service.listVisitsToBill.mockResolvedValue([VISIT])
+    service.listLabOrdersToBill.mockResolvedValue([LAB_TO_BILL])
+    service.getReceipt.mockResolvedValue(null)
+  })
+
+  it('un patient par ligne, plié ; ceux qui partent d’abord', async () => {
+    service.listStaysToBill.mockResolvedValue([{ ...STAY, patient_id: 'p2', patient_number: 'PAT-2', patient_name: 'ZINSOU Rose' }])
+    renderAt('/caisse')
+    const rows = await screen.findAllByRole('button', { expanded: false })
+    await waitFor(() => expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(2))
+    expect(rows.length).toBeGreaterThan(0)
+    const [first, second] = screen.getAllByRole('button', { expanded: false })
+    expect(first).toHaveTextContent(/ZINSOU Rose.*Va partir ou est parti.*1 prestation.*18.000 FCFA/)
+    expect(second).toHaveTextContent(/DOSSOU Jean-Marc.*2 prestations.*10.500 FCFA/)
+    expect(screen.queryByRole('link', { name: /^Facturer/ })).not.toBeInTheDocument()
+    await userEvent.click(second)
+    expect(screen.getByRole('link', { name: /^Facturer\s*: Consultation générale VIS-1$/ }))
+      .toHaveAttribute('href', '/caisse/facturer?patient=p1&venue=e1&retour=caisse')
+    await userEvent.click(second)
+    expect(screen.queryByRole('link', { name: /^Facturer/ })).not.toBeInTheDocument()
+  })
+
+  it('coche plusieurs prestations et les encaisse sur une seule facture', async () => {
+    // La goutte épaisse est aussi dans les articles : une seule ligne, quantité 2.
+    supplies.listCareSuppliesToBill.mockResolvedValue([SUPPLIES])
+    supplies.listCareSupplyLines.mockResolvedValue([
+      { request_item_id: 'ri1', product_id: 'pr1', product_name: 'X', dispensing_unit: null, quantity: 1, service_id: 'c20', unit_price: 2000, insured_price: 2000 },
+      { request_item_id: 'ri2', product_id: 'pr2', product_name: 'Y', dispensing_unit: null, quantity: 1, service_id: null, unit_price: null, insured_price: null },
+    ])
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i7', invoice_number: 'F', status: 'PAID', payment_id: 'y', payment_number: 'P', total_amount: 12500, amount_received: 12500, change_given: 0,
+    })
+    const router = renderAt('/caisse')
+    await openPatient()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Examens de laboratoire/ }))
+    expect(screen.getByRole('link', { name: /Facturer la prestation cochée/ })).toHaveAttribute('href', '/caisse/facturer?patient=p1&examens=lo1')
+    await userEvent.click(screen.getByRole('button', { name: 'Tout cocher' }))
+    await userEvent.click(screen.getByRole('link', { name: /Facturer les 3 prestations sur une seule facture/ }))
+    expect(await screen.findByText('3 prestations sur une seule facture')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /dispense/i })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '12500')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i7'))
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({
+      patientId: 'p1', facilityId: 'f1', expectedTotal: 12500,
+      sources: [{ kind: 'VISIT', id: 'e1' }, { kind: 'LAB', id: 'lo1' }, { kind: 'SUPPLIES', id: 'pq1' }],
+      lines: [{ serviceId: 'c1', quantity: 1 }, { serviceId: 'c20', quantity: 2 }, { serviceId: 'c21', quantity: 1 }],
+    })
+  })
+
+  it('prestation déjà facturée entre-temps : la facture ne couvre que les autres, et le dit', async () => {
+    renderAt('/caisse/facturer-ensemble?patient=p1&choix=VISIT:e1,LAB:lo1,LAB:parti')
+    expect(await screen.findByText('2 prestations sur une seule facture')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Une prestation cochée n’est plus à facturer')
+  })
+
+  it('le total a changé : relit les prestations', async () => {
+    service.createInvoiceAndPay.mockRejectedValueOnce(new ServiceError('Le total a changé.', '40001'))
+    renderAt('/caisse/facturer-ensemble?patient=p1&choix=VISIT:e1,LAB:lo1')
+    await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '10500')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    service.listLabOrdersToBill.mockResolvedValue([{ ...LAB_TO_BILL, items: [LAB_TO_BILL.items[0]] }])
+    await userEvent.click(await screen.findByRole('button', { name: 'Relire les prestations et recommencer' }))
+    expect(await screen.findByText(/passe de 10.500 FCFA à 7.000 FCFA/)).toBeInTheDocument()
+  })
+
+  it('laisse passer un examen et l’encaisse plus tard, puis retire son accord', async () => {
+    service.deferItemPayment.mockResolvedValue(undefined as never)
+    service.cancelPaymentDeferral.mockResolvedValue(undefined as never)
+    renderAt('/caisse')
+    await openPatient()
+    service.listDeferredPayments.mockResolvedValue([{ source_id: 'lo1', deferral_id: 'df1', own: true,
+      deferred_at: '2026-12-16T09:00:00Z', deferred_by_name: 'Bénédicte Caisse' }])
+    await userEvent.click(screen.getByRole('button', { name: /Laisser passer et encaisser plus tard\s*: Examens/ }))
+    expect(service.deferItemPayment.mock.calls[0][0]).toEqual({ kind: 'LAB', id: 'lo1' })
+    expect(await screen.findByText(/accord de Bénédicte Caisse/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Retirer l’accord/ }))
+    expect(service.cancelPaymentDeferral.mock.calls[0][0]).toBe('df1')
+  })
+
+  it('depuis la file : envoie en consultation sans encaisser', async () => {
+    service.deferVisitPayment.mockResolvedValue(undefined as never)
+    const router = renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    await userEvent.click(await screen.findByRole('button', { name: 'Envoyer à : Consultation, encaisser plus tard' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/file-attente'))
+    expect(service.deferVisitPayment.mock.calls[0][0]).toBe('t1')
+    expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
+  })
+
+  it('une liste en erreur est signalée, les autres restent visibles', async () => {
+    service.listSurgeriesToBill.mockRejectedValue(new Error('Bloc injoignable'))
+    renderAt('/caisse')
+    expect(await screen.findByRole('button', { name: /DOSSOU Jean-Marc/ })).toBeInTheDocument()
+    expect(await screen.findByText('Liste incomplète : Bloc injoignable', {}, { timeout: 5000 })).toBeInTheDocument()
+  }, 10_000)
 })
 
 describe('session de caisse', () => {
@@ -272,7 +395,8 @@ it('accueil de la caisse : liste les compléments des patients réorientés', as
     changed_at: '2026-12-13T08:00:00Z', patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc',
   }])
   renderAt('/caisse')
-  expect(await screen.findByRole('link', { name: /le complément de DOSSOU Jean-Marc/ }))
+  await openPatient()
+  expect(screen.getByRole('link', { name: /^Facturer\s*: Complément après réorientation : Consultation de chirurgie/ }))
     .toHaveAttribute('href', '/caisse/facturer?patient=p1&complement=e1')
 })
 
@@ -569,7 +693,9 @@ describe('reçu', () => {
     } as unknown as Receipt
     service.getReceipt.mockResolvedValue(receipt)
     renderAt('/caisse/recu/i1?retour=/file-attente')
-    expect(await screen.findByText('Reçu de paiement')).toBeInTheDocument()
+    expect(await screen.findByText('Merci de conserver cette facture.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Facture' })).toBeInTheDocument()
+    expect(screen.queryByText(/reçu de paiement/i)).not.toBeInTheDocument()
     expect(screen.getByText('Monnaie rendue').nextElementSibling?.textContent?.replace(/\s/g, ' ')).toBe('3 000 FCFA')
     expect(screen.getByText('Caissier : Bénédicte Caisse')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Retour à la file d’attente' })).toHaveAttribute('href', '/file-attente')
@@ -732,10 +858,10 @@ describe('forfaits du bloc', () => {
     service.listSurgeriesToBill.mockResolvedValue([TO_BILL, { ...TO_BILL, surgery_id: 'sg2', surgery_number: 'INT-2026-000002',
       service_id: null, service_name: null, unit_price: null, tax_rate: null, service_active: null }])
     renderAt('/caisse')
-    expect(await screen.findByRole('link', { name: /^Facturer\s*INT-2026-000001$/ }))
+    await openPatient()
+    expect(await screen.findByRole('link', { name: /^Facturer\s*: .*INT-2026-000001$/ }))
       .toHaveAttribute('href', '/caisse/facturer?patient=p1&intervention=sg1')
-    expect(screen.getByText('Aucun forfait au catalogue')).toBeInTheDocument()
-    expect(screen.getByText(/prévenir le directeur financier/)).toBeInTheDocument()
+    expect(screen.getByText('Forfait absent du catalogue : prévenir le directeur financier')).toBeInTheDocument()
     expect(service.listSurgeriesToBill).toHaveBeenCalledWith('f1')
   })
 
@@ -816,6 +942,7 @@ describe('forfaits du bloc', () => {
     service.getMyOpenSession.mockResolvedValue(SESSION)
     service.listSurgeriesToBill.mockResolvedValue([{ ...TO_BILL, service_active: false }])
     renderAt('/caisse')
+    await openPatient()
     expect(await screen.findByText(/Forfait désactivé au catalogue/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^Facturer/ })).not.toBeInTheDocument()
   })
@@ -855,9 +982,10 @@ describe('forfaits d’accouchement', () => {
     })
     service.getReceipt.mockResolvedValue(null)
     const router = renderAt('/caisse')
+    await openPatient(/HOUNKP/)
     expect(await screen.findByText('2 enfants')).toBeInTheDocument()
-    expect(screen.getByText(/50\s000/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('link', { name: /^Facturer\s*ACC-2026-000001$/ }))
+    expect(screen.getAllByText(/50\s000/)).toHaveLength(2)
+    await userEvent.click(screen.getByRole('link', { name: /^Facturer\s*: .*ACC-2026-000001$/ }))
     expect(await screen.findByText('Forfait de l’accouchement ACC-2026-000001')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '50000')
     await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
@@ -873,9 +1001,10 @@ describe('forfaits d’accouchement', () => {
     service.listDeliveriesToBill.mockResolvedValue([{ ...TWINS_TO_BILL, delivery_mode: 'CESAREAN', service_id: null, service_name: null,
       unit_price: null, tax_rate: null, service_active: null }])
     renderAt('/caisse')
+    await openPatient(/HOUNKP/)
     expect(await screen.findByText(/césarienne : complément pour plusieurs enfants \(le forfait se paie au bloc\)/)).toBeInTheDocument()
     expect(screen.getByText(/Pas de prix au catalogue pour cet accouchement \(2 enfants\) : prévenir le directeur financier/)).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /^Facturer\s*ACC-2026-000001$/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Facturer\s*: .*ACC-2026-000001$/ })).not.toBeInTheDocument()
   })
 
   it('la caisse liste les accouchements à facturer', async () => {
@@ -886,7 +1015,8 @@ describe('forfaits d’accouchement', () => {
       { ...DELIVERY_TO_BILL, delivery_id: 'ac3', delivery_number: 'ACC-2026-000003', discharged_at: '2026-12-14T09:00:00Z',
         discharge_destination: 'DECEASED' }])
     renderAt('/caisse')
-    expect(await screen.findByRole('link', { name: /^Facturer\s*ACC-2026-000001$/ }))
+    await openPatient(/HOUNKP/)
+    expect(await screen.findByRole('link', { name: /^Facturer\s*: .*ACC-2026-000001$/ }))
       .toHaveAttribute('href', '/caisse/facturer?patient=p1&accouchement=ac1')
     expect(screen.getByText(/voie basse assistée/)).toBeInTheDocument()
     expect(screen.getByText(/Mère décédée : voir avec la direction/)).toBeInTheDocument()
@@ -972,10 +1102,12 @@ describe('examens à encaisser', () => {
       LAB_TO_BILL,
     ])
     renderAt('/caisse')
-    expect(await screen.findByRole('link', { name: /^Encaisser\s*LAB-2026-000001$/ }))
+    await openPatient()
+    expect(await screen.findByRole('link', { name: /^Facturer\s*: .*LAB-2026-000001$/ }))
       .toHaveAttribute('href', '/caisse/facturer?patient=p1&examens=lo1')
-    expect(screen.getByText('Urgent')).toBeInTheDocument()
-    expect(screen.getByText(/Déjà prélevé en urgence/)).toBeInTheDocument()
+    // En tête du patient et sur la demande.
+    expect(screen.getAllByText('Urgent')).toHaveLength(2)
+    expect(screen.getByText(/Déjà prélevé : reste à régler/)).toBeInTheDocument()
     expect(screen.getAllByText('5 500 FCFA')).toHaveLength(2)
     expect(service.listLabOrdersToBill).toHaveBeenCalledWith('f1')
   })
@@ -986,8 +1118,9 @@ describe('examens à encaisser', () => {
     service.listLabOrdersToBill.mockResolvedValue([{ ...LAB_TO_BILL,
       items: [LAB_TO_BILL.items[0], { ...LAB_TO_BILL.items[1], service_active: false }] }])
     renderAt('/caisse')
+    await openPatient()
     expect(await screen.findByText(/Examen désactivé au catalogue/)).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /^Encaisser/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Facturer/ })).not.toBeInTheDocument()
   })
 
   it('encaisse les examens de la demande, lignes fixes, puis montre le reçu', async () => {
@@ -1081,8 +1214,9 @@ describe('hospitalisations à encaisser', () => {
     service.listStaysToBill.mockResolvedValue([STAY, { ...STAY, admission_id: 'a2', admission_number: 'HOS-2026-000002', status: 'DISCHARGED',
                                                        discharged_at: '2026-12-22T09:00:00Z', items: [CARES] }])
     renderAt('/caisse')
-    expect(await screen.findByRole('link', { name: /^Encaisser\s*HOS-2026-000001$/ })).toHaveAttribute('href', '/caisse/facturer?patient=p1&sejour=a1')
-    expect(screen.getByRole('link', { name: /^Seulement les nuits\s*HOS-2026-000001$/ }))
+    await openPatient()
+    expect(await screen.findByRole('link', { name: /^Facturer\s*: .*HOS-2026-000001$/ })).toHaveAttribute('href', '/caisse/facturer?patient=p1&sejour=a1')
+    expect(screen.getByRole('link', { name: /^Seulement les nuits\s*: .*HOS-2026-000001$/ }))
       .toHaveAttribute('href', '/caisse/facturer?patient=p1&sejour=a1&partie=nuits')
     expect(screen.getByText('Salle commune : 3 nuits, du 20/12 au 23/12/2026')).toBeInTheDocument()
     expect(screen.getByText('18 000 FCFA')).toBeInTheDocument()
@@ -1093,8 +1227,9 @@ describe('hospitalisations à encaisser', () => {
   it('un soin sans prix : le type est nommé et les nuits restent encaissables', async () => {
     service.listStaysToBill.mockResolvedValue([{ ...STAY, items: [NIGHTS, NO_PRICE] }])
     renderAt('/caisse')
+    await openPatient()
     expect(await screen.findByText(/Aucun prix réglé pour : soin « Médicament » : prévenir le directeur financier/)).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /^Encaisser/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Facturer/ })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /^Seulement les nuits/ })).toBeInTheDocument()
   })
 
@@ -1248,8 +1383,9 @@ describe('urgences à encaisser', () => {
       items: [{ ...CARE, service_id: null, name: null, care_type: 'MEDICATION', unit_price: null, insured_price: null, service_active: false }],
     }])
     renderAt('/caisse')
-    expect(await screen.findByRole('link', { name: /^Encaisser\s*URG-2026-000001$/ })).toHaveAttribute('href', '/caisse/facturer?patient=p1&urgence=v1')
-    expect(screen.getByText('8 000 FCFA')).toBeInTheDocument()
+    await openPatient(/KOUDJO Awa/)
+    expect(await screen.findByRole('link', { name: /^Facturer\s*: .*URG-2026-000001$/ })).toHaveAttribute('href', '/caisse/facturer?patient=p1&urgence=v1')
+    expect(screen.getAllByText('8 000 FCFA')).toHaveLength(2)
     expect(screen.getByText(/Aucun prix réglé pour : soin « Médicament »/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /URG-2026-000002/ })).toBeNull()
     expect(screen.getByText(/ne retenez jamais un patient/)).toBeInTheDocument()
@@ -1276,6 +1412,7 @@ describe('urgences à encaisser', () => {
   it('patient décédé : prévient avant de solliciter la famille', async () => {
     service.listEmergenciesToBill.mockResolvedValue([{ ...VISIT, deceased: true }])
     renderAt('/caisse')
+    await openPatient(/KOUDJO Awa/)
     expect(await screen.findByText(/Patient décédé : voir avec la direction/)).toBeInTheDocument()
   })
 
@@ -1321,11 +1458,12 @@ describe('examens de radiologie à encaisser', () => {
       IMAGING_TO_BILL,
     ])
     renderAt('/caisse')
-    expect(await screen.findByRole('link', { name: /^Encaisser\s*RAD-2026-000001$/ }))
+    await openPatient()
+    expect(await screen.findByRole('link', { name: /^Facturer\s*: .*RAD-2026-000001$/ }))
       .toHaveAttribute('href', '/caisse/facturer?patient=p1&radiologie=io1')
-    expect(screen.getByText(/Prise en charge commencée/)).toBeInTheDocument()
+    expect(screen.getByText(/Déjà réalisé : reste à régler/)).toBeInTheDocument()
     expect(screen.getAllByText('22 000 FCFA')).toHaveLength(2)
-    expect(screen.getAllByText(/Radiographie du genou \(deux côtés\)/)).toHaveLength(2)
+    expect(screen.getAllByText(/Radiographie du genou \(les deux côtés\)/)).toHaveLength(2)
   })
 
   it('encaisse la demande avec la quantité 2 pour les deux côtés', async () => {
@@ -1407,7 +1545,8 @@ describe('articles de soins à encaisser (registre n°102)', () => {
     service.getMyOpenSession.mockResolvedValue(SESSION)
     supplies.listCareSuppliesToBill.mockResolvedValue([TO_BILL])
     renderAt('/caisse')
-    expect(await screen.findByRole('link', { name: /^Encaisser\s*DPH-2026-000004$/ })).toHaveAttribute('href', '/caisse/articles/pq1')
+    await openPatient()
+    expect(await screen.findByRole('link', { name: /^Facturer\s*: .*DPH-2026-000004$/ })).toHaveAttribute('href', '/caisse/articles/pq1')
     expect(screen.getByText('1 sans prix, non facturé')).toBeInTheDocument()
     expect(screen.getByText('2 articles')).toBeInTheDocument()
   })

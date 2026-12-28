@@ -56,7 +56,7 @@ function BillingField({ surgeryId, status }: { surgeryId: string; status: Surger
             ? 'Sera facturé à la caisse une fois l’intervention programmée'
             : status === 'CANCELLED'
               ? 'Non facturé'
-              : 'Pas encore facturé : la caisse le voit dans « Forfaits du bloc à facturer »'
+              : 'Pas encore facturé : la caisse le voit dans « À facturer, par patient »'
   const warn = status === 'CANCELLED' && (b?.status === 'PAID' || b?.status === 'DUE')
   return (
     <div className="sm:col-span-3">

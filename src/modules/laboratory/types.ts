@@ -57,7 +57,8 @@ export interface LabOrigin {
   surgeryId?: string
 }
 
-export type LabBillingStatus = 'NOT_BILLED' | 'DUE' | 'WAIVER_PENDING' | 'PAID' | 'WAIVED'
+/** DEFERRED : la caisse a accepté d'encaisser plus tard ; le service peut faire l'examen. */
+export type LabBillingStatus = 'NOT_BILLED' | 'DUE' | 'WAIVER_PENDING' | 'PAID' | 'WAIVED' | 'DEFERRED'
 
 export interface LabOrderBilling {
   status: LabBillingStatus

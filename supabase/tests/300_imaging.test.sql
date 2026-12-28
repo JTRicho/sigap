@@ -223,7 +223,7 @@ select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), pg_temp.fac(),
       jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'RAD-THORAX'))),
       pg_temp.mid('CASH'), null, 8000)$$,
-  '22023', 'Un examen d''imagerie se facture depuis sa demande (liste « Examens à encaisser » de la caisse).',
+  '22023', 'Un examen d''imagerie se facture depuis sa demande (liste « À facturer, par patient » de la caisse).',
   'un examen ne se facture pas à la main');
 select throws_ok($$select public.bill_imaging_order((pg_temp.ord('DOSSOU')).id, pg_temp.mid('CASH'), 24000, null, 16000)$$,
                  null, null, 'prix affiché dépassé : refusé');

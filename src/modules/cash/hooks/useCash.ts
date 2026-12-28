@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ServiceError } from '@/core/data/serviceError'
 import * as service from '../services/cashService'
-import type { DraftLine, WaiverReason } from '../types'
+import type { BillSource, DraftLine, WaiverReason } from '../types'
 
 export const cashKeys = {
   all: ['cash'] as const,
@@ -99,6 +99,38 @@ export function useVisitOverpayments(facilityId: string) {
     queryFn: () => service.listVisitOverpayments(facilityId),
     enabled: facilityId !== '',
     refetchInterval: 60_000,
+  })
+}
+
+/** Consultations à facturer : envoyées avant de payer, ou faites sans facture. */
+export function useVisitsToBill(facilityId: string) {
+  return useQuery({
+    queryKey: ['cash', 'visits-to-bill', facilityId],
+    queryFn: () => service.listVisitsToBill(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Prestations à encaisser plus tard, avec l'accord de la caisse. */
+export function useDeferredPayments(facilityId: string) {
+  return useQuery({
+    queryKey: ['cash', 'deferred-payments', facilityId],
+    queryFn: () => service.listDeferredPayments(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Encaisser plus tard, ou retirer cet accord : la caisse, la file et les services se mettent à jour. */
+export function usePaymentDeferral() {
+  const invalidate = useInvalidateBilling()
+  return useMutation({
+    mutationFn: (action: { ticketId: string } | { source: BillSource } | { deferralId: string }) =>
+      'ticketId' in action ? service.deferVisitPayment(action.ticketId)
+        : 'source' in action ? service.deferItemPayment(action.source)
+          : service.cancelPaymentDeferral(action.deferralId),
+    onSettled: invalidate,
   })
 }
 
@@ -244,6 +276,8 @@ export function useInvoiceAndPay() {
           queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
           queryClient.invalidateQueries({ queryKey: ['visit-complement-quote'] }),
+          queryClient.invalidateQueries({ queryKey: ['cash', 'visits-to-bill'] }),
+          queryClient.invalidateQueries({ queryKey: ['cash', 'care-supplies'] }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'emergencies-to-bill'] }),
         ])
@@ -442,6 +476,8 @@ export function useRequestWaiver() {
           queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
           queryClient.invalidateQueries({ queryKey: ['visit-complement-quote'] }),
+          queryClient.invalidateQueries({ queryKey: ['cash', 'visits-to-bill'] }),
+          queryClient.invalidateQueries({ queryKey: ['cash', 'care-supplies'] }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'emergencies-to-bill'] }),
         ])

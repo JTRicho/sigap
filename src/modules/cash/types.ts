@@ -319,7 +319,7 @@ export type ImagingOrderToBill = Omit<Functions['imaging_orders_to_bill']['Retur
  * d'examens (une ligne par examen). Lignes fixes : ni ajout, ni retrait, ni quantité.
  */
 export interface ForfaitToBill {
-  kind: 'surgery' | 'delivery' | 'lab' | 'imaging' | 'stay' | 'emergency' | 'complement'
+  kind: 'surgery' | 'delivery' | 'lab' | 'imaging' | 'stay' | 'emergency' | 'complement' | 'group'
   /** Intervention, accouchement, demande d'examens, séjour, passage aux urgences, ou venue (complément). */
   id: string
   number: string
@@ -331,9 +331,31 @@ export interface ForfaitToBill {
   stay?: StayScope
   /** Urgences : soins notés jusqu'à cette heure. */
   emergencyUntil?: string
+  /** Plusieurs prestations sur une seule facture. */
+  sources?: BillSource[]
   /** Ce qui reste pour une autre facture. */
   left?: string | null
 }
+
+/** Prestation qui peut aller sur une facture groupée, comme la base la nomme (bill_together). */
+export type BillSourceKind = 'VISIT' | 'STAY' | 'EMERGENCY' | 'SURGERY' | 'DELIVERY' | 'LAB' | 'IMAGING' | 'SUPPLIES'
+export interface BillSource {
+  kind: BillSourceKind
+  id: string
+}
+
+/** Consultation à facturer : patient envoyé avant de payer, ou vu sans facture (seen). */
+export type VisitToBill = Omit<Functions['visits_to_bill']['Returns'][number], 'visit_type_name' | 'service_id' | 'service_name' | 'unit_price' | 'tax_rate'> & {
+  visit_type_name: string | null
+  /** Vide : venue sans type, ou acte retiré du catalogue. */
+  service_id: string | null
+  service_name: string | null
+  unit_price: number | null
+  tax_rate: number | null
+}
+
+/** Accord de la caisse pour encaisser plus tard. own : donné pour cette prestation, sinon pour toute la venue. */
+export type DeferredPayment = Functions['deferred_payments']['Returns'][number]
 
 /** Une ligne d'un séjour à encaisser : les nuits d'une catégorie de chambre, ou les soins d'un type. */
 export interface StayToBillItem {

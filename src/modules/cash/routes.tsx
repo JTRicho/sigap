@@ -5,6 +5,7 @@ import { AdvanceReceiptPage } from './pages/AdvanceReceiptPage'
 import { CashHomePage } from './pages/CashHomePage'
 import { InvoiceDuePage } from './pages/InvoiceDuePage'
 import { InvoiceNewPage } from './pages/InvoiceNewPage'
+import { InvoiceTogetherPage } from './pages/InvoiceTogetherPage'
 import { PayoutReceiptPage } from './pages/PayoutReceiptPage'
 import { ReceiptPage } from './pages/ReceiptPage'
 
@@ -25,6 +26,15 @@ export const cashRoutes: RouteObject = {
           element: (
             <RequirePermission anyOf={['billing.create']} what="la facturation">
               <InvoiceNewPage />
+            </RequirePermission>
+          ),
+        },
+        // Plusieurs prestations cochées, sur une seule facture.
+        {
+          path: 'facturer-ensemble',
+          element: (
+            <RequirePermission anyOf={['billing.create']} what="la facturation">
+              <InvoiceTogetherPage />
             </RequirePermission>
           ),
         },
@@ -58,11 +68,11 @@ export const cashRoutes: RouteObject = {
         </RequirePermission>
       ),
     },
-    // Le reçu se consulte (et se réimprime) avec le droit de voir les factures.
+    // La facture se consulte (et se réimprime) avec le droit de voir les factures.
     {
       path: 'recu/:invoiceId',
       element: (
-        <RequirePermission anyOf={['billing.view']} what="les reçus">
+        <RequirePermission anyOf={['billing.view']} what="les factures">
           <ReceiptPage />
         </RequirePermission>
       ),
