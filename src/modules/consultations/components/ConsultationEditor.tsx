@@ -1,9 +1,15 @@
 import { useId, useState, type ReactNode } from 'react'
+import { formatDate } from '@/core/format/dates'
 import { DiagnosisPicker, MedicationPicker } from '@/core/references/pickers'
+import { useOralByNeedle } from '@/modules/hospitalization/components/oralByNeedle'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { CaresFields } from './CaresFields'
-import { drugOfItem, medicationName, renewItems } from './consultationForm'
+import {
+  careIssue, drugOfItem, isEmptyCare, isEmptyItem, itemIssue, medicationName, missingPosology, posology, renewItems,
+} from './consultationForm'
+import { EntryList } from './EntryList'
+import { FoldingSection } from './FoldingSection'
 import { PastPrescriptions } from './PastPrescriptions'
 import { SafetyAlerts } from './SafetyAlerts'
 import {
@@ -21,15 +27,6 @@ function TextArea({ label, value, onChange, rows = 3, maxLength }:
       <label htmlFor={id} className="mb-1 block text-sm font-semibold text-(--mod)">{label}</label>
       <textarea id={id} rows={rows} maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} className={FIELD} />
     </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <fieldset className="space-y-3 rounded-sm border border-slate-200 p-4">
-      <legend className="px-1 text-base font-semibold text-slate-800">{title}</legend>
-      {children}
-    </fieldset>
   )
 }
 
@@ -61,30 +58,18 @@ const ROUTES = ['orale', 'intramusculaire', 'intraveineuse', 'sous-cutanée', 'r
 const DURATIONS = ['1 jour', '3 jours', '5 jours', '7 jours', '10 jours', '14 jours', '1 mois', '3 mois']
 const LISTS = { 'rx-frequences': FREQUENCIES, 'rx-voies': ROUTES, 'rx-durees': DURATIONS }
 
-function ItemFields({ index, value, alerts, onChange, onRemove }: {
-  index: number
-  value: ItemInput
-  alerts: SafetyAlert[]
-  onChange: (v: ItemInput) => void
-  onRemove: () => void
-}) {
-  const n = index + 1
+function ItemFields({ rank: n, value, onChange }: { rank: number; value: ItemInput; onChange: (v: ItemInput) => void }) {
   const set = (key: keyof ItemInput) => (e: { target: { value: string } }) => onChange({ ...value, [key]: e.target.value })
   return (
-    <li className="space-y-2 rounded-sm border border-slate-200 p-3">
-      <div className="flex flex-wrap items-start gap-2">
-        <MedicationPicker
-          className="min-w-72 flex-1"
-          label={`Médicament ${n}`}
-          value={{ id: value.medicationId || null, freeText: value.freeText }}
-          selected={value.medicationId ? { id: value.medicationId, name: value.name } : null}
-          onPendingText={(pending) => onChange({ ...value, pending })}
-          onChange={({ id, freeText, row }) =>
-            onChange({ ...value, medicationId: id ?? '', name: row ? medicationName(row) : '', freeText, pending: '' })}
-        />
-        <Button className="mt-6" variant="outline" onClick={onRemove} aria-label={`Retirer le médicament ${n}`}>Retirer</Button>
-      </div>
-      <SafetyAlerts alerts={alerts} />
+    <div className="space-y-2">
+      <MedicationPicker
+        label={`Médicament ${n}`}
+        value={{ id: value.medicationId || null, freeText: value.freeText }}
+        selected={value.medicationId ? { id: value.medicationId, name: value.name } : null}
+        onPendingText={(pending) => onChange({ ...value, pending })}
+        onChange={({ id, freeText, row }) =>
+          onChange({ ...value, medicationId: id ?? '', name: row ? medicationName(row) : '', freeText, pending: '' })}
+      />
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
         <TextField label={`Dose ${n}`} placeholder="ex. 1 comprimé" maxLength={100} value={value.dosage} onChange={set('dosage')} />
         <TextField label={`Fréquence ${n}`} list="rx-frequences" placeholder="ex. 3 fois par jour" maxLength={100} value={value.frequency} onChange={set('frequency')} />
@@ -93,7 +78,32 @@ function ItemFields({ index, value, alerts, onChange, onRemove }: {
         <TextField label={`Quantité ${n}`} placeholder="ex. 1 boîte" maxLength={50} value={value.quantity} onChange={set('quantity')} />
       </div>
       <TextField label={`Consigne ${n}`} placeholder="ex. après le repas" maxLength={200} value={value.instructions} onChange={set('instructions')} />
-    </li>
+    </div>
+  )
+}
+
+function itemSummary(i: ItemInput) {
+  const missing = missingPosology(i)
+  return {
+    title: i.name || i.freeText || 'Médicament à préciser',
+    details: posology(i),
+    missing: missing.length > 0 ? `À préciser : ${missing.join(', ')}.` : undefined,
+  }
+}
+
+const firstLine = (...texts: string[]) => texts.map((t) => t.trim()).find((t) => t !== '') ?? 'Rien de saisi'
+/** « 2 médicaments : Paracétamol, Amoxicilline » */
+const countOf = (names: string[], noun: string) =>
+  names.length === 0 ? `Aucun ${noun}` : `${names.length} ${noun}${names.length > 1 ? 's' : ''} : ${names.join(', ')}`
+
+/** Alertes d'une section repliée : on doit savoir qu'il y en a sans l'ouvrir. */
+function AlertsBadge({ severities }: { severities: SafetyAlert['severity'][] }) {
+  if (severities.length === 0) return null
+  const strong = severities.includes('STRONG')
+  return (
+    <span className={`ml-auto shrink-0 rounded-sm px-2 py-0.5 text-sm font-semibold ${strong ? 'bg-red-50 text-red-900' : 'bg-amber-50 text-amber-950'}`}>
+      {strong && 'Contre-indication : '}{severities.length > 1 ? `${severities.length} alertes à lire` : '1 alerte à lire'}
+    </span>
   )
 }
 
@@ -123,6 +133,7 @@ interface ConsultationEditorProps {
 export function ConsultationEditor({
   values, onChange, footer, disabled = false, facilityId, patientId, safety, vitals, requests, withCares, showCareIssues, onPreview,
 }: ConsultationEditorProps) {
+  const oralByNeedle = useOralByNeedle(facilityId)
   const [renewed, setRenewed] = useState('')
   const set = <K extends keyof ConsultationFormValues>(key: K, value: ConsultationFormValues[K]) => onChange({ ...values, [key]: value })
   // Par médicament et non par rang : les alertes affichées peuvent dater d'avant le retrait d'une ligne.
@@ -130,6 +141,11 @@ export function ConsultationEditor({
     const drug = drugOfItem(item)
     return drug === '' ? [] : safety.alerts.filter((a) => a.kind === 'ITEM' && safety.drugs[a.index - 1] === drug)
   }
+
+  const diagnoses = [values.primary, ...values.secondary]
+  const cares = values.cares.filter((c) => !isEmptyCare(c))
+  const items = values.items.filter((i) => !isEmptyItem(i))
+  const careAlerts = safety.alerts.filter((a) => a.kind === 'CARE')
 
   function renew(past: PastPrescription) {
     const { items, added, skipped } = renewItems(values.items, past)
@@ -140,19 +156,20 @@ export function ConsultationEditor({
 
   return (
     <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
-      <fieldset disabled={disabled} className="space-y-4">
-      <Section title="Anamnèse">
+      <fieldset disabled={disabled} className="min-w-0 space-y-4">
+      <FoldingSection title="Anamnèse" defaultOpen summary={firstLine(values.reason, values.historyOfIllness)}>
         <TextArea label="Motif de consultation" rows={2} maxLength={500} value={values.reason} onChange={(v) => set('reason', v)} />
         <TextArea label="Histoire de la maladie" rows={5} maxLength={10000} value={values.historyOfIllness} onChange={(v) => set('historyOfIllness', v)} />
-      </Section>
+      </FoldingSection>
 
-      <Section title="Constantes">{vitals}</Section>
+      <FoldingSection title="Constantes" defaultOpen>{vitals}</FoldingSection>
 
-      <Section title="Examen clinique">
+      <FoldingSection title="Examen clinique" defaultOpen summary={firstLine(values.clinicalNotes)}>
         <TextArea label="Examen et observation" rows={6} maxLength={10000} value={values.clinicalNotes} onChange={(v) => set('clinicalNotes', v)} />
-      </Section>
+      </FoldingSection>
 
-      <Section title="Diagnostics">
+      <FoldingSection title="Diagnostics" defaultOpen unfinished={diagnoses.some((d) => d.pending !== '')}
+        summary={firstLine(diagnoses.map((d) => d.name || d.freeText).filter(Boolean).join(', '))}>
         <DiagnosisField label="Diagnostic principal" value={values.primary} onChange={(v) => set('primary', v)} />
         {values.secondary.map((d, i) => (
           <DiagnosisField
@@ -168,37 +185,35 @@ export function ConsultationEditor({
             Ajouter un diagnostic associé
           </Button>
         )}
-      </Section>
+      </FoldingSection>
 
       {withCares && (
-        <Section title="Plan de traitement : soins à faire">
+        <FoldingSection title="Plan de soins" unfinished={cares.some((c) => careIssue(c) !== null)}
+          summary={countOf(cares.map((c) => c.what.label.trim()), 'soin')} badge={<AlertsBadge severities={[...careAlerts.map((a) => a.severity), ...cares.filter((c) => oralByNeedle(c.what)).map(() => 'STRONG' as const)]} />}>
           <CaresFields cares={values.cares} facilityId={facilityId} showIssues={showCareIssues} onChange={(v) => set('cares', v)} />
-          <SafetyAlerts alerts={safety.alerts.filter((a) => a.kind === 'CARE')} />
-        </Section>
+          <SafetyAlerts alerts={careAlerts} />
+        </FoldingSection>
       )}
 
-      <Section title="Ordonnance">
+      <FoldingSection title="Ordonnance" unfinished={items.some((i) => itemIssue(i) !== null)}
+        summary={countOf(items.map((i) => i.name || i.freeText), 'médicament')}
+        badge={<AlertsBadge severities={safety.alerts.filter((a) => a.kind !== 'CARE').map((a) => a.severity)} />}>
         <PastPrescriptions patientId={patientId} onRenew={renew} />
         {renewed && <p role="status" className="text-sm text-slate-800">{renewed}</p>}
         {Object.entries(LISTS).map(([id, list]) => <datalist key={id} id={id}>{list.map((x) => <option key={x} value={x} />)}</datalist>)}
         {values.items.length === 0 && <p className="text-sm text-slate-600">Aucun médicament prescrit.</p>}
-        <ol className="space-y-3">
-          {values.items.map((item, i) => (
-            <ItemFields
-              key={item.key}
-              index={i}
-              value={item}
-              alerts={alertsOf(item)}
-              onChange={(v) => set('items', values.items.map((x, j) => (j === i ? v : x)))}
-              onRemove={() => set('items', values.items.filter((_, j) => j !== i))}
-            />
-          ))}
-        </ol>
-        {values.items.length < 20 && (
-          <Button variant="dark" icon="plus" onClick={() => set('items', [...values.items, newItem()])}>
-            Ajouter un médicament
-          </Button>
-        )}
+        <EntryList
+          entries={values.items}
+          onChange={(v) => set('items', v)}
+          create={newItem}
+          max={20}
+          noun="médicament"
+          confirmLabel="Ajouter à l’ordonnance"
+          problemOf={itemIssue}
+          summaryOf={itemSummary}
+          noticeOf={(item) => <SafetyAlerts alerts={alertsOf(item)} />}
+          renderForm={(item, rank, change) => <ItemFields rank={rank} value={item} onChange={change} />}
+        />
         {values.items.length > 0 && (
           <TextArea label="Consignes de l’ordonnance" rows={2} maxLength={1000} value={values.prescriptionInstructions}
             onChange={(v) => set('prescriptionInstructions', v)} />
@@ -212,15 +227,17 @@ export function ConsultationEditor({
           </p>
         )}
         {values.items.length > 0 && <Button variant="outline" onClick={onPreview}>Voir l’ordonnance</Button>}
-      </Section>
+      </FoldingSection>
 
-      <Section title="Examens et hospitalisation">{requests}</Section>
+      {/* Ouverte : un résultat critique arrivé entre-temps doit se voir sans rien déplier. */}
+      <FoldingSection title="Examens et hospitalisation" defaultOpen summary="Analyses, radiologie, demande d’hospitalisation">{requests}</FoldingSection>
 
-      <Section title="Conduite à tenir">
+      <FoldingSection title="Conduite à tenir" defaultOpen
+        summary={firstLine(values.treatmentPlan, values.followUpDate && `Contrôle le ${formatDate(values.followUpDate)}`)}>
         <TextArea label="Conduite à tenir" rows={3} maxLength={4000} value={values.treatmentPlan} onChange={(v) => set('treatmentPlan', v)} />
         <TextField className="max-w-60" type="date" label="Date de contrôle (facultative)" value={values.followUpDate}
           onChange={(e) => set('followUpDate', e.target.value)} />
-      </Section>
+      </FoldingSection>
 
       </fieldset>
       {footer}

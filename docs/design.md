@@ -72,6 +72,8 @@ Dans un écran, la couleur du module est disponible dans la variable CSS `--mod`
 | `TextField` | libellé dans la couleur du module, champ légèrement teinté |
 | `Icon` | icônes SVG maison, trait fin |
 | `FullScreenStatus` | attente ou erreur plein écran, sur fond sombre |
+| `FoldingSection` (module Consultations) | section repliable d'un long formulaire : résumé et alertes visibles une fois repliée |
+| `EntryList` (module Consultations) | lignes saisies une à une, repliées sur un résumé après « Ajouter à l’ordonnance » ou « Ajouter au plan » |
 
 ## Tableau de bord
 

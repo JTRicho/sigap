@@ -18,7 +18,7 @@ import { AiReview } from '../components/AiReview'
 import { ConsultationEditor } from '../components/ConsultationEditor'
 import { ConsultationView } from '../components/ConsultationView'
 import { ConsultationVitals } from '../components/ConsultationVitals'
-import { careIssue, fromDetail, isEmptyCare, isEmptyItem, pendingText, posology, toPayload } from '../components/consultationForm'
+import { careIssue, fromDetail, isEmptyCare, isEmptyItem, missingPosology, pendingText, posology, toPayload } from '../components/consultationForm'
 import { PrescriptionSheet } from '../components/PrescriptionSheet'
 import { SafetyAlerts } from '../components/SafetyAlerts'
 import { useAddAddendum, useConsultation, usePrescriptionCheck, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
@@ -180,10 +180,12 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
     })
   }
 
-  const caresCount = values.cares.filter((x) => !isEmptyCare(x)).length
+  const signedCares = values.cares.filter((x) => !isEmptyCare(x)).map((x) => x.what.label.trim())
+  const caresCount = signedCares.length
+  const signedDrugs = values.items.filter((i) => !isEmptyItem(i)).map((i) => i.name || i.freeText || 'médicament à préciser')
   const careMissing = showCareIssues && values.cares.some((x) => careIssue(x) !== null)
   const withoutPosology = values.items
-    .filter((i) => (i.name || i.freeText) !== '' && [i.dosage, i.frequency, i.duration].some((x) => x.trim() === ''))
+    .filter((i) => (i.name || i.freeText) !== '' && missingPosology(i).length > 0)
     .map((i) => i.name || i.freeText)
   const deceased = patient.status === 'DECEASED'
   return (
@@ -222,7 +224,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
               )}
             </Notice>
           )}
-          {careMissing && !error && <Notice tone="error">Un soin du plan de traitement est incomplet : complétez-le ou retirez-le. Rien n’a été enregistré.</Notice>}
+          {careMissing && !error && <Notice tone="error">Un soin du plan de soins est incomplet : complétez-le ou retirez-le. Rien n’a été enregistré.</Notice>}
           {showPending && pendingText(values) !== null && !error && (
             <Notice tone="error">« {pendingText(values)} » n’est pas encore choisi : prenez une ligne de la liste ou « Écrire en clair ». Rien n’a été enregistré.</Notice>
           )}
@@ -237,7 +239,14 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
             <Notice tone="info">
               Après la signature, la consultation et l’ordonnance ne pourront plus être modifiées : seuls des avenants
               pourront être ajoutés.
-              {caresCount > 0 && ` ${caresCount > 1 ? `Les ${caresCount} soins du plan de traitement partiront` : 'Le soin du plan de traitement partira'} dans la feuille de soins des infirmiers.`}
+              {caresCount > 0 && ` ${caresCount > 1 ? `Les ${caresCount} soins du plan de soins partiront` : 'Le soin du plan de soins partira'} dans la feuille de soins des infirmiers.`}
+            </Notice>
+          )}
+          {/* Une ligne restée ouverte, sans « Ajouter à l'ordonnance », est signée aussi : tout est nommé. */}
+          {confirmSign && (signedDrugs.length > 0 || signedCares.length > 0) && (
+            <Notice tone="info">
+              {signedDrugs.length > 0 && <p>Ordonnance à signer : {signedDrugs.join(' ; ')}.</p>}
+              {signedCares.length > 0 && <p>Soins à signer : {signedCares.join(' ; ')}.</p>}
             </Notice>
           )}
           {confirmSign && withoutPosology.length > 0 && (
