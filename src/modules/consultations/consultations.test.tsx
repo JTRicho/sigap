@@ -711,6 +711,24 @@ describe('feuille de soins', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ patient: 'p1', soin: 'k1', soinLibelle: 'Pansement du genou', retour: '/feuille-de-soins/p1' })
   })
 
+  it('depuis la feuille de soins de tous les patients, l’infirmier demande les articles d’un soin', async () => {
+    loginAs({ ...INFIRMIER, permissions: [...INFIRMIER.permissions, 'pharmacy.request'] })
+    sheet.listBoard.mockResolvedValue([ROW])
+    renderAt('/feuille-de-soins')
+    const link = await screen.findByRole('link', { name: 'Articles pour ce soin : Pansement du genou, DOSSOU Jean-Marc' })
+    const url = new URL(link.getAttribute('href') as string, 'http://x')
+    expect(url.pathname).toBe('/pharmacie/demandes/nouvelle')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ patient: 'p1', soin: 'k1', soinLibelle: 'Pansement du genou', retour: '/feuille-de-soins' })
+  })
+
+  it('feuille de soins sans droit de demander à la pharmacie : pas de bouton « Articles pour ce soin »', async () => {
+    loginAs(INFIRMIER)
+    sheet.listBoard.mockResolvedValue([ROW])
+    renderAt('/feuille-de-soins')
+    expect(await screen.findByRole('button', { name: 'Noter : Pansement du genou, DOSSOU Jean-Marc' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Articles pour ce soin/ })).not.toBeInTheDocument()
+  })
+
   it('sans droit de demander à la pharmacie, pas de bouton « Articles pour ce soin »', async () => {
     loginAs(INFIRMIER)
     sheet.listPatientCares.mockResolvedValue([{

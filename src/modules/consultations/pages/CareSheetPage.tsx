@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatAge, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -26,7 +26,11 @@ function BoardLine({ row: r, facilityId, onDone, onHold }: {
   onHold: (open: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
+  const canRequest = useCan('pharmacy.request')
   const name = `${r.last_name} ${r.first_name}`
+  // Articles utilisés pour ce soin (registre n°102) : demande à la pharmacie liée au soin.
+  const supplies = `/pharmacie/demandes/nouvelle?${new URLSearchParams({
+    patient: r.patient_id, soin: r.care_id, soinLibelle: careText(r), retour: '/feuille-de-soins' }).toString()}`
   const later = isFuture(r.due_at)
   const toggle = (next: boolean) => { setOpen(next); onHold(next) }
   return (
@@ -55,7 +59,17 @@ function BoardLine({ row: r, facilityId, onDone, onHold }: {
           {r.phone && dueGroup(r.due_at, r.interval_hours) === 'missed' && <p className="text-sm text-slate-700">Téléphone : {r.phone}</p>}
           {r.last_not_done_at && <p className="text-sm font-medium text-amber-900">Pas fait le {formatDayTime(r.last_not_done_at)} : {r.last_not_done_reason}</p>}
         </div>
-        {!open && <Button variant="module" aria-label={`Noter : ${r.label}, ${name}`} onClick={() => toggle(true)}>Noter le soin</Button>}
+        {!open && (
+          <div className="flex flex-wrap gap-2">
+            {canRequest && (
+              <Link to={supplies} aria-label={`Articles pour ce soin : ${r.label}, ${name}`}
+                className="inline-flex min-h-10 items-center rounded-sm border border-(--mod) px-3 text-sm font-medium text-(--mod) hover:bg-slate-50">
+                Articles pour ce soin
+              </Link>
+            )}
+            <Button variant="module" aria-label={`Noter : ${r.label}, ${name}`} onClick={() => toggle(true)}>Noter le soin</Button>
+          </div>
+        )}
       </div>
       {open && (
         <NoteSessionForm care={{ ...r, id: r.care_id }} patientId={r.patient_id} patientName={name} facilityId={facilityId}

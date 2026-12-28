@@ -168,7 +168,7 @@ export function MyRequestsPage() {
           {view === 'ENDED' && <SelectField label="Période" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />}
         </div>
         {toPharmacy && seesPatients && (
-          <p className="text-xs text-slate-600">Pour un patient, faites la demande depuis son dossier (encadré « Pharmacie »).</p>
+          <p className="text-xs text-slate-600">Pour un patient, faites la demande depuis son dossier (encadré « Pharmacie »). Pour les articles d’un soin prescrit, utilisez le bouton « Articles pour ce soin » de la feuille de soins.</p>
         )}
         {toStore && <StoreRequests {...props} pharmacist={pharmacist} />}
         {toStore && <ReceivedByMe facilityId={props.facilityId} userId={props.userId} />}
