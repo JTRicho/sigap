@@ -100,7 +100,11 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
   const active = tickets.filter((t) => t.status !== 'WAITING')
   const waiting = tickets.filter((t) => t.status === 'WAITING')
   const mine = active.find((t) => t.called_by === userId)
-  const urgentWaiting = waiting.some((t) => t.priority === 'URGENT')
+  // Le tableau est dans l'ordre d'appel : une urgence en tête passe avant tous ; une urgence
+  // absente, remise en attente, laisse passer un patient et n'est donc plus en tête.
+  const urgentFirst = waiting[0]?.priority === 'URGENT'
+  // Dernier patient remis en attente ici : s'il revient aussitôt, c'est qu'il n'y a personne d'autre.
+  const [lastRequeued, setLastRequeued] = useState<string | null>(null)
   // Fin de venue (dernier poste) : irréversible, on demande une confirmation.
   // La confirmation vaut pour un ticket précis (si ce ticket disparaît, elle tombe).
   const [confirmEndFor, setConfirmEndFor] = useState<string | null>(null)
@@ -124,6 +128,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
       { action: kind, ticketId: ticket.ticket_id },
       {
         onSuccess: () => {
+          setLastRequeued(kind === 'requeue' ? ticket.ticket_id : null)
           if (kind !== 'complete') return
           onMessage({
             tone: 'info',
@@ -140,13 +145,27 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
   function handleCallNext() {
     onMessage(null)
     callNext.mutate(queue.id, {
-      onSuccess: (ticket) => !ticket && onMessage({
-        tone: 'info',
+      onSuccess: (ticket) => {
+        setLastRequeued(null)
         // La base laisse à chaque praticien les patients qui ont rendez-vous avec lui.
-        text: queue.serve_permission === 'consultation.create' && waiting.some((t) => t.appointment_practitioner_id && t.appointment_practitioner_id !== userId)
-          ? 'Les patients qui attendent ont rendez-vous avec un autre praticien. Pour en recevoir un quand même, cliquez sur « Appeler » à côté de son nom.'
-          : `Personne n’attend à : ${queue.name}.`,
-      }),
+        const reserved = queue.serve_permission === 'consultation.create' && waiting.some((t) => t.ticket_id !== ticket?.id
+          && t.appointment_practitioner_id && t.appointment_practitioner_id !== userId)
+        if (!ticket) {
+          onMessage({
+            tone: 'info',
+            text: reserved
+              ? 'Les patients qui attendent ont rendez-vous avec un autre praticien. Pour en recevoir un quand même, cliquez sur « Appeler » à côté de son nom.'
+              : `Personne n’attend à : ${queue.name}.`,
+          })
+        } else if (ticket.id === lastRequeued) {
+          onMessage({
+            tone: 'info',
+            text: reserved
+              ? 'Le même patient est rappelé : les autres ont rendez-vous avec un autre praticien. Pour en recevoir un quand même, remettez ce patient en attente, puis cliquez sur « Appeler » à côté du nom voulu.'
+              : 'Le même patient est rappelé : personne d’autre n’attend.',
+          })
+        }
+      },
       onError: (e) => onMessage({ tone: 'error', text: e.message }),
     })
   }
@@ -202,7 +221,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                               : completeLabel}
                       </Button>
                     )}
-                    {/* Le patient s'éloigne un moment (chercher de l'argent…) : il repasse en fin de file. */}
+                    {/* Le patient s'éloigne un moment (chercher de l'argent…) : il laisse passer le suivant. */}
                     {!confirmEnd && (
                       <Button variant="outline" disabled={busy} onClick={() => run('requeue', mine)}>Remettre en attente</Button>
                     )}
@@ -281,7 +300,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <span className="text-slate-700" title="Temps depuis l’arrivée dans cette file">{formatWait(t.enqueued_at, now)}</span>
                   {/* Appel d'un patient précis ; jamais devant une urgence qui attend. */}
-                  {canServe && !mine && (t.priority === 'URGENT' || !urgentWaiting) && (
+                  {canServe && !mine && (t.priority === 'URGENT' || !urgentFirst) && (
                     <button
                       type="button"
                       disabled={busy}

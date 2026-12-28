@@ -97,7 +97,7 @@ Six patients fictifs sont créés par le seed (HOUNKPÈ, DOSSOU, AGOSSOU, KPADON
 | `call_next_ticket(file)` | appelle le suivant (URGENT d'abord) ; renvoie le patient déjà appelé si on reclique |
 | `call_ticket(ticket)` | appelle un patient précis |
 | `start_ticket(ticket)` | patient présent |
-| `requeue_ticket(ticket)` | patient absent : remis en attente derrière les autres |
+| `requeue_ticket(ticket)` | patient absent : remis en attente derrière les autres ; un URGENT laisse passer un seul patient puis reprend la tête |
 | `complete_ticket(ticket)` | fin du passage : file suivante, ou fin de la venue |
 | `cancel_encounter(venue, motif)` | l'accueil annule la venue |
 | `queue_board(établissement)` | tickets actifs avec patient et venue, dans l'ordre de passage |
