@@ -16,7 +16,7 @@ interface EntryListProps<T extends { key: string }> {
   showProblem?: (entry: T) => boolean
   summaryOf: (entry: T) => { title: string; details: string; missing?: string }
   /** Toujours visible sous la ligne, même repliée (alertes). */
-  noticeOf?: (entry: T) => ReactNode
+  noticeOf?: (entry: T, folded: boolean) => ReactNode
   renderForm: (entry: T, rank: number, change: (entry: T) => void) => ReactNode
 }
 
@@ -59,7 +59,8 @@ export function EntryList<T extends { key: string }>({
     show(entry.key, undefined)
   }
   function remove(entry: T) {
-    focus.current = 'add'
+    // Le bouton d'ajout est masqué tant qu'une autre ligne est en cours : le curseur va alors sur elle.
+    focus.current = entries.find((e) => e.key !== entry.key && open[e.key] === 'new')?.key ?? 'add'
     onChange(entries.filter((e) => e.key !== entry.key))
   }
 
@@ -90,14 +91,14 @@ export function EntryList<T extends { key: string }>({
                     </Button>
                     {removeButton}
                   </div>
-                  {noticeOf?.(entry)}
+                  {noticeOf?.(entry, true)}
                 </li>
               )
             }
             return (
               <li key={entry.key} data-entry={entry.key} className="space-y-3 rounded-sm border border-(--mod) p-3">
                 {renderForm(entry, rank, (next) => onChange(entries.map((e) => (e.key === entry.key ? next : e))))}
-                {noticeOf?.(entry)}
+                {noticeOf?.(entry, false)}
                 {problem && <p role="alert" className="text-sm font-medium text-red-800">{problem}</p>}
                 <div className="flex flex-wrap gap-2">
                   <Button variant="module" onClick={() => confirm(entry)}>{mode === 'new' ? confirmLabel : 'Valider la modification'}</Button>

@@ -4,12 +4,11 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { useAvailability } from '@/modules/pharmacy/hooks/usePharmacy'
 import type { CareType } from '../types'
+import { oralByNeedleText, useOralByNeedle } from './oralByNeedle'
 import { CARE_LABELS, isDrug, type CareWhat } from './careDisplay'
 
 const ROUTES = ['Par la bouche', 'Intraveineuse', 'Intramusculaire', 'Sous-cutanée', 'Rectale', 'Inhalée', 'Sur la peau']
 
-const ORAL_FORMS = /gélule|comprimé|sirop|sachet|suppositoire|buvable/i
-const NEEDLE_ROUTES = /veineu|muscul|cutané|inject|\bI\.?[VM]\b|perfusion/i
 const withForm = (p: { name: string; form: string | null }) =>
   p.form && !p.name.toLowerCase().includes(p.form.toLowerCase()) ? `${p.name}, ${p.form}` : p.name
 
@@ -30,8 +29,7 @@ export function CareFields({ what, facilityId, doseLabel, careLabel = 'Soin à f
   const routes = useId()
   const drug = what.type !== '' && isDrug(what.type)
   const drugs = (products.data ?? []).filter((p) => p.category === 'MEDICATION')
-  const form = drugs.find((p) => p.product_id === what.productId)?.form ?? ''
-  const oralByNeedle = drug && ORAL_FORMS.test(form) && NEEDLE_ROUTES.test(what.route)
+  const oralByNeedle = useOralByNeedle(facilityId)(what)
   return (
     <>
       <SelectField label="Type de soin" value={what.type} placeholder="— choisir —"
@@ -55,7 +53,7 @@ export function CareFields({ what, facilityId, doseLabel, careLabel = 'Soin à f
       {drug && <TextField label="Voie" maxLength={50} placeholder="ex. Intraveineuse" list={routes} value={what.route} onChange={(e) => onChange({ ...what, route: e.target.value })} />}
       {oralByNeedle && (
         <p role="alert" className="text-sm font-semibold text-red-800 md:col-span-2">
-          Attention : ce produit est en {form}, il ne s’injecte pas. Vérifiez le produit ou la voie.
+          {oralByNeedleText(oralByNeedle)}
         </p>
       )}
       {drug && what.productId === '' && (

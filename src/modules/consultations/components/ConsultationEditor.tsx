@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { formatDate } from '@/core/format/dates'
 import { DiagnosisPicker, MedicationPicker } from '@/core/references/pickers'
+import { useOralByNeedle } from '@/modules/hospitalization/components/oralByNeedle'
 import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { CaresFields } from './CaresFields'
@@ -96,12 +97,12 @@ const countOf = (names: string[], noun: string) =>
   names.length === 0 ? `Aucun ${noun}` : `${names.length} ${noun}${names.length > 1 ? 's' : ''} : ${names.join(', ')}`
 
 /** Alertes d'une section repliée : on doit savoir qu'il y en a sans l'ouvrir. */
-function AlertsBadge({ alerts }: { alerts: SafetyAlert[] }) {
-  if (alerts.length === 0) return null
-  const strong = alerts.some((a) => a.severity === 'STRONG')
+function AlertsBadge({ severities }: { severities: SafetyAlert['severity'][] }) {
+  if (severities.length === 0) return null
+  const strong = severities.includes('STRONG')
   return (
     <span className={`ml-auto shrink-0 rounded-sm px-2 py-0.5 text-sm font-semibold ${strong ? 'bg-red-50 text-red-900' : 'bg-amber-50 text-amber-950'}`}>
-      {alerts.length > 1 ? `${alerts.length} alertes à lire` : '1 alerte à lire'}
+      {strong && 'Contre-indication : '}{severities.length > 1 ? `${severities.length} alertes à lire` : '1 alerte à lire'}
     </span>
   )
 }
@@ -132,6 +133,7 @@ interface ConsultationEditorProps {
 export function ConsultationEditor({
   values, onChange, footer, disabled = false, facilityId, patientId, safety, vitals, requests, withCares, showCareIssues, onPreview,
 }: ConsultationEditorProps) {
+  const oralByNeedle = useOralByNeedle(facilityId)
   const [renewed, setRenewed] = useState('')
   const set = <K extends keyof ConsultationFormValues>(key: K, value: ConsultationFormValues[K]) => onChange({ ...values, [key]: value })
   // Par médicament et non par rang : les alertes affichées peuvent dater d'avant le retrait d'une ligne.
@@ -187,7 +189,7 @@ export function ConsultationEditor({
 
       {withCares && (
         <FoldingSection title="Plan de soins" unfinished={cares.some((c) => careIssue(c) !== null)}
-          summary={countOf(cares.map((c) => c.what.label.trim()), 'soin')} badge={<AlertsBadge alerts={careAlerts} />}>
+          summary={countOf(cares.map((c) => c.what.label.trim()), 'soin')} badge={<AlertsBadge severities={[...careAlerts.map((a) => a.severity), ...cares.filter((c) => oralByNeedle(c.what)).map(() => 'STRONG' as const)]} />}>
           <CaresFields cares={values.cares} facilityId={facilityId} showIssues={showCareIssues} onChange={(v) => set('cares', v)} />
           <SafetyAlerts alerts={careAlerts} />
         </FoldingSection>
@@ -195,7 +197,7 @@ export function ConsultationEditor({
 
       <FoldingSection title="Ordonnance" unfinished={items.some((i) => itemIssue(i) !== null)}
         summary={countOf(items.map((i) => i.name || i.freeText), 'médicament')}
-        badge={<AlertsBadge alerts={safety.alerts.filter((a) => a.kind !== 'CARE')} />}>
+        badge={<AlertsBadge severities={safety.alerts.filter((a) => a.kind !== 'CARE').map((a) => a.severity)} />}>
         <PastPrescriptions patientId={patientId} onRenew={renew} />
         {renewed && <p role="status" className="text-sm text-slate-800">{renewed}</p>}
         {Object.entries(LISTS).map(([id, list]) => <datalist key={id} id={id}>{list.map((x) => <option key={x} value={x} />)}</datalist>)}
@@ -227,7 +229,8 @@ export function ConsultationEditor({
         {values.items.length > 0 && <Button variant="outline" onClick={onPreview}>Voir l’ordonnance</Button>}
       </FoldingSection>
 
-      <FoldingSection title="Examens et hospitalisation" summary="Analyses, radiologie, demande d’hospitalisation">{requests}</FoldingSection>
+      {/* Ouverte : un résultat critique arrivé entre-temps doit se voir sans rien déplier. */}
+      <FoldingSection title="Examens et hospitalisation" defaultOpen summary="Analyses, radiologie, demande d’hospitalisation">{requests}</FoldingSection>
 
       <FoldingSection title="Conduite à tenir" defaultOpen
         summary={firstLine(values.treatmentPlan, values.followUpDate && `Contrôle le ${formatDate(values.followUpDate)}`)}>

@@ -180,7 +180,9 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
     })
   }
 
-  const caresCount = values.cares.filter((x) => !isEmptyCare(x)).length
+  const signedCares = values.cares.filter((x) => !isEmptyCare(x)).map((x) => x.what.label.trim())
+  const caresCount = signedCares.length
+  const signedDrugs = values.items.filter((i) => !isEmptyItem(i)).map((i) => i.name || i.freeText || 'médicament à préciser')
   const careMissing = showCareIssues && values.cares.some((x) => careIssue(x) !== null)
   const withoutPosology = values.items
     .filter((i) => (i.name || i.freeText) !== '' && missingPosology(i).length > 0)
@@ -238,6 +240,13 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
               Après la signature, la consultation et l’ordonnance ne pourront plus être modifiées : seuls des avenants
               pourront être ajoutés.
               {caresCount > 0 && ` ${caresCount > 1 ? `Les ${caresCount} soins du plan de soins partiront` : 'Le soin du plan de soins partira'} dans la feuille de soins des infirmiers.`}
+            </Notice>
+          )}
+          {/* Une ligne restée ouverte, sans « Ajouter à l'ordonnance », est signée aussi : tout est nommé. */}
+          {confirmSign && (signedDrugs.length > 0 || signedCares.length > 0) && (
+            <Notice tone="info">
+              {signedDrugs.length > 0 && <p>Ordonnance à signer : {signedDrugs.join(' ; ')}.</p>}
+              {signedCares.length > 0 && <p>Soins à signer : {signedCares.join(' ; ')}.</p>}
             </Notice>
           )}
           {confirmSign && withoutPosology.length > 0 && (

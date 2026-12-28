@@ -7,6 +7,7 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import { NO_CARE } from '@/modules/hospitalization/components/careDisplay'
+import * as pharmacyService from '@/modules/pharmacy/services/pharmacyService'
 import * as patientService from '@/modules/patients/services/patientService'
 import type { Patient } from '@/modules/patients/types'
 import * as vitalsService from '@/modules/vitals/services/vitalsService'
@@ -38,6 +39,10 @@ vi.mock('@/modules/queue/services/queueService', async (importOriginal) => {
 vi.mock('@/modules/hospitalization/services/hospitalizationService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/hospitalization/services/hospitalizationService')>()
   return { ...original, listForPatient: vi.fn().mockResolvedValue([]) }
+})
+vi.mock('@/modules/pharmacy/services/pharmacyService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/modules/pharmacy/services/pharmacyService')>()
+  return { ...original, getAvailability: vi.fn().mockResolvedValue([]) }
 })
 vi.mock('./services/careSheetService', () => ({
   listBoard: vi.fn(), listPatientCares: vi.fn(), listUnlinked: vi.fn().mockResolvedValue([]), recordSession: vi.fn(),
@@ -601,7 +606,6 @@ describe('formulaire complet', () => {
     service.saveDraft.mockRejectedValueOnce(new ServiceError('Refusé.', '22023')).mockResolvedValue(CONSULTATION)
     const router = renderAt('/consultations/c1')
     await userEvent.type(await screen.findByLabelText('Examen et observation'), 'T 39')
-    await unfold('Examens et hospitalisation')
     const link = await screen.findByRole('link', { name: 'Demander une hospitalisation' })
     await userEvent.click(link)
     expect(await screen.findByText('Refusé.')).toBeInTheDocument()
@@ -743,7 +747,7 @@ describe('contrôle de l’ordonnance et renouvellement', () => {
     service.signConsultation.mockResolvedValue({ ...CONSULTATION, status: 'SIGNED' })
     renderAt('/consultations/c1')
     // Section repliée : l'alerte s'annonce dans son titre.
-    expect(await screen.findByText('1 alerte à lire')).toBeInTheDocument()
+    expect(await screen.findByText('Contre-indication : 1 alerte à lire')).toBeInTheDocument()
     await unfold('Ordonnance')
     expect(screen.getByText(/allergie notée au dossier/)).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Signer' }))
@@ -834,6 +838,37 @@ describe('contrôle de l’ordonnance et renouvellement', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le brouillon' }))
     await waitFor(() => expect(service.saveDraft).toHaveBeenCalledOnce())
     expect(service.saveDraft.mock.calls[0][2].items).toEqual([{ medication_id: 'm-al', dosage: '4 comprimés', duration: '3 jours' }])
+  })
+
+  it('nomme à la signature un médicament resté ouvert, et garde le curseur quand une ligne est retirée', async () => {
+    loginAs(MEDECIN)
+    service.getConsultation.mockResolvedValue(withItem())
+    renderAt('/consultations/c1')
+    await unfold('Ordonnance')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter un médicament' }))
+    await userEvent.type(screen.getByLabelText('Médicament 2'), 'Sirop')
+    await userEvent.click(await screen.findByRole('option', { name: /Écrire en clair/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Signer' }))
+    expect(screen.getByText(/^Ordonnance à signer : .* ; Sirop\.$/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer le médicament 1' }))
+    expect(screen.getByRole('button', { name: 'Changer : Médicament 1' })).toHaveFocus()
+  })
+
+  it('soin replié : l’alerte « ne s’injecte pas » reste, et la dose d’un pansement n’est pas montrée', async () => {
+    loginAs({ ...MEDECIN, permissions: [...MEDECIN.permissions, 'pharmacy.request'] })
+    vi.mocked(pharmacyService.getAvailability).mockResolvedValueOnce([
+      { product_id: 'pr1', name: 'Paracétamol 500 mg', form: 'comprimé', category: 'MEDICATION', quantity_available: 5 } as never,
+    ])
+    const care = { product_id: 'pr1', label: 'Paracétamol 500 mg', dose: '1 g', route: 'Intraveineuse', instructions: null,
+                   sessions_planned: 1, interval_hours: null, starts_on: null }
+    service.getConsultation.mockResolvedValue(detail({}, { cares: [
+      { ...care, care_type: 'MEDICATION' } as never, { ...care, care_type: 'DRESSING', product_id: null, label: 'Pansement' } as never,
+    ] }))
+    renderAt('/consultations/c1')
+    expect(await screen.findByText('Contre-indication : 1 alerte à lire')).toBeInTheDocument()
+    await unfold('Plan de soins')
+    expect(screen.getByText(/il ne s’injecte pas/)).toBeVisible()
+    expect(screen.getByText('2. Pansement').closest('li')).not.toHaveTextContent('1 g')
   })
 
   it('« Ajouter au plan » replie le soin ; une saisie en cours garde la section ouverte', async () => {

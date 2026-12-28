@@ -1,7 +1,9 @@
 import { formatDate, todayIso } from '@/core/format/dates'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
+import { isDrug } from '@/modules/hospitalization/components/careDisplay'
 import { CareFields } from '@/modules/hospitalization/components/CareFields'
+import { oralByNeedleText, useOralByNeedle } from '@/modules/hospitalization/components/oralByNeedle'
 import { parseWhole } from '@/modules/pharmacy/components/pharmacyChecks'
 import { newCare, type CareInput } from '../types'
 import { careIssue, isEmptyCare } from './consultationForm'
@@ -10,11 +12,12 @@ import { EntryList } from './EntryList'
 
 const LABELS = { MEDICATION: 'Médicament ou injection', OTHER: 'Lavage de nez ou autre soin' }
 
+/** Dose et voie : gardées à l'écran si le type change, mais envoyées seulement pour un médicament. */
 function summary({ what, sessions, interval, startsOn, instructions }: CareInput) {
   const rhythm = rhythmText({ sessions_planned: parseWhole(sessions) ?? 1, interval_hours: interval === '' ? null : Number(interval) })
   return {
     title: what.label.trim() || 'Soin à préciser',
-    details: [careText({ label: '', dose: what.dose.trim(), route: what.route.trim() }), rhythm,
+    details: [what.type !== '' && isDrug(what.type) && careText({ label: '', dose: what.dose.trim(), route: what.route.trim() }), rhythm,
       startsOn && `à partir du ${formatDate(startsOn)}`, instructions.trim()].filter(Boolean).join(', '),
   }
 }
@@ -27,6 +30,7 @@ export function CaresFields({ cares, facilityId, showIssues, onChange }: {
   showIssues: boolean
   onChange: (cares: CareInput[]) => void
 }) {
+  const oralByNeedle = useOralByNeedle(facilityId)
   return (
     <>
       <p className="text-sm text-slate-600">
@@ -43,6 +47,11 @@ export function CaresFields({ cares, facilityId, showIssues, onChange }: {
         problemOf={(c) => (isEmptyCare(c) ? 'Choisissez le type de soin.' : careIssue(c))}
         showProblem={(c) => showIssues && !isEmptyCare(c)}
         summaryOf={summary}
+        // Ligne ouverte : le formulaire du soin le dit déjà.
+        noticeOf={(c, folded) => {
+          const form = folded ? oralByNeedle(c.what) : null
+          return form && <p className="text-sm font-semibold text-red-800">{oralByNeedleText(form)}</p>
+        }}
         renderForm={(c, rank, change) => (
           <fieldset className="space-y-3">
             <legend className="mb-2 text-sm font-semibold text-slate-800">Soin {rank}</legend>
