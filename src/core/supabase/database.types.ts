@@ -4715,6 +4715,52 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"national_product_imports": {
+                  Row: {
+                    "added_count": number,"changed_count": number,"extracted_on": string,"id": string,"imported_at": string,"imported_by": string,"organization_id": string,"removed_count": number,"row_count": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_count": number,"changed_count": number,"extracted_on": string,"id"?: string,"imported_at"?: string,"imported_by": string,"organization_id": string,"removed_count": number,"row_count": number
+                  }
+                  Update: {
+                    "added_count"?: number,"changed_count"?: number,"extracted_on"?: string,"id"?: string,"imported_at"?: string,"imported_by"?: string,"organization_id"?: string,"removed_count"?: number,"row_count"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "national_product_imports_imported_by_fkey"
+      columns: ["imported_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "national_product_imports_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"national_products": {
+                  Row: {
+                    "authorization_number": string,"country": string | null,"created_at": string,"designation": string,"expires_on": string | null,"holder": string | null,"id": string,"inn": string | null,"is_vaccine": boolean,"organization_id": string,"removed_on": string | null,"search_text": string | null,"updated_at": string,"wholesale_price": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "authorization_number": string,"country"?: string | null,"created_at"?: string,"designation": string,"expires_on"?: string | null,"holder"?: string | null,"id"?: string,"inn"?: string | null,"is_vaccine"?: boolean,"organization_id": string,"removed_on"?: string | null,"search_text"?: never,"updated_at"?: string,"wholesale_price"?: number | null
+                  }
+                  Update: {
+                    "authorization_number"?: string,"country"?: string | null,"created_at"?: string,"designation"?: string,"expires_on"?: string | null,"holder"?: string | null,"id"?: string,"inn"?: string | null,"is_vaccine"?: boolean,"organization_id"?: string,"removed_on"?: string | null,"search_text"?: never,"updated_at"?: string,"wholesale_price"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "national_products_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"newborns": {
                   Row: {
                     "apgar_1": number | null,"apgar_10": number | null,"apgar_5": number | null,"birth_order": number,"birth_weight_g": number | null,"born_at": string,"created_at": string,"created_by": string | null,"death_corrected_at": string | null,"death_corrected_by": string | null,"death_correction_reason": string | null,"delivery_id": string,"discharge_at": string | null,"discharge_outcome": string | null,"facility_id": string,"head_circumference_cm": number | null,"id": string,"length_cm": number | null,"notes": string | null,"organization_id": string,"outcome": string,"patient_id": string | null,"presentation": string | null,"resuscitation": boolean,"sex": string,"stillbirth_type": string | null,"updated_at": string,"updated_by": string | null
@@ -5903,14 +5949,14 @@ isOneToOne: false
                   ]
                 },"pharmacy_products": {
                   Row: {
-                    "brand_name": string | null,"category": string,"code": string,"created_at": string,"created_by": string | null,"dispensing_unit": string,"form": string | null,"id": string,"inn": string | null,"maximum_stock": number | null,"medication_id": string | null,"minimum_stock": number,"name": string,"organization_id": string,"purchase_unit": string | null,"requires_prescription": boolean,"service_catalog_id": string | null,"status": string,"status_reason": string | null,"storage_conditions": string | null,"strength": string | null,"units_per_purchase_unit": number,"updated_at": string,"updated_by": string | null
+                    "brand_name": string | null,"category": string,"code": string,"created_at": string,"created_by": string | null,"dispensing_unit": string,"form": string | null,"id": string,"inn": string | null,"maximum_stock": number | null,"medication_id": string | null,"minimum_stock": number,"name": string,"national_product_id": string | null,"organization_id": string,"purchase_unit": string | null,"requires_prescription": boolean,"service_catalog_id": string | null,"status": string,"status_reason": string | null,"storage_conditions": string | null,"strength": string | null,"units_per_purchase_unit": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "brand_name"?: string | null,"category": string,"code": string,"created_at"?: string,"created_by"?: string | null,"dispensing_unit": string,"form"?: string | null,"id"?: string,"inn"?: string | null,"maximum_stock"?: number | null,"medication_id"?: string | null,"minimum_stock"?: number,"name": string,"organization_id": string,"purchase_unit"?: string | null,"requires_prescription"?: boolean,"service_catalog_id"?: string | null,"status"?: string,"status_reason"?: string | null,"storage_conditions"?: string | null,"strength"?: string | null,"units_per_purchase_unit"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "brand_name"?: string | null,"category": string,"code": string,"created_at"?: string,"created_by"?: string | null,"dispensing_unit": string,"form"?: string | null,"id"?: string,"inn"?: string | null,"maximum_stock"?: number | null,"medication_id"?: string | null,"minimum_stock"?: number,"name": string,"national_product_id"?: string | null,"organization_id": string,"purchase_unit"?: string | null,"requires_prescription"?: boolean,"service_catalog_id"?: string | null,"status"?: string,"status_reason"?: string | null,"storage_conditions"?: string | null,"strength"?: string | null,"units_per_purchase_unit"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "brand_name"?: string | null,"category"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"dispensing_unit"?: string,"form"?: string | null,"id"?: string,"inn"?: string | null,"maximum_stock"?: number | null,"medication_id"?: string | null,"minimum_stock"?: number,"name"?: string,"organization_id"?: string,"purchase_unit"?: string | null,"requires_prescription"?: boolean,"service_catalog_id"?: string | null,"status"?: string,"status_reason"?: string | null,"storage_conditions"?: string | null,"strength"?: string | null,"units_per_purchase_unit"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "brand_name"?: string | null,"category"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"dispensing_unit"?: string,"form"?: string | null,"id"?: string,"inn"?: string | null,"maximum_stock"?: number | null,"medication_id"?: string | null,"minimum_stock"?: number,"name"?: string,"national_product_id"?: string | null,"organization_id"?: string,"purchase_unit"?: string | null,"requires_prescription"?: boolean,"service_catalog_id"?: string | null,"status"?: string,"status_reason"?: string | null,"storage_conditions"?: string | null,"strength"?: string | null,"units_per_purchase_unit"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -5918,6 +5964,12 @@ isOneToOne: false
       columns: ["medication_id","organization_id"]
 isOneToOne: false
       referencedRelation: "medications"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "pharmacy_products_national_product"
+      columns: ["national_product_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "national_products"
       referencedColumns: ["id","organization_id"]
     },{
       foreignKeyName: "pharmacy_products_organization_id_fkey"
@@ -12178,6 +12230,24 @@ isOneToOne: false
               "can_perform": boolean,"completed_at": string,"imaging_order_id": string,"items": Json,"order_number": string,"patient_birth_date": string,"patient_gender": string,"patient_id": string,"patient_name": string,"patient_number": string,"payment": string,"prescriber_name": string,"priority": string,"requested_at": string,"scheduled_at": string,"status": string
             }[]
                            },
+"import_national_products":
+{ Args: { "p_extracted_on": string,"p_rows": Json }; Returns: {
+              "added_count": number,
+"changed_count": number,
+"extracted_on": string,
+"id": string,
+"imported_at": string,
+"imported_by": string,
+"organization_id": string,
+"removed_count": number,
+"row_count": number
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "national_product_imports"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "income_statement":
 { Args: { "p_facility_id"?: string,"p_from": string,"p_to": string }; Returns: {
               "amount": number,"code": string,"is_total": boolean,"label": string,"previous_amount": number
@@ -16190,7 +16260,7 @@ isOneToOne: false
 { Args: { "p_month": string,"p_values": Json }; Returns: undefined
                            },
 "save_pharmacy_product":
-{ Args: { "p_brand_name"?: string,"p_category": string,"p_code": string,"p_dispensing_unit": string,"p_expected_updated_at"?: string,"p_form"?: string,"p_id": string,"p_inn"?: string,"p_maximum_stock"?: number,"p_medication_id"?: string,"p_minimum_stock"?: number,"p_name": string,"p_purchase_unit"?: string,"p_requires_prescription"?: boolean,"p_status"?: string,"p_status_reason"?: string,"p_storage_conditions"?: string,"p_strength"?: string,"p_units_per_purchase_unit"?: number }; Returns: {
+{ Args: { "p_brand_name"?: string,"p_category": string,"p_code": string,"p_dispensing_unit": string,"p_expected_updated_at"?: string,"p_form"?: string,"p_id": string,"p_inn"?: string,"p_maximum_stock"?: number,"p_medication_id"?: string,"p_minimum_stock"?: number,"p_name": string,"p_national_product_id"?: string,"p_purchase_unit"?: string,"p_requires_prescription"?: boolean,"p_status"?: string,"p_status_reason"?: string,"p_storage_conditions"?: string,"p_strength"?: string,"p_units_per_purchase_unit"?: number }; Returns: {
               "brand_name": string | null,
 "category": string,
 "code": string,
@@ -16204,6 +16274,7 @@ isOneToOne: false
 "medication_id": string | null,
 "minimum_stock": number,
 "name": string,
+"national_product_id": string | null,
 "organization_id": string,
 "purchase_unit": string | null,
 "requires_prescription": boolean,
@@ -16508,6 +16579,11 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"search_national_products":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_query"?: string,"p_status"?: string,"p_vaccines_only"?: boolean }; Returns: {
+              "authorization_number": string,"country": string,"designation": string,"expires_on": string,"holder": string,"id": string,"inn": string,"is_vaccine": boolean,"pharmacy_product_id": string,"pharmacy_product_name": string,"status": string,"total_count": number,"wholesale_price": number
+            }[]
+                           },
 "search_patients":
 { Args: { "p_limit"?: number,"p_query": string }; Returns: {
               "address": string | null,

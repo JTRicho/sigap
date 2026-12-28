@@ -128,7 +128,7 @@ beforeEach(() => {
 const PRODUCT_INPUT: ProductInput = {
   id: null, code: 'AMOX-500', name: 'Amoxicilline 500 mg', category: 'MEDICATION', dispensingUnit: 'gélule', form: '', strength: '',
   inn: '', brandName: '', medicationId: null, requiresPrescription: true, storageConditions: '', purchaseUnit: '',
-  unitsPerPurchaseUnit: 1, minimumStock: 0, maximumStock: null, status: 'ACTIVE', statusReason: '', expectedUpdatedAt: null,
+  unitsPerPurchaseUnit: 1, minimumStock: 0, maximumStock: null, status: 'ACTIVE', statusReason: '', expectedUpdatedAt: null, nationalProductId: null,
 }
 
 const SUPPLIER_INPUT: SupplierInput = {

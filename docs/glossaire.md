@@ -344,6 +344,17 @@ Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `mana
 
 Permissions `purchasing.` : `view`, `request`, `approve` (finances), `approve_high` (direction), `order`, `receive` (livraisons à la place du demandeur), `manage_suppliers`, `manage_settings`.
 
+## Répertoire national des produits de santé
+
+| Français | Table | Notes |
+| --- | --- | --- |
+| Produit du répertoire national | `national_products` | liste publiée par l'ABMed, à part de `pharmacy_products` ; reconnu d'une liste à l'autre par `authorization_number` (AMM, AC ou ancien numéro) ; `wholesale_price` = PGHT indicatif, jamais un prix de vente |
+| Import de la liste | `national_product_imports` | date du relevé, ajouts, changements, retraits ; fait par le pharmacien (`pharmacy.manage_catalog`), en une fois |
+| Fiche reliée | `pharmacy_products.national_product_id` | fiche créée depuis le répertoire |
+
+L'état se calcule à la date du jour : `VALID` (en cours), `EXPIRED`, `UNKNOWN` (sans date), `REMOVED` (n'est plus dans la liste). Une
+autorisation expirée ne bloque rien : elle a pu être renouvelée sans que la liste le dise. La liste n'est pas dans le dépôt.
+
 ## Comptabilité
 
 | Terme (interface) | Table | Notes |

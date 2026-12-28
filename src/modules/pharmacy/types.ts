@@ -86,6 +86,8 @@ export interface ProductInput {
   status: ProductStatus
   statusReason: string
   expectedUpdatedAt: string | null
+  /** Produit du répertoire national (ABMed) dont vient la fiche. */
+  nationalProductId: string | null
 }
 
 export interface SupplierInput {
@@ -408,4 +410,46 @@ export interface DashboardServiceIssue {
 export interface ReportPeriod {
   from: string
   to: string
+}
+
+export type NationalProductStatus = 'VALID' | 'EXPIRED' | 'UNKNOWN' | 'REMOVED'
+
+/** Produit du répertoire national, avec l'état de son autorisation à la date du jour. */
+export interface NationalProductRow {
+  id: string
+  authorization_number: string
+  designation: string
+  inn: string | null
+  holder: string | null
+  country: string | null
+  wholesale_price: number | null
+  expires_on: string | null
+  is_vaccine: boolean
+  status: NationalProductStatus
+  /** Fiche de la pharmacie déjà créée depuis ce produit. */
+  pharmacy_product_id: string | null
+  pharmacy_product_name: string | null
+  total_count: number
+}
+
+export interface NationalProductSearch {
+  query: string
+  status: NationalProductStatus | ''
+  vaccinesOnly: boolean
+  page: number
+}
+
+export type NationalProductImport = Database['public']['Tables']['national_product_imports']['Row']
+export type NationalProduct = Database['public']['Tables']['national_products']['Row']
+
+/** Ligne du fichier à importer, telle que la base l'attend. */
+export interface NationalProductLine {
+  designation: string
+  inn: string | null
+  holder: string | null
+  country: string | null
+  price: string | null
+  number: string
+  expires_on: string | null
+  vaccine: boolean
 }

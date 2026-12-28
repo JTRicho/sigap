@@ -1,4 +1,5 @@
-import type { BatchStatus } from '../types'
+import type { BatchStatus, NationalProductStatus } from '../types'
+import { NATIONAL_STATUS_LABELS } from './nationalProducts'
 import { BATCH_STATUS_LABELS, INVENTORY_STATUS_LABELS, REQUEST_STATUS_LABELS } from './pharmacyDisplay'
 
 type Tone = 'red' | 'amber' | 'slate' | 'green'
@@ -40,4 +41,11 @@ const INVENTORY_TONES: Record<string, Tone> = { OPEN: 'amber', SUBMITTED: 'amber
 
 export function InventoryStatusBadge({ status }: { status: string }) {
   return <Badge tone={INVENTORY_TONES[status] ?? 'slate'}>{INVENTORY_STATUS_LABELS[status] ?? status}</Badge>
+}
+
+const NATIONAL_TONES: Record<NationalProductStatus, Tone> = { VALID: 'green', EXPIRED: 'red', UNKNOWN: 'amber', REMOVED: 'red' }
+
+/** État de l'autorisation d'un produit du répertoire national. */
+export function NationalStatusBadge({ status }: { status: NationalProductStatus }) {
+  return <Badge tone={NATIONAL_TONES[status]}>{NATIONAL_STATUS_LABELS[status]}</Badge>
 }
