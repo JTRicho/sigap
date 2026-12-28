@@ -149,7 +149,7 @@ select lives_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$, 
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
       jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('AC-VB'))), pg_temp.mid('CASH'), null, 35000)$$,
-  '22023', 'Un forfait d''accouchement se facture depuis l''accouchement (liste « Forfaits d''accouchement à facturer » de la caisse).',
+  '22023', 'Un forfait d''accouchement se facture depuis l''accouchement (liste « À facturer, par patient » de la caisse).',
   'un forfait d''accouchement ne se facture pas à la main');
 select throws_ok($$select public.bill_delivery(pg_temp.did('ADJOVI'), pg_temp.mid('CASH'), 35000)$$, '22023',
                  'L''enfant n''est pas né dans l''établissement : pas de forfait d''accouchement.',
@@ -243,7 +243,7 @@ select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
       jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('AC-VB'))), pg_temp.mid('CASH'), null, 35000)$$,
-  '22023', 'Un forfait d''accouchement se facture depuis l''accouchement (liste « Forfaits d''accouchement à facturer » de la caisse).',
+  '22023', 'Un forfait d''accouchement se facture depuis l''accouchement (liste « À facturer, par patient » de la caisse).',
   'toujours interdit à la main, quelle que soit sa catégorie');
 select lives_ok($$select public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.mid('CASH'), 35000)$$,
                 'il se facture à nouveau');

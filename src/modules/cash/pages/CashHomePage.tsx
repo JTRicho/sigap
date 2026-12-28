@@ -7,18 +7,11 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { formatFcfa, parseAmount } from '../components/money'
-import { DeliveriesToBill } from '../components/DeliveriesToBill'
-import { CareSuppliesToBill } from '../components/CareSuppliesToBill'
 import { DeliveryAdvances, ForfaitsToComplete } from '../components/ForfaitsToComplete'
 import { InvoicesToNormalize } from '../components/Normalization'
 import { RefundsToPay } from '../components/Refunds'
-import { ImagingOrdersToBill } from '../components/ImagingOrdersToBill'
-import { LabOrdersToBill } from '../components/LabOrdersToBill'
-import { StaysToBill } from '../components/StaysToBill'
-import { EmergenciesToBill } from '../components/EmergenciesToBill'
+import { PatientsToBill } from '../components/PatientsToBill'
 import { EmergenciesToCheck, StaysToCheck } from '../components/StaysToCheck'
-import { VisitComplementsToBill } from '../components/VisitComplementsToBill'
-import { SurgeriesToBill } from '../components/SurgeriesToBill'
 import { CashPaymentsToMake, SessionPayouts } from '@/modules/treasury/components/CashPayouts'
 import { otherPayoutsTotal, payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
 import { useSessionPayouts } from '@/modules/treasury/hooks/useTreasury'
@@ -139,14 +132,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
 
       <StaysToCheck facilityId={session.facility_id} />
       <EmergenciesToCheck facilityId={session.facility_id} />
-      <VisitComplementsToBill facilityId={session.facility_id} />
-      <EmergenciesToBill facilityId={session.facility_id} />
-      <LabOrdersToBill facilityId={session.facility_id} />
-      <ImagingOrdersToBill facilityId={session.facility_id} />
-      <CareSuppliesToBill facilityId={session.facility_id} />
-      <StaysToBill facilityId={session.facility_id} />
-      <SurgeriesToBill facilityId={session.facility_id} />
-      <DeliveriesToBill facilityId={session.facility_id} />
+      <PatientsToBill facilityId={session.facility_id} />
       <ForfaitsToComplete facilityId={session.facility_id} />
       <DeliveryAdvances facilityId={session.facility_id} />
 
@@ -172,7 +158,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
                 <th className="py-1.5 pr-3 font-medium">Patient</th>
                 <th className="py-1.5 pr-3 font-medium">Mode</th>
                 <th className="py-1.5 pr-3 text-right font-medium">Montant</th>
-                <th className="py-1.5 font-medium">Reçu</th>
+                <th className="py-1.5 font-medium">Facture</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

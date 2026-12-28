@@ -34,7 +34,7 @@ export const ORDER_STATUS_LABELS: Record<ImagingOrderStatus, string> = {
 
 /** Paiement en clair. Un examen non réalisé n'est pas facturé : s'il n'y a que cela, rien à payer. */
 export function paymentDisplay(status: ImagingBillingStatus, items: { status: ImagingItemStatus }[]): { label: string; toPay: boolean } {
-  if (status === 'NOT_BILLED' && items.every((i) => i.status === 'NOT_DONE')) return { label: 'Rien à payer', toPay: false }
+  if ((status === 'NOT_BILLED' || status === 'DEFERRED') && items.every((i) => i.status === 'NOT_DONE')) return { label: 'Rien à payer', toPay: false }
   return { label: BILLING_LABELS[status], toPay: status === 'NOT_BILLED' || status === 'DUE' }
 }
 

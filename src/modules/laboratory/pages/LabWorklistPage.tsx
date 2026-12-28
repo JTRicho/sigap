@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatAge, formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
-import { paymentDisplay } from '../components/labDisplay'
+import { isCleared, paymentDisplay } from '../components/labDisplay'
 import { labOrderPath } from '../components/labPaths'
 import { OrderStatusBadge, PriorityBadge } from '../components/Parts'
 import { useWorklist } from '../hooks/useLab'
@@ -132,7 +132,7 @@ export function LabWorklistPage() {
                     <span className={payment.toPay ? 'font-semibold text-amber-900' : 'text-slate-700'}>
                       {payment.label}
                     </span>
-                    {r.priority === 'URGENT' && r.payment !== 'PAID' && r.payment !== 'WAIVED' && r.status !== 'COMPLETED' && (
+                    {r.priority === 'URGENT' && !isCleared(r.payment) && r.status !== 'COMPLETED' && (
                       <span className="block text-xs text-slate-600">Urgent : prélever sans attendre</span>
                     )}
                   </td>

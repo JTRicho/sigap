@@ -9,6 +9,7 @@ import { PriorityBadge } from '@/modules/laboratory/components/Parts'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { patientFullName, patientSexAge } from '@/modules/patients/components/patientDisplay'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
+import { isCleared } from '@/modules/laboratory/components/labDisplay'
 import { paymentDisplay } from '../components/imagingDisplay'
 import { ItemCard } from '../components/ItemCard'
 import { OrderStatusBadge } from '../components/OrderStatusBadge'
@@ -71,13 +72,13 @@ export function ImagingOrderPage() {
   const patient = patientQuery.data?.patient
   const backTo = safeReturn(params.get('retour'), order ? `/patients/${order.patient_id}` : '/patients')
   // Tant que l'état du paiement n'est pas connu, on ne propose pas l'annulation.
-  const billed = !billing.isSuccess || billing.data.status !== 'NOT_BILLED'
+  const billed = !billing.isSuccess || (billing.data.status !== 'NOT_BILLED' && billing.data.status !== 'DEFERRED')
   // Pas d'annulation sans savoir de quel patient il s'agit.
   const canCancel = patient !== undefined && order?.status === 'REQUESTED' && (canRequest || canPerform)
   const payment = order && billing.data ? paymentDisplay(billing.data.status, order.items) : undefined
   const hasPending = order?.items.some((i) => i.status === 'PENDING') ?? false
   const patientLine = patient ? `${patientFullName(patient)}, ${patient.patient_number}, ${patientSexAge(patient)}` : ''
-  const payable = order?.priority === 'URGENT' || billing.data?.status === 'PAID' || billing.data?.status === 'WAIVED'
+  const payable = order?.priority === 'URGENT' || isCleared(billing.data?.status)
   const waitingReason = billing.isPending ? 'Vérification du paiement…'
     : billing.isError ? 'Paiement impossible à vérifier : rechargez la page.'
       : billing.data.status === 'WAIVER_PENDING' ? 'Dispense de paiement demandée : attendez la réponse du responsable.'

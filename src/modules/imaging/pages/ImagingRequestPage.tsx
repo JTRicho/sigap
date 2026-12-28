@@ -157,7 +157,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
           <p className="text-slate-800">
             {done.priority === 'URGENT'
               ? 'Demande urgente : envoyez le patient en radiologie. Il réglera ensuite à la caisse.'
-              : 'Envoyez le patient à la caisse pour régler les examens, puis en radiologie.'}
+              : 'Envoyez le patient à la caisse pour régler les examens, puis en radiologie. Si la caisse a accepté qu’il paie plus tard, il va directement en radiologie.'}
           </p>
           {(preparations.length > 0 || contrast.length > 0 || askPregnancy) && (
             <div className="text-sm text-slate-800">
@@ -170,7 +170,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
               {preparations.length > 0 && <p className="mt-1">Si le patient n’est pas prêt (repas déjà pris, par exemple), envoyez-le d’abord en radiologie pour un rendez-vous.</p>}
             </div>
           )}
-          <p className="text-sm text-slate-700">La caisse retrouve la demande dans « Examens de radiologie à encaisser ».</p>
+          <p className="text-sm text-slate-700">La caisse retrouve la demande dans « À facturer, par patient ».</p>
           <p className="text-sm text-slate-700">Erreur de saisie ? Demandez à la radiologie d’annuler la demande {done.order_number}.</p>
           <Link to={backTo} className="inline-block text-sm font-medium text-(--mod) underline">Retour au dossier du patient</Link>
         </div>
@@ -357,7 +357,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
             <p className="text-xs text-slate-600">
               {priority === 'URGENT'
                 ? 'La radiologie peut réaliser l’examen tout de suite ; le patient règle ensuite à la caisse.'
-                : 'Le patient passe d’abord à la caisse, puis en radiologie.'}
+                : 'Le patient passe d’abord à la caisse (sauf si elle a accepté qu’il paie plus tard), puis en radiologie.'}
             </p>
           </aside>
         </form>
