@@ -2,7 +2,7 @@ import type { DraftPayload } from '../services/consultationService'
 import { careProblem, isDrug } from '@/modules/hospitalization/components/careDisplay'
 import { parseWhole } from '@/modules/pharmacy/components/pharmacyChecks'
 import {
-  EMPTY_CARE, newDiagnosis, newItem,
+  newCare, newDiagnosis, newItem,
   type CareInput, type ConsultationDetail, type ConsultationFormValues, type DiagnosisInput, type ItemInput, type PastPrescription,
 } from '../types'
 
@@ -52,6 +52,16 @@ function careJson({ what, instructions, sessions, interval, startsOn }: CareInpu
 export function isEmptyItem(i: ItemInput): boolean {
   return Object.entries(i).every(([field, value]) => field === 'key' || blank(value))
 }
+
+/** Ce qui empêche d'ajouter un médicament à l'ordonnance, ou null. La posologie peut être complétée plus tard. */
+export function itemIssue(i: ItemInput): string | null {
+  if (!blank(i.pending)) return `« ${i.pending} » n’est pas encore choisi : prenez une ligne de la liste ou « Écrire en clair ».`
+  return drugOfItem(i) === '' ? 'Choisissez le médicament.' : null
+}
+
+/** Dose, fréquence ou durée laissées vides. */
+export const missingPosology = (i: ItemInput): string[] =>
+  ([['dose', i.dosage], ['fréquence', i.frequency], ['durée', i.duration]] as const).filter(([, v]) => blank(v)).map(([label]) => label)
 
 /** Le médicament d'une ligne envoyée, pour rattacher ses alertes à la bonne ligne même si l'ordre change. */
 export const drugOf = (json: Record<string, string>): string => json.medication_id ?? json.free_text ?? ''
@@ -113,6 +123,7 @@ export function fromDetail(detail: ConsultationDetail): ConsultationFormValues {
     primary: primary ? toInput(primary) : newDiagnosis(),
     secondary: detail.diagnoses.filter((d) => d.diagnosis_type === 'SECONDARY').map(toInput),
     cares: detail.cares.map((x) => ({
+      ...newCare(),
       what: { type: x.care_type, productId: x.product_id ?? '', label: x.label, dose: x.dose ?? '', route: x.route ?? '' },
       instructions: x.instructions ?? '',
       sessions: String(x.sessions_planned),
@@ -157,8 +168,6 @@ export function renewItems(items: ItemInput[], past: PastPrescription): { items:
   return { items: [...kept, ...next], added: next.length, skipped: past.items.length - next.length }
 }
 const itemKey = (i: ItemInput) => i.medicationId || i.freeText.trim().toLowerCase()
-
-export { EMPTY_CARE }
 
 /** Libellé d'un diagnostic enregistré. */
 export function diagnosisLabel(d: ConsultationDetail['diagnoses'][number]): string {
