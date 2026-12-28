@@ -62,6 +62,19 @@ export function invoiceSum(lines: InvoiceLineDraft[], includesTax: boolean, x: I
   return { subtotal, tax, sum: subtotal + tax + (parseWhole(x.fee) ?? 0) + (parseWhole(x.aib) ?? 0) - (parseWhole(x.deduction) ?? 0) }
 }
 
+/** Ce qui manque à une ligne de facture, ou null. Un article de la commande laissé sans quantité n'y figure pas : rien à dire. */
+export function invoiceLineIssue(l: InvoiceLineDraft): string | null {
+  if (!isInvoiced(l)) return null
+  if (!l.description.trim()) return 'écrivez ce qui est facturé.'
+  const q = parseWhole(l.quantity)
+  if (q == null || q < 1 || q > 1_000_000) return 'la quantité est un nombre entier, sans virgule ni point.'
+  const p = parsePrice(l.price)
+  if (p == null || p <= 0 || p > 100_000_000_000) return 'donnez le prix en FCFA, avec deux chiffres au plus après la virgule.'
+  if (!l.rate.trim()) return 'indiquez la TVA (0 s’il n’y en a pas).'
+  if (parseRate(l.rate) == null) return 'la TVA est un pourcentage de 0 à 100.'
+  return null
+}
+
 /** Ce que la base refuserait, dit avant l'envoi. Renvoie le premier problème, ou null. */
 export function checkInvoice(v: {
   supplierId: string
@@ -85,15 +98,9 @@ export function checkInvoice(v: {
   const lines = v.lines.filter(isInvoiced)
   if (lines.length === 0) return 'Indiquez la quantité facturée d’au moins un article.'
   if (lines.length > 100) return 'Une facture contient 100 lignes au plus.'
-  for (const [i, l] of lines.entries()) {
-    const name = l.description.trim()
-    if (!name) return `Ligne ${i + 1} : écrivez ce qui est facturé.`
-    const q = parseWhole(l.quantity)
-    if (q == null || q < 1 || q > 1_000_000) return `${name} : la quantité est un nombre entier, sans virgule ni point.`
-    const p = parsePrice(l.price)
-    if (p == null || p <= 0 || p > 100_000_000_000) return `${name} : donnez le prix en FCFA, avec deux chiffres au plus après la virgule.`
-    if (!l.rate.trim()) return `${name} : indiquez la TVA (0 s’il n’y en a pas).`
-    if (parseRate(l.rate) == null) return `${name} : la TVA est un pourcentage de 0 à 100.`
+  for (const [i, l] of v.lines.entries()) {
+    const issue = invoiceLineIssue(l)
+    if (issue) return `${l.description.trim() || `Ligne ${i + 1}`} : ${issue}`
   }
   for (const [label, text] of [['Frais de livraison', v.extras.fee], ['AIB', v.extras.aib], ['Somme à déduire', v.extras.deduction]] as const) {
     const n = parseWhole(text)

@@ -236,6 +236,30 @@ describe('réceptions', () => {
     expect(within(l1).getByLabelText('N° de lot')).toBeEnabled()
   })
 
+  it('plusieurs lignes repliées partent toutes, et se figent pendant la confirmation', async () => {
+    loginAs(PHARMACIEN)
+    renderAt('/pharmacie/receptions/nouvelle')
+    await userEvent.selectOptions(await screen.findByLabelText('Fournisseur (agréé)'), 's1')
+    await userEvent.type(screen.getByLabelText('N° de facture'), 'F-1')
+    for (const [n, id, lot] of [[1, 'p-amox', 'A'], [2, 'p-cef', 'cef-77']] as const) {
+      if (n > 1) await userEvent.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
+      const line = screen.getByRole('group', { name: `Ligne ${n}` })
+      await userEvent.selectOptions(within(line).getByLabelText('Produit'), id)
+      await userEvent.type(within(line).getByLabelText('N° de lot'), lot)
+      if (n === 1) await userEvent.type(within(line).getByLabelText('Péremption'), '11/2030')
+      await userEvent.type(within(line).getByLabelText(/^Quantité/), '20')
+      await userEvent.click(screen.getByRole('button', { name: 'Ajouter à la réception' }))
+    }
+    const items = screen.getByRole('group', { name: 'Produits reçus' })
+    expect(items).toHaveTextContent('Lot déjà en stock (Disponible, péremption 30/06/2029)')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la réception' }))
+    expect(within(items).getByRole('button', { name: 'Modifier la ligne 1' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Oui, enregistrer la réception' }))
+    await waitFor(() => expect(service.recordReceipt.mock.calls[0]?.[0].lines).toMatchObject([
+      { productId: 'p-amox', batchNumber: 'A', quantity: 20 }, { productId: 'p-cef', batchNumber: 'cef-77', quantity: 20 },
+    ]))
+  })
+
   it('un lot déjà en stock est reconnu et sa péremption reprise', async () => {
     loginAs(PHARMACIEN)
     renderAt('/pharmacie/receptions/nouvelle')
@@ -316,6 +340,31 @@ describe('réception d’une commande des achats', () => {
     expect(service.receiveOrder.mock.calls[0][0]).toBe('bc1')
     expect(service.receiveOrder.mock.calls[0][1]).toMatchObject({ invoiceNumber: 'FA-9', lines: [{ productId: 'p-amox', quantity: 8, inPacks: true, cost: null }] })
     expect(service.recordReceipt).not.toHaveBeenCalled()
+  })
+
+  it('une ligne validée se replie et ouvre la suivante à compléter ; un lot de trop est dit sur la ligne', async () => {
+    loginAs(PHARMACIEN)
+    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
+    await screen.findByRole('group', { name: 'Ligne 1' })
+    await userEvent.click(screen.getByRole('button', { name: /^Ajouter un autre lot/ }))
+    const l1 = screen.getByRole('group', { name: 'Ligne 1' })
+    await userEvent.type(within(l1).getByLabelText('N° de lot'), 'A1')
+    await userEvent.type(within(l1).getByLabelText('Péremption'), '11/2030')
+    await userEvent.type(within(l1).getByLabelText('Quantité (boîte)'), '6{Enter}')
+    expect(screen.queryByRole('group', { name: 'Ligne 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Produits reçus' })).toHaveTextContent('lot A1, périme le 30/11/2030, 600 gélules')
+    const l2 = screen.getByRole('group', { name: 'Ligne 2' })
+    expect(within(l2).getByLabelText('N° de lot')).toHaveFocus()
+    await userEvent.type(within(l2).getByLabelText('N° de lot'), 'A2')
+    await userEvent.type(within(l2).getByLabelText('Péremption'), '11/2030')
+    await userEvent.type(within(l2).getByLabelText('Quantité (boîte)'), '3')
+    await userEvent.click(screen.getByRole('button', { name: 'Valider la ligne' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Tous lots ensemble, il reste 8 × boîte à recevoir')
+    await userEvent.click(screen.getByRole('button', { name: 'Retirer la ligne 2' }))
+    // La ligne 1 redevient bonne : elle reste repliée.
+    expect(screen.queryByRole('group', { name: 'Ligne 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Retirer/ })).not.toBeInTheDocument()
   })
 
   it('conditionnement changé depuis la commande : on compte en unités', async () => {

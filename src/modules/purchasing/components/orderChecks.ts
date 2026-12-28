@@ -63,18 +63,25 @@ export function orderTotals(lines: OrderLineDraft[], deliveryFee: string): Total
   return { subtotal, tax, total: subtotal + tax + (parseWhole(deliveryFee) ?? 0) }
 }
 
+/** Ce qui manque à une ligne de commande, ou null. Un article laissé sans quantité n'est pas commandé : rien à dire. */
+export function orderLineIssue(l: OrderLineDraft): string | null {
+  if (!isOrdered(l)) return null
+  const qty = parseWhole(l.quantity)
+  if (qty == null) return 'la quantité est un nombre entier, sans virgule ni point.'
+  if (qty > l.left) return `il reste ${l.left} × ${l.unitLabel} à commander, pas plus.`
+  const price = parseWhole(l.price)
+  if (price == null || price < 1 || price > 1_000_000_000) return 'donnez le prix hors taxes, en FCFA entiers (sans virgule ni point).'
+  if (!l.rate.trim()) return 'indiquez la TVA (0 s’il n’y en a pas).'
+  if (parseRate(l.rate) == null) return 'la TVA est un pourcentage de 0 à 100.'
+  return null
+}
+
 /** Ce que la base refuserait, dit avant l'envoi. Renvoie le premier problème, ou null. */
 export function checkOrderLines(lines: OrderLineDraft[], deliveryFee: string): string | null {
   if (!lines.some(isOrdered)) return 'Indiquez la quantité d’au moins un article.'
   for (const l of lines) {
-    if (!isOrdered(l)) continue
-    const qty = parseWhole(l.quantity)
-    if (qty == null) return `${l.description} : la quantité est un nombre entier, sans virgule ni point.`
-    if (qty > l.left) return `${l.description} : il reste ${l.left} × ${l.unitLabel} à commander, pas plus.`
-    const price = parseWhole(l.price)
-    if (price == null || price < 1 || price > 1_000_000_000) return `${l.description} : donnez le prix hors taxes, en FCFA entiers (sans virgule ni point).`
-    if (!l.rate.trim()) return `${l.description} : indiquez la TVA (0 s’il n’y en a pas).`
-    if (parseRate(l.rate) == null) return `${l.description} : la TVA est un pourcentage de 0 à 100.`
+    const issue = orderLineIssue(l)
+    if (issue) return `${l.description} : ${issue}`
   }
   const fee = parseWhole(deliveryFee)
   if (deliveryFee.trim() && (fee == null || fee > 1_000_000_000)) return 'Les frais de livraison sont un nombre entier de FCFA (ou laissez vide).'

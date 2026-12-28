@@ -48,6 +48,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     getMyOpenSession: vi.fn(), listRegisters: none(), listSessionPayments: vi.fn(), listCatalog: vi.fn(), listPaymentMethods: vi.fn(),
     createInvoiceAndPay: vi.fn(), getReceipt: vi.fn(), getInvoiceDue: vi.fn(), payInvoiceBalance: vi.fn(), quoteInvoice: vi.fn(),
     listSurgeriesToBill: vi.fn(), listDeliveriesToBill: vi.fn(), listLabOrdersToBill: none(), listImagingOrdersToBill: none(), listDocumentsToBill: none(),
+    listVisitsToBill: none(), listDeferredPayments: none(),
     listStaysToBill: none(), listStaysToCheck: none(), listEmergenciesToBill: none(), listEmergenciesToCheck: none(), listVisitComplements: none(), listVisitOverpayments: none(),
     getVisitBilling: vi.fn(async () => ({ visit_type_name: null, service_id: null, complement: null })),
     getForfaitAdvance: vi.fn(), billForfait: vi.fn(), listForfaitsToComplete: vi.fn(), listDeliveryAdvances: vi.fn(), takeDeliveryAdvance: vi.fn(),

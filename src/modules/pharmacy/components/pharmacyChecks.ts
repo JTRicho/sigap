@@ -115,6 +115,51 @@ export function parseWhole(text: string): number | null {
   return /^\d+$/.test(t) ? Number(t) : null
 }
 
+/** Ce qui manque à une ligne de réception, ou null. `others` : lignes avec lesquelles elle ne doit pas faire double emploi. */
+export function receiptLineIssue(
+  l: ReceiptLineDraft, others: ReceiptLineDraft[], products: ReceiptProduct[], receivedOn: string, today: string, batches: BatchRow[] = [],
+): string | null {
+  const product = products.find((p) => p.id === l.productId)
+  if (!product) return 'choisissez le produit.'
+  if (product.status !== 'ACTIVE') return 'ce produit n’est plus actif, il ne se reçoit plus.'
+  const batch = l.batchNumber.trim().toUpperCase()
+  if (!batch || batch.length > 50) return 'numéro de lot obligatoire (50 caractères au plus).'
+  const expiry = parseExpiry(l.expiry)
+  if (!expiry) return 'date de péremption au format 31/03/2028 ou 03/2028.'
+  if (expiry < today) return `le lot ${batch} est périmé, il n’entre pas en stock.`
+  if (expiry > addDays(today, 3653)) return 'date de péremption invraisemblable (plus de 10 ans).'
+  let mfg: string | null = null
+  if (l.manufactured.trim()) {
+    mfg = parseManufacturing(l.manufactured)
+    if (!mfg) return 'date de fabrication au format 15/03/2026 ou 03/2026 (ou laissez vide).'
+    if (mfg > receivedOn || mfg >= expiry) return 'la date de fabrication doit précéder la réception et la péremption.'
+  }
+  const known = existingBatch(batches, product.id, batch)
+  if (known) {
+    const shown = known.expiry_date.split('-').reverse().join('/')
+    if (known.expiry_date !== expiry) return `le lot ${batch} est déjà en stock avec la péremption du ${shown}. Vérifiez la date.`
+    if (known.status === 'RECALLED' || known.status === 'DAMAGED') {
+      return `le lot ${batch} est ${known.status === 'RECALLED' ? 'rappelé' : 'détérioré'}, il ne se reçoit plus.`
+    }
+    if (l.quarantine && known.status !== 'QUARANTINE') {
+      return `le lot ${batch} est déjà en stock et utilisable ; pour le contrôler, mettez d’abord tout le lot en quarantaine (fiche du produit).`
+    }
+    if (mfg && known.manufactured_on && known.manufactured_on !== mfg) {
+      return `le lot ${batch} est déjà en stock avec une autre date de fabrication (${known.manufactured_on.split('-').reverse().join('/')}).`
+    }
+  }
+  const qty = parseWhole(l.quantity)
+  const units = qty == null ? null : (l.inPacks ? qty * product.units_per_purchase_unit : qty)
+  if (units == null || units < 1 || units > 1000000) return 'quantité reçue, un nombre entier (1 000 000 unités au plus).'
+  if (l.cost.trim()) {
+    const cost = parseWhole(l.cost)
+    const perUnit = cost == null ? null : (l.inPacks ? cost / product.units_per_purchase_unit : cost)
+    if (perUnit == null || perUnit > 100000000) return 'coût d’achat en FCFA, nombre entier (ou laissez vide).'
+  }
+  if (others.some((o) => o.productId === product.id && o.batchNumber.trim().toUpperCase() === batch)) return `le lot ${batch} figure deux fois, regroupez les quantités.`
+  return null
+}
+
 /**
  * Ce que la base refuserait, dit avant l'envoi, ligne par ligne. `today` = date du jour (AAAA-MM-JJ).
  * Renvoie le premier problème, ou null.
@@ -124,49 +169,10 @@ export function checkReceiptLines(
 ): string | null {
   if (lines.length === 0) return 'Ajoutez au moins un produit reçu.'
   if (lines.length > 100) return 'Une réception ne peut pas dépasser 100 lignes : faites-en deux.'
-  const seen = new Set<string>()
   for (const [i, l] of lines.entries()) {
     const product = products.find((p) => p.id === l.productId)
-    const label = `Ligne ${i + 1}${product ? ` (${product.name})` : ''}`
-    if (!product) return `${label} : choisissez le produit.`
-    if (product.status !== 'ACTIVE') return `${label} : ce produit n’est plus actif, il ne se reçoit plus.`
-    const batch = l.batchNumber.trim().toUpperCase()
-    if (!batch || batch.length > 50) return `${label} : numéro de lot obligatoire (50 caractères au plus).`
-    const expiry = parseExpiry(l.expiry)
-    if (!expiry) return `${label} : date de péremption au format 31/03/2028 ou 03/2028.`
-    if (expiry < today) return `${label} : le lot ${batch} est périmé, il n’entre pas en stock.`
-    if (expiry > addDays(today, 3653)) return `${label} : date de péremption invraisemblable (plus de 10 ans).`
-    let mfg: string | null = null
-    if (l.manufactured.trim()) {
-      mfg = parseManufacturing(l.manufactured)
-      if (!mfg) return `${label} : date de fabrication au format 15/03/2026 ou 03/2026 (ou laissez vide).`
-      if (mfg > receivedOn || mfg >= expiry) return `${label} : la date de fabrication doit précéder la réception et la péremption.`
-    }
-    const known = existingBatch(batches, product.id, batch)
-    if (known) {
-      const shown = known.expiry_date.split('-').reverse().join('/')
-      if (known.expiry_date !== expiry) return `${label} : le lot ${batch} est déjà en stock avec la péremption du ${shown}. Vérifiez la date.`
-      if (known.status === 'RECALLED' || known.status === 'DAMAGED') {
-        return `${label} : le lot ${batch} est ${known.status === 'RECALLED' ? 'rappelé' : 'détérioré'}, il ne se reçoit plus.`
-      }
-      if (l.quarantine && known.status !== 'QUARANTINE') {
-        return `${label} : le lot ${batch} est déjà en stock et utilisable ; pour le contrôler, mettez d’abord tout le lot en quarantaine (fiche du produit).`
-      }
-      if (mfg && known.manufactured_on && known.manufactured_on !== mfg) {
-        return `${label} : le lot ${batch} est déjà en stock avec une autre date de fabrication (${known.manufactured_on.split('-').reverse().join('/')}).`
-      }
-    }
-    const qty = parseWhole(l.quantity)
-    const units = qty == null ? null : (l.inPacks ? qty * product.units_per_purchase_unit : qty)
-    if (units == null || units < 1 || units > 1000000) return `${label} : quantité reçue, un nombre entier (1 000 000 unités au plus).`
-    if (l.cost.trim()) {
-      const cost = parseWhole(l.cost)
-      const perUnit = cost == null ? null : (l.inPacks ? cost / product.units_per_purchase_unit : cost)
-      if (perUnit == null || perUnit > 100000000) return `${label} : coût d’achat en FCFA, nombre entier (ou laissez vide).`
-    }
-    const k = `${product.id}|${batch}`
-    if (seen.has(k)) return `${label} : le lot ${batch} figure deux fois, regroupez les quantités.`
-    seen.add(k)
+    const issue = receiptLineIssue(l, lines.slice(0, i), products, receivedOn, today, batches)
+    if (issue) return `Ligne ${i + 1}${product ? ` (${product.name})` : ''} : ${issue}`
   }
   return null
 }

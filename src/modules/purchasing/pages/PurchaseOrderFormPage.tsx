@@ -4,11 +4,12 @@ import { useAuth } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
 import { formatDate, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import {
-  checkOrderLines, isOrdered, isValidQuote, orderTotals, parseRate, taxOf, usableSupplier, whyReasonNeeded, type OrderLineDraft,
+  checkOrderLines, isOrdered, isValidQuote, orderLineIssue, orderTotals, parseRate, taxOf, usableSupplier, whyReasonNeeded, type OrderLineDraft,
 } from '../components/orderChecks'
 import { ErrorText, PurchasingPage } from '../components/Parts'
 import { addDays, numberInput, parseWhole } from '../components/purchasingChecks'
@@ -17,35 +18,49 @@ import { useBudget, useCreateOrder, useQuotes } from '../hooks/useOrders'
 import { useRequest, useSettings, useSuppliers } from '../hooks/usePurchasing'
 import type { PurchaseKind, RequestDetail, RequestItem } from '../types'
 
-function toDraft(i: RequestItem, kind: PurchaseKind): OrderLineDraft {
+type OrderEntry = OrderLineDraft & { key: string }
+
+function toDraft(i: RequestItem, kind: PurchaseKind): OrderEntry {
   return {
-    requestItemId: i.id, description: i.description, unitLabel: i.unit_label, left: i.quantity_left, quantity: String(i.quantity_left), price: '',
+    key: i.id, requestItemId: i.id, description: i.description, unitLabel: i.unit_label, left: i.quantity_left, quantity: String(i.quantity_left), price: '',
     // Les médicaments sont le plus souvent sans taxe ; pour le reste, l'acheteur la lit sur le devis.
     rate: kind === 'HEALTH' ? '0' : '',
   }
 }
 
-function OrderLine({ line, item, disabled, onChange }: {
-  line: OrderLineDraft
-  item: RequestItem
-  disabled: boolean
-  onChange: (patch: Partial<OrderLineDraft>) => void
-}) {
+/** Montant d'une ligne complète, taxes comprises, ou null. */
+function lineTotal(line: OrderLineDraft): number | null {
   const qty = parseWhole(line.quantity)
   const price = parseWhole(line.price)
   const rate = parseRate(line.rate)
+  return qty != null && price != null && rate != null ? qty * price + taxOf(qty * price, rate) : null
+}
+
+/** Prix taxes comprises pour une unité, et son écart en % avec le prix estimé dans la demande. */
+function unitPrice(line: OrderLineDraft, item: RequestItem): { withTax: number | null; gap: number } {
+  const price = parseWhole(line.price)
+  const rate = parseRate(line.rate)
   const withTax = price != null && rate != null ? price + taxOf(price, rate) : null
-  const gap = withTax != null && item.estimated_unit_price ? Math.round((withTax / item.estimated_unit_price - 1) * 100) : 0
+  return { withTax, gap: withTax != null && item.estimated_unit_price ? Math.round((withTax / item.estimated_unit_price - 1) * 100) : 0 }
+}
+
+function OrderLine({ line, item, onChange }: {
+  line: OrderLineDraft
+  item: RequestItem
+  onChange: (patch: Partial<OrderLineDraft>) => void
+}) {
+  const whole = lineTotal(line)
+  const { withTax, gap } = unitPrice(line, item)
   return (
-    <fieldset aria-label={line.description} className="space-y-2 rounded-sm border border-slate-200 p-3">
-      <legend className="px-1 text-sm font-semibold text-slate-700">{line.description}</legend>
+    <fieldset aria-label={line.description} className="space-y-2">
+      <legend className="mb-2 text-sm font-semibold text-slate-800">{line.description}</legend>
       {item.notes && <p className="text-xs text-slate-600">{item.notes}</p>}
       <div className="grid items-end gap-3 sm:grid-cols-4">
-        <TextField label={`Quantité (${line.unitLabel})`} inputMode="numeric" value={line.quantity} disabled={disabled}
+        <TextField label={`Quantité (${line.unitLabel})`} inputMode="numeric" value={line.quantity}
           onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
-        <TextField label={`Prix hors taxes pour 1 ${line.unitLabel}`} className="sm:col-span-2" inputMode="numeric" value={line.price} disabled={disabled}
+        <TextField label={`Prix hors taxes pour 1 ${line.unitLabel}`} className="sm:col-span-2" inputMode="numeric" value={line.price}
           placeholder="FCFA" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
-        <TextField label="TVA (%)" inputMode="decimal" value={line.rate} maxLength={6} disabled={disabled} placeholder="18, ou 0"
+        <TextField label="TVA (%)" inputMode="decimal" value={line.rate} maxLength={6} placeholder="18, ou 0"
           onChange={(e) => onChange({ rate: numberInput(e.target.value) })} />
       </div>
       <p className="text-xs text-slate-600">
@@ -55,7 +70,7 @@ function OrderLine({ line, item, disabled, onChange }: {
         {!isOrdered(line) ? <> <strong>Pas commandé cette fois.</strong></> : withTax != null && (
           <>
             {' '}Ici : <strong>{formatFcfa(withTax)}</strong> taxes comprises{gap !== 0 && ` (${gap > 0 ? '+' : ''}${gap} %)`}
-            {qty != null && price != null && rate != null && <>, soit {formatFcfa(qty * price + taxOf(qty * price, rate))} pour la ligne</>}.
+            {whole != null && <>, soit {formatFcfa(whole)} pour la ligne</>}.
           </>
         )}
       </p>
@@ -112,7 +127,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
   const [deliveryFee, setDeliveryFee] = useState('')
   const [selectionReason, setSelectionReason] = useState('')
   const [notes, setNotes] = useState('')
-  const [lines, setLines] = useState<OrderLineDraft[]>(() => detail.items.filter((i) => i.quantity_left > 0).map((i) => toDraft(i, kind)))
+  const [lines, setLines] = useState<OrderEntry[]>(() => detail.items.filter((i) => i.quantity_left > 0).map((i) => toDraft(i, kind)))
   const [error, setError] = useState<string | null>(null)
   const busy = create.isPending
   const loading = quotes.isPending || budget.isPending || suppliers.isPending || settings.isPending
@@ -163,6 +178,20 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
       () => { inFlight.current = false })
   }
 
+  const itemOf = (l: OrderEntry) => detail.items.find((i) => i.id === l.requestItemId) as RequestItem
+
+  function summary(l: OrderEntry) {
+    if (!isOrdered(l)) return { title: l.description, details: 'pas commandé cette fois' }
+    const amount = lineTotal(l)
+    const { gap } = unitPrice(l, itemOf(l))
+    return {
+      title: l.description,
+      details: [`${l.quantity} × ${l.unitLabel}`, amount != null && `${formatFcfa(amount)} taxes comprises`,
+        gap !== 0 && `${gap > 0 ? '+' : ''}${gap} % par rapport au prix estimé`].filter(Boolean).join(', '),
+      missing: orderLineIssue(l) ?? undefined,
+    }
+  }
+
   const message = error ?? create.error?.message
   return (
     <PurchasingPage title={`Achats : commander la demande ${r.request_number}`}>
@@ -185,12 +214,25 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
             </p>
           )}
           <p className="text-sm">Recopiez les prix du devis, hors taxes et remise déduite. Les précisions du demandeur sont imprimées sur le bon. Laissez la quantité vide pour un article que vous commanderez plus tard ou ailleurs.</p>
-          <div className="space-y-3">
-            {lines.map((l) => (
-              <OrderLine key={l.requestItemId} line={l} item={detail.items.find((i) => i.id === l.requestItemId) as RequestItem} disabled={busy}
-                onChange={(patch) => setLines((all) => all.map((x) => (x.requestItemId === l.requestItemId ? { ...x, ...patch } : x)))} />
-            ))}
-          </div>
+          <fieldset disabled={busy} aria-label="Articles à commander" className="min-w-0">
+            <EntryList
+              entries={lines}
+              onChange={setLines}
+              // Les articles viennent de la demande : rien ne s'ajoute ni ne se retire.
+              canRemove={() => false}
+              guided
+              confirmOnEnter
+              max={lines.length}
+              noun="article"
+              confirmLabel="Valider l’article"
+              problemOf={orderLineIssue}
+              summaryOf={summary}
+              noticeOf={(l, folded) => folded && itemOf(l).notes && <p className="text-xs text-slate-600">{itemOf(l).notes}</p>}
+              renderForm={(l, _rank, change) => (
+                <OrderLine line={l} item={itemOf(l)} onChange={(patch) => change({ ...l, ...patch })} />
+              )}
+            />
+          </fieldset>
           <div className="grid items-end gap-3 sm:grid-cols-3">
             <TextField label="Frais de livraison, taxes comprises" inputMode="numeric" value={deliveryFee} disabled={busy} placeholder="FCFA, vide si aucun"
               onChange={(e) => setDeliveryFee(numberInput(e.target.value))} />
