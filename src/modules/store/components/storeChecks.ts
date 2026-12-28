@@ -95,9 +95,9 @@ export function checkServe(items: StoreRequestItemRow[], values: Record<string, 
 }
 
 export const OUTCOMES: { value: Outcome; label: string }[] = [
-  { value: 'DAMAGED', label: 'Abîmé ou non conforme (noté en casse)' },
-  { value: 'MISSING', label: 'Manquant à l’arrivée (noté en perte)' },
-  { value: 'RETURNED', label: 'En bon état, rendu au magasin' },
+  { value: 'DAMAGED', label: 'Abîmé (noté en casse)' },
+  { value: 'MISSING', label: 'Manquant (noté en perte)' },
+  { value: 'RETURNED', label: 'En bon état, rendu' },
 ]
 
 export interface TransferDraft { accepted: string; outcome: Outcome | ''; reason: string; quarantine: boolean }
