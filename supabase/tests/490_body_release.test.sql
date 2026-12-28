@@ -33,7 +33,7 @@ set local role authenticated;
 -- Facture impayée ------------------------------------------------------------
 select pg_temp.login(4);
 select pg_temp.open(10000);
-select public.request_invoice_waiver(p_patient_id => pg_temp.pid('AGOSSOU'), p_facility_id => pg_temp.fac(), p_items => pg_temp.items('CONS-GEN'),
+select public.request_invoice_waiver(p_patient_id => pg_temp.pid('AGOSSOU'), p_facility_id => pg_temp.fac(), p_items => pg_temp.items('CO-GEN'),
   p_reason_type => 'INDIGENT', p_comment => 'Famille démunie');
 select is(pg_temp.st('AGOSSOU'), null, 'patient vivant : rien à afficher');
 select pg_temp.login(2);
@@ -159,7 +159,7 @@ select organization_id, facility_id, patient_id, id, 'CONS-TEST-1', '00000000-00
 select is(app.patient_unbilled(pg_temp.pid('HOUNSOU')), array['consultation'], 'consultation jamais facturée : due');
 set local role authenticated;
 select pg_temp.login(4);
-select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), pg_temp.mode('CASH'), null, 5000)$$,
+select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CO-GEN'), pg_temp.mode('CASH'), null, 5000)$$,
   'la caisse facture un patient décédé');
 select is(pg_temp.st('HOUNSOU') ->> 'to_settle', 'false', 'consultation payée : plus rien ne bloque');
 reset role;

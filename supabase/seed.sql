@@ -138,12 +138,12 @@ insert into public.payment_methods (organization_id, code, name, method_type, re
   ('00000000-0000-4000-8000-000000000001', 'CARD', 'Carte bancaire',   'CARD',         true,  4);
 
 insert into public.service_catalog (organization_id, code, name, category, unit_price) values
-  ('00000000-0000-4000-8000-000000000001', 'CONS-GEN', 'Consultation générale',         'CONSULTATION', 5000),
-  ('00000000-0000-4000-8000-000000000001', 'CONS-URG', 'Consultation d''urgence',        'CONSULTATION', 7000),
-  ('00000000-0000-4000-8000-000000000001', 'CONS-CTL', 'Consultation de contrôle',      'CONSULTATION', 3000),
-  ('00000000-0000-4000-8000-000000000001', 'CPN',      'Consultation prénatale (CPN)',  'MATERNITY',    3000),
-  ('00000000-0000-4000-8000-000000000001', 'PANS',     'Pansement simple',              'NURSING',      2000),
-  ('00000000-0000-4000-8000-000000000001', 'INJ',      'Injection',                     'NURSING',      1000);
+  ('00000000-0000-4000-8000-000000000001', 'CO-GEN', 'Consultation générale',         'CONSULTATION', 5000),
+  ('00000000-0000-4000-8000-000000000001', 'CO-URG', 'Consultation d''urgence',        'CONSULTATION', 7000),
+  ('00000000-0000-4000-8000-000000000001', 'CO-CTL', 'Consultation de contrôle',      'CONSULTATION', 3000),
+  ('00000000-0000-4000-8000-000000000001', 'CO-PNT', 'Consultation prénatale (CPN)',  'MATERNITY',    3000),
+  ('00000000-0000-4000-8000-000000000001', 'PA-SIM', 'Pansement simple',              'NURSING',      2000),
+  ('00000000-0000-4000-8000-000000000001', 'IN-INJ', 'Injection',                     'NURSING',      1000);
 
 insert into public.cash_registers (organization_id, facility_id, code, name) values
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'CAISSE-1', 'Caisse principale');
@@ -278,28 +278,28 @@ from generate_series(1, 5) as n;
 
 insert into public.service_catalog (organization_id, code, name, category, unit_price, is_active)
 select organization_id::uuid, code, name, category, unit_price, true from (values
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-CESAR',   'Forfait césarienne',                    'SURGERY', 250000),
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-APPEND',  'Forfait appendicectomie',               'SURGERY', 200000),
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-HERNIE',  'Forfait cure de hernie inguinale',      'SURGERY', 150000),
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-LAPARO',  'Forfait laparotomie exploratrice',      'SURGERY', 300000),
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-MYOME',   'Forfait myomectomie',                   'SURGERY', 350000),
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-HYDRO',   'Forfait cure d''hydrocèle',             'SURGERY', 120000),
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-CURET',   'Forfait curetage utérin',               'SURGERY',  60000),
-  ('00000000-0000-4000-8000-000000000001', 'CHIR-PARAGE',  'Forfait parage de plaie',               'SURGERY',  40000)
+  ('00000000-0000-4000-8000-000000000001', 'CH-CES', 'Forfait césarienne',                    'SURGERY', 250000),
+  ('00000000-0000-4000-8000-000000000001', 'CH-APP', 'Forfait appendicectomie',               'SURGERY', 200000),
+  ('00000000-0000-4000-8000-000000000001', 'CH-HER', 'Forfait cure de hernie inguinale',      'SURGERY', 150000),
+  ('00000000-0000-4000-8000-000000000001', 'CH-LAP', 'Forfait laparotomie exploratrice',      'SURGERY', 300000),
+  ('00000000-0000-4000-8000-000000000001', 'CH-MYO', 'Forfait myomectomie',                   'SURGERY', 350000),
+  ('00000000-0000-4000-8000-000000000001', 'CH-HYD', 'Forfait cure d''hydrocèle',             'SURGERY', 120000),
+  ('00000000-0000-4000-8000-000000000001', 'CH-CUR', 'Forfait curetage utérin',               'SURGERY',  60000),
+  ('00000000-0000-4000-8000-000000000001', 'CH-PAR', 'Forfait parage de plaie',               'SURGERY',  40000)
 ) as v (organization_id, code, name, category, unit_price);
 
 insert into public.surgical_procedures (organization_id, code, name, specialty, default_duration_minutes, is_caesarean,
                                         service_catalog_id)
 select '00000000-0000-4000-8000-000000000001', v.code, v.name, v.specialty, v.duration, v.is_caesarean, sc.id
 from (values
-  ('CESAR',   'Césarienne',                        'Obstétrique',          60, true,  'CHIR-CESAR'),
-  ('APPEND',  'Appendicectomie',                   'Chirurgie viscérale',  60, false, 'CHIR-APPEND'),
-  ('HERNIE',  'Cure de hernie inguinale',          'Chirurgie viscérale',  60, false, 'CHIR-HERNIE'),
-  ('LAPARO',  'Laparotomie exploratrice',          'Chirurgie viscérale', 120, false, 'CHIR-LAPARO'),
-  ('MYOME',   'Myomectomie',                       'Gynécologie',         120, false, 'CHIR-MYOME'),
-  ('HYDRO',   'Cure d''hydrocèle',                 'Urologie',             45, false, 'CHIR-HYDRO'),
-  ('CURET',   'Curetage utérin',                   'Gynécologie',          30, false, 'CHIR-CURET'),
-  ('PARAGE',  'Parage et suture de plaie',         'Chirurgie générale',   30, false, 'CHIR-PARAGE')
+  ('CESAR',   'Césarienne',                        'Obstétrique',          60, true,  'CH-CES'),
+  ('APPEND',  'Appendicectomie',                   'Chirurgie viscérale',  60, false, 'CH-APP'),
+  ('HERNIE',  'Cure de hernie inguinale',          'Chirurgie viscérale',  60, false, 'CH-HER'),
+  ('LAPARO',  'Laparotomie exploratrice',          'Chirurgie viscérale', 120, false, 'CH-LAP'),
+  ('MYOME',   'Myomectomie',                       'Gynécologie',         120, false, 'CH-MYO'),
+  ('HYDRO',   'Cure d''hydrocèle',                 'Urologie',             45, false, 'CH-HYD'),
+  ('CURET',   'Curetage utérin',                   'Gynécologie',          30, false, 'CH-CUR'),
+  ('PARAGE',  'Parage et suture de plaie',         'Chirurgie générale',   30, false, 'CH-PAR')
 ) as v (code, name, specialty, duration, is_caesarean, catalog_code)
 join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = v.catalog_code;
 
@@ -318,25 +318,25 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
 -- -----------------------------------------------------------------------------
 -- Maternité : forfaits d'accouchement par voie basse (prix FICTIFS, à remplacer). Ils se
 -- facturent seulement depuis l'accouchement (caisse : « Forfaits d'accouchement à facturer »).
--- La césarienne est facturée par le forfait du bloc (CHIR-CESAR).
+-- La césarienne est facturée par le forfait du bloc (CH-CES).
 -- -----------------------------------------------------------------------------
 -- Un prix par type d'accouchement (mode × nombre d'enfants, mort-nés compris ; décision du 28/12).
 -- Césarienne : forfait du bloc, plus un complément pour 2 enfants ou plus. Prix FICTIFS.
 insert into public.service_catalog (organization_id, code, name, category, unit_price) values
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VB',    'Forfait accouchement voie basse, 1 enfant',                        'MATERNITY', 35000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VB-2',  'Forfait accouchement voie basse, 2 enfants',                   'MATERNITY', 50000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VB-3',  'Forfait accouchement voie basse, 3 enfants ou plus',           'MATERNITY', 65000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA',   'Forfait accouchement voie basse assistée, 1 enfant',          'MATERNITY', 50000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA-2', 'Forfait accouchement voie basse assistée, 2 enfants',          'MATERNITY', 65000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA-3', 'Forfait accouchement voie basse assistée, 3 enfants ou plus',  'MATERNITY', 80000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-CES-2', 'Complément césarienne, 2 enfants (s''ajoute au forfait du bloc)','MATERNITY', 15000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-CES-3', 'Complément césarienne, 3 enfants ou plus (s''ajoute au forfait du bloc)','MATERNITY', 30000);
+  ('00000000-0000-4000-8000-000000000001', 'AC-VB',   'Forfait accouchement voie basse, 1 enfant',                        'MATERNITY', 35000),
+  ('00000000-0000-4000-8000-000000000001', 'AC-VB2',  'Forfait accouchement voie basse, 2 enfants',                   'MATERNITY', 50000),
+  ('00000000-0000-4000-8000-000000000001', 'AC-VB3',  'Forfait accouchement voie basse, 3 enfants ou plus',           'MATERNITY', 65000),
+  ('00000000-0000-4000-8000-000000000001', 'AC-VBA',  'Forfait accouchement voie basse assistée, 1 enfant',          'MATERNITY', 50000),
+  ('00000000-0000-4000-8000-000000000001', 'AC-VBA2', 'Forfait accouchement voie basse assistée, 2 enfants',          'MATERNITY', 65000),
+  ('00000000-0000-4000-8000-000000000001', 'AC-VBA3', 'Forfait accouchement voie basse assistée, 3 enfants ou plus',  'MATERNITY', 80000),
+  ('00000000-0000-4000-8000-000000000001', 'AC-CES2', 'Complément césarienne, 2 enfants (s''ajoute au forfait du bloc)','MATERNITY', 15000),
+  ('00000000-0000-4000-8000-000000000001', 'AC-CES3', 'Complément césarienne, 3 enfants ou plus (s''ajoute au forfait du bloc)','MATERNITY', 30000);
 
 insert into public.delivery_forfaits (organization_id, delivery_mode, baby_count, service_catalog_id)
 select '00000000-0000-4000-8000-000000000001', v.mode, v.babies, sc.id
-from (values ('VAGINAL', 1, 'ACC-VB'), ('VAGINAL', 2, 'ACC-VB-2'), ('VAGINAL', 3, 'ACC-VB-3'),
-             ('ASSISTED', 1, 'ACC-VBA'), ('ASSISTED', 2, 'ACC-VBA-2'), ('ASSISTED', 3, 'ACC-VBA-3'),
-             ('CESAREAN', 2, 'ACC-CES-2'), ('CESAREAN', 3, 'ACC-CES-3')) as v (mode, babies, code)
+from (values ('VAGINAL', 1, 'AC-VB'), ('VAGINAL', 2, 'AC-VB2'), ('VAGINAL', 3, 'AC-VB3'),
+             ('ASSISTED', 1, 'AC-VBA'), ('ASSISTED', 2, 'AC-VBA2'), ('ASSISTED', 3, 'AC-VBA3'),
+             ('CESAREAN', 2, 'AC-CES2'), ('CESAREAN', 3, 'AC-CES3')) as v (mode, babies, code)
 join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = v.code;
 
 -- -----------------------------------------------------------------------------
@@ -345,7 +345,7 @@ join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-
 -- Les autres actes gardent tarif assuré = tarif non assuré.
 -- -----------------------------------------------------------------------------
 update public.service_catalog c set insured_price = v.insured_price
-from (values ('CONS-GEN', 6000), ('CONS-URG', 8000), ('CONS-CTL', 3500), ('CPN', 3500), ('PANS', 2500), ('INJ', 1500))
+from (values ('CO-GEN', 6000), ('CO-URG', 8000), ('CO-CTL', 3500), ('CO-PNT', 3500), ('PA-SIM', 2500), ('IN-INJ', 1500))
   as v (code, insured_price)
 where c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
 
@@ -434,7 +434,7 @@ insert into seed_lab_tests values
   ('ECBU',   'Examen cytobactériologique des urines (ECBU)', 'MICROBIOLOGY', 'URINE',     6000, 4320, 250);
 
 insert into public.service_catalog (organization_id, code, name, category, unit_price)
-select '00000000-0000-4000-8000-000000000001', 'LAB-' || t.code, t.name, 'LABORATORY', t.price
+select '00000000-0000-4000-8000-000000000001', 'LB-' || t.code, t.name, 'LABORATORY', t.price
 from seed_lab_tests t;
 
 insert into public.lab_tests (organization_id, code, name, section, sample_type, service_catalog_id,
@@ -442,7 +442,7 @@ insert into public.lab_tests (organization_id, code, name, section, sample_type,
 select '00000000-0000-4000-8000-000000000001', t.code, t.name, t.section, t.sample_type, c.id, t.turnaround,
        t.display_order
 from seed_lab_tests t
-join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'LAB-' || t.code;
+join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'LB-' || t.code;
 
 create temporary table seed_lab_params (test text, code text, name text, result_type text, unit text, decimals int,
                                         choices text[], normal text[], required boolean, display_order int)
@@ -684,15 +684,26 @@ insert into seed_imaging values
    'Scanner abdomino-pelvien avec injection de produit de contraste iodé.',
    E'Foie, rate, pancréas et reins sans lésion visible.\nPas d''épanchement.\nPas d''adénopathie.', 'Scanner abdomino-pelvien sans anomalie visible.');
 
+-- Code court de chaque examen dans le catalogue des prix.
+create temporary table seed_imaging_codes (exam text, code text) on commit drop;
+insert into seed_imaging_codes values
+  ('THORAX', 'RX-THO'), ('ASP', 'RX-ABD'), ('BASSIN', 'RX-BAS'), ('RACH_CERV', 'RX-RCE'), ('RACH_LOMB',
+  'RX-RLO'), ('CRANE', 'RX-CRA'), ('EPAULE', 'RX-EPA'), ('HUMERUS', 'RX-HUM'), ('COUDE', 'RX-COU'),
+  ('AVANT_BRAS', 'RX-AVB'), ('MAIN', 'RX-MAI'), ('FEMUR', 'RX-FEM'), ('GENOU', 'RX-GEN'), ('JAMBE', 'RX-JAM'),
+  ('CHEVILLE', 'RX-CHE'), ('ECHO_ABDO', 'EC-ABD'), ('ECHO_PELV', 'EC-PEL'), ('ECHO_OBS', 'EC-OBS'), ('ECHO_REN',
+  'EC-REN'), ('ECHO_THYR', 'EC-THY'), ('ECHO_SEIN', 'EC-SEI'), ('MAMMO', 'MG-MAM'), ('TDM_CER', 'SC-CER'),
+  ('TDM_THOR', 'SC-THO'), ('TDM_ABDO', 'SC-ABP');
 insert into public.service_catalog (organization_id, code, name, category, unit_price)
-select '00000000-0000-4000-8000-000000000001', 'RAD-' || i.code, i.name, 'IMAGING', i.price from seed_imaging i;
+select '00000000-0000-4000-8000-000000000001', x.code, i.name, 'IMAGING', i.price
+from seed_imaging i join seed_imaging_codes x on x.exam = i.code;
 
 insert into public.imaging_exams (organization_id, code, name, modality, requires_side, uses_contrast, preparation,
                                   report_technique, report_findings, report_conclusion, service_catalog_id, display_order)
 select c.organization_id, i.code, i.name, i.modality, i.side, i.contrast, i.preparation, i.technique, i.findings,
        i.conclusion, c.id, i.display_order
 from seed_imaging i
-join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'RAD-' || i.code;
+join seed_imaging_codes x on x.exam = i.code
+join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = x.code;
 
 -- -----------------------------------------------------------------------------
 -- Pharmacie à usage intérieur : numéro REC, pharmacien responsable, fournisseurs et produits de
@@ -850,28 +861,28 @@ from r cross join lateral generate_series(1, case r.room_type when 'WARD' then 4
 -- Prix des nuits d'hospitalisation (FICTIFS), par catégorie de chambre.
 -- -----------------------------------------------------------------------------
 insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price) values
-  ('00000000-0000-4000-8000-000000000001', 'NUIT-COMMUNE', 'Nuit en salle commune',          'HOSPITALIZATION',  5000,  6000),
-  ('00000000-0000-4000-8000-000000000001', 'NUIT-DOUBLE',  'Nuit en chambre à deux lits',    'HOSPITALIZATION', 10000, 12000),
-  ('00000000-0000-4000-8000-000000000001', 'NUIT-INDIV',   'Nuit en chambre individuelle',   'HOSPITALIZATION', 20000, 22000),
-  ('00000000-0000-4000-8000-000000000001', 'NUIT-VIP',     'Nuit en chambre VIP',            'HOSPITALIZATION', 40000, 45000),
-  ('00000000-0000-4000-8000-000000000001', 'NUIT-SI',      'Nuit en soins intensifs',        'HOSPITALIZATION', 50000, 55000);
+  ('00000000-0000-4000-8000-000000000001', 'HO-COL', 'Nuit en salle commune',          'HOSPITALIZATION',  5000,  6000),
+  ('00000000-0000-4000-8000-000000000001', 'HO-DBL',  'Nuit en chambre à deux lits',    'HOSPITALIZATION', 10000, 12000),
+  ('00000000-0000-4000-8000-000000000001', 'HO-IND',   'Nuit en chambre individuelle',   'HOSPITALIZATION', 20000, 22000),
+  ('00000000-0000-4000-8000-000000000001', 'HO-VIP',     'Nuit en chambre VIP',            'HOSPITALIZATION', 40000, 45000),
+  ('00000000-0000-4000-8000-000000000001', 'HO-SI',      'Nuit en soins intensifs',        'HOSPITALIZATION', 50000, 55000);
 insert into public.room_night_rates (organization_id, room_type, service_catalog_id)
 select '00000000-0000-4000-8000-000000000001', v.room_type, c.id
-from (values ('WARD', 'NUIT-COMMUNE'), ('DOUBLE', 'NUIT-DOUBLE'), ('PRIVATE', 'NUIT-INDIV'), ('VIP', 'NUIT-VIP'),
-             ('INTENSIVE_CARE', 'NUIT-SI')) as v (room_type, code)
+from (values ('WARD', 'HO-COL'), ('DOUBLE', 'HO-DBL'), ('PRIVATE', 'HO-IND'), ('VIP', 'HO-VIP'),
+             ('INTENSIVE_CARE', 'HO-SI')) as v (room_type, code)
 join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
 
 -- Prix des soins infirmiers pendant une hospitalisation (FICTIFS), par type de soin.
 insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price) values
-  ('00000000-0000-4000-8000-000000000001', 'SOIN-MED',   'Administration d''un médicament', 'NURSING',  500,  600),
-  ('00000000-0000-4000-8000-000000000001', 'SOIN-PERF',  'Perfusion',                       'NURSING', 1500, 1800),
-  ('00000000-0000-4000-8000-000000000001', 'SOIN-SURV',  'Surveillance infirmière',         'NURSING',  300,  400),
-  ('00000000-0000-4000-8000-000000000001', 'SOIN-HYG',   'Soin d''hygiène',                 'NURSING',  500,  600),
-  ('00000000-0000-4000-8000-000000000001', 'SOIN-AUTRE', 'Autre soin infirmier',            'NURSING',  500,  600);
+  ('00000000-0000-4000-8000-000000000001', 'SI-MED',   'Administration d''un médicament', 'NURSING',  500,  600),
+  ('00000000-0000-4000-8000-000000000001', 'PE-POS',  'Perfusion',                       'NURSING', 1500, 1800),
+  ('00000000-0000-4000-8000-000000000001', 'SI-SURV',  'Surveillance infirmière',         'NURSING',  300,  400),
+  ('00000000-0000-4000-8000-000000000001', 'SI-HYG',   'Soin d''hygiène',                 'NURSING',  500,  600),
+  ('00000000-0000-4000-8000-000000000001', 'SI-AUT', 'Autre soin infirmier',            'NURSING',  500,  600);
 insert into public.care_rates (organization_id, care_type, service_catalog_id)
 select '00000000-0000-4000-8000-000000000001', v.care_type, c.id
-from (values ('MEDICATION', 'SOIN-MED'), ('INFUSION', 'SOIN-PERF'), ('DRESSING', 'PANS'), ('MONITORING', 'SOIN-SURV'),
-             ('HYGIENE', 'SOIN-HYG'), ('OTHER', 'SOIN-AUTRE')) as v (care_type, code)
+from (values ('MEDICATION', 'SI-MED'), ('INFUSION', 'PE-POS'), ('DRESSING', 'PA-SIM'), ('MONITORING', 'SI-SURV'),
+             ('HYGIENE', 'SI-HYG'), ('OTHER', 'SI-AUT')) as v (care_type, code)
 join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
 
 -- -----------------------------------------------------------------------------
@@ -934,7 +945,7 @@ from (values
 ) as v (level, category, name);
 insert into public.emergency_rates (organization_id, service_catalog_id)
 select '00000000-0000-4000-8000-000000000001', c.id from public.service_catalog c
-where c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'CONS-URG';
+where c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = 'CO-URG';
 
 -- -----------------------------------------------------------------------------
 -- Rendez-vous : numéro RDV et horaires de démonstration.
@@ -1115,18 +1126,18 @@ join public.medications m on m.organization_id = p.organization_id and m.code = 
 -- démo : les généralistes reçoivent les enfants.
 -- -----------------------------------------------------------------------------
 insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price) values
-  ('00000000-0000-4000-8000-000000000001', 'CONS-PED',  'Consultation pédiatrique',   'CONSULTATION', 7000,  8000),
-  ('00000000-0000-4000-8000-000000000001', 'CONS-GYN',  'Consultation gynécologique', 'CONSULTATION', 10000, 12000),
-  ('00000000-0000-4000-8000-000000000001', 'CONS-CHIR', 'Consultation de chirurgie',  'CONSULTATION', 10000, 12000);
+  ('00000000-0000-4000-8000-000000000001', 'CO-PED',  'Consultation pédiatrique',   'CONSULTATION', 7000,  8000),
+  ('00000000-0000-4000-8000-000000000001', 'CO-GYN',  'Consultation gynécologique', 'CONSULTATION', 10000, 12000),
+  ('00000000-0000-4000-8000-000000000001', 'CO-CHIR', 'Consultation de chirurgie',  'CONSULTATION', 10000, 12000);
 insert into public.visit_types (organization_id, name, kind, service_catalog_id, display_order)
 select '00000000-0000-4000-8000-000000000001', v.name, v.kind, c.id, v.display_order
 from (values
-  ('Consultation générale',      'CONSULTATION', 'CONS-GEN',  10),
-  ('Consultation pédiatrique',   'CONSULTATION', 'CONS-PED',  20),
-  ('Consultation gynécologique', 'CONSULTATION', 'CONS-GYN',  30),
-  ('Consultation prénatale',     'ANTENATAL',    'CPN',       40),
-  ('Consultation de chirurgie',  'CONSULTATION', 'CONS-CHIR', 50),
-  ('Consultation de contrôle',   'FOLLOW_UP',    'CONS-CTL',  60)
+  ('Consultation générale',      'CONSULTATION', 'CO-GEN',  10),
+  ('Consultation pédiatrique',   'CONSULTATION', 'CO-PED',  20),
+  ('Consultation gynécologique', 'CONSULTATION', 'CO-GYN',  30),
+  ('Consultation prénatale',     'ANTENATAL',    'CO-PNT',       40),
+  ('Consultation de chirurgie',  'CONSULTATION', 'CO-CHIR', 50),
+  ('Consultation de contrôle',   'FOLLOW_UP',    'CO-CTL',  60)
 ) as v (name, kind, code, display_order)
 join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
 insert into public.visit_type_receivers (organization_id, visit_type_id, role_id)
@@ -1141,3 +1152,23 @@ from (values
 ) as v (name, roles)
 join public.visit_types t on t.organization_id = '00000000-0000-4000-8000-000000000001' and t.name = v.name
 join public.roles r on r.code = any (v.roles);
+
+-- -----------------------------------------------------------------------------
+-- Catalogue par catégorie et par famille : famille des actes de démonstration, puis toutes les
+-- prestations par défaut qui manquent, SANS prix (« prix à fixer »).
+-- -----------------------------------------------------------------------------
+update public.service_catalog c set family_code = d.family_code
+from app.default_services d where d.code = c.code;
+update public.service_catalog c set family_code = v.family_code
+from (values
+  ('CO-URG', '02-02'), ('CO-CHIR', '01-22'), ('IN-INJ', '09-02'), ('SI-SURV', '09-10'), ('SI-HYG', '09-09'),
+  ('SI-AUT', '09-10'), ('HO-DBL', '03-08'), ('HO-VIP', '03-08'), ('CH-LAP', '04-02'), ('CH-HYD', '04-07'),
+  ('CH-CUR', '04-03'), ('CH-PAR', '04-06'), ('AC-VB2', '05-03'), ('AC-VB3', '05-03'), ('AC-VBA2', '05-03'),
+  ('AC-VBA3', '05-03'), ('AC-CES2', '05-03'), ('AC-CES3', '05-03'), ('LB-TP', '06-01'), ('LB-EHB', '06-01'),
+  ('LB-EMMEL', '06-01'), ('LB-TDR', '06-06'), ('LB-TRANS', '06-02'), ('LB-WIDAL', '06-04'), ('LB-BHCG',
+  '06-08'), ('RX-RCE', '07-01'), ('RX-RLO', '07-01'), ('RX-EPA', '07-01'), ('RX-HUM', '07-01'), ('RX-COU',
+  '07-01'), ('RX-AVB', '07-01'), ('RX-MAI', '07-01'), ('RX-FEM', '07-01'), ('RX-GEN', '07-01'), ('RX-JAM',
+  '07-01'), ('RX-CHE', '07-01'), ('EC-OBS', '07-03'), ('MG-MAM', '07-07'), ('SC-ABP', '07-05')
+) as v (code, family_code)
+where v.code = c.code;
+select app.load_default_catalog('00000000-0000-4000-8000-000000000001');

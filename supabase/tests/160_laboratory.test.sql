@@ -179,7 +179,7 @@ select is((select jsonb_array_length(b.items) from public.lab_orders_to_bill('00
 select lives_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$, 'session de caisse ouverte');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'LAB-GLY'))),
+      jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'LB-GLY'))),
       pg_temp.mid('CASH'), null, 1500)$$,
   '22023', 'Un examen de laboratoire se facture depuis sa demande (liste « Examens à encaisser » de la caisse).',
   'un examen ne se facture pas à la main');
@@ -433,7 +433,7 @@ select throws_ok($$select public.request_lab_order(pg_temp.pid('DOSSOU'), '00000
                  'L''examen « Nouvel examen » n''a pas encore de paramètre de résultat : prévenez le laboratoire.',
                  'un examen sans paramètre ne se demande pas');
 select pg_temp.login('00000000-0000-4000-8000-000000001014');
-select throws_ok($$select public.save_lab_test(null, (select id from public.service_catalog where code = 'CONS-GEN'),
+select throws_ok($$select public.save_lab_test(null, (select id from public.service_catalog where code = 'CO-GEN'),
                                                'TEST', 'Examen test', 'OTHER', 'OTHER')$$, '22023',
                  'Reliez l''examen à un acte de la catégorie « Laboratoire » du catalogue des prix.',
                  'un examen se relie à un acte du laboratoire');
@@ -446,7 +446,7 @@ reset role;
 select throws_ok($$delete from public.lab_results where lab_order_item_id = (pg_temp.item('DOSSOU', 'GLY')).id$$,
                  '22023', 'Un résultat validé ne s''efface pas : faites une correction.',
                  'même en base, un résultat validé ne s''efface pas');
-select throws_ok($$update public.service_catalog set category = 'OTHER' where code = 'LAB-NFS'$$, '22023',
+select throws_ok($$update public.service_catalog set category = 'OTHER' where code = 'LB-NFS'$$, '22023',
                  'Cet acte est le prix d''un examen de laboratoire : il reste dans la catégorie « Laboratoire ».',
                  'l''acte d''un examen reste dans la catégorie Laboratoire');
 

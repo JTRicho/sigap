@@ -120,7 +120,7 @@ select lives_ok($$select public.open_cash_session(pg_temp.register(), 10000)$$, 
 
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CHIR-APPEND'))), pg_temp.mid('CASH'), null, 200000)$$,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CH-APP'))), pg_temp.mid('CASH'), null, 200000)$$,
   '22023', 'Un forfait du bloc se facture depuis l''intervention (liste « Forfaits du bloc à facturer » de la caisse).',
   'un forfait du bloc ne se facture pas à la main');
 select throws_ok($$select public.bill_surgery(pg_temp.sid('AGOSSOU'), pg_temp.mid('CASH'), 50000)$$,
@@ -172,7 +172,7 @@ select lives_ok($$select public.request_surgery_waiver(pg_temp.sid('HOUNKPÈ'), 
 select is((pg_temp.inv('HOUNKPÈ')).status::text, 'ISSUED', 'forfait facturé, à payer');
 select lives_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CONS-GEN'))), pg_temp.mid('CASH'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CO-GEN'))), pg_temp.mid('CASH'),
       pg_temp.eid('HOUNKPÈ'), 5000)$$,
   'un forfait à payer ne bloque pas la facture de la consultation du jour');
 select is(pg_temp.event_encounter('invoice.waiver_requested', (pg_temp.inv('HOUNKPÈ')).id), null,
@@ -219,7 +219,7 @@ select lives_ok($$select public.open_encounter(pg_temp.pid('AGOSSOU'), '00000000
                                                pg_temp.qid('CASHIER'))$$, 'venue AGOSSOU');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select lives_ok($$select public.request_invoice_waiver(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',
-                    jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CONS-GEN'))), 'INDIGENT', 'Sans ressources',
+                    jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CO-GEN'))), 'INDIGENT', 'Sans ressources',
                     pg_temp.eid('AGOSSOU'))$$, 'dispense en attente sur la consultation d''AGOSSOU');
 select pg_temp.login('00000000-0000-4000-8000-000000001006');
 select lives_ok($$select pg_temp.schedule('AGOSSOU', 'BLOC-5', date_trunc('day', now()) + interval '5 days 8 hours')$$,
@@ -234,12 +234,12 @@ select lives_ok($$select public.cancel_encounter(pg_temp.eid('AGOSSOU'), 'Venue 
 -- Forfait mal rangé au catalogue, forfait désactivé ----------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, 'PROCEDURE', c.unit_price, 0, true, c.updated_at)
-                  from public.service_catalog c where c.code = 'CHIR-PARAGE'$$,
+                  from public.service_catalog c where c.code = 'CH-PAR'$$,
                 'le directeur financier range un forfait dans une autre catégorie');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CHIR-PARAGE'))), pg_temp.mid('CASH'), null, 40000)$$,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.svc('CH-PAR'))), pg_temp.mid('CASH'), null, 40000)$$,
   '22023', 'Un forfait du bloc se facture depuis l''intervention (liste « Forfaits du bloc à facturer » de la caisse).',
   'un forfait relié à une intervention reste interdit à la main, quelle que soit sa catégorie');
 
@@ -251,14 +251,14 @@ select lives_ok($$select pg_temp.schedule('KPADONOU', 'BLOC-4', date_trunc('day'
                 'KPADONOU programmée');
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, c.category, c.unit_price, 0, false, c.updated_at)
-                  from public.service_catalog c where c.code = 'CHIR-CURET'$$, 'forfait du curetage désactivé');
+                  from public.service_catalog c where c.code = 'CH-CUR'$$, 'forfait du curetage désactivé');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select throws_ok($$select public.bill_surgery(pg_temp.sid('KPADONOU'), pg_temp.mid('CASH'), 60000)$$, '22023',
                  'Le forfait de cette intervention n''est plus proposé : prévenez le directeur financier.',
                  'forfait désactivé : message clair');
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select lives_ok($$select public.save_catalog_item(c.id, c.code, c.name, c.category, c.unit_price, 0, true, c.updated_at)
-                  from public.service_catalog c where c.code = 'CHIR-CURET'$$, 'forfait réactivé');
+                  from public.service_catalog c where c.code = 'CH-CUR'$$, 'forfait réactivé');
 
 -- Intervention annulée après facturation --------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001004');

@@ -48,7 +48,7 @@ export const financeRoutes: RouteObject = {
     {
       path: 'catalogue',
       element: (
-        <RequirePermission anyOf={['billing.manage_prices']} what="le catalogue des prix">
+        <RequirePermission anyOf={['billing.manage_prices', 'billing.toggle_services']} what="le catalogue des prix">
           <CatalogPage />
         </RequirePermission>
       ),

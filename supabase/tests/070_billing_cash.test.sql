@@ -81,7 +81,7 @@ set local role authenticated;
 -- Circuit : accueil → constantes → caisse
 -- ---------------------------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001002');
-select is((select count(*)::int from public.service_catalog where is_active and category not in ('SURGERY', 'HOSPITALIZATION') and code not like 'SOIN-%'
+select is((select count(*)::int from public.service_catalog where is_active and category not in ('SURGERY', 'HOSPITALIZATION') and code !~ '^(SI|PE)-' and not price_to_set
              and id not in (select service_catalog_id from public.delivery_forfaits)
              and id not in (select service_catalog_id from public.lab_tests)
              and id not in (select service_catalog_id from public.imaging_exams)), 9, 'l''accueil voit le catalogue');
@@ -117,7 +117,7 @@ select lives_ok(
   $$select public.start_ticket(t.id) from public.call_next_ticket(pg_temp.qid('CASHIER')) t$$, 'appelé à la caisse');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('CASH'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('CASH'),
       pg_temp.eid('DOSSOU'), 5000)$$,
   '22023', 'Ouvrez d''abord votre session de caisse.', 'pas d''encaissement sans session ouverte'
 );
@@ -136,8 +136,8 @@ select throws_ok(
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('INJ')),
-                        jsonb_build_object('service_id', pg_temp.sid('INJ'))),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('IN-INJ')),
+                        jsonb_build_object('service_id', pg_temp.sid('IN-INJ'))),
       pg_temp.mid('CASH'), pg_temp.eid('DOSSOU'), 5000)$$,
   '22023', 'L''acte « Injection » est en double : modifiez plutôt la quantité.', 'acte en double refusé'
 );
@@ -148,31 +148,31 @@ select throws_ok(
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('INJ'), 'quantity', 0)),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('IN-INJ'), 'quantity', 0)),
       pg_temp.mid('CASH'), null, 5000)$$,
   '22023', 'Quantité invalide pour « Injection » (1 à 100).', 'quantité nulle refusée'
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('MTN'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('MTN'),
       pg_temp.eid('DOSSOU'))$$,
   '22023', 'Saisissez la référence de la transaction (MTN Mobile Money).', 'référence mobile money obligatoire'
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('MTN'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('MTN'),
       pg_temp.eid('DOSSOU'), 5000, 'REF1')$$,
   '22023', 'Le montant remis ne se saisit que pour les espèces.', 'montant remis réservé aux espèces'
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('CASH'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('CASH'),
       pg_temp.eid('DOSSOU'), 4000)$$,
   '22023', 'Le montant remis doit couvrir le total (5000 FCFA).', 'espèces insuffisantes refusées'
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('CASH'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('CASH'),
       pg_temp.eid('DOSSOU'), 5000, null, pg_temp.qid('VITALS'))$$,
   '22023', 'Ce ticket ne correspond pas à cette venue.', 'un ticket étranger est refusé'
 );
@@ -183,7 +183,7 @@ select throws_ok(
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('INJ'), 'quantity', null)),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('IN-INJ'), 'quantity', null)),
       pg_temp.mid('CASH'), null, 5000)$$,
   '22023', 'Quantité invalide pour « Injection » (1 à 100).', 'quantité vide refusée'
 );
@@ -195,14 +195,14 @@ select throws_ok(
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('CASH'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('CASH'),
       pg_temp.eid('DOSSOU'), 5000, null, null, 4500)$$,
   '40001', 'Les prix ont changé depuis l''affichage : vérifiez le nouveau total (5000 FCFA).',
   'total affiché différent : refus'
 );
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('CASH'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('CASH'),
       pg_temp.eid('DOSSOU'), 5000, null, pg_temp.tid('HOUNKPÈ'))$$,
   '22023', 'Ce ticket ne correspond pas à cette venue.', 'le ticket d''un autre patient est refusé'
 );
@@ -212,8 +212,8 @@ select is((select count(*)::int from public.invoices), 0, 'aucune facture laiss�
 select is(
   (select r ->> 'change_given' from public.create_invoice_and_pay(
      pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
-     jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN')),
-                       jsonb_build_object('service_id', pg_temp.sid('INJ'), 'quantity', 2)),
+     jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN')),
+                       jsonb_build_object('service_id', pg_temp.sid('IN-INJ'), 'quantity', 2)),
      pg_temp.mid('CASH'), pg_temp.eid('DOSSOU'), 10000, null, pg_temp.tid('DOSSOU')) r),
   '3000', 'facture encaissée : 3 000 FCFA de monnaie à rendre'
 );
@@ -232,19 +232,19 @@ select is((select q.code from public.queue_tickets t join public.queues q on q.i
 -- Deuxième patient, hors circuit : espèces (sera annulé) ; troisième : mobile money.
 select lives_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('TOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-CTL'))), pg_temp.mid('CASH'), null, 3000)$$,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-CTL'))), pg_temp.mid('CASH'), null, 3000)$$,
   'facture sans venue, payée en espèces'
 );
 select lives_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CPN'))), pg_temp.mid('MOOV'), null, null,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-PNT'))), pg_temp.mid('MOOV'), null, null,
       '  MOOV-778899  ')$$,
   'facture payée par Moov Money'
 );
 select is((pg_temp.payment('AGOSSOU')).reference, 'MOOV-778899', 'référence enregistrée sans espaces');
 select throws_like(
   $$select public.create_invoice_and_pay(pg_temp.pid('KPADONOU'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('INJ'))), pg_temp.mid('MOOV'), null, null,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('IN-INJ'))), pg_temp.mid('MOOV'), null, null,
       'moov-778899')$$,
   'Cette référence a déjà été utilisée (PAY-%', 'une référence mobile money ne sert qu''une fois'
 );
@@ -252,14 +252,14 @@ select throws_like(
 -- L'urgence paie : sa venue en cours est rattachée d'office ; un double envoi ne facture qu'une fois.
 select lives_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('MTN'), null, null,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('MTN'), null, null,
       'MTN-1', null, 5000, '11111111-1111-4111-8111-111111111111')$$,
   'urgence facturée sans préciser la venue'
 );
 select is(
   (select r ->> 'invoice_number' from public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'),
      '00000000-0000-4000-8000-000000000101',
-     jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'))), pg_temp.mid('MTN'), null, null,
+     jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'))), pg_temp.mid('MTN'), null, null,
      'MTN-1', null, 5000, '11111111-1111-4111-8111-111111111111') r),
   (pg_temp.invoice('HOUNKPÈ')).invoice_number::text, 'la même demande renvoyée rend la même facture'
 );
@@ -295,7 +295,7 @@ select lives_ok(
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select lives_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('HOUNKPÈ'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'))), pg_temp.mid('CASH'),
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PA-SIM'))), pg_temp.mid('CASH'),
       (pg_temp.invoice('HOUNKPÈ')).encounter_id, 2000)$$,
   'acte facturé sur une venue terminée'
 );
@@ -310,17 +310,17 @@ select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select is((select count(*)::int from public.cash_sessions), 1, 'le directeur financier voit la session du caissier');
 select lives_ok(
   $$select public.save_catalog_item(c.id, c.code, c.name, c.category, 6000, 0, true, c.updated_at)
-    from public.service_catalog c where c.code = 'CONS-GEN'$$,
+    from public.service_catalog c where c.code = 'CO-GEN'$$,
   'le directeur financier change le prix de la consultation');
 select is((select unit_price from public.invoice_items where line_number = 1
            and invoice_id = (pg_temp.invoice('DOSSOU')).id), 5000, 'la facture déjà émise garde l''ancien prix');
 select throws_ok(
-  $$select public.save_catalog_item(pg_temp.sid('CONS-GEN'), 'CONS-GEN', 'Consultation générale', 'CONSULTATION',
+  $$select public.save_catalog_item(pg_temp.sid('CO-GEN'), 'CO-GEN', 'Consultation générale', 'CONSULTATION',
       7000, 0, true, '2000-01-01'::timestamptz)$$,
   '40001', 'Cet acte a été modifié entre-temps. Rechargez-le avant de le modifier.', 'modification concurrente refusée'
 );
-select throws_ok($$select public.save_catalog_item(null, 'inj', 'Autre injection', 'NURSING', 500)$$,
-                 '22023', 'Le code INJ est déjà utilisé.', 'code d''acte unique');
+select throws_ok($$select public.save_catalog_item(null, 'in-inj', 'Autre injection', 'NURSING', 500)$$,
+                 '22023', 'Le code IN-INJ est déjà utilisé.', 'code d''acte unique');
 select throws_ok($$select public.cancel_invoice((pg_temp.invoice('TOSSOU')).id, '   ')$$,
                  '22023', 'Indiquez le motif de l''annulation.', 'motif d''annulation obligatoire');
 select lives_ok($$select public.cancel_invoice((pg_temp.invoice('TOSSOU')).id, 'Patient facturé par erreur')$$,
@@ -346,7 +346,7 @@ select is(array[(pg_temp.session_row()).expected_cash, (pg_temp.session_row()).c
           array[19000, -500], 'espèces attendues 19 000, écart −500');
 select throws_ok(
   $$select public.create_invoice_and_pay(pg_temp.pid('ADJOVI'), '00000000-0000-4000-8000-000000000101',
-      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'))), pg_temp.mid('CASH'), null, 2000)$$,
+      jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PA-SIM'))), pg_temp.mid('CASH'), null, 2000)$$,
   '22023', 'Ouvrez d''abord votre session de caisse.', 'plus d''encaissement après la clôture'
 );
 select throws_ok($$select public.validate_cash_session(pg_temp.session(), 'ok')$$,

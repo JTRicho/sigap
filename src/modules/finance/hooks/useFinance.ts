@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ServiceError } from '@/core/data/serviceError'
 import * as service from '../services/financeService'
 
@@ -75,25 +75,58 @@ export function useCancelInvoice() {
   })
 }
 
+/** Un prix ou une prestation a changé : tout ce qui montre le catalogue est relu. */
+function refreshCatalog(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: financeKeys.catalog }),
+    queryClient.invalidateQueries({ queryKey: ['finance', 'catalog-history'] }),
+    queryClient.invalidateQueries({ queryKey: ['finance', 'visit-types'] }),
+    queryClient.invalidateQueries({ queryKey: ['cash', 'catalog'] }),
+    queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
+    queryClient.invalidateQueries({ queryKey: ['lab'] }),
+    queryClient.invalidateQueries({ queryKey: ['imaging'] }),
+  ])
+}
+
+/** Modifié entre-temps : on recharge pour que le prochain essai parte de la bonne version. */
+function rereadOnConflict(queryClient: QueryClient, error: Error) {
+  if (error instanceof ServiceError && error.code === '40001') {
+    return queryClient.invalidateQueries({ queryKey: financeKeys.catalog })
+  }
+}
+
 export function useSaveCatalogItem() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: service.CatalogItemInput) => service.saveCatalogItem(input),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: financeKeys.catalog }),
-        queryClient.invalidateQueries({ queryKey: ['finance', 'catalog-history'] }),
-        queryClient.invalidateQueries({ queryKey: ['finance', 'visit-types'] }),
-        queryClient.invalidateQueries({ queryKey: ['cash', 'catalog'] }),
-        queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
-      ]),
-    onError: (error) => {
-      // Modifié entre-temps : on recharge pour que le prochain essai parte de la bonne version.
-      if (error instanceof ServiceError && error.code === '40001') {
-        return queryClient.invalidateQueries({ queryKey: financeKeys.catalog })
-      }
-    },
+    onSuccess: () => refreshCatalog(queryClient),
+    onError: (error) => rereadOnConflict(queryClient, error),
   })
+}
+
+export function useSaveServicePrices() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (prices: service.ServicePriceInput[]) => service.saveServicePrices(prices),
+    onSuccess: () => refreshCatalog(queryClient),
+    onError: (error) => rereadOnConflict(queryClient, error),
+  })
+}
+
+export function useSetServicesActive() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ ids, active }: { ids: string[]; active: boolean }) => service.setServicesActive(ids, active),
+    onSuccess: () => refreshCatalog(queryClient),
+  })
+}
+
+export function useServiceFamilies() {
+  return useQuery({ queryKey: ['finance', 'service-families'], queryFn: service.listServiceFamilies, staleTime: Infinity })
+}
+
+export function useServiceUses(enabled: boolean) {
+  return useQuery({ queryKey: ['finance', 'service-uses'], queryFn: service.listServiceUses, enabled })
 }
 
 export function useCatalogHistory(serviceId: string | null) {

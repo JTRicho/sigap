@@ -128,12 +128,13 @@ export async function listSessionPayments(sessionId: string): Promise<SessionPay
   })
 }
 
-/** Actes proposés à la facturation. */
+/** Actes proposés à la facturation (jamais ceux dont le prix reste à fixer). */
 export async function listCatalog(): Promise<CatalogItem[]> {
   const { data, error } = await getSupabase()
     .from('service_catalog')
     .select('*, delivery_forfaits(delivery_mode), surgical_procedures(id), lab_tests(id), imaging_exams(id), room_night_rates(id)')
     .eq('is_active', true)
+    .eq('price_to_set', false)
     .order('category')
     .order('name')
   if (error) throw toServiceError(error)

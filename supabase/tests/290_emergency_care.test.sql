@@ -119,7 +119,7 @@ select throws_ok($$select public.answer_verbal_emergency_care((pg_temp.c('Adrén
 -- Prescription et réalisation ---------------------------------------------------------
 select pg_temp.login(4);
 select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000);
-select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ZDEUX'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-CTL'), 'quantity', 1)), pg_temp.mid('CASH'), null, 3000)$$, '%suivi aux urgences%', 'arrivé directement : pas de consultation ordinaire en attendant');
+select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ZDEUX'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-CTL'), 'quantity', 1)), pg_temp.mid('CASH'), null, 3000)$$, '%suivi aux urgences%', 'arrivé directement : pas de consultation ordinaire en attendant');
 select pg_temp.login(5);
 select lives_ok($$select pg_temp.start('ZUN')$$, 'prise en charge');
 select throws_ok($$select pg_temp.rx('ZUN', 'XXX', 'x')$$, '22023', 'Choisissez le type de soin.', 'type connu');
@@ -188,15 +188,15 @@ select is((select count(*)::int from public.invoice_emergency_items), 0, 'ni leu
 select is((select array_agg(split_part(patient_name, ' ', 1)) from public.emergencies_to_bill(pg_temp.fac())), array['ZUN'], 'un passage à encaisser');
 select throws_ok($$select pg_temp.pay('ZDEUX', 7000)$$, '22023', 'Rien à facturer pour ce passage.', 'patient pas encore vu : rien');
 select throws_ok($$select pg_temp.pay('ZUN', 10300, 9000)$$, '40001', null, 'total différent refusé');
-select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('ZUN'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2000)$$, '22023', null, 'soin des urgences refusé sur une facture ordinaire');
+select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('ZUN'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PA-SIM'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2000)$$, '22023', null, 'soin des urgences refusé sur une facture ordinaire');
 select lives_ok($$select pg_temp.pay('ZUN', 10300, 10300, 'e0000000-0000-4000-8000-000000000010')$$, 'passage encaissé');
-select is(pg_temp.lines('ZUN'), 'CONS-URG x1, SOIN-MED x2, PANS x1, SOIN-SURV x1', 'une ligne par acte');
+select is(pg_temp.lines('ZUN'), 'CO-URG x1, SI-MED x2, PA-SIM x1, SI-SURV x1', 'une ligne par acte');
 select is((pg_temp.inv('ZUN')).encounter_id, null::uuid, 'facture liée au passage, pas à la venue');
 select lives_ok($$select pg_temp.pay('ZUN', 10300, 10300, 'e0000000-0000-4000-8000-000000000010')$$, 'même envoi rejoué');
 select throws_ok($$select pg_temp.pay('ZDEUX', 10300, 10300, 'e0000000-0000-4000-8000-000000000010')$$, '22023', null, 'envoi d''un autre passage refusé');
 select throws_ok($$select pg_temp.pay('ZUN', 7000)$$, '22023', 'Rien à facturer pour ce passage.', 'jamais deux fois');
 select is(pg_temp.state('ZUN'), 'SETTLED:false:0:0:0', 'réglé');
-select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('ZUN'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2000)$$, 'ensuite, une facture ordinaire passe');
+select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('ZUN'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PA-SIM'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2000)$$, 'ensuite, une facture ordinaire passe');
 select is((pg_temp.inv('ZUN')).emergency_visit_id, null::uuid, 'sans lien avec le passage');
 -- Soin facturé signalé en erreur puis refait : rien de plus à payer.
 select pg_temp.login(16);
@@ -213,11 +213,11 @@ select pg_temp.login(4);
 select is((select count(*)::int from public.emergencies_to_check(pg_temp.fac())), 0, 'plus rien à vérifier');
 -- Annulation puis soins notés après l'affichage de la caisse.
 select pg_temp.login(9);
-select throws_ok($$select public.set_emergency_rate(pg_temp.sid('PANS'))$$, '22023', null, 'prix : un acte de consultation');
-select lives_ok($$select public.set_emergency_rate(pg_temp.sid('CONS-URG'))$$, 'prix réglé par le directeur financier');
+select throws_ok($$select public.set_emergency_rate(pg_temp.sid('PA-SIM'))$$, '22023', null, 'prix : un acte de consultation');
+select lives_ok($$select public.set_emergency_rate(pg_temp.sid('CO-URG'))$$, 'prix réglé par le directeur financier');
 select lives_ok($$select public.cancel_invoice((select id from public.invoices where emergency_visit_id = (pg_temp.v('ZUN')).id), 'Erreur')$$, 'facture annulée');
 select pg_temp.login(4);
-select throws_ok($$select public.set_emergency_rate(pg_temp.sid('CONS-URG'))$$, '42501', null, 'le caissier ne règle pas les prix');
+select throws_ok($$select public.set_emergency_rate(pg_temp.sid('CO-URG'))$$, '42501', null, 'le caissier ne règle pas les prix');
 select throws_like($$select pg_temp.pay('ZUN', 10300, 10300, 'e0000000-0000-4000-8000-000000000010')$$, '%annulée entre-temps%', 'ancien envoi refusé');
 select throws_ok($$select pg_temp.pay('ZUN', 10300, 10300, null, now() - interval '1 day')$$, '22023', 'Rien à facturer pour ce passage.', 'arrêt à l''heure d''affichage');
 select lives_ok($$select public.request_emergency_waiver((pg_temp.v('ZUN')).id, 'INDIGENT', 'Famille sans ressources', 10300)$$, 'dispense demandée');
@@ -259,7 +259,7 @@ select lives_ok($$select public.answer_verbal_emergency_care((pg_temp.c('Attelle
 select pg_temp.login(2);
 select public.open_encounter(pg_temp.pid('ZQUATRE'), pg_temp.fac(), 'Fièvre');
 select pg_temp.login(4);
-select public.create_invoice_and_pay(pg_temp.pid('ZQUATRE'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-GEN'), 'quantity', 1)), pg_temp.mid('CASH'), null, 5000);
+select public.create_invoice_and_pay(pg_temp.pid('ZQUATRE'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-GEN'), 'quantity', 1)), pg_temp.mid('CASH'), null, 5000);
 select pg_temp.login(2);
 select public.register_emergency_arrival(pg_temp.pid('ZQUATRE'), pg_temp.fac(), 'Malaise', 'WALK_IN');
 select pg_temp.login(5);
@@ -276,18 +276,18 @@ select is((select lines from (select items -> 0 ->> 'insured_price' as lines fro
 select lives_ok($$select public.request_emergency_waiver((pg_temp.v('HOUNSOU')).id, 'EMERGENCY', 'Urgence', 8000)$$, 'facture au tarif assuré');
 select cmp_ok((pg_temp.inv('HOUNSOU')).insurer_amount, '>', 0, 'avec la part de l''assureur');
 reset role;
-select throws_ok($$update public.service_catalog set category = 'NURSING' where code = 'CONS-URG'$$, '22023', null, 'l''acte reste une consultation');
-update public.service_catalog set is_active = false where code = 'CONS-URG';
+select throws_ok($$update public.service_catalog set category = 'NURSING' where code = 'CO-URG'$$, '22023', null, 'l''acte reste une consultation');
+update public.service_catalog set is_active = false where code = 'CO-URG';
 set local role authenticated;
 select throws_like($$select pg_temp.pay('ZTROIS', 7000)$$, '%n''est plus proposé%', 'acte retiré : message clair');
 reset role;
-update public.service_catalog set is_active = true, unit_price = 0 where code = 'CONS-URG';
+update public.service_catalog set is_active = true, unit_price = 0 where code = 'CO-URG';
 set local role authenticated;
 select is((select count(*)::int from public.emergencies_to_bill(pg_temp.fac()) where patient_name like 'ZTROIS%'), 0, 'gratuit : rien à encaisser');
 select pg_temp.login(5);
 select pg_temp.gone('ZTROIS');
 reset role;
-update public.service_catalog set unit_price = 7000 where code = 'CONS-URG';
+update public.service_catalog set unit_price = 7000 where code = 'CO-URG';
 set local role authenticated;
 select is(pg_temp.state('ZTROIS'), 'NOTHING_DUE:false:0:0:0', 'le nouveau prix ne le fait pas revenir');
 select pg_temp.login(2);
@@ -329,7 +329,7 @@ set local role authenticated;
 
 -- Consultation des urgences et facture ordinaire ---------------------------------------------------
 select pg_temp.login(4);
-select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ZSEPT'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-CTL'), 'quantity', 1)), pg_temp.mid('CASH'), null, 3000)$$, '%suivi aux urgences%', 'une autre consultation ne remplace pas celle des urgences');
+select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ZSEPT'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CO-CTL'), 'quantity', 1)), pg_temp.mid('CASH'), null, 3000)$$, '%suivi aux urgences%', 'une autre consultation ne remplace pas celle des urgences');
 
 -- Nouvelle consultation : constantes et demande d'hospitalisation gardées ---------------------------
 select pg_temp.login(16);

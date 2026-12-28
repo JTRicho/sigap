@@ -123,11 +123,26 @@ ne pas exclure `realtime` de `supabase start`.
 | `force_close_cash_session(session, compté, motif)` | le comptable (`cash.force_close`) clôture la session d'un caissier absent (motif obligatoire) ; jamais le directeur financier, qui valide ensuite |
 | `validate_cash_session(session, commentaire)` | le directeur financier valide (commentaire obligatoire si écart, jamais sa propre session) |
 | `cancel_invoice(facture, motif)` | le directeur financier annule la facture et son paiement, tant que la session est ouverte, jamais un paiement qu'il a encaissé lui-même |
-| `save_catalog_item(id, code, libellé, catégorie, prix, taxe, actif, date lue)` | ajoute ou modifie un acte (`billing.manage_prices`, refus 40001 si modifié entre-temps) |
+| `save_catalog_item(id, code, libellé, catégorie, prix, taxe, actif, date lue, prix assuré, famille)` | ajoute ou modifie un acte (`billing.manage_prices`, refus 40001 si modifié entre-temps) ; prix vide admis seulement s'il reste à fixer |
+| `save_service_prices(prix[])` | fixe les prix de plusieurs prestations, tout ou rien (`billing.manage_prices`, refus 40001) |
+| `set_services_active(ids[], actif)` | active ou désactive des prestations (`billing.toggle_services` : directeur, directeur financier, médecin-chef) ; les examens et interventions liés suivent, puis reviennent avec elles |
 
 Le seed crée la « Caisse principale », 4 modes de paiement et 5 actes à prix fictifs. `cancel_encounter` refuse d'annuler une venue payée tant que la session de caisse est ouverte (le directeur financier annule d'abord la facture) ; après la clôture, la venue s'annule et la facture reste payée.
 
 Le passage au poste de caisse ne se termine qu'une fois la venue payée (`complete_ticket` le refuse sinon : « Facturer »). Limite connue du MVP : pas d'annulation ni de remboursement après la clôture de la session.
+
+### Catalogue des prestations par défaut
+
+`service_groups` (18 catégories) et `service_families` rangent les prestations ; `app.default_services` contient la liste
+proposée d'office (614). Codes courts : deux lettres pour le genre (CO consultation, EC échographie, LB laboratoire), puis
+l'acte (`CO-PED`, `EC-PEL`). `service_catalog.category` reste la catégorie technique (taux des assureurs, contrôles).
+
+- Les prestations arrivent sans prix (`price_to_set`) : elles ne se facturent pas et ne servent pas à un type de venue tant
+  que les finances n'ont pas saisi leur prix. Un prix de 0 est un choix : l'acte est gratuit.
+- Mise en service d'une nouvelle clinique : `select app.load_default_catalog(organisation)`. La fonction peut être relancée,
+  elle n'ajoute que ce qui manque et ne change jamais un acte déjà présent.
+- Une analyse ou un examen de la liste n'est demandé par les médecins qu'une fois relié à un examen du laboratoire ou de la
+  radiologie (`lab_tests`, `imaging_exams`).
 
 ## Consultation
 

@@ -133,7 +133,8 @@ Les repères « élevée / basse » de l'écran sont des repères adultes (15 an
 
 | Français | Table | Notes |
 | --- | --- | --- |
-| Catalogue des actes | `service_catalog` | un seul prix par acte au MVP (FCFA entier), taxe 0 % par défaut ; géré avec `billing.manage_prices` |
+| Catalogue des actes | `service_catalog` | un seul prix par acte au MVP (FCFA entier), taxe 0 % par défaut ; géré avec `billing.manage_prices` ; `price_to_set` = prix à fixer, non facturable ; activé ou désactivé avec `billing.toggle_services` |
+| Catégorie et famille de prestations | `service_groups`, `service_families` | rangement du catalogue (« Imagerie », « Échographie »), commun à toutes les cliniques ; à ne pas confondre avec `service_catalog.category`, qui sert aux assureurs |
 | Mode de paiement | `payment_methods` | `CASH`, `MOBILE_MONEY`, `CARD`, `TRANSFER`, `CHEQUE` ; référence obligatoire pour le mobile money et la carte |
 | Caisse | `cash_registers` | poste d'encaissement d'un établissement |
 | Session de caisse | `cash_sessions` | `OPEN` → `CLOSED` (caissier : espèces comptées) → `VALIDATED` (directeur financier) ; espèces attendues et écart calculés |

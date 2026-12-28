@@ -177,7 +177,7 @@ export interface LabCatalogParameter extends LabParameter {
 /** Examen du catalogue avec son acte de prix et ses paramètres (actifs ou non). */
 export interface LabCatalogTest extends Omit<Tables['lab_tests']['Row'], 'section'> {
   section: LabSection
-  service: { id: string; code: string; name: string; unit_price: number; tax_rate: number; is_active: boolean } | null
+  service: { id: string; code: string; name: string; unit_price: number; tax_rate: number; is_active: boolean; price_to_set?: boolean } | null
   parameters: LabCatalogParameter[]
 }
 
@@ -187,6 +187,8 @@ export interface LabServiceChoice {
   code: string
   name: string
   unit_price: number
+  /** Vrai : prix pas encore fixé par les finances. */
+  price_to_set?: boolean
   tax_rate: number
   is_active: boolean
   used_by_test_id: string | null

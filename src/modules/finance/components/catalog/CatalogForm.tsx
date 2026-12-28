@@ -1,0 +1,117 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ServiceError } from '@/core/data/serviceError'
+import { Button } from '@/core/ui/Button'
+import { SelectField } from '@/core/ui/SelectField'
+import { TextField } from '@/core/ui/TextField'
+import { formatFcfa, parseAmount } from '@/modules/cash/components/money'
+import type { CatalogItem } from '@/modules/cash/types'
+import { useSaveCatalogItem } from '../../hooks/useFinance'
+import { CATALOG_CATEGORIES, type ServiceFamily } from '../../types'
+
+/** Taux de taxe saisi : « 0 », « 18 » ou « 18,5 ». */
+function parseRate(text: string): number | null {
+  const cleaned = text.trim().replace(',', '.')
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(cleaned)) return null
+  const value = Number(cleaned)
+  return value <= 100 ? value : null
+}
+
+/** Ajout ou modification d'une prestation. L'activer ou la désactiver se fait depuis la liste. */
+export function CatalogForm({ item, families, onDone, onCancel }: {
+  item: CatalogItem | null
+  families: ServiceFamily[]
+  onDone: (text: string) => void
+  onCancel: () => void
+}) {
+  const save = useSaveCatalogItem()
+  const priced = item !== null && !item.price_to_set
+  const [code, setCode] = useState(item?.code ?? '')
+  const [name, setName] = useState(item?.name ?? '')
+  const [category, setCategory] = useState(item?.category ?? 'CONSULTATION')
+  const [familyCode, setFamilyCode] = useState(item?.family_code ?? '')
+  const [priceText, setPriceText] = useState(priced ? String(item.unit_price) : '')
+  const [insuredText, setInsuredText] = useState(priced ? String(item.insured_price) : '')
+  const [rateText, setRateText] = useState(item ? String(item.tax_rate).replace('.', ',') : '0')
+  const [localError, setLocalError] = useState<string | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  // Le formulaire s'ouvre en haut de la liste : on l'amène à l'écran.
+  useEffect(() => {
+    formRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    const stillToPrice = item !== null && item.price_to_set && priceText.trim() === '' && insuredText.trim() === ''
+    const unitPrice = stillToPrice ? null : parseAmount(priceText)
+    const taxRate = parseRate(rateText)
+    if (!code.trim()) return setLocalError('Indiquez le code de l’acte (ex. CO-GEN).')
+    if (!name.trim()) return setLocalError('Indiquez le libellé de l’acte.')
+    if (families.length > 0 && !familyCode) return setLocalError('Choisissez la famille.')
+    if (!category) return setLocalError('Choisissez le type d’acte.')
+    if (unitPrice === null && !stillToPrice) return setLocalError('Indiquez le prix non assuré en FCFA (chiffres seulement).')
+    // Tarif assuré vide : le même que le tarif non assuré.
+    const insuredPrice = insuredText.trim() === '' ? unitPrice : parseAmount(insuredText)
+    if (insuredPrice === null && !stillToPrice) return setLocalError('Indiquez le prix assuré en FCFA (chiffres seulement), ou laissez-le vide.')
+    if (taxRate === null) return setLocalError('Indiquez le taux de taxe en % (0 s’il n’y en a pas).')
+    setLocalError(null)
+    save
+      .mutateAsync({
+        id: item?.id,
+        code,
+        name,
+        category,
+        familyCode: familyCode || undefined,
+        unitPrice,
+        insuredPrice,
+        taxRate,
+        isActive: item?.is_active ?? true,
+        expectedUpdatedAt: item?.updated_at,
+      })
+      .then((saved) =>
+        onDone(
+          `${item ? `« ${saved.name} » enregistré.` : `« ${saved.name} » ajouté au catalogue.`}` +
+            (saved.price_to_set ? ' Son prix reste à fixer.' : saved.unit_price === 0 ? ' Attention : son prix est 0 FCFA (acte gratuit).' : ''),
+        ),
+      )
+      .catch(() => undefined) // le refus s'affiche sous le formulaire
+  }
+
+  // Modifié par quelqu'un d'autre : la version à jour est rechargée (prop item), la saisie est gardée.
+  const conflict = save.error instanceof ServiceError && save.error.code === '40001'
+  const serverError = conflict && item
+    ? `Cet acte vient d’être modifié par quelqu’un d’autre (${item.price_to_set ? 'prix à fixer' : `prix actuels : non assuré ${formatFcfa(item.unit_price)}, assuré ${formatFcfa(item.insured_price)}`}, ${item.is_active ? 'proposé' : 'désactivé'}). Vérifiez, puis cliquez à nouveau sur « Enregistrer » pour appliquer vos valeurs.`
+    : save.error?.message
+
+  return (
+    <form ref={formRef} onSubmit={submit} className="space-y-3 rounded-sm border border-slate-200 p-4" noValidate>
+      <h2 className="font-semibold text-(--mod)">{item ? `Modifier « ${item.name} »` : 'Nouvel acte'}</h2>
+      <div className="grid gap-3 md:grid-cols-[10rem_1fr]">
+        <TextField label="Code" autoFocus value={code} maxLength={30} autoComplete="off" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+        <TextField label="Libellé" value={name} maxLength={150} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="grid gap-3 md:grid-cols-[1fr_16rem]">
+        <SelectField label="Famille" value={familyCode} onChange={(e) => setFamilyCode(e.target.value)} placeholder="— choisir —"
+          options={families.map((f) => ({ value: f.code, label: `${f.group_name} : ${f.name}` }))} />
+        <SelectField label="Type d’acte (assurances)" value={category} onChange={(e) => setCategory(e.target.value)} options={CATALOG_CATEGORIES} placeholder="— choisir —" />
+      </div>
+      <div className="grid gap-3 md:grid-cols-[12rem_12rem_8rem] md:items-end">
+        <TextField label="Prix non assuré (FCFA)" inputMode="numeric" autoComplete="off" placeholder={item?.price_to_set ? 'à fixer' : undefined} value={priceText} onChange={(e) => setPriceText(e.target.value)} />
+        <TextField label="Prix assuré (FCFA)" inputMode="numeric" autoComplete="off" placeholder="= non assuré" value={insuredText} onChange={(e) => setInsuredText(e.target.value)} />
+        <TextField label="Taxe (%)" inputMode="decimal" autoComplete="off" value={rateText} onChange={(e) => setRateText(e.target.value)} />
+      </div>
+      <p className="text-xs text-slate-600">
+        Le prix assuré s’applique aux patients dont la carte est valide le jour de la facture. Le type d’acte sert au taux de prise en charge des assureurs.{' '}
+        {item ? 'Le nouveau prix s’applique aux prochaines factures. Les factures déjà émises gardent leur prix. ' : ''}
+        Chaque modification est enregistrée (date, heure, auteur) : bouton « Historique ».
+        Un prix de 0 FCFA rend l’acte gratuit.
+      </p>
+      {(localError ?? serverError) && (
+        <p role="alert" className="text-sm text-red-800">{localError ?? serverError}</p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" variant="module" disabled={save.isPending}>Enregistrer</Button>
+        <Button variant="outline" onClick={onCancel}>Fermer sans enregistrer</Button>
+      </div>
+    </form>
+  )
+}

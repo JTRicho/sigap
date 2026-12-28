@@ -114,10 +114,10 @@ select is_empty($$select a.account_number from public.accounting_accounts a join
 -- ------------------------------------------------------------------ caisse
 select pg_temp.login(4);
 select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000);
-select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN,INJ'), pg_temp.mode('CASH'), null, 6000);
-select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN,INJ'), pg_temp.mode('MTN'), null, null, 'MTN-1');
-select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), 'INDIGENT', 'Sans ressources');
-select public.request_invoice_waiver(pg_temp.pid('KPADONOU'), pg_temp.fac(), pg_temp.items('CONS-GEN'), 'INDIGENT', 'Sans ressources');
+select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mode('CASH'), null, 6000);
+select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mode('MTN'), null, null, 'MTN-1');
+select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN'), 'INDIGENT', 'Sans ressources');
+select public.request_invoice_waiver(pg_temp.pid('KPADONOU'), pg_temp.fac(), pg_temp.items('CO-GEN'), 'INDIGENT', 'Sans ressources');
 select pg_temp.login(12);
 select public.decide_invoice_waiver(pg_temp.waiver('DOSSOU'), true, 2000, 'Une partie');
 select pg_temp.login(4);
@@ -203,7 +203,7 @@ update public.accounting_accounts set is_active = false where account_number = '
 set local role authenticated;
 select pg_temp.login(4);
 select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 0);
-select public.create_invoice_and_pay(pg_temp.pid('ADJOVI'), pg_temp.fac(), pg_temp.items('INJ'), pg_temp.mode('CARD'), null, null, 'CB-1');
+select public.create_invoice_and_pay(pg_temp.pid('ADJOVI'), pg_temp.fac(), pg_temp.items('IN-INJ'), pg_temp.mode('CARD'), null, null, 'CB-1');
 select public.close_cash_session((select id from public.cash_sessions where status = 'OPEN'), 300, 'Trop');
 select pg_temp.login(9);
 select public.validate_cash_session((select id from public.cash_sessions where status = 'CLOSED'), 'Vu');

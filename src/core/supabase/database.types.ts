@@ -3083,14 +3083,14 @@ isOneToOne: false
                   ]
                 },"imaging_exams": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"modality": string,"name": string,"organization_id": string,"preparation": string | null,"report_conclusion": string | null,"report_findings": string | null,"report_technique": string | null,"requires_side": boolean,"service_catalog_id": string,"updated_at": string,"updated_by": string | null,"uses_contrast": boolean,"uses_radiation": boolean | null
+                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"modality": string,"name": string,"off_with_service": boolean,"organization_id": string,"preparation": string | null,"report_conclusion": string | null,"report_findings": string | null,"report_technique": string | null,"requires_side": boolean,"service_catalog_id": string,"updated_at": string,"updated_by": string | null,"uses_contrast": boolean,"uses_radiation": boolean | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality": string,"name": string,"organization_id": string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id": string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality": string,"name": string,"off_with_service"?: boolean,"organization_id": string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id": string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality"?: string,"name"?: string,"organization_id"?: string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id"?: string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"modality"?: string,"name"?: string,"off_with_service"?: boolean,"organization_id"?: string,"preparation"?: string | null,"report_conclusion"?: string | null,"report_findings"?: string | null,"report_technique"?: string | null,"requires_side"?: boolean,"service_catalog_id"?: string,"updated_at"?: string,"updated_by"?: string | null,"uses_contrast"?: boolean,"uses_radiation"?: never
                   }
                   Relationships: [
                     {
@@ -4311,14 +4311,14 @@ isOneToOne: false
                   ]
                 },"lab_tests": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"interpretation": string | null,"is_active": boolean,"loinc_code": string | null,"method": string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
+                    "code": string,"created_at": string,"created_by": string | null,"display_order": number,"id": string,"interpretation": string | null,"is_active": boolean,"loinc_code": string | null,"method": string | null,"name": string,"off_with_service": boolean,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes": number | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name": string,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name": string,"off_with_service"?: boolean,"organization_id": string,"sample_type": string,"section": string,"service_catalog_id": string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name"?: string,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"interpretation"?: string | null,"is_active"?: boolean,"loinc_code"?: string | null,"method"?: string | null,"name"?: string,"off_with_service"?: boolean,"organization_id"?: string,"sample_type"?: string,"section"?: string,"service_catalog_id"?: string,"turnaround_minutes"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -7241,23 +7241,63 @@ isOneToOne: false
                   ]
                 },"service_catalog": {
                   Row: {
-                    "category": string,"code": string,"created_at": string,"created_by": string | null,"id": string,"insured_price": number,"is_active": boolean,"name": string,"organization_id": string,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
+                    "category": string,"code": string,"created_at": string,"created_by": string | null,"family_code": string | null,"id": string,"insured_price": number,"is_active": boolean,"name": string,"organization_id": string,"price_to_set": boolean,"tax_rate": number,"unit_price": number,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insured_price": number,"is_active"?: boolean,"name": string,"organization_id": string,"tax_rate"?: number,"unit_price": number,"updated_at"?: string,"updated_by"?: string | null
+                    "category"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"family_code"?: string | null,"id"?: string,"insured_price": number,"is_active"?: boolean,"name": string,"organization_id": string,"price_to_set"?: boolean,"tax_rate"?: number,"unit_price": number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "category"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"insured_price"?: number,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"tax_rate"?: number,"unit_price"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "category"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"family_code"?: string | null,"id"?: string,"insured_price"?: number,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"price_to_set"?: boolean,"tax_rate"?: number,"unit_price"?: number,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "service_catalog_family_code_fkey"
+      columns: ["family_code"]
+isOneToOne: false
+      referencedRelation: "service_families"
+      referencedColumns: ["code"]
+    },{
       foreignKeyName: "service_catalog_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
+                  ]
+                },"service_families": {
+                  Row: {
+                    "code": string,"group_code": string,"name": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"group_code": string,"name": string
+                  }
+                  Update: {
+                    "code"?: string,"group_code"?: string,"name"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_families_group_code_fkey"
+      columns: ["group_code"]
+isOneToOne: false
+      referencedRelation: "service_groups"
+      referencedColumns: ["code"]
+    }
+                  ]
+                },"service_groups": {
+                  Row: {
+                    "code": string,"name": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"name": string
+                  }
+                  Update: {
+                    "code"?: string,"name"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"services": {
                   Row: {
@@ -7945,14 +7985,14 @@ isOneToOne: false
                   ]
                 },"surgical_procedures": {
                   Row: {
-                    "code": string,"created_at": string,"created_by": string | null,"default_duration_minutes": number,"id": string,"is_active": boolean,"is_caesarean": boolean,"name": string,"organization_id": string,"service_catalog_id": string | null,"specialty": string,"updated_at": string,"updated_by": string | null
+                    "code": string,"created_at": string,"created_by": string | null,"default_duration_minutes": number,"id": string,"is_active": boolean,"is_caesarean": boolean,"name": string,"off_with_service": boolean,"organization_id": string,"service_catalog_id": string | null,"specialty": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name": string,"organization_id": string,"service_catalog_id"?: string | null,"specialty": string,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name": string,"off_with_service"?: boolean,"organization_id": string,"service_catalog_id"?: string | null,"specialty": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name"?: string,"organization_id"?: string,"service_catalog_id"?: string | null,"specialty"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"default_duration_minutes"?: number,"id"?: string,"is_active"?: boolean,"is_caesarean"?: boolean,"name"?: string,"off_with_service"?: boolean,"organization_id"?: string,"service_catalog_id"?: string | null,"specialty"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -15417,16 +15457,18 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "save_catalog_item":
-{ Args: { "p_category": string,"p_code": string,"p_expected_updated_at"?: string,"p_id": string,"p_insured_price"?: number,"p_is_active"?: boolean,"p_name": string,"p_tax_rate"?: number,"p_unit_price": number }; Returns: {
+{ Args: { "p_category": string,"p_code": string,"p_expected_updated_at"?: string,"p_family_code"?: string,"p_id": string,"p_insured_price"?: number,"p_is_active"?: boolean,"p_name": string,"p_tax_rate"?: number,"p_unit_price": number }; Returns: {
               "category": string,
 "code": string,
 "created_at": string,
 "created_by": string | null,
+"family_code": string | null,
 "id": string,
 "insured_price": number,
 "is_active": boolean,
 "name": string,
 "organization_id": string,
+"price_to_set": boolean,
 "tax_rate": number,
 "unit_price": number,
 "updated_at": string,
@@ -15557,6 +15599,7 @@ isOneToOne: false
 "is_active": boolean,
 "modality": string,
 "name": string,
+"off_with_service": boolean,
 "organization_id": string,
 "preparation": string | null,
 "report_conclusion": string | null,
@@ -15666,6 +15709,7 @@ isOneToOne: false
 "loinc_code": string | null,
 "method": string | null,
 "name": string,
+"off_with_service": boolean,
 "organization_id": string,
 "sample_type": string,
 "section": string,
@@ -15862,6 +15906,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_service_prices":
+{ Args: { "p_prices": Json }; Returns: number
+                           },
 "save_shift_type":
 { Args: { "p_break_minutes": number,"p_code": string,"p_end": string,"p_expected_updated_at"?: string,"p_id": string,"p_is_active"?: boolean,"p_name": string,"p_start": string }; Returns: {
               "break_minutes": number,
@@ -16447,11 +16494,13 @@ isOneToOne: false
 "code": string,
 "created_at": string,
 "created_by": string | null,
+"family_code": string | null,
 "id": string,
 "insured_price": number,
 "is_active": boolean,
 "name": string,
 "organization_id": string,
+"price_to_set": boolean,
 "tax_rate": number,
 "unit_price": number,
 "updated_at": string,
@@ -16515,6 +16564,9 @@ isOneToOne: false
       } },
 "set_salary_advance_rules":
 { Args: { "p_max_months": number,"p_max_percent": number }; Returns: undefined
+                           },
+"set_services_active":
+{ Args: { "p_active": boolean,"p_service_ids": (string)[] }; Returns: number
                            },
 "set_supplier_payment_days":
 { Args: { "p_expected_updated_at": string,"p_payment_days": number,"p_supplier_id": string }; Returns: {

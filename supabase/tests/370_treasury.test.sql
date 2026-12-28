@@ -182,8 +182,8 @@ select results_eq($$select supplier_name like 'Papeterie%', beneficiary, amount,
 select throws_ok($$select public.pay_out_cash((pg_temp.pf('E1')).id, 'M. Koffi')$$, '22023', null, 'pas sans session ouverte');
 select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000);
 select throws_ok($$select public.pay_out_cash((pg_temp.pf('E1')).id, 'M. Koffi')$$, '22023', null, 'pas plus que le tiroir');
-select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN,INJ'), pg_temp.mode('CASH'), null, 6000);
-select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN,INJ'), pg_temp.mode('MTN'), null, null, 'MTN-1');
+select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mode('CASH'), null, 6000);
+select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), pg_temp.fac(), pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mode('MTN'), null, null, 'MTN-1');
 select throws_ok($$select public.cancel_supplier_payment((pg_temp.pf('E1')).id, 'x')$$, '42501', null, 'le caissier n''annule pas');
 select pg_temp.login(11);
 select public.cancel_supplier_payment((pg_temp.pf('E1')).id, 'Tiroir vide');
@@ -313,7 +313,7 @@ select is(pg_temp.chk('NEGATIVE_CHEQUES'), '1 avertit', 'un chèque rejeté dont
 select pg_temp.pay('E5', 'PETIT', 6000, 'CASH');
 select pg_temp.login(4);
 select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 0);
-select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CONS-GEN,INJ'), pg_temp.mode('CASH'), null, 6000);
+select public.create_invoice_and_pay(pg_temp.pid('AGOSSOU'), pg_temp.fac(), pg_temp.items('CO-GEN,IN-INJ'), pg_temp.mode('CASH'), null, 6000);
 select public.pay_out_cash((pg_temp.pf('E5')).id, 'Mme Koffi');
 select pg_temp.login(9);
 select throws_like($$select public.cancel_invoice((pg_temp.inv('AGOSSOU')).id, 'Erreur')$$, '%Le tiroir n''a plus assez%', 'pas de remboursement avec un tiroir vide');

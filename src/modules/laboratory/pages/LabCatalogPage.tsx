@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { Button } from '@/core/ui/Button'
-import { formatFcfa } from '@/modules/cash/components/money'
+import { formatServicePrice } from '@/modules/cash/components/money'
 import { coverageGaps } from '../components/catalog/catalogUtils'
 import { TestForm } from '../components/catalog/TestForm'
 import { SAMPLE_LABELS, SECTION_LABELS, SECTION_ORDER } from '../components/labDisplay'
@@ -11,7 +11,7 @@ import type { LabCatalogTest } from '../types'
 
 function price(t: LabCatalogTest): string {
   if (!t.service) return '—'
-  return formatFcfa(Math.round((t.service.unit_price * (100 + t.service.tax_rate)) / 100))
+  return formatServicePrice(t.service)
 }
 
 /** Catalogue du laboratoire : examens par rubrique, avec tube, prix, paramètres et état. */

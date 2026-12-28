@@ -26,7 +26,7 @@ create function pg_temp.items(p_code text) returns jsonb language sql security d
 $$;
 create function pg_temp.quote_card(p_last_name text) returns text language sql as $$
   select public.quote_invoice(pg_temp.pid(p_last_name), '00000000-0000-4000-8000-000000000101',
-                              pg_temp.items('CONS-GEN')) -> 'insurance' ->> 'card_number'
+                              pg_temp.items('CO-GEN')) -> 'insurance' ->> 'card_number'
 $$;
 grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.card(text), pg_temp.att(),
   pg_temp.items(text), pg_temp.quote_card(text) to authenticated;
@@ -83,7 +83,7 @@ select is(pg_temp.quote_card('HOUNSOU'), 'ASD-000123', 'devis : la carte s''appl
 select lives_ok($$select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000)$$,
                 'session ouverte');
 select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('HOUNSOU'), '00000000-0000-4000-8000-000000000101',
-                                                       pg_temp.items('CONS-GEN'),
+                                                       pg_temp.items('CO-GEN'),
                                                        (select id from public.payment_methods where code = 'CASH'),
                                                        p_amount_received => 5000, p_expected_total => 6000)$$,
                 'facture encaissée sous dérogation');
