@@ -7,11 +7,12 @@ import { formatFcfa } from './money'
 const MODE_LABELS: Record<string, string> = {
   VAGINAL: 'voie basse',
   ASSISTED: 'voie basse assistée',
-  CESAREAN: 'césarienne (le forfait du bloc se paie à part)',
+  CESAREAN: 'césarienne : complément pour plusieurs enfants (le forfait se paie au bloc)',
 }
 
 /**
- * Forfaits d'accouchement à facturer : naissances par voie basse dont le forfait n'est pas encore facturé.
+ * Forfaits d'accouchement à facturer : naissances par voie basse, et compléments de césarienne (2 enfants ou plus),
+ * pas encore facturés.
  * Les mères déjà sorties sans payer viennent en tête (à relancer).
  */
 export function DeliveriesToBill({ facilityId }: { facilityId: string }) {

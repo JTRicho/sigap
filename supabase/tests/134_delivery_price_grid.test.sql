@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(19);
+select plan(20);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -100,7 +100,7 @@ select is(public.delivery_billing(pg_temp.did('HOUNSA')) ->> 'status', 'NOT_BILL
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is(pg_temp.to_bill('ALLAGBÉ'), 'Forfait accouchement voie basse, 2 enfants / 50000 / 2',
           'jumeaux par voie basse (mort-né compris) : forfait « 2 enfants »');
-select is(pg_temp.to_bill('HOUNSA'), 'Complément césarienne, 2 enfants / 15000 / 2',
+select is(pg_temp.to_bill('HOUNSA'), 'Complément césarienne, 2 enfants (s''ajoute au forfait du bloc) / 15000 / 2',
           'césarienne de jumeaux : le complément est dans la liste');
 select lives_ok($$select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000)$$,
                 'session de caisse ouverte');
@@ -128,6 +128,12 @@ select throws_ok($$select public.correct_delivery_mode(pg_temp.did('ALLAGBÉ'), 
                  '42501', null, 'mais n''écrit pas dans un dossier du site 1');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is((select count(*)::int from public.deliveries), 0, 'le caissier (sans maternity.view) ne lit rien');
+
+reset role;
+-- Césarienne de jumeaux née AVANT l'arrivée du complément dans la grille : réglée par le bloc, rien ici.
+update public.delivery_forfaits set created_at = now() + interval '1 day' where delivery_mode = 'CESAREAN';
+select is((select app.delivery_desk_billable(d) from public.deliveries d where d.id = pg_temp.did('HOUNSA')), false,
+          'césarienne de jumeaux antérieure à la grille : pas de complément (ni liste, ni retrait du corps)');
 
 select * from finish();
 rollback;

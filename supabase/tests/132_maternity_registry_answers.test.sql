@@ -161,7 +161,7 @@ select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is(pg_temp.to_bill('AZONHIHO')::text,
           '("Forfait accouchement voie basse, 3 enfants ou plus",65000,3)',
           'à facturer : le forfait voie basse 3 enfants ou plus (triplés)');
-select is(pg_temp.to_bill('GNANCADJA')::text, '("Forfait accouchement voie basse",35000,1)',
+select is(pg_temp.to_bill('GNANCADJA')::text, '("Forfait accouchement voie basse, 1 enfant",35000,1)',
           'un seul enfant : le forfait 1 enfant');
 select lives_ok($$select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000)$$,
                 'session de caisse ouverte');
@@ -209,7 +209,7 @@ select throws_ok($$update public.deliveries set blood_loss_ml = 100 where id = p
                  '42501', null, 'personne ne modifie directement la table');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
-select is(pg_temp.to_bill('GNANCADJA')::text, '("Forfait accouchement voie basse assistée",50000,1)',
+select is(pg_temp.to_bill('GNANCADJA')::text, '("Forfait accouchement voie basse assistée, 1 enfant",50000,1)',
           'la caisse voit le forfait du mode corrigé');
 select lives_ok($$select public.bill_delivery(pg_temp.did('GNANCADJA'), pg_temp.mid('CASH'), 50000, p_expected_total => 50000)$$,
                 'GNANCADJA : forfait assisté encaissé');

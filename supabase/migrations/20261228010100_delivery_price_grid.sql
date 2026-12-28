@@ -17,9 +17,10 @@ comment on column public.delivery_forfaits.baby_count is
 
 -- Organisations déjà en service : les forfaits 2 et 3 enfants reprennent le prix d'aujourd'hui
 -- (forfait + supplément × enfants en plus), que le directeur financier peut ensuite changer.
-insert into public.service_catalog (organization_id, code, name, category, unit_price, tax_rate)
-select c.organization_id, c.code || '-' || n.k, c.name || n.label, c.category,
-       c.unit_price + coalesce(s.unit_price, 0) * (n.k - 1), c.tax_rate
+insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price, tax_rate)
+select c.organization_id, c.code || '-' || n.k, left(c.name, 128) || n.label, c.category,
+       c.unit_price + coalesce(s.unit_price, 0) * (n.k - 1),
+       coalesce(c.insured_price, c.unit_price) + coalesce(s.insured_price, s.unit_price, 0) * (n.k - 1), c.tax_rate
 from public.delivery_forfaits f
 join public.service_catalog c on c.id = f.service_catalog_id
 cross join (values (2, ', 2 enfants'), (3, ', 3 enfants ou plus')) as n (k, label)
@@ -29,10 +30,11 @@ where f.delivery_mode in ('VAGINAL', 'ASSISTED')
   and not exists (select 1 from public.service_catalog x where x.organization_id = c.organization_id
                                                          and x.code = c.code || '-' || n.k);
 
--- Complément césarienne 2 et 3 enfants ou plus (prix FICTIF : le supplément d'aujourd'hui × enfants en plus).
-insert into public.service_catalog (organization_id, code, name, category, unit_price)
-select o.organization_id, 'ACC-CES-' || n.k, 'Complément césarienne' || n.label, 'MATERNITY',
-       coalesce(s.unit_price, 15000) * (n.k - 1)
+-- Complément césarienne 2 et 3 enfants ou plus : le supplément d'aujourd'hui × enfants en plus. Sans
+-- supplément, il est créé DÉSACTIVÉ (prix à fixer par le directeur financier avant d'être proposé).
+insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price, is_active)
+select o.organization_id, 'ACC-CES-' || n.k, 'Complément césarienne' || n.label || ' (s''ajoute au forfait du bloc)', 'MATERNITY',
+       coalesce(s.unit_price, 15000) * (n.k - 1), coalesce(s.insured_price, s.unit_price, 15000) * (n.k - 1), s.id is not null
 from (select distinct organization_id from public.delivery_forfaits) o
 cross join (values (2, ', 2 enfants'), (3, ', 3 enfants ou plus')) as n (k, label)
 left join public.delivery_forfaits sf on sf.organization_id = o.organization_id and sf.delivery_mode = 'EXTRA_BABY'
@@ -92,6 +94,33 @@ set search_path = ''
 as $$ select case p_count when 1 then '1 enfant' when 2 then '2 enfants' else '3 enfants ou plus' end $$;
 revoke all on function app.baby_count_label(integer) from public;
 
+create or replace function app.delivery_mode_label(p_mode text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$ select case p_mode when 'VAGINAL' then 'voie basse' when 'ASSISTED' then 'voie basse assistée'
+                         else 'complément de césarienne' end $$;
+revoke all on function app.delivery_mode_label(text) from public;
+
+-- Accouchement à facturer à la caisse de la maternité : voie basse née ici, ou césarienne de 2 enfants
+-- ou plus née APRÈS l'arrivée du complément dans la grille (les césariennes passées sont réglées par le bloc).
+create or replace function app.delivery_desk_billable(p_delivery public.deliveries)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select p_delivery.status in ('DELIVERED', 'CLOSED') and p_delivery.place_of_birth = 'FACILITY'
+     and (p_delivery.delivery_mode in ('VAGINAL', 'ASSISTED')
+          or (p_delivery.delivery_mode = 'CESAREAN' and app.delivery_baby_count(p_delivery.id) >= 2
+              and p_delivery.delivered_at >= coalesce(
+                    (select min(f.created_at) from public.delivery_forfaits f
+                     where f.organization_id = p_delivery.organization_id and f.delivery_mode = 'CESAREAN'),
+                    'infinity'::timestamptz)))
+$$;
+revoke all on function app.delivery_desk_billable(public.deliveries) from public;
+
 -- Verrou et contrôles avant de facturer (redéfini) : une césarienne de 2 enfants ou plus se
 -- facture ici (complément), une césarienne d'un enfant reste au bloc.
 create or replace function app.lock_delivery_for_billing(p_delivery_id uuid, p_request_id uuid)
@@ -138,7 +167,7 @@ begin
       else 'Cette admission s''est terminée sans accouchement : rien à facturer.' end
       using errcode = '22023';
   end if;
-  if v_row.delivery_mode = 'CESAREAN' and app.delivery_baby_count(v_row.id) < 2 then
+  if v_row.delivery_mode = 'CESAREAN' and not app.delivery_desk_billable(v_row) then
     raise exception 'Une césarienne se facture par le forfait du bloc opératoire.' using errcode = '22023';
   end if;
   if v_row.place_of_birth <> 'FACILITY' then
@@ -165,7 +194,7 @@ declare
   v_count   smallint := app.delivery_baby_count(p_delivery.id);
   v_service public.service_catalog;
 begin
-  if p_delivery.delivery_mode = 'CESAREAN' and v_count < 2 then
+  if p_delivery.delivery_mode = 'CESAREAN' and not app.delivery_desk_billable(p_delivery) then
     raise exception 'Une césarienne se facture par le forfait du bloc opératoire.' using errcode = '22023';
   end if;
   select c.* into v_service from public.delivery_forfaits f
@@ -173,8 +202,8 @@ begin
   where f.organization_id = p_delivery.organization_id and f.delivery_mode = p_delivery.delivery_mode
     and f.baby_count = v_count;
   if not found then
-    raise exception 'Pas de prix au catalogue pour cet accouchement (%) : prévenez le directeur financier.',
-      app.baby_count_label(v_count) using errcode = '22023';
+    raise exception 'Pas de prix au catalogue pour cet accouchement (%, %) : prévenez le directeur financier.',
+      app.delivery_mode_label(p_delivery.delivery_mode), app.baby_count_label(v_count) using errcode = '22023';
   end if;
   if not v_service.is_active then
     raise exception 'Le forfait de cet accouchement n''est plus proposé : prévenez le directeur financier.'
@@ -268,9 +297,7 @@ begin
                                       and f.baby_count = n.k
   left join public.service_catalog c on c.id = f.service_catalog_id
   where d.facility_id = p_facility_id
-    and d.status in ('DELIVERED', 'CLOSED')
-    and (d.delivery_mode in ('VAGINAL', 'ASSISTED') or (d.delivery_mode = 'CESAREAN' and n.k >= 2))
-    and d.place_of_birth = 'FACILITY'
+    and app.delivery_desk_billable(d)
     and not exists (select 1 from public.invoices i where i.delivery_id = d.id and i.status <> 'CANCELLED')
   -- Sorties sans paiement d'abord (à relancer), puis les patientes encore hospitalisées.
   order by d.discharged_at is null, d.delivered_at, d.delivery_number;
@@ -316,13 +343,78 @@ begin
       'invoice_number', case when not app.hides_money(v_row.facility_id) then v_invoice.invoice_number end,
       'waived_in_full', not app.hides_money(v_row.facility_id) and v_waived > 0 and v_waived >= v_invoice.patient_amount);
   end if;
-  if v_row.status not in ('DELIVERED', 'CLOSED')
-     or (v_row.delivery_mode = 'CESAREAN' and app.delivery_baby_count(v_row.id) < 2)
-     or v_row.place_of_birth <> 'FACILITY' then
+  if not app.delivery_desk_billable(v_row) then
     return jsonb_build_object('status', 'NOT_BILLABLE', 'invoice_number', null);
   end if;
   return jsonb_build_object('status', 'NOT_BILLED', 'invoice_number', null);
 end;
+$$;
+
+-- patient_unbilled (redéfinie, sinon identique) : le complément de césarienne compte avant le retrait du corps.
+create or replace function app.patient_unbilled(p_patient_id uuid)
+returns text[]
+language sql
+stable
+set search_path = ''
+as $$
+  select array_remove(array[
+    -- Venue urgente passée devant la caisse, ou facture annulée. Les urgences comptent leur consultation elles-mêmes.
+    case when exists (
+      select 1 from public.consultations c join public.encounters e on e.id = c.encounter_id
+      where c.patient_id = p_patient_id and c.status <> 'ABANDONED'
+        and not exists (select 1 from public.emergency_visits v
+                        where v.status <> 'CANCELLED' and c.encounter_id = any (v.previous_encounter_ids || v.encounter_id))
+        and not exists (select 1 from public.invoices i where i.encounter_id = c.encounter_id and i.status <> 'CANCELLED')
+        -- Facturée après coup, sans la venue.
+        and not exists (select 1 from public.invoices i
+                        join public.invoice_items it on it.invoice_id = i.id
+                        join public.service_catalog s on s.id = it.service_id and s.category = 'CONSULTATION'
+                        where i.patient_id = p_patient_id and i.encounter_id is null and i.status <> 'CANCELLED' and i.issued_at >= e.arrived_at))
+      then 'consultation' end,
+    case when exists (
+      select 1 from public.emergency_visits v
+      where v.patient_id = p_patient_id and v.status <> 'CANCELLED'
+        and app.stay_lines_payable(app.emergency_lines(v.organization_id, app.emergency_items(v.id)), v.patient_id, app.org_today(v.organization_id)))
+      then 'passage aux urgences' end,
+    case when exists (
+      select 1 from public.admissions a
+      where a.patient_id = p_patient_id
+        and app.stay_lines_payable(app.stay_lines(a.organization_id, app.stay_items(a.id)), a.patient_id, app.org_today(a.organization_id)))
+      then 'hospitalisation' end,
+    case when exists (
+      select 1 from public.surgeries s
+      where s.patient_id = p_patient_id and s.status in ('IN_PROGRESS', 'COMPLETED', 'CLOSED')
+        and not exists (select 1 from public.invoices i where i.surgery_id = s.id and i.status <> 'CANCELLED'))
+      then 'intervention au bloc' end,
+    case when exists (
+      select 1 from public.deliveries d
+      where d.patient_id = p_patient_id and app.delivery_desk_billable(d)
+        and not exists (select 1 from public.invoices i where i.delivery_id = d.id and i.status <> 'CANCELLED'))
+      then 'accouchement' end,
+    case when exists (
+      select 1 from public.lab_orders o
+      where o.patient_id = p_patient_id and o.status in ('IN_PROGRESS', 'PARTIAL', 'COMPLETED')
+        and exists (select 1 from public.lab_order_items x where x.lab_order_id = o.id and x.status not in ('PENDING', 'NOT_DONE'))
+        and not exists (select 1 from public.invoices i where i.lab_order_id = o.id and i.status <> 'CANCELLED'))
+      then 'examens de laboratoire' end,
+    case when exists (
+      select 1 from public.imaging_orders o
+      where o.patient_id = p_patient_id and o.status in ('IN_PROGRESS', 'PARTIAL', 'COMPLETED')
+        and exists (select 1 from public.imaging_order_items x where x.imaging_order_id = o.id and x.status <> 'NOT_DONE'
+                      and (x.status <> 'PENDING' or exists (select 1 from public.imaging_performances f where f.imaging_order_item_id = x.id)))
+        and not exists (select 1 from public.invoices i where i.imaging_order_id = o.id and i.status <> 'CANCELLED'))
+      then 'examens de radiologie' end,
+    -- Seuls les articles remis comptent, comme pour une demande close : ce qui est validé mais jamais remis n'est pas dû.
+    case when exists (
+      select 1 from public.pharmacy_requests r
+      join public.pharmacy_request_items i on i.request_id = r.id
+      join public.pharmacy_products p on p.id = i.product_id
+      join public.service_catalog c on c.id = p.service_catalog_id
+      where r.patient_id = p_patient_id and r.status in ('APPROVED', 'PARTIALLY_SERVED', 'SERVED', 'CLOSED')
+        and app.supplies_price_applies(c, r.requested_at)
+        and app.care_supplies_to_bill_quantity(i, 'CLOSED') > 0)
+      then 'articles de soins' end
+  ], null)
 $$;
 
 drop function app.delivery_extra_babies(uuid);

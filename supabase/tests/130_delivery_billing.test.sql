@@ -174,7 +174,7 @@ select lives_ok($$select public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.m
 select is((pg_temp.inv('HOUNKPÈ')).status::text, 'PAID', 'facture du forfait payée');
 select is((pg_temp.inv('HOUNKPÈ')).total_amount, 35000, 'montant du forfait');
 select is((select description::text from public.invoice_items where invoice_id = (pg_temp.inv('HOUNKPÈ')).id),
-          'Forfait accouchement voie basse', 'une seule ligne : le forfait');
+          'Forfait accouchement voie basse, 1 enfant', 'une seule ligne : le forfait');
 select is((pg_temp.inv('HOUNKPÈ')).encounter_id, null::uuid, 'le forfait n''est rattaché à aucune venue');
 select is((pg_temp.inv('HOUNKPÈ')).surgery_id, null::uuid, 'ni à une intervention');
 select is((public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.mid('CASH'), 40000, null, 35000,

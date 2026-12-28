@@ -323,14 +323,14 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
 -- Un prix par type d'accouchement (mode × nombre d'enfants, mort-nés compris ; décision du 28/12).
 -- Césarienne : forfait du bloc, plus un complément pour 2 enfants ou plus. Prix FICTIFS.
 insert into public.service_catalog (organization_id, code, name, category, unit_price) values
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VB',    'Forfait accouchement voie basse',                              'MATERNITY', 35000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VB',    'Forfait accouchement voie basse, 1 enfant',                        'MATERNITY', 35000),
   ('00000000-0000-4000-8000-000000000001', 'ACC-VB-2',  'Forfait accouchement voie basse, 2 enfants',                   'MATERNITY', 50000),
   ('00000000-0000-4000-8000-000000000001', 'ACC-VB-3',  'Forfait accouchement voie basse, 3 enfants ou plus',           'MATERNITY', 65000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA',   'Forfait accouchement voie basse assistée',                     'MATERNITY', 50000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA',   'Forfait accouchement voie basse assistée, 1 enfant',          'MATERNITY', 50000),
   ('00000000-0000-4000-8000-000000000001', 'ACC-VBA-2', 'Forfait accouchement voie basse assistée, 2 enfants',          'MATERNITY', 65000),
   ('00000000-0000-4000-8000-000000000001', 'ACC-VBA-3', 'Forfait accouchement voie basse assistée, 3 enfants ou plus',  'MATERNITY', 80000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-CES-2', 'Complément césarienne, 2 enfants',                             'MATERNITY', 15000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-CES-3', 'Complément césarienne, 3 enfants ou plus',                     'MATERNITY', 30000);
+  ('00000000-0000-4000-8000-000000000001', 'ACC-CES-2', 'Complément césarienne, 2 enfants (s''ajoute au forfait du bloc)','MATERNITY', 15000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-CES-3', 'Complément césarienne, 3 enfants ou plus (s''ajoute au forfait du bloc)','MATERNITY', 30000);
 
 insert into public.delivery_forfaits (organization_id, delivery_mode, baby_count, service_catalog_id)
 select '00000000-0000-4000-8000-000000000001', v.mode, v.babies, sc.id

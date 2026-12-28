@@ -802,7 +802,7 @@ describe('forfaits d’accouchement', () => {
     service.listDeliveriesToBill.mockResolvedValue([{ ...TWINS_TO_BILL, delivery_mode: 'CESAREAN', service_id: null, service_name: null,
       unit_price: null, tax_rate: null, service_active: null }])
     renderAt('/caisse')
-    expect(await screen.findByText(/césarienne \(le forfait du bloc se paie à part\)/)).toBeInTheDocument()
+    expect(await screen.findByText(/césarienne : complément pour plusieurs enfants \(le forfait se paie au bloc\)/)).toBeInTheDocument()
     expect(screen.getByText(/Pas de prix au catalogue pour cet accouchement \(2 enfants\) : prévenir le directeur financier/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^Facturer\s*ACC-2026-000001$/ })).not.toBeInTheDocument()
   })

@@ -147,7 +147,7 @@ export function PregnancyPage() {
         </div>
 
         {otherSite && (
-          <Notice tone="info">Ce dossier est tenu par un autre site de la clinique : vous pouvez le lire, pas le modifier.</Notice>
+          <Notice tone="info">Ce dossier est tenu par un autre site de la clinique : vous pouvez le lire, pas le modifier (si vous travaillez aussi sur ce site, changez de site). Une admission en salle de naissance ici fait passer le suivi sur votre site.</Notice>
         )}
         {passage && ticketId && <PassageBanner ticketId={ticketId} visitDone={visitDone} />}
 
@@ -204,7 +204,7 @@ export function PregnancyPage() {
 
         <Section
           title="Salle de naissance"
-          aside={canDeliver && ongoing && !openDelivery && data.patient && (
+          aside={mayDeliver && ongoing && !openDelivery && data.patient && (
             <Link to={`/maternite/admission?patient=${data.patient.id}`} className={LINK_BUTTON_MAIN}>
               Admettre en salle de naissance
             </Link>
