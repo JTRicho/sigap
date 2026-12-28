@@ -4,30 +4,32 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { addDays } from '@/modules/appointments/components/appointmentDisplay'
 import type { DocumentDraft, DocumentSources } from '../types'
-import { LONG_REST_DAYS, canHaveDiagnosis, restUntil } from './documentDraft'
+import { LONG_REST_DAYS, canHaveDiagnosis, examOptions, mustSayPresent, restUntil } from './documentDraft'
 
 const NOTE = 'text-sm text-slate-700'
-
-function ExamField({ draft, sources, set }: Props) {
-  const options = [
-    ...(sources.consultations ?? []).map((c) => ({ value: `consultation:${c.id}`, label: `Votre consultation du ${formatFullDayTime(c.examined_at)}${c.draft ? ' (en cours)' : ''}` })),
-    ...(sources.emergencies ?? []).map((v) => ({ value: `urgence:${v.id}`, label: `Passage aux urgences du ${formatFullDayTime(v.examined_at)}` })),
-    ...(sources.admissions ?? []).map((a) => ({
-      value: `sejour:${a.id}`,
-      label: `Séjour du ${formatTimestampDate(a.admitted_at)}${a.discharged_at ? ` au ${formatTimestampDate(a.discharged_at)}` : ', toujours en cours'}`,
-    })),
-  ]
-  return <SelectField label="Examen sur lequel s’appuie le certificat" value={draft.exam} options={options} placeholder={null} onChange={(e) => set({ exam: e.target.value })} />
-}
 
 interface Props {
   draft: DocumentDraft
   sources: DocumentSources
+  deceased: boolean
   set: (change: Partial<DocumentDraft>) => void
 }
 
+function YesNo({ name, value, onChange }: { name: string; value: string; onChange: (value: 'oui' | 'non') => void }) {
+  return (
+    <div className="mt-1 flex gap-4">
+      {(['non', 'oui'] as const).map((v) => (
+        <label key={v} className="inline-flex items-center gap-1.5 py-1">
+          <input type="radio" name={name} className="size-4 accent-(--mod)" checked={value === v} onChange={() => onChange(v)} />
+          {v === 'oui' ? 'Oui' : 'Non'}
+        </label>
+      ))}
+    </div>
+  )
+}
+
 /** Champs du document choisi. Les dates du dossier se lisent, elles ne se tapent pas. */
-export function DocumentForm({ draft, sources, set }: Props) {
+export function DocumentForm({ draft, sources, deceased, set }: Props) {
   const bodyId = useId()
   const today = todayIso()
   const until = restUntil(draft)
@@ -35,7 +37,10 @@ export function DocumentForm({ draft, sources, set }: Props) {
   const care = (sources.care_days ?? []).filter((c) => c.day >= draft.careFrom && c.day <= draft.careTo)
   return (
     <div className="space-y-4">
-      {(draft.kind === 'GENERAL' || draft.kind === 'REST') && <ExamField draft={draft} sources={sources} set={set} />}
+      {(draft.kind === 'GENERAL' || draft.kind === 'REST') && (
+        <SelectField label="Examen sur lequel s’appuie le certificat" value={draft.exam} options={examOptions(sources)}
+          placeholder={draft.exam ? null : 'Choisissez'} onChange={(e) => set({ exam: e.target.value })} />
+      )}
 
       {draft.kind === 'GENERAL' && (
         <div>
@@ -94,10 +99,17 @@ export function DocumentForm({ draft, sources, set }: Props) {
 
       {draft.kind === 'PRESENCE' && (
         <>
-          <SelectField label="Venue" value={draft.encounterId} placeholder={null} onChange={(e) => set({ encounterId: e.target.value })}
+          <SelectField label="Venue" value={draft.encounterId} placeholder={null} onChange={(e) => set({ encounterId: e.target.value, stillPresent: '' })}
             options={sources.encounters.map((v) => ({
               value: v.id, label: `Arrivée ${formatFullDayTime(v.arrived_at)}${v.closed_at ? `, départ ${formatFullDayTime(v.closed_at)}` : ', venue pas encore terminée'}`,
             }))} />
+          {mustSayPresent(draft, sources, deceased, today) && (
+            <fieldset>
+              <legend className="mb-1 text-sm font-semibold text-(--mod)">Le patient est-il encore là ?</legend>
+              <YesNo name="stillPresent" value={draft.stillPresent} onChange={(v) => set({ stillPresent: v })} />
+              {draft.stillPresent === 'non' && <p className={NOTE}>L’heure de départ n’est pas notée : le document dira seulement l’heure d’arrivée. Si la venue est finie, terminez-la d’abord pour que l’heure s’écrive.</p>}
+            </fieldset>
+          )}
           <p className={NOTE}>Le motif de la venue et le service n’apparaissent jamais sur ce document.</p>
         </>
       )}
@@ -111,14 +123,7 @@ export function DocumentForm({ draft, sources, set }: Props) {
           <fieldset>
             <legend className="mb-1 text-sm font-semibold text-(--mod)">Existe-t-il un obstacle judiciaire à l’inhumation ?</legend>
             <p className={NOTE}>Par exemple une mort violente ou suspecte : la famille attend alors l’accord de la justice.</p>
-            <div className="mt-1 flex gap-4">
-              {(['non', 'oui'] as const).map((v) => (
-                <label key={v} className="inline-flex items-center gap-1.5 py-1">
-                  <input type="radio" name="legalObstacle" className="size-4 accent-(--mod)" checked={draft.legalObstacle === v} onChange={() => set({ legalObstacle: v })} />
-                  {v === 'oui' ? 'Oui' : 'Non'}
-                </label>
-              ))}
-            </div>
+            <YesNo name="legalObstacle" value={draft.legalObstacle} onChange={(v) => set({ legalObstacle: v })} />
           </fieldset>
           {!sources.death?.national_id && (
             <p className={NOTE}>Le numéro personnel d’identification (NPI) du défunt n’est pas dans sa fiche : s’il est connu, faites-le ajouter avant de signer.</p>
@@ -127,7 +132,7 @@ export function DocumentForm({ draft, sources, set }: Props) {
         </>
       )}
 
-      {canHaveDiagnosis(draft.kind) && (
+      {canHaveDiagnosis(draft.kind) && !deceased && (
         <div className="space-y-2">
           <label className="flex items-start gap-2 text-sm text-slate-800">
             <input type="checkbox" className="mt-0.5 size-4 accent-(--mod)" checked={draft.diagnosisRequested} onChange={(e) => set({ diagnosisRequested: e.target.checked })} />

@@ -3,7 +3,7 @@ import { useCan } from '@/core/auth/useAuth'
 import { newDocumentPath } from './documentDisplay'
 
 /** « Délivrer un document » depuis une consultation, un séjour ou un passage aux urgences. */
-export function IssueDocumentLink({ patientId, ...origin }: { patientId: string; consultation?: string; sejour?: string; urgence?: string; venue?: string }) {
+export function IssueDocumentLink({ patientId, ...origin }: { patientId: string; consultation?: string; sejour?: string; venue?: string }) {
   const medical = useCan('document.issue_medical')
   const presence = useCan('document.issue_presence')
   if (!medical && !presence) return null

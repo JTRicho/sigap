@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
+import { ServiceError } from '@/core/data/serviceError'
 import * as patientService from '@/modules/patients/services/patientService'
 import { validatePatientForm } from '@/modules/patients/components/validatePatientForm'
 import { EMPTY_PATIENT_FORM, type Patient } from '@/modules/patients/types'
@@ -42,9 +43,10 @@ const PATIENT = {
 } as Patient
 
 const SOURCES: DocumentSources = {
+  identity_pending: false,
   encounters: [{ id: 'e1', arrived_at: '2026-12-28T07:00:00Z', closed_at: '2026-12-28T09:30:00Z' }],
   consultations: [{ id: 'c1', examined_at: '2026-12-28T08:00:00Z', draft: true }],
-  emergencies: [], admissions: [], care_days: [{ day: '2026-12-28', label: 'Consultation' }],
+  admissions: [], care_days: [{ day: '2026-12-28', label: 'Consultation' }],
   rests: [{ id: 'r1', number: 'DOC-2026-000001', rest_from: '2026-12-20', rest_until: '2026-12-27' }], death: null,
 }
 
@@ -55,7 +57,7 @@ const DOC: MedicalDocument = {
     facility: { name: 'Clinique test', phone: '+229 01 02 03 04' }, signer: { name: 'Dr Test', title: 'Médecin généraliste' },
     facts: { examined_on: '2026-12-28', rest_from: '2026-12-28', rest_until: '2026-12-30', rest_days: 3 },
   },
-  consultation_id: 'c1', admission_id: null, emergency_visit_id: null, encounter_id: null, extends_document_id: null,
+  consultation_id: 'c1', admission_id: null, encounter_id: null, extends_document_id: null,
   signed_at: new Date().toISOString(), signed_by: 'u-med', cancelled_at: null, cancel_reason: null,
 }
 
@@ -79,11 +81,13 @@ beforeEach(() => {
 
 describe('règles du formulaire', () => {
   it('part de l’examen d’où l’on vient, sinon du plus récent', () => {
-    const none = { consultation: null, sejour: null, urgence: null, venue: null }
-    const s = { ...SOURCES, emergencies: [{ id: 'u1', examined_at: '2026-12-28T10:00:00Z' }] }
-    expect(initialDraft(s, none, '2026-12-28').exam).toBe('urgence:u1')
+    const none = { consultation: null, sejour: null, venue: null }
+    const s = { ...SOURCES, admissions: [
+      { id: 's1', admitted_at: '2026-12-28T09:00:00Z', discharged_at: null, examined_at: '2026-12-28T10:00:00Z', service: null },
+      { id: 's2', admitted_at: '2026-12-28T11:00:00Z', discharged_at: null, examined_at: null, service: null }] }
+    expect(initialDraft(s, none, '2026-12-28').exam).toBe('sejour:s1')
     expect(initialDraft(s, { ...none, consultation: 'c1' }, '2026-12-28').exam).toBe('consultation:c1')
-    expect(initialDraft(s, { ...none, consultation: 'autre' }, '2026-12-28').exam).toBe('urgence:u1')
+    expect(initialDraft(s, { ...none, consultation: 'autre' }, '2026-12-28').exam).toBe('sejour:s1')
   })
 
   it('compte le premier jour dans le repos et demande de confirmer plus de 30 jours', () => {
@@ -162,8 +166,46 @@ describe('délivrer un document', () => {
     expect(service.issueDocument.mock.calls[0][0].input).toMatchObject({ p_replaces_id: 'd1', p_replace_reason: 'Faute' })
   })
 
+  it('ne délivre rien au nom d’un patient inconnu', () => {
+    expect(unavailable('PRESENCE', { ...SOURCES, identity_pending: true }, false, false)).toMatch('Identité provisoire')
+  })
+
+  it('après une panne de réseau, renvoie le même document sans le laisser changer', async () => {
+    service.previewDocument.mockResolvedValue({ ...DOC, document_number: null })
+    service.issueDocument.mockRejectedValue(new ServiceError('Une erreur est survenue.'))
+    open('/patients/p1/documents/nouveau', MEDECIN)
+    await userEvent.click(await screen.findByRole('radio', { name: /Certificat médical/ }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ce que vous avez constaté' }), 'Plaie')
+    await userEvent.click(screen.getByRole('button', { name: 'Voir le document' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Délivrer ce document' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Réessayer' }))
+    expect(screen.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument()
+    const ids = service.issueDocument.mock.calls.map(([x]) => x.requestId)
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toBe(ids[1])
+  })
+
+  it('demande si le patient est encore là quand sa venue du jour reste ouverte', async () => {
+    service.getDocumentSources.mockResolvedValue({ ...SOURCES, encounters: [{ id: 'e1', arrived_at: new Date().toISOString(), closed_at: null }] })
+    service.previewDocument.mockResolvedValue(DOC)
+    open('/patients/p1/documents/nouveau', ACCUEIL)
+    await userEvent.click(await screen.findByRole('button', { name: 'Voir le document' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('encore là')
+    await userEvent.click(screen.getByRole('radio', { name: 'Non' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Voir le document' }))
+    await waitFor(() => expect(service.previewDocument.mock.calls[0][0]).toMatchObject({ p_encounter_id: 'e1', p_still_present: false }))
+  })
+
+  it('prévient avant de quitter une saisie non délivrée', async () => {
+    const router = open('/patients/p1/documents/nouveau', MEDECIN)
+    await userEvent.click(await screen.findByRole('radio', { name: /Attestation de soins/ }))
+    await userEvent.click(screen.getByRole('link', { name: 'Annuler' }))
+    expect(await screen.findByRole('dialog', { name: 'Quitter sans délivrer ?' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/patients/p1/documents/nouveau')
+  })
+
   it('ne propose à l’accueil que l’attestation de présence', async () => {
-    service.getDocumentSources.mockResolvedValue({ ...SOURCES, consultations: null, emergencies: null, admissions: null, care_days: null, rests: null })
+    service.getDocumentSources.mockResolvedValue({ ...SOURCES, consultations: null, admissions: null, care_days: null, rests: null })
     open('/patients/p1/documents/nouveau', ACCUEIL)
     expect(await screen.findByRole('radio', { name: /Attestation de présence/ })).toBeChecked()
     expect(screen.getAllByRole('radio')).toHaveLength(1)
@@ -183,7 +225,7 @@ describe('imprimer et annuler', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Imprimer' }))
     expect(await screen.findByText('Réseau coupé')).toBeInTheDocument()
     expect(print).not.toHaveBeenCalled()
-    service.recordPrint.mockResolvedValue({ id: 'i1', kind: 'DUPLICATE', printed_at: new Date().toISOString(), printedByName: null })
+    service.recordPrint.mockResolvedValue({ id: 'i1', kind: 'DUPLICATE', printed_at: new Date().toISOString(), printed_by: 'u-med', printedByName: null })
     await userEvent.click(screen.getByRole('button', { name: 'Imprimer' }))
     await waitFor(() => expect(print).toHaveBeenCalledOnce())
     expect(screen.getByText('Duplicata')).toBeInTheDocument()

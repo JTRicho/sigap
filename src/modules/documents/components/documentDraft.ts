@@ -1,24 +1,42 @@
 import { addDays } from '@/modules/appointments/components/appointmentDisplay'
 import { toLocalInput, toTimestamp } from '@/modules/hr/components/scheduleDisplay'
+import { formatFullDayTime, todayIso } from '@/core/format/dates'
 import type { IssueInput } from '../services/documentService'
 import type { DocumentDraft, DocumentKind, DocumentSources, MedicalDocument } from '../types'
 
 export const EMPTY_DRAFT: DocumentDraft = {
-  kind: '', exam: '', admissionId: '', encounterId: '', body: '', diagnosisRequested: false, diagnosis: '', restFrom: '', restDays: '',
+  kind: '', exam: '', admissionId: '', encounterId: '', stillPresent: '', body: '', diagnosisRequested: false, diagnosis: '', restFrom: '', restDays: '',
   extendsId: '', confirmLong: false, careFrom: '', careTo: '', diedAt: '', examinedAt: '', legalObstacle: '', replaceReason: '',
+}
+
+/** Examens faits par la personne connectée, du plus récent au plus ancien : on ne certifie pas l'examen d'un confrère. */
+export function examOptions(s: DocumentSources): { value: string; at: string; label: string }[] {
+  return [
+    ...(s.consultations ?? []).map((c) => ({ value: `consultation:${c.id}`, at: c.examined_at, label: `Votre consultation du ${formatFullDayTime(c.examined_at)}${c.draft ? ' (en cours)' : ''}` })),
+    ...(s.admissions ?? []).flatMap((a) => (a.examined_at ? [{ value: `sejour:${a.id}`, at: a.examined_at, label: `Votre visite du ${formatFullDayTime(a.examined_at)}, pendant le séjour` }] : [])),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+}
+
+/** Venue du jour pas terminée : le patient est peut-être déjà parti sans que ce soit noté. */
+export const mustSayPresent = (d: DocumentDraft, s: DocumentSources, deceased: boolean, today: string) => {
+  const visit = s.encounters.find((e) => e.id === d.encounterId)
+  return d.kind === 'PRESENCE' && !deceased && !!visit && !visit.closed_at && todayIso(new Date(visit.arrived_at)) === today
 }
 
 export const LONG_REST_DAYS = 30
 export const canHaveDiagnosis = (kind: DocumentDraft['kind']) => kind === 'REST' || kind === 'HOSPITALIZATION' || kind === 'CARE'
 
+const NO_EXAM = 'Vous n’avez pas examiné ce patient : ni consultation, ni visite pendant un séjour.'
+
 /** Pourquoi ce document n'est pas possible pour ce patient, ou null. */
 export function unavailable(kind: DocumentKind, s: DocumentSources, deceased: boolean, replacing: boolean): string | null {
-  const noExam = !s.consultations?.length && !s.emergencies?.length && !s.admissions?.length
+  if (s.identity_pending) return 'Identité provisoire : complétez-la d’abord.'
+  const noExam = !examOptions(s).length
   switch (kind) {
-    case 'GENERAL': return noExam ? 'Aucun examen par vous, ni passage aux urgences, ni séjour.' : null
+    case 'GENERAL': return noExam ? NO_EXAM : null
     case 'REST':
       if (deceased) return 'Patient décédé.'
-      return noExam ? 'Aucun examen par vous, ni passage aux urgences, ni séjour.' : null
+      return noExam ? NO_EXAM : null
     case 'HOSPITALIZATION': return s.admissions?.length ? null : 'Le patient n’a jamais été installé dans un lit.'
     case 'CARE': return s.care_days?.length ? null : 'Aucun soin noté dans le dossier.'
     case 'PRESENCE': return s.encounters.length ? null : 'Aucune venue enregistrée.'
@@ -29,21 +47,16 @@ export function unavailable(kind: DocumentKind, s: DocumentSources, deceased: bo
   }
 }
 
-type Origin = { consultation: string | null; sejour: string | null; urgence: string | null; venue: string | null }
+type Origin = { consultation: string | null; sejour: string | null; venue: string | null }
 
 /** Départ du formulaire : l'examen d'où l'on vient, sinon le plus récent. */
 export function initialDraft(s: DocumentSources, origin: Origin, today: string): DocumentDraft {
-  const asked = [['consultation', origin.consultation, s.consultations], ['urgence', origin.urgence, s.emergencies], ['sejour', origin.sejour, s.admissions]] as const
-  const from = asked.find(([, id, rows]) => id && rows?.some((r) => r.id === id))
-  const latest = [
-    ...(s.consultations ?? []).map((c) => ({ key: `consultation:${c.id}`, at: c.examined_at })),
-    ...(s.emergencies ?? []).map((v) => ({ key: `urgence:${v.id}`, at: v.examined_at })),
-    ...(s.admissions ?? []).map((a) => ({ key: `sejour:${a.id}`, at: a.discharged_at ?? new Date().toISOString() })),
-  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
+  const exams = examOptions(s)
+  const from = exams.find((x) => (origin.consultation && x.value === `consultation:${origin.consultation}`) || (origin.sejour && x.value === `sejour:${origin.sejour}`))
   const lastCare = s.care_days?.[0]?.day ?? ''
   return {
     ...EMPTY_DRAFT,
-    exam: from ? `${from[0]}:${from[1]}` : (latest?.key ?? ''),
+    exam: from?.value ?? exams[0]?.value ?? '',
     admissionId: s.admissions?.find((a) => a.id === origin.sejour)?.id ?? s.admissions?.[0]?.id ?? '',
     encounterId: s.encounters.find((e) => e.id === origin.venue)?.id ?? s.encounters[0]?.id ?? '',
     restFrom: today,
@@ -60,8 +73,7 @@ export function draftFrom(d: MedicalDocument, base: DocumentDraft): DocumentDraf
   return {
     ...base,
     kind: d.kind,
-    exam: d.consultation_id ? `consultation:${d.consultation_id}` : d.emergency_visit_id ? `urgence:${d.emergency_visit_id}`
-      : d.admission_id ? `sejour:${d.admission_id}` : base.exam,
+    exam: d.consultation_id ? `consultation:${d.consultation_id}` : d.kind !== 'HOSPITALIZATION' && d.admission_id ? `sejour:${d.admission_id}` : base.exam,
     admissionId: d.admission_id ?? base.admissionId,
     encounterId: d.encounter_id ?? base.encounterId,
     body: f.body ?? '',
@@ -112,7 +124,6 @@ export function toIssueInput(d: DocumentDraft, patientId: string, replacesId: st
     p_kind: kind,
     ...((kind === 'GENERAL' || kind === 'REST') && {
       p_consultation_id: source === 'consultation' ? id : undefined,
-      p_emergency_visit_id: source === 'urgence' ? id : undefined,
       p_admission_id: source === 'sejour' ? id : undefined,
     }),
     ...(kind === 'GENERAL' && { p_body: d.body }),
@@ -121,7 +132,7 @@ export function toIssueInput(d: DocumentDraft, patientId: string, replacesId: st
     }),
     ...(kind === 'HOSPITALIZATION' && { p_admission_id: d.admissionId }),
     ...(kind === 'CARE' && { p_care_from: d.careFrom, p_care_to: d.careTo }),
-    ...(kind === 'PRESENCE' && { p_encounter_id: d.encounterId }),
+    ...(kind === 'PRESENCE' && { p_encounter_id: d.encounterId, p_still_present: d.stillPresent === '' ? undefined : d.stillPresent === 'oui' }),
     ...(kind === 'DEATH' && {
       p_died_at: toTimestamp(d.diedAt), p_examined_at: toTimestamp(d.examinedAt), p_legal_obstacle: d.legalObstacle === 'oui',
     }),

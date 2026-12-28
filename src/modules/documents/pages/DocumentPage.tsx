@@ -8,7 +8,7 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { TextField } from '@/core/ui/TextField'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { DocumentSheet } from '../components/DocumentSheet'
-import { KIND_LABELS, PRINT_LABELS, documentPath, isToday, newDocumentPath } from '../components/documentDisplay'
+import { KIND_LABELS, PRINT_LABELS, documentPath, isRecent, isToday, newDocumentPath } from '../components/documentDisplay'
 import { useCancelDocument, useDocument, useRecordPrint } from '../hooks/useDocuments'
 import type { DocumentDetail, PrintKind } from '../types'
 
@@ -49,10 +49,21 @@ function Content({ detail }: { detail: DocumentDetail }) {
     window.addEventListener('afterprint', done)
     return () => window.removeEventListener('afterprint', done)
   }, [])
+  // Certains téléphones n'annoncent pas la fin de l'impression.
+  useEffect(() => {
+    if (!printing) return
+    const timer = setTimeout(() => setPrinting(null), 120_000)
+    return () => clearTimeout(timer)
+  }, [printing])
 
   const issued = d.status === 'ISSUED'
   const mine = d.signed_by === user?.userId
   const canChange = issued && (mine || canCancelAny)
+  // Un certificat dit ce que son signataire a constaté : personne d'autre ne le récrit.
+  const canReplace = canIssue && issued && (mine || (canCancelAny && d.kind !== 'GENERAL' && d.kind !== 'REST'))
+  const last = prints.at(-1)
+  const canReprint = issued && last !== undefined && ((mine && isToday(d.signed_at))
+    || (last.printed_by === user?.userId && last.kind !== 'DUPLICATE' && isRecent(last.printed_at)))
   function print(spoiled: boolean) {
     if (record.isPending) return
     record.mutate({ id: d.id, spoiled }, {
@@ -86,10 +97,10 @@ function Content({ detail }: { detail: DocumentDetail }) {
         {cancelling && canChange ? <CancelForm id={d.id} onClose={() => setCancelling(false)} /> : (
           <div className="flex flex-wrap gap-2 empty:hidden">
             {issued && <Button variant="module" disabled={record.isPending} onClick={() => print(false)}>{prints.length === 0 ? 'Imprimer' : 'Imprimer un duplicata'}</Button>}
-            {issued && prints.length > 0 && mine && isToday(d.signed_at) && (
+            {canReprint && (
               <Button variant="outline" disabled={record.isPending} onClick={() => print(true)}>Refaire une feuille ratée</Button>
             )}
-            {canChange && canIssue && (
+            {canReplace && (
               <Link to={newDocumentPath(d.patient_id, { remplace: d.id })} className="inline-flex min-h-9 items-center rounded-sm border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50">
                 Corriger et remplacer
               </Link>

@@ -14,6 +14,8 @@ export interface DocumentContent {
     birth_place?: string
     patient_number: string
     national_id?: string
+    /** Le document ne lui est pas remis : il va à un ayant droit. */
+    deceased?: boolean
   }
   facility: { name: string; address?: string; phone?: string }
   signer: { name?: string; title?: string; license?: string }
@@ -34,6 +36,8 @@ export interface DocumentContent {
     died_at?: string
     examined_at?: string
     legal_obstacle?: boolean
+    /** Patient arrivé déjà décédé : l'heure est rapportée. */
+    before_arrival?: boolean
     diagnosis?: string
     replaces_number?: string
   }
@@ -55,7 +59,6 @@ export interface MedicalDocument {
   content: DocumentContent
   consultation_id: string | null
   admission_id: string | null
-  emergency_visit_id: string | null
   encounter_id: string | null
   extends_document_id: string | null
   signed_at: string
@@ -68,6 +71,7 @@ export interface DocumentPrint {
   id: string
   kind: PrintKind
   printed_at: string
+  printed_by: string
   printedByName: string | null
 }
 
@@ -106,10 +110,12 @@ export interface RegisterRow {
 
 /** Ce sur quoi un document peut s'appuyer. Les listes médicales sont vides (null) pour l'accueil. */
 export interface DocumentSources {
+  /** Patient des urgences encore inconnu : aucun document à son nom. */
+  identity_pending: boolean
   encounters: { id: string; arrived_at: string; closed_at: string | null }[]
   consultations: { id: string; examined_at: string; draft: boolean }[] | null
-  emergencies: { id: string; examined_at: string }[] | null
-  admissions: { id: string; admitted_at: string; discharged_at: string | null; service: string | null }[] | null
+  /** examined_at : dernière visite faite par la personne connectée pendant ce séjour. */
+  admissions: { id: string; admitted_at: string; discharged_at: string | null; examined_at: string | null; service: string | null }[] | null
   care_days: CareDay[] | null
   rests: { id: string; number: string; rest_from: string; rest_until: string }[] | null
   death: { died_at: string | null; national_id: string | null; issued_number: string | null } | null
@@ -118,10 +124,11 @@ export interface DocumentSources {
 /** Valeurs du formulaire (texte, comme les champs HTML). */
 export interface DocumentDraft {
   kind: DocumentKind | ''
-  /** « consultation:<id> », « urgence:<id> » ou « sejour:<id> ». */
+  /** « consultation:<id> » ou « sejour:<id> ». */
   exam: string
   admissionId: string
   encounterId: string
+  stillPresent: '' | 'oui' | 'non'
   body: string
   diagnosisRequested: boolean
   diagnosis: string

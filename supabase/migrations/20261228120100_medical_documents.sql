@@ -21,7 +21,6 @@ create unique index patients_national_id_unique on public.patients (organization
 create function app.clean_national_id(p_national_id text, p_patient_id uuid default null)
 returns text
 language plpgsql
-stable
 set search_path = ''
 as $$
 declare
@@ -34,6 +33,8 @@ begin
   if v_value !~ '^[0-9]{8,15}$' then
     raise exception 'Le NPI ne contient que des chiffres (8 à 15).' using errcode = '22023';
   end if;
+  -- Verrou : deux fiches enregistrées en même temps ne prennent pas le même numéro.
+  perform pg_advisory_xact_lock(hashtextextended(app.current_organization_id()::text || v_value, 1));
   select p.patient_number into v_other from public.patients p
   where p.organization_id = app.current_organization_id() and p.national_id = v_value and p.id is distinct from p_patient_id;
   if v_other is not null then
@@ -175,7 +176,8 @@ begin
     email = lower(app.clean_text(p_email)),
     address = app.clean_text(p_address),
     blood_group = upper(app.clean_text(p_blood_group)),
-    national_id = app.clean_national_id(p_national_id, p_patient_id)
+    -- Absent (écran pas encore rechargé) : inchangé ; vide : effacé.
+    national_id = case when p_national_id is null then national_id else app.clean_national_id(p_national_id, p_patient_id) end
   where id = p_patient_id
   returning * into v_patient;
 
@@ -257,7 +259,6 @@ create table public.medical_documents (
   -- D'où viennent les faits du document.
   consultation_id     uuid          references public.consultations (id),
   admission_id        uuid          references public.admissions (id),
-  emergency_visit_id  uuid          references public.emergency_visits (id),
   encounter_id        uuid          references public.encounters (id),
   -- Tout ce qui s'imprime, figé à la signature (identité, établissement, signataire, faits).
   content             jsonb         not null,
@@ -295,7 +296,7 @@ create table public.medical_document_prints (
   organization_id uuid        not null references public.organizations (id),
   facility_id     uuid        not null,
   document_id     uuid        not null references public.medical_documents (id),
-  -- REPRINT : la première feuille était ratée ; seul le signataire, le jour même.
+  -- REPRINT : la première feuille était ratée.
   kind            varchar(10) not null check (kind in ('ORIGINAL', 'REPRINT', 'DUPLICATE')),
   printed_at      timestamptz not null default now(),
   printed_by      uuid        not null references public.profiles (id),
@@ -369,28 +370,47 @@ create policy audit_logs_documents on public.audit_logs as restrictive for selec
 -- -----------------------------------------------------------------------------
 -- Décès déclaré : où, et à quelle heure quand elle a été notée.
 create function app.patient_death(p_patient_id uuid)
-returns table (facility_id uuid, died_at timestamptz)
+returns table (facility_id uuid, died_at timestamptz, arrived_at timestamptz, declared_at timestamptz)
 language sql
 stable
 set search_path = ''
 as $$
-  select x.facility_id, x.died_at
+  select x.facility_id, x.died_at, x.arrived_at, x.declared_at
   from (
-    select v.facility_id, v.died_at from public.emergency_visits v where v.patient_id = p_patient_id and v.outcome = 'DECEASED'
+    select v.facility_id, v.died_at, v.arrived_at, v.outcome_at as declared_at
+    from public.emergency_visits v where v.patient_id = p_patient_id and v.outcome = 'DECEASED'
     union all
-    select d.facility_id, d.died_at from public.discharges d join public.admissions a on a.id = d.admission_id
+    select d.facility_id, d.died_at, a.admitted_at, d.signed_at
+    from public.discharges d join public.admissions a on a.id = d.admission_id
     where a.patient_id = p_patient_id and d.status = 'SIGNED' and d.discharge_type = 'DECEASED'
     union all
-    -- Maternité et bloc : le décès est noté, pas son heure exacte. Le médecin l'écrit.
-    select d.facility_id, null from public.deliveries d
+    -- Maternité et bloc : le décès est noté, pas son heure exacte. Le médecin l'écrit, entre l'arrivée et la déclaration.
+    select d.facility_id, null, d.admitted_at, coalesce(d.discharged_at, d.cancelled_at) from public.deliveries d
     where d.patient_id = p_patient_id and (d.discharge_destination = 'DECEASED' or d.cancel_type = 'MATERNAL_DEATH')
     union all
-    select n.facility_id, null from public.newborns n where n.patient_id = p_patient_id and n.discharge_outcome = 'DECEASED'
+    select n.facility_id, null, n.born_at, n.discharge_at from public.newborns n where n.patient_id = p_patient_id and n.discharge_outcome = 'DECEASED'
     union all
-    select s.facility_id, null from public.surgeries s where s.patient_id = p_patient_id and s.outcome_destination = 'DECEASED'
+    select s.facility_id, null, s.patient_in_room_at, coalesce(s.closed_at, s.patient_out_room_at)
+    from public.surgeries s where s.patient_id = p_patient_id and s.outcome_destination = 'DECEASED'
   ) x
   order by x.died_at nulls last
   limit 1
+$$;
+
+-- Dernier examen fait par le signataire pendant un séjour : sa visite, ou la sortie qu'il a signée.
+create function app.own_stay_exam(p_admission_id uuid)
+returns timestamptz
+language sql
+stable
+set search_path = ''
+as $$
+  select max(x.at) from (
+    select v.visited_at as at from public.inpatient_visits v
+    where v.admission_id = p_admission_id and v.doctor_id = auth.uid() and v.status = 'RECORDED'
+    union all
+    select d.signed_at from public.discharges d
+    where d.admission_id = p_admission_id and d.doctor_id = auth.uid() and d.status = 'SIGNED'
+  ) x
 $$;
 
 -- Jours de soins, dits sans détail médical.
@@ -414,10 +434,17 @@ as $$
     union all
     select v.organization_id, v.facility_id, v.care_started_at, 'Prise en charge aux urgences'
     from public.emergency_visits v where v.patient_id = p_patient_id and v.care_started_at is not null
+    union all
+    -- Accouchement et intervention : libellé neutre, l'acte ne se devine pas.
+    select d.organization_id, d.facility_id, d.admitted_at, 'Prise en charge dans l''établissement'
+    from public.deliveries d where d.patient_id = p_patient_id and d.status in ('DELIVERED', 'CLOSED')
+    union all
+    select s.organization_id, s.facility_id, s.patient_in_room_at, 'Prise en charge dans l''établissement'
+    from public.surgeries s where s.patient_id = p_patient_id and s.patient_in_room_at is not null and s.status <> 'CANCELLED'
   ) x
   join public.organizations o on o.id = x.organization_id
 $$;
-revoke all on function app.patient_death(uuid), app.patient_care_days(uuid) from public, anon, authenticated;
+revoke all on function app.patient_death(uuid), app.own_stay_exam(uuid), app.patient_care_days(uuid) from public, anon, authenticated;
 
 -- Ce que le formulaire peut proposer : seulement des dates et des lieux, aucun contenu médical.
 create function public.document_sources(p_patient_id uuid)
@@ -440,6 +467,7 @@ begin
     raise exception 'Ce patient est introuvable.' using errcode = 'P0002';
   end if;
   return jsonb_build_object(
+    'identity_pending', exists (select 1 from public.emergency_visits v where v.patient_id = p_patient_id and v.identity_pending),
     'encounters', coalesce((
       select jsonb_agg(jsonb_build_object('id', e.id, 'arrived_at', e.arrived_at, 'closed_at', e.closed_at) order by e.arrived_at desc)
       from (select * from public.encounters e where e.patient_id = p_patient_id and e.status <> 'CANCELLED'
@@ -450,12 +478,9 @@ begin
       from (select * from public.consultations c where c.patient_id = p_patient_id and c.status in ('DRAFT', 'SIGNED')
               and c.doctor_id = auth.uid() and app.has_permission('document.issue_medical', c.facility_id)
             order by c.consultation_date desc limit 20) c), '[]') end,
-    'emergencies', case when v_medical then coalesce((
-      select jsonb_agg(jsonb_build_object('id', v.id, 'examined_at', v.care_started_at) order by v.care_started_at desc)
-      from (select * from public.emergency_visits v where v.patient_id = p_patient_id and v.care_started_at is not null
-              and app.has_permission('document.issue_medical', v.facility_id) order by v.care_started_at desc limit 20) v), '[]') end,
     'admissions', case when v_medical then coalesce((
       select jsonb_agg(jsonb_build_object('id', a.id, 'admitted_at', a.admitted_at, 'discharged_at', a.discharged_at,
+                                          'examined_at', app.own_stay_exam(a.id),
                                           'service', (select s.name from public.services s where s.id = a.service_id)) order by a.admitted_at desc)
       from (select * from public.admissions a where a.patient_id = p_patient_id and a.admitted_at is not null and a.status <> 'CANCELLED'
               and app.has_permission('document.issue_medical', a.facility_id) order by a.admitted_at desc limit 20) a), '[]') end,
@@ -476,6 +501,25 @@ end;
 $$;
 comment on function public.document_sources is 'Venues, examens, séjours et décès sur lesquels un document peut s''appuyer, selon les droits de la personne.';
 
+-- Un repos déjà prolongé ne disparaît pas sous sa prolongation, qui cite son numéro.
+create function app.refuse_if_extended(p_document_id uuid)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_number text;
+begin
+  select d.document_number into v_number from public.medical_documents d
+  where d.extends_document_id = p_document_id and d.status = 'ISSUED' order by d.signed_at limit 1;
+  if v_number is not null then
+    raise exception 'Ce repos est prolongé par le certificat % : annulez d''abord la prolongation.', v_number using errcode = '22023';
+  end if;
+end;
+$$;
+revoke all on function app.refuse_if_extended(uuid) from public;
+
 -- -----------------------------------------------------------------------------
 -- issue_medical_document : relire (p_preview) puis signer
 -- -----------------------------------------------------------------------------
@@ -486,7 +530,6 @@ create function public.issue_medical_document(
   p_preview             boolean     default false,
   p_consultation_id     uuid        default null,
   p_admission_id        uuid        default null,
-  p_emergency_visit_id  uuid        default null,
   p_encounter_id        uuid        default null,
   p_body                text        default null,
   p_diagnosis           text        default null,
@@ -501,7 +544,8 @@ create function public.issue_medical_document(
   p_examined_at         timestamptz default null,
   p_legal_obstacle      boolean     default null,
   p_replaces_id         uuid        default null,
-  p_replace_reason      text        default null
+  p_replace_reason      text        default null,
+  p_still_present       boolean     default null
 )
 returns public.medical_documents
 language plpgsql
@@ -527,7 +571,9 @@ declare
   v_diagnosis  text := app.optional_text(p_diagnosis, 500, 'Diagnostic');
   v_reason     text := app.optional_text(p_replace_reason, 300, 'Motif du remplacement');
   v_died       timestamptz;
+  v_left       timestamptz;
   v_items      jsonb;
+  v_constraint text;
 begin
   if v_org is null or not app.has_permission(v_permission) then
     raise exception 'Vous n''avez pas le droit de délivrer ce document.' using errcode = '42501';
@@ -557,9 +603,13 @@ begin
     raise exception 'Ce patient est introuvable.' using errcode = 'P0002';
   end if;
 
+  if exists (select 1 from public.emergency_visits v where v.patient_id = p_patient_id and v.identity_pending) then
+    raise exception 'L''identité de ce patient est provisoire : complétez-la avant de délivrer un document.' using errcode = '22023';
+  end if;
+
   -- Les faits, lus dans le dossier. L'établissement du document est celui où ils ont eu lieu.
   if p_kind in ('GENERAL', 'REST') then
-    if num_nonnulls(p_consultation_id, p_admission_id, p_emergency_visit_id) <> 1 then
+    if num_nonnulls(p_consultation_id, p_admission_id) <> 1 then
       raise exception 'Choisissez l''examen sur lequel s''appuie le certificat.' using errcode = '22023';
     end if;
     if p_consultation_id is not null then
@@ -568,13 +618,12 @@ begin
       if not found then
         raise exception 'Un certificat s''appuie sur votre propre consultation de ce patient.' using errcode = '22023';
       end if;
-    elsif p_emergency_visit_id is not null then
-      select v.facility_id, v.care_started_at into v_facility, v_exam from public.emergency_visits v
-      where v.id = p_emergency_visit_id and v.patient_id = p_patient_id and v.care_started_at is not null;
     else
-      -- Pendant un séjour, l'examen est celui du jour, ou du dernier jour si le patient est sorti.
-      select a.facility_id, coalesce(a.discharged_at, now()) into v_facility, v_exam from public.admissions a
+      select a.facility_id, app.own_stay_exam(a.id) into v_facility, v_exam from public.admissions a
       where a.id = p_admission_id and a.patient_id = p_patient_id and a.admitted_at is not null and a.status <> 'CANCELLED';
+      if v_facility is not null and v_exam is null then
+        raise exception 'Vous n''avez noté aucune visite pendant ce séjour : notez-la d''abord.' using errcode = '22023';
+      end if;
     end if;
     if v_facility is null then
       raise exception 'Cet examen est introuvable pour ce patient.' using errcode = '22023';
@@ -600,13 +649,16 @@ begin
          select 1 from public.admissions a where a.id = p_admission_id and p_rest_from >= (a.admitted_at at time zone v_tz)::date)) then
       raise exception 'Le repos ne commence pas avant l''examen du %.', to_char(v_exam at time zone v_tz, 'DD/MM/YYYY') using errcode = '22023';
     end if;
+    if (v_exam at time zone v_tz)::date < v_today - 30 then
+      raise exception 'Cet examen date de plus de 30 jours : revoyez le patient avant de prescrire un repos.' using errcode = '22023';
+    end if;
     if p_rest_from > v_today + 30 then
       raise exception 'Le repos commence dans les 30 jours.' using errcode = '22023';
     end if;
     if p_extends_id is not null then
       select d.* into v_previous from public.medical_documents d
       where d.id = p_extends_id and d.patient_id = p_patient_id and d.kind = 'REST' and d.status = 'ISSUED'
-        and d.id is distinct from p_replaces_id;
+        and d.id is distinct from p_replaces_id for share;
       if not found then
         raise exception 'Le repos à prolonger est introuvable ou annulé.' using errcode = '22023';
       end if;
@@ -614,6 +666,10 @@ begin
       if p_rest_from <> v_previous.rest_until + 1 then
         raise exception 'La prolongation commence le %, lendemain du repos précédent.', to_char(v_previous.rest_until + 1, 'DD/MM/YYYY')
           using errcode = '22023';
+      end if;
+      if (v_exam at time zone v_tz)::date <= (v_previous.content -> 'facts' ->> 'examined_on')::date then
+        raise exception 'Une prolongation demande un nouvel examen, après celui du %.',
+          to_char((v_previous.content -> 'facts' ->> 'examined_on')::date, 'DD/MM/YYYY') using errcode = '22023';
       end if;
       if (v_exam at time zone v_tz)::date > p_rest_from then
         raise exception 'L''examen a eu lieu après la fin du repos précédent : faites un nouveau certificat, sans prolongation.' using errcode = '22023';
@@ -634,6 +690,13 @@ begin
       raise exception 'Choisissez un séjour où le patient a été installé dans un lit.' using errcode = '22023';
     end if;
     v_facility := v_admission.facility_id;
+    if v_patient.status = 'DECEASED' and v_admission.discharged_at is null then
+      -- Le séjour s'arrête au décès, même si le départ du corps n'est pas encore noté.
+      select d.died_at into v_admission.discharged_at from app.patient_death(p_patient_id) d;
+      if v_admission.discharged_at is null then
+        raise exception 'Ce patient est décédé : confirmez d''abord la fin du séjour.' using errcode = '22023';
+      end if;
+    end if;
     v_facts := jsonb_build_object('admitted_at', v_admission.admitted_at, 'discharged_at', v_admission.discharged_at,
       'service', (select s.name from public.services s where s.id = v_admission.service_id));
 
@@ -658,9 +721,22 @@ begin
       raise exception 'Choisissez la venue du patient.' using errcode = '22023';
     end if;
     v_facility := v_encounter.facility_id;
-    v_facts := jsonb_build_object('arrived_at', v_encounter.arrived_at, 'left_at', v_encounter.closed_at,
-      -- Venue ouverte aujourd'hui : le patient est encore là au moment de signer.
-      'present_at', case when v_encounter.closed_at is null and v_encounter.arrival_date = v_today then now() end);
+    -- L'heure de départ : celle des urgences si elle est notée, sinon la clôture de la venue le jour même.
+    -- Une venue fermée un autre jour, ou suivie d'un séjour, ne dit pas quand le patient est parti.
+    select case
+        when exists (select 1 from public.admissions a where a.patient_id = p_patient_id and a.status <> 'CANCELLED'
+                       and a.admitted_at >= v_encounter.arrived_at and a.admitted_at <= coalesce(v_encounter.closed_at, now()) + interval '1 day') then null
+        when v.id is not null then v.departed_at
+        when (v_encounter.closed_at at time zone v_tz)::date = v_encounter.arrival_date then v_encounter.closed_at end
+    into v_left
+    from (select 1) one left join public.emergency_visits v on v.encounter_id = v_encounter.id and v.status <> 'CANCELLED';
+    if v_encounter.closed_at is null and v_encounter.arrival_date = v_today and v_patient.status <> 'DECEASED' and v_left is null
+       and p_still_present is null then
+      raise exception 'Dites si le patient est encore là.' using errcode = '22023';
+    end if;
+    v_facts := jsonb_build_object('arrived_at', v_encounter.arrived_at, 'left_at', v_left,
+      'present_at', case when v_encounter.closed_at is null and v_encounter.arrival_date = v_today and v_patient.status <> 'DECEASED'
+                              and v_left is null and p_still_present then now() end);
 
   else -- DEATH
     if v_patient.status <> 'DECEASED' then
@@ -679,10 +755,18 @@ begin
     if v_died > now() or p_examined_at > now() or p_examined_at < date_trunc('minute', v_died) then
       raise exception 'Le constat suit le décès, et aucun des deux n''est dans le futur.' using errcode = '22023';
     end if;
+    if v_death.died_at is null and (v_died < date_trunc('minute', v_death.arrived_at) or v_died > v_death.declared_at) then
+      raise exception 'Le décès a eu lieu entre l''arrivée du patient et sa déclaration : vérifiez l''heure.' using errcode = '22023';
+    end if;
+    if p_examined_at < date_trunc('minute', v_death.arrived_at) then
+      raise exception 'Le constat se fait dans l''établissement, après l''arrivée du patient.' using errcode = '22023';
+    end if;
     if p_legal_obstacle is null then
       raise exception 'Dites s''il existe un obstacle judiciaire à l''inhumation.' using errcode = '22023';
     end if;
-    v_facts := jsonb_build_object('died_at', v_died, 'examined_at', p_examined_at, 'legal_obstacle', p_legal_obstacle);
+    v_facts := jsonb_build_object('died_at', v_died, 'examined_at', p_examined_at, 'legal_obstacle', p_legal_obstacle,
+      -- Patient arrivé déjà décédé : l'heure est rapportée, le médecin ne l'a pas constatée.
+      'before_arrival', v_died < date_trunc('minute', v_death.arrived_at));
   end if;
 
   if not app.has_permission(v_permission, v_facility) or v_facility not in (select app.current_facility_ids()) then
@@ -693,6 +777,8 @@ begin
   if v_diagnosis is not null then
     if p_kind not in ('REST', 'HOSPITALIZATION', 'CARE') then
       raise exception 'Ce document ne porte pas de diagnostic.' using errcode = '22023';
+    elsif v_patient.status = 'DECEASED' then
+      raise exception 'Ce patient est décédé : son diagnostic ne s''écrit pas.' using errcode = '22023';
     elsif not coalesce(p_diagnosis_requested, false) then
       raise exception 'Le diagnostic ne s''écrit que si le patient le demande : cochez sa demande.' using errcode = '22023';
     end if;
@@ -711,6 +797,7 @@ begin
     if v_reason is null then
       raise exception 'Indiquez le motif du remplacement.' using errcode = '22023';
     end if;
+    perform app.refuse_if_extended(v_old.id);
     v_facts := v_facts || jsonb_build_object('replaces_number', v_old.document_number);
   elsif p_kind = 'DEATH' and exists (
     select 1 from public.medical_documents d where d.patient_id = p_patient_id and d.kind = 'DEATH' and d.status = 'ISSUED') then
@@ -728,18 +815,19 @@ begin
     'patient', jsonb_strip_nulls(jsonb_build_object(
       'last_name', v_patient.last_name, 'first_name', v_patient.first_name, 'middle_name', v_patient.middle_name,
       'gender', v_patient.gender, 'birth_date', v_patient.birth_date, 'birth_date_is_estimated', v_patient.birth_date_is_estimated,
-      'birth_place', v_patient.birth_place, 'patient_number', v_patient.patient_number,
+      'deceased', case when v_patient.status = 'DECEASED' then true end, 'birth_place', v_patient.birth_place, 'patient_number', v_patient.patient_number,
       'national_id', case when p_kind = 'DEATH' then v_patient.national_id end)),
     'facility', (select jsonb_strip_nulls(jsonb_build_object('name', f.name, 'address', f.address, 'phone', f.phone))
                  from public.facilities f where f.id = v_facility),
     'signer', jsonb_strip_nulls(jsonb_build_object(
       'name', (select p.display_name from public.profiles p where p.id = auth.uid()),
       -- La fonction qui donne le droit de signer ce document.
+      -- Sur une attestation de présence, elle trahirait le service (« sage-femme »).
       'title', (select string_agg(distinct r.name, ', ') from app.current_user_roles() cur
                 join public.roles r on r.id = cur.role_id
                 join public.role_permissions rp on rp.role_id = r.id
                 join public.permissions pm on pm.id = rp.permission_id and pm.code = v_permission
-                where cur.facility_id is null or cur.facility_id = v_facility),
+                where p_kind <> 'PRESENCE' and (cur.facility_id is null or cur.facility_id = v_facility)),
       'license', (select q.reference from public.employee_qualifications q join public.employees e on e.id = q.employee_id
                   where e.profile_id = auth.uid() and q.kind = 'LICENSE' and q.is_active and q.reference is not null
                     and (q.expires_on is null or q.expires_on >= v_today)
@@ -754,18 +842,21 @@ begin
     update public.medical_documents set status = 'CANCELLED', cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = v_reason
     where id = v_old.id;
   end if;
-  insert into public.medical_documents (organization_id, facility_id, patient_id, kind, consultation_id, admission_id, emergency_visit_id,
+  insert into public.medical_documents (organization_id, facility_id, patient_id, kind, consultation_id, admission_id,
                                         encounter_id, content, rest_from, rest_until, extends_document_id, replaces_id, signed_by, client_request_id)
   values (v_org, v_facility, p_patient_id, p_kind,
           case when p_kind in ('GENERAL', 'REST') then p_consultation_id end,
           case when p_kind in ('GENERAL', 'REST', 'HOSPITALIZATION') then p_admission_id end,
-          case when p_kind in ('GENERAL', 'REST') then p_emergency_visit_id end,
           case when p_kind = 'PRESENCE' then p_encounter_id end,
           v_row.content, v_row.rest_from, v_row.rest_until, case when p_kind = 'REST' then p_extends_id end, v_old.id, auth.uid(), p_request_id)
   returning * into v_row;
   perform app.emit_event('document.issued', 'medical_document', v_row.id, v_facility);
   return v_row;
 exception when unique_violation then
+  get stacked diagnostics v_constraint = constraint_name;
+  if v_constraint not in ('medical_documents_one_death', 'medical_documents_replaces_id_key') then
+    raise;
+  end if;
   -- Deux médecins signent le même certificat de décès au même moment.
   raise exception 'Ce document vient d''être délivré par quelqu''un d''autre. Rechargez la page.' using errcode = '40001';
 end;
@@ -800,6 +891,7 @@ begin
   if v_reason is null then
     raise exception 'Indiquez le motif de l''annulation.' using errcode = '22023';
   end if;
+  perform app.refuse_if_extended(v_row.id);
   update public.medical_documents set status = 'CANCELLED', cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = v_reason
   where id = v_row.id returning * into v_row;
   perform app.emit_event('document.cancelled', 'medical_document', v_row.id, v_row.facility_id);
@@ -831,9 +923,13 @@ begin
   if exists (select 1 from public.medical_document_prints p where p.document_id = v_doc.id) then
     v_kind := 'DUPLICATE';
     if coalesce(p_spoiled, false) then
-      if v_doc.signed_by is distinct from auth.uid() or app.org_today(v_doc.organization_id) <>
-         (select (v_doc.signed_at at time zone o.timezone)::date from public.organizations o where o.id = v_doc.organization_id) then
-        raise exception 'Seul le signataire refait une feuille ratée, le jour même. Imprimez un duplicata.' using errcode = '42501';
+      -- Le signataire le jour même, ou la personne qui vient d'imprimer (feuille coincée, impression annulée).
+      if not (v_doc.signed_by = auth.uid() and app.org_today(v_doc.organization_id) =
+                (select (v_doc.signed_at at time zone o.timezone)::date from public.organizations o where o.id = v_doc.organization_id))
+         and not exists (select 1 from (select p.* from public.medical_document_prints p where p.document_id = v_doc.id order by p.printed_at desc limit 1) l
+                         where l.printed_by = auth.uid() and l.kind <> 'DUPLICATE' and l.printed_at > now() - interval '15 minutes') then
+        raise exception 'Une feuille ratée se refait par le signataire le jour même, ou tout de suite par la personne qui l''a imprimée. Imprimez un duplicata.'
+          using errcode = '42501';
       end if;
       v_kind := 'REPRINT';
     end if;
@@ -911,34 +1007,87 @@ end;
 $$;
 comment on function public.document_register is 'Registre des documents délivrés (document.view_register), sans contenu médical.';
 
--- Décès déclaré par erreur, puis corrigé : son certificat ne vaut plus rien.
-create function app.cancel_death_certificate()
+-- Décès déclaré par erreur, puis corrigé : son certificat ne vaut plus rien. Si le décès reste déclaré ailleurs,
+-- seul un certificat qui dit la même heure et le même lieu reste valable.
+create function app.cancel_death_certificate(p_patient_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.medical_documents;
+begin
+  update public.medical_documents d
+  set status = 'CANCELLED', cancelled_at = now(), cancelled_by = coalesce(auth.uid(), d.signed_by),
+      cancel_reason = 'Décès déclaré par erreur, corrigé dans le dossier'
+  where d.patient_id = p_patient_id and d.kind = 'DEATH' and d.status = 'ISSUED'
+    and not exists (select 1 from app.patient_death(p_patient_id) x where x.facility_id = d.facility_id
+                      and coalesce(x.died_at, (d.content -> 'facts' ->> 'died_at')::timestamptz) = (d.content -> 'facts' ->> 'died_at')::timestamptz)
+  returning * into v_row;
+  if v_row.id is not null then
+    perform app.emit_event('document.cancelled', 'medical_document', v_row.id, v_row.facility_id);
+  end if;
+end;
+$$;
+revoke all on function app.cancel_death_certificate(uuid) from public;
+
+create or replace function app.reactivate_patient(p_patient_id uuid)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_place text := app.declared_death_place(p_patient_id);
+begin
+  if v_place is null then
+    update public.patients set status = 'ACTIVE' where id = p_patient_id and status = 'DECEASED';
+    update public.pregnancies
+    set status = 'ONGOING', end_type = null, end_reason = null, ended_at = null, ended_by = null
+    where patient_id = p_patient_id and status = 'ENDED' and end_type = 'MATERNAL_DEATH';
+  end if;
+  perform app.cancel_death_certificate(p_patient_id);
+  return jsonb_build_object('still_declared', v_place);
+end;
+$$;
+
+-- Un document délivré garde sa source : on l'annule avant d'abandonner la consultation ou d'annuler l'installation.
+create function app.keep_document_source()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_number text;
 begin
-  update public.medical_documents d
-  set status = 'CANCELLED', cancelled_at = now(), cancelled_by = coalesce(auth.uid(), d.signed_by),
-      cancel_reason = 'Décès déclaré par erreur, corrigé dans le dossier'
-  where d.patient_id = new.id and d.kind = 'DEATH' and d.status = 'ISSUED';
-  return null;
+  select d.document_number into v_number from public.medical_documents d
+  where d.status = 'ISSUED' and new.id = case tg_table_name when 'consultations' then d.consultation_id else d.admission_id end
+  order by d.signed_at limit 1;
+  if v_number is not null then
+    raise exception 'Le document % s''appuie sur cette page du dossier : annulez-le d''abord.', v_number using errcode = '22023';
+  end if;
+  return new;
 end;
 $$;
-revoke all on function app.cancel_death_certificate() from public;
-create trigger cancel_death_certificate after update of status on public.patients
-  for each row when (old.status = 'DECEASED' and new.status <> 'DECEASED') execute function app.cancel_death_certificate();
+revoke all on function app.keep_document_source() from public;
+create index medical_documents_consultation_idx on public.medical_documents (consultation_id) where consultation_id is not null;
+create index medical_documents_admission_idx on public.medical_documents (admission_id) where admission_id is not null;
+create trigger keep_document_source before update of status on public.consultations
+  for each row when (new.status = 'ABANDONED' and old.status <> 'ABANDONED') execute function app.keep_document_source();
+create trigger keep_document_source before update on public.admissions
+  for each row when (old.admitted_at is not null and (new.admitted_at is null or (new.status = 'CANCELLED' and old.status <> 'CANCELLED')))
+  execute function app.keep_document_source();
 
 revoke all on function
   public.document_sources(uuid), public.cancel_medical_document(uuid, text), public.record_document_print(uuid, boolean),
   public.patient_documents(uuid), public.document_register(date, date),
-  public.issue_medical_document(uuid, text, uuid, boolean, uuid, uuid, uuid, uuid, text, text, boolean, date, integer, uuid, boolean,
-                                date, date, timestamptz, timestamptz, boolean, uuid, text)
+  public.issue_medical_document(uuid, text, uuid, boolean, uuid, uuid, uuid, text, text, boolean, date, integer, uuid, boolean,
+                                date, date, timestamptz, timestamptz, boolean, uuid, text, boolean)
   from public, anon;
 grant execute on function
   public.document_sources(uuid), public.cancel_medical_document(uuid, text), public.record_document_print(uuid, boolean),
   public.patient_documents(uuid), public.document_register(date, date),
-  public.issue_medical_document(uuid, text, uuid, boolean, uuid, uuid, uuid, uuid, text, text, boolean, date, integer, uuid, boolean,
-                                date, date, timestamptz, timestamptz, boolean, uuid, text)
+  public.issue_medical_document(uuid, text, uuid, boolean, uuid, uuid, uuid, text, text, boolean, date, integer, uuid, boolean,
+                                date, date, timestamptz, timestamptz, boolean, uuid, text, boolean)
   to authenticated;

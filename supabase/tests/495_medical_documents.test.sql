@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(70);
+select plan(83);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -80,7 +80,7 @@ returns public.medical_documents language sql as $$
     p_rest_days => p_days, p_confirm_long => p_long, p_diagnosis => p_diag, p_diagnosis_requested => p_asked, p_extends_id => p_ext)
 $$;
 create function pg_temp.presence(p text) returns public.medical_documents language sql as $$
-  select public.issue_medical_document(pg_temp.pid(p), 'PRESENCE', gen_random_uuid(), p_encounter_id => (pg_temp.v(p)).encounter_id)
+  select public.issue_medical_document(pg_temp.pid(p), 'PRESENCE', gen_random_uuid(), p_encounter_id => (pg_temp.v(p)).encounter_id, p_still_present => true)
 $$;
 create function pg_temp.death(p text, p_at timestamptz, p_obstacle boolean default false) returns public.medical_documents language sql as $$
   select public.issue_medical_document(pg_temp.pid(p), 'DEATH', gen_random_uuid(), p_examined_at => p_at, p_legal_obstacle => p_obstacle)
@@ -136,14 +136,31 @@ select throws_ok($$select pg_temp.rest('ZSOIN', pg_temp.today(), 3, p_diag => 'E
 select lives_ok($$select pg_temp.rest('ZSOIN', pg_temp.today(), 3)$$, 'repos de 3 jours');
 select is((pg_temp.doc('ZSOIN', 'REST')).rest_until, pg_temp.today() + 2, 'le dernier jour est calculé, premier jour compris');
 select ok(not (pg_temp.doc('ZSOIN', 'REST')).content -> 'facts' ? 'diagnosis', 'aucun diagnostic sur l''arrêt');
+select throws_ok($$select pg_temp.rest('ZSOIN', pg_temp.today() + 3, 3, p_ext => (pg_temp.doc('ZSOIN', 'REST')).id)$$, '22023', null, 'une prolongation demande un nouvel examen');
+reset role;
+alter table public.medical_documents disable trigger guard_document;
+update public.medical_documents set content = jsonb_set(content, '{facts,examined_on}', to_jsonb(pg_temp.today() - 1)) where kind = 'REST';
+alter table public.medical_documents enable trigger guard_document;
+set local role authenticated;
 select throws_ok($$select pg_temp.rest('ZSOIN', pg_temp.today() + 5, 3, p_ext => (pg_temp.doc('ZSOIN', 'REST')).id)$$, '22023', null, 'une prolongation ne laisse pas de trou');
 select lives_ok($$select pg_temp.rest('ZSOIN', pg_temp.today() + 3, 31, true, 'Entorse', true, (pg_temp.doc('ZSOIN', 'REST')).id)$$, 'prolongation longue confirmée, diagnostic à la demande du patient');
 select is((pg_temp.doc('ZSOIN', 'REST')).content -> 'facts' ->> 'diagnosis', 'Entorse', '… et il s''imprime');
+
+create function pg_temp.first_rest() returns uuid language sql security definer as $$
+  select id from public.medical_documents where patient_id = pg_temp.pid('ZSOIN') and kind = 'REST' order by document_number limit 1 $$;
+select throws_ok($$select public.cancel_medical_document(pg_temp.first_rest(), 'Erreur')$$, '22023', null, 'un repos prolongé ne s''annule pas sous sa prolongation');
+reset role;
+select throws_like($$update public.consultations set status = 'ABANDONED', abandoned_at = now(), abandoned_by = pg_temp.usr(17), abandon_reason = 'x'
+  where id = (pg_temp.con('ZSOIN')).id$$, 'Le document DOC-%annulez-le d''abord.', 'une consultation citée par un certificat ne s''abandonne pas');
+set local role authenticated;
 
 -- Présence, par l'accueil ------------------------------------------------------------
 select pg_temp.login(2);
 select throws_ok($$select pg_temp.general('ZSOIN')$$, '42501', null, 'l''accueil ne délivre pas de certificat');
 select lives_ok($$select pg_temp.presence('ZSOIN')$$, 'l''accueil délivre l''attestation de présence');
+select ok(not (pg_temp.doc('ZSOIN', 'PRESENCE')).content -> 'signer' ? 'title', 'la fonction du signataire, qui trahirait le service, ne s''écrit pas');
+select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZSOIN'), 'PRESENCE', gen_random_uuid(), p_encounter_id => (pg_temp.v('ZSOIN')).encounter_id)$$,
+  '22023', 'Dites si le patient est encore là.', 'une venue oubliée ouverte ne prouve pas la présence');
 select ok((pg_temp.doc('ZSOIN', 'PRESENCE')).content -> 'facts' ->> 'present_at' is not null and (pg_temp.doc('ZSOIN', 'PRESENCE')).content::text not like '%Accident%',
   'patient encore là : l''heure du jour ; ni motif ni service');
 select is((select array_agg(distinct kind::text) from public.medical_documents), array['PRESENCE'], 'l''accueil ne lit que les attestations de présence');
@@ -185,6 +202,14 @@ select pg_temp.install('ZLIT', (select b.code from public.beds b order by b.code
 select lives_ok($$select public.issue_medical_document(pg_temp.pid('ZLIT'), 'HOSPITALIZATION', gen_random_uuid(), p_admission_id => (pg_temp.adm('ZLIT')).id)$$, 'attestation d''hospitalisation d''un séjour en cours');
 select ok((pg_temp.doc('ZLIT', 'HOSPITALIZATION')).content -> 'facts' -> 'discharged_at' = 'null'::jsonb and (pg_temp.doc('ZLIT', 'HOSPITALIZATION')).content::text not like '%Paludisme%',
   'pas de date de sortie inventée, pas de motif');
+select pg_temp.login(17);
+select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZLIT'), 'GENERAL', gen_random_uuid(), p_admission_id => (pg_temp.adm('ZLIT')).id, p_body => 'x')$$,
+  '22023', 'Vous n''avez noté aucune visite pendant ce séjour : notez-la d''abord.', 'pas de certificat sur le séjour d''un confrère sans l''avoir examiné');
+select is(public.document_sources(pg_temp.pid('ZLIT')) #>> '{admissions,0,examined_at}', null, '… et le formulaire le sait');
+select pg_temp.login(5);
+select public.record_inpatient_visit((pg_temp.adm('ZLIT')).id, 'Bon état', p_request_id => gen_random_uuid());
+select lives_ok($$select public.issue_medical_document(pg_temp.pid('ZLIT'), 'GENERAL', gen_random_uuid(), p_admission_id => (pg_temp.adm('ZLIT')).id, p_body => 'x')$$,
+  'après sa visite, le médecin certifie');
 select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZSOIN'), 'HOSPITALIZATION', gen_random_uuid(), p_admission_id => (pg_temp.adm('ZLIT')).id)$$, '22023', null, 'pas d''attestation sans séjour');
 select lives_ok($$select public.issue_medical_document(pg_temp.pid('ZSOIN'), 'CARE', gen_random_uuid(), p_care_from => pg_temp.today() - 7, p_care_to => pg_temp.today())$$, 'attestation de soins');
 select is((pg_temp.doc('ZSOIN', 'CARE')).content -> 'facts' -> 'care_days' -> 0 ->> 'label', 'Prise en charge aux urgences', '… avec les jours du dossier');
@@ -200,8 +225,16 @@ select lives_ok($$select pg_temp.death('ZMORT', now())$$, 'certificat de décès
 select throws_ok($$select pg_temp.death('ZMORT', now())$$, '22023', null, 'un seul certificat de décès par patient');
 select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZMORT'), 'REST', gen_random_uuid(), p_consultation_id => (pg_temp.con('ZMORT')).id, p_rest_from => pg_temp.today(), p_rest_days => 2)$$,
   '22023', null, 'pas de repos pour un patient décédé');
+select is((pg_temp.doc('ZMORT', 'DEATH')).content #>> '{facts,before_arrival}', 'false', 'décès dans l''établissement : heure constatée');
+select throws_ok($$select public.issue_medical_document(pg_temp.pid('ZMORT'), 'CARE', gen_random_uuid(), p_care_from => pg_temp.today(), p_care_to => pg_temp.today(),
+  p_diagnosis => 'x', p_diagnosis_requested => true)$$, '22023', 'Ce patient est décédé : son diagnostic ne s''écrit pas.', 'le secret continue après la mort');
 select pg_temp.fix_urg('ZMORT', p_outcome => 'HOME');
 select is((pg_temp.doc('ZMORT', 'DEATH')).status::text, 'CANCELLED', 'décès corrigé : son certificat est annulé tout seul');
+
+select pg_temp.come('ZAUTRE'); select pg_temp.care('ZAUTRE'); select pg_temp.sign('ZAUTRE');
+select pg_temp.decide('ZAUTRE', 'DECEASED', null, now() - interval '2 hours');
+select pg_temp.death('ZAUTRE', now());
+select is((pg_temp.doc('ZAUTRE', 'DEATH')).content #>> '{facts,before_arrival}', 'true', 'patient arrivé déjà décédé : l''heure est rapportée, pas constatée');
 
 -- Registre et journal ------------------------------------------------------------------------
 select pg_temp.login(12);
@@ -224,6 +257,12 @@ select throws_ok($$delete from public.medical_document_prints$$, '22023', null, 
 set local role authenticated;
 select pg_temp.login(2);
 select is((public.create_patient(pg_temp.fac(), 'Znpi', 'Un', 'M', '1990-01-01', p_national_id => '12 3456 7890')).national_id::text, '1234567890', 'le NPI se saisit avec des espaces');
+create function pg_temp.npi(p_npi text) returns text language sql as $$
+  select (public.update_patient(p.id, p.updated_at, p.last_name, p.first_name, p.gender, p.birth_date, p_national_id => p_npi)).national_id
+  from public.patients p where p.last_name = 'ZNPI' $$;
+select is(pg_temp.npi(null), '1234567890', 'un écran ancien, sans le NPI, ne l''efface pas');
+select is(pg_temp.npi(''), null, 'un NPI vidé est effacé');
+select pg_temp.npi('1234567890');
 select throws_ok($$select public.create_patient(pg_temp.fac(), 'Znpi', 'Deux', 'M', '1990-01-01', p_national_id => '1234567890')$$, '22023', null, 'un NPI ne sert qu''à un dossier');
 select throws_ok($$select public.create_patient(pg_temp.fac(), 'Znpi', 'Deux', 'M', '1990-01-01', p_national_id => 'AB12')$$, '22023', null, 'un NPI n''a que des chiffres');
 

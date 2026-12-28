@@ -194,7 +194,7 @@ function Record({ visitId }: { visitId: string }) {
             {v.identity_pending && (canTriage || canTreat) && <Link to={identityPath(v.id)} className={OUTLINE}>Compléter l’identité</Link>}
           </div>
         )}
-        {!panel && v.status !== 'WAITING' && !v.identity_pending && <IssueDocumentLink patientId={patient.id} urgence={v.id} venue={v.encounter_id} />}
+        {!panel && v.status !== 'WAITING' && !v.identity_pending && <IssueDocumentLink patientId={patient.id} consultation={consultation?.id} venue={v.encounter_id} />}
         {!panel && allowed.death && (
           <Button variant="outline" disabled={opening} onClick={() => open('death')}>Corriger un décès déclaré par erreur…</Button>
         )}

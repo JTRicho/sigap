@@ -4515,14 +4515,14 @@ isOneToOne: false
                   ]
                 },"medical_documents": {
                   Row: {
-                    "admission_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string,"consultation_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"document_number": string,"emergency_visit_id": string | null,"encounter_id": string | null,"extends_document_id": string | null,"facility_id": string,"id": string,"kind": string,"organization_id": string,"patient_id": string,"replaces_id": string | null,"rest_from": string | null,"rest_until": string | null,"signed_at": string,"signed_by": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "admission_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string,"consultation_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"document_number": string,"encounter_id": string | null,"extends_document_id": string | null,"facility_id": string,"id": string,"kind": string,"organization_id": string,"patient_id": string,"replaces_id": string | null,"rest_from": string | null,"rest_until": string | null,"signed_at": string,"signed_by": string,"status": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id": string,"consultation_id"?: string | null,"content": NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"document_number": string,"emergency_visit_id"?: string | null,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id": string,"id"?: string,"kind": string,"organization_id": string,"patient_id": string,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id": string,"consultation_id"?: string | null,"content": NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"document_number": string,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id": string,"id"?: string,"kind": string,"organization_id": string,"patient_id": string,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string,"consultation_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"document_number"?: string,"emergency_visit_id"?: string | null,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id"?: string,"id"?: string,"kind"?: string,"organization_id"?: string,"patient_id"?: string,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string,"consultation_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"document_number"?: string,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id"?: string,"id"?: string,"kind"?: string,"organization_id"?: string,"patient_id"?: string,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -4542,12 +4542,6 @@ isOneToOne: false
       columns: ["consultation_id"]
 isOneToOne: false
       referencedRelation: "consultations"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "medical_documents_emergency_visit_id_fkey"
-      columns: ["emergency_visit_id"]
-isOneToOne: false
-      referencedRelation: "emergency_visits"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "medical_documents_encounter_id_fkey"
@@ -9619,7 +9613,6 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "document_number": string,
-"emergency_visit_id": string | null,
 "encounter_id": string | null,
 "extends_document_id": string | null,
 "facility_id": string,
@@ -11973,7 +11966,7 @@ isOneToOne: false
 { Args: { "p_patient_id": string }; Returns: boolean
                            },
 "issue_medical_document":
-{ Args: { "p_admission_id"?: string,"p_body"?: string,"p_care_from"?: string,"p_care_to"?: string,"p_confirm_long"?: boolean,"p_consultation_id"?: string,"p_diagnosis"?: string,"p_diagnosis_requested"?: boolean,"p_died_at"?: string,"p_emergency_visit_id"?: string,"p_encounter_id"?: string,"p_examined_at"?: string,"p_extends_id"?: string,"p_kind": string,"p_legal_obstacle"?: boolean,"p_patient_id": string,"p_preview"?: boolean,"p_replace_reason"?: string,"p_replaces_id"?: string,"p_request_id": string,"p_rest_days"?: number,"p_rest_from"?: string }; Returns: {
+{ Args: { "p_admission_id"?: string,"p_body"?: string,"p_care_from"?: string,"p_care_to"?: string,"p_confirm_long"?: boolean,"p_consultation_id"?: string,"p_diagnosis"?: string,"p_diagnosis_requested"?: boolean,"p_died_at"?: string,"p_encounter_id"?: string,"p_examined_at"?: string,"p_extends_id"?: string,"p_kind": string,"p_legal_obstacle"?: boolean,"p_patient_id": string,"p_preview"?: boolean,"p_replace_reason"?: string,"p_replaces_id"?: string,"p_request_id": string,"p_rest_days"?: number,"p_rest_from"?: string,"p_still_present"?: boolean }; Returns: {
               "admission_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
@@ -11984,7 +11977,6 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "document_number": string,
-"emergency_visit_id": string | null,
 "encounter_id": string | null,
 "extends_document_id": string | null,
 "facility_id": string,

@@ -16,7 +16,7 @@ export const PRINT_LABELS: Record<PrintKind, string> = { ORIGINAL: 'Original', R
 
 export const documentPath = (id: string) => `/documents/${id}`
 /** origin : l'examen, le séjour ou la venue d'où l'on part, déjà choisi dans le formulaire. */
-export function newDocumentPath(patientId: string, origin: { consultation?: string; sejour?: string; urgence?: string; venue?: string; remplace?: string } = {}) {
+export function newDocumentPath(patientId: string, origin: { consultation?: string; sejour?: string; venue?: string; remplace?: string } = {}) {
   const query = new URLSearchParams(Object.entries(origin).filter(([, v]) => v)).toString()
   return `/patients/${patientId}/documents/nouveau${query ? `?${query}` : ''}`
 }
@@ -27,6 +27,9 @@ export const timeOf = (timestamp: string) => formatFullDayTime(timestamp).split(
 export const dayAndTime = (timestamp: string) => `${formatTimestampDate(timestamp)} à ${timeOf(timestamp)}`
 /** Ouvert le jour même : le signataire peut encore refaire une feuille ratée. */
 export const isToday = (timestamp: string) => todayIso(new Date(timestamp)) === todayIso()
+
+/** Moins de 15 minutes : la feuille vient de sortir. */
+export const isRecent = (timestamp: string) => Date.now() - Date.parse(timestamp) < 15 * 60_000
 
 /** Accord au féminin selon le sexe noté : « e », rien, ou « (e) ». */
 export const feminine = (gender: string) => (gender === 'F' ? 'e' : gender === 'M' ? '' : '(e)')

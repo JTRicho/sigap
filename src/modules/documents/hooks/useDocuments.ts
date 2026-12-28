@@ -5,7 +5,7 @@ const KEY = ['documents'] as const
 
 /** Faits relus à chaque ouverture du formulaire : une venue ou un séjour a pu changer. */
 export function useDocumentSources(patientId: string) {
-  return useQuery({ queryKey: [...KEY, 'sources', patientId], queryFn: () => service.getDocumentSources(patientId), enabled: patientId !== '', staleTime: 0, refetchOnWindowFocus: false })
+  return useQuery({ queryKey: [...KEY, 'sources', patientId], queryFn: () => service.getDocumentSources(patientId), enabled: patientId !== '', staleTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false })
 }
 
 export function useDocument(id: string) {

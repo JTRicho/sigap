@@ -29,7 +29,7 @@ export async function getDocument(id: string): Promise<DocumentDetail | null> {
   const [doc, prints, next] = await Promise.all([
     db.from('medical_documents').select('*').eq('id', id).maybeSingle(),
     db.from('medical_document_prints')
-      .select('id, kind, printed_at, printer:profiles!medical_document_prints_printed_by_fkey(display_name)')
+      .select('id, kind, printed_at, printed_by, printer:profiles!medical_document_prints_printed_by_fkey(display_name)')
       .eq('document_id', id).order('printed_at'),
     db.from('medical_documents').select('id, document_number').eq('replaces_id', id).maybeSingle(),
   ])
@@ -53,7 +53,7 @@ export async function cancelDocument({ id, reason }: { id: string; reason: strin
 export async function recordPrint({ id, spoiled }: { id: string; spoiled: boolean }): Promise<DocumentPrint> {
   const { data, error } = await getSupabase().rpc('record_document_print', { p_document_id: id, p_spoiled: spoiled })
   if (error) throw toServiceError(error)
-  return { id: data.id, kind: data.kind as DocumentPrint['kind'], printed_at: data.printed_at, printedByName: null }
+  return { id: data.id, kind: data.kind as DocumentPrint['kind'], printed_at: data.printed_at, printed_by: data.printed_by, printedByName: null }
 }
 
 export async function listPatientDocuments(patientId: string): Promise<PatientDocumentRow[]> {
