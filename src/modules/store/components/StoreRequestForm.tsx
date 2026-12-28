@@ -10,14 +10,14 @@ import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { fold, numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
-import { useAvailability, useServices, useSubmitRequest } from '../hooks/useStore'
-import type { AvailabilityRow, Destination, Priority } from '../types'
+import { useAvailability, usePharmacyNeeds, useServices, useSubmitRequest } from '../hooks/useStore'
+import type { AvailabilityRow, Destination, PharmacyNeed, Priority } from '../types'
 import { requestLineIssue, type RequestLineDraft } from './storeChecks'
 
 let counter = 0
-function newLine(): RequestLineDraft {
+function newLine(values: Partial<RequestLineDraft> = {}): RequestLineDraft {
   counter += 1
-  return { key: `m${counter}`, itemId: '', free: false, description: '', unitLabel: '', quantity: '', note: '' }
+  return { key: `m${counter}`, itemId: '', free: false, description: '', unitLabel: '', quantity: '', note: '', ...values }
 }
 const isBlank = (l: RequestLineDraft) => !l.itemId && !l.description.trim() && !l.quantity.trim() && !l.note.trim()
 
@@ -68,6 +68,24 @@ function LineFields({ line, items, allowFree, onChange }: {
   )
 }
 
+/** Produits de la pharmacie sous leur stock minimum : une proposition à ajuster. */
+function PharmacySuggestions({ needs, onAdd }: { needs: PharmacyNeed[]; onAdd: () => void }) {
+  if (needs.length === 0) return null
+  const many = needs.length > 1
+  return (
+    <div className="space-y-2 rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
+      <p><strong>{many ? `${needs.length} produits sont` : 'Un produit est'} sous le stock minimum de la pharmacie</strong> et pas encore demandé{many && 's'} en quantité suffisante :</p>
+      <ul className="list-disc pl-5 text-xs text-slate-700">
+        {needs.slice(0, 8).map((n) => (
+          <li key={n.item_id}>{n.name} : {formatQty(n.quantity_available, n.unit_label)} à la pharmacie pour un minimum de {n.minimum_stock}, à demander : {formatQty(n.suggested_quantity, n.unit_label)}</li>
+        ))}
+        {needs.length > 8 && <li>et {needs.length - 8} autres</li>}
+      </ul>
+      <Button variant="outline" icon="plus" onClick={onAdd}>{many ? 'Ajouter ces produits' : 'Ajouter ce produit'}</Button>
+    </div>
+  )
+}
+
 /** Demande au magasin, sans son cadre : fournitures d'un service, ou réassort de la pharmacie. */
 export function StoreRequestForm({ destination }: { destination: Destination }) {
   const { user } = useAuth()
@@ -76,6 +94,7 @@ export function StoreRequestForm({ destination }: { destination: Destination }) 
   const pharmacy = destination === 'PHARMACY'
   const items = useAvailability(facilityId, destination)
   const services = useServices(facilityId, !pharmacy)
+  const needs = usePharmacyNeeds(facilityId, pharmacy)
   const submit = useSubmitRequest()
   const inFlight = useRef(false)
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
@@ -86,6 +105,7 @@ export function StoreRequestForm({ destination }: { destination: Destination }) 
   const [error, setError] = useState<string | null>(null)
   const list = items.data ?? []
   const busy = submit.isPending
+  const suggested = (needs.data ?? []).filter((n) => n.suggested_quantity > 0 && list.some((i) => i.item_id === n.item_id) && !lines.some((l) => l.itemId === n.item_id))
   const issueOf = (l: RequestLineDraft) => requestLineIssue(l, lines.filter((x) => x.key !== l.key), list)
 
   function edited() {
@@ -131,6 +151,13 @@ export function StoreRequestForm({ destination }: { destination: Destination }) 
       </div>
       <TextAreaField label="Pourquoi cette demande" rows={2} maxLength={500} value={reason} disabled={busy}
         placeholder="ex. réapprovisionnement du mois" onChange={(e) => setReason(e.target.value)} />
+      {!busy && (
+        <PharmacySuggestions needs={suggested} onAdd={() => {
+          edited()
+          setLines((all) => [...all.filter((l) => !isBlank(l)), ...suggested.map((n) => newLine({ itemId: n.item_id, quantity: String(n.suggested_quantity) }))].slice(0, 50))
+        }} />
+      )}
+      {needs.isError && <p className="text-xs text-slate-600">Les produits sous leur stock minimum n’ont pas pu être lus : ajoutez-les à la main.</p>}
       <fieldset disabled={busy} aria-label="Articles demandés" className="min-w-0">
         <EntryList entries={lines} onChange={(next) => { edited(); setLines(next) }} create={newLine} startOpen confirmOnEnter max={50} noun="article"
           confirmLabel="Ajouter à la demande" problemOf={issueOf}

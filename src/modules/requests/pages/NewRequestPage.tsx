@@ -14,7 +14,7 @@ function TypeForm({ type, prefill }: { type: RequestType; prefill?: PurchasePref
   if (type === 'fournitures') return <StoreRequestForm destination="SERVICE" />
   if (type === 'reassort') return <StoreRequestForm destination="PHARMACY" />
   if (type === 'consommables') return <PharmacyRequestForm existing={null} />
-  return <PurchaseRequestForm kind={type === 'sante' || type === 'achat-medical' ? 'HEALTH' : 'GENERAL'} existing={null}
+  return <PurchaseRequestForm kind={type === 'achat-medical' ? 'HEALTH' : 'GENERAL'} existing={null}
     category={type === 'achat-non-medical' ? false : type === 'achat-equipement-medical' ? true : undefined}
     prefill={type === 'achat-non-medical' || type === 'achat-equipement-medical' ? prefill : undefined} />
 }

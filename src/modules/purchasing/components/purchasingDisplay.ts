@@ -36,8 +36,14 @@ const OPINION_LABELS: Record<string, string> = {
   UNFAVORABLE: 'Avis défavorable',
 }
 
-/** Un avis sur la demande, ou une décision (celle du directeur, ou sur une commande qui dépasse). */
-export function decisionLabel(a: { capacity: string; decision: string; purchase_order_id: string | null }): string {
+const SIGNATURE_LABELS: Record<string, string> = {
+  APPROVED: 'Bon signé',
+  REFUSED: 'Signature refusée',
+}
+
+/** Un avis sur la demande, l'accord du directeur, ou la signature d'un bon de commande (tour 2 de la commande). */
+export function decisionLabel(a: { capacity: string; decision: string; purchase_order_id: string | null; round: number }): string {
+  if (a.purchase_order_id !== null && a.capacity === 'FINANCE' && a.round === 2) return SIGNATURE_LABELS[a.decision] ?? a.decision
   const advice = a.purchase_order_id === null && (a.capacity === 'MEDICAL' || a.capacity === 'FINANCE')
   return (advice ? OPINION_LABELS[a.decision] : undefined) ?? DECISION_LABELS[a.decision] ?? a.decision
 }

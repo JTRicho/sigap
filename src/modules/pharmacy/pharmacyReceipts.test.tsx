@@ -9,7 +9,7 @@ import { ServiceError } from '@/core/data/serviceError'
 import { todayIso } from '@/core/format/dates'
 import { addDays, checkReceiptLines, parseExpiry, parseManufacturing, type ReceiptLineDraft } from './components/pharmacyChecks'
 import * as ordersService from '@/modules/purchasing/services/ordersService'
-import type { OrderDetail, OrderItem, PurchaseOrder } from '@/modules/purchasing/types'
+import type { PurchaseOrder } from '@/modules/purchasing/types'
 import * as pharmacyService from './services/pharmacyService'
 import type { BatchRow, ProductRow, Receipt, ReceiptLine, SupplierWithApprovers } from './types'
 
@@ -21,13 +21,13 @@ vi.mock('./services/pharmacyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/pharmacyService')>()
   return {
     ...original,
-    listProducts: vi.fn(), listSuppliers: vi.fn(), listReceipts: vi.fn(), getReceipt: vi.fn(), listFacilityBatches: vi.fn(), recordReceipt: vi.fn(), receiveOrder: vi.fn(), cancelReceipt: vi.fn(),
+    listProducts: vi.fn(), listSuppliers: vi.fn(), listReceipts: vi.fn(), getReceipt: vi.fn(), listFacilityBatches: vi.fn(), recordReceipt: vi.fn(), cancelReceipt: vi.fn(),
   }
 })
 
 vi.mock('@/modules/purchasing/services/ordersService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/purchasing/services/ordersService')>()
-  return { ...original, listOpenOrders: vi.fn(), getOrder: vi.fn() }
+  return { ...original, listOpenOrders: vi.fn() }
 })
 
 const auth = vi.mocked(authService)
@@ -116,24 +116,13 @@ beforeEach(() => {
   service.recordReceipt.mockResolvedValue(receipt({ id: 'r-new' }))
   service.cancelReceipt.mockResolvedValue(undefined)
   service.listFacilityBatches.mockResolvedValue(BATCHES)
-  service.receiveOrder.mockResolvedValue(receipt({ id: 'r-order' }))
   orders.listOpenOrders.mockResolvedValue([])
-  orders.getOrder.mockResolvedValue(ORDER)
 })
 
 const BC = {
   id: 'bc1', order_number: 'BC-2026-000004', kind: 'HEALTH', status: 'ISSUED', delivery: 'NONE', correctable: false, supplier_id: 's1',
   supplier_name: 'Grossiste Démo', order_date: TODAY, expected_on: null, ordered_by: 'u-ach',
 } as PurchaseOrder
-const ORDER = {
-  order: BC,
-  items: [
-    { id: 'oi1', product_id: 'p-amox', description: 'Amoxicilline 500 mg', unit_label: 'boîte', units_per_unit: 100, quantity: 10, line_subtotal: 45000, line_tax: 0, units_received: 200, units_left: 800 },
-    { id: 'oi2', product_id: 'p-cef', description: 'Ceftriaxone 1 g', unit_label: 'flacon', units_per_unit: 1, quantity: 20, line_subtotal: 20000, line_tax: 0, units_received: 20, units_left: 0 },
-  ] as OrderItem[],
-  approvals: [], receipts: [], supplier: null, facility: null, quote: null,
-} as OrderDetail
-
 const DRAFT: ReceiptLineDraft = {
   key: 'a', productId: 'p-amox', batchNumber: 'L1', expiry: '11/2030', manufactured: '', quantity: '5', inPacks: true, cost: '4500', quarantine: false,
 }
@@ -307,127 +296,22 @@ describe('réceptions', () => {
   })
 })
 
-describe('réception d’une commande des achats', () => {
-  it('prévient qu’une commande est attendue chez ce fournisseur', async () => {
+describe('commandes des achats', () => {
+  it('prévient qu’une commande de ce fournisseur arrive au magasin', async () => {
     loginAs(PHARMACIEN)
     orders.listOpenOrders.mockResolvedValue([BC])
     renderAt('/pharmacie/receptions/nouvelle')
-    expect(await screen.findByLabelText('Fournisseur (agréé)')).toBeInTheDocument()
-    expect(screen.queryByText(/commande est attendue/)).not.toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Fournisseur (agréé)'), 's1')
-    await userEvent.click(await screen.findByRole('link', { name: 'Recevoir la commande BC-2026-000004' }))
-    expect(await screen.findByText(/Livraison de la commande/)).toBeInTheDocument()
+    await userEvent.selectOptions(await screen.findByLabelText('Fournisseur (agréé)'), 's1')
+    expect(await screen.findByText(/Une commande est attendue chez ce fournisseur \(BC-2026-000004\)/)).toHaveTextContent('se livre au magasin')
+    expect(screen.queryByRole('link', { name: /BC-2026-000004/ })).not.toBeInTheDocument()
   })
 
-  it('part de ce qui reste, montre le prix repris et refuse plus que la commande', async () => {
+  it('les commandes attendues figurent au-dessus des réceptions, sans pouvoir être reçues ici', async () => {
     loginAs(PHARMACIEN)
-    const router = renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
-    const l1 = await screen.findByRole('group', { name: 'Ligne 1' })
-    expect(screen.queryByRole('group', { name: 'Ligne 2' })).not.toBeInTheDocument()
-    expect(l1).toHaveTextContent('Reste à recevoir : 8 × boîte')
-    expect(l1).toHaveTextContent(/4\s500 FCFA pour 1 boîte/)
-    await userEvent.type(screen.getByLabelText('N° de facture'), 'FA-9')
-    await userEvent.type(within(l1).getByLabelText('N° de lot'), 'AMX-9')
-    await userEvent.type(within(l1).getByLabelText('Péremption'), '11/2030')
-    await userEvent.type(within(l1).getByLabelText('Quantité (boîte)'), '9')
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la réception' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('unités gratuites')
-    await userEvent.clear(within(l1).getByLabelText('Quantité (boîte)'))
-    await userEvent.type(within(l1).getByLabelText('Quantité (boîte)'), '8')
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la réception' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Oui, enregistrer la réception' }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/pharmacie/receptions/r-order'))
-    expect(service.receiveOrder.mock.calls[0][0]).toBe('bc1')
-    expect(service.receiveOrder.mock.calls[0][1]).toMatchObject({ invoiceNumber: 'FA-9', lines: [{ productId: 'p-amox', quantity: 8, inPacks: true, cost: null }] })
-    expect(service.recordReceipt).not.toHaveBeenCalled()
-  })
-
-  it('une ligne validée se replie et ouvre la suivante à compléter ; un lot de trop est dit sur la ligne', async () => {
-    loginAs(PHARMACIEN)
-    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
-    await screen.findByRole('group', { name: 'Ligne 1' })
-    await userEvent.click(screen.getByRole('button', { name: /^Ajouter un autre lot/ }))
-    const l1 = screen.getByRole('group', { name: 'Ligne 1' })
-    await userEvent.type(within(l1).getByLabelText('N° de lot'), 'A1')
-    await userEvent.type(within(l1).getByLabelText('Péremption'), '11/2030')
-    await userEvent.type(within(l1).getByLabelText('Quantité (boîte)'), '6{Enter}')
-    expect(screen.queryByRole('group', { name: 'Ligne 1' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Produits reçus' })).toHaveTextContent('lot A1, périme le 30/11/2030, 600 gélules')
-    const l2 = screen.getByRole('group', { name: 'Ligne 2' })
-    expect(within(l2).getByLabelText('N° de lot')).toHaveFocus()
-    await userEvent.type(within(l2).getByLabelText('N° de lot'), 'A2')
-    await userEvent.type(within(l2).getByLabelText('Péremption'), '11/2030')
-    await userEvent.type(within(l2).getByLabelText('Quantité (boîte)'), '3')
-    await userEvent.click(screen.getByRole('button', { name: 'Valider la ligne' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Tous lots ensemble, il reste 8 × boîte à recevoir')
-    await userEvent.click(screen.getByRole('button', { name: 'Retirer la ligne 2' }))
-    // La ligne 1 redevient bonne : elle reste repliée.
-    expect(screen.queryByRole('group', { name: 'Ligne 1' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Retirer/ })).not.toBeInTheDocument()
-  })
-
-  it('conditionnement changé depuis la commande : on compte en unités', async () => {
-    loginAs(PHARMACIEN)
-    service.listProducts.mockResolvedValue([product({ units_per_purchase_unit: 50 })])
-    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
-    const l1 = await screen.findByRole('group', { name: 'Ligne 1' })
-    expect(l1).toHaveTextContent('Le conditionnement a changé')
-    expect(within(l1).queryByLabelText('Compté en')).not.toBeInTheDocument()
-    await userEvent.type(within(l1).getByLabelText('Quantité (gélule)'), '150')
-    expect(l1).toHaveTextContent('Entre en stock : 150 gélules')
-  })
-
-  it('un second lot du même produit se compte aussi en boîtes', async () => {
-    loginAs(PHARMACIEN)
-    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
-    await userEvent.click(await screen.findByRole('button', { name: /^Ajouter un autre lot/ }))
-    const l2 = screen.getByRole('group', { name: 'Ligne 2' })
-    expect(within(l2).getByLabelText('Produit')).toHaveValue('p-amox')
-    expect(within(l2).getByLabelText('Compté en')).toHaveValue('packs')
-    await userEvent.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
-    const l3 = screen.getByRole('group', { name: 'Ligne 3' })
-    await userEvent.selectOptions(within(l3).getByLabelText('Produit'), 'p-amox')
-    expect(within(l3).getByLabelText('Compté en')).toHaveValue('packs')
-  })
-
-  it('une panne pendant l’envoi garde la saisie, même si les relectures échouent', async () => {
-    loginAs(PHARMACIEN)
-    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
-    const l1 = await screen.findByRole('group', { name: 'Ligne 1' })
-    await userEvent.type(screen.getByLabelText('N° de facture'), 'FA-9')
-    await userEvent.type(within(l1).getByLabelText('N° de lot'), 'AMX-9')
-    await userEvent.type(within(l1).getByLabelText('Péremption'), '11/2030')
-    await userEvent.type(within(l1).getByLabelText('Quantité (boîte)'), '8')
-    const down = new ServiceError('Panne')
-    service.receiveOrder.mockRejectedValue(down)
-    service.listProducts.mockRejectedValue(down)
-    service.listFacilityBatches.mockRejectedValue(down)
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la réception' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Oui, enregistrer la réception' }))
-    // Les relectures sont retentées une fois après 1 s : c'est aussi l'attente par défaut, trop juste.
-    expect(await screen.findByText(/L’envoi est peut-être passé/, {}, { timeout: 4000 })).toBeInTheDocument()
-    expect(screen.getByLabelText('N° de facture')).toHaveValue('FA-9')
-  })
-
-  it('un produit commandé puis suspendu est nommé sur sa ligne', async () => {
-    loginAs(PHARMACIEN)
-    service.listProducts.mockResolvedValue([product({ status: 'SUSPENDED' })])
-    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
-    expect(await screen.findByRole('group', { name: 'Ligne 1' })).toHaveTextContent('ne peut pas être reçu')
-  })
-
-  it('celui qui a commandé ne reçoit pas', async () => {
-    loginAs({ ...PHARMACIEN, userId: 'u-ach' })
-    renderAt('/pharmacie/receptions/nouvelle?commande=bc1')
-    expect(await screen.findByRole('alert')).toHaveTextContent('une autre personne enregistre la livraison')
-  })
-
-  it('les commandes attendues figurent au-dessus des réceptions', async () => {
-    loginAs(PHARMACIEN)
-    orders.listOpenOrders.mockResolvedValue([BC, { ...BC, id: 'bc2', order_number: 'BC-2026-000005', status: 'TO_APPROVE' }])
+    orders.listOpenOrders.mockResolvedValue([BC, { ...BC, id: 'bc2', order_number: 'BC-2026-000005', status: 'TO_SIGN' }])
     renderAt('/pharmacie/receptions')
-    expect(await screen.findByRole('link', { name: 'Recevoir la commande BC-2026-000004' })).toHaveAttribute('href', '/pharmacie/receptions/nouvelle?commande=bc1')
+    expect(await screen.findByText(/BC-2026-000004/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /BC-2026-000004|livraison/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/BC-2026-000005/)).not.toBeInTheDocument()
   })
 })

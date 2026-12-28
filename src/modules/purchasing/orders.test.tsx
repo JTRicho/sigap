@@ -8,7 +8,7 @@ import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import { todayIso } from '@/core/format/dates'
 import {
-  awaitsDelivery, checkOrderLines, checkReceivedLines, isLate, orderTotals, parseRate, taxOf, usableSupplier, whyReasonNeeded, type OrderLineDraft,
+  awaitsDelivery, checkOrderLines, isLate, orderTotals, parseRate, taxOf, usableSupplier, whyReasonNeeded, type OrderLineDraft,
 } from './components/orderChecks'
 import * as invoicesService from './services/invoicesService'
 import * as ordersService from './services/ordersService'
@@ -28,8 +28,8 @@ vi.mock('./services/ordersService', async (importOriginal) => {
   return {
     ...original,
     listQuotes: vi.fn(), recordQuote: vi.fn(), withdrawQuote: vi.fn(), listOpenOrders: vi.fn(), listOrders: vi.fn(), listRequestOrders: vi.fn(),
-    getOrder: vi.fn(), getBudget: vi.fn(), createOrder: vi.fn(), decideOrder: vi.fn(), endOrder: vi.fn(), reopenOrder: vi.fn(),
-    listDeliveries: vi.fn(), listRecentReceipts: vi.fn(), receiveOrder: vi.fn(), cancelReceipt: vi.fn(),
+    getOrder: vi.fn(), getBudget: vi.fn(), createOrder: vi.fn(), decideOrder: vi.fn(), signOrder: vi.fn(), endOrder: vi.fn(), reopenOrder: vi.fn(),
+    listDeliveries: vi.fn(), listRecentReceipts: vi.fn(), cancelReceipt: vi.fn(),
   }
 })
 vi.mock('./services/invoicesService', async (importOriginal) => {
@@ -42,8 +42,10 @@ const requests = vi.mocked(purchasingService)
 const service = vi.mocked(ordersService)
 
 const BASE = { roleLabels: [], facilityId: 'f1', facilityName: 'Clinique Sainte Léonie — Cotonou' }
-const ACCUEIL: UserContext = { ...BASE, userId: 'u-acc', displayName: 'Awa', permissions: ['purchasing.request', 'purchasing.receive'] }
-const FINANCES: UserContext = { ...BASE, userId: 'u-fin', displayName: 'Paul', permissions: ['purchasing.view', 'purchasing.approve'] }
+const ACCUEIL: UserContext = { ...BASE, userId: 'u-acc', displayName: 'Awa', permissions: ['purchasing.request'] }
+const MAGASINIER: UserContext = { ...BASE, userId: 'u-mag', displayName: 'Firmin', permissions: ['store.view', 'store.receive', 'purchasing.request'] }
+const FINANCES: UserContext = { ...BASE, userId: 'u-fin', displayName: 'Paul', permissions: ['purchasing.view', 'purchasing.approve', 'purchasing.sign_order'] }
+const DIRECTEUR: UserContext = { ...BASE, userId: 'u-dir', displayName: 'Mme Dossou', permissions: ['purchasing.view', 'purchasing.approve_high'] }
 const ACHETEUR: UserContext = {
   ...BASE, userId: 'u-ach', displayName: 'Nadège', permissions: ['purchasing.view', 'purchasing.order', 'purchasing.manage_suppliers'],
 }
@@ -70,7 +72,7 @@ function order(over: Partial<PurchaseOrder> = {}): PurchaseOrder {
     subtotal: 200000, tax_amount: 36000, delivery_fee: 0, total_amount: 236000, status: 'ISSUED', approval_amount: null, ordered_by: 'u-ach',
     ordered_at: '2026-12-20T09:00:00Z', issued_at: '2026-12-20T09:00:00Z', ended_at: null, end_reason: null, reopened_at: null, reopen_reason: null, updated_at: 'v1',
     ordered_by_name: 'Nadège', requested_by_name: 'Awa', ended_by_name: null, reopened_by_name: null, request_number: 'DA-2026-000001',
-    request_reason: 'Imprimante en panne', request_total: 236000, approval_threshold: 500000, medical: false, missing: [], can_decide: false, delivery: 'NONE',
+    request_reason: 'Imprimante en panne', request_total: 236000, approval_threshold: 500000, medical: false, missing: [], can_decide: false, can_sign: false, signed_by: 'u-fin', signed_at: '2026-12-20T10:00:00Z', signed_by_name: 'Paul', delivery: 'NONE',
     correctable: false, ...over,
   } as PurchaseOrder
 }
@@ -78,7 +80,7 @@ function order(over: Partial<PurchaseOrder> = {}): PurchaseOrder {
 function orderItem(over: Partial<OrderItem> = {}): OrderItem {
   return {
     id: 'oi1', description: 'Imprimante laser', unit_label: 'pièce', units_per_unit: 1, quantity: 1, unit_price: 200000, tax_rate: 18,
-    line_subtotal: 200000, line_tax: 36000, estimated_unit_price: 200000, units_received: 0, units_left: 1, product_id: null, asked_notes: null, ...over,
+    line_subtotal: 200000, line_tax: 36000, estimated_unit_price: 200000, units_received: 0, units_left: 1, product_id: null, store_item_id: null, asked_notes: null, ...over,
   } as OrderItem
 }
 
@@ -152,11 +154,11 @@ beforeEach(() => {
   service.getBudget.mockResolvedValue({ committed: 0, authorized: 259600 })
   service.createOrder.mockResolvedValue(order({ id: 'o-new' }))
   service.decideOrder.mockResolvedValue(order())
+  service.signOrder.mockResolvedValue(order())
   service.recordQuote.mockResolvedValue()
   service.withdrawQuote.mockResolvedValue()
   service.endOrder.mockResolvedValue()
   service.reopenOrder.mockResolvedValue()
-  service.receiveOrder.mockResolvedValue()
   service.cancelReceipt.mockResolvedValue()
   service.listDeliveries.mockResolvedValue([DELIVERY])
   service.listRecentReceipts.mockResolvedValue([RECEIPT])
@@ -206,13 +208,6 @@ describe('calculs et contrôles des commandes', () => {
     expect(awaitsDelivery(order({ status: 'CLOSED', correctable: true }))).toBe(true)
     expect(awaitsDelivery(order({ status: 'TO_APPROVE' }))).toBe(false)
   })
-  it('contrôle ce qui est livré', () => {
-    const items = DELIVERY.lines
-    expect(checkReceivedLines(items, {})).toMatch(/ce qui a été livré/)
-    expect(checkReceivedLines(items, { oi1: { received: '4', rejected: '', rejectReason: '' } })).toMatch(/il reste 3 × carton/)
-    expect(checkReceivedLines(items, { oi1: { received: '2', rejected: '1', rejectReason: '' } })).toMatch(/pourquoi/)
-    expect(checkReceivedLines(items, { oi1: { received: '3', rejected: '', rejectReason: '' } })).toBeNull()
-  })
 })
 
 describe('devis', () => {
@@ -254,7 +249,7 @@ describe('devis', () => {
     renderAt('/achats/demandes/r1')
     expect(await screen.findByRole('link', { name: 'BC-2026-000001' })).toHaveAttribute('href', '/achats/commandes/o1')
     expect(service.listQuotes).not.toHaveBeenCalled()
-    expect(screen.queryByRole('link', { name: 'Passer une commande' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Préparer une commande' })).not.toBeInTheDocument()
   })
 })
 
@@ -270,11 +265,11 @@ describe('passer une commande', () => {
     loginAs(ACHETEUR)
     const router = renderAt('/achats/demandes/r1/commander')
     const line = await fill('200000')
-    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la signature' }))
     expect(screen.getByRole('alert')).toHaveTextContent('indiquez la TVA')
     await userEvent.type(within(line).getByLabelText('TVA (%)'), '18')
     await userEvent.type(screen.getByLabelText(/^Frais de livraison/), '5000')
-    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la signature' }))
     await waitFor(() => expect(service.createOrder.mock.calls[0][0]).toMatchObject({
       requestId: 'r1', supplierId: 's1', deliveryFee: 5000, expectedTotal: 241000,
       lines: [{ requestItemId: 'i1', quantity: 1, unitPrice: 200000, taxRate: 18 }],
@@ -305,11 +300,11 @@ describe('passer une commande', () => {
     renderAt('/achats/demandes/r1/commander')
     const line = await fill('600000')
     await userEvent.type(within(line).getByLabelText('TVA (%)'), '0')
-    expect(screen.getByText(/devra être validée avant de partir/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la commande à valider' }))
+    expect(screen.getByText(/le directeur devra accepter ce dépassement/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer au directeur' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Écrivez pourquoi vous choisissez ce fournisseur')
     await userEvent.type(screen.getByLabelText('Pourquoi ce fournisseur'), 'Seul modèle compatible')
-    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la commande à valider' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer au directeur' }))
     await waitFor(() => expect(service.createOrder.mock.calls[0][0]).toMatchObject({ selectionReason: 'Seul modèle compatible', expectedTotal: 600000 }))
   })
 
@@ -319,13 +314,13 @@ describe('passer une commande', () => {
     renderAt('/achats/demandes/r1/commander')
     const line = await fill('200000')
     await userEvent.type(within(line).getByLabelText('TVA (%)'), '0')
-    const button = screen.getByRole('button', { name: 'Passer la commande' })
+    const button = screen.getByRole('button', { name: 'Envoyer à la signature' })
     await userEvent.click(button)
     await screen.findByText(/^Panne/)
     await userEvent.click(button)
     await screen.findByText('Refus')
     await userEvent.type(screen.getByLabelText(/^Message au fournisseur/), 'Merci')
-    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la signature' }))
     await waitFor(() => expect(service.createOrder).toHaveBeenCalledTimes(3))
     const ids = service.createOrder.mock.calls.map((c) => c[0].submissionId)
     expect(ids[1]).toBe(ids[0])
@@ -337,46 +332,86 @@ describe('passer une commande', () => {
     const d = requestDetail()
     requests.getRequest.mockResolvedValue({ ...d, approvals: [{ purchase_order_id: null, decision: 'APPROVED', decided_by: 'u-ach' } as never] })
     renderAt('/achats/demandes/r1/commander')
-    expect(await screen.findByRole('alert')).toHaveTextContent('une autre personne doit passer la commande')
+    expect(await screen.findByRole('alert')).toHaveTextContent('une autre personne doit préparer la commande')
   })
 })
 
 describe('commandes', () => {
-  it('le directeur financier arrive sur ce qu’il doit valider', async () => {
+  it('le directeur financier arrive sur ce qu’il doit signer', async () => {
     loginAs(FINANCES)
     service.listOrders.mockResolvedValue([
-      order({ id: 'o1', status: 'TO_APPROVE', approval_amount: 300000, missing: ['FINANCE', 'DIRECTION'], can_decide: true }),
+      order({ id: 'o1', status: 'TO_SIGN', can_sign: true }),
       order({ id: 'o2', order_number: 'BC-2026-000002', status: 'TO_APPROVE', approval_amount: 600000, missing: ['DIRECTION'] }),
     ])
     renderAt('/achats/commandes')
     expect(await screen.findByRole('link', { name: 'BC-2026-000001' })).toBeInTheDocument()
-    expect(screen.getByText('attend l’accord du directeur financier et celui du directeur')).toBeInTheDocument()
+    expect(screen.getByText('attend la signature du directeur financier')).toBeInTheDocument()
+    expect(screen.getByText('1 à signer')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'BC-2026-000002' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Toutes' }))
     expect(await screen.findByRole('link', { name: 'BC-2026-000002' })).toBeInTheDocument()
   })
 
-  it('il voit l’écart au prix estimé et décide', async () => {
+  it('le directeur financier signe le bon qu’il a lu, une seule fois', async () => {
     loginAs(FINANCES)
-    service.getOrder.mockResolvedValue(orderDetail({ status: 'TO_APPROVE', approval_amount: 600000, missing: ['FINANCE', 'DIRECTION'], can_decide: true, request_total: 400000 }))
+    service.getOrder.mockResolvedValue(orderDetail({ status: 'TO_SIGN', can_sign: true, signed_at: null, signed_by_name: null }))
+    renderAt('/achats/commandes/o1')
+    const form = await screen.findByRole('form', { name: 'Signature du bon de commande' })
+    expect(screen.getByText(/Ne la passez pas encore au fournisseur/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Bon de commande à imprimer' })).not.toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('radio', { name: /^Signer/ }))
+    await userEvent.dblClick(within(form).getByRole('button', { name: 'Signer le bon de commande' }))
+    await waitFor(() => expect(service.signOrder.mock.calls.map((c) => c[0])).toEqual([{ id: 'o1', decision: 'SIGNED', reason: '', expectedUpdatedAt: 'v1' }]))
+    expect(service.decideOrder).not.toHaveBeenCalled()
+  })
+
+  it('refuser de signer demande un motif', async () => {
+    loginAs(FINANCES)
+    service.getOrder.mockResolvedValue(orderDetail({ status: 'TO_SIGN', can_sign: true }))
+    renderAt('/achats/commandes/o1')
+    await userEvent.click(await screen.findByRole('radio', { name: /^Refuser/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer ma décision' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('motif du refus')
+    await userEvent.type(screen.getByLabelText('Motif du refus'), 'Pas de budget')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer ma décision' }))
+    await waitFor(() => expect(service.signOrder.mock.calls[0][0]).toMatchObject({ decision: 'REFUSED', reason: 'Pas de budget' }))
+  })
+
+  it('le directeur voit l’écart au prix estimé et décide du dépassement', async () => {
+    loginAs(DIRECTEUR)
+    service.getOrder.mockResolvedValue(orderDetail({ status: 'TO_APPROVE', approval_amount: 600000, missing: ['DIRECTION'], can_decide: true, request_total: 400000 }))
     renderAt('/achats/commandes/o1')
     expect(await screen.findByText(/estimé 200\s000 FCFA \(\+18 %\)/)).toBeInTheDocument()
     expect(screen.getByText(/\(\+50 %\)/)).toBeInTheDocument()
-    expect(screen.getByText('Il faudra encore l’accord du directeur.')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Bon de commande à imprimer' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('radio', { name: /^Refuser/ }))
+    expect(screen.getByText('Le directeur financier signera ensuite le bon de commande.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: /^Accepter/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer ma décision' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('motif du refus')
-    await userEvent.type(screen.getByLabelText('Motif du refus'), 'Trop cher')
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer ma décision' }))
-    await waitFor(() => expect(service.decideOrder.mock.calls[0][0]).toEqual({ id: 'o1', decision: 'REFUSED', reason: 'Trop cher', expectedUpdatedAt: 'v1' }))
+    await waitFor(() => expect(service.decideOrder.mock.calls[0][0]).toEqual({ id: 'o1', decision: 'APPROVED', reason: '', expectedUpdatedAt: 'v1' }))
+  })
+
+  it('le magasinier note la livraison au magasin', async () => {
+    loginAs(MAGASINIER)
+    service.getOrder.mockResolvedValue(orderDetail({}, {
+      receipts: [{ source: 'STORE', id: 'e1', number: 'BEM-1', received_on: '2026-12-22', received_by_name: 'Firmin', created_at: '', cancelled_at: null, cancel_reason: null, lines: [] }],
+    }))
+    renderAt('/achats/commandes/o1')
+    expect(await screen.findByRole('link', { name: 'Noter la livraison' })).toHaveAttribute('href', '/magasin/livraisons/o1')
+    expect(screen.getByRole('link', { name: 'BEM-1' })).toHaveAttribute('href', '/magasin/entrees/e1')
+  })
+
+  it('le demandeur ne note pas la livraison, même de matériel', async () => {
+    loginAs(ACCUEIL)
+    service.getOrder.mockResolvedValue(orderDetail({}, { items: [orderItem()] }))
+    renderAt('/achats/commandes/o1')
+    await screen.findByText('Imprimante laser')
+    expect(screen.queryByRole('link', { name: 'Noter la livraison' })).not.toBeInTheDocument()
   })
 
   it('l’acheteur arrête une commande reçue en partie, sans pouvoir la recevoir', async () => {
     loginAs(ACHETEUR)
     service.getOrder.mockResolvedValue(orderDetail({ delivery: 'PARTIAL' }, { items: [orderItem({ quantity: 3, units_received: 1, units_left: 2 })] }))
     renderAt('/achats/commandes/o1')
-    expect(await screen.findByText(/une autre personne notera la livraison/)).toBeInTheDocument()
+    expect(await screen.findByText(/le magasinier notera la livraison/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Noter la livraison' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Arrêter la commande…' }))
     await userEvent.type(screen.getByLabelText('Motif'), 'Rupture')
@@ -403,8 +438,9 @@ describe('commandes', () => {
     renderAt('/achats/commandes/o1/bon')
     expect(await screen.findByText('IFU : 3201')).toBeInTheDocument()
     expect(screen.getByText('IFU : 3202 · RCCM : RB/COT/1')).toBeInTheDocument()
-    expect(screen.getByText('Accueil, Cotonou')).toBeInTheDocument()
+    expect(screen.getByText('Magasin, Cotonou')).toBeInTheDocument()
     expect(screen.getByText(/écrire le numéro BC-2026-000001/)).toBeInTheDocument()
+    expect(screen.getByText(/Pour la clinique : Paul, accord donné le 20\/12\/2026/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Imprimer' }))
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
   })
@@ -454,7 +490,7 @@ describe('après les relectures', () => {
     service.listQuotes.mockRejectedValue(down)
     service.getBudget.mockRejectedValue(down)
     requests.listSuppliers.mockRejectedValue(down)
-    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la signature' }))
     // Le message attend la fin des relectures, réessayées une fois après une seconde : le délai par défaut (1 s) est trop juste.
     expect(await screen.findByText(/L’envoi est peut-être passé/, {}, { timeout: 4000 })).toBeInTheDocument()
     await waitFor(() => expect(service.listQuotes.mock.calls.length).toBeGreaterThan(1))
@@ -470,10 +506,10 @@ describe('après les relectures', () => {
     await userEvent.type(screen.getByLabelText('TVA (%)'), '0')
     service.createOrder.mockRejectedValue(new ServiceError('Panne'))
     service.getBudget.mockResolvedValue({ authorized: 200000, committed: 200000 })
-    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la signature' }))
     await screen.findByText(/L’envoi est peut-être passé/)
-    expect(screen.queryByText(/devra être validée/)).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Passer la commande' }))
+    expect(screen.queryByText(/devra accepter ce dépassement/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer à la signature' }))
     await waitFor(() => expect(service.createOrder).toHaveBeenCalledTimes(2))
     expect(service.createOrder.mock.calls[1][0].submissionId).toBe(service.createOrder.mock.calls[0][0].submissionId)
   })
@@ -486,14 +522,14 @@ describe('après les relectures', () => {
     expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
   })
 
-  it('l’onglet signale les commandes à valider, et l’écran dit qu’il n’y a pas de devis', async () => {
-    loginAs(FINANCES)
-    const o = { status: 'TO_APPROVE', approval_amount: 600000, missing: ['FINANCE', 'DIRECTION'] as const, can_decide: true }
+  it('l’onglet signale les dépassements à accepter, et l’écran dit qu’il n’y a pas de devis', async () => {
+    loginAs(DIRECTEUR)
+    const o = { status: 'TO_APPROVE', approval_amount: 600000, missing: ['DIRECTION'] as const, can_decide: true }
     service.listOrders.mockResolvedValue([order({ ...o, missing: [...o.missing] })])
     service.getOrder.mockResolvedValue(orderDetail({ ...o, missing: [...o.missing] }))
     service.listRequestOrders.mockResolvedValue([order(), order({ id: 'o9', order_number: 'BC-2026-000009' })])
     renderAt('/achats/commandes/o1')
-    expect(await screen.findByText('1 à valider')).toBeInTheDocument()
+    expect(await screen.findByText('1 à accepter')).toBeInTheDocument()
     expect(await screen.findByText('Aucun devis en cours.')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'BC-2026-000009' })).toBeInTheDocument()
   })
@@ -503,7 +539,7 @@ describe('après les relectures', () => {
     service.getOrder.mockResolvedValue(orderDetail({}, {
       items: [orderItem({ asked_notes: 'Recto verso' })],
       receipts: [{
-        id: 'br1', number: 'BR-1', received_on: '2026-12-22', received_by_name: 'Awa', created_at: '', cancelled_at: null, cancel_reason: null,
+        source: 'PURCHASE', id: 'br1', number: 'BR-1', received_on: '2026-12-22', received_by_name: 'Awa', created_at: '', cancelled_at: null, cancel_reason: null,
         lines: [{ description: 'Imprimante laser', unit_label: 'pièce', quantity_received: 0, quantity_rejected: 1, reject_reason: 'cassée' }],
       }],
     }))
@@ -515,23 +551,12 @@ describe('après les relectures', () => {
 })
 
 describe('livraisons', () => {
-  it('l’accueil voit ce qui est attendu, sans prix, et note la livraison', async () => {
-    loginAs(ACCUEIL)
-    const router = renderAt('/achats/livraisons')
-    const link = await screen.findByRole('link', { name: 'Noter la livraison de BC-2026-000001' })
+  it('le magasinier voit ce qui est attendu, sans prix, et part noter la livraison au magasin', async () => {
+    loginAs(MAGASINIER)
+    renderAt('/achats/livraisons')
+    expect(await screen.findByRole('link', { name: 'Noter la livraison de BC-2026-000001' })).toHaveAttribute('href', '/magasin/livraisons/o1')
     expect(screen.getByText(/Ramette : reste 3 × carton sur 5/)).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/FCFA/)
-    await userEvent.click(link)
-    const line = await screen.findByRole('group', { name: 'Ramette' })
-    expect(screen.queryByRole('group', { name: 'Stylo' })).not.toBeInTheDocument()
-    await userEvent.type(within(line).getByLabelText('Reçu en bon état'), '2')
-    await userEvent.type(within(line).getByLabelText('Refusé et rendu'), '1')
-    await userEvent.type(within(line).getByLabelText('Pourquoi refusé'), 'mouillé')
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la livraison' }))
-    await waitFor(() => expect(service.receiveOrder.mock.calls[0][0]).toMatchObject({
-      orderId: 'o1', lines: [{ orderItemId: 'oi1', received: 2, rejected: 1, rejectReason: 'mouillé' }],
-    }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/achats/livraisons'))
   })
 
   it('une réception mal saisie s’annule avec un motif', async () => {
@@ -541,12 +566,5 @@ describe('livraisons', () => {
     await userEvent.type(screen.getByLabelText('Pourquoi l’annuler'), 'Erreur')
     await userEvent.click(screen.getByRole('button', { name: 'Annuler la réception' }))
     await waitFor(() => expect(service.cancelReceipt.mock.calls[0][0]).toEqual({ id: 'br1', reason: 'Erreur' }))
-  })
-
-  it('une commande qui n’attend plus rien le dit', async () => {
-    loginAs(ACCUEIL)
-    service.listDeliveries.mockResolvedValue([])
-    renderAt('/achats/livraisons/o1')
-    expect(await screen.findByRole('alert')).toHaveTextContent('n’attend plus de livraison')
   })
 })

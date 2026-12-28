@@ -39,7 +39,7 @@ export function PurchaseOrderPrintPage() {
       {isPending ? <p className="text-slate-600">Chargement…</p>
         : isError ? <ErrorText>{error.message}</ErrorText>
           : correcting ? <p className="text-slate-700">Une réception annulée est à ressaisir : le bon s’imprimera ensuite, avec les bonnes quantités livrées.</p>
-          : !ready ? <p className="text-slate-700">Cette commande n’est pas passée au fournisseur (à valider, refusée ou annulée avant l’accord) : rien à imprimer.</p>
+          : !ready ? <p className="text-slate-700">Cette commande n’est pas passée au fournisseur (pas encore signée, refusée ou annulée avant la signature) : rien à imprimer.</p>
             : <OrderSheet detail={data} printedBy={user?.displayName ?? ''} at={dataUpdatedAt} />}
     </ModulePage>
   )
@@ -86,10 +86,10 @@ function OrderSheet({ detail, printedBy, at }: { detail: OrderDetail; printedBy:
         </div>
         <dl className="grid grid-cols-[auto_1fr] content-start gap-x-3 gap-y-0.5">
           <dt className="text-slate-600">Livraison souhaitée</dt><dd>{o.expected_on ? formatDate(o.expected_on) : 'dès que possible'}</dd>
-          <dt className="text-slate-600">Lieu de livraison</dt><dd>{o.kind === 'HEALTH' ? 'Pharmacie' : 'Accueil'}, {f?.address ?? f?.name ?? '—'}</dd>
+          <dt className="text-slate-600">Lieu de livraison</dt><dd>Magasin, {f?.address ?? f?.name ?? '—'}</dd>
           {quote && <><dt className="text-slate-600">Votre devis</dt><dd>{quote.quote_reference && `${quote.quote_reference}, `}du {formatDate(quote.quoted_on)}</dd></>}
           <dt className="text-slate-600">Paiement</dt><dd>{o.payment_days == null ? 'à convenir' : o.payment_days === 0 ? 'comptant' : `à ${paymentDaysLabel(o.payment_days)}`}</dd>
-          <dt className="text-slate-600">Commandé par</dt><dd>{o.ordered_by_name ?? '—'}</dd>
+          <dt className="text-slate-600">Préparé par</dt><dd>{o.ordered_by_name ?? '—'}</dd>
         </dl>
       </div>
       <table className="w-full text-left">
@@ -124,7 +124,7 @@ function OrderSheet({ detail, printedBy, at }: { detail: OrderDetail; printedBy:
       </dl>
       {o.notes && <p className="whitespace-pre-line">{o.notes}</p>}
       {!cancelled && <p>Merci d’écrire le numéro {o.order_number} sur le bon de livraison et sur la facture.</p>}
-      <p className="break-inside-avoid pt-2 pb-16 text-right">Pour la clinique : nom, signature et cachet</p>
+      <p className="break-inside-avoid pt-2 pb-16 text-right">{o.signed_at ? `Pour la clinique : ${o.signed_by_name ?? '—'}, accord donné le ${formatTimestampDate(o.signed_at)}. Signature et cachet` : 'Pour la clinique : nom, signature et cachet'}</p>
       <footer className="border-t border-slate-400 pt-2 text-xs text-slate-700">
         État de la commande au {formatFullDayTime(new Date(at).toISOString())}{printedBy && `, imprimé par ${printedBy}`}.
       </footer>

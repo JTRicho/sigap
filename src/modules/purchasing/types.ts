@@ -182,18 +182,6 @@ export interface HealthProduct {
   units_per_purchase_unit: number
 }
 
-/** Produit passé sous son stock minimum. Le générateur de types croit toutes les colonnes non nulles. */
-export interface PurchaseNeed {
-  product_id: string
-  name: string
-  unit_label: string
-  quantity_available: number
-  minimum_stock: number
-  quantity_expected: number
-  suggested_quantity: number
-  last_unit_cost: number | null
-}
-
 export interface ServiceOption {
   id: string
   name: string
@@ -250,6 +238,7 @@ export type DeliveryState = 'NONE' | 'PARTIAL' | 'COMPLETE'
 export interface PurchaseOrder extends OrderRow {
   ordered_by_name: string | null
   requested_by_name: string | null
+  signed_by_name: string | null
   ended_by_name: string | null
   reopened_by_name: string | null
   request_number: string
@@ -262,8 +251,10 @@ export interface PurchaseOrder extends OrderRow {
   approval_threshold: number
   /** Accords encore attendus (vide si la commande n'est pas à valider). */
   missing: Capacity[]
-  /** La personne connectée peut décider maintenant (calculé par la base). */
+  /** La personne connectée peut accepter ou refuser le dépassement (calculé par la base). */
   can_decide: boolean
+  /** La personne connectée peut signer le bon maintenant (calculé par la base). */
+  can_sign: boolean
   delivery: DeliveryState
   /** Soldée, mais une réception annulée depuis reste à ressaisir. */
   correctable: boolean
@@ -279,8 +270,9 @@ export interface OrderItem extends OrderItemRow {
   units_left: number
 }
 
-/** Réception d'une commande : bon BR, ou réception REC de la pharmacie. */
+/** Réception d'une commande : entrée au magasin, bon BR, ou réception de la pharmacie (avant le passage par le magasin). */
 export interface OrderReceipt {
+  source: 'STORE' | 'PURCHASE' | 'PHARMACY'
   id: string
   number: string
   received_on: string
@@ -291,7 +283,7 @@ export interface OrderReceipt {
   lines: ReceiptContent[]
 }
 
-/** Ce qu'une réception contient (achats hors pharmacie ; la pharmacie tient ses lots). */
+/** Ce qu'une réception contient (bon BR ; le magasin et la pharmacie tiennent leurs lots). */
 export interface ReceiptContent {
   description: string
   unit_label: string
@@ -322,7 +314,7 @@ export interface OrderDetail {
   quote: Pick<QuoteRow, 'quote_reference' | 'quoted_on'> | null
 }
 
-/** Quelles commandes afficher : à valider par moi, en cours, toutes sur une période. */
+/** Quelles commandes afficher : à accepter ou à signer par moi, en cours, toutes sur une période. */
 export type OrderView = 'TO_DECIDE' | 'OPEN' | 'ALL'
 
 export interface OrderLineInput {
@@ -346,7 +338,7 @@ export interface CreateOrderInput {
   submissionId: string
 }
 
-/** Livraison hors pharmacie attendue, sans les prix. */
+/** Livraison attendue de matériel ou d'articles hors stock, sans les prix (articles du magasin : voir le magasin). */
 export interface Delivery {
   order_id: string
   order_number: string
@@ -367,7 +359,7 @@ export interface DeliveryLine {
   quantity_left: number
 }
 
-/** Livraison hors pharmacie déjà notée, sans les prix. */
+/** Livraison de matériel déjà notée, sans les prix. */
 export interface RecentReceipt {
   receipt_id: string
   receipt_number: string
@@ -383,15 +375,6 @@ export interface RecentReceipt {
   cancel_reason: string | null
   can_cancel: boolean
   lines: ReceiptContent[]
-}
-
-export interface ReceiveOrderInput {
-  orderId: string
-  receivedOn: string
-  deliveryNoteNumber: string
-  notes: string
-  lines: { orderItemId: string; received: number; rejected: number; rejectReason: string }[]
-  submissionId: string
 }
 
 export type InvoiceRow = Tables['supplier_invoices']['Row']

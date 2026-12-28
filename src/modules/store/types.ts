@@ -15,6 +15,7 @@ export type StoreSupplier = Omit<Functions['store_suppliers']['Returns'][number]
 export type StockRow = Functions['store_stock']['Returns'][number]
 export type AvailabilityRow = Functions['store_availability']['Returns'][number]
 export type Receiver = Functions['store_receivers']['Returns'][number]
+export type PharmacyNeed = Functions['pharmacy_store_needs']['Returns'][number]
 export type HandoverLine = Functions['store_handover_lines']['Returns'][number]
 
 /** Pour qui sort l'article : un service (fournitures) ou la pharmacie (produits médicaux). */
@@ -51,6 +52,8 @@ export interface Receipt extends StoreReceiptRow {
   supplier_name: string | null
   received_by_name: string | null
   cancelled_by_name: string | null
+  /** Bon de commande livré, s'il y en a un. */
+  order_number: string | null
   line_count: number
 }
 
@@ -127,6 +130,45 @@ export interface ReceiptInput {
   notes: string
   lines: ReceiptLineInput[]
   requestId: string
+}
+
+/** Article d'une commande que le magasin attend. Sans fiche du magasin : matériel ou article hors stock, seulement compté. */
+export type DeliveryItem = Pick<Functions['store_deliveries']['Returns'][number],
+  'order_item_id' | 'description' | 'unit_label' | 'units_per_unit' | 'quantity_ordered' | 'units_received' | 'units_left' | 'packaging_changed'>
+  & { store_item_id: string | null; stock_unit: string | null }
+
+export interface StoreDelivery {
+  order_id: string
+  order_number: string
+  supplier_name: string
+  /** Produits de santé : lot et péremption obligatoires. */
+  health: boolean
+  medical: boolean
+  order_date: string
+  expected_on: string | null
+  requester_name: string
+  service_name: string | null
+  can_receive: boolean
+  items: DeliveryItem[]
+}
+
+/** Ce que la livraison a créé : une entrée en stock, un bon pour le matériel et les refus, ou les deux. */
+export interface NotedDelivery {
+  entryId: string | null
+  entryNumber: string | null
+  otherNumber: string | null
+}
+
+export interface ReceiveDeliveryInput {
+  orderId: string
+  invoiceNumber: string
+  deliveryNoteNumber: string
+  receivedOn: string
+  notes: string
+  submissionId: string
+  lines: {
+    orderItemId: string; quantity: number; inPacks: boolean; batchNumber: string | null; expiryDate: string | null; rejected: number; rejectReason: string
+  }[]
 }
 
 export interface SubmitInput {

@@ -3,7 +3,7 @@ import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
 import { OPEN_STATUSES, parseWhole } from '../components/purchasingChecks'
 import type {
-  AdviseRequestInput, Approval, ApprovalRow, Capacity, DecideRequestInput, GeneralSupplierInput, HealthProduct, LastPrice, MedicalAdvice, PriceRequestInput, PurchaseNeed, PurchaseRequest, PurchasingSettings,
+  AdviseRequestInput, Approval, ApprovalRow, Capacity, DecideRequestInput, GeneralSupplierInput, HealthProduct, LastPrice, MedicalAdvice, PriceRequestInput, PurchaseRequest, PurchasingSettings,
   RequestAction, RequestDetail, RequestItemRow, RequestLineInput, RequestRow, RequestView, ReturnRequestInput, ServiceOption, StoreNeed, SubmitRequestInput, SupplierRow,
   UpdateRequestInput,
 } from '../types'
@@ -232,12 +232,6 @@ export async function listServices(facilityId: string): Promise<ServiceOption[]>
 export async function listHealthProducts(): Promise<HealthProduct[]> {
   const { data, error } = await getSupabase().from('pharmacy_products')
     .select('id, name, code, dispensing_unit, purchase_unit, units_per_purchase_unit').eq('status', 'ACTIVE').order('name')
-  if (error) throw toServiceError(error)
-  return data
-}
-
-export async function listPurchaseNeeds(facilityId: string): Promise<PurchaseNeed[]> {
-  const { data, error } = await getSupabase().rpc('pharmacy_purchase_needs', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
   return data
 }

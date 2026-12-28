@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { formatDate, todayIso } from '@/core/format/dates'
 import type { PurchaseOrder } from '../types'
-import { isLate } from './orderChecks'
+import { isLate, isPending } from './orderChecks'
 import { Badge, CategoryBadge } from './Parts'
 import { orderAwaitingText } from './purchasingChecks'
 import { formatFcfa } from './purchasingDisplay'
@@ -10,7 +10,8 @@ type State = Pick<PurchaseOrder, 'status' | 'delivery' | 'correctable' | 'expect
 
 /** Où en est la commande, livraison comprise. */
 export function OrderStatusBadge({ order }: { order: State }) {
-  if (order.status === 'TO_APPROVE') return <Badge tone="amber">À valider</Badge>
+  if (order.status === 'TO_APPROVE') return <Badge tone="amber">Dépassement à accepter</Badge>
+  if (order.status === 'TO_SIGN') return <Badge tone="amber">À signer</Badge>
   if (order.status === 'REFUSED') return <Badge tone="red">Refusée</Badge>
   if (order.status === 'CANCELLED') return <Badge tone="slate">Annulée</Badge>
   if (order.delivery === 'COMPLETE') return <Badge tone="green">Reçue</Badge>
@@ -29,7 +30,7 @@ export function OrdersTable({ orders, withRequest = true }: { orders: PurchaseOr
       <thead>
         <tr className="border-b border-slate-200 text-slate-600">
           <th className="py-2 pr-3 font-medium">N°</th>
-          <th className="py-2 pr-3 font-medium">Commandée le</th>
+          <th className="py-2 pr-3 font-medium">Préparée le</th>
           <th className="py-2 pr-3 font-medium">Fournisseur</th>
           {withRequest && <th className="py-2 pr-3 font-medium">Pour quoi</th>}
           <th className="py-2 pr-3 font-medium">Livraison prévue</th>
@@ -48,7 +49,7 @@ export function OrdersTable({ orders, withRequest = true }: { orders: PurchaseOr
             <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(o.total_amount)}</td>
             <td className="py-1.5">
               <OrderStatusBadge order={o} />
-              {o.status === 'TO_APPROVE' && <div className="text-xs text-slate-600">attend {orderAwaitingText(o)}</div>}
+              {isPending(o) && <div className="text-xs text-slate-600">attend {orderAwaitingText(o)}</div>}
             </td>
           </tr>
         ))}

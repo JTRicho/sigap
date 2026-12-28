@@ -45,10 +45,13 @@ begin
   perform public.create_purchase_order(v_req.id, pg_temp.sup('Papeterie'), jsonb_build_array(jsonb_build_object(
     'request_item_id', (select id from public.purchase_request_items where purchase_request_id = v_req.id), 'quantity', p_qty, 'unit_price', p_price, 'tax_rate', 18)),
     v_total, null, 'Choix du test', p_notes, null, p_fee);
+  perform pg_temp.login(9);
+  perform public.sign_purchase_order((pg_temp.bc(p_notes)).id, 'SIGNED', null, (pg_temp.bc(p_notes)).updated_at);
+  perform pg_temp.login(20);
   if p_received > 0 then
-    perform pg_temp.login(2);
-    perform public.receive_purchase_order((pg_temp.bc(p_notes)).id, jsonb_build_array(jsonb_build_object(
-      'order_item_id', pg_temp.bci(p_notes), 'quantity_received', p_received)));
+    perform pg_temp.login(22);
+    perform public.receive_store_order((pg_temp.bc(p_notes)).id, jsonb_build_array(jsonb_build_object(
+      'order_item_id', pg_temp.bci(p_notes), 'packs', p_received)));
   end if;
 end;
 $$;

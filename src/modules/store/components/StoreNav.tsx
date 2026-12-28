@@ -3,6 +3,7 @@ import { NavLink } from 'react-router'
 const LINKS = [
   { to: '/magasin', label: 'Stock', end: true },
   { to: '/magasin/demandes', label: 'Demandes' },
+  { to: '/magasin/livraisons', label: 'Livraisons' },
   { to: '/magasin/entrees', label: 'Entrées' },
 ]
 

@@ -100,10 +100,9 @@ export function progressText(r: Pick<PurchaseRequest, 'status' | 'missing'>): st
   return r.status === 'SUBMITTED' ? `attend ${awaitingText(r)}` : null
 }
 
-/** Commande qui dépasse le montant approuvé : les finances et la direction, sans ordre. */
-export function orderAwaitingText(o: Pick<PurchaseOrder, 'missing'>): string {
-  if (o.missing.length > 1) return 'l’accord du directeur financier et celui du directeur'
-  return o.missing[0] === 'FINANCE' ? 'l’accord du directeur financier' : 'l’accord du directeur'
+/** Commande pas encore partie : le directeur accepte d'abord un dépassement, puis le directeur financier signe. */
+export function orderAwaitingText(o: Pick<PurchaseOrder, 'status'>): string {
+  return o.status === 'TO_SIGN' ? 'la signature du directeur financier' : 'l’accord du directeur, puis la signature du directeur financier'
 }
 
 export function checkSupplier(v: GeneralSupplierInput): string | null {

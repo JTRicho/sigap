@@ -217,15 +217,6 @@ export function useRecordReceipt() {
   return useMutation({ mutationFn: service.recordReceipt, onSettled: invalidate })
 }
 
-/** Livraison d'un bon de commande des achats. */
-export function useReceivePharmacyOrder() {
-  const invalidate = useInvalidateReceipts()
-  return useMutation({
-    mutationFn: ({ orderId, ...input }: { orderId: string } & Parameters<typeof service.receiveOrder>[1]) => service.receiveOrder(orderId, input),
-    onSettled: invalidate,
-  })
-}
-
 export function useCancelReceipt() {
   const invalidate = useInvalidateReceipts()
   return useMutation({ mutationFn: service.cancelReceipt, onSettled: invalidate })

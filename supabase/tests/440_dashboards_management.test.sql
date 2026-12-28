@@ -133,12 +133,12 @@ insert into k select v.code, pg_temp.put('purchase_request_items', jsonb_build_o
 from (values ('l3', 'd3'), ('l4', 'd4')) v (code, req);
 -- Commandes : c1 livrée en 4 jours, à temps ; c2 livrée en 6 jours, en retard ; c3 en retard, à moitié livrée ; c4 prévue demain ; c5 attend un accord ; c6 du mois passé, hors délai.
 insert into k select v.code, pg_temp.put('purchase_orders', jsonb_strip_nulls(jsonb_build_object('kind', 'GENERAL', 'purchase_request_id', pg_temp.id(v.req), 'requested_by', pg_temp.usr(5), 'ordered_by', pg_temp.usr(20), 'supplier_id', md5(v.sup)::uuid, 'supplier_name', v.sup,
-                                                                                 'order_date', v.at::date, 'ordered_at', v.at, 'issued_at', case when v.st <> 'TO_APPROVE' then v.at end, 'expected_on', v.due, 'subtotal', v.total, 'total_amount', v.total, 'tax_amount', 0, 'delivery_fee', 0,
+                                                                                 'order_date', v.at::date, 'ordered_at', v.at, 'issued_at', case when v.st not in ('TO_APPROVE', 'TO_SIGN') then v.at end, 'expected_on', v.due, 'subtotal', v.total, 'total_amount', v.total, 'tax_amount', 0, 'delivery_fee', 0,
                                                                                  'approval_amount', v.total, 'status', v.st, 'ended_at', case when v.st = 'CLOSED' then now() end, 'ended_by', case when v.st = 'CLOSED' then pg_temp.usr(20) end, 'end_reason', case when v.st = 'CLOSED' then 'Livrée' end)))
 from t cross join lateral (values
   ('c1', 'd4', 'Alpha', now() - interval '5 days', t.today - 1, 1000, 'CLOSED'), ('c2', 'd1', 'Alpha', now() - interval '7 days', t.today - 3, 2000, 'ISSUED'),
   ('c3', 'd1', 'Beta', now() - interval '4 days', t.today - 1, 4000, 'ISSUED'), ('c4', 'd1', 'Beta', now(), t.today + 1, 8000, 'ISSUED'),
-  ('c5', 'd1', 'Beta', now(), t.today + 5, 16000, 'TO_APPROVE'), ('c6', 'd1', 'Gamma', now() - interval '200 days', null, 32000, 'CLOSED')) v (code, req, sup, at, due, total, st);
+  ('c5', 'd1', 'Beta', now(), t.today + 5, 16000, 'TO_APPROVE'), ('c7', 'd1', 'Beta', now(), t.today + 5, 50, 'TO_SIGN'), ('c6', 'd1', 'Gamma', now() - interval '200 days', null, 32000, 'CLOSED')) v (code, req, sup, at, due, total, st);
 insert into k select 'i' || v.code, pg_temp.put('purchase_order_items', jsonb_build_object('purchase_order_id', pg_temp.id(v.code), 'purchase_request_id', gen_random_uuid(),
                                                 'purchase_request_item_id', case when v.code = 'c1' then pg_temp.id('l4') else gen_random_uuid() end, 'line_number', 1, 'units_per_unit', 1, 'quantity', 10, 'unit_price', 100, 'tax_rate', 0))
 from (values ('c1'), ('c2'), ('c3'), ('c4'), ('c5')) v (code);
@@ -252,7 +252,7 @@ select pg_temp.login(9);
 select is(pg_temp.role(), 'DIRECTEUR_FINANCIER', 'le directeur financier a son tableau de bord');
 select is(pg_temp.task('sessions_to_validate'), '3/3', 'caisses à valider : pas celle qu''il a clôturée ; trois ont un écart');
 select is(pg_temp.parts('entries_to_decide'), 'ENTRIES=1 SETTLEMENTS=1 TRANSFERS=1 → ENTRIES', 'écriture, règlement et mouvement saisis par un autre');
-select is(pg_temp.parts('purchases_to_decide'), 'REQUESTS=2 ORDERS=1 INVOICES=1 → REQUESTS', 'achats : deux avis à donner, une commande, une facture');
+select is(pg_temp.parts('purchases_to_decide'), 'REQUESTS=2 SIGNATURES=1 INVOICES=1 → REQUESTS', 'achats : deux avis à donner, une commande à signer, une facture');
 select is(pg_temp.task('purchases_to_decide'), '4/1', 'dont une demande urgente');
 select is(pg_temp.parts('payments_to_sign'), 'SUPPLIERS=2 STAFF=1 → SUPPLIERS', 'paiements à signer');
 select is(pg_temp.parts('staff_to_decide'), 'CONTRACTS=2 PAYROLL=1 ADVANCES=1 → CONTRACTS', 'personnel : la paie envoyée, pas sa propre avance');
@@ -282,7 +282,7 @@ select is(pg_temp.role(), 'ACHETEUR', 'la responsable des achats a son tableau d
 select is(pg_temp.task('requests_to_price'), '1/1', 'demande urgente à chiffrer');
 select is(pg_temp.task('requests_to_order'), '1/1', 'demande validée pas encore commandée');
 select is(pg_temp.task('orders_late'), '1/1', 'commande en retard : pas celle entièrement livrée');
-select is(pg_temp.task('orders_waiting'), '1/0', 'commande qui attend un accord');
+select is(pg_temp.task('orders_waiting'), '2/0', 'commandes qui attendent un accord ou la signature');
 select is(pg_temp.fig('orders_open'), '2/-/12000', 'commandes en cours et leur montant');
 select is(pg_temp.fig('delivery_delay'), '5/-/2', 'délai médian : 4 et 6 jours');
 select is(pg_temp.fig('on_time_rate'), '50/-/2', 'une livraison sur deux à temps');

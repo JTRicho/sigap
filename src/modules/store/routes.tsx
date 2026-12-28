@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
 import { StoreItemNewPage, StoreItemPage } from './pages/StoreItemPage'
+import { StoreDeliveriesPage } from './pages/StoreDeliveriesPage'
+import { StoreDeliveryReceivePage } from './pages/StoreDeliveryReceivePage'
 import { StoreReceiptNewPage } from './pages/StoreReceiptNewPage'
 import { StoreReceiptPage, StoreReceiptsPage } from './pages/StoreReceiptsPage'
 import { StoreRequestPage } from './pages/StoreRequestPage'
@@ -19,6 +21,8 @@ export const storeRoutes: RouteObject = {
     { index: true, element: view(<StoreStockPage />) },
     { path: 'articles/nouveau', element: only('store.manage_catalog', 'les fiches des articles', <StoreItemNewPage />) },
     { path: 'articles/:itemId', element: view(<StoreItemPage />) },
+    { path: 'livraisons', element: view(<StoreDeliveriesPage />) },
+    { path: 'livraisons/:orderId', element: only('store.receive', 'les livraisons au magasin', <StoreDeliveryReceivePage />) },
     { path: 'entrees', element: view(<StoreReceiptsPage />) },
     { path: 'entrees/nouvelle', element: only('store.receive', 'l’enregistrement des entrées', <StoreReceiptNewPage />) },
     { path: 'entrees/:receiptId', element: view(<StoreReceiptPage />) },

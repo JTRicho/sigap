@@ -2,7 +2,7 @@ import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
   Approval, ApprovalRow, Capacity, CreateOrderInput, Delivery, DeliveryState, FacilityContact, OrderDetail, OrderItem, OrderItemRow, OrderReceipt, OrderRow,
-  OrderView, PurchaseKind, PurchaseOrder, Quote, QuoteInput, QuoteRow, ReceiptContent, ReceiveOrderInput, RecentReceipt, RequestBudget, SupplierRow,
+  OrderView, PurchaseKind, PurchaseOrder, Quote, QuoteInput, QuoteRow, ReceiptContent, RecentReceipt, RequestBudget, SupplierRow,
 } from '../types'
 
 /** Nombre de commandes lues au plus dans une liste (même limite que purchase_open_orders). */
@@ -54,6 +54,7 @@ export async function withdrawQuote(input: { id: string; reason: string }): Prom
 const ORDER_SELECT = '*, '
   + 'orderer:profiles!purchase_orders_ordered_by_fkey(display_name), '
   + 'requester:profiles!purchase_orders_requested_by_fkey(display_name), '
+  + 'signer:profiles!purchase_orders_signed_by_fkey(display_name), '
   + 'ender:profiles!purchase_orders_ended_by_fkey(display_name), '
   + 'reopener:profiles!purchase_orders_reopened_by_fkey(display_name), '
   + 'request:purchase_requests!purchase_orders_request(request_number, reason, estimated_total, approval_threshold, medical)'
@@ -62,6 +63,7 @@ type Named = { display_name: string } | null
 type OrderJoin = OrderRow & {
   orderer: Named
   requester: Named
+  signer: Named
   ender: Named
   reopener: Named
   request: { request_number: string; reason: string; estimated_total: number; approval_threshold: number; medical: boolean } | null
@@ -73,12 +75,13 @@ async function toOrders(rows: OrderJoin[]): Promise<PurchaseOrder[]> {
   const { data, error } = await getSupabase().rpc('purchase_order_follow_up', { p_order_ids: rows.map((o) => o.id) })
   if (error) throw toServiceError(error)
   const follow = new Map(data.map((f) => [f.order_id, f]))
-  return rows.map(({ orderer, requester, ender, reopener, request, ...o }) => {
+  return rows.map(({ orderer, requester, signer, ender, reopener, request, ...o }) => {
     const f = follow.get(o.id)
     return {
       ...o,
       ordered_by_name: orderer?.display_name ?? null,
       requested_by_name: requester?.display_name ?? null,
+      signed_by_name: signer?.display_name ?? null,
       ended_by_name: ender?.display_name ?? null,
       reopened_by_name: reopener?.display_name ?? null,
       request_number: request?.request_number ?? '—',
@@ -88,13 +91,14 @@ async function toOrders(rows: OrderJoin[]): Promise<PurchaseOrder[]> {
       approval_threshold: request?.approval_threshold ?? 0,
       missing: (f?.missing ?? []) as Capacity[],
       can_decide: f?.can_decide ?? false,
+      can_sign: f?.can_sign ?? false,
       delivery: (f?.delivery ?? 'NONE') as DeliveryState,
       correctable: f?.correctable ?? false,
     }
   })
 }
 
-/** Commandes encore à valider, à livrer ou à ressaisir, les plus attendues d'abord. */
+/** Commandes encore à signer, à livrer ou à ressaisir, les plus attendues d'abord. */
 export async function listOpenOrders(facilityId: string, kind?: PurchaseKind): Promise<PurchaseOrder[]> {
   const db = getSupabase()
   const open = await db.rpc('purchase_open_orders', { p_facility_id: facilityId, p_kind: kind })
@@ -115,7 +119,7 @@ export async function listOrders(input: { facilityId: string; view: OrderView; s
   if (input.view === 'OPEN') return listOpenOrders(input.facilityId)
   let query = getSupabase().from('purchase_orders').select(ORDER_SELECT).eq('facility_id', input.facilityId)
   query = input.view === 'TO_DECIDE'
-    ? query.eq('status', 'TO_APPROVE').order('ordered_at')
+    ? query.in('status', ['TO_APPROVE', 'TO_SIGN']).order('ordered_at')
     : query.gte('order_date', input.since).order('ordered_at', { ascending: false })
   const { data, error } = await query.limit(ORDERS_LIMIT)
   if (error) throw toServiceError(error)
@@ -129,15 +133,15 @@ export async function listRequestOrders(requestId: string): Promise<PurchaseOrde
   return toOrders(data as unknown as OrderJoin[])
 }
 
-type ReceiptJoin = Omit<OrderReceipt, 'number' | 'received_by_name' | 'lines'> & {
+type ReceiptJoin = Omit<OrderReceipt, 'source' | 'number' | 'received_by_name' | 'lines'> & {
   receipt_number: string
   receiver: Named
   content?: (Omit<ReceiptContent, 'description' | 'unit_label'> & { item: { description: string; unit_label: string } | null })[]
 }
 
-function toReceipt({ receipt_number, receiver, content, ...r }: ReceiptJoin): OrderReceipt {
+function toReceipt(source: OrderReceipt['source'], { receipt_number, receiver, content, ...r }: ReceiptJoin): OrderReceipt {
   return {
-    ...r, number: receipt_number, received_by_name: receiver?.display_name ?? null,
+    ...r, source, number: receipt_number, received_by_name: receiver?.display_name ?? null,
     lines: (content ?? []).map(({ item, ...l }) => ({ ...l, description: item?.description ?? '—', unit_label: item?.unit_label ?? '' })),
   }
 }
@@ -163,7 +167,7 @@ export async function getOrder(id: string): Promise<OrderDetail> {
   if (found.error) throw toServiceError(found.error)
   if (!found.data) throw new ServiceError(NOT_FOUND, 'P0002')
   const row = found.data as unknown as OrderJoin
-  const [orders, items, progress, approvals, general, pharmacy, supplier, facility, quote] = await Promise.all([
+  const [orders, items, progress, approvals, general, store, pharmacy, supplier, facility, quote] = await Promise.all([
     toOrders([row]),
     db.from('purchase_order_items').select('*, asked:purchase_request_items!purchase_order_items_request_item(estimated_unit_price, notes)')
       .eq('purchase_order_id', id).order('line_number'),
@@ -174,6 +178,8 @@ export async function getOrder(id: string): Promise<OrderDetail> {
       + 'content:purchase_receipt_items!purchase_receipt_items_receipt(quantity_received, quantity_rejected, reject_reason, '
       + 'item:purchase_order_items!purchase_receipt_items_order_item(description, unit_label))')
       .eq('purchase_order_id', id).order('created_at'),
+    db.from('store_receipts').select(`${RECEIPT_FIELDS}, receiver:profiles!store_receipts_received_by_fkey(display_name)`)
+      .eq('purchase_order_id', id).order('created_at'),
     db.from('purchase_order_pharmacy_receipts')
       .select(`receipt:pharmacy_receipts!purchase_order_pharmacy_receipts_receipt(${RECEIPT_FIELDS}, receiver:profiles!pharmacy_receipts_received_by_fkey(display_name))`)
       .eq('purchase_order_id', id).order('created_at'),
@@ -182,7 +188,7 @@ export async function getOrder(id: string): Promise<OrderDetail> {
       .eq('id', row.facility_id).maybeSingle(),
     row.quote_id ? db.from('purchase_quotes').select('quote_reference, quoted_on').eq('id', row.quote_id).maybeSingle() : null,
   ])
-  const failed = items.error ?? progress.error ?? approvals.error ?? general.error ?? pharmacy.error ?? supplier.error ?? facility.error ?? quote?.error
+  const failed = items.error ?? progress.error ?? approvals.error ?? general.error ?? store.error ?? pharmacy.error ?? supplier.error ?? facility.error ?? quote?.error
   if (failed) throw toServiceError(failed)
   return {
     order: orders[0],
@@ -196,9 +202,10 @@ export async function getOrder(id: string): Promise<OrderDetail> {
     approvals: (approvals.data as unknown as (ApprovalRow & { decider: Named })[])
       .map(({ decider, ...a }): Approval => ({ ...a, decided_by_name: decider?.display_name ?? null })),
     receipts: [
-      ...(general.data as unknown as ReceiptJoin[]).map(toReceipt),
-      // Réception de la pharmacie illisible pour cette personne : elle n'est pas rendue.
-      ...(pharmacy.data as unknown as { receipt: ReceiptJoin | null }[]).flatMap((l) => (l.receipt ? [toReceipt(l.receipt)] : [])),
+      // Une entrée au magasin ou à la pharmacie que la personne ne peut pas lire n'est pas rendue.
+      ...(store.data as unknown as ReceiptJoin[]).map((r) => toReceipt('STORE', r)),
+      ...(general.data as unknown as ReceiptJoin[]).map((r) => toReceipt('PURCHASE', r)),
+      ...(pharmacy.data as unknown as { receipt: ReceiptJoin | null }[]).flatMap((l) => (l.receipt ? [toReceipt('PHARMACY', l.receipt)] : [])),
     ],
     supplier: supplier.data as SupplierRow | null,
     facility: facility.data && toFacility(facility.data as unknown as FacilityJoin),
@@ -236,6 +243,15 @@ export async function decideOrder(input: { id: string; decision: 'APPROVED' | 'R
   return data
 }
 
+/** Signature du directeur financier : le bon peut alors partir chez le fournisseur. */
+export async function signOrder(input: { id: string; decision: 'SIGNED' | 'REFUSED'; reason: string; expectedUpdatedAt: string }): Promise<OrderRow> {
+  const { data, error } = await getSupabase().rpc('sign_purchase_order', {
+    p_id: input.id, p_decision: input.decision, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
 export async function endOrder(input: { id: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('end_purchase_order', { p_id: input.id, p_reason: input.reason })
   if (error) throw toServiceError(error)
@@ -248,7 +264,7 @@ export async function reopenOrder(input: { id: string; reason: string }): Promis
 
 // ------------------------------------------------------------- livraisons
 
-/** Livraisons hors pharmacie attendues, sans les prix. */
+/** Livraisons attendues de matériel et d'articles hors stock, sans les prix. */
 export async function listDeliveries(facilityId: string): Promise<Delivery[]> {
   const { data, error } = await getSupabase().rpc('purchase_deliveries', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
@@ -268,25 +284,11 @@ export async function listDeliveries(facilityId: string): Promise<Delivery[]> {
   return [...orders.values()]
 }
 
-/** Livraisons hors pharmacie déjà notées, les plus récentes d'abord. */
+/** Livraisons déjà notées de matériel et d'articles hors stock, les plus récentes d'abord. */
 export async function listRecentReceipts(facilityId: string, since: string): Promise<RecentReceipt[]> {
   const { data, error } = await getSupabase().rpc('purchase_recent_receipts', { p_facility_id: facilityId, p_since: since })
   if (error) throw toServiceError(error)
   return data.map((r) => ({ ...r, lines: r.lines as unknown as ReceiptContent[] }))
-}
-
-export async function receiveOrder(input: ReceiveOrderInput): Promise<void> {
-  const { error } = await getSupabase().rpc('receive_purchase_order', {
-    p_order_id: input.orderId,
-    p_lines: input.lines.map((l) => ({
-      order_item_id: l.orderItemId, quantity_received: l.received, quantity_rejected: l.rejected, reject_reason: opt(l.rejectReason) ?? null,
-    })),
-    p_received_on: input.receivedOn,
-    p_delivery_note_number: opt(input.deliveryNoteNumber),
-    p_notes: opt(input.notes),
-    p_submission_id: input.submissionId,
-  })
-  if (error) throw toServiceError(error)
 }
 
 export async function cancelReceipt(input: { id: string; reason: string }): Promise<void> {

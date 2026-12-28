@@ -78,16 +78,16 @@ export function useDecideOrder() {
   return useMutation({ mutationFn: service.decideOrder, onSettled: useInvalidatePurchasing() })
 }
 
+export function useSignOrder() {
+  return useMutation({ mutationFn: service.signOrder, onSettled: useInvalidatePurchasing() })
+}
+
 export function useEndOrder() {
   return useMutation({ mutationFn: service.endOrder, onSettled: useInvalidatePurchasing() })
 }
 
 export function useReopenOrder() {
   return useMutation({ mutationFn: service.reopenOrder, onSettled: useInvalidatePurchasing() })
-}
-
-export function useReceiveOrder() {
-  return useMutation({ mutationFn: service.receiveOrder, onSettled: useInvalidatePurchasing() })
 }
 
 export function useCancelPurchaseReceipt() {

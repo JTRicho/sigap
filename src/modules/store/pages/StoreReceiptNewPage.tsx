@@ -14,7 +14,7 @@ import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { addDays, fold, numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { StorePage } from '../components/Parts'
 import { receiptLineIssue, type ReceiptLineDraft } from '../components/storeChecks'
-import { useRecordReceipt, useStock, useSuppliers } from '../hooks/useStore'
+import { useDeliveries, useRecordReceipt, useStock, useSuppliers } from '../hooks/useStore'
 import type { StockRow } from '../types'
 
 let counter = 0
@@ -61,13 +61,14 @@ function LineFields({ line, items, noHealth, onChange }: { line: ReceiptLineDraf
   )
 }
 
-/** Enregistrer ce qui entre au magasin : une livraison, ou les fournitures déjà présentes au démarrage. */
+/** Enregistrer ce qui entre au magasin sans bon de commande (unités gratuites, achat direct), ou les fournitures déjà présentes au démarrage. */
 export function StoreReceiptNewPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const facilityId = user?.facilityId ?? ''
   const stock = useStock(facilityId)
   const suppliers = useSuppliers(facilityId)
+  const awaited = useDeliveries(facilityId)
   const record = useRecordReceipt()
   const today = todayIso()
   const inFlight = useRef(false)
@@ -84,6 +85,7 @@ export function StoreReceiptNewPage() {
   const supplier = suppliers.data?.find((s) => s.id === supplierId)
   const health = !!supplier && supplier.supplies_health_products && canDeliver(supplier, today)
   const items = (stock.data ?? []).filter((i) => i.status === 'ACTIVE' && (i.kind === 'GENERAL' || health))
+  const sameSupplier = delivery && supplier ? (awaited.data ?? []).filter((d) => d.supplier_name === supplier.name) : []
   const busy = record.isPending
   const noHealth = !supplier ? 'Un produit médical ? Choisissez d’abord son fournisseur, en haut.'
     : health ? null
@@ -146,7 +148,7 @@ export function StoreReceiptNewPage() {
         <form noValidate aria-label="Nouvelle entrée" className="max-w-5xl space-y-4" onChange={edited} onSubmit={(e) => { e.preventDefault(); send() }}>
           <div className="grid gap-3 sm:grid-cols-4">
             <SelectField label="Ce qui entre" value={kind} disabled={busy} placeholder={null}
-              options={[{ value: 'DELIVERY', label: 'Livraison' }, { value: 'OPENING', label: 'Stock de départ' }]}
+              options={[{ value: 'DELIVERY', label: 'Livraison sans commande' }, { value: 'OPENING', label: 'Stock de départ' }]}
               onChange={(e) => setKind(e.target.value as typeof kind)} />
             <SelectField label={delivery ? 'Fournisseur' : 'Fournisseur d’origine (médical)'} value={supplierId} disabled={busy} placeholder="— choisir —"
               options={(suppliers.data ?? []).filter((s) => s.status !== 'SUSPENDED').map((s) => ({ value: s.id, label: s.name }))} onChange={(e) => setSupplierId(e.target.value)} />
@@ -160,6 +162,16 @@ export function StoreReceiptNewPage() {
             <TextField label="Remarques (facult.)" className="sm:col-span-3" value={notes} maxLength={500} disabled={busy} onChange={(e) => setNotes(e.target.value)} />
           </div>
           {!delivery && <p className="text-sm text-slate-700">Pour noter, au démarrage, ce qui est déjà sur les étagères. Un article qui a déjà des livraisons ou des sorties n’a plus de stock de départ. Pour un produit médical, indiquez aussi le fournisseur agréé qui l’avait livré.</p>}
+          {sameSupplier.length > 0 && (
+            <div role="status" className="space-y-1 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <p>{sameSupplier.length === 1 ? 'Une commande est attendue' : 'Des commandes sont attendues'} chez ce fournisseur. Si c’est elle qui arrive, passez par la commande :</p>
+              <ul className="list-disc pl-5">
+                {sameSupplier.map((d) => (
+                  <li key={d.order_id}><Link className="font-medium underline" to={`/magasin/livraisons/${d.order_id}`}>Noter la livraison de {d.order_number}</Link></li>
+                ))}
+              </ul>
+            </div>
+          )}
           {supplier && noHealth && <p className="text-sm text-slate-700">{noHealth}</p>}
           <p className="text-xs text-slate-600">Fournisseur absent de la liste ? Demandez au responsable des achats de l’ajouter.</p>
           <fieldset disabled={busy} aria-label="Articles reçus" className="min-w-0">

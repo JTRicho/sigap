@@ -3,10 +3,10 @@ import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
-import { awaitsDelivery, inPurchaseUnits, isPrintable } from '../components/orderChecks'
+import { awaitsDelivery, awaitsMe, inPurchaseUnits, isPending, isPrintable } from '../components/orderChecks'
 import { OrderDecisionPanel } from '../components/OrderDecisionPanel'
 import { OrderStatusBadge, OrdersTable } from '../components/OrderParts'
-import { Badge, ErrorText, PurchasingPage } from '../components/Parts'
+import { Badge, CategoryBadge, ErrorText, PurchasingPage } from '../components/Parts'
 import { orderAwaitingText } from '../components/purchasingChecks'
 import { CAPACITY_LABELS, decisionLabel, formatFcfa, formatNumber, paymentDaysLabel } from '../components/purchasingDisplay'
 import { QuotesSection } from '../components/QuotesSection'
@@ -14,7 +14,7 @@ import { ReasonForm } from '../components/ReasonForm'
 import { InvoicesTable } from '../components/InvoiceParts'
 import { useOrderInvoices } from '../hooks/useInvoices'
 import { useEndOrder, useOrder, useReopenOrder, useRequestOrders } from '../hooks/useOrders'
-import type { OrderDetail, OrderItem, PurchaseKind, PurchaseOrder } from '../types'
+import type { OrderDetail, OrderItem, OrderReceipt, PurchaseKind, PurchaseOrder } from '../types'
 
 const LINK_BUTTON = 'inline-flex min-h-9 items-center rounded-sm px-3 py-2 text-sm font-medium'
 
@@ -70,7 +70,9 @@ function Items({ detail }: { detail: OrderDetail }) {
 }
 
 function Receipts({ detail }: { detail: OrderDetail }) {
-  const canOpen = useCan('pharmacy.view')
+  const pharmacy = useCan('pharmacy.view')
+  const store = useCan('store.view')
+  const pageOf = (r: OrderReceipt) => (r.source === 'STORE' && store ? `/magasin/entrees/${r.id}` : r.source === 'PHARMACY' && pharmacy ? `/pharmacie/receptions/${r.id}` : null)
   const rejected = detail.receipts.some((r) => !r.cancelled_at && r.lines.some((l) => l.quantity_rejected > 0
     && detail.items.some((i) => i.description === l.description && i.units_left > 0)))
   if (detail.receipts.length === 0) return null
@@ -80,9 +82,8 @@ function Receipts({ detail }: { detail: OrderDetail }) {
       <ul className="space-y-1">
         {detail.receipts.map((r) => (
           <li key={r.id}>
-            {detail.order.kind === 'HEALTH' && canOpen
-              ? <Link className="text-(--mod) underline" to={`/pharmacie/receptions/${r.id}`}>{r.number}</Link> : r.number}
-            {' '}: reçue le {formatDate(r.received_on)}, notée par {r.received_by_name ?? '—'}
+            {pageOf(r) ? <Link className="text-(--mod) underline" to={pageOf(r) as string}>{r.number}</Link> : r.number}
+            {' '}: reçue {r.source === 'STORE' ? 'au magasin ' : r.source === 'PHARMACY' ? 'à la pharmacie ' : ''}le {formatDate(r.received_on)}, notée par {r.received_by_name ?? '—'}
             {r.cancelled_at && <> <Badge tone="red">Annulée</Badge> {r.cancel_reason}</>}
             {!r.cancelled_at && r.lines.length > 0 && (
               <ul className="list-disc pl-5">
@@ -145,9 +146,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
   const { user } = useAuth()
   const canView = useCan('purchasing.view')
   const canOrder = useCan('purchasing.order')
-  const canReceive = useCan('purchasing.receive')
-  const canRequest = useCan('purchasing.request')
-  const pharmacyReceive = useCan('pharmacy.receive')
+  const storeReceive = useCan('store.receive')
   const detail = useOrder(orderId)
   const end = useEndOrder()
   const reopen = useReopenOrder()
@@ -163,10 +162,10 @@ function OrderScreen({ orderId }: { orderId: string }) {
   const o = detail.data.order
   const kind = o.kind as PurchaseKind
   const orderedByMe = o.ordered_by === user?.userId
-  const mayReceive = kind === 'HEALTH' ? pharmacyReceive : canReceive || (canRequest && o.requested_by === user?.userId)
-  const receivable = awaitsDelivery(o) && !orderedByMe && mayReceive
+  // Tout arrive au magasin.
+  const receivable = awaitsDelivery(o) && !orderedByMe && storeReceive
   const printable = canView && isPrintable(o) && !o.correctable
-  const canEnd = canOrder && (o.status === 'TO_APPROVE' || (o.status === 'ISSUED' && o.delivery !== 'COMPLETE'))
+  const canEnd = canOrder && (isPending(o) || (o.status === 'ISSUED' && o.delivery !== 'COMPLETE'))
   const canReopen = canOrder && o.status === 'CLOSED'
   const nothingReceived = o.delivery === 'NONE'
   const gap = o.approval_amount != null && o.request_total > 0 ? Math.round((o.approval_amount / o.request_total - 1) * 100) : null
@@ -175,20 +174,21 @@ function OrderScreen({ orderId }: { orderId: string }) {
     <PurchasingPage title={`Achats : commande ${o.order_number}`}>
       <div className="max-w-5xl space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <OrderStatusBadge order={o} />
-          {o.status === 'TO_APPROVE' && <span>Attend {orderAwaitingText(o)}. Ne la passez pas encore au fournisseur.</span>}
+          <OrderStatusBadge order={o} /> <CategoryBadge medical={o.medical} />
+          {isPending(o) && <span>Attend {orderAwaitingText(o)}. Ne la passez pas encore au fournisseur.</span>}
         </div>
         {o.approval_amount != null && (
           <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-            La demande a été approuvée pour {formatFcfa(o.request_total)}. Avec cette commande, elle {o.status === 'TO_APPROVE' ? 'monterait' : 'montait'} à{' '}
+            La demande a été approuvée pour {formatFcfa(o.request_total)}. Avec cette commande, elle {isPending(o) ? 'monterait' : 'montait'} à{' '}
             <strong>{formatFcfa(o.approval_amount)}</strong>{gap != null && gap > 0 && ` (+${gap} %)`}.
           </p>
         )}
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
           <div><dt className="text-xs text-slate-600">Fournisseur</dt><dd>{o.supplier_name}{detail.data.supplier?.phone && <div className="text-xs text-slate-600">{detail.data.supplier.phone}</div>}</dd></div>
-          <div><dt className="text-xs text-slate-600">Commandée par</dt><dd>{o.ordered_by_name ?? '—'}, {formatDayTime(o.ordered_at)}</dd></div>
+          <div><dt className="text-xs text-slate-600">Préparée par</dt><dd>{o.ordered_by_name ?? '—'}, {formatDayTime(o.ordered_at)}</dd></div>
           <div><dt className="text-xs text-slate-600">Livraison prévue</dt><dd>{o.expected_on ? formatDate(o.expected_on) : 'Pas de date'}</dd></div>
           <div><dt className="text-xs text-slate-600">Paiement</dt><dd>{paymentDaysLabel(o.payment_days)}</dd></div>
+          {o.signed_at && <div className="sm:col-span-4"><dt className="text-xs text-slate-600">Bon signé par</dt><dd>{o.signed_by_name ?? '—'}, {formatDayTime(o.signed_at)}</dd></div>}
           <div className="sm:col-span-4">
             <dt className="text-xs text-slate-600">Demande</dt>
             <dd><Link className="text-(--mod) underline" to={`/achats/demandes/${o.purchase_request_id}`}>{o.request_number}</Link>, {o.requested_by_name} : {o.request_reason}</dd>
@@ -205,7 +205,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
         </dl>
 
         <Items detail={detail.data} />
-        {o.status === 'TO_APPROVE' && canView && (
+        {isPending(o) && canView && (
           <>
             <SiblingOrders order={o} />
             <QuotesSection requestId={o.purchase_request_id} kind={kind} open={false} ordered showEmpty />
@@ -213,7 +213,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
         )}
         {detail.data.approvals.length > 0 && (
           <section aria-labelledby="decisions" className="space-y-1 text-sm">
-            <h2 id="decisions" className="font-semibold text-(--mod)">Décisions sur ce dépassement</h2>
+            <h2 id="decisions" className="font-semibold text-(--mod)">Accord et signature</h2>
             <ul className="space-y-1">
               {detail.data.approvals.map((a) => (
                 <li key={a.id}>
@@ -227,8 +227,8 @@ function OrderScreen({ orderId }: { orderId: string }) {
         )}
         <Receipts detail={detail.data} />
         {canView && <OrderInvoices order={o} />}
-        {o.can_decide && <OrderDecisionPanel order={o} />}
-        {awaitsDelivery(o) && orderedByMe && <p className="text-sm text-slate-700">Vous avez passé cette commande : une autre personne notera la livraison.</p>}
+        {awaitsMe(o) && <OrderDecisionPanel order={o} />}
+        {awaitsDelivery(o) && orderedByMe && <p className="text-sm text-slate-700">Vous avez préparé cette commande : le magasinier notera la livraison.</p>}
 
         {o.status === 'ISSUED' && nothingReceived && canOrder && <p className="text-sm font-medium">Imprimez le bon et remettez-le au fournisseur : SIGAP ne le lui envoie pas.</p>}
         {o.status === 'CANCELLED' && o.issued_at && canOrder && <p className="text-sm font-medium">Si le fournisseur a déjà le bon, imprimez l’avis d’annulation et remettez-le-lui.</p>}
@@ -236,9 +236,10 @@ function OrderScreen({ orderId }: { orderId: string }) {
           <div className="flex flex-wrap items-center gap-2">
             {printable && <Link to={`/achats/commandes/${o.id}/bon`} className={`${LINK_BUTTON} bg-(--mod) text-white`}>{o.status === 'CANCELLED' ? 'Avis d’annulation à imprimer' : 'Bon de commande à imprimer'}</Link>}
             {receivable && (
-              <Link to={kind === 'HEALTH' ? `/pharmacie/receptions/nouvelle?commande=${o.id}` : `/achats/livraisons/${o.id}`}
+              <Link to={`/magasin/livraisons/${o.id}`}
                 className={`${LINK_BUTTON} bg-(--mod) text-white`}>Noter la livraison</Link>
             )}
+            {canOrder && o.status === 'REFUSED' && <Link to={`/achats/demandes/${o.purchase_request_id}`} className={`${LINK_BUTTON} bg-(--mod) text-white`}>Préparer une autre commande</Link>}
             {canEnd && <Button variant="outline" onClick={() => { end.reset(); setAction('end') }}>{nothingReceived ? 'Annuler la commande…' : 'Arrêter la commande…'}</Button>}
             {canEnd && (
               <span className="text-xs text-slate-600">
@@ -253,7 +254,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
             placeholder={nothingReceived ? 'ex. le fournisseur n’a plus l’article' : 'ex. le fournisseur ne livrera pas le reste'}
             submitLabel={nothingReceived ? 'Annuler la commande' : 'Arrêter la commande'} missing="Indiquez le motif."
             warning={nothingReceived
-              ? 'C’est définitif. Prévenez aussi le fournisseur. Les articles pourront être commandés de nouveau depuis la demande.'
+              ? `C’est définitif. ${isPending(o) ? '' : 'Prévenez aussi le fournisseur. '}Les articles pourront être commandés de nouveau depuis la demande.`
               : 'Ce qui est reçu est gardé. Le reste ne sera plus attendu (commande soldée) et pourra être commandé ailleurs. Prévenez aussi le fournisseur.'}
             action={{ mutateAsync: (reason) => end.mutateAsync({ id: o.id, reason }), isPending: end.isPending, error: end.error }}
             onDone={() => setAction(null)} />

@@ -177,7 +177,7 @@ select ok((select kind = 'MEDICAL' and product_id is not null and units_per_unit
 select lives_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'papier', jsonb_build_array(
   jsonb_build_object('store_item_id', pg_temp.item('Papier essai'), 'quantity', 3), jsonb_build_object('description', 'Tableau blanc', 'quantity', 1)))$$,
   'article au seuil, et article non stocké demandé par un service');
-select is((select description || ' ' || unit_label || ' ' || units_per_unit from purchase_request_items where store_item_id = pg_temp.item('Papier essai')), 'Papier essai carton 1', 'nom et unité de la fiche');
+select is((select description || ' ' || unit_label || ' ' || units_per_unit from purchase_request_items where store_item_id = pg_temp.item('Papier essai')), 'Papier essai carton 5', 'nom, unité et conditionnement de la fiche');
 select is((select quantity_expected || ' ' || suggested_quantity from store_purchase_needs(pg_temp.fac()) where name = 'Papier essai'), '15 5', 'déjà demandé : compté');
 select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'x', jsonb_build_array(
   jsonb_build_object('store_item_id', pg_temp.item('Papier essai'), 'quantity', 3), jsonb_build_object('store_item_id', pg_temp.item('Papier essai'), 'quantity', 1)))$$, '22023', null, 'même article deux fois');
@@ -206,6 +206,8 @@ select is(pg_temp.pass('papier'), 'APPROVED', 'approuvé');
 select pg_temp.login(20);
 select create_purchase_order((pg_temp.da('papier')).id, pg_temp.sup('Papeterie'), jsonb_build_array(jsonb_build_object(
   'request_item_id', (select id from purchase_request_items where store_item_id = pg_temp.item('Papier essai')), 'quantity', 3, 'unit_price', 10000, 'tax_rate', 18)), 35400);
+select pg_temp.login(9);
+select sign_purchase_order(o.id, 'SIGNED', null, o.updated_at) from purchase_orders o where o.purchase_request_id = (pg_temp.da('papier')).id;
 select pg_temp.login(22);
 select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'papier 2', jsonb_build_array(jsonb_build_object('store_item_id', pg_temp.item('Papier essai'), 'quantity', 1)));
 select is((select quantity_expected::int from store_purchase_needs(pg_temp.fac()) where name = 'Papier essai'), 20, 'commandé et demandé : comptés une fois');
@@ -246,7 +248,7 @@ select is((select status from create_purchase_order((pg_temp.da('du DF')).id, pg
   'TO_APPROVE', 'commande qui dépasse, sur une demande du directeur financier');
 select pg_temp.login(12);
 select is((select f.missing::text from purchase_orders o, purchase_order_follow_up(array[o.id]) f where o.purchase_request_id = (pg_temp.da('du DF')).id),
-          '{DIRECTION}', 'le directeur seul : il ne se prononce pas sur sa propre demande');
+          '{DIRECTION}', 'le directeur accepte le dépassement');
 
 select * from finish();
 rollback;

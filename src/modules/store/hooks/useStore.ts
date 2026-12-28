@@ -9,6 +9,8 @@ const keys = {
   receipts: (facilityId: string, since: string) => ['store', 'receipts', facilityId, since] as const,
   receipt: (id: string) => ['store', 'receipt', id] as const,
   suppliers: (facilityId: string) => ['store', 'suppliers', facilityId] as const,
+  deliveries: (facilityId: string) => ['store', 'deliveries', facilityId] as const,
+  pharmacyNeeds: (facilityId: string) => ['store', 'pharmacy-needs', facilityId] as const,
   receivedByMe: (...args: string[]) => ['store', 'received-by-me', ...args] as const,
   requests: (...args: (string | boolean | null)[]) => ['store', 'requests', ...args] as const,
   transfers: (facilityId: string) => ['store', 'transfers', facilityId] as const,
@@ -36,6 +38,14 @@ export function useReceipt(id: string) {
 
 export function useSuppliers(facilityId: string) {
   return useQuery({ queryKey: keys.suppliers(facilityId), queryFn: () => service.listSuppliers(facilityId), enabled: facilityId !== '' })
+}
+
+export function useDeliveries(facilityId: string) {
+  return useQuery({ queryKey: keys.deliveries(facilityId), queryFn: () => service.listDeliveries(facilityId), enabled: facilityId !== '', refetchOnMount: 'always' })
+}
+
+export function usePharmacyNeeds(facilityId: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.pharmacyNeeds(facilityId), queryFn: () => service.listPharmacyNeeds(facilityId), enabled: enabled && facilityId !== '' })
 }
 
 export function useReceivedByMe(facilityId: string, userId: string, since: string) {
@@ -85,6 +95,8 @@ function useInvalidate() {
     queryClient.invalidateQueries({ queryKey: keys.all }),
     // Un envoi reçu entre dans le stock de la pharmacie.
     queryClient.invalidateQueries({ queryKey: ['pharmacy'] }),
+    // Une livraison fait avancer sa commande.
+    queryClient.invalidateQueries({ queryKey: ['purchasing'] }),
   ])
 }
 
@@ -102,6 +114,9 @@ export function useRecordExit() {
 }
 export function useRecordReceipt() {
   return useMutation({ mutationFn: service.recordReceipt, onSettled: useInvalidate() })
+}
+export function useReceiveDelivery() {
+  return useMutation({ mutationFn: service.receiveDelivery, onSettled: useInvalidate() })
 }
 export function useCancelReceipt() {
   return useMutation({ mutationFn: service.cancelReceipt, onSettled: useInvalidate() })

@@ -41,7 +41,8 @@ const surgery = (id?: string) => (id ? `/bloc/${id}` : '/bloc')
 const firstOf = (parts: Record<string, Part>) => ({ parts, to: (code?: string) => (code && parts[code]?.to) || (Object.values(parts)[0].to ?? '/') })
 const PURCHASES = {
   REQUESTS: { one: 'demande', many: 'demandes', to: '/achats/demandes' },
-  ORDERS: { one: 'commande', many: 'commandes', to: '/achats/commandes' },
+  ORDERS: { one: 'dépassement de commande', many: 'dépassements de commande', to: '/achats/commandes' },
+  SIGNATURES: { one: 'bon de commande à signer', many: 'bons de commande à signer', to: '/achats/commandes' },
   INVOICES: { one: 'facture', many: 'factures', to: '/achats/factures' },
 }
 const PAYEES = {
@@ -110,6 +111,7 @@ export const TASKS: Record<string, TaskText> = {
   requests_to_serve: { label: 'Demandes à remettre', one: 'Demande à remettre', to: () => '/pharmacie/demandes', alert: urgentF },
   store_transfers_to_receive: { label: 'Envois du magasin à contrôler', one: 'Envoi du magasin à contrôler', to: () => '/pharmacie/receptions' },
   store_requests_to_serve: { label: 'Demandes à servir', one: 'Demande à servir', to: () => '/magasin/demandes', alert: urgentF },
+  store_deliveries: { label: 'Livraisons attendues', one: 'Livraison attendue', to: () => '/magasin/livraisons', alert: late },
   store_at_critical: { label: 'Articles au seuil critique', one: 'Article au seuil critique', to: () => '/magasin?filtre=critical', alert: (n) => `dont ${formatNumber(n)} en rupture` },
   store_in_transit: { label: 'Envois que la pharmacie doit contrôler', one: 'Envoi que la pharmacie doit contrôler', to: () => '/magasin/demandes' },
   store_expired: { label: 'Articles avec un lot périmé', one: 'Article avec un lot périmé', to: () => '/magasin?filtre=expired', alert: () => 'à sortir du stock' },
@@ -119,7 +121,7 @@ export const TASKS: Record<string, TaskText> = {
   batches_expired: { label: 'Lots périmés encore en stock', one: 'Lot périmé encore en stock', to: () => '/pharmacie/etats?etat=lots&lots=EXPIRED', alert: () => 'à retirer' },
   batches_expiring: { label: 'Lots qui périment bientôt', one: 'Lot qui périme bientôt', to: () => '/pharmacie/etats?etat=lots&lots=EXPIRING' },
   purchases_to_advise: { label: 'Achats médicaux qui attendent votre avis', one: 'Achat médical qui attend votre avis', to: () => '/achats/avis', alert: urgentF },
-  purchases_to_decide: { label: 'Achats qui attendent votre avis ou votre accord', one: 'Achat qui attend votre avis ou votre accord', ...firstOf(PURCHASES), alert: urgentF },
+  purchases_to_decide: { label: 'Achats qui attendent votre avis, votre accord ou votre signature', one: 'Achat qui attend votre avis, votre accord ou votre signature', ...firstOf(PURCHASES), alert: urgentF },
   payments_to_sign: { label: 'Paiements à signer', one: 'Paiement à signer', ...firstOf(PAYEES) },
   waivers_to_decide: { label: 'Dispenses de paiement à décider', one: 'Dispense de paiement à décider', to: () => '/dispenses', alert: old },
   staff_to_decide: { label: 'Dossiers du personnel à valider', one: 'Dossier du personnel à valider', ...firstOf(STAFF_FILES) },
@@ -137,7 +139,7 @@ export const TASKS: Record<string, TaskText> = {
   requests_to_price: { label: 'Demandes dont le prix est à indiquer', one: 'Demande dont le prix est à indiquer', to: () => '/achats/demandes?vue=prix', alert: urgentF },
   requests_to_order: { label: 'Demandes approuvées à commander', one: 'Demande approuvée à commander', to: () => '/achats/demandes', alert: urgentF },
   orders_late: { label: 'Commandes en retard de livraison', one: 'Commande en retard de livraison', to: () => '/achats/commandes', alert: () => 'à relancer' },
-  orders_waiting: { label: 'Commandes en attente d’accord', one: 'Commande en attente d’accord', to: () => '/achats/commandes' },
+  orders_waiting: { label: 'Commandes en attente d’accord ou de signature', one: 'Commande en attente d’accord ou de signature', to: () => '/achats/commandes' },
   leaves_to_answer: { label: 'Congés à décider', one: 'Congé à décider', to: () => '/personnel/conges' },
   contracts_ending: { label: 'Contrats qui finissent sous 60 jours', one: 'Contrat qui finit sous 60 jours', to: () => '/personnel/alertes', alert: (n) => `terme dépassé pour ${formatNumber(n)}` },
   trials_ending: { label: 'Périodes d’essai qui finissent sous 15 jours', one: 'Période d’essai qui finit sous 15 jours', to: () => '/personnel/alertes' },
