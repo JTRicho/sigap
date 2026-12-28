@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { safeReturn } from '@/modules/laboratory/components/labPaths'
@@ -10,7 +11,7 @@ import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { usePatient } from '@/modules/patients/hooks/usePatients'
 import { useAvailability, useCareServices, useSubmitRequest, useUpdateRequest } from '../hooks/usePharmacy'
 import type { AvailabilityRow, RequestDetail, RequestPriority } from '../types'
-import { checkRequestLines, parseWhole, type RequestLineDraft as LineDraft } from './pharmacyChecks'
+import { checkRequestLines, parseWhole, requestLineIssue, type RequestLineDraft as LineDraft } from './pharmacyChecks'
 import { formatQty, patientLabel } from './pharmacyDisplay'
 
 let counter = 0
@@ -23,54 +24,56 @@ function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
-function ProductLine({ index, line, products, medicinesHidden, disabled, canRemove, onChange, onRemove }: {
-  index: number
+function isBlank(l: LineDraft): boolean {
+  return !l.productId && !l.quantity.trim() && !l.note.trim()
+}
+
+/** Demandé plus que le disponible : à lire aussi quand la ligne est repliée. */
+function isShort(line: LineDraft, product: AvailabilityRow | undefined): boolean {
+  return product !== undefined && (parseWhole(line.quantity) ?? 0) > product.quantity_available
+}
+
+function ProductLine({ rank, line, products, medicinesHidden, onChange }: {
+  rank: number
   line: LineDraft
   products: AvailabilityRow[]
   /** Les médicaments existent peut-être, mais ne sont pas montrés. */
   medicinesHidden: boolean
-  disabled: boolean
-  canRemove: boolean
   onChange: (patch: Partial<LineDraft>) => void
-  onRemove: () => void
 }) {
   const [search, setSearch] = useState('')
   const product = products.find((p) => p.product_id === line.productId)
   const q = fold(search.trim())
   const options = products.filter((p) => p.product_id === line.productId || !q || fold(`${p.name} ${p.code} ${p.inn ?? ''}`).includes(q))
-  const qty = parseWhole(line.quantity)
   return (
-    <fieldset aria-label={`Produit ${index + 1}`} className="space-y-2 rounded-sm border border-slate-200 p-3">
-      <legend className="px-1 text-sm font-semibold text-slate-700">Produit {index + 1}</legend>
+    <fieldset aria-label={`Produit ${rank}`} className="space-y-2">
+      <legend className="mb-2 text-sm font-semibold text-slate-800">Produit {rank}</legend>
       <div className="grid items-end gap-3 sm:grid-cols-6">
-        <TextField label="Chercher" className="sm:col-span-1" type="search" value={search} disabled={disabled}
+        <TextField label="Chercher" className="sm:col-span-1" type="search" value={search}
           placeholder="nom, code, DCI" onChange={(e) => setSearch(e.target.value)} />
-        <SelectField label="Produit" className="sm:col-span-3" value={line.productId} disabled={disabled}
+        <SelectField label="Produit" className="sm:col-span-3" value={line.productId}
           placeholder={options.length === 0 ? '— aucun produit trouvé —' : '— choisir —'}
           options={options.map((p) => ({ value: p.product_id, label: `${p.name} (${p.code})` }))}
           onChange={(e) => onChange({ productId: e.target.value })} />
         <TextField label={`Quantité${product ? ` (${product.dispensing_unit})` : ''}`} className="sm:col-span-1" inputMode="numeric"
-          value={line.quantity} disabled={disabled} onChange={(e) => onChange({ quantity: e.target.value.replace(/[^0-9 ]/g, '') })} />
-        <TextField label="Remarque (facult.)" className="sm:col-span-1" value={line.note} maxLength={300} disabled={disabled}
+          value={line.quantity} onChange={(e) => onChange({ quantity: e.target.value.replace(/[^0-9 ]/g, '') })} />
+        <TextField label="Remarque (facult.)" className="sm:col-span-1" value={line.note} maxLength={300}
           onChange={(e) => onChange({ note: e.target.value })} />
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-        <span>
-          {options.length === 0 && (medicinesHidden
-            ? 'C’est un médicament ? Cochez « Montrer aussi les médicaments ». Sinon, demandez au pharmacien de l’ajouter. '
-            : 'Absent de la liste ? Demandez au pharmacien de l’ajouter. ')}
-          {product && (
-            <>
-              Disponible à la pharmacie : <strong>{formatQty(product.quantity_available, product.dispensing_unit)}</strong>
-              {product.requires_prescription && ' · sur prescription'}
-              {qty != null && qty > product.quantity_available && (
-                <strong className="text-amber-900"> · plus que le disponible : le pharmacien pourra n’en servir qu’une partie</strong>
-              )}
-            </>
-          )}
-        </span>
-        {canRemove && !disabled && <button type="button" className="text-red-800 underline" onClick={onRemove}>Retirer le produit {index + 1}</button>}
-      </div>
+      <p className="text-xs text-slate-600">
+        {options.length === 0 && (medicinesHidden
+          ? 'C’est un médicament ? Cochez « Montrer aussi les médicaments ». Sinon, demandez au pharmacien de l’ajouter. '
+          : 'Absent de la liste ? Demandez au pharmacien de l’ajouter. ')}
+        {product && (
+          <>
+            Disponible à la pharmacie : <strong>{formatQty(product.quantity_available, product.dispensing_unit)}</strong>
+            {product.requires_prescription && ' · sur prescription'}
+            {isShort(line, product) && (
+              <strong className="text-amber-900"> · plus que le disponible : le pharmacien pourra n’en servir qu’une partie</strong>
+            )}
+          </>
+        )}
+      </p>
     </fieldset>
   )
 }
@@ -123,6 +126,18 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
     : available.filter((a) => a.category !== 'MEDICATION' || lines.some((l) => l.productId === a.product_id))
   const busy = save.isPending
 
+  const issueOf = (l: LineDraft) => requestLineIssue(l, lines.filter((x) => x.key !== l.key), available)
+
+  function summary(l: LineDraft) {
+    const product = available.find((a) => a.product_id === l.productId)
+    const known = product?.name ?? existing?.items.find((i) => i.product_id === l.productId)?.product_name
+    return {
+      title: known ?? 'Produit à choisir',
+      details: [formatQty(parseWhole(l.quantity) ?? 0, product?.dispensing_unit), l.note.trim()].filter(Boolean).join(', '),
+      missing: issueOf(l) ?? undefined,
+    }
+  }
+
   function edited() {
     // Après un refus de la base, une saisie modifiée repart avec un nouvel identifiant.
     if (save.error instanceof ServiceError && save.error.code !== null) {
@@ -135,17 +150,19 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
     if (inFlight.current) return
     if (!existing && !serviceId) return setError('Choisissez le service qui demande.')
     if (!reason.trim()) return setError('Indiquez le motif de la demande (ex. réapprovisionnement de la semaine, soins du patient).')
+    // Une dernière ligne ouverte mais laissée vide ne compte pas.
+    const kept = lines.length > 1 && isBlank(lines[lines.length - 1]) ? lines.slice(0, -1) : lines
     // Un produit suspendu ou retiré depuis la demande n’est plus proposé : on le nomme.
-    const gone = lines.findIndex((l) => l.productId !== '' && !available.some((a) => a.product_id === l.productId))
+    const gone = kept.findIndex((l) => l.productId !== '' && !available.some((a) => a.product_id === l.productId))
     if (gone >= 0) {
-      const name = existing?.items.find((i) => i.product_id === lines[gone].productId)?.product_name ?? 'ce produit'
+      const name = existing?.items.find((i) => i.product_id === kept[gone].productId)?.product_name ?? 'ce produit'
       return setError(`Ligne ${gone + 1} (${name}) : ce produit n’est plus disponible à la demande, retirez-le.`)
     }
-    const problem = checkRequestLines(lines, available)
+    const problem = checkRequestLines(kept, available)
     if (problem) return setError(problem)
     setError(null)
     inFlight.current = true
-    const payload = lines.map((l) => ({ productId: l.productId, quantity: parseWhole(l.quantity) ?? 0, note: l.note }))
+    const payload = kept.map((l) => ({ productId: l.productId, quantity: parseWhole(l.quantity) ?? 0, note: l.note }))
     const sent = existing
       ? update.mutateAsync({ id: existing.request.id, reason, priority, lines: payload, expectedUpdatedAt })
       : submit.mutateAsync({
@@ -159,7 +176,8 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
   }
 
   const loading = products.isPending || (!existing && services.isPending) || (patientId !== '' && patient.isPending)
-  const loadError = products.error ?? (existing ? null : services.error) ?? (patientId ? patient.error : null)
+  // Une relecture qui échoue ne remplace pas la saisie : les listes déjà lues restent.
+  const loadError = [products, ...(existing ? [] : [services]), ...(patientId ? [patient] : [])].find((q) => q.isLoadingError)?.error
   const p = patient.data?.patient
 
   if (loading) return <p className="text-slate-600">Chargement…</p>
@@ -199,16 +217,33 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
           Montrer aussi les médicaments, pour l’armoire du service
         </label>
       )}
-      <div className="space-y-3">
-        {lines.map((l, i) => (
-          <ProductLine key={l.key} index={i} line={l} products={shown} medicinesHidden={!patientId && !withMedicines} disabled={busy} canRemove={lines.length > 1}
-            onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key ? { ...x, ...patch } : x)))}
-            onRemove={() => { edited(); setLines((all) => all.filter((x) => x.key !== l.key)) }} />
-        ))}
-        {!busy && lines.length < 50 && (
-          <Button variant="outline" icon="plus" onClick={() => { edited(); setLines((all) => [...all, newLine()]) }}>Ajouter un produit</Button>
-        )}
-      </div>
+      <fieldset disabled={busy} aria-label="Produits demandés" className="min-w-0">
+        <EntryList
+          entries={lines}
+          onChange={(next) => { edited(); setLines(next) }}
+          create={newLine}
+          startOpen={!existing}
+          confirmOnEnter
+          max={50}
+          noun="produit"
+          confirmLabel="Ajouter à la demande"
+          problemOf={issueOf}
+          summaryOf={summary}
+          // Ligne ouverte : le formulaire le dit déjà.
+          noticeOf={(l, folded) => {
+            const product = folded ? available.find((a) => a.product_id === l.productId) : undefined
+            return isShort(l, product) && product && (
+              <p className="text-xs font-semibold text-amber-900">
+                Disponible à la pharmacie : {formatQty(product.quantity_available, product.dispensing_unit)}. Le pharmacien pourra n’en servir qu’une partie.
+              </p>
+            )
+          }}
+          renderForm={(l, rank, change) => (
+            <ProductLine rank={rank} line={l} products={shown} medicinesHidden={!patientId && !withMedicines}
+              onChange={(patch) => change({ ...l, ...patch })} />
+          )}
+        />
+      </fieldset>
 
       {(error ?? save.error?.message) && (
         <p role="alert" className="text-sm text-red-800">

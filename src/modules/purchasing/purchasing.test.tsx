@@ -331,6 +331,29 @@ describe('demandes d’achat', () => {
     })
   })
 
+  it('chaque article ajouté se replie sur un résumé', async () => {
+    loginAs(ACCUEIL)
+    renderAt('/demandes/nouvelle?type=equipements')
+    const form = await screen.findByRole('form', { name: 'Nouvelle demande d’achat' })
+    await userEvent.type(within(form).getByLabelText('Pourquoi cette demande'), 'Salle 2')
+    await userEvent.type(within(form).getByLabelText('Matériel ou équipement'), 'Tensiomètre')
+    await userEvent.type(within(form).getByLabelText('Unité'), 'pièce')
+    await userEvent.type(within(form).getByLabelText('Quantité'), '3')
+    await userEvent.type(within(form).getByLabelText(/^Précisions/), 'brassard adulte')
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter à la demande' }))
+    expect(form).toHaveTextContent('1. Tensiomètre : 3 × pièce, brassard adulte')
+    expect(within(form).queryByLabelText('Matériel ou équipement')).not.toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter un article' }))
+    // Un article encore ouvert part avec la demande.
+    await userEvent.type(within(form).getByLabelText('Matériel ou équipement'), 'Chaise')
+    await userEvent.type(within(form).getByLabelText('Quantité'), '2')
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    await waitFor(() => expect(service.submitRequest).toHaveBeenCalledTimes(1))
+    expect(service.submitRequest.mock.calls[0][0].lines).toMatchObject([
+      { description: 'Tensiomètre', unitLabel: 'pièce', quantity: 3, notes: 'brassard adulte' }, { description: 'Chaise', quantity: 2 },
+    ])
+  })
+
   it('le pharmacien reprend les produits sous le minimum', async () => {
     loginAs(PHARMACIEN)
     service.listPurchaseNeeds.mockResolvedValue([
@@ -339,13 +362,24 @@ describe('demandes d’achat', () => {
     ])
     renderAt('/achats/demandes/nouvelle?type=sante')
     await userEvent.click(await screen.findByRole('button', { name: 'Ajouter ce produit' }))
-    const line = screen.getByRole('group', { name: 'Article 1' })
-    expect(within(line).getByLabelText('Produit')).toHaveValue('p-para')
-    expect(line).toHaveTextContent('Soit 1 000 × comprimé')
+    // Le produit proposé arrive replié, avec sa quantité et son total.
+    expect(screen.queryByRole('group', { name: 'Article 1' })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Articles demandés' })).toHaveTextContent(/10 × boîte, soit 1 000 × comprimé, total 15 000 FCFA/)
     await userEvent.type(screen.getByLabelText('Pourquoi cette demande'), 'Stock bas')
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande' }))
     await waitFor(() => expect(service.submitRequest).toHaveBeenCalled())
     expect(service.submitRequest.mock.calls[0][0]).toMatchObject({ kind: 'HEALTH', lines: [{ productId: 'p-para', quantity: 10, estimatedUnitPrice: 1500 }] })
+  })
+
+  it('un produit proposé sans prix connu dit qu’il manque le prix', async () => {
+    loginAs(PHARMACIEN)
+    service.listPurchaseNeeds.mockResolvedValue([
+      { product_id: 'p-para', name: 'Paracétamol 500 mg', unit_label: 'boîte', quantity_available: 20, minimum_stock: 500, quantity_expected: 0,
+        suggested_quantity: 10, last_unit_cost: null },
+    ])
+    renderAt('/demandes/nouvelle?type=sante')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter ce produit' }))
+    expect(screen.getByText(/^Donnez un prix estimé/)).toBeInTheDocument()
   })
 
   it('les produits de santé sont réservés au pharmacien', async () => {
@@ -363,6 +397,7 @@ describe('demandes d’achat', () => {
     renderAt('/achats/demandes/r1/modifier')
     const form = await screen.findByRole('form', { name: 'Modifier la demande d’achat' })
     expect(form).toHaveTextContent('Quel modèle ?')
+    await userEvent.click(within(form).getByRole('button', { name: 'Modifier l’article 1' }))
     await userEvent.type(within(form).getByLabelText(/Précision/), 'M110we')
     service.getRequest.mockResolvedValue(detail({ status: 'REFUSED', updated_at: 'v2' }))
     await userEvent.click(within(form).getByRole('button', { name: 'Renvoyer la demande' }))

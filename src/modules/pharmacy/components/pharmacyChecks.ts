@@ -179,20 +179,25 @@ export interface RequestLineDraft {
   note: string
 }
 
+/** Ce qui manque à une ligne, ou null. `others` : lignes avec lesquelles elle ne doit pas faire double emploi. */
+export function requestLineIssue(line: RequestLineDraft, others: RequestLineDraft[], products: AvailabilityRow[]): string | null {
+  const p = products.find((x) => x.product_id === line.productId)
+  if (!p) return line.productId ? 'ce produit n’est plus disponible à la demande, retirez-le.' : 'choisissez le produit.'
+  const q = parseWhole(line.quantity)
+  if (q == null || q < 1 || q > 100000) return `quantité demandée entre 1 et 100 000 (unité : ${p.dispensing_unit}).`
+  if (line.note.length > 300) return 'remarque de 300 caractères au plus.'
+  if (others.some((o) => o.productId === line.productId)) return 'ce produit figure deux fois, regroupez les quantités.'
+  return null
+}
+
 /** Ce que la base refuserait, dit avant l'envoi. */
 export function checkRequestLines(lines: RequestLineDraft[], products: AvailabilityRow[]): string | null {
   if (lines.length === 0) return 'Ajoutez au moins un produit à la demande.'
   if (lines.length > 50) return 'Une demande ne peut pas dépasser 50 produits : faites-en deux.'
-  const seen = new Set<string>()
   for (const [i, l] of lines.entries()) {
     const p = products.find((x) => x.product_id === l.productId)
-    const label = `Ligne ${i + 1}${p ? ` (${p.name})` : ''}`
-    if (!p) return `${label} : choisissez le produit.`
-    const q = parseWhole(l.quantity)
-    if (q == null || q < 1 || q > 100000) return `${label} : quantité demandée entre 1 et 100 000 (unité : ${p.dispensing_unit}).`
-    if (l.note.length > 300) return `${label} : remarque de 300 caractères au plus.`
-    if (seen.has(p.product_id)) return `${label} : ce produit figure deux fois, regroupez les quantités.`
-    seen.add(p.product_id)
+    const issue = requestLineIssue(l, lines.slice(0, i), products)
+    if (issue) return `Ligne ${i + 1}${p ? ` (${p.name})` : ''} : ${issue}`
   }
   return null
 }

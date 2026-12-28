@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { formatDate } from '@/core/format/dates'
+import { EntryList } from '@/core/ui/EntryList'
 import { DiagnosisPicker, MedicationPicker } from '@/core/references/pickers'
 import { useOralByNeedle } from '@/modules/hospitalization/components/oralByNeedle'
 import { Button } from '@/core/ui/Button'
@@ -8,7 +9,6 @@ import { CaresFields } from './CaresFields'
 import {
   careIssue, drugOfItem, isEmptyCare, isEmptyItem, itemIssue, medicationName, missingPosology, posology, renewItems,
 } from './consultationForm'
-import { EntryList } from './EntryList'
 import { FoldingSection } from './FoldingSection'
 import { PastPrescriptions } from './PastPrescriptions'
 import { SafetyAlerts } from './SafetyAlerts'

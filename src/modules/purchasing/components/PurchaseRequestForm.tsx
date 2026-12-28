@@ -4,6 +4,7 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { ServiceError } from '@/core/data/serviceError'
 import { todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
@@ -12,7 +13,7 @@ import {
 } from '../hooks/usePurchasing'
 import type { HealthProduct, PurchaseKind, PurchaseNeed, PurchasePriority, RequestDetail } from '../types'
 import { ErrorText } from './Parts'
-import { checkLines, fold, lineTotal, numberInput, parseWhole, type LineDraft } from './purchasingChecks'
+import { checkLines, fold, lineIssue, lineTotal, numberInput, parseWhole, type LineDraft } from './purchasingChecks'
 import { formatFcfa, formatNumber } from './purchasingDisplay'
 
 let counter = 0
@@ -22,38 +23,47 @@ function newLine(values: Partial<LineDraft> = {}): LineDraft {
 }
 
 function isBlank(l: LineDraft): boolean {
-  return !l.productId && !l.description.trim() && !l.quantity.trim() && !l.price.trim() && !l.notes.trim()
+  return !l.productId && !l.description.trim() && !l.unitLabel.trim() && !l.quantity.trim() && !l.price.trim() && !l.notes.trim()
 }
 
-function ArticleLine({ index, kind, line, products, lastPrice, disabled, canRemove, onChange, onRemove }: {
-  index: number
+/** Unité dans laquelle l'article se demande et se paie. */
+function unitOf(kind: PurchaseKind, line: LineDraft, product: HealthProduct | undefined): string {
+  if (kind === 'GENERAL') return line.unitLabel.trim()
+  return product ? (product.purchase_unit ?? product.dispensing_unit) : ''
+}
+
+/** Prix sans doute donné pour la mauvaise unité : à lire aussi quand l'article est replié. */
+function PriceWarning({ line, lastPrice, unit }: { line: LineDraft; lastPrice: number | null; unit: string }) {
+  const price = parseWhole(line.price)
+  if (lastPrice == null || price == null || price <= 3 * lastPrice) return null
+  return <strong className="block text-xs text-amber-900">Ce prix dépasse trois fois le dernier : est-ce bien le prix pour 1 {unit} ?</strong>
+}
+
+function ArticleLine({ rank, kind, line, products, lastPrice, onChange }: {
+  rank: number
   kind: PurchaseKind
   line: LineDraft
   products: HealthProduct[]
   /** Dernier prix payé pour ce produit, quand on le connaît. */
   lastPrice: number | null
-  disabled: boolean
-  canRemove: boolean
   onChange: (patch: Partial<LineDraft>) => void
-  onRemove: () => void
 }) {
   const [search, setSearch] = useState('')
   const product = products.find((p) => p.id === line.productId)
   const q = fold(search.trim())
   const options = products.filter((p) => p.id === line.productId || !q || fold(`${p.name} ${p.code}`).includes(q))
-  const unit = kind === 'HEALTH' ? (product ? (product.purchase_unit ?? product.dispensing_unit) : '') : line.unitLabel.trim()
+  const unit = unitOf(kind, line, product)
   const qty = parseWhole(line.quantity)
   const total = lineTotal(line)
-  const price = parseWhole(line.price)
   return (
-    <fieldset aria-label={`Article ${index + 1}`} className="space-y-2 rounded-sm border border-slate-200 p-3">
-      <legend className="px-1 text-sm font-semibold text-slate-700">Article {index + 1}</legend>
+    <fieldset aria-label={`Article ${rank}`} className="space-y-2">
+      <legend className="mb-2 text-sm font-semibold text-slate-800">Article {rank}</legend>
       <div className="grid items-end gap-3 sm:grid-cols-12">
         {kind === 'HEALTH' ? (
           <>
-            <TextField label="Chercher" className="sm:col-span-3" type="search" value={search} disabled={disabled} placeholder="nom ou code"
+            <TextField label="Chercher" className="sm:col-span-3" type="search" value={search} placeholder="nom ou code"
               onChange={(e) => setSearch(e.target.value)} />
-            <SelectField label="Produit" className="sm:col-span-5" value={line.productId} disabled={disabled}
+            <SelectField label="Produit" className="sm:col-span-5" value={line.productId}
               placeholder={options.length === 0 ? '— aucun produit trouvé —' : '— choisir —'}
               options={options.map((p) => ({ value: p.id, label: `${p.name} (${p.code})` }))}
               onChange={(e) => onChange({
@@ -64,33 +74,28 @@ function ArticleLine({ index, kind, line, products, lastPrice, disabled, canRemo
           </>
         ) : (
           <>
-            <TextField label="Matériel ou équipement" className="sm:col-span-7" value={line.description} maxLength={200} disabled={disabled}
+            <TextField label="Matériel ou équipement" className="sm:col-span-7" value={line.description} maxLength={200}
               placeholder="ex. tensiomètre électronique, imprimante" onChange={(e) => onChange({ description: e.target.value })} />
-            <TextField label="Unité" className="sm:col-span-3" value={line.unitLabel} maxLength={30} disabled={disabled}
+            <TextField label="Unité" className="sm:col-span-3" value={line.unitLabel} maxLength={30}
               placeholder="ex. pièce, carton" onChange={(e) => onChange({ unitLabel: e.target.value })} />
           </>
         )}
         <TextField label={`Quantité${kind === 'HEALTH' && unit ? ` (${unit})` : ''}`} className="sm:col-span-2" inputMode="numeric" value={line.quantity}
-          disabled={disabled} onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
+          onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         {kind === 'HEALTH' && (
-          <TextField label={`Prix pour 1 ${unit || 'unité'}`} className="sm:col-span-2" inputMode="numeric" value={line.price} disabled={disabled}
+          <TextField label={`Prix pour 1 ${unit || 'unité'}`} className="sm:col-span-2" inputMode="numeric" value={line.price}
             placeholder="FCFA estimé" onChange={(e) => onChange({ price: numberInput(e.target.value) })} />
         )}
       </div>
-      <TextField label="Précisions : modèle, taille, marque (facultatives)" value={line.notes} maxLength={300} disabled={disabled}
+      <TextField label="Précisions : modèle, taille, marque (facultatives)" value={line.notes} maxLength={300}
         placeholder="ex. brassard adulte, 220 volts" onChange={(e) => onChange({ notes: e.target.value })} />
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-        <span>
-          {product && product.units_per_purchase_unit > 1 && qty != null && (
-            <>Soit {formatNumber(qty * product.units_per_purchase_unit)} × {product.dispensing_unit}. </>
-          )}
-          {lastPrice != null && <>Dernier prix payé : {formatFcfa(lastPrice)} pour 1 {unit}. </>}
-          {total != null && <>Total de la ligne : <strong>{formatFcfa(total)}</strong></>}
-          {lastPrice != null && price != null && price > 3 * lastPrice && (
-            <strong className="block text-amber-900">Ce prix dépasse trois fois le dernier : est-ce bien le prix pour 1 {unit} ?</strong>
-          )}
-        </span>
-        {canRemove && !disabled && <button type="button" className="text-red-800 underline" onClick={onRemove}>Retirer l’article {index + 1}</button>}
+      <div className="text-xs text-slate-600">
+        {product && product.units_per_purchase_unit > 1 && qty != null && (
+          <>Soit {formatNumber(qty * product.units_per_purchase_unit)} × {product.dispensing_unit}. </>
+        )}
+        {lastPrice != null && <>Dernier prix payé : {formatFcfa(lastPrice)} pour 1 {unit}. </>}
+        {total != null && <>Total de la ligne : <strong>{formatFcfa(total)}</strong></>}
+        <PriceWarning line={line} lastPrice={lastPrice} unit={unit} />
       </div>
     </fieldset>
   )
@@ -151,6 +156,27 @@ export function PurchaseRequestForm({ kind, existing }: { kind: PurchaseKind; ex
   const lastReturn = r?.status === 'CHANGES_REQUESTED'
     ? existing?.approvals.filter((a) => a.decision === 'CHANGES_REQUESTED').at(-1) : undefined
 
+  const lastPriceOf = (l: LineDraft) => needs.data?.find((n) => n.product_id === l.productId)?.last_unit_cost ?? null
+
+  const issueOf = (l: LineDraft) => lineIssue(kind, l, lines.filter((x) => x.key !== l.key), products.data ?? [])
+
+  function summary(l: LineDraft) {
+    const product = health ? products.data?.find((p) => p.id === l.productId) : undefined
+    const unit = unitOf(kind, l, product)
+    const qty = parseWhole(l.quantity) ?? 0
+    const lineSum = health ? lineTotal(l) : null
+    return {
+      title: product?.name ?? (l.description.trim() || 'Article à préciser'),
+      details: [
+        unit ? `${formatNumber(qty)} × ${unit}` : `quantité ${formatNumber(qty)}`,
+        product && product.units_per_purchase_unit > 1 && `soit ${formatNumber(qty * product.units_per_purchase_unit)} × ${product.dispensing_unit}`,
+        lineSum != null && `total ${formatFcfa(lineSum)}`,
+        l.notes.trim(),
+      ].filter(Boolean).join(', '),
+      missing: issueOf(l) ?? undefined,
+    }
+  }
+
   function edited() {
     // Après un refus de la base, une saisie modifiée repart avec un nouvel identifiant.
     if (save.error instanceof ServiceError && save.error.code !== null) {
@@ -163,13 +189,15 @@ export function PurchaseRequestForm({ kind, existing }: { kind: PurchaseKind; ex
     if (inFlight.current) return
     if (!reason.trim()) return setError('Expliquez pourquoi cette demande est nécessaire : c’est ce que lira la personne qui valide.')
     if (neededBy && neededBy !== r?.needed_by && neededBy < todayIso()) return setError('La date souhaitée est déjà passée.')
-    const problem = checkLines(kind, lines, products.data ?? [])
+    // Un dernier article ouvert mais laissé vide ne compte pas.
+    const kept = lines.length > 1 && isBlank(lines[lines.length - 1]) ? lines.slice(0, -1) : lines
+    const problem = checkLines(kind, kept, products.data ?? [])
     if (problem) return setError(problem)
     setError(null)
     inFlight.current = true
     const input = {
       reason, serviceId: serviceId || null, neededBy: neededBy || null, priority,
-      lines: lines.map((l) => ({
+      lines: kept.map((l) => ({
         productId: health ? l.productId : null, description: l.description, unitLabel: l.unitLabel,
         quantity: parseWhole(l.quantity) ?? 0, estimatedUnitPrice: health ? parseWhole(l.price) ?? 0 : null, notes: l.notes,
       })),
@@ -183,7 +211,8 @@ export function PurchaseRequestForm({ kind, existing }: { kind: PurchaseKind; ex
   }
 
   const loading = services.isPending || (health && products.isPending)
-  const loadError = services.error ?? (health ? products.error : null)
+  // Une relecture qui échoue ne remplace pas la saisie : les listes déjà lues restent.
+  const loadError = [services, ...(health ? [products] : [])].find((q) => q.isLoadingError)?.error
 
   if (loading) return <p className="text-slate-600">Chargement…</p>
   if (loadError) return <ErrorText>{loadError.message}</ErrorText>
@@ -221,17 +250,28 @@ export function PurchaseRequestForm({ kind, existing }: { kind: PurchaseKind; ex
       {health && needs.isError && <p className="text-xs text-slate-600">Les produits sous le stock minimum n’ont pas pu être lus : ajoutez-les à la main.</p>}
 
       {health && <p className="text-sm">Donnez des prix en FCFA, taxes comprises, même approximatifs.</p>}
-      <div className="space-y-3">
-        {lines.map((l, i) => (
-          <ArticleLine key={l.key} index={i} kind={kind} line={l} products={products.data ?? []}
-            lastPrice={needs.data?.find((n) => n.product_id === l.productId)?.last_unit_cost ?? null} disabled={busy} canRemove={lines.length > 1}
-            onChange={(patch) => setLines((all) => all.map((x) => (x.key === l.key ? { ...x, ...patch } : x)))}
-            onRemove={() => { edited(); setLines((all) => all.filter((x) => x.key !== l.key)) }} />
-        ))}
-        {!busy && lines.length < 100 && (
-          <Button variant="outline" icon="plus" onClick={() => { edited(); setLines((all) => [...all, newLine()]) }}>Ajouter un article</Button>
-        )}
-      </div>
+      <fieldset disabled={busy} aria-label="Articles demandés" className="min-w-0">
+        <EntryList
+          entries={lines}
+          onChange={(next) => { edited(); setLines(next) }}
+          create={newLine}
+          startOpen={!existing}
+          confirmOnEnter
+          max={100}
+          noun="article"
+          confirmLabel="Ajouter à la demande"
+          problemOf={issueOf}
+          summaryOf={summary}
+          // Article ouvert : le formulaire le dit déjà.
+          noticeOf={(l, folded) => folded && health && (
+            <PriceWarning line={l} lastPrice={lastPriceOf(l)} unit={unitOf(kind, l, products.data?.find((p) => p.id === l.productId))} />
+          )}
+          renderForm={(l, rank, change) => (
+            <ArticleLine rank={rank} kind={kind} line={l} products={products.data ?? []} lastPrice={lastPriceOf(l)}
+              onChange={(patch) => change({ ...l, ...patch })} />
+          )}
+        />
+      </fieldset>
 
       {health && (
         <div className="space-y-1 rounded-sm bg-slate-50 p-3 text-sm">

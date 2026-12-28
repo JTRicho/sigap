@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button } from '@/core/ui/Button'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Button } from './Button'
 
 interface EntryListProps<T extends { key: string }> {
   entries: T[]
   onChange: (entries: T[]) => void
   create: () => T
   max: number
-  /** Nom d'une ligne : « médicament », « soin ». */
+  /** Lignes de départ déjà ouvertes, à remplir (sinon repliées). */
+  startOpen?: boolean
+  /** Dans un formulaire qui s'envoie : Entrée valide la ligne en cours, sans envoyer le tout. */
+  confirmOnEnter?: boolean
+  /** Nom d'une ligne : « médicament », « soin », « article ». */
   noun: string
   /** Bouton qui valide une nouvelle ligne et la replie : « Ajouter à l’ordonnance ». */
   confirmLabel: string
@@ -20,14 +24,20 @@ interface EntryListProps<T extends { key: string }> {
   renderForm: (entry: T, rank: number, change: (entry: T) => void) => ReactNode
 }
 
+/** Majuscule au début : le même texte sert aussi après « Ligne 2 : ». */
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 /**
  * Lignes saisies une à une : le formulaire d'une ligne se replie sur un résumé dès qu'elle est validée.
  * Une ligne encore ouverte fait déjà partie de la saisie : elle est enregistrée avec le reste.
  */
 export function EntryList<T extends { key: string }>({
-  entries, onChange, create, max, noun, confirmLabel, problemOf, showProblem, summaryOf, noticeOf, renderForm,
+  entries, onChange, create, max, startOpen = false, confirmOnEnter = false, noun, confirmLabel, problemOf, showProblem, summaryOf, noticeOf, renderForm,
 }: EntryListProps<T>) {
-  const [open, setOpen] = useState<Record<string, 'new' | 'edit' | undefined>>({})
+  const [open, setOpen] = useState<Record<string, 'new' | 'edit' | undefined>>(
+    () => (startOpen ? Object.fromEntries(entries.map((e) => [e.key, 'new' as const])) : {}))
   const [refused, setRefused] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   // Ligne (ou bouton d'ajout) où placer le curseur après l'action, sinon il se perd avec l'élément retiré.
@@ -40,6 +50,7 @@ export function EntryList<T extends { key: string }>({
     if (field instanceof HTMLElement) field.focus()
   })
 
+  const theNoun = /^[aeiouéè]/.test(noun) ? `l’${noun}` : `le ${noun}`
   const adding = entries.some((e) => open[e.key] === 'new')
   const show = (key: string, mode: 'new' | 'edit' | undefined) => setOpen((o) => ({ ...o, [key]: mode }))
 
@@ -58,6 +69,12 @@ export function EntryList<T extends { key: string }>({
     focus.current = open[entry.key] === 'new' && entries.length < max ? 'add' : entry.key
     show(entry.key, undefined)
   }
+  function onEnter(event: KeyboardEvent, entry: T) {
+    if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return
+    event.preventDefault()
+    // Dans un champ de recherche, la ligne n'est pas finie : il reste à choisir.
+    if (event.target.type !== 'search') confirm(entry)
+  }
   function remove(entry: T) {
     // Le bouton d'ajout est masqué tant qu'une autre ligne est en cours : le curseur va alors sur elle.
     focus.current = entries.find((e) => e.key !== entry.key && open[e.key] === 'new')?.key ?? 'add'
@@ -73,7 +90,7 @@ export function EntryList<T extends { key: string }>({
             const mode = open[entry.key]
             const problem = mode && (refused === entry.key || showProblem?.(entry)) ? problemOf(entry) : null
             const removeButton = (
-              <Button variant="outline" aria-label={`Retirer le ${noun} ${rank}`} onClick={() => remove(entry)}>Retirer</Button>
+              <Button variant="outline" aria-label={`Retirer ${theNoun} ${rank}`} onClick={() => remove(entry)}>Retirer</Button>
             )
             if (!mode) {
               const { title, details, missing } = summaryOf(entry)
@@ -83,9 +100,9 @@ export function EntryList<T extends { key: string }>({
                     <p className="min-w-0 flex-1 basis-60 text-sm text-slate-900">
                       <span className="font-semibold">{rank}. {title}</span>
                       {details && <span> : {details}</span>}
-                      {missing && <span className="block text-amber-900">{missing}</span>}
+                      {missing && <span className="block text-amber-900">{sentence(missing)}</span>}
                     </p>
-                    <Button variant="outline" aria-label={`Modifier le ${noun} ${rank}`}
+                    <Button variant="outline" aria-label={`Modifier ${theNoun} ${rank}`}
                       onClick={() => { show(entry.key, 'edit'); focus.current = entry.key }}>
                       Modifier
                     </Button>
@@ -96,10 +113,11 @@ export function EntryList<T extends { key: string }>({
               )
             }
             return (
-              <li key={entry.key} data-entry={entry.key} className="space-y-3 rounded-sm border border-(--mod) p-3">
+              <li key={entry.key} data-entry={entry.key} className="space-y-3 rounded-sm border border-(--mod) p-3"
+                onKeyDown={confirmOnEnter ? (e) => onEnter(e, entry) : undefined}>
                 {renderForm(entry, rank, (next) => onChange(entries.map((e) => (e.key === entry.key ? next : e))))}
                 {noticeOf?.(entry, false)}
-                {problem && <p role="alert" className="text-sm font-medium text-red-800">{problem}</p>}
+                {problem && <p role="alert" className="text-sm font-medium text-red-800">{sentence(problem)}</p>}
                 <div className="flex flex-wrap gap-2">
                   <Button variant="module" onClick={() => confirm(entry)}>{mode === 'new' ? confirmLabel : 'Valider la modification'}</Button>
                   {removeButton}

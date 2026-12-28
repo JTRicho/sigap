@@ -1,4 +1,5 @@
 import { formatDate, todayIso } from '@/core/format/dates'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { isDrug } from '@/modules/hospitalization/components/careDisplay'
@@ -8,7 +9,6 @@ import { parseWhole } from '@/modules/pharmacy/components/pharmacyChecks'
 import { newCare, type CareInput } from '../types'
 import { careIssue, isEmptyCare } from './consultationForm'
 import { careText, RHYTHMS, rhythmText } from './careSheetDisplay'
-import { EntryList } from './EntryList'
 
 const LABELS = { MEDICATION: 'Médicament ou injection', OTHER: 'Lavage de nez ou autre soin' }
 
