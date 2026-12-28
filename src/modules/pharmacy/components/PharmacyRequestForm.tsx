@@ -176,7 +176,8 @@ export function PharmacyRequestForm({ existing }: { existing: RequestDetail | nu
   }
 
   const loading = products.isPending || (!existing && services.isPending) || (patientId !== '' && patient.isPending)
-  const loadError = products.error ?? (existing ? null : services.error) ?? (patientId ? patient.error : null)
+  // Une relecture qui échoue ne remplace pas la saisie : les listes déjà lues restent.
+  const loadError = [products, ...(existing ? [] : [services]), ...(patientId ? [patient] : [])].find((q) => q.isLoadingError)?.error
   const p = patient.data?.patient
 
   if (loading) return <p className="text-slate-600">Chargement…</p>

@@ -23,7 +23,7 @@ function newLine(values: Partial<LineDraft> = {}): LineDraft {
 }
 
 function isBlank(l: LineDraft): boolean {
-  return !l.productId && !l.description.trim() && !l.quantity.trim() && !l.price.trim() && !l.notes.trim()
+  return !l.productId && !l.description.trim() && !l.unitLabel.trim() && !l.quantity.trim() && !l.price.trim() && !l.notes.trim()
 }
 
 /** Unité dans laquelle l'article se demande et se paie. */
@@ -211,7 +211,8 @@ export function PurchaseRequestForm({ kind, existing }: { kind: PurchaseKind; ex
   }
 
   const loading = services.isPending || (health && products.isPending)
-  const loadError = services.error ?? (health ? products.error : null)
+  // Une relecture qui échoue ne remplace pas la saisie : les listes déjà lues restent.
+  const loadError = [services, ...(health ? [products] : [])].find((q) => q.isLoadingError)?.error
 
   if (loading) return <p className="text-slate-600">Chargement…</p>
   if (loadError) return <ErrorText>{loadError.message}</ErrorText>
