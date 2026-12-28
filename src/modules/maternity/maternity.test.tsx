@@ -278,6 +278,21 @@ describe('suivi de grossesse et CPN', () => {
     expect(screen.getByText('150/95')).toHaveClass('text-red-800')
   })
 
+  it('dossier tenu par un autre site : lecture seule', async () => {
+    loginAs(SAGE_FEMME)
+    service.getPregnancy.mockResolvedValue(pregnancyDetail({ facility_id: 'f2' }))
+    renderAt('/maternite/grossesses/g1')
+    expect(await screen.findByText(/tenu par un autre site de la clinique : vous pouvez le lire, pas le modifier/)).toBeInTheDocument()
+    expect(screen.queryByText('Nouvelle consultation prénatale')).not.toBeInTheDocument()
+    service.getDelivery.mockResolvedValue(deliveryDetail(
+      { facility_id: 'f2', status: 'CLOSED', delivered_at: '2026-12-13T10:00:00Z', delivery_mode: 'VAGINAL', place_of_birth: 'FACILITY',
+        gestational_age_weeks: 39, delivered_by: 'u-sf', recorded_at: '2026-12-13T10:30:00Z' }, { newborns: [baby()] }))
+    renderAt('/maternite/accouchements/d1')
+    expect(await screen.findByText(/a eu lieu sur un autre site de la clinique/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Corriger le mode d’accouchement…' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Forfait d’accouchement')).not.toBeInTheDocument()
+  })
+
   it('le médecin lit le dossier sans pouvoir le modifier', async () => {
     loginAs(MEDECIN)
     service.getPregnancy.mockResolvedValue(pregnancyDetail({ hiv_status: 'POSITIVE', hiv_tested_on: '2026-12-01' }))

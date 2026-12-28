@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router'
-import { useCan } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
@@ -111,7 +111,8 @@ function CorrectModeGate({ delivery, onDone }: { delivery: Delivery; onDone: () 
 
 export function DeliveryPage() {
   const { deliveryId = '' } = useParams()
-  const canDeliver = useCan('maternity.record_delivery')
+  const { user } = useAuth()
+  const mayDeliver = useCan('maternity.record_delivery')
   const { data, isPending, isError, error, refetch } = useDelivery(deliveryId)
 
   if (isPending) return <ModulePage color="maternity" title="Accouchement" icon="baby"><p className="text-slate-600">Chargement…</p></ModulePage>
@@ -124,6 +125,9 @@ export function DeliveryPage() {
   }
 
   const d = data.delivery
+  // Accouchement d'un autre site : lecture seule, sans l'état de la facture (propre à la caisse de ce site).
+  const otherSite = d.facility_id !== user?.facilityId
+  const canDeliver = mayDeliver && !otherSite
   const status = d.status as DeliveryStatus
   const reload = () => void refetch()
   const born = status === 'DELIVERED' || status === 'CLOSED'
@@ -158,11 +162,14 @@ export function DeliveryPage() {
           </div>
         </div>
 
-        {data.patient && (
+        {otherSite && (
+          <Notice tone="info">Cet accouchement a eu lieu sur un autre site de la clinique : vous pouvez le lire, pas le modifier.</Notice>
+        )}
+        {data.patient && !otherSite && (
           <PharmacyRequestsCard patientId={data.patient.id} deceased={false} deliveryId={d.id}
             canRequestHere={status !== 'CANCELLED' && status !== 'CLOSED'} />
         )}
-        {data.patient && status !== 'CANCELLED' && (
+        {data.patient && status !== 'CANCELLED' && !otherSite && (
           <PatientHospitalizationsCard patientId={data.patient.id} deceased={data.patient.status === 'DECEASED'}
             origin={{ deliveryId: d.id }} />
         )}
@@ -219,7 +226,7 @@ export function DeliveryPage() {
               {d.surgery_id && (
                 <Field label="Césarienne" value={<Link to={`/bloc/${d.surgery_id}`} className="underline">voir l’intervention</Link>} />
               )}
-              <BillingField deliveryId={d.id} />
+              {!otherSite && <BillingField deliveryId={d.id} />}
               <div className="sm:col-span-3"><Field label="Complications" value={d.complications} /></div>
               <div className="sm:col-span-3"><Field label="Remarques" value={d.delivery_notes} /></div>
             </dl>

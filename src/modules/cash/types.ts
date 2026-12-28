@@ -269,8 +269,7 @@ export type SurgeryToBill = Omit<SurgeryToBillRow, 'service_id' | 'service_name'
 type DeliveryToBillRow = Functions['deliveries_to_bill']['Returns'][number]
 /** Mode sans forfait au catalogue : colonnes du forfait vides. */
 export type DeliveryToBill = Omit<DeliveryToBillRow, 'service_id' | 'service_name' | 'unit_price' | 'tax_rate' | 'service_active'
-  | 'discharged_at' | 'discharge_destination' | 'extra_service_id' | 'extra_service_name' | 'extra_unit_price'
-  | 'extra_tax_rate' | 'extra_service_active'> & {
+  | 'discharged_at' | 'discharge_destination'> & {
   /** Sortie de la mère (null : encore hospitalisée). */
   discharged_at: string | null
   discharge_destination: string | null
@@ -279,12 +278,6 @@ export type DeliveryToBill = Omit<DeliveryToBillRow, 'service_id' | 'service_nam
   unit_price: number | null
   tax_rate: number | null
   service_active: boolean | null
-  /** Supplément par enfant en plus (jumeaux, triplés…) : vide s'il n'y a qu'un enfant. */
-  extra_service_id: string | null
-  extra_service_name: string | null
-  extra_unit_price: number | null
-  extra_tax_rate: number | null
-  extra_service_active: boolean | null
 }
 
 /** Examen d'une demande à encaisser (prix lus dans le catalogue des prix). */

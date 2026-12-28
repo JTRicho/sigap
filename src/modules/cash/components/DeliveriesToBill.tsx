@@ -1,12 +1,13 @@
 import { Link } from 'react-router'
 import { formatDayTime } from '@/core/format/dates'
 import { useDeliveriesToBill } from '../hooks/useCash'
-import { deliveryProblem, deliveryTotal, extraBabies } from './deliveryBilling'
+import { babyCountText, deliveryProblem, deliveryTotal } from './deliveryBilling'
 import { formatFcfa } from './money'
 
 const MODE_LABELS: Record<string, string> = {
   VAGINAL: 'voie basse',
   ASSISTED: 'voie basse assistée',
+  CESAREAN: 'césarienne (le forfait du bloc se paie à part)',
 }
 
 /**
@@ -57,11 +58,7 @@ export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
                 </td>
                 <td className="py-1.5 pr-3">
                   {t.service_name ?? 'Aucun forfait au catalogue'}
-                  {extraBabies(t) > 0 && (
-                    <span className="block text-xs text-slate-600">
-                      + {extraBabies(t)} supplément{extraBabies(t) > 1 ? 's' : ''} enfant en plus : {extraBabies(t) + 1} enfants nés
-                    </span>
-                  )}
+                  <span className="block text-xs text-slate-600">{babyCountText(t.baby_count)}</span>
                 </td>
                 <td className="py-1.5 pr-3 text-right font-mono">
                   {deliveryTotal(t) === null ? '—' : formatFcfa(deliveryTotal(t) ?? 0)}

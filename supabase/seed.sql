@@ -320,13 +320,23 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
 -- facturent seulement depuis l'accouchement (caisse : « Forfaits d'accouchement à facturer »).
 -- La césarienne est facturée par le forfait du bloc (CHIR-CESAR).
 -- -----------------------------------------------------------------------------
+-- Un prix par type d'accouchement (mode × nombre d'enfants, mort-nés compris ; décision du 28/12).
+-- Césarienne : forfait du bloc, plus un complément pour 2 enfants ou plus. Prix FICTIFS.
 insert into public.service_catalog (organization_id, code, name, category, unit_price) values
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VB',  'Forfait accouchement voie basse',          'MATERNITY', 35000),
-  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA', 'Forfait accouchement voie basse assistée', 'MATERNITY', 50000);
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VB',    'Forfait accouchement voie basse',                              'MATERNITY', 35000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VB-2',  'Forfait accouchement voie basse, 2 enfants',                   'MATERNITY', 50000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VB-3',  'Forfait accouchement voie basse, 3 enfants ou plus',           'MATERNITY', 65000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA',   'Forfait accouchement voie basse assistée',                     'MATERNITY', 50000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA-2', 'Forfait accouchement voie basse assistée, 2 enfants',          'MATERNITY', 65000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-VBA-3', 'Forfait accouchement voie basse assistée, 3 enfants ou plus',  'MATERNITY', 80000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-CES-2', 'Complément césarienne, 2 enfants',                             'MATERNITY', 15000),
+  ('00000000-0000-4000-8000-000000000001', 'ACC-CES-3', 'Complément césarienne, 3 enfants ou plus',                     'MATERNITY', 30000);
 
-insert into public.delivery_forfaits (organization_id, delivery_mode, service_catalog_id)
-select '00000000-0000-4000-8000-000000000001', v.mode, sc.id
-from (values ('VAGINAL', 'ACC-VB'), ('ASSISTED', 'ACC-VBA')) as v (mode, code)
+insert into public.delivery_forfaits (organization_id, delivery_mode, baby_count, service_catalog_id)
+select '00000000-0000-4000-8000-000000000001', v.mode, v.babies, sc.id
+from (values ('VAGINAL', 1, 'ACC-VB'), ('VAGINAL', 2, 'ACC-VB-2'), ('VAGINAL', 3, 'ACC-VB-3'),
+             ('ASSISTED', 1, 'ACC-VBA'), ('ASSISTED', 2, 'ACC-VBA-2'), ('ASSISTED', 3, 'ACC-VBA-3'),
+             ('CESAREAN', 2, 'ACC-CES-2'), ('CESAREAN', 3, 'ACC-CES-3')) as v (mode, babies, code)
 join public.service_catalog sc on sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = v.code;
 
 -- -----------------------------------------------------------------------------
@@ -1098,13 +1108,3 @@ from (values ('AMLO-5', '1 comprimé le matin', 'Hypertension', date '2012-05-01
 join public.patients p on p.last_name = 'ADJOVI' and p.first_name = 'Félicité'
 join public.medications m on m.organization_id = p.organization_id and m.code = v.code;
 
--- -----------------------------------------------------------------------------
--- Supplément par enfant en plus (jumeaux, triplés…) ajouté au forfait d'accouchement par voie
--- basse (réponse n°37 du registre). Prix FICTIF, à régler par le directeur financier.
--- -----------------------------------------------------------------------------
-insert into public.service_catalog (organization_id, code, name, category, unit_price) values
-  ('00000000-0000-4000-8000-000000000001', 'ACC-SUPP', 'Supplément par enfant en plus (accouchement)', 'MATERNITY', 15000);
-insert into public.delivery_forfaits (organization_id, delivery_mode, service_catalog_id)
-select '00000000-0000-4000-8000-000000000001', 'EXTRA_BABY', sc.id
-from public.service_catalog sc
-where sc.organization_id = '00000000-0000-4000-8000-000000000001' and sc.code = 'ACC-SUPP';

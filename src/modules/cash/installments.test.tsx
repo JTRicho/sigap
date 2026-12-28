@@ -273,7 +273,7 @@ describe('accouchement : mère décédée', () => {
     loginAs(CAISSIER)
     service.isMaternalDeath.mockResolvedValue(true)
     vi.mocked(patientService).getPatient.mockResolvedValue({ patient: { ...PATIENT, status: 'DECEASED' }, contact: null })
-    service.listDeliveriesToBill.mockResolvedValue([{ delivery_id: 'ac1', delivery_number: 'ACC-1', patient_id: 'p1', service_id: 'c9', service_active: true, extra_babies: 0 } as DeliveryToBill])
+    service.listDeliveriesToBill.mockResolvedValue([{ delivery_id: 'ac1', delivery_number: 'ACC-1', patient_id: 'p1', service_id: 'c9', service_active: true, baby_count: 1 } as unknown as DeliveryToBill])
     renderAt('/caisse/facturer?patient=p1&accouchement=ac1')
     expect(await screen.findByText(/Mère décédée : voir avec la direction/)).toBeInTheDocument()
     expect(screen.queryByText(/retrait du corps/)).not.toBeInTheDocument()

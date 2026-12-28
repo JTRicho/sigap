@@ -64,9 +64,11 @@ grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.room(t
   pg_temp.live(timestamptz), pg_temp.qid(text), pg_temp.event_encounter(text, uuid), pg_temp.cesar(),
   pg_temp.staff(text) to authenticated;
 
-select is((select array_agg(f.delivery_mode || '=' || c.code order by f.delivery_mode)::text[]
+select is((select array_agg(f.delivery_mode || f.baby_count || '=' || c.code order by f.delivery_mode, f.baby_count)::text[]
            from public.delivery_forfaits f join public.service_catalog c on c.id = f.service_catalog_id),
-          array['ASSISTED=ACC-VBA', 'EXTRA_BABY=ACC-SUPP', 'VAGINAL=ACC-VB'], 'un forfait par mode de voie basse et le supplément par enfant en plus, pas de césarienne');
+          array['ASSISTED1=ACC-VBA', 'ASSISTED2=ACC-VBA-2', 'ASSISTED3=ACC-VBA-3', 'CESAREAN2=ACC-CES-2', 'CESAREAN3=ACC-CES-3',
+                'VAGINAL1=ACC-VB', 'VAGINAL2=ACC-VB-2', 'VAGINAL3=ACC-VB-3'],
+          'un prix par mode et nombre d''enfants ; césarienne : complément à partir de 2 enfants');
 
 insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
 values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ZINSOU', 'Mariam', 'F',
