@@ -1,0 +1,112 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as service from '../services/storeService'
+import type { Destination } from '../types'
+
+const keys = {
+  all: ['store'] as const,
+  stock: (facilityId: string) => ['store', 'stock', facilityId] as const,
+  item: (id: string, facilityId: string) => ['store', 'item', id, facilityId] as const,
+  receipts: (facilityId: string, since: string) => ['store', 'receipts', facilityId, since] as const,
+  receipt: (id: string) => ['store', 'receipt', id] as const,
+  suppliers: ['store', 'suppliers'] as const,
+  requests: (...args: (string | boolean | null)[]) => ['store', 'requests', ...args] as const,
+  transfers: (facilityId: string) => ['store', 'transfers', facilityId] as const,
+  request: (id: string) => ['store', 'request', id] as const,
+  availability: (facilityId: string, destination: Destination) => ['store', 'availability', facilityId, destination] as const,
+  services: (facilityId: string) => ['store', 'services', facilityId] as const,
+  receivers: (facilityId: string) => ['store', 'receivers', facilityId] as const,
+}
+
+export function useStock(facilityId: string) {
+  return useQuery({ queryKey: keys.stock(facilityId), queryFn: () => service.getStock(facilityId), enabled: facilityId !== '' })
+}
+
+export function useItem(id: string, facilityId: string) {
+  return useQuery({ queryKey: keys.item(id, facilityId), queryFn: () => service.getItem(id, facilityId), enabled: id !== '' && facilityId !== '' })
+}
+
+export function useReceipts(facilityId: string, since: string) {
+  return useQuery({ queryKey: keys.receipts(facilityId, since), queryFn: () => service.listReceipts(facilityId, since), enabled: facilityId !== '' })
+}
+
+export function useReceipt(id: string) {
+  return useQuery({ queryKey: keys.receipt(id), queryFn: () => service.getReceipt(id) })
+}
+
+export function useSuppliers() {
+  return useQuery({ queryKey: keys.suppliers, queryFn: service.listSuppliers })
+}
+
+export function useRequests(facilityId: string, open: boolean, since: string, mine: string | null = null, pharmacy = false) {
+  // La période ne compte que pour les demandes terminées.
+  const from = open ? '' : since
+  return useQuery({
+    queryKey: keys.requests(facilityId, open, from, mine, pharmacy),
+    queryFn: () => service.listRequests({ facilityId, open, since: from, mine, pharmacy }),
+    enabled: facilityId !== '',
+  })
+}
+
+export function useTransfers(facilityId: string) {
+  return useQuery({ queryKey: keys.transfers(facilityId), queryFn: () => service.listTransfers(facilityId), enabled: facilityId !== '' })
+}
+
+export function useRequest(id: string) {
+  return useQuery({ queryKey: keys.request(id), queryFn: () => service.getRequest(id) })
+}
+
+export function useAvailability(facilityId: string, destination: Destination, enabled = true) {
+  return useQuery({
+    queryKey: keys.availability(facilityId, destination), queryFn: () => service.getAvailability(facilityId, destination),
+    enabled: enabled && facilityId !== '',
+  })
+}
+
+export function useServices(facilityId: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.services(facilityId), queryFn: () => service.listServices(facilityId), enabled: enabled && facilityId !== '' })
+}
+
+export function useReceivers(facilityId: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.receivers(facilityId), queryFn: () => service.listReceivers(facilityId), enabled: enabled && facilityId !== '' })
+}
+
+/** Rechargé après succès ET après refus : un refus vient souvent de données périmées à l'écran. */
+function useInvalidate() {
+  const queryClient = useQueryClient()
+  return () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: keys.all }),
+    // Un envoi reçu entre dans le stock de la pharmacie.
+    queryClient.invalidateQueries({ queryKey: ['pharmacy'] }),
+  ])
+}
+
+export function useSaveItem() {
+  return useMutation({ mutationFn: service.saveItem, onSettled: useInvalidate() })
+}
+export function useSetLevels() {
+  return useMutation({ mutationFn: service.setLevels, onSettled: useInvalidate() })
+}
+export function useSetLotBlocked() {
+  return useMutation({ mutationFn: service.setLotBlocked, onSettled: useInvalidate() })
+}
+export function useRecordExit() {
+  return useMutation({ mutationFn: service.recordExit, onSettled: useInvalidate() })
+}
+export function useRecordReceipt() {
+  return useMutation({ mutationFn: service.recordReceipt, onSettled: useInvalidate() })
+}
+export function useCancelReceipt() {
+  return useMutation({ mutationFn: service.cancelReceipt, onSettled: useInvalidate() })
+}
+export function useSubmitRequest() {
+  return useMutation({ mutationFn: service.submitRequest, onSettled: useInvalidate() })
+}
+export function useEndRequest() {
+  return useMutation({ mutationFn: service.endRequest, onSettled: useInvalidate() })
+}
+export function useServeRequest() {
+  return useMutation({ mutationFn: service.serveRequest, onSettled: useInvalidate() })
+}
+export function useReceiveTransfer() {
+  return useMutation({ mutationFn: service.receiveTransfer, onSettled: useInvalidate() })
+}

@@ -1,0 +1,116 @@
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { useAuth, useCan } from '@/core/auth/useAuth'
+import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
+import { Button } from '@/core/ui/Button'
+import { Badge } from '@/modules/pharmacy/components/Parts'
+import { formatQty, formatSigned, formatUnitCost } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { ItemForm, LevelsForm } from '../components/ItemForms'
+import { LotActions } from '../components/LotActions'
+import { Info, StorePage } from '../components/Parts'
+import { CATEGORIES, MOVEMENT_LABELS } from '../components/storeDisplay'
+import { useItem } from '../hooks/useStore'
+
+const TH = 'py-2 pr-3 font-medium'
+const TD = 'py-1.5 pr-3'
+
+/** Créer une fourniture (les produits médicaux se créent à la pharmacie). */
+export function StoreItemNewPage() {
+  const navigate = useNavigate()
+  return (
+    <StorePage title="nouvelle fourniture">
+      <p className="mb-3 text-sm text-slate-700">Produits d’entretien, papeterie, informatique, linge… Un produit médical se crée à la pharmacie et apparaît ici de lui-même.</p>
+      <ItemForm item={null} onDone={(i) => navigate(`/magasin/articles/${i.id}`, { replace: true })} onCancel={() => navigate('/magasin')} />
+    </StorePage>
+  )
+}
+
+/** Un article : ses réglages, ses lots en stock, ses derniers mouvements. */
+export function StoreItemPage() {
+  const { itemId = '' } = useParams()
+  const { user } = useAuth()
+  const canEdit = useCan('store.manage_catalog')
+  const canManage = useCan('store.manage_stock')
+  const detail = useItem(itemId, user?.facilityId ?? '')
+  const [editing, setEditing] = useState(false)
+  const today = todayIso()
+  const item = detail.data?.item
+  const medical = item?.kind === 'MEDICAL'
+
+  return (
+    <StorePage title={item?.name ?? 'article'}>
+      {detail.isPending ? <p className="text-slate-600">Chargement…</p>
+        : detail.isError ? <p role="alert" className="text-red-800">{detail.error.message}</p> : item && (
+          <div className="space-y-5">
+            {editing ? (medical
+              ? <LevelsForm item={item} onDone={() => setEditing(false)} />
+              : <ItemForm item={item} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />) : (
+              <>
+                <dl className="grid max-w-5xl gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
+                  <Info label="Nature">{medical ? 'Produit médical (fiche tenue par la pharmacie)' : `Fourniture, ${CATEGORIES[item.category ?? '']?.toLowerCase() ?? ''}`}</Info>
+                  <Info label="Seuil critique">{item.critical_level > 0 ? formatQty(item.critical_level, item.unit_label) : 'pas surveillé'}</Info>
+                  <Info label="Stock maximum">{item.maximum_level ? formatQty(item.maximum_level, item.unit_label) : '—'}</Info>
+                  <Info label="Emplacement">{item.storage_location ?? '—'}</Info>
+                  {item.purchase_unit && <Info label="Conditionnement d’achat">{item.purchase_unit} ({formatQty(item.units_per_purchase_unit, item.unit_label)})</Info>}
+                  {item.notes && <Info label="Remarques">{item.notes}</Info>}
+                </dl>
+                {item.status !== 'ACTIVE' && <p className="text-sm"><Badge tone="slate">Ne sort plus</Badge> {item.status_reason}</p>}
+                {canEdit && <Button variant="outline" icon="edit" onClick={() => setEditing(true)}>{medical ? 'Régler le seuil critique' : 'Modifier la fiche'}</Button>}
+              </>
+            )}
+
+            <section aria-labelledby="lots" className="space-y-2">
+              <h2 id="lots" className="font-semibold text-(--mod)">En stock</h2>
+              {detail.data.lots.length === 0 ? <p className="text-sm text-slate-600">Rien en stock.</p> : (
+                <ul className="divide-y divide-slate-200 border-y border-slate-200">
+                  {detail.data.lots.map((l) => {
+                    const expired = l.expiry_date !== null && l.expiry_date < today
+                    return (
+                      <li key={l.id} className="flex flex-wrap items-start gap-x-6 gap-y-2 py-2 text-sm">
+                        <div className="min-w-64 flex-1">
+                          <strong>{formatQty(l.quantity_available, item.unit_label)}</strong>
+                          {l.batch_number && <>, lot {l.batch_number}, périme le {formatDate(l.expiry_date)}</>}{' '}
+                          {expired && <Badge tone="red">Périmé, à sortir</Badge>} {l.blocked_at && <Badge tone="amber">Bloqué</Badge>}
+                          <div className="text-xs text-slate-600">
+                            Entrée <Link className="underline" to={`/magasin/entrees/${l.receipt_id}`}>{l.receipt_number}</Link> du {formatDate(l.received_on)}
+                            {l.unit_cost != null && <> · {formatUnitCost(l.unit_cost)} l’unité</>}
+                          </div>
+                          {l.block_reason && <div className="text-xs text-slate-700">Bloqué : {l.block_reason}</div>}
+                        </div>
+                        {canManage && <LotActions lot={l} />}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <section aria-labelledby="mouvements" className="space-y-2">
+              <h2 id="mouvements" className="font-semibold text-(--mod)">Derniers mouvements</h2>
+              {detail.data.movements.length === 0 ? <p className="text-sm text-slate-600">Aucun mouvement.</p> : (
+                <table className="w-full text-left text-sm">
+                  <thead><tr className="border-b border-slate-200 text-slate-600">
+                    <th className={TH}>Date</th><th className={TH}>Mouvement</th><th className={`${TH} text-right`}>Quantité</th><th className={TH}>Par</th>
+                  </tr></thead>
+                  <tbody>
+                    {detail.data.movements.map((m) => (
+                      <tr key={m.id} className="border-b border-slate-100 align-top">
+                        <td className={TD}>{formatDayTime(m.performed_at)}</td>
+                        <td className={TD}>
+                          {MOVEMENT_LABELS[m.movement_type] ?? m.movement_type}{m.batch_number && `, lot ${m.batch_number}`}
+                          {m.reason && <div className="text-xs text-slate-600">{m.reason}</div>}
+                        </td>
+                        <td className={`${TD} text-right tabular-nums`}>{formatSigned(m.quantity)}</td>
+                        <td className={TD}>{m.performed_by_name ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+            <p><Link className="text-sm underline" to="/magasin">← Tout le stock</Link></p>
+          </div>
+        )}
+    </StorePage>
+  )
+}

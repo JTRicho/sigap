@@ -6,10 +6,13 @@ import { ModulePage } from '@/core/ui/ModulePage'
 import { SelectField } from '@/core/ui/SelectField'
 import { PharmacyRequestForm } from '@/modules/pharmacy/components/PharmacyRequestForm'
 import { PurchaseRequestForm } from '@/modules/purchasing/components/PurchaseRequestForm'
+import { StoreRequestForm } from '@/modules/store/components/StoreRequestForm'
 import { RequestsNav } from '../components/RequestsNav'
 import { requestTypesFor, type RequestType } from '../components/requestTypes'
 
 function TypeForm({ type }: { type: RequestType }) {
+  if (type === 'fournitures') return <StoreRequestForm destination="SERVICE" />
+  if (type === 'reassort') return <StoreRequestForm destination="PHARMACY" />
   if (type === 'consommables') return <PharmacyRequestForm existing={null} />
   return <PurchaseRequestForm kind={type === 'sante' ? 'HEALTH' : 'GENERAL'} existing={null} />
 }

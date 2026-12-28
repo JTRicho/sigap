@@ -73,7 +73,7 @@ const SUPPLIERS = [supplier({}), supplier({ id: 's2', name: 'Centrale En Attente
 function receipt(over: Partial<Receipt>): Receipt {
   return {
     id: 'r1', organization_id: 'o1', facility_id: 'f1', receipt_number: 'REC-2026-000002', supplier_id: 's1', invoice_number: null,
-    delivery_note_number: 'BL-1', order_reference: null, received_on: TODAY, notes: null, received_by: 'u-ph', request_id: null,
+    store_handover_id: null, delivery_note_number: 'BL-1', order_reference: null, received_on: TODAY, notes: null, received_by: 'u-ph', request_id: null,
     cancelled_at: null, cancelled_by: null, cancel_reason: null, created_at: new Date().toISOString(), created_by: null,
     supplier_name: 'Grossiste Démo', received_by_name: 'Dr Agossou', cancelled_by_name: null,
     ...over,

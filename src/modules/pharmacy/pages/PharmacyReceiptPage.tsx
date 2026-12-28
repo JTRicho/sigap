@@ -130,7 +130,7 @@ export function PharmacyReceiptPage() {
           </table>
           {total != null && total > 0 && <p className="text-sm">Valeur d’achat de la réception : <strong>{formatFcfa(Math.round(total))}</strong></p>}
 
-          {canReceive && !receipt.cancelled_at && (
+          {canReceive && !receipt.cancelled_at && !receipt.store_handover_id && (
             withinDelay && linesIntact(detail.data.lines) ? (
               cancelling
                 ? <CancelForm receipt={receipt} onDone={() => setCancelling(false)} />

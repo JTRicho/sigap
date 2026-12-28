@@ -158,6 +158,7 @@ const PATHS = {
       <path d="m8.5 14 2.5 2.5 4.5-5" />
     </>
   ),
+  box: <path d="M12 3 4 7v10l8 4 8-4V7zM4 7l8 4 8-4M12 11v10M8 5l8 4" />,
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   search: (

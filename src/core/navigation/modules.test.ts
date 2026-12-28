@@ -40,6 +40,11 @@ describe('visibleModules', () => {
     expect(keys(['purchasing.request', 'pharmacy.view', 'pharmacy.manage_stock'])).toEqual(['requests', 'pharmacy'])
   })
 
+  it('ouvre les demandes à tous les services, et le magasin à qui le suit', () => {
+    expect(keys(['store.request'])).toEqual(['requests'])
+    expect(keys(['store.view', 'store.issue'])).toEqual(['store'])
+  })
+
   it('réserve les achats à qui les suit', () => {
     expect(keys(['purchasing.view', 'purchasing.order'])).toEqual(['purchasing'])
   })
