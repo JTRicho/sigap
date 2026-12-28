@@ -1,41 +1,24 @@
 import type { DeliveryToBill, ForfaitToBill } from '../types'
 
-/** Prix TTC d'une ligne, arrondi comme la base (prix × quantité, plus la taxe arrondie). */
-const ttc = (price: number, taxRate: number | null, quantity: number) =>
-  price * quantity + Math.round((price * quantity * (taxRate ?? 0)) / 100)
-
-/** Enfants en plus du premier (jumeaux, triplés…). */
-export const extraBabies = (t: DeliveryToBill) => t.extra_babies ?? 0
+/** « 1 enfant », « 2 enfants », « 3 enfants ou plus » (mort-nés compris). */
+export const babyCountText = (n: number) => (n <= 1 ? '1 enfant' : n === 2 ? '2 enfants' : '3 enfants ou plus')
 
 /** Pourquoi l'accouchement ne peut pas être encaissé, ou null. */
 export function deliveryProblem(t: DeliveryToBill): string | null {
-  if (t.service_id === null) return 'Forfait absent du catalogue'
-  if (!t.service_active) return 'Forfait désactivé au catalogue'
-  if (extraBabies(t) > 0) {
-    if (t.extra_service_id === null) return 'Supplément par enfant en plus absent du catalogue'
-    if (!t.extra_service_active) return 'Supplément par enfant en plus désactivé au catalogue'
-  }
-  return null
+  if (t.service_id === null) return `Pas de prix au catalogue pour cet accouchement (${babyCountText(t.baby_count)})`
+  return t.service_active ? null : 'Forfait désactivé au catalogue'
 }
 
-/** Tarif non assuré du forfait et des suppléments, ou null si un prix manque. */
+/** Tarif non assuré du forfait, arrondi comme la base (prix plus la taxe arrondie), ou null sans prix. */
 export function deliveryTotal(t: DeliveryToBill): number | null {
   if (t.unit_price === null) return null
-  const extra = extraBabies(t)
-  if (extra > 0 && t.extra_unit_price === null) return null
-  return ttc(t.unit_price, t.tax_rate, 1) + (extra > 0 ? ttc(t.extra_unit_price ?? 0, t.extra_tax_rate, extra) : 0)
+  return t.unit_price + Math.round((t.unit_price * (t.tax_rate ?? 0)) / 100)
 }
 
-/** Prépare la facture : le forfait du mode, puis le supplément × enfants en plus (comme la base). */
+/** Prépare la facture : une seule ligne, le forfait du mode et du nombre d'enfants. */
 export function deliveryToForfait(t: DeliveryToBill): ForfaitToBill {
-  const extra = extraBabies(t)
-  const ok = deliveryProblem(t) === null
-  const serviceIds = ok && t.service_id ? [t.service_id, ...(extra > 0 && t.extra_service_id ? [t.extra_service_id] : [])] : []
   return {
-    kind: 'delivery', id: t.delivery_id, number: t.delivery_number, serviceIds,
-    quantities: extra > 0 && t.extra_service_id ? { [t.extra_service_id]: extra } : undefined,
-    details: extra > 0 && t.extra_service_id
-      ? { [t.extra_service_id]: `${extra + 1} enfants nés : ${extra} supplément${extra > 1 ? 's' : ''}` }
-      : undefined,
+    kind: 'delivery', id: t.delivery_id, number: t.delivery_number,
+    serviceIds: deliveryProblem(t) === null && t.service_id ? [t.service_id] : [],
   }
 }

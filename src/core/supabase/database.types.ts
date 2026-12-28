@@ -2255,14 +2255,14 @@ isOneToOne: false
                   ]
                 },"delivery_forfaits": {
                   Row: {
-                    "created_at": string,"delivery_mode": string,"organization_id": string,"service_catalog_id": string
+                    "baby_count": number,"created_at": string,"delivery_mode": string,"organization_id": string,"service_catalog_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"delivery_mode": string,"organization_id": string,"service_catalog_id": string
+                    "baby_count"?: number,"created_at"?: string,"delivery_mode": string,"organization_id": string,"service_catalog_id": string
                   }
                   Update: {
-                    "created_at"?: string,"delivery_mode"?: string,"organization_id"?: string,"service_catalog_id"?: string
+                    "baby_count"?: number,"created_at"?: string,"delivery_mode"?: string,"organization_id"?: string,"service_catalog_id"?: string
                   }
                   Relationships: [
                     {
@@ -11283,7 +11283,7 @@ isOneToOne: false
       } },
 "deliveries_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
-              "delivered_at": string,"delivery_id": string,"delivery_mode": string,"delivery_number": string,"discharge_destination": string,"discharged_at": string,"extra_babies": number,"extra_service_active": boolean,"extra_service_id": string,"extra_service_name": string,"extra_tax_rate": number,"extra_unit_price": number,"patient_id": string,"patient_name": string,"patient_number": string,"service_active": boolean,"service_id": string,"service_name": string,"tax_rate": number,"unit_price": number
+              "baby_count": number,"delivered_at": string,"delivery_id": string,"delivery_mode": string,"delivery_number": string,"discharge_destination": string,"discharged_at": string,"patient_id": string,"patient_name": string,"patient_number": string,"service_active": boolean,"service_id": string,"service_name": string,"tax_rate": number,"unit_price": number
             }[]
                            },
 "delivery_advances":

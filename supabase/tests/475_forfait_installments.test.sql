@@ -105,7 +105,7 @@ select is((select count(*)::int from public.forfaits_to_complete(pg_temp.fac()))
 -- L'avance en trop est rendue, puis la facture est annulée : l'argent ne sort pas deux fois -----------
 reset role;
 savepoint surplus;
-update public.service_catalog set unit_price = 20000 where id = (select service_catalog_id from public.delivery_forfaits where delivery_mode = 'VAGINAL');
+update public.service_catalog set unit_price = 20000 where id = (select service_catalog_id from public.delivery_forfaits where delivery_mode = 'VAGINAL' and baby_count = 1);
 set local role authenticated;
 select pg_temp.login(8);
 select pg_temp.born('AGOSSOU', 'VAGINAL');

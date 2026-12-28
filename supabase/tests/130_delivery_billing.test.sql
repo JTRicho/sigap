@@ -64,9 +64,11 @@ grant execute on function pg_temp.login(text), pg_temp.pid(text), pg_temp.room(t
   pg_temp.live(timestamptz), pg_temp.qid(text), pg_temp.event_encounter(text, uuid), pg_temp.cesar(),
   pg_temp.staff(text) to authenticated;
 
-select is((select array_agg(f.delivery_mode || '=' || c.code order by f.delivery_mode)::text[]
+select is((select array_agg(f.delivery_mode || f.baby_count || '=' || c.code order by f.delivery_mode, f.baby_count)::text[]
            from public.delivery_forfaits f join public.service_catalog c on c.id = f.service_catalog_id),
-          array['ASSISTED=ACC-VBA', 'EXTRA_BABY=ACC-SUPP', 'VAGINAL=ACC-VB'], 'un forfait par mode de voie basse et le supplément par enfant en plus, pas de césarienne');
+          array['ASSISTED1=ACC-VBA', 'ASSISTED2=ACC-VBA-2', 'ASSISTED3=ACC-VBA-3', 'CESAREAN2=ACC-CES-2', 'CESAREAN3=ACC-CES-3',
+                'VAGINAL1=ACC-VB', 'VAGINAL2=ACC-VB-2', 'VAGINAL3=ACC-VB-3'],
+          'un prix par mode et nombre d''enfants ; césarienne : complément à partir de 2 enfants');
 
 insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
 values ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'ZINSOU', 'Mariam', 'F',
@@ -172,7 +174,7 @@ select lives_ok($$select public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.m
 select is((pg_temp.inv('HOUNKPÈ')).status::text, 'PAID', 'facture du forfait payée');
 select is((pg_temp.inv('HOUNKPÈ')).total_amount, 35000, 'montant du forfait');
 select is((select description::text from public.invoice_items where invoice_id = (pg_temp.inv('HOUNKPÈ')).id),
-          'Forfait accouchement voie basse', 'une seule ligne : le forfait');
+          'Forfait accouchement voie basse, 1 enfant', 'une seule ligne : le forfait');
 select is((pg_temp.inv('HOUNKPÈ')).encounter_id, null::uuid, 'le forfait n''est rattaché à aucune venue');
 select is((pg_temp.inv('HOUNKPÈ')).surgery_id, null::uuid, 'ni à une intervention');
 select is((public.bill_delivery(pg_temp.did('HOUNKPÈ'), pg_temp.mid('CASH'), 40000, null, 35000,

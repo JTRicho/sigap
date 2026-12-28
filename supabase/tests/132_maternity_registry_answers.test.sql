@@ -1,7 +1,7 @@
 -- Maternité : réponses de Richo au registre (27/12).
 --   n°25 : une patiente suivie sur un autre site accouche ici (le suivi passe au site de l'accouchement,
 --          ses CPN restent lisibles) ;
---   n°37 : supplément par enfant en plus sur le forfait d'accouchement par voie basse ;
+--   n°37 : prix selon le nombre d'enfants (grille du 28/12, test 134 pour la césarienne) ;
 --   n°39 : mode d'accouchement corrigeable tant que le forfait n'est pas facturé.
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -34,7 +34,7 @@ create function pg_temp.live() returns jsonb language sql as $$
                             'apgar_1', 8, 'apgar_5', 10)
 $$;
 create function pg_temp.to_bill(p_last_name text) returns record language sql as $$
-  select t.service_name, t.unit_price, t.extra_babies, t.extra_service_name, t.extra_unit_price
+  select t.service_name, t.unit_price, t.baby_count
   from public.deliveries_to_bill('00000000-0000-4000-8000-000000000101') t
   where t.patient_id = pg_temp.pid(p_last_name)
 $$;
@@ -86,8 +86,8 @@ select lives_ok($$select public.record_antenatal_visit((pg_temp.preg('DEGBO')).i
                 'DEGBO : une CPN au site 1');
 
 select pg_temp.login('00000000-0000-4000-8000-000000009101');
-select is((select count(*)::int from public.pregnancies where patient_id = pg_temp.pid('DEGBO')), 0,
-          'avant l''admission, la sage-femme du site 2 ne voit pas la grossesse');
+select is((select count(*)::int from public.pregnancies where patient_id = pg_temp.pid('DEGBO')), 1,
+          'avant l''admission, la sage-femme du site 2 lit déjà la grossesse (lecture entre sites, 28/12)');
 select throws_ok($$select public.admit_for_delivery(pg_temp.pid('DEGBO'), '00000000-0000-4000-8000-000000000102',
                                                     p_lmp_date => current_date - 260)$$, '22023',
                  'Cette patiente a déjà un dossier de grossesse : corrigez-le depuis son dossier.',
@@ -159,22 +159,22 @@ select lives_ok($$select public.record_delivery(pg_temp.did('GNANCADJA'), (pg_te
 
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select is(pg_temp.to_bill('AZONHIHO')::text,
-          '("Forfait accouchement voie basse",35000,2,"Supplément par enfant en plus (accouchement)",15000)',
-          'à facturer : le forfait et 2 suppléments (triplés)');
-select is(pg_temp.to_bill('GNANCADJA')::text, '("Forfait accouchement voie basse",35000,0,,)',
-          'un seul enfant : pas de supplément');
+          '("Forfait accouchement voie basse, 3 enfants ou plus",65000,3)',
+          'à facturer : le forfait voie basse 3 enfants ou plus (triplés)');
+select is(pg_temp.to_bill('GNANCADJA')::text, '("Forfait accouchement voie basse, 1 enfant",35000,1)',
+          'un seul enfant : le forfait 1 enfant');
 select lives_ok($$select public.open_cash_session((select id from public.cash_registers where code = 'CAISSE-1'), 10000)$$,
                 'session de caisse ouverte');
 select throws_ok($$select public.bill_delivery(pg_temp.did('AZONHIHO'), pg_temp.mid('CASH'), 65000, p_expected_total => 35000)$$,
-                 '40001', null, 'le total attendu sans supplément est refusé (le prix a changé)');
+                 '40001', null, 'le total attendu du forfait 1 enfant est refusé (le prix a changé)');
 select lives_ok($$select public.bill_delivery(pg_temp.did('AZONHIHO'), pg_temp.mid('CASH'), 65000, p_expected_total => 65000)$$,
-                'AZONHIHO : forfait et suppléments encaissés (65 000)');
-select is(pg_temp.items('AZONHIHO'), array['ACC-SUPP x2', 'ACC-VB x1'], 'la facture porte le forfait et 2 suppléments');
+                'AZONHIHO : forfait triplés encaissé (65 000)');
+select is(pg_temp.items('AZONHIHO'), array['ACC-VB-3 x1'], 'la facture porte le seul forfait 3 enfants ou plus');
 select throws_ok($$select public.create_invoice_and_pay(pg_temp.pid('GNANCADJA'), '00000000-0000-4000-8000-000000000101',
-                     jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'ACC-SUPP'),
+                     jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'ACC-VB-2'),
                                                           'quantity', 1)),
-                     pg_temp.mid('CASH'), null, 15000)$$,
-                 '22023', null, 'le supplément ne se facture pas hors d''un accouchement');
+                     pg_temp.mid('CASH'), null, 50000)$$,
+                 '22023', null, 'un forfait d''accouchement ne se facture pas hors d''un accouchement');
 
 -- n°39 ---------------------------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001008');
@@ -209,7 +209,7 @@ select throws_ok($$update public.deliveries set blood_loss_ml = 100 where id = p
                  '42501', null, 'personne ne modifie directement la table');
 
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
-select is(pg_temp.to_bill('GNANCADJA')::text, '("Forfait accouchement voie basse assistée",50000,0,,)',
+select is(pg_temp.to_bill('GNANCADJA')::text, '("Forfait accouchement voie basse assistée, 1 enfant",50000,1)',
           'la caisse voit le forfait du mode corrigé');
 select lives_ok($$select public.bill_delivery(pg_temp.did('GNANCADJA'), pg_temp.mid('CASH'), 50000, p_expected_total => 50000)$$,
                 'GNANCADJA : forfait assisté encaissé');

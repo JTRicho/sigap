@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { useCan } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -90,8 +90,9 @@ export function PregnancyPage() {
   const [params] = useSearchParams()
   const ticketId = params.get('ticket')
   const venueId = params.get('venue')
-  const canFollow = useCan('maternity.follow_pregnancy')
-  const canDeliver = useCan('maternity.record_delivery')
+  const { user } = useAuth()
+  const mayFollow = useCan('maternity.follow_pregnancy')
+  const mayDeliver = useCan('maternity.record_delivery')
   const { data, isPending, isError, error, refetch } = usePregnancy(pregnancyId)
 
   if (isPending) return <ModulePage color="maternity" title="Grossesse" icon="baby"><p className="text-slate-600">Chargement…</p></ModulePage>
@@ -104,6 +105,10 @@ export function PregnancyPage() {
   }
 
   const p = data.pregnancy
+  // Dossier tenu par un autre site : lecture seule (seul le site qui le tient écrit).
+  const otherSite = p.facility_id !== user?.facilityId
+  const canFollow = mayFollow && !otherSite
+  const canDeliver = mayDeliver && !otherSite
   const ongoing = p.status === 'ONGOING'
   const openDelivery = data.deliveries.find((d) => d.status === 'IN_LABOR' || d.status === 'DELIVERED')
   const passage = Boolean(ticketId && venueId) && ongoing
@@ -141,6 +146,9 @@ export function PregnancyPage() {
           </div>
         </div>
 
+        {otherSite && (
+          <Notice tone="info">Ce dossier est tenu par un autre site de la clinique : vous pouvez le lire, pas le modifier (si vous travaillez aussi sur ce site, changez de site). Une admission en salle de naissance ici fait passer le suivi sur votre site.</Notice>
+        )}
         {passage && ticketId && <PassageBanner ticketId={ticketId} visitDone={visitDone} />}
 
         {!ongoing && p.ended_at && (
@@ -196,7 +204,7 @@ export function PregnancyPage() {
 
         <Section
           title="Salle de naissance"
-          aside={canDeliver && ongoing && !openDelivery && data.patient && (
+          aside={mayDeliver && ongoing && !openDelivery && data.patient && (
             <Link to={`/maternite/admission?patient=${data.patient.id}`} className={LINK_BUTTON_MAIN}>
               Admettre en salle de naissance
             </Link>

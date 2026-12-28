@@ -1,16 +1,18 @@
 import { Link } from 'react-router'
 import { formatDayTime } from '@/core/format/dates'
 import { useDeliveriesToBill } from '../hooks/useCash'
-import { deliveryProblem, deliveryTotal, extraBabies } from './deliveryBilling'
+import { babyCountText, deliveryProblem, deliveryTotal } from './deliveryBilling'
 import { formatFcfa } from './money'
 
 const MODE_LABELS: Record<string, string> = {
   VAGINAL: 'voie basse',
   ASSISTED: 'voie basse assistée',
+  CESAREAN: 'césarienne : complément pour plusieurs enfants (le forfait se paie au bloc)',
 }
 
 /**
- * Forfaits d'accouchement à facturer : naissances par voie basse dont le forfait n'est pas encore facturé.
+ * Forfaits d'accouchement à facturer : naissances par voie basse, et compléments de césarienne (2 enfants ou plus),
+ * pas encore facturés.
  * Les mères déjà sorties sans payer viennent en tête (à relancer).
  */
 export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
@@ -57,11 +59,7 @@ export function DeliveriesToBill({ facilityId }: { facilityId: string }) {
                 </td>
                 <td className="py-1.5 pr-3">
                   {t.service_name ?? 'Aucun forfait au catalogue'}
-                  {extraBabies(t) > 0 && (
-                    <span className="block text-xs text-slate-600">
-                      + {extraBabies(t)} supplément{extraBabies(t) > 1 ? 's' : ''} enfant en plus : {extraBabies(t) + 1} enfants nés
-                    </span>
-                  )}
+                  <span className="block text-xs text-slate-600">{babyCountText(t.baby_count)}</span>
                 </td>
                 <td className="py-1.5 pr-3 text-right font-mono">
                   {deliveryTotal(t) === null ? '—' : formatFcfa(deliveryTotal(t) ?? 0)}
