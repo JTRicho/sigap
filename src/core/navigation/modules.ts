@@ -264,8 +264,8 @@ export const APP_MODULES: AppModule[] = [
     path: '/achats',
     color: 'purchasing',
     icon: 'cart',
-    anyOf: ['purchasing.view'],
-    description: 'Demandes d’achat, validations et fournisseurs.',
+    anyOf: ['purchasing.view', 'purchasing.advise_medical'],
+    description: 'Demandes d’achat, avis, accords et fournisseurs.',
   },
   {
     key: 'accounting',

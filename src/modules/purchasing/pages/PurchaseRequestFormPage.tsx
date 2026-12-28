@@ -16,6 +16,7 @@ export function PurchaseRequestFormPage() {
   const [params] = useSearchParams()
   const { user } = useAuth()
   const pharmacist = useCan('pharmacy.manage_stock')
+  const storekeeper = useCan('store.issue')
   const existing = useRequest(requestId, true)
   // Ouvre la saisie à la première relecture réussie, et ne la referme plus.
   const [opened, setOpened] = useState(false)
@@ -30,7 +31,7 @@ export function PurchaseRequestFormPage() {
       </PurchasingPage>
     )
   }
-  return <EditGate key={requestId} detail={existing.data} allowed={existing.data.request.kind === 'HEALTH' ? pharmacist : existing.data.request.requested_by === user?.userId} />
+  return <EditGate key={requestId} detail={existing.data} allowed={existing.data.request.kind === 'HEALTH' ? pharmacist || storekeeper : existing.data.request.requested_by === user?.userId} />
 }
 
 /** Vérifie une seule fois, à l'ouverture : un changement en cours de saisie est dit par la base à l'envoi. */

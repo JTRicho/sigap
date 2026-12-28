@@ -66,6 +66,7 @@ function Detail({ detail }: { detail: RequestDetail }) {
   const { request: r, items, handovers } = detail
   const canIssue = useCan('store.issue')
   const canReceive = useCan('pharmacy.receive')
+  const canBuy = useCan('purchasing.request') && canIssue
   const managesPharmacy = useCan('pharmacy.manage_stock')
   const canView = useCan('store.view')
   const pharmacy = r.destination === 'PHARMACY'
@@ -77,6 +78,8 @@ function Detail({ detail }: { detail: RequestDetail }) {
   const [ending, setEnding] = useState(false)
   const [linking, setLinking] = useState<string | null>(null)
   const toLink = items.find((i) => i.id === linking && !i.item_id)
+  // Articles écrits librement, pas tenus au magasin : le magasinier en demande l'achat.
+  const toBuy = items.filter((i) => !i.item_id && i.quantity_served === 0)
   const partly = r.status === 'PARTIALLY_SERVED'
   const transit = handovers.filter((h) => h.status === 'IN_TRANSIT' && h.handed_by !== user?.userId)
   const verb = partly ? 'Terminer sans remettre le reste' : mine ? 'Annuler la demande' : 'Ne pas servir la demande'
@@ -114,6 +117,18 @@ function Detail({ detail }: { detail: RequestDetail }) {
       {toLink && serves && availability.data && (
         <LinkItemForm key={toLink.id} item={toLink} onDone={() => setLinking(null)}
           choices={availability.data.filter((a) => !items.some((i) => i.item_id === a.item_id))} />
+      )}
+
+      {serves && canBuy && toBuy.length > 0 && (
+        <p className="text-sm">
+          <Link className="text-(--mod) underline" to="/demandes/nouvelle?type=achat-non-medical"
+            state={{ prefill: {
+              reason: `Pour ${forWhom(r)}, demande ${r.request_number} au magasin : ${r.reason}`.slice(0, 500), serviceId: r.service_id,
+              lines: toBuy.map((i) => ({ description: i.description, unitLabel: i.unit_label, quantity: String(i.quantity_requested), notes: i.note ?? '' })),
+            } }}>
+            Demander l’achat {toBuy.length > 1 ? `des ${toBuy.length} articles pas tenus` : 'de l’article pas tenu'} au magasin
+          </Link>
+        </p>
       )}
 
       <Handovers handovers={handovers} pharmacy={pharmacy} canIssue={canIssue} />

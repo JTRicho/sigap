@@ -25,9 +25,11 @@ export function PurchasingNav() {
     '/achats/commandes': waiting.data?.filter((o) => o.can_decide).length ?? 0,
     '/achats/factures': invoices.data?.filter((i) => i.can_decide).length ?? 0,
   }
+  const advises = useCan('purchasing.advise_medical')
+  const links = advises ? [...LINKS, { to: '/achats/avis', label: 'Avis médicaux' }] : LINKS
   return (
     <nav aria-label="Achats" className="-mt-1 mb-4 flex flex-wrap gap-1 border-b border-slate-200">
-      {LINKS.map((l) => (
+      {links.map((l) => (
         <NavLink key={l.to} to={l.to}
           className={({ isActive }) => `-mb-px border-b-2 px-3 py-1.5 text-sm ${isActive
             ? 'border-(--mod) font-semibold text-(--mod)' : 'border-transparent text-slate-700 hover:text-slate-900'}`}>

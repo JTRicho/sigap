@@ -332,7 +332,7 @@ describe('commandes', () => {
     ])
     renderAt('/achats/commandes')
     expect(await screen.findByRole('link', { name: 'BC-2026-000001' })).toBeInTheDocument()
-    expect(screen.getByText('attend l’accord du directeur financier ou du directeur')).toBeInTheDocument()
+    expect(screen.getByText('attend l’accord du directeur financier et celui du directeur')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'BC-2026-000002' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Toutes' }))
     expect(await screen.findByRole('link', { name: 'BC-2026-000002' })).toBeInTheDocument()

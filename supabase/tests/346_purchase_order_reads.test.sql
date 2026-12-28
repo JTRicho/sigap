@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(46);
+select plan(45);
 
 -- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -56,11 +56,28 @@ begin
   perform pg_temp.price(p_n, p_reason, p_price);
 end;
 $$;
+-- Avis de la version lue : 9 directeur financier, 13 médecin-chef (20 : acheteur, dans les essais de cumul).
+create function pg_temp.advise(p_n int, p_reason text, p_opinion text default 'FAVORABLE', p_why text default 'Avis du test')
+returns text language plpgsql as $$
+begin
+  perform pg_temp.login(p_n);
+  perform public.advise_purchase_request((pg_temp.da(p_reason)).id, p_opinion, p_why,
+    case when (pg_temp.da(p_reason)).medical then (pg_temp.da(p_reason)).content_round else (pg_temp.da(p_reason)).round end);
+  return (pg_temp.da(p_reason)).status;
+end;
+$$;
 create function pg_temp.decide(p_n int, p_reason text, p_decision text default 'APPROVED', p_why text default null)
 returns text language plpgsql as $$
 begin
   perform pg_temp.login(p_n);
   return (public.decide_purchase_request((pg_temp.da(p_reason)).id, p_decision, p_why, (pg_temp.da(p_reason)).updated_at)).status;
+end;
+$$;
+-- Avis favorable puis accord du directeur.
+create function pg_temp.pass(p_reason text) returns text language plpgsql as $$
+begin
+  perform pg_temp.advise(case when (pg_temp.da(p_reason)).medical then 13 else 9 end, p_reason);
+  return pg_temp.decide(12, p_reason);
 end;
 $$;
 create function pg_temp.buy(p_reason text, p_notes text, p_qty int, p_price int, p_sup text default 'Papeterie',
@@ -109,7 +126,7 @@ set local role authenticated;
 
 -- ---------------------------------------------------------------- suivi : dépassement
 select pg_temp.ask(2, 'bancs', 10, 40000);
-select pg_temp.decide(9, 'bancs');
+select pg_temp.pass('bancs');
 select pg_temp.login(20);
 select is((select committed_amount || '/' || authorized_amount from purchase_request_budget((pg_temp.da('bancs')).id)), '0/440000',
           'budget : rien commandé, montant validé et tolérance');
@@ -137,19 +154,18 @@ select is((select count(*)::int from purchase_order_follow_up(array[(pg_temp.bc(
 
 -- ---------------------------------------------------------------- suivi : demande du directeur
 select pg_temp.ask(12, 'fauteuil', 1, 100000);
-select pg_temp.decide(9, 'fauteuil');
+select pg_temp.pass('fauteuil');
 select pg_temp.login(20);
 select is(pg_temp.buy('fauteuil', 'BC-D', 1, 200000), 'TO_APPROVE', 'dépassement sur la demande du directeur');
 select pg_temp.login(12);
-select is(pg_temp.follow('BC-D'), 'FINANCE|false|NONE|false', 'sous le seuil, les finances seules : le directeur demandeur ne décide pas');
-select throws_ok($$select pg_temp.decide_order(12, 'BC-D')$$, '42501', null, 'la base dit pareil');
+select is(pg_temp.follow('BC-D'), 'FINANCE+DIRECTION|true|NONE|false', 'les deux, quel que soit le montant');
 select pg_temp.login(20);
 select pg_temp.ask(12, 'groupe', 1, 400000);
-select pg_temp.decide(9, 'groupe');
+select pg_temp.pass('groupe');
 select pg_temp.login(20);
 select pg_temp.buy('groupe', 'BC-G', 1, 700000, p_why => 'Seul modèle');
 select pg_temp.login(12);
-select is(pg_temp.follow('BC-G'), 'FINANCE+DIRECTION|true|NONE|false', 'au-dessus du seuil, il donne l''accord de la direction');
+select is(pg_temp.follow('BC-G'), 'FINANCE+DIRECTION|true|NONE|false', 'il donne l''accord de la direction');
 select is(pg_temp.decide_order(12, 'BC-G'), 'TO_APPROVE', 'la base dit pareil');
 
 -- ---------------------------------------------------------------- budget : lecture
@@ -159,7 +175,7 @@ select throws_ok($$select * from purchase_request_budget((pg_temp.da('bancs')).i
 -- ---------------------------------------------------------------- réceptions récentes
 select pg_temp.login(16);
 select pg_temp.ask(16, 'lampes', 5, 1000);
-select pg_temp.decide(9, 'lampes');
+select pg_temp.pass('lampes');
 select pg_temp.login(20);
 select pg_temp.buy('lampes', 'BC-L', 5, 1000);
 select pg_temp.login(2);

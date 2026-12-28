@@ -211,6 +211,23 @@ describe('magasinier', () => {
     await waitFor(() => expect(service.linkRequestItem.mock.calls[0][0]).toEqual({ requestItemId: 'ri1', itemId: 'i-sav', quantity: 2 }))
   })
 
+  it('au seuil critique, demande l’achat par catégorie', async () => {
+    loginAs({ ...MAGASINIER, permissions: [...MAGASINIER.permissions, 'purchasing.request'] })
+    const router = renderAt('/magasin')
+    await userEvent.click(await screen.findByRole('button', { name: /Acheter des articles non médicaux \(1\)/ }))
+    expect(screen.queryByRole('button', { name: /articles médicaux/ })).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('?type=achat-non-medical')
+  })
+
+  it('un article pas tenu au magasin arrive tout préparé dans la demande d’achat', async () => {
+    loginAs({ ...MAGASINIER, permissions: [...MAGASINIER.permissions, 'purchasing.request'] })
+    service.getRequest.mockResolvedValue(detail({ items: [item({ item_id: null, description: 'Multiprise', unit_label: 'pièce', quantity_requested: 2 })] }))
+    const router = renderAt('/magasin/demandes/r1')
+    const link = await screen.findByRole('link', { name: 'Demander l’achat de l’article pas tenu au magasin' })
+    await userEvent.click(link)
+    expect(router.state.location.state).toMatchObject({ prefill: { lines: [{ description: 'Multiprise', unitLabel: 'pièce', quantity: '2' }] } })
+  })
+
   it('dit pourquoi il ne sert pas une demande', async () => {
     loginAs(MAGASINIER)
     service.endRequest.mockResolvedValue()

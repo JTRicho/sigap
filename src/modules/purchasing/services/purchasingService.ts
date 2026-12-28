@@ -3,8 +3,8 @@ import { getSupabase } from '@/core/supabase/client'
 import type { Json } from '@/core/supabase/database.types'
 import { OPEN_STATUSES, parseWhole } from '../components/purchasingChecks'
 import type {
-  Approval, ApprovalRow, Capacity, DecideRequestInput, GeneralSupplierInput, HealthProduct, PriceRequestInput, PurchaseNeed, PurchaseRequest, PurchasingSettings,
-  RequestDetail, RequestItemRow, RequestLineInput, RequestRow, RequestView, ReturnRequestInput, ServiceOption, SubmitRequestInput, SupplierRow,
+  AdviseRequestInput, Approval, ApprovalRow, Capacity, DecideRequestInput, GeneralSupplierInput, HealthProduct, LastPrice, MedicalAdvice, PriceRequestInput, PurchaseNeed, PurchaseRequest, PurchasingSettings,
+  RequestAction, RequestDetail, RequestItemRow, RequestLineInput, RequestRow, RequestView, ReturnRequestInput, ServiceOption, StoreNeed, SubmitRequestInput, SupplierRow,
   UpdateRequestInput,
 } from '../types'
 
@@ -39,7 +39,7 @@ type RequestJoin = RequestRow & {
   approvals: PurchaseRequest['approvals']
 }
 
-type Missing = Pick<PurchaseRequest, 'missing' | 'requested_by_direction'>
+type Missing = Pick<PurchaseRequest, 'missing' | 'action' | 'requested_by_direction'>
 
 function toRequest({ service, requester, pricer, ender, items, ...r }: RequestJoin, missing?: Missing): PurchaseRequest {
   return {
@@ -50,16 +50,17 @@ function toRequest({ service, requester, pricer, ender, items, ...r }: RequestJo
     ended_by_name: ender?.display_name ?? null,
     item_count: items.length,
     missing: missing?.missing ?? [],
+    action: missing?.action ?? null,
     requested_by_direction: missing?.requested_by_direction ?? false,
   }
 }
 
-/** Accords encore attendus, par demande : seule la base connaît les droits du demandeur. */
+/** Qui doit encore se prononcer, et ce que la personne peut faire : seule la base connaît tous les droits. */
 async function readMissing(ids: string[]): Promise<Map<string, Missing>> {
   if (ids.length === 0) return new Map()
   const { data, error } = await getSupabase().rpc('purchase_missing_approvals', { p_request_ids: ids })
   if (error) throw toServiceError(error)
-  return new Map(data.map((m) => [m.request_id, { missing: m.missing as Capacity[], requested_by_direction: m.requested_by_direction }]))
+  return new Map(data.map((m) => [m.request_id, { missing: m.missing as Capacity[], action: m.action as RequestAction | null, requested_by_direction: m.requested_by_direction }]))
 }
 
 /** Demandes visibles de l'établissement (la base ne rend que celles que la personne peut lire). */
@@ -78,7 +79,7 @@ export async function listRequests(input: { facilityId: string; view: RequestVie
   const { data, error } = await query.limit(REQUESTS_LIMIT)
   if (error) throw toServiceError(error)
   const rows = data as unknown as RequestJoin[]
-  const missing = await readMissing(rows.filter((r) => r.status === 'SUBMITTED').map((r) => r.id))
+  const missing = await readMissing(rows.filter((r) => r.status === 'SUBMITTED' || r.status === 'TO_PRICE').map((r) => r.id))
   return rows.map((r) => toRequest(r, missing.get(r.id)))
 }
 
@@ -113,16 +114,16 @@ export async function getRequest(id: string): Promise<RequestDetail> {
 }
 
 /**
- * Demandes récentes du même service ou du même demandeur (de même nature), pour repérer un achat
- * découpé en plusieurs demandes sous le seuil, ou représenté après un refus.
+ * Demandes récentes du même service ou du même demandeur (de même catégorie), pour repérer un achat
+ * découpé en plusieurs demandes sous le seuil des devis, ou représenté après un refus.
  */
 export async function listRelatedRequests(
-  request: Pick<RequestRow, 'id' | 'facility_id' | 'kind' | 'service_id' | 'requested_by' | 'requested_at'>, days: number,
+  request: Pick<RequestRow, 'id' | 'facility_id' | 'medical' | 'service_id' | 'requested_by' | 'requested_at'>, days: number,
 ): Promise<PurchaseRequest[]> {
   const since = new Date(new Date(request.requested_at).getTime() - days * 86_400_000).toISOString()
   const same = [`requested_by.eq.${request.requested_by}`, ...(request.service_id ? [`service_id.eq.${request.service_id}`] : [])]
   const { data, error } = await getSupabase().from('purchase_requests').select(REQUEST_SELECT)
-    .eq('facility_id', request.facility_id).eq('kind', request.kind).neq('id', request.id)
+    .eq('facility_id', request.facility_id).eq('medical', request.medical).neq('id', request.id)
     .in('status', ['TO_PRICE', 'SUBMITTED', 'CHANGES_REQUESTED', 'APPROVED', 'CLOSED', 'REFUSED']).gte('requested_at', since).or(same.join(','))
     .order('requested_at', { ascending: false }).limit(50)
   if (error) throw toServiceError(error)
@@ -131,9 +132,9 @@ export async function listRelatedRequests(
 
 function toLines(lines: RequestLineInput[]): Json {
   return lines.map((l) => (l.productId
-    ? { product_id: l.productId, quantity: l.quantity, estimated_unit_price: l.estimatedUnitPrice, notes: opt(l.notes) ?? null }
+    ? { product_id: l.productId, quantity: l.quantity, notes: opt(l.notes) ?? null }
     : {
-      description: l.description.trim(), unit_label: opt(l.unitLabel) ?? null, quantity: l.quantity,
+      store_item_id: l.storeItemId, description: l.description.trim(), unit_label: opt(l.unitLabel) ?? null, quantity: l.quantity,
       notes: opt(l.notes) ?? null,
     }))
 }
@@ -148,6 +149,7 @@ export async function submitRequest(input: SubmitRequestInput): Promise<RequestR
     p_needed_by: input.neededBy ?? undefined,
     p_priority: input.priority,
     p_submission_id: input.submissionId,
+    p_medical: input.medical,
   })
   if (error) throw toServiceError(error)
   return data
@@ -163,6 +165,7 @@ export async function updateRequest(input: UpdateRequestInput): Promise<RequestR
     p_needed_by: input.neededBy as string,
     p_priority: input.priority,
     p_expected_updated_at: input.expectedUpdatedAt,
+    p_medical: input.medical,
   })
   if (error) throw toServiceError(error)
   return data
@@ -194,6 +197,22 @@ export async function returnRequest(input: ReturnRequestInput): Promise<void> {
   if (error) throw toServiceError(error)
 }
 
+export async function adviseRequest(input: AdviseRequestInput): Promise<void> {
+  const { error } = await getSupabase().rpc('advise_purchase_request', {
+    p_id: input.id, p_opinion: input.opinion, p_reason: input.reason, p_expected_round: input.expectedRound,
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** Achats médicaux qui attendent l'avis du médecin-chef, ou dont l'avis a été donné depuis `since`. */
+export async function listMedicalAdvice(input: { facilityId: string; pending: boolean; since: string }): Promise<MedicalAdvice[]> {
+  const { data, error } = await getSupabase().rpc('purchase_medical_advice', {
+    p_facility_id: input.facilityId, p_pending: input.pending, p_since: input.pending ? undefined : input.since,
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as MedicalAdvice[]
+}
+
 export async function decideRequest(input: DecideRequestInput): Promise<RequestRow> {
   const { data, error } = await getSupabase().rpc('decide_purchase_request', {
     p_id: input.id, p_decision: input.decision, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
@@ -219,6 +238,18 @@ export async function listHealthProducts(): Promise<HealthProduct[]> {
 
 export async function listPurchaseNeeds(facilityId: string): Promise<PurchaseNeed[]> {
   const { data, error } = await getSupabase().rpc('pharmacy_purchase_needs', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function listStoreNeeds(facilityId: string): Promise<StoreNeed[]> {
+  const { data, error } = await getSupabase().rpc('store_purchase_needs', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function listLastPrices(requestId: string): Promise<LastPrice[]> {
+  const { data, error } = await getSupabase().rpc('purchase_last_prices', { p_request_id: requestId })
   if (error) throw toServiceError(error)
   return data
 }

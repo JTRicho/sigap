@@ -1,10 +1,10 @@
--- Achats : droits, fournisseurs, demandes, double validation, devis, commandes (dépassement),
+-- Achats : droits, fournisseurs, demandes, avis et accord du directeur, devis, commandes (dépassement),
 -- réceptions générales et de la pharmacie, séparation des tâches, verrous, lecture.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(305);
+select plan(314);
 
 -- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -57,11 +57,28 @@ begin
   perform pg_temp.price(p_n, p_reason, p_price);
 end;
 $$;
+-- Avis de la version lue : 9 directeur financier, 13 médecin-chef (20 : acheteur, dans les essais de cumul).
+create function pg_temp.advise(p_n int, p_reason text, p_opinion text default 'FAVORABLE', p_why text default 'Avis du test')
+returns text language plpgsql as $$
+begin
+  perform pg_temp.login(p_n);
+  perform public.advise_purchase_request((pg_temp.da(p_reason)).id, p_opinion, p_why,
+    case when (pg_temp.da(p_reason)).medical then (pg_temp.da(p_reason)).content_round else (pg_temp.da(p_reason)).round end);
+  return (pg_temp.da(p_reason)).status;
+end;
+$$;
 create function pg_temp.decide(p_n int, p_reason text, p_decision text default 'APPROVED', p_why text default null)
 returns text language plpgsql as $$
 begin
   perform pg_temp.login(p_n);
   return (public.decide_purchase_request((pg_temp.da(p_reason)).id, p_decision, p_why, (pg_temp.da(p_reason)).updated_at)).status;
+end;
+$$;
+-- Avis favorable puis accord du directeur.
+create function pg_temp.pass(p_reason text) returns text language plpgsql as $$
+begin
+  perform pg_temp.advise(case when (pg_temp.da(p_reason)).medical then 13 else 9 end, p_reason);
+  return pg_temp.decide(12, p_reason);
 end;
 $$;
 create function pg_temp.buy(p_reason text, p_notes text, p_qty int, p_price int, p_sup text default 'Papeterie',
@@ -198,45 +215,50 @@ select throws_ok($$select update_purchase_request((pg_temp.da('Fournitures')).id
 -- ---------------------------------------------------------------- validation
 select throws_ok($$select pg_temp.decide(16, 'Fournitures')$$, '42501', null, 'le demandeur ne valide pas');
 select throws_ok($$select pg_temp.decide(20, 'Fournitures')$$, '42501', null, 'l''acheteur ne valide pas');
-select throws_ok($$select pg_temp.decide(9, 'Fournitures', 'REFUSED')$$, '22023', null, 'refus : motif obligatoire');
-select throws_ok($$select pg_temp.decide(9, 'Fournitures', 'PEUT-ETRE')$$, '22023', null, 'décision inconnue');
-select is(pg_temp.decide(9, 'Fournitures', 'CHANGES_REQUESTED', 'Trop de cartons'), 'CHANGES_REQUESTED', 'renvoi au demandeur');
-select throws_ok($$select pg_temp.decide(9, 'Fournitures')$$, '22023', null, 'renvoyée : rien à valider');
+select throws_ok($$select pg_temp.decide(9, 'Fournitures')$$, '42501', null, 'le directeur financier donne un avis, il n''approuve pas');
+select throws_ok($$select pg_temp.decide(12, 'Fournitures', 'REFUSED')$$, '22023', null, 'refus : motif obligatoire');
+select throws_ok($$select pg_temp.decide(12, 'Fournitures', 'PEUT-ETRE')$$, '22023', null, 'décision inconnue');
+select throws_ok($$select pg_temp.decide(12, 'Fournitures')$$, '22023', 'L''avis du directeur financier n''est pas encore donné.', 'pas d''accord avant l''avis');
+select throws_ok($$select pg_temp.advise(9, 'Fournitures', 'REFUSED')$$, '22023', null, 'un avis ne refuse pas');
+select throws_ok($$select pg_temp.advise(9, 'Fournitures', 'FAVORABLE', ' ')$$, '22023', null, 'un avis est motivé');
+select throws_ok($$select pg_temp.advise(12, 'Fournitures')$$, '42501', null, 'le directeur ne donne pas l''avis du directeur financier');
+select is(pg_temp.advise(9, 'Fournitures', 'CHANGES_REQUESTED', 'Trop de cartons'), 'CHANGES_REQUESTED', 'renvoi au demandeur');
+select throws_ok($$select pg_temp.advise(9, 'Fournitures')$$, '22023', null, 'renvoyée : pas d''avis à donner');
 select pg_temp.login(16);
 select is((update_purchase_request((pg_temp.da('Fournitures')).id, 'Fournitures', '[{"description":"Ramettes","unit_label":"carton","quantity":10}]',
            null, null, 'NORMAL', (pg_temp.da('Fournitures')).updated_at)).status::text, 'TO_PRICE', 'soumise de nouveau : à chiffrer de nouveau');
 select pg_temp.price(16, 'Fournitures', 10000);
-select is(pg_temp.decide(9, 'Fournitures'), 'APPROVED', 'sous le seuil : le DF suffit');
+select is(pg_temp.advise(9, 'Fournitures'), 'SUBMITTED', 'avis favorable : transmise au directeur');
+select throws_ok($$select pg_temp.advise(9, 'Fournitures')$$, '22023', null, 'un seul avis');
+select is(pg_temp.decide(12, 'Fournitures'), 'APPROVED', 'le directeur approuve, même une petite demande');
 select pg_temp.login(16);
 select throws_ok($$select update_purchase_request((pg_temp.da('Fournitures')).id, 'F', '[]', null, null, 'NORMAL', (pg_temp.da('Fournitures')).updated_at)$$,
                  '22023', null, 'validée : figée');
-select is((select count(*)::int from purchase_approvals), 2, 'le demandeur lit les décisions');
+select is((select count(*)::int from purchase_approvals), 3, 'le demandeur lit l''avis et les décisions');
 
 select pg_temp.ask(5, 'Climatiseur', 2, 250000);
-select is(pg_temp.decide(9, 'Climatiseur'), 'SUBMITTED', 'au seuil exact : une seconde validation est attendue');
-select throws_ok($$select pg_temp.decide(9, 'Climatiseur')$$, '22023', null, 'pas deux fois par la même personne');
-select is(pg_temp.decide(12, 'Climatiseur'), 'APPROVED', 'le directeur complète');
+select is(pg_temp.advise(9, 'Climatiseur', 'UNFAVORABLE', 'Trop cher'), 'SUBMITTED', 'avis défavorable : transmise quand même');
+select throws_ok($$select pg_temp.decide(12, 'Climatiseur')$$, '22023', 'L''avis est défavorable : écrivez pourquoi vous approuvez quand même.', 'contre l''avis : motif obligatoire');
+select is(pg_temp.decide(12, 'Climatiseur', 'APPROVED', 'La salle dépasse 35 degrés'), 'APPROVED', 'le directeur passe outre, avec son motif');
 select pg_temp.ask(5, 'Version', 2, 250000);
-select is(pg_temp.decide(9, 'Version'), 'SUBMITTED', 'première validation');
+select is(pg_temp.advise(9, 'Version'), 'SUBMITTED', 'avis donné');
 select pg_temp.login(5);
 select lives_ok($$select update_purchase_request((pg_temp.da('Version')).id, 'Version', '[{"description":"A","quantity":3}]',
-           null, null, 'NORMAL', (pg_temp.da('Version')).updated_at)$$, 'modifiée entre les deux validations');
+           null, null, 'NORMAL', (pg_temp.da('Version')).updated_at)$$, 'modifiée entre l''avis et l''accord');
 select pg_temp.price(5, 'Version', 250000);
-select is(pg_temp.decide(12, 'Version'), 'SUBMITTED', 'la validation donnée sur l''ancienne version ne compte plus');
-select is(pg_temp.decide(9, 'Version'), 'APPROVED', 'les deux sur la nouvelle');
+select throws_ok($$select pg_temp.decide(12, 'Version')$$, '22023', null, 'l''avis donné sur l''ancienne version ne compte plus');
+select is(pg_temp.pass('Version'), 'APPROVED', 'les deux sur la nouvelle');
 select pg_temp.ask(12, 'Directeur petit', 1, 50000);
-select throws_ok($$select pg_temp.decide(12, 'Directeur petit')$$, '42501', null, 'le directeur ne valide pas la sienne');
-select is(pg_temp.decide(9, 'Directeur petit'), 'APPROVED', 'demande du directeur : le DF');
+select throws_ok($$select pg_temp.decide(12, 'Directeur petit')$$, '22023', null, 'le directeur n''approuve pas la sienne sans avis');
+select is(pg_temp.pass('Directeur petit'), 'APPROVED', 'demande du directeur : avis favorable, puis il accepte le montant');
 select pg_temp.ask(12, 'Directeur grand', 1, 900000);
 select throws_ok($$select pg_temp.decide(12, 'Directeur grand', 'REFUSED', 'x')$$, '42501', null, 'il ne refuse pas la sienne : il la retire');
-select is(pg_temp.decide(12, 'Directeur grand'), 'SUBMITTED', 'au-dessus du seuil : il accepte le montant fixé par les achats');
-select is((select capacity::text from purchase_approvals where purchase_request_id = (pg_temp.da('Directeur grand')).id), 'DIRECTION', 'au titre de la direction');
-select throws_ok($$select pg_temp.decide(12, 'Directeur grand')$$, '22023', null, 'une seule fois');
-select is(pg_temp.decide(9, 'Directeur grand'), 'APPROVED', 'et le DF valide toujours');
+select is(pg_temp.advise(9, 'Directeur grand', 'UNFAVORABLE', 'Trop cher'), 'SUBMITTED', 'avis défavorable sur sa demande');
+select throws_ok($$select pg_temp.decide(12, 'Directeur grand', 'APPROVED', 'J''y tiens')$$, '42501', 'L''avis sur votre propre demande est défavorable : modifiez-la ou retirez-la.', 'il ne passe pas outre pour lui-même');
 select pg_temp.ask(16, 'Petit directeur', 1, 1000);
-select is(pg_temp.decide(12, 'Petit directeur'), 'APPROVED', 'sous le seuil : le directeur suffit aussi');
+select is(pg_temp.pass('Petit directeur'), 'APPROVED', 'avis puis accord');
 select pg_temp.ask(16, 'Refus', 1, 1000);
-select is(pg_temp.decide(9, 'Refus', 'REFUSED', 'Inutile'), 'REFUSED', 'refus');
+select is(pg_temp.decide(12, 'Refus', 'REFUSED', 'Inutile'), 'REFUSED', 'le directeur refuse sans attendre l''avis');
 select pg_temp.login(16);
 select throws_ok($$select cancel_purchase_request((pg_temp.da('Refus')).id, 'x')$$, '22023', null, 'refusée : terminée');
 select throws_ok($$select cancel_purchase_request((pg_temp.da('Petit directeur')).id, ' ')$$, '22023', null, 'retrait : motif');
@@ -254,7 +276,7 @@ create function pg_temp.set_prices(p_prices jsonb, p_at timestamptz default (pg_
 language sql as $$ select public.price_purchase_request((pg_temp.da('Chiffrage')).id, p_prices, p_at) $$;
 select throws_ok($$select pg_temp.set_prices(pg_temp.prices('Chiffrage', '1000', '500'))$$, '42501', null, 'le demandeur ne chiffre pas');
 select throws_ok($$select return_purchase_request((pg_temp.da('Chiffrage')).id, 'x', (pg_temp.da('Chiffrage')).updated_at)$$, '42501', null, 'ni ne renvoie');
-select throws_ok($$select pg_temp.decide(9, 'Chiffrage')$$, '22023', null, 'pas de validation avant les prix');
+select throws_ok($$select pg_temp.advise(9, 'Chiffrage')$$, '22023', null, 'pas d''avis du directeur financier avant les prix');
 select pg_temp.login(9);
 select throws_ok($$select pg_temp.set_prices(pg_temp.prices('Chiffrage', '1000', '500'))$$, '42501', null, 'le directeur financier ne chiffre pas');
 select pg_temp.login(4);
@@ -274,11 +296,11 @@ select ok((select status = 'SUBMITTED' and estimated_total = 4000 and round = 1 
 select throws_ok($$select return_purchase_request((pg_temp.da('Chiffrage')).id, 'x', (pg_temp.da('Chiffrage')).updated_at)$$, '22023', null, 'chiffrée : plus de renvoi par les achats');
 select ok((select estimated_total = 1002000 and round = 2 from pg_temp.set_prices(pg_temp.prices('Chiffrage', '500000', '500'))), 'prix corrigé : nouvelle version');
 select throws_ok($$select pg_temp.set_prices(pg_temp.prices('Chiffrage', '500000', '500'))$$, '22023', 'Aucun prix n''a changé.', 'mêmes prix : refusé');
-select is(pg_temp.decide(9, 'Chiffrage'), 'SUBMITTED', 'un premier accord');
+select is(pg_temp.advise(9, 'Chiffrage'), 'SUBMITTED', 'avis donné');
 select pg_temp.login(20);
-select ok((select round = 3 from pg_temp.set_prices(pg_temp.prices('Chiffrage', '450000', '500'))), 'prix corrigé après un accord');
-select is(pg_temp.decide(12, 'Chiffrage'), 'SUBMITTED', 'l''accord sur l''ancien montant ne compte plus');
-select is(pg_temp.decide(9, 'Chiffrage'), 'APPROVED', 'les deux sur le nouveau');
+select ok((select round = 3 from pg_temp.set_prices(pg_temp.prices('Chiffrage', '450000', '500'))), 'prix corrigé après l''avis');
+select throws_ok($$select pg_temp.decide(12, 'Chiffrage')$$, '22023', null, 'l''avis sur l''ancien montant ne compte plus');
+select is(pg_temp.pass('Chiffrage'), 'APPROVED', 'les deux sur le nouveau');
 select pg_temp.login(20);
 select throws_ok($$select pg_temp.set_prices(pg_temp.prices('Chiffrage', '1', '1'))$$, '22023', null, 'validée : les prix ne changent plus');
 
@@ -298,7 +320,7 @@ select is((cancel_purchase_request((pg_temp.da('Floue')).id, 'Trouvé')).status:
 
 select pg_temp.login(16);
 select lives_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'Inutile', '[{"description":"Fontaine","quantity":1}]')$$, 'demande inutile');
-select is(pg_temp.decide(9, 'Inutile', 'REFUSED', 'Pas maintenant'), 'REFUSED', 'refusée avant même les prix');
+select is(pg_temp.decide(12, 'Inutile', 'REFUSED', 'Pas maintenant'), 'REFUSED', 'refusée avant même les prix');
 
 -- Qui chiffre ne valide pas, qui demande ne chiffre pas, même en cumulant les droits
 select pg_temp.ask(16, 'Cumul', 1, 1000);
@@ -307,10 +329,10 @@ insert into public.role_permissions (role_id, permission_id)
 select r.id, p.id from public.roles r, public.permissions p
 where (r.code = 'ACHETEUR' and p.code in ('purchasing.approve', 'purchasing.request')) on conflict do nothing;
 set local role authenticated;
-select throws_ok($$select pg_temp.decide(20, 'Cumul')$$, '42501', 'La personne qui a indiqué les prix ne valide pas la demande.', 'qui a chiffré ne valide pas');
+select throws_ok($$select pg_temp.advise(20, 'Cumul')$$, '42501', 'La personne qui a indiqué les prix ne donne pas d''avis sur la demande.', 'qui a chiffré ne donne pas l''avis');
 -- Dépassement commandé par un autre acheteur : l'auteur des prix ne l'accepte pas non plus.
 select pg_temp.ask(16, 'Dépassement', 1, 1000);
-select is(pg_temp.decide(9, 'Dépassement'), 'APPROVED', 'petite demande validée');
+select is(pg_temp.pass('Dépassement'), 'APPROVED', 'petite demande validée');
 reset role;
 insert into public.role_permissions (role_id, permission_id)
 select r.id, p.id from public.roles r, public.permissions p where r.code = 'COMPTABLE' and p.code = 'purchasing.order' on conflict do nothing;
@@ -319,7 +341,7 @@ set local role authenticated;
 select pg_temp.login(11);
 select is((price_purchase_request((pg_temp.da('Cumul')).id, jsonb_build_array(jsonb_build_object('item_id', pg_temp.dai('Cumul'), 'estimated_unit_price', 1001)),
            (pg_temp.da('Cumul')).updated_at)).status::text, 'SUBMITTED', 'prix corrigé par un autre acheteur');
-select throws_ok($$select pg_temp.decide(20, 'Cumul')$$, '42501', 'La personne qui a indiqué les prix ne valide pas la demande.', 'le premier auteur des prix ne valide toujours pas');
+select throws_ok($$select pg_temp.advise(20, 'Cumul')$$, '42501', 'La personne qui a indiqué les prix ne donne pas d''avis sur la demande.', 'le premier auteur des prix toujours pas');
 select pg_temp.login(11);
 select is(pg_temp.buy('Dépassement', 'DEP', 1, 400000, p_why => 'x'), 'TO_APPROVE', 'dépassement à valider');
 select pg_temp.login(20);
@@ -377,8 +399,10 @@ select throws_ok($$select close_purchase_request((pg_temp.da('Fournitures')).id,
 select pg_temp.login(16);
 select throws_ok($$select pg_temp.get('BC3', 1)$$, '22023', null, 'pas de réception avant validation');
 select pg_temp.login(9);
-select is((decide_purchase_order((pg_temp.bc('BC3')).id, 'APPROVED', null, (pg_temp.bc('BC3')).updated_at)).status::text, 'ISSUED', 'dépassement validé par le DF');
+select is((decide_purchase_order((pg_temp.bc('BC3')).id, 'APPROVED', null, (pg_temp.bc('BC3')).updated_at)).status::text, 'TO_APPROVE', 'le DF valide');
 select throws_ok($$select decide_purchase_order((pg_temp.bc('BC3')).id, 'APPROVED', null, (pg_temp.bc('BC3')).updated_at)$$, '22023', null, 'une seule fois');
+select pg_temp.login(12);
+select is((decide_purchase_order((pg_temp.bc('BC3')).id, 'APPROVED', null, (pg_temp.bc('BC3')).updated_at)).status::text, 'ISSUED', 'puis le directeur, quel que soit le montant');
 
 -- À partir du seuil : trois devis ou une raison.
 select pg_temp.login(20);
@@ -462,15 +486,16 @@ select throws_ok($$select * from pharmacy_purchase_needs(pg_temp.fac())$$, '4250
 select pg_temp.login(15);
 create temp table need as select * from pharmacy_purchase_needs(pg_temp.fac());
 select ok((select count(*) > 0 and bool_and(quantity_available < minimum_stock) from need), 'produits sous le minimum');
-select throws_ok(format($$select submit_purchase_request(pg_temp.fac(), 'HEALTH', 'x', '[{"product_id":"%1$s","quantity":1,"estimated_unit_price":5},{"product_id":"%1$s","quantity":1,"estimated_unit_price":5}]')$$, pg_temp.prod('IBU-400')),
+select throws_ok(format($$select submit_purchase_request(pg_temp.fac(), 'HEALTH', 'x', '[{"product_id":"%1$s","quantity":1},{"product_id":"%1$s","quantity":1}]')$$, pg_temp.prod('IBU-400')),
                  '22023', null, 'même produit deux fois');
-select ok((select estimated_total = 30000 from submit_purchase_request(pg_temp.fac(), 'HEALTH', 'Réassort', jsonb_build_array(
-  jsonb_build_object('product_id', pg_temp.prod('IBU-400'), 'quantity', 10, 'estimated_unit_price', 2500),
-  jsonb_build_object('product_id', pg_temp.prod('OMEP-20'), 'quantity', 100, 'estimated_unit_price', 50)))), 'demande de réassort');
+select ok((select status = 'TO_PRICE' and medical and estimated_total = 0 from submit_purchase_request(pg_temp.fac(), 'HEALTH', 'Réassort', jsonb_build_array(
+  jsonb_build_object('product_id', pg_temp.prod('IBU-400'), 'quantity', 10),
+  jsonb_build_object('product_id', pg_temp.prod('OMEP-20'), 'quantity', 100)))), 'demande de réassort');
 select is((select units_per_unit from purchase_request_items where id = pg_temp.dai('Réassort')), 100, 'en boîtes de 100');
 select is((select quantity_expected - (select quantity_expected from need n where n.code = 'IBU-400') from pharmacy_purchase_needs(pg_temp.fac()) where code = 'IBU-400'),
           case when exists (select 1 from need where code = 'IBU-400') then 1000::bigint end, 'déjà demandé : compté comme attendu');
-select is(pg_temp.decide(9, 'Réassort'), 'APPROVED', 'réassort validé');
+select is(pg_temp.price(15, 'Réassort', 2500), 'SUBMITTED', 'prix indiqués par les achats, comme pour les autres achats');
+select is(pg_temp.pass('Réassort'), 'APPROVED', 'réassort validé');
 select pg_temp.login(20);
 select throws_ok($$select pg_temp.buy('Réassort', 'non', 10, 2400, 'Papeterie')$$, '22023', null, 'fournisseur non agréé');
 select throws_ok($$select pg_temp.buy('Réassort', 'non', 10, 2400, 'Centrale')$$, '22023', null, 'fournisseur en attente d''agrément');
@@ -493,16 +518,16 @@ select pg_temp.login(20);
 select is((end_purchase_order((pg_temp.bc('MED')).id, 'Rupture')).status::text, 'CANCELLED', 'rien reçu : annulée');
 
 -- ---------------------------------------------------------------- corrections des relectures
--- La tolérance ne fait pas franchir le seuil ; ni le découpage.
+-- Une commande découpée n'échappe pas aux devis.
 select pg_temp.ask(16, 'Juste dessous', 2, 249000);
-select is(pg_temp.decide(9, 'Juste dessous'), 'APPROVED', 'sous le seuil : le DF seul');
+select is(pg_temp.pass('Juste dessous'), 'APPROVED', 'validée');
 select pg_temp.login(20);
 select is(pg_temp.buy('Juste dessous', 'JD1', 1, 260000), 'ISSUED', 'première moitié');
 select throws_ok($$select pg_temp.buy('Juste dessous', 'non', 1, 260000)$$, '22023', null, 'cumul au-dessus du seuil : devis ou raison');
-select is(pg_temp.buy('Juste dessous', 'JD2', 1, 260000, p_why => 'Urgence'), 'TO_APPROVE', 'et le directeur doit valider, malgré la tolérance');
+select is(pg_temp.buy('Juste dessous', 'JD2', 1, 260000, p_why => 'Urgence'), 'ISSUED', 'dans la tolérance du montant approuvé par le directeur');
 -- Seuil relevé pendant la validation : la demande garde le sien.
 select pg_temp.ask(16, 'Seuil figé', 1, 600000);
-select is(pg_temp.decide(9, 'Seuil figé'), 'SUBMITTED', 'le DF valide');
+select is(pg_temp.advise(9, 'Seuil figé'), 'SUBMITTED', 'avis donné');
 select pg_temp.login(12);
 select lives_ok($$select set_purchasing_settings(1000000, 10, 3)$$, 'seuil relevé');
 select is((pg_temp.da('Seuil figé')).approval_threshold, 500000::numeric, 'la demande garde le seuil de sa soumission');
@@ -510,10 +535,12 @@ select is(pg_temp.decide(12, 'Seuil figé'), 'APPROVED', 'le directeur peut touj
 select lives_ok($$select set_purchasing_settings(500000, 10, 3)$$, 'seuil remis');
 -- Dépassement accepté puis annulé : il ne sert pas à une autre commande.
 select pg_temp.ask(16, 'Reprise', 2, 50000);
-select is(pg_temp.decide(9, 'Reprise'), 'APPROVED', 'validée');
+select is(pg_temp.pass('Reprise'), 'APPROVED', 'validée');
 select pg_temp.login(20);
 select is(pg_temp.buy('Reprise', 'RP1', 2, 200000), 'TO_APPROVE', 'dépassement');
 select pg_temp.login(9);
+select is((decide_purchase_order((pg_temp.bc('RP1')).id, 'APPROVED', null, (pg_temp.bc('RP1')).updated_at)).status::text, 'TO_APPROVE', 'le DF valide');
+select pg_temp.login(12);
 select is((decide_purchase_order((pg_temp.bc('RP1')).id, 'APPROVED', null, (pg_temp.bc('RP1')).updated_at)).status::text, 'ISSUED', 'accepté');
 select pg_temp.login(20);
 select is((end_purchase_order((pg_temp.bc('RP1')).id, 'Autre fournisseur')).status::text, 'CANCELLED', 'annulée');
@@ -523,6 +550,8 @@ select is((end_purchase_order((pg_temp.bc('RP2')).id, 'x')).status::text, 'CANCE
 select is(pg_temp.buy('Reprise', 'SA', 1, 300000), 'TO_APPROVE', 'grosse commande');
 select is(pg_temp.buy('Reprise', 'SB', 1, 10000), 'TO_APPROVE', 'petite commande sœur');
 select pg_temp.login(9);
+select is((decide_purchase_order((pg_temp.bc('SB')).id, 'APPROVED', null, (pg_temp.bc('SB')).updated_at)).status::text, 'TO_APPROVE', 'le DF valide');
+select pg_temp.login(12);
 select is((decide_purchase_order((pg_temp.bc('SB')).id, 'APPROVED', null, (pg_temp.bc('SB')).updated_at)).status::text, 'ISSUED', 'la petite est acceptée');
 select is((decide_purchase_order((pg_temp.bc('SA')).id, 'REFUSED', 'Trop cher', (pg_temp.bc('SA')).updated_at)).status::text, 'REFUSED', 'la grosse refusée');
 select pg_temp.login(20);
@@ -539,7 +568,7 @@ select pg_temp.login(12);
 select is((decide_purchase_order((pg_temp.bc('DP')).id, 'APPROVED', null, (pg_temp.bc('DP')).updated_at)).status::text, 'ISSUED', 'le directeur confirme');
 -- Devis périmé, absent, dépassé.
 select pg_temp.ask(16, 'Devis', 2, 10000);
-select is(pg_temp.decide(9, 'Devis'), 'APPROVED', 'validée');
+select is(pg_temp.pass('Devis'), 'APPROVED', 'validée');
 select pg_temp.login(20);
 select lives_ok($$select record_purchase_quote((pg_temp.da('Devis')).id, pg_temp.sup('Grossiste'), 5000, current_date - 60, null, current_date - 30)$$, 'devis périmé noté');
 select lives_ok($$select record_purchase_quote((pg_temp.da('Devis')).id, pg_temp.sup('Papeterie'), 15000)$$, 'devis valable');
@@ -571,19 +600,20 @@ select throws_ok($$select reopen_purchase_order((pg_temp.bc('DV')).id, 'x')$$, '
 select pg_temp.login(16);
 select throws_ok($$select reopen_purchase_order((pg_temp.bc('DV')).id, 'x')$$, '42501', null, 'par les achats seulement');
 -- Auteur absent.
-select is(pg_temp.decide(9, 'Attente', 'CHANGES_REQUESTED', 'Précisez'), 'CHANGES_REQUESTED', 'renvoyée');
-select throws_ok($$select pg_temp.decide(9, 'Attente')$$, '22023', null, 'elle ne se valide pas en l''état');
-select is(pg_temp.decide(9, 'Attente', 'REFUSED', 'Sans réponse'), 'REFUSED', 'mais se refuse');
+select is(pg_temp.advise(9, 'Attente', 'CHANGES_REQUESTED', 'Précisez'), 'CHANGES_REQUESTED', 'renvoyée');
+select throws_ok($$select pg_temp.decide(12, 'Attente')$$, '22023', null, 'elle ne s''approuve pas en l''état');
+select is(pg_temp.decide(12, 'Attente', 'REFUSED', 'Sans réponse'), 'REFUSED', 'mais se refuse');
 reset role;
 insert into user_roles (user_id, role_id, facility_id) select pg_temp.uid(17), id, pg_temp.fac() from roles where code = 'PHARMACIEN';
 set local role authenticated;
 select pg_temp.login(15);
-select lives_ok(format($$select submit_purchase_request(pg_temp.fac(), 'HEALTH', 'Relais', '[{"product_id":"%s","quantity":3,"estimated_unit_price":2500}]')$$, pg_temp.prod('IBU-400')), 'demande du pharmacien');
+select lives_ok(format($$select submit_purchase_request(pg_temp.fac(), 'HEALTH', 'Relais', '[{"product_id":"%s","quantity":3}]')$$, pg_temp.prod('IBU-400')), 'demande du pharmacien');
 select pg_temp.login(17);
-select is((update_purchase_request((pg_temp.da('Relais')).id, 'Relais', jsonb_build_array(jsonb_build_object('product_id', pg_temp.prod('IBU-400'), 'quantity', 4, 'estimated_unit_price', 2500)),
+select is((update_purchase_request((pg_temp.da('Relais')).id, 'Relais', jsonb_build_array(jsonb_build_object('product_id', pg_temp.prod('IBU-400'), 'quantity', 4)),
   null, null, 'NORMAL', (pg_temp.da('Relais')).updated_at)).requested_by, pg_temp.uid(17), 'un autre pharmacien la reprend à son nom');
 -- Pharmacie : commande en cours, réception, solde, conditionnement.
-select is(pg_temp.decide(9, 'Relais'), 'APPROVED', 'validée');
+select pg_temp.price(17, 'Relais', 2500);
+select is(pg_temp.pass('Relais'), 'APPROVED', 'validée');
 select pg_temp.login(20);
 select is(pg_temp.buy('Relais', 'REL', 4, 2500, 'Grossiste'), 'ISSUED', 'commandée');
 select pg_temp.login(15);

@@ -11,6 +11,9 @@ export const purchasingKeys = {
   services: (facilityId: string) => ['purchasing', 'services', facilityId] as const,
   products: ['purchasing', 'products'] as const,
   needs: (facilityId: string) => ['purchasing', 'needs', facilityId] as const,
+  storeNeeds: (facilityId: string) => ['purchasing', 'store-needs', facilityId] as const,
+  advice: (facilityId: string, pending: boolean, since: string) => ['purchasing', 'advice', facilityId, pending, since] as const,
+  lastPrices: (id: string) => ['purchasing', 'last-prices', id] as const,
   settings: ['purchasing', 'settings'] as const,
   suppliers: ['purchasing', 'suppliers'] as const,
 }
@@ -50,6 +53,22 @@ export function useHealthProducts(enabled: boolean) {
 
 export function usePurchaseNeeds(facilityId: string, enabled: boolean) {
   return useQuery({ queryKey: purchasingKeys.needs(facilityId), queryFn: () => service.listPurchaseNeeds(facilityId), enabled: enabled && facilityId !== '' })
+}
+
+export function useStoreNeeds(facilityId: string, enabled: boolean) {
+  return useQuery({ queryKey: purchasingKeys.storeNeeds(facilityId), queryFn: () => service.listStoreNeeds(facilityId), enabled: enabled && facilityId !== '' })
+}
+
+export function useMedicalAdvice(facilityId: string, pending: boolean, since: string) {
+  const from = pending ? '' : since
+  return useQuery({
+    queryKey: purchasingKeys.advice(facilityId, pending, from),
+    queryFn: () => service.listMedicalAdvice({ facilityId, pending, since: from }), enabled: facilityId !== '',
+  })
+}
+
+export function useLastPrices(requestId: string) {
+  return useQuery({ queryKey: purchasingKeys.lastPrices(requestId), queryFn: () => service.listLastPrices(requestId) })
 }
 
 export function useSettings() {
@@ -92,6 +111,10 @@ export function usePriceRequest() {
 
 export function useReturnRequest() {
   return useMutation({ mutationFn: service.returnRequest, onSettled: useInvalidatePurchasing() })
+}
+
+export function useAdviseRequest() {
+  return useMutation({ mutationFn: service.adviseRequest, onSettled: useInvalidatePurchasing() })
 }
 
 export function useDecideRequest() {

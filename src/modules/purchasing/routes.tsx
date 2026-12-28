@@ -1,5 +1,6 @@
 import { Navigate, Outlet, type RouteObject } from 'react-router'
 import { RequirePermission } from '@/core/auth/RequirePermission'
+import { MedicalAdvicePage } from './pages/MedicalAdvicePage'
 import { PurchaseDeliveriesPage } from './pages/PurchaseDeliveriesPage'
 import { PurchaseOrderFormPage } from './pages/PurchaseOrderFormPage'
 import { PurchaseOrderPage } from './pages/PurchaseOrderPage'
@@ -18,10 +19,11 @@ import { SupplierInvoicesPage } from './pages/SupplierInvoicesPage'
 /** Routes du module Achats (sous /achats). */
 export const purchasingRoutes: RouteObject = {
   path: 'achats',
-  element: <RequirePermission anyOf={['purchasing.view', 'purchasing.request', 'purchasing.receive']} what="les achats"><Outlet /></RequirePermission>,
+  element: <RequirePermission anyOf={['purchasing.view', 'purchasing.request', 'purchasing.receive', 'purchasing.advise_medical']} what="les achats"><Outlet /></RequirePermission>,
   children: [
     { index: true, element: <Navigate to="/achats/demandes" replace /> },
     { path: 'demandes', element: <PurchaseRequestsPage /> },
+    { path: 'avis', element: <RequirePermission anyOf={['purchasing.advise_medical']} what="les avis sur les achats médicaux"><MedicalAdvicePage /></RequirePermission> },
     {
       path: 'demandes/nouvelle',
       element: <RequirePermission anyOf={['purchasing.request']} what="les demandes d’achat"><PurchaseRequestFormPage /></RequirePermission>,

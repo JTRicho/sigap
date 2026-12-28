@@ -43,6 +43,13 @@ export function StoreStockPage() {
   const navigate = useNavigate()
   const canManage = useCan('store.manage_catalog')
   const stock = useStock(user?.facilityId ?? '')
+  const canIssue = useCan('store.issue')
+  const canBuy = useCan('purchasing.request') && canIssue
+  const critical = (stock.data ?? []).filter((r) => r.at_critical && toRestock(r) > 0)
+  const purchases = [
+    { type: 'achat-medical', name: 'médicaux', count: critical.filter((r) => r.kind === 'MEDICAL').length },
+    { type: 'achat-non-medical', name: 'non médicaux', count: critical.filter((r) => r.kind !== 'MEDICAL').length },
+  ].filter((p) => p.count > 0)
   const [params] = useSearchParams()
   // Un compteur du tableau de bord ouvre son filtre (`?filtre=`).
   const [filter, setFilter] = useState(FILTERS.find((f) => f.key === params.get('filtre'))?.key ?? 'all')
@@ -65,11 +72,21 @@ export function StoreStockPage() {
             </button>
           ))}
         </div>
+        {canBuy && purchases.length > 0 && (
+          <div className="space-y-2 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+            <p><strong>{critical.length > 1 ? `${critical.length} articles ont` : 'Un article a'} atteint le seuil critique.</strong> Demandez l’achat : la quantité à commander vous sera proposée, sans ce qui est déjà demandé.</p>
+            <div className="flex flex-wrap gap-2">
+              {purchases.map((p) => (
+                <Button key={p.type} variant="outline" icon="cart" onClick={() => navigate(`/demandes/nouvelle?type=${p.type}`)}>Acheter des articles {p.name} ({p.count})</Button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <TextField label="Rechercher un article" type="search" className="w-72" value={search} placeholder="ex. gants, papier"
             onChange={(e) => setSearch(e.target.value)} />
           <SelectField label="Type d’article" className="w-64" value={kind} placeholder="Tous"
-            options={[{ value: 'MEDICAL', label: 'Produits médicaux' }, { value: 'GENERAL', label: 'Fournitures' }]}
+            options={[{ value: 'MEDICAL', label: 'Articles médicaux' }, { value: 'GENERAL', label: 'Articles non médicaux' }]}
             onChange={(e) => setKind(e.target.value)} />
           {canManage && <Button variant="module" icon="plus" onClick={() => navigate('/magasin/articles/nouveau')}>Nouvelle fourniture</Button>}
         </div>
