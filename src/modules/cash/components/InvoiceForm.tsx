@@ -20,6 +20,7 @@ const FORFAIT_TITLES: Record<ForfaitToBill['kind'], (n: string) => string> = {
   lab: (n) => `Examens de la demande ${n}`,
   stay: (n) => `Hospitalisation ${n}`,
   emergency: (n) => `Passage aux urgences ${n}`,
+  document: (n) => `Document médical ${n}`,
   complement: (n) => `Complément après réorientation : ${n}`,
   group: (n) => (n === '1' ? 'Une prestation' : `${n} prestations sur une seule facture`),
 }
@@ -205,6 +206,7 @@ export function InvoiceForm({ userId, patientId, facilityId, encounterId, ticket
         deliveryId: forfait?.kind === 'delivery' ? forfait.id : undefined,
         labOrderId: forfait?.kind === 'lab' ? forfait.id : undefined,
         imagingOrderId: forfait?.kind === 'imaging' ? forfait.id : undefined,
+        documentChargeId: forfait?.kind === 'document' ? forfait.id : undefined,
         stay: forfait?.stay ? { ...forfait.stay, admissionId: forfait.id } : undefined,
         emergency: forfait?.kind === 'emergency' ? { visitId: forfait.id, until: forfait.emergencyUntil } : undefined,
         complementEncounterId: forfait?.kind === 'complement' ? forfait.id : undefined,
@@ -244,6 +246,7 @@ export function InvoiceForm({ userId, patientId, facilityId, encounterId, ticket
         deliveryId: forfait?.kind === 'delivery' ? forfait.id : undefined,
         labOrderId: forfait?.kind === 'lab' ? forfait.id : undefined,
         imagingOrderId: forfait?.kind === 'imaging' ? forfait.id : undefined,
+        documentChargeId: forfait?.kind === 'document' ? forfait.id : undefined,
         stay: forfait?.stay ? { ...forfait.stay, admissionId: forfait.id } : undefined,
         emergency: forfait?.kind === 'emergency' ? { visitId: forfait.id, until: forfait.emergencyUntil } : undefined,
         complementEncounterId: forfait?.kind === 'complement' ? forfait.id : undefined,

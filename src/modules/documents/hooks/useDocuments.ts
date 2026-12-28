@@ -12,6 +12,11 @@ export function useDocument(id: string) {
   return useQuery({ queryKey: [...KEY, 'detail', id], queryFn: () => service.getDocument(id), enabled: id !== '' })
 }
 
+/** Payé ou non : la caisse encaisse pendant que la page est ouverte. */
+export function useDocumentBilling(id: string) {
+  return useQuery({ queryKey: [...KEY, 'billing', id], queryFn: () => service.getDocumentBilling(id), enabled: id !== '', refetchInterval: 60_000 })
+}
+
 export function usePatientDocuments(patientId: string, enabled: boolean) {
   return useQuery({ queryKey: [...KEY, 'patient', patientId], queryFn: () => service.listPatientDocuments(patientId), enabled })
 }

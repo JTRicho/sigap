@@ -53,6 +53,10 @@ function readSource(lists: BillableLists, patientId: string, s: BillSource, supp
       const t = mine(lists.imagingOrders, (v) => v.imaging_order_id)
       return t ? { name: `Radiologie ${t.order_number}`, lines: t.items.map((i) => ({ serviceId: i.service_id, quantity: i.quantity })) } : null
     }
+    case 'DOCUMENT': {
+      const t = mine(lists.documents, (v) => v.charge_id)
+      return t ? { name: `Document ${t.document_number}`, lines: ones([t.service_id]) } : null
+    }
     case 'SUPPLIES': {
       const t = mine(lists.supplies, (v) => v.request_id)
       return t ? { name: `Articles ${t.request_number}`, lines: supplyLines } : null

@@ -62,6 +62,7 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listDeliveriesToBill: vi.fn(),
     listLabOrdersToBill: vi.fn(),
     listImagingOrdersToBill: vi.fn(),
+    listDocumentsToBill: vi.fn(),
     listStaysToBill: vi.fn(),
     listStaysToCheck: vi.fn(),
     listEmergenciesToBill: vi.fn(),
@@ -159,6 +160,9 @@ async function openPatient(name = /DOSSOU Jean-Marc/) {
   await userEvent.click(await screen.findByRole('button', { name, expanded: false }))
 }
 
+/** Certificat payant, facturé depuis son document. */
+const CE_MED = { ...CATALOG[0], id: 'c70', code: 'CE-MED', name: 'Certificat médical général', category: 'OTHER', unit_price: 3000, insured_price: 3000, forfait: true }
+
 beforeEach(() => {
   vi.clearAllMocks()
   sessionStorage.clear()
@@ -168,7 +172,7 @@ beforeEach(() => {
   service.listCatalog.mockResolvedValue(CATALOG)
   // Devis par défaut : patient non assuré, prix du catalogue.
   service.quoteInvoice.mockImplementation(async (_patientId, _facilityId, lines) => {
-    const known = [...CATALOG, FORFAIT, ACC_FORFAIT, ACC_FORFAIT_2, LAB_GE, LAB_NFS, NIGHT_ACT, CARE_ACT, RAD_THORAX, RAD_GENOU]
+    const known = [...CATALOG, FORFAIT, ACC_FORFAIT, ACC_FORFAIT_2, LAB_GE, LAB_NFS, NIGHT_ACT, CARE_ACT, RAD_THORAX, RAD_GENOU, CE_MED]
     const priced = lines.map((l) => {
       const c = known.find((k) => k.id === l.serviceId)!
       const total = l.quantity * c.unit_price
@@ -186,6 +190,7 @@ beforeEach(() => {
   service.listDeliveriesToBill.mockResolvedValue([])
   service.listLabOrdersToBill.mockResolvedValue([])
   service.listImagingOrdersToBill.mockResolvedValue([])
+  service.listDocumentsToBill.mockResolvedValue([])
   service.listStaysToBill.mockResolvedValue([])
   service.listStaysToCheck.mockResolvedValue([])
   service.listEmergenciesToBill.mockResolvedValue([])
@@ -1617,5 +1622,48 @@ describe('articles de soins à encaisser (registre n°102)', () => {
     renderAt('/caisse/articles/pq1')
     expect(await screen.findByText(/ne sont pas \(ou plus\) à encaisser/)).toBeInTheDocument()
     expect(supplies.listCareSupplyLines).not.toHaveBeenCalled()
+  })
+})
+
+describe('documents médicaux payants', () => {
+  const CERTIFICATE = {
+    charge_id: 'dc1', document_number: 'DOC-2026-000004', is_duplicate: false, issued_at: '2026-12-28T09:00:00Z', patient_id: 'p1',
+    patient_number: 'PAT-2026-000001', patient_name: 'ADJOVI Koffi', deceased: false, service_id: 'c70', service_name: 'Certificat médical général',
+    unit_price: 3000, insured_price: 3000, tax_rate: 0, service_active: true,
+  }
+
+  it('apparaît dans la liste par patient, avec le numéro du document', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listDocumentsToBill.mockResolvedValue([CERTIFICATE])
+    renderAt('/caisse')
+    await userEvent.click(await screen.findByText('ADJOVI Koffi'))
+    expect(await screen.findByText('Certificat médical général')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Facturer/ })).toHaveAttribute('href', '/caisse/facturer?patient=p1&document=dc1')
+  })
+
+  it('s’encaisse depuis son document', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.listCatalog.mockResolvedValue([...CATALOG, CE_MED])
+    service.listDocumentsToBill.mockResolvedValue([CERTIFICATE])
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i9', invoice_number: 'FAC-2026-000009', status: 'PAID', payment_id: 'y9',
+      payment_number: 'PAY-2026-000009', total_amount: 3000, amount_received: 3000, change_given: 0,
+    })
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse/facturer?patient=p1&document=dc1')
+    expect(await screen.findByText('Document médical DOC-2026-000004')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '3000')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i9'))
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ patientId: 'p1', documentChargeId: 'dc1', expectedTotal: 3000 })
+  })
+
+  it('déjà facturé ou annulé : rien à encaisser', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    renderAt('/caisse/facturer?patient=p1&document=dc1')
+    expect(await screen.findByText(/Ce document n’est pas \(ou plus\) à facturer/)).toBeInTheDocument()
   })
 })

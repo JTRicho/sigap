@@ -2415,6 +2415,82 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"document_charges": {
+                  Row: {
+                    "cancelled_at": string | null,"created_at": string,"created_by": string | null,"document_id": string,"facility_id": string,"id": string,"organization_id": string,"patient_id": string,"print_id": string | null,"service_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancelled_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"document_id": string,"facility_id": string,"id"?: string,"organization_id": string,"patient_id": string,"print_id"?: string | null,"service_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "cancelled_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"document_id"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"patient_id"?: string,"print_id"?: string | null,"service_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "document_charges_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "medical_documents"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "document_charges_facility"
+      columns: ["facility_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "facilities"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "document_charges_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "document_charges_patient"
+      columns: ["patient_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "document_charges_print_id_fkey"
+      columns: ["print_id"]
+isOneToOne: true
+      referencedRelation: "medical_document_prints"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "document_charges_service"
+      columns: ["service_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "service_catalog"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"document_services": {
+                  Row: {
+                    "document_type": string,"organization_id": string,"service_catalog_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "document_type": string,"organization_id": string,"service_catalog_id": string
+                  }
+                  Update: {
+                    "document_type"?: string,"organization_id"?: string,"service_catalog_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "document_services_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "document_services_service"
+      columns: ["service_catalog_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "service_catalog"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"domain_events": {
                   Row: {
                     "actor_id": string | null,"entity_id": string | null,"entity_type": string,"event_type": string,"facility_id": string | null,"id": number,"occurred_at": string,"organization_id": string,"payload": NonNullable<Json>
@@ -3803,17 +3879,23 @@ isOneToOne: false
                   ]
                 },"invoice_sources": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"imaging_order_id": string | null,"invoice_id": string,"lab_order_id": string | null,"organization_id": string,"patient_id": string,"released": boolean,"service_id": string | null,"source_id": string
+                    "created_at": string,"created_by": string | null,"document_charge_id": string | null,"encounter_id": string | null,"facility_id": string,"id": string,"imaging_order_id": string | null,"invoice_id": string,"lab_order_id": string | null,"organization_id": string,"patient_id": string,"released": boolean,"service_id": string | null,"source_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"imaging_order_id"?: string | null,"invoice_id": string,"lab_order_id"?: string | null,"organization_id": string,"patient_id": string,"released"?: boolean,"service_id"?: string | null,"source_id"?: never
+                    "created_at"?: string,"created_by"?: string | null,"document_charge_id"?: string | null,"encounter_id"?: string | null,"facility_id": string,"id"?: string,"imaging_order_id"?: string | null,"invoice_id": string,"lab_order_id"?: string | null,"organization_id": string,"patient_id": string,"released"?: boolean,"service_id"?: string | null,"source_id"?: never
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"imaging_order_id"?: string | null,"invoice_id"?: string,"lab_order_id"?: string | null,"organization_id"?: string,"patient_id"?: string,"released"?: boolean,"service_id"?: string | null,"source_id"?: never
+                    "created_at"?: string,"created_by"?: string | null,"document_charge_id"?: string | null,"encounter_id"?: string | null,"facility_id"?: string,"id"?: string,"imaging_order_id"?: string | null,"invoice_id"?: string,"lab_order_id"?: string | null,"organization_id"?: string,"patient_id"?: string,"released"?: boolean,"service_id"?: string | null,"source_id"?: never
                   }
                   Relationships: [
                     {
+      foreignKeyName: "invoice_sources_document"
+      columns: ["document_charge_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "document_charges"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
       foreignKeyName: "invoice_sources_encounter"
       columns: ["encounter_id","facility_id","patient_id"]
 isOneToOne: false
@@ -9172,6 +9254,9 @@ isOneToOne: false
 "bill_delivery":
 { Args: { "p_amount_received"?: number,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
                            },
+"bill_document":
+{ Args: { "p_amount_received"?: number,"p_charge_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+                           },
 "bill_emergency":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_until"?: string,"p_visit_id": string }; Returns: Json
                            },
@@ -11900,6 +11985,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"document_billing":
+{ Args: { "p_document_id": string }; Returns: Json
+                           },
 "document_register":
 { Args: { "p_from": string,"p_to": string }; Returns: {
               "can_open": boolean,"document_number": string,"facility_name": string,"id": string,"kind": string,"patient_name": string,"prints": number,"signed_at": string,"signer_name": string,"status": string
@@ -11907,6 +11995,11 @@ isOneToOne: false
                            },
 "document_sources":
 { Args: { "p_patient_id": string }; Returns: Json
+                           },
+"documents_to_bill":
+{ Args: { "p_facility_id": string }; Returns: {
+              "charge_id": string,"deceased": boolean,"document_number": string,"insured_price": number,"is_duplicate": boolean,"issued_at": string,"patient_id": string,"patient_name": string,"patient_number": string,"service_active": boolean,"service_id": string,"service_name": string,"tax_rate": number,"unit_price": number
+            }[]
                            },
 "emergencies_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
@@ -15071,6 +15164,9 @@ isOneToOne: false
                            },
 "request_delivery_waiver":
 { Args: { "p_comment": string,"p_delivery_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+                           },
+"request_document_waiver":
+{ Args: { "p_charge_id": string,"p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
                            },
 "request_emergency_waiver":
 { Args: { "p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string,"p_until"?: string,"p_visit_id": string }; Returns: Json

@@ -1,7 +1,7 @@
 import { toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type { Database } from '@/core/supabase/database.types'
-import type { DocumentDetail, DocumentKind, DocumentSources, DocumentPrint, MedicalDocument, PatientDocumentRow, RegisterRow } from '../types'
+import type { DocumentBilling, DocumentDetail, DocumentKind, DocumentSources, DocumentPrint, MedicalDocument, PatientDocumentRow, RegisterRow } from '../types'
 
 type IssueArgs = Database['public']['Functions']['issue_medical_document']['Args']
 /** Faits choisis par le signataire ; la base relit elle-même les dates dans le dossier. */
@@ -42,6 +42,12 @@ export async function getDocument(id: string): Promise<DocumentDetail | null> {
     })) as DocumentPrint[],
     replacedBy: next.data,
   }
+}
+
+export async function getDocumentBilling(id: string): Promise<DocumentBilling> {
+  const { data, error } = await getSupabase().rpc('document_billing', { p_document_id: id })
+  if (error) throw toServiceError(error)
+  return data as unknown as DocumentBilling
 }
 
 export async function cancelDocument({ id, reason }: { id: string; reason: string }): Promise<void> {

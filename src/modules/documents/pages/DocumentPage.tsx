@@ -9,8 +9,8 @@ import { TextField } from '@/core/ui/TextField'
 import { patientFullName } from '@/modules/patients/components/patientDisplay'
 import { DocumentSheet } from '../components/DocumentSheet'
 import { KIND_LABELS, PRINT_LABELS, documentPath, isRecent, isToday, issuePermission, newDocumentPath } from '../components/documentDisplay'
-import { useCancelDocument, useDocument, useRecordPrint } from '../hooks/useDocuments'
-import type { DocumentDetail, PrintKind } from '../types'
+import { useCancelDocument, useDocument, useDocumentBilling, useRecordPrint } from '../hooks/useDocuments'
+import type { DocumentBilling, DocumentDetail, PrintKind } from '../types'
 
 function CancelForm({ id, onClose }: { id: string; onClose: () => void }) {
   const cancel = useCancelDocument()
@@ -35,11 +35,30 @@ function CancelForm({ id, onClose }: { id: string; onClose: () => void }) {
   )
 }
 
+const PAID = ['PAID', 'WAIVED']
+
+/** Où en est le paiement, en mots simples et sans montant. */
+function billingText(billing: DocumentBilling, issued: boolean): string[] {
+  const texts = (duplicate: boolean) => {
+    const charges = billing.charges.filter((c) => c.is_duplicate === duplicate)
+    if (charges.length === 0) return []
+    const name = duplicate ? (charges.length > 1 ? 'Duplicatas' : 'Duplicata') : 'Document'
+    if (!issued) {
+      return charges.some((c) => c.status === 'PAID') ? [`${name} déjà payé : adressez le patient au directeur financier pour le remboursement.`] : []
+    }
+    if (charges.every((c) => PAID.includes(c.status))) return [`${name} : payé${charges.length > 1 ? 's' : ''}.`]
+    if (charges.some((c) => c.status === 'WAIVER_PENDING')) return [`${name} : dispense de paiement demandée.`]
+    return [`${name} à payer à la caisse. Vous pouvez le remettre sans attendre.`]
+  }
+  return [...texts(false), ...texts(true)]
+}
+
 function Content({ detail }: { detail: DocumentDetail }) {
   const { document: d, prints, replacedBy } = detail
   const { user } = useAuth()
   const canCancelAny = useCan('document.cancel_any')
   const canIssue = useCan(issuePermission(d.kind))
+  const billing = useDocumentBilling(d.id).data
   const record = useRecordPrint()
   const [cancelling, setCancelling] = useState(false)
   // Une impression n'existe qu'après sa trace : la feuille n'est imprimable qu'entre les deux.
@@ -93,10 +112,11 @@ function Content({ detail }: { detail: DocumentDetail }) {
             Document délivré. Imprimez-le, signez-le à la main et mettez le cachet avant de le remettre.
           </p>
         )}
+        {billing && billingText(billing, issued).map((t) => <p key={t} className="text-sm text-slate-800">{t}</p>)}
         {record.error && <p role="alert" className="text-sm text-red-800">{record.error.message}</p>}
         {cancelling && canChange ? <CancelForm id={d.id} onClose={() => setCancelling(false)} /> : (
           <div className="flex flex-wrap gap-2 empty:hidden">
-            {issued && <Button variant="module" disabled={record.isPending} onClick={() => print(false)}>{prints.length === 0 ? 'Imprimer' : 'Imprimer un duplicata'}</Button>}
+            {issued && <Button variant="module" disabled={record.isPending} onClick={() => print(false)}>{prints.length === 0 ? 'Imprimer' : `Imprimer un duplicata${billing?.duplicate_charged ? ' (payant)' : ''}`}</Button>}
             {canReprint && (
               <Button variant="outline" disabled={record.isPending} onClick={() => print(true)}>Refaire une feuille ratée</Button>
             )}
