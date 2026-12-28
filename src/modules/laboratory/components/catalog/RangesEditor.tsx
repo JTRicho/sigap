@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
+import { SelectField } from '@/core/ui/SelectField'
+import { TextField } from '@/core/ui/TextField'
 import { useSetLabRanges } from '../../hooks/useLab'
 import type { LabCatalogParameter, LabRange, LabRangeInput } from '../../types'
 import { FLAG_LABELS, numericFlag, pickRange } from '../labResults'
 import { ageToDays, AGE_UNIT_LABELS, coverageGaps, decimalText, parseDecimal, parseWhole, splitAge, type AgeUnit } from './catalogUtils'
 
 interface Row {
-  key: number
+  key: string
   sex: '' | 'M' | 'F'
   from: string
   fromUnit: AgeUnit
@@ -20,42 +23,120 @@ interface Row {
 
 let nextKey = 1
 function emptyRow(): Row {
-  return { key: nextKey++, sex: '', from: '0', fromUnit: 'years', to: '', toUnit: 'years', low: '', high: '', critLow: '', critHigh: '' }
+  return { key: `plage-${nextKey++}`, sex: '', from: '0', fromUnit: 'years', to: '', toUnit: 'years', low: '', high: '', critLow: '', critHigh: '' }
 }
 
 type Checked = { ok: true; ranges: LabRangeInput[] } | { ok: false; error: string }
 
-/** Contrôle et conversion des lignes (mêmes règles que la base, avec le numéro de ligne). */
+/** Contrôle et conversion d'une ligne (mêmes règles que la base) : ce qui ne va pas, ou la donnée à envoyer. */
+function checkRow(r: Row): LabRangeInput | string {
+  const from = parseWhole(r.from)
+  const to = parseWhole(r.to)
+  const [low, high, cl, ch] = [r.low, r.high, r.critLow, r.critHigh].map(parseDecimal)
+  if (from === undefined || to === undefined) return 'âges en nombres entiers.'
+  if ([low, high, cl, ch].includes(undefined)) return 'valeurs en nombres (virgule permise, 4 décimales au plus).'
+  if (low == null && high == null) return 'indiquez au moins la normale min ou la normale max.'
+  const min = ageToDays(from ?? 0, r.fromUnit)
+  const max = to === null ? null : ageToDays(to, r.toUnit)
+  if (max !== null && max <= min) return 'l’âge « jusqu’à » doit dépasser l’âge « à partir de ».'
+  if (min > 54750 || (max !== null && max > 54750)) return 'âges de 149 ans au plus.'
+  if (low != null && high != null && low > high) return 'la normale min dépasse la normale max.'
+  if (cl != null && cl > (low ?? high ?? cl)) return 'le seuil critique bas doit être sous la normale min.'
+  if (ch != null && ch < (high ?? low ?? ch)) return 'le seuil critique haut doit être au-dessus de la normale max.'
+  if (cl != null && ch != null && cl >= ch) return 'le seuil critique bas doit être sous le seuil critique haut.'
+  return {
+    sex: r.sex || null, age_min_days: min, age_max_days: max, low: low ?? null, high: high ?? null, critical_low: cl ?? null, critical_high: ch ?? null,
+  }
+}
+
+function overlap(a: LabRangeInput, b: LabRangeInput): boolean {
+  return a.sex === b.sex && a.age_min_days < (b.age_max_days ?? Infinity) && b.age_min_days < (a.age_max_days ?? Infinity)
+}
+
+/** Ce qui empêche de valider une ligne, au milieu des autres. */
+function rowIssue(r: Row, rows: Row[]): string | null {
+  const range = checkRow(r)
+  if (typeof range === 'string') return range
+  const other = rows.findIndex((x) => {
+    const o = x.key === r.key ? '' : checkRow(x)
+    return typeof o !== 'string' && overlap(range, o)
+  })
+  return other < 0 ? null : `même sexe et âges qui se chevauchent avec la ligne ${other + 1}.`
+}
+
+/** Toutes les lignes ; la première erreur porte le numéro de ligne. */
 function checkRows(rows: Row[]): Checked {
   const out: LabRangeInput[] = []
   for (const [i, r] of rows.entries()) {
-    const n = `Ligne ${i + 1}`
-    const from = parseWhole(r.from)
-    const to = parseWhole(r.to)
-    const [low, high, cl, ch] = [r.low, r.high, r.critLow, r.critHigh].map(parseDecimal)
-    if (from === undefined || to === undefined) return { ok: false, error: `${n} : âges en nombres entiers.` }
-    if ([low, high, cl, ch].includes(undefined)) return { ok: false, error: `${n} : valeurs en nombres (virgule permise, 4 décimales au plus).` }
-    if (low == null && high == null) return { ok: false, error: `${n} : indiquez au moins la normale min ou la normale max.` }
-    const min = ageToDays(from ?? 0, r.fromUnit)
-    const max = to === null ? null : ageToDays(to, r.toUnit)
-    if (max !== null && max <= min) return { ok: false, error: `${n} : l’âge « jusqu’à » doit dépasser l’âge « à partir de ».` }
-    if (min > 54750 || (max !== null && max > 54750)) return { ok: false, error: `${n} : âges de 149 ans au plus.` }
-    if (low != null && high != null && low > high) return { ok: false, error: `${n} : la normale min dépasse la normale max.` }
-    if (cl != null && cl > (low ?? high ?? cl)) return { ok: false, error: `${n} : le seuil critique bas doit être sous la normale min.` }
-    if (ch != null && ch < (high ?? low ?? ch)) return { ok: false, error: `${n} : le seuil critique haut doit être au-dessus de la normale max.` }
-    if (cl != null && ch != null && cl >= ch) return { ok: false, error: `${n} : le seuil critique bas doit être sous le seuil critique haut.` }
-    out.push({ sex: r.sex || null, age_min_days: min, age_max_days: max, low: low ?? null, high: high ?? null,
-               critical_low: cl ?? null, critical_high: ch ?? null })
+    const range = checkRow(r)
+    if (typeof range === 'string') return { ok: false, error: `Ligne ${i + 1} : ${range}` }
+    out.push(range)
   }
   for (let i = 0; i < out.length; i++) {
     for (let j = i + 1; j < out.length; j++) {
-      const a = out[i], b = out[j]
-      if (a.sex === b.sex && a.age_min_days < (b.age_max_days ?? Infinity) && b.age_min_days < (a.age_max_days ?? Infinity)) {
-        return { ok: false, error: `Lignes ${i + 1} et ${j + 1} : même sexe et âges qui se chevauchent.` }
-      }
+      if (overlap(out[i], out[j])) return { ok: false, error: `Lignes ${i + 1} et ${j + 1} : même sexe et âges qui se chevauchent.` }
     }
   }
   return { ok: true, ranges: out }
+}
+
+const SEX_ROW = { '': 'Hommes et femmes', M: 'Hommes', F: 'Femmes' }
+
+function rowSummary(r: Row, rows: Row[]) {
+  const age = (value: string, unit: AgeUnit) => `${value.trim()} ${AGE_UNIT_LABELS[unit]}`
+  const start = r.from.trim() || '0'
+  const ages = r.to.trim() ? `de ${age(start, r.fromUnit)} à moins de ${age(r.to, r.toUnit)}` : start === '0' ? 'tous les âges' : `à partir de ${age(start, r.fromUnit)}`
+  const low = r.low.trim()
+  const high = r.high.trim()
+  return {
+    title: SEX_ROW[r.sex],
+    details: [
+      ages,
+      low && high ? `normale de ${low} à ${high}` : low ? `normale à partir de ${low}` : high ? `normale jusqu’à ${high}` : '',
+      r.critLow.trim() && `critique sous ${r.critLow.trim()}`,
+      r.critHigh.trim() && `critique au-dessus de ${r.critHigh.trim()}`,
+    ].filter(Boolean).join(', '),
+    missing: rowIssue(r, rows) ?? undefined,
+  }
+}
+
+function AgeFields({ label, value, unit, placeholder, onChange }: {
+  label: string
+  value: string
+  unit: AgeUnit
+  placeholder?: string
+  onChange: (value: string, unit: AgeUnit) => void
+}) {
+  return (
+    <div className="grid grid-cols-2 items-end gap-1">
+      <TextField label={label} value={value} inputMode="numeric" maxLength={5} placeholder={placeholder} onChange={(e) => onChange(e.target.value, unit)} />
+      <SelectField label="Unité" aria-label={`${label} : unité`} placeholder={null} value={unit} onChange={(e) => onChange(value, e.target.value as AgeUnit)}
+        options={(Object.keys(AGE_UNIT_LABELS) as AgeUnit[]).map((u) => ({ value: u, label: AGE_UNIT_LABELS[u] }))} />
+    </div>
+  )
+}
+
+function RowFields({ row: r, rank, onChange }: { row: Row; rank: number; onChange: (row: Row) => void }) {
+  const number = (label: string, field: 'low' | 'high' | 'critLow' | 'critHigh') => (
+    <TextField label={label} value={r[field]} inputMode="decimal" maxLength={14} onChange={(e) => onChange({ ...r, [field]: e.target.value })} />
+  )
+  return (
+    <fieldset aria-label={`Ligne ${rank}`} className="space-y-3">
+      <legend className="mb-2 text-sm font-semibold text-slate-800">Ligne {rank}</legend>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SelectField label="Sexe" placeholder={null} value={r.sex} onChange={(e) => onChange({ ...r, sex: e.target.value as Row['sex'] })}
+          options={[{ value: '', label: 'Les deux' }, { value: 'M', label: 'Hommes' }, { value: 'F', label: 'Femmes' }]} />
+        <AgeFields label="À partir de" value={r.from} unit={r.fromUnit} onChange={(from, fromUnit) => onChange({ ...r, from, fromUnit })} />
+        <AgeFields label="Jusqu’à (exclu)" value={r.to} unit={r.toUnit} placeholder="aucun" onChange={(to, toUnit) => onChange({ ...r, to, toUnit })} />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-4">
+        {number('Normale min', 'low')}
+        {number('Normale max', 'high')}
+        {number('Critique si moins de', 'critLow')}
+        {number('Critique si plus de', 'critHigh')}
+      </div>
+    </fieldset>
+  )
 }
 
 /** Essai : quelle ligne s'applique à ce patient, et quel signalement pour cette valeur. */
@@ -92,7 +173,6 @@ function RangeTester({ ranges }: { ranges: LabRangeInput[] }) {
 }
 
 const box = 'rounded-sm border border-slate-300 bg-white px-1.5 py-1 text-sm'
-const cell = `w-full ${box}`
 
 /**
  * Valeurs de référence d'un paramètre numérique : une ligne par sexe et tranche d'âge, avec
@@ -104,7 +184,7 @@ export function RangesEditor({ parameter, onDone }: { parameter: LabCatalogParam
     const from = splitAge(r.age_min_days)
     const to = splitAge(r.age_max_days)
     return {
-      key: nextKey++, sex: (r.sex ?? '') as Row['sex'], from: from.value, fromUnit: from.unit, to: to.value, toUnit: to.unit,
+      key: `plage-${nextKey++}`, sex: (r.sex ?? '') as Row['sex'], from: from.value, fromUnit: from.unit, to: to.value, toUnit: to.unit,
       low: decimalText(r.low), high: decimalText(r.high), critLow: decimalText(r.critical_low), critHigh: decimalText(r.critical_high),
     }
   }) : [emptyRow()]))
@@ -113,7 +193,6 @@ export function RangesEditor({ parameter, onDone }: { parameter: LabCatalogParam
   const [baseVersion] = useState(parameter.updated_at)
   const checked = checkRows(rows)
   const gaps = checked.ok ? coverageGaps(checked.ranges) : []
-  const update = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -121,21 +200,6 @@ export function RangesEditor({ parameter, onDone }: { parameter: LabCatalogParam
     setError(null)
     save.mutateAsync({ parameterId: parameter.id, ranges: checked.ranges, updatedAt: baseVersion }).then(onDone, () => undefined)
   }
-
-  const ageInput = (r: Row, which: 'from' | 'to') => (
-    <div className="flex gap-1">
-      <input aria-label={which === 'from' ? 'À partir de (âge)' : 'Jusqu’à (âge, exclu)'} value={r[which]} inputMode="numeric" maxLength={5}
-        placeholder={which === 'to' ? 'aucun' : ''} className={`${box} w-16`} onChange={(e) => update(r.key, { [which]: e.target.value })} />
-      <select aria-label="Unité" value={which === 'from' ? r.fromUnit : r.toUnit} className={`${box} w-[4.5rem]`}
-        onChange={(e) => update(r.key, which === 'from' ? { fromUnit: e.target.value as AgeUnit } : { toUnit: e.target.value as AgeUnit })}>
-        {(Object.keys(AGE_UNIT_LABELS) as AgeUnit[]).map((u) => <option key={u} value={u}>{AGE_UNIT_LABELS[u]}</option>)}
-      </select>
-    </div>
-  )
-  const numInput = (r: Row, field: 'low' | 'high' | 'critLow' | 'critHigh', label: string) => (
-    <input aria-label={label} value={r[field]} inputMode="decimal" maxLength={14} className={cell}
-      onChange={(e) => update(r.key, { [field]: e.target.value })} />
-  )
 
   return (
     <form noValidate onSubmit={submit} className="space-y-2 rounded-sm bg-slate-50 p-3">
@@ -145,51 +209,22 @@ export function RangesEditor({ parameter, onDone }: { parameter: LabCatalogParam
         Si deux lignes conviennent, la tranche d’âge la plus étroite l’emporte, puis celle du sexe du patient.
         Une valeur égale à un seuil critique n’est pas critique.
       </p>
-      <fieldset disabled={save.isPending} className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="text-xs text-slate-600">
-            <tr>
-              <th className="pr-2 font-medium">Sexe</th>
-              <th className="pr-2 font-medium">À partir de</th>
-              <th className="pr-2 font-medium">Jusqu’à (exclu)</th>
-              <th className="pr-2 font-medium">Normale min</th>
-              <th className="pr-2 font-medium">Normale max</th>
-              <th className="pr-2 font-medium">Critique si &lt;</th>
-              <th className="pr-2 font-medium">Critique si &gt;</th>
-              <th><span className="sr-only">Retirer</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={r.key} className="align-top">
-                <td className="py-1 pr-2">
-                  <select aria-label={`Sexe, ligne ${i + 1}`} value={r.sex} className={`${cell} min-w-28`} onChange={(e) => update(r.key, { sex: e.target.value as Row['sex'] })}>
-                    <option value="">Les deux</option>
-                    <option value="M">Hommes</option>
-                    <option value="F">Femmes</option>
-                  </select>
-                </td>
-                <td className="py-1 pr-2">{ageInput(r, 'from')}</td>
-                <td className="py-1 pr-2">{ageInput(r, 'to')}</td>
-                <td className="py-1 pr-2">{numInput(r, 'low', `Normale min, ligne ${i + 1}`)}</td>
-                <td className="py-1 pr-2">{numInput(r, 'high', `Normale max, ligne ${i + 1}`)}</td>
-                <td className="py-1 pr-2">{numInput(r, 'critLow', `Critique si moins de, ligne ${i + 1}`)}</td>
-                <td className="py-1 pr-2">{numInput(r, 'critHigh', `Critique si plus de, ligne ${i + 1}`)}</td>
-                <td className="py-1">
-                  <button type="button" className="text-xs text-slate-700 underline" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
-                    Retirer<span className="sr-only"> la ligne {i + 1}</span>
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <fieldset disabled={save.isPending} aria-label="Lignes de référence" className="min-w-0">
+        <EntryList
+          entries={rows}
+          onChange={setRows}
+          create={emptyRow}
+          startOpen={parameter.ranges.length === 0}
+          confirmOnEnter
+          max={20}
+          noun="ligne"
+          feminine
+          confirmLabel="Ajouter aux valeurs"
+          problemOf={rowIssue}
+          summaryOf={(r) => rowSummary(r, rows)}
+          renderForm={(r, rank, change) => <RowFields row={r} rank={rank} onChange={change} />}
+        />
       </fieldset>
-      {rows.length < 20 && (
-        <button type="button" className="text-sm text-(--mod) underline" disabled={save.isPending} onClick={() => setRows((rs) => [...rs, emptyRow()])}>
-          Ajouter une ligne
-        </button>
-      )}
       {rows.length === 0 && <p className="text-sm text-amber-900">Aucune ligne : le résultat ne sera jamais signalé Bas, Élevé ou Critique.</p>}
       {gaps.length > 0 && (
         <p className="text-sm text-amber-900">Non couvert (résultat jamais signalé) : {gaps.join(' ; ')}.</p>

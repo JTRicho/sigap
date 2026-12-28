@@ -138,7 +138,7 @@ describe('règles des formulaires', () => {
   })
 
   it('n’envoie ni heures ni primes pour un vacataire', () => {
-    const d = { base_salary: '15000', weekly_hours: '', allowances: [{ allowance_type_id: 'a1', amount: '5' }] }
+    const d = { base_salary: '15000', weekly_hours: '', allowances: [{ key: 'k1', allowance_type_id: 'a1', amount: '5' }] }
     expect(checkTerm('SESSIONAL', d)).toBeNull()
     expect(termValues('SESSIONAL', d)).toEqual({ base_salary: 15000, weekly_hours: null, allowances: [] })
     expect(checkTerm('PERMANENT', { ...d, weekly_hours: '40', allowances: [...d.allowances, ...d.allowances] })).toMatch(/deux fois/)
@@ -231,6 +231,12 @@ describe('dossiers', () => {
     const salary = within(form).getByLabelText(/Salaire de base/)
     await userEvent.clear(salary)
     await userEvent.type(salary, '80 000')
+    // La prime déjà au contrat est repliée ; une seconde, laissée ouverte et vide, bloque l'envoi.
+    expect(within(form).getByRole('listitem')).toHaveTextContent(/10\s000 FCFA par mois/)
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter une prime' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer pour validation' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('Chaque prime a un nom et un montant.')
+    await userEvent.click(within(form).getByRole('button', { name: 'Retirer la prime 2' }))
     await userEvent.selectOptions(within(form).getByLabelText('À partir du'), '2027-01-01')
     await userEvent.type(within(form).getByLabelText('Motif'), 'Ancienneté')
     await userEvent.click(within(form).getByRole('button', { name: 'Envoyer pour validation' }))

@@ -2,28 +2,33 @@ import { useRef, useState } from 'react'
 import { useAuth } from '@/core/auth/useAuth'
 import { formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { useCaesareans, useMaternityStaff, useRecordDelivery } from '../hooks/useMaternity'
 import type { NewbornPayload } from '../services/maternityService'
 import type { DeliveryDetail, DeliveryMode, Perineum, PlaceOfBirth } from '../types'
 import {
-  deliveryAlerts, gestationalAgeDays, isLowBirthWeight, MODE_LABELS, options, parseOptionalInt, parseYesNo, PERINEUM_LABELS,
+  deliveryAlerts, gestationalAgeDays, isLowBirthWeight, localInputToIso, MODE_LABELS, options, parseOptionalInt, parseYesNo, PERINEUM_LABELS,
   PLACE_LABELS, PRESENTATION_LABELS, SEX_LABELS, STILLBIRTH_LABELS, YES_NO_OPTIONS,
 } from './maternityDisplay'
-import { emptyBaby, toNewbornPayload, type BabyRow } from './newbornForm'
+import { checkNewborn, emptyBaby, toNewbornPayload, type BabyRow } from './newbornForm'
 import { Notice, Section, TextAreaField } from './Parts'
 
-function BabyFields({ baby, rank, onChange, onRemove }: {
+function isLight(baby: BabyRow): boolean {
+  const weight = parseOptionalInt(baby.weight)
+  return isLowBirthWeight(Number.isNaN(weight) ? null : weight)
+}
+
+function BabyFields({ baby, rank, onChange }: {
   baby: BabyRow
   rank: number
   onChange: (patch: Partial<BabyRow>) => void
-  onRemove?: () => void
 }) {
   const live = baby.outcome === 'LIVE_BIRTH'
   return (
-    <fieldset className="space-y-3 rounded-sm border border-slate-200 p-3">
-      <legend className="px-1 font-semibold text-(--mod)">Enfant {rank}</legend>
+    <fieldset className="space-y-3">
+      <legend className="mb-2 font-semibold text-(--mod)">Enfant {rank}</legend>
       <div className="grid gap-3 sm:grid-cols-4">
         <TextField label="Heure de naissance" type="datetime-local" value={baby.bornAt} onChange={(e) => onChange({ bornAt: e.target.value })} />
         <SelectField label="Sexe" placeholder="— choisir —" value={baby.sex} options={options(SEX_LABELS)}
@@ -39,7 +44,7 @@ function BabyFields({ baby, rank, onChange, onRemove }: {
           onChange={(e) => onChange({ presentation: e.target.value })} />
         <div>
           <TextField label="Poids (g)" inputMode="numeric" value={baby.weight} onChange={(e) => onChange({ weight: e.target.value })} />
-          {isLowBirthWeight(Number.isNaN(parseOptionalInt(baby.weight)) ? null : parseOptionalInt(baby.weight)) && (
+          {isLight(baby) && (
             <p className="mt-1 text-xs font-semibold text-red-800">Faible poids de naissance</p>
           )}
         </div>
@@ -58,7 +63,6 @@ function BabyFields({ baby, rank, onChange, onRemove }: {
         Réanimation néonatale
       </label>
       <TextAreaField label="Remarques" rows={2} maxLength={1000} value={baby.notes} onChange={(e) => onChange({ notes: e.target.value })} />
-      {onRemove && <Button type="button" variant="outline" onClick={onRemove}>Retirer l’enfant {rank}</Button>}
     </fieldset>
   )
 }
@@ -88,6 +92,27 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
   const [formError, setFormError] = useState<string | null>(null)
   const caesareans = useCaesareans(d.id, mode === 'CESAREAN')
   const here = place === 'FACILITY'
+
+  const issueOf = (b: BabyRow) => {
+    const r = checkNewborn(b, here)
+    return typeof r === 'string' ? r : null
+  }
+
+  function summary(b: BabyRow) {
+    const apgar = [b.apgar1, b.apgar5, b.apgar10].map((n) => n.trim())
+    return {
+      title: `Enfant ${babies.indexOf(b) + 1}`,
+      details: [
+        SEX_LABELS[b.sex as keyof typeof SEX_LABELS],
+        `${b.outcome === 'LIVE_BIRTH' ? 'vivant' : 'mort-né'}${b.sex === 'F' ? 'e' : ''}`,
+        b.bornAt && `né${b.sex === 'F' ? 'e' : ''} le ${formatDayTime(localInputToIso(b.bornAt) ?? '')}`,
+        b.weight.trim() && `${b.weight.trim()} g`,
+        b.outcome === 'LIVE_BIRTH' && apgar.some(Boolean) && `Apgar ${apgar.map((n) => n || '?').slice(0, apgar[2] ? 3 : 2).join('/')}`,
+        b.resuscitation && 'réanimation',
+      ].filter(Boolean).join(', '),
+      missing: issueOf(b) ?? undefined,
+    }
+  }
 
   function submit() {
     if (inFlight.current) return
@@ -162,14 +187,22 @@ export function DeliveryForm({ detail, onDone }: { detail: DeliveryDetail; onDon
             <Notice tone="info">Aucune césarienne commencée au bloc pour cette patiente : elle doit d’abord être opérée au bloc.</Notice>
           )}
           {caesareans.isError && <Notice tone="error">{caesareans.error.message}</Notice>}
-          {babies.map((b, i) => (
-            <BabyFields key={b.key} baby={b} rank={i + 1}
-              onChange={(patch) => setBabies(babies.map((x) => (x.key === b.key ? { ...x, ...patch } : x)))}
-              onRemove={babies.length > 1 ? () => setBabies(babies.filter((x) => x.key !== b.key)) : undefined} />
-          ))}
-          {babies.length < 6 && (
-            <Button type="button" variant="dark" onClick={() => setBabies([...babies, emptyBaby()])}>+ Ajouter un enfant (jumeaux…)</Button>
-          )}
+          <EntryList
+            entries={babies}
+            onChange={setBabies}
+            create={emptyBaby}
+            startOpen
+            confirmOnEnter
+            max={6}
+            noun="enfant"
+            confirmLabel="Valider l’enfant"
+            addLabel="Ajouter un enfant (jumeaux…)"
+            canRemove={() => babies.length > 1}
+            problemOf={issueOf}
+            summaryOf={summary}
+            noticeOf={(b, folded) => folded && isLight(b) && <p className="text-xs font-semibold text-red-800">Faible poids de naissance</p>}
+            renderForm={(b, rank, change) => <BabyFields baby={b} rank={rank} onChange={(patch) => change({ ...b, ...patch })} />}
+          />
           <TextAreaField label="Complications" maxLength={2000} value={complications} onChange={(e) => setComplications(e.target.value)} />
           <TextAreaField label="Remarques" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </fieldset>

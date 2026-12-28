@@ -379,14 +379,18 @@ describe('salle de naissance', () => {
     expect(await screen.findByText('VIH : positif')).toHaveClass('text-red-800')
     await user.selectOptions(screen.getByLabelText('Mode d’accouchement'), 'VAGINAL')
     await user.type(screen.getByLabelText('Terme (semaines)'), '38')
-    await user.click(screen.getByRole('button', { name: '+ Ajouter un enfant (jumeaux…)' }))
     for (const [i, b] of [{ t: '2026-12-13T10:00', s: 'F', w: '2650' }, { t: '2026-12-13T10:12', s: 'M', w: '2480' }].entries()) {
+      if (i === 1) await user.click(screen.getByRole('button', { name: 'Ajouter un enfant (jumeaux…)' }))
       const group = screen.getByRole('group', { name: `Enfant ${i + 1}` })
       await user.type(within(group).getByLabelText('Heure de naissance'), b.t)
       await user.selectOptions(within(group).getByLabelText('Sexe'), b.s)
       await user.type(within(group).getByLabelText('Poids (g)'), b.w)
       await user.type(within(group).getByLabelText('Apgar 1 min'), '8')
-      if (i === 0) await user.type(within(group).getByLabelText('Apgar 5 min'), '9')
+      if (i === 1) continue
+      await user.type(within(group).getByLabelText('Apgar 5 min'), '9')
+      await user.click(screen.getByRole('button', { name: 'Valider l’enfant' }))
+      // Repliée, la ligne garde ce qui compte ; le faible poids du second se verra aussi.
+      expect(screen.getByRole('listitem')).toHaveTextContent(/1\. Enfant 1 : Fille, vivante, née le .*10:00, 2650 g, Apgar 8\/9/)
     }
     await user.click(screen.getByRole('button', { name: 'Enregistrer la naissance' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Indiquez l’état du périnée.')

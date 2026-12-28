@@ -31,18 +31,24 @@ export function AccountInput({ label, listId, value, onChange, disabled = false,
   )
 }
 
-/** Champ simple dans un tableau : le libellé est lu par les lecteurs d'écran. */
-export function CellInput({ label, value, onChange, numeric = false, maxLength, placeholder }: {
+/** Champ simple d'une ligne ou d'un tableau ; sans libellé visible, il reste lu par les lecteurs d'écran. */
+export function CellInput({ label, value, onChange, numeric = false, maxLength, placeholder, visibleLabel = false, className = '' }: {
   label: string
   value: string
   onChange: (text: string) => void
   numeric?: boolean
   maxLength?: number
   placeholder?: string
+  visibleLabel?: boolean
+  className?: string
 }) {
+  const id = useId()
   return (
-    <input aria-label={label} value={value} maxLength={maxLength} placeholder={placeholder} inputMode={numeric ? 'numeric' : undefined} autoComplete="off"
-      className={`${INPUT} ${numeric ? 'text-right' : ''}`} onChange={(e) => onChange(e.target.value)} />
+    <div className={className}>
+      <label htmlFor={id} className={visibleLabel ? 'mb-1 block text-sm font-semibold text-(--mod)' : 'sr-only'}>{label}</label>
+      <input id={id} value={value} maxLength={maxLength} placeholder={placeholder} inputMode={numeric ? 'numeric' : undefined} autoComplete="off"
+        className={`${INPUT} ${numeric ? 'text-right' : ''}`} onChange={(e) => onChange(e.target.value)} />
+    </div>
   )
 }
 
@@ -68,7 +74,7 @@ export function PartyInput({ label, type, value, onChange }: {
   }
   return (
     <div onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}>
-      <input aria-label={label} value={text} placeholder={`Chercher : ${AUXILIARY_ONE[type].toLowerCase()}`} autoComplete="off" className={INPUT}
+      <input aria-label={label} type="search" value={text} placeholder={`Chercher : ${AUXILIARY_ONE[type].toLowerCase()}`} autoComplete="off" className={INPUT}
         onFocus={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setOpen(true) }}
         // La touche Entrée ne doit pas enregistrer l'écriture pendant la recherche.
         onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />

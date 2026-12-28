@@ -224,7 +224,9 @@ describe('programmation', () => {
     await user.click(screen.getByRole('button', { name: 'Ajouter un membre' }))
     await user.click(screen.getByRole('button', { name: 'Programmer l’intervention' }))
     expect(screen.getByRole('alert')).toHaveTextContent('choisissez un compte ou écrivez un nom')
-    await user.type(screen.getByLabelText('Ou nom (ligne 1)'), 'Kossi')
+    await user.type(screen.getByLabelText('Ou nom'), 'Kossi')
+    await user.click(screen.getByRole('button', { name: 'Ajouter à l’équipe' }))
+    expect(screen.getByText('1. Kossi').closest('li')).toHaveTextContent('sans compte')
     await user.click(screen.getByRole('button', { name: 'Programmer l’intervention' }))
     expect(await screen.findByText('Intervention programmée.')).toBeInTheDocument()
     expect(service.scheduleSurgery).toHaveBeenCalledWith('s1', {

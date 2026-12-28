@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { Badge, ErrorText } from '@/modules/purchasing/components/Parts'
@@ -13,7 +14,7 @@ import { AccountingPage, Hint, Loaded } from '../components/Parts'
 import { useAccounts, useJournals, useSaveTemplate, useTemplates } from '../hooks/useAccounting'
 import type { AccountRow, Journal, Template } from '../types'
 
-interface Line { key: number; account: string; side: 'DEBIT' | 'CREDIT'; amount: string; description: string }
+interface Line { key: string; account: string; side: 'DEBIT' | 'CREDIT'; amount: string; description: string }
 
 function TemplateForm({ template, accounts, journals, onDone }: { template: Template | null; accounts: AccountRow[]; journals: Journal[]; onDone: () => void }) {
   const listId = useId()
@@ -24,16 +25,17 @@ function TemplateForm({ template, accounts, journals, onDone }: { template: Temp
   const [journal, setJournal] = useState(template?.journal_code ?? '')
   const [description, setDescription] = useState(template?.description ?? '')
   const [active, setActive] = useState(template?.is_active ?? true)
-  const [lines, setLines] = useState<Line[]>(() => template ? template.lines.map((l, key) => {
+  const [lines, setLines] = useState<Line[]>(() => template ? template.lines.map((l, i) => {
     const account = known.find((a) => a.id === l.account_id)
-    return { key, account: account ? accountText(account) : '', side: l.side, amount: l.amount === null ? '' : String(l.amount), description: l.description ?? '' }
-  }) : [{ key: 0, account: '', side: 'DEBIT', amount: '', description: '' }, { key: 1, account: '', side: 'CREDIT', amount: '', description: '' }])
+    return { key: String(i), account: account ? accountText(account) : '', side: l.side, amount: l.amount === null ? '' : String(l.amount), description: l.description ?? '' }
+  }) : [{ key: '0', account: '', side: 'DEBIT', amount: '', description: '' }, { key: '1', account: '', side: 'CREDIT', amount: '', description: '' }])
   const nextKey = useRef(lines.length)
   const [error, setError] = useState<string | null>(null)
   const save = useSaveTemplate()
   const inFlight = useRef(false)
   const message = error ?? save.error?.message
-  const change = (key: number, over: Partial<Line>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...over } : l)))
+  const issueOf = (l: Line) => (!findAccount(l.account, active ? usable : known) ? 'choisissez un compte de la liste.'
+    : l.amount.trim() && !parseWhole(l.amount) ? 'montant en FCFA entiers, ou vide.' : null)
 
   function submit() {
     if (inFlight.current) return
@@ -42,11 +44,10 @@ function TemplateForm({ template, accounts, journals, onDone }: { template: Temp
     if (!description.trim()) return setError('Écrivez le libellé proposé.')
     const ready: { accountId: string; side: 'DEBIT' | 'CREDIT'; amount: number | null; description: string }[] = []
     for (const [i, l] of lines.entries()) {
+      const issue = issueOf(l)
       const account = findAccount(l.account, active ? usable : known)
-      const amount = l.amount.trim() ? parseWhole(l.amount) : null
-      if (!account) return setError(`Ligne ${i + 1} : choisissez un compte de la liste.`)
-      if (l.amount.trim() && !amount) return setError(`Ligne ${i + 1} : montant en FCFA entiers, ou vide.`)
-      ready.push({ accountId: account.id, side: l.side, amount, description: l.description })
+      if (issue || !account) return setError(`Ligne ${i + 1} : ${issue}`)
+      ready.push({ accountId: account.id, side: l.side, amount: l.amount.trim() ? parseWhole(l.amount) : null, description: l.description })
     }
     if (new Set(ready.map((l) => l.side)).size < 2) return setError('Un modèle a au moins une ligne au débit et une au crédit.')
     setError(null)
@@ -64,28 +65,42 @@ function TemplateForm({ template, accounts, journals, onDone }: { template: Temp
           options={journals.filter((j) => j.accepts_manual && j.code !== 'AN').map((j) => ({ value: j.code, label: `${j.code} : ${j.name}` }))} />
         <TextField label="Libellé proposé" value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
       </div>
-      <table aria-label="Lignes du modèle" className="w-full text-left text-sm">
-        <thead><tr className="text-slate-600">
-          <th className="w-72 pr-2 pb-1 font-medium">Compte</th><th className="w-28 pr-2 pb-1 font-medium">Côté</th><th className="w-36 pr-2 pb-1 font-medium">Montant habituel</th>
-          <th className="pr-2 pb-1 font-medium">Libellé de la ligne (facultatif)</th><th className="w-16"><span className="sr-only">Enlever</span></th>
-        </tr></thead>
-        <tbody>
-          {lines.map((l, i) => (
-            <tr key={l.key}>
-              <td className="pr-2 pb-2"><AccountInput label={`Compte, ligne ${i + 1}`} listId={listId} value={l.account} onChange={(account) => change(l.key, { account })} /></td>
-              <td className="pr-2 pb-2">
-                <select aria-label={`Côté, ligne ${i + 1}`} value={l.side} className="w-full rounded-sm border border-slate-300 bg-white px-2 py-1.5" onChange={(e) => change(l.key, { side: e.target.value as Line['side'] })}>
-                  <option value="DEBIT">Débit</option><option value="CREDIT">Crédit</option>
-                </select>
-              </td>
-              <td className="pr-2 pb-2"><CellInput label={`Montant habituel, ligne ${i + 1}`} numeric value={l.amount} onChange={(t) => change(l.key, { amount: numberInput(t) })} /></td>
-              <td className="pr-2 pb-2"><CellInput label={`Libellé, ligne ${i + 1}`} value={l.description} maxLength={200} onChange={(t) => change(l.key, { description: t })} /></td>
-              <td className="pb-2">{lines.length > 2 && <button type="button" className="text-xs underline" aria-label={`Enlever la ligne ${i + 1}`} onClick={() => setLines(lines.filter((x) => x.key !== l.key))}>Enlever</button>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <Button icon="plus" onClick={() => setLines([...lines, { key: nextKey.current++, account: '', side: 'DEBIT', amount: '', description: '' }])}>Ajouter une ligne</Button>
+      <div role="group" aria-label="Lignes du modèle">
+        <EntryList
+          entries={lines}
+          onChange={setLines}
+          create={(): Line => ({ key: String(nextKey.current++), account: '', side: 'DEBIT', amount: '', description: '' })}
+          guided
+          confirmOnEnter
+          max={50}
+          noun="ligne"
+          feminine
+          confirmLabel="Ajouter au modèle"
+          canRemove={() => lines.length > 2}
+          problemOf={issueOf}
+          summaryOf={(l) => {
+            const account = findAccount(l.account, known)
+            const amount = parseWhole(l.amount)
+            return {
+              title: account ? accountText(account) : l.account.trim() || 'Compte à choisir',
+              details: [l.side === 'DEBIT' ? 'débit' : 'crédit', amount ? formatFcfa(amount) : 'montant à saisir chaque fois', l.description.trim() && `« ${l.description.trim()} »`].filter(Boolean).join(', '),
+              missing: issueOf(l) ?? undefined,
+            }
+          }}
+          renderForm={(l, rank, change) => (
+            <fieldset aria-label={`Ligne ${rank}`} className="space-y-3">
+              <legend className="mb-2 text-sm font-semibold text-slate-800">Ligne {rank}</legend>
+              <div className="grid gap-3 md:grid-cols-4">
+                <div className="md:col-span-2"><AccountInput label="Compte" visibleLabel listId={listId} value={l.account} onChange={(account) => change({ ...l, account })} /></div>
+                <SelectField label="Côté" placeholder={null} value={l.side} options={[{ value: 'DEBIT', label: 'Débit' }, { value: 'CREDIT', label: 'Crédit' }]}
+                  onChange={(e) => change({ ...l, side: e.target.value as Line['side'] })} />
+                <CellInput visibleLabel label="Montant habituel" numeric value={l.amount} onChange={(t) => change({ ...l, amount: numberInput(t) })} />
+              </div>
+              <CellInput visibleLabel label="Libellé de la ligne (facultatif)" value={l.description} maxLength={200} onChange={(t) => change({ ...l, description: t })} />
+            </fieldset>
+          )}
+        />
+      </div>
       <p className="text-xs text-slate-600">Laissez le montant vide s’il change chaque fois. Le tiers se choisit au moment de la saisie.</p>
       {template && <label className="flex gap-2 text-sm"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Proposé dans la saisie</label>}
       {message && <ErrorText>{message}</ErrorText>}

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
+import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { useRooms, useScheduleSurgery, useStaff } from '../hooks/useSurgery'
@@ -11,10 +12,21 @@ import { isoToLocalInput, localInputToIso, TEAM_ROLE_LABELS } from './surgeryDis
 const EXTRA_ROLES = (['ASSISTANT', 'NURSE', 'OTHER'] as const).map((r) => ({ value: r, label: TEAM_ROLE_LABELS[r] }))
 
 interface Row {
+  key: string
   role: ExtraMember['role']
   /** Compte choisi, ou « » pour écrire un nom. */
   userId: string
   name: string
+}
+
+let counter = 0
+function newRow(over: Partial<Row> = {}): Row {
+  counter += 1
+  return { key: `membre-${counter}`, role: 'ASSISTANT', userId: '', name: '', ...over }
+}
+
+function memberIssue(r: Row): string | null {
+  return !r.userId && r.name.trim() === '' ? 'choisissez un compte ou écrivez un nom.' : null
 }
 
 /** Programmation (ou reprogrammation) : salle, horaire, durée, chirurgien, anesthésiste, équipe. */
@@ -32,18 +44,13 @@ export function ScheduleForm({ detail, onReload }: { detail: SurgeryDetail; onRe
   const [surgeonId, setSurgeonId] = useState(s.surgeon_id ?? '')
   const [anesthetistId, setAnesthetistId] = useState(s.anesthetist_id ?? '')
   const [rows, setRows] = useState<Row[]>(() =>
-    detail.team.filter((m) => m.team_role !== 'SURGEON' && m.team_role !== 'ANESTHETIST').map((m) => ({
+    detail.team.filter((m) => m.team_role !== 'SURGEON' && m.team_role !== 'ANESTHETIST').map((m) => newRow({
       role: m.team_role as Row['role'], userId: m.user_id ?? '', name: m.user_id ? '' : (m.external_name ?? ''),
     })))
   const [formError, setFormError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
   const error = schedule.error as ServiceError | null
   const people = staff.data ?? []
-
-  function update(index: number, patch: Partial<Row>) {
-    setRows((list) => list.map((r, i) => (i === index ? { ...r, ...patch } : r)))
-    setDone(false)
-  }
 
   function submit() {
     if (inFlight.current) return
@@ -53,7 +60,7 @@ export function ScheduleForm({ detail, onReload }: { detail: SurgeryDetail; onRe
     if (!Number.isInteger(minutes) || minutes < 15 || minutes > 720) return setFormError('Durée prévue : entre 15 et 720 minutes.')
     if (!surgeonId) return setFormError('Choisissez le chirurgien.')
     if (!anesthetistId) return setFormError('Choisissez l’anesthésiste.')
-    if (rows.some((r) => !r.userId && r.name.trim() === '')) return setFormError('Équipe : choisissez un compte ou écrivez un nom pour chaque ligne.')
+    if (rows.some((r) => memberIssue(r) !== null)) return setFormError('Équipe : choisissez un compte ou écrivez un nom pour chaque ligne.')
     setFormError(null)
     setDone(false)
     inFlight.current = true
@@ -93,26 +100,32 @@ export function ScheduleForm({ detail, onReload }: { detail: SurgeryDetail; onRe
       <fieldset disabled={schedule.isPending} className="space-y-2">
         <legend className="text-sm font-semibold text-(--mod)">Autres membres de l’équipe (facultatif)</legend>
         <p className="text-xs text-slate-600">Une personne sans compte (aide, infirmier de bloc) s’inscrit par son nom.</p>
-        {rows.map((r, i) => (
-          <div key={i} className="grid items-end gap-2 md:grid-cols-[12rem_1fr_1fr_auto]">
-            <SelectField label={`Rôle (ligne ${i + 1})`} value={r.role} placeholder="—" options={EXTRA_ROLES}
-              onChange={(e) => { if (e.target.value) update(i, { role: e.target.value as Row['role'] }) }} />
-            <SelectField label={`Compte (ligne ${i + 1})`} placeholder="— personne sans compte —" value={r.userId}
-              onChange={(e) => update(i, { userId: e.target.value, name: '' })}
-              options={people.filter((p) => p.user_id !== surgeonId && p.user_id !== anesthetistId)
-                .map((p) => ({ value: p.user_id, label: p.display_name }))} />
-            <TextField label={`Ou nom (ligne ${i + 1})`} maxLength={100} value={r.name} disabled={r.userId !== ''}
-              onChange={(e) => update(i, { name: e.target.value })} />
-            <Button variant="outline" onClick={() => { setRows((list) => list.filter((_, j) => j !== i)); setDone(false) }}>
-              Retirer
-            </Button>
-          </div>
-        ))}
-        {rows.length < 10 && (
-          <Button variant="outline" icon="plus" onClick={() => setRows((list) => [...list, { role: 'ASSISTANT', userId: '', name: '' }])}>
-            Ajouter un membre
-          </Button>
-        )}
+        <EntryList
+          entries={rows}
+          onChange={(next) => { setRows(next); setDone(false) }}
+          create={newRow}
+          confirmOnEnter
+          max={10}
+          noun="membre"
+          confirmLabel="Ajouter à l’équipe"
+          problemOf={memberIssue}
+          summaryOf={(r) => ({
+            title: r.userId ? (people.find((p) => p.user_id === r.userId)?.display_name ?? 'Compte choisi') : (r.name.trim() || 'Personne à choisir'),
+            details: `${TEAM_ROLE_LABELS[r.role]}${r.userId ? '' : ', sans compte'}`,
+            missing: memberIssue(r) ?? undefined,
+          })}
+          renderForm={(r, rank, change) => (
+            <div role="group" aria-label={`Membre ${rank}`} className="grid items-end gap-2 md:grid-cols-[12rem_1fr_1fr]">
+              <SelectField label="Rôle" value={r.role} placeholder={null} options={EXTRA_ROLES}
+                onChange={(e) => change({ ...r, role: e.target.value as Row['role'] })} />
+              <SelectField label="Compte" placeholder="— personne sans compte —" value={r.userId}
+                onChange={(e) => change({ ...r, userId: e.target.value, name: '' })}
+                options={people.filter((p) => p.user_id !== surgeonId && p.user_id !== anesthetistId)
+                  .map((p) => ({ value: p.user_id, label: p.display_name }))} />
+              <TextField label="Ou nom" maxLength={100} value={r.name} disabled={r.userId !== ''} onChange={(e) => change({ ...r, name: e.target.value })} />
+            </div>
+          )}
+        />
       </fieldset>
 
       {(formError || error) && (

@@ -179,7 +179,7 @@ export interface AssignmentDraft {
 export interface TermDraft {
   base_salary: string
   weekly_hours: string
-  allowances: { allowance_type_id: string; amount: string }[]
+  allowances: { key: string; allowance_type_id: string; amount: string }[]
 }
 
 export interface ContractDraft extends TermDraft {
