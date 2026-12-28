@@ -6,6 +6,7 @@ import { Button } from '@/core/ui/Button'
 import { Badge, UrgentBadge } from '@/modules/pharmacy/components/Parts'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
+import type { PurchasePrefill } from '@/modules/purchasing/components/PurchaseRequestForm'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { Info, StorePage, StoreRequestBadge } from '../components/Parts'
 import { LinkItemForm } from '../components/LinkItemForm'
@@ -80,6 +81,10 @@ function Detail({ detail }: { detail: RequestDetail }) {
   const toLink = items.find((i) => i.id === linking && !i.item_id)
   // Articles écrits librement, pas tenus au magasin : le magasinier en demande l'achat.
   const toBuy = items.filter((i) => !i.item_id && i.quantity_served === 0)
+  const prefill: PurchasePrefill = {
+    reason: `Pour ${forWhom(r)}, demande ${r.request_number} au magasin : ${r.reason}`.slice(0, 500), serviceId: r.service_id,
+    lines: toBuy.map((i) => ({ description: i.description, unitLabel: i.unit_label, quantity: String(i.quantity_requested), notes: i.note ?? '' })),
+  }
   const partly = r.status === 'PARTIALLY_SERVED'
   const transit = handovers.filter((h) => h.status === 'IN_TRANSIT' && h.handed_by !== user?.userId)
   const verb = partly ? 'Terminer sans remettre le reste' : mine ? 'Annuler la demande' : 'Ne pas servir la demande'
@@ -121,13 +126,10 @@ function Detail({ detail }: { detail: RequestDetail }) {
 
       {serves && canBuy && toBuy.length > 0 && (
         <p className="text-sm">
-          <Link className="text-(--mod) underline" to="/demandes/nouvelle?type=achat-non-medical"
-            state={{ prefill: {
-              reason: `Pour ${forWhom(r)}, demande ${r.request_number} au magasin : ${r.reason}`.slice(0, 500), serviceId: r.service_id,
-              lines: toBuy.map((i) => ({ description: i.description, unitLabel: i.unit_label, quantity: String(i.quantity_requested), notes: i.note ?? '' })),
-            } }}>
-            Demander l’achat {toBuy.length > 1 ? `des ${toBuy.length} articles pas tenus` : 'de l’article pas tenu'} au magasin
-          </Link>
+          Demander l’achat de ce qui n’est pas tenu au magasin :{' '}
+          <Link className="text-(--mod) underline" to="/demandes/nouvelle?type=achat-non-medical" state={{ prefill }}>article non médical</Link> ou{' '}
+          <Link className="text-(--mod) underline" to="/demandes/nouvelle?type=achat-equipement-medical" state={{ prefill }}>article médical</Link>.
+          <span className="block text-xs text-slate-600">Si l’achat est peut-être déjà demandé, vérifiez d’abord dans <Link className="underline" to="/demandes">vos demandes</Link>.</span>
         </p>
       )}
 

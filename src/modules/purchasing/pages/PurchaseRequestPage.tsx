@@ -5,10 +5,10 @@ import { formatDate, formatDayTime } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { AdvicePanel, DecisionPanel } from '../components/DecisionPanel'
 import { OrdersTable } from '../components/OrderParts'
-import { Badge, ErrorText, PurchasingPage, RequestStatusBadge } from '../components/Parts'
+import { Badge, CategoryBadge, ErrorText, PurchasingPage, RequestStatusBadge } from '../components/Parts'
 import { PricingPanel } from '../components/PricingPanel'
 import { EDITABLE_STATUSES, OPEN_STATUSES, progressText } from '../components/purchasingChecks'
-import { CAPACITY_LABELS, REQUEST_STATUS_LABELS, categoryLabel, decisionLabel, formatFcfa, formatNumber } from '../components/purchasingDisplay'
+import { CAPACITY_LABELS, REQUEST_STATUS_LABELS, decisionLabel, formatFcfa, formatNumber } from '../components/purchasingDisplay'
 import { QuotesSection } from '../components/QuotesSection'
 import { ReasonForm } from '../components/ReasonForm'
 import { useRequestOrders } from '../hooks/useOrders'
@@ -130,13 +130,17 @@ function RequestScreen({ requestId }: { requestId: string }) {
   // Même la validation d'un dépassement compte.
   const approvedByMe = r.approvals.some((a) => a.decision === 'APPROVED' && a.decided_by === user?.userId)
   const decides = r.action === 'DECIDE' || r.action === 'REFUSE'
-  const progress = progressText(r)
   const lastReturn = r.status === 'CHANGES_REQUESTED' ? detail.data?.approvals.filter((a) => a.decision === 'CHANGES_REQUESTED').at(-1) : undefined
   // Personne ne chiffre sa propre demande.
   const canPrice = canOrder && !mine
   // Dernier avis encore valable : le directeur décide en le connaissant.
   const advice = detail.data?.approvals.filter((a) => a.purchase_order_id === null && ['APPROVED', 'UNFAVORABLE'].includes(a.decision)
     && (a.capacity === 'MEDICAL' ? r.medical && a.round >= r.content_round : !r.medical && a.capacity === 'FINANCE' && a.round === r.round)).at(-1)
+
+  const refusedToSelf = mine && r.requested_by_direction && r.status === 'SUBMITTED' && advice?.decision === 'UNFAVORABLE'
+  const progress = refusedToSelf ? 'a reçu un avis défavorable : modifiez-la ou retirez-la' : progressText(r)
+  // Un médecin-chef ou un directeur financier n'a pas à donner d'avis sur sa propre demande.
+  const skipsAdvice = r.status !== 'CHANGES_REQUESTED' && r.missing[0] === 'DIRECTION' && !advice
 
   return (
     <PurchasingPage title={`Achats : demande ${r.request_number}`}>
@@ -149,11 +153,11 @@ function RequestScreen({ requestId }: { requestId: string }) {
         </div>
         {EDITABLE_STATUSES.includes(r.status) && (
           <p className="text-xs text-slate-600">
-            Circuit : prix du responsable des achats, avis motivé du {r.medical ? 'médecin-chef' : 'directeur financier'}, puis accord du directeur, quel que soit le montant.
+            Circuit : prix du responsable des achats, {!skipsAdvice && `avis motivé du ${r.medical ? 'médecin-chef' : 'directeur financier'}, `}puis accord du directeur, quel que soit le montant.
           </p>
         )}
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-          <div><dt className="text-xs text-slate-600">Catégorie</dt><dd>{categoryLabel(r)}</dd></div>
+          <div><dt className="text-xs text-slate-600">Catégorie</dt><dd><CategoryBadge medical={r.medical} /></dd></div>
           <div><dt className="text-xs text-slate-600">Service</dt><dd>{r.service_name ?? 'Non précisé'}</dd></div>
           <div><dt className="text-xs text-slate-600">Demandée par</dt><dd>{r.requested_by_name}, {formatDayTime(r.requested_at)}</dd></div>
           <div><dt className="text-xs text-slate-600">Souhaité pour le</dt><dd>{r.needed_by ? formatDate(r.needed_by) : 'Pas de date'}</dd></div>
@@ -193,7 +197,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
         {r.action === 'ADVISE' && <AdvicePanel request={r} />}
         {decides && <DecisionPanel request={r} own={mine} unfavorable={advice?.decision === 'UNFAVORABLE'} />}
 
-        {canClose && approvedByMe && !allOrdered && <p className="text-sm text-slate-700">Vous avez donné votre accord sur cette demande : une autre personne passera la commande.</p>}
+        {canClose && approvedByMe && !allOrdered && <p className="text-sm text-slate-700">Vous avez donné un avis ou un accord sur cette demande : une autre personne passera la commande.</p>}
         {action === null && (canEdit || canCancel || canClose || (canPrice && r.status === 'SUBMITTED')) && (
           <div className="flex flex-wrap items-center gap-2">
             {canClose && !allOrdered && !approvedByMe && (

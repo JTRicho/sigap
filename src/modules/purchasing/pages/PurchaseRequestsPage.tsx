@@ -4,7 +4,7 @@ import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDate, formatDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
-import { Badge, ErrorText, PurchasingPage, RequestStatusBadge, ViewSwitch } from '../components/Parts'
+import { Badge, CategoryBadge, ErrorText, PurchasingPage, RequestStatusBadge, ViewSwitch } from '../components/Parts'
 import { addDays, progressText } from '../components/purchasingChecks'
 import { articlesText, requestTotal } from '../components/purchasingDisplay'
 import { useRequests } from '../hooks/usePurchasing'
@@ -96,7 +96,7 @@ export function PurchaseRequestsPage() {
                   <td className="py-1.5 pr-3">
                     {r.reason}
                     <div className="text-xs text-slate-600">
-                      {articlesText(r)}
+                      <CategoryBadge medical={r.medical} /> {articlesText(r.item_count)}
                       {r.needed_by && `, souhaité pour le ${formatDate(r.needed_by)}`}
                     </div>
                   </td>

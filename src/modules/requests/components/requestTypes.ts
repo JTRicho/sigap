@@ -1,5 +1,5 @@
 /** Nature d'une demande : elle décide à qui la demande est transmise. */
-export type RequestType = 'fournitures' | 'reassort' | 'consommables' | 'equipements' | 'sante' | 'achat-medical' | 'achat-non-medical'
+export type RequestType = 'fournitures' | 'reassort' | 'consommables' | 'equipements' | 'sante' | 'achat-medical' | 'achat-equipement-medical' | 'achat-non-medical'
 
 export interface RequestTypeOption {
   value: RequestType
@@ -52,9 +52,15 @@ const TYPES: RequestTypeOption[] = [
     allOf: ['purchasing.request', 'store.issue'],
   },
   {
+    value: 'achat-equipement-medical',
+    label: 'Achat d’équipements médicaux, ou d’articles médicaux hors catalogue',
+    hint: 'Tensiomètre, lit d’examen, instruments, ou un produit que la pharmacie n’a pas encore. Le responsable des achats donne les prix, le médecin-chef son avis, puis le directeur son accord.',
+    allOf: ['purchasing.request', 'store.issue'],
+  },
+  {
     value: 'achat-non-medical',
-    label: 'Achat d’articles non médicaux, ou hors catalogue',
-    hint: 'Fournitures de bureau, entretien, informatique et autres, tenues au magasin ou non ; équipement médical aussi. Le responsable des achats donne les prix, puis viennent l’avis du directeur financier (ou du médecin-chef) et l’accord du directeur.',
+    label: 'Achat d’articles non médicaux',
+    hint: 'Fournitures de bureau, entretien, informatique et autres, tenues au magasin ou non. Le responsable des achats donne les prix, le directeur financier son avis, puis le directeur son accord.',
     allOf: ['purchasing.request', 'store.issue'],
   },
 ]

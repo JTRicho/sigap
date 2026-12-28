@@ -335,7 +335,7 @@ Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `mana
 
 | Français | Table | Notes |
 | --- | --- | --- |
-| Règles des achats | `purchasing_settings` | montant à partir duquel comparer des devis (500 000 FCFA), tolérance (10 %), nombre de devis (3) |
+| Règles des achats | `purchasing_settings` | montant de contrôle (500 000 FCFA) : devis à comparer, accord du directeur sur certaines factures et paiements, tolérance (10 %), nombre de devis (3) |
 | Fournisseur | `pharmacy_suppliers` | un seul référentiel ; `supplies_health_products` : vrai = agréé par le pharmacien, faux = tenu par les achats |
 | Demande d'achat | `purchase_requests`, `purchase_request_items` | numéro DA ; `kind` `HEALTH` (produits de santé, par le pharmacien ou le magasinier) ou `GENERAL` ; `medical` : article médical ou non (décide de l'avis) ; `TO_PRICE` (prix à indiquer par les achats) → `SUBMITTED` (avis puis accord) → `APPROVED` ; `CHANGES_REQUESTED` (renvoyée), `REFUSED`, `CANCELLED` (retirée par le demandeur), `CLOSED` (close par les achats) |
 | Avis et accord | `purchase_approvals` | avis motivé `MEDICAL` (médecin-chef, articles médicaux, sans montant) ou `FINANCE` (directeur financier, articles non médicaux) : `APPROVED` = favorable, `UNFAVORABLE` ; puis accord `DIRECTION` (directeur), quel que soit le montant. Commande qui dépasse : `FINANCE` et `DIRECTION` |

@@ -33,10 +33,10 @@ function SettingsForm({ settings, onDone }: { settings: PurchasingSettings; onDo
 
   return (
     <form noValidate aria-label="Régler les achats" className="max-w-xl space-y-3 rounded-sm border border-slate-200 p-4" onSubmit={(e) => { e.preventDefault(); send() }}>
-      <TextField label="Devis à comparer à partir de (FCFA)" inputMode="numeric" value={threshold} disabled={save.isPending} onChange={(e) => setThreshold(numberInput(e.target.value))} />
+      <TextField label="Montant à partir duquel on contrôle plus (FCFA)" inputMode="numeric" value={threshold} disabled={save.isPending} onChange={(e) => setThreshold(numberInput(e.target.value))} />
       <TextField label="Dépassement toléré à la commande (%)" inputMode="numeric" value={tolerance} disabled={save.isPending} onChange={(e) => setTolerance(numberInput(e.target.value))} />
       <TextField label="Nombre de devis à comparer" inputMode="numeric" value={quotes} disabled={save.isPending} onChange={(e) => setQuotes(numberInput(e.target.value))} />
-      <p className="text-xs text-slate-600">Ces réglages valent tout de suite, pour toutes les commandes à venir.</p>
+      <p className="text-xs text-slate-600">Ce montant décide des devis à comparer, mais aussi de l’accord du directeur sur certaines factures et sur les paiements au personnel. Les factures déjà saisies gardent l’ancien montant ; pour le reste, le réglage vaut tout de suite.</p>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={save.isPending}>{save.isPending ? 'Enregistrement…' : 'Enregistrer'}</Button>
@@ -70,6 +70,10 @@ export function PurchasingRulesPage() {
               <div>
                 <dt className="font-semibold">{s.quotesRequired} devis à comparer à partir de {formatFcfa(s.highValueThreshold)}</dt>
                 <dd>S’il y en a moins, le responsable des achats doit écrire pourquoi.</dd>
+              </div>
+              <div>
+                <dt className="font-semibold">Le même montant, {formatFcfa(s.highValueThreshold)}, sert aux factures et aux paiements</dt>
+                <dd>À partir de ce montant, le directeur donne aussi son accord sur une facture qui dépasse sa commande ou n’en a pas, et sur un paiement au personnel par virement, chèque ou Mobile Money.</dd>
               </div>
             </dl>
           )}

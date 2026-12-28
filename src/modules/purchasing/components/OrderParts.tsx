@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { formatDate, todayIso } from '@/core/format/dates'
 import type { PurchaseOrder } from '../types'
 import { isLate } from './orderChecks'
-import { Badge } from './Parts'
+import { Badge, CategoryBadge } from './Parts'
 import { orderAwaitingText } from './purchasingChecks'
 import { formatFcfa } from './purchasingDisplay'
 
@@ -43,7 +43,7 @@ export function OrdersTable({ orders, withRequest = true }: { orders: PurchaseOr
             <td className="py-1.5 pr-3 whitespace-nowrap"><Link className="font-medium text-(--mod) underline" to={`/achats/commandes/${o.id}`}>{o.order_number}</Link></td>
             <td className="py-1.5 pr-3">{formatDate(o.order_date)}<div className="text-xs text-slate-600">{o.ordered_by_name}</div></td>
             <td className="py-1.5 pr-3">{o.supplier_name}</td>
-            {withRequest && <td className="py-1.5 pr-3">{o.request_reason}<div className="text-xs text-slate-600">{o.request_number}, {o.requested_by_name}</div></td>}
+            {withRequest && <td className="py-1.5 pr-3">{o.request_reason}<div className="text-xs text-slate-600"><CategoryBadge medical={o.medical} /> {o.request_number}, {o.requested_by_name}</div></td>}
             <td className="py-1.5 pr-3">{o.expected_on ? formatDate(o.expected_on) : 'Pas de date'}</td>
             <td className="py-1.5 pr-3 text-right whitespace-nowrap">{formatFcfa(o.total_amount)}</td>
             <td className="py-1.5">

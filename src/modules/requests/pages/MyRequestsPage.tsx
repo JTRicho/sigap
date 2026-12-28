@@ -9,7 +9,7 @@ import { RequestStatusBadge as PharmacyStatusBadge } from '@/modules/pharmacy/co
 import { patientLabel } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { useRequests as usePharmacyRequests } from '@/modules/pharmacy/hooks/usePharmacy'
 import { REQUESTS_LIMIT as PHARMACY_LIMIT } from '@/modules/pharmacy/services/pharmacyService'
-import { Badge, ErrorText, RequestStatusBadge, ViewSwitch } from '@/modules/purchasing/components/Parts'
+import { Badge, CategoryBadge, ErrorText, RequestStatusBadge, ViewSwitch } from '@/modules/purchasing/components/Parts'
 import { addDays, progressText } from '@/modules/purchasing/components/purchasingChecks'
 import { articlesText } from '@/modules/purchasing/components/purchasingDisplay'
 import { useRequests as usePurchaseRequests } from '@/modules/purchasing/hooks/usePurchasing'
@@ -125,7 +125,7 @@ function PurchaseRequests({ facilityId, userId, view, since, pharmacist }: ListP
                     <td className="py-1.5 pr-3">{r.service_name ?? '—'}</td>
                     <td className="py-1.5 pr-3">
                       {r.reason}
-                      <div className="text-xs text-slate-600">{articlesText(r)}</div>
+                      <div className="text-xs text-slate-600"><CategoryBadge medical={r.medical} /> {articlesText(r.item_count)}</div>
                     </td>
                     <td className="py-1.5">
                       <RequestStatusBadge status={r.status} mine={r.requested_by === userId} />

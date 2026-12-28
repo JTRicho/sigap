@@ -56,7 +56,7 @@ const ORDER_SELECT = '*, '
   + 'requester:profiles!purchase_orders_requested_by_fkey(display_name), '
   + 'ender:profiles!purchase_orders_ended_by_fkey(display_name), '
   + 'reopener:profiles!purchase_orders_reopened_by_fkey(display_name), '
-  + 'request:purchase_requests!purchase_orders_request(request_number, reason, estimated_total, approval_threshold)'
+  + 'request:purchase_requests!purchase_orders_request(request_number, reason, estimated_total, approval_threshold, medical)'
 
 type Named = { display_name: string } | null
 type OrderJoin = OrderRow & {
@@ -64,7 +64,7 @@ type OrderJoin = OrderRow & {
   requester: Named
   ender: Named
   reopener: Named
-  request: { request_number: string; reason: string; estimated_total: number; approval_threshold: number } | null
+  request: { request_number: string; reason: string; estimated_total: number; approval_threshold: number; medical: boolean } | null
 }
 
 /** Complète les commandes par ce que seule la base sait dire (accords attendus, livraison). */
@@ -84,6 +84,7 @@ async function toOrders(rows: OrderJoin[]): Promise<PurchaseOrder[]> {
       request_number: request?.request_number ?? '—',
       request_reason: request?.reason ?? '',
       request_total: request?.estimated_total ?? 0,
+      medical: request?.medical ?? false,
       approval_threshold: request?.approval_threshold ?? 0,
       missing: (f?.missing ?? []) as Capacity[],
       can_decide: f?.can_decide ?? false,

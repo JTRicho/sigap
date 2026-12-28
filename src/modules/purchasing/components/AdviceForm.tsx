@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { useAdviseRequest } from '../hooks/usePurchasing'
@@ -14,6 +15,7 @@ const CHOICES: { value: Opinion; label: string; hint: string }[] = [
 /** Avis motivé du médecin-chef (articles médicaux) ou du directeur financier (articles non médicaux). */
 export function AdviceForm({ requestId, requestNumber, round }: { requestId: string; requestNumber: string; round: number }) {
   const advise = useAdviseRequest()
+  const director = useCan('purchasing.approve_high')
   const [opinion, setOpinion] = useState<Opinion | ''>('')
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -37,6 +39,7 @@ export function AdviceForm({ requestId, requestNumber, round }: { requestId: str
   if (advise.isSuccess) return <p role="status" className="text-sm">Votre avis est enregistré.</p>
   return (
     <form noValidate aria-label={`Avis sur la demande ${requestNumber}`} className="space-y-3" onSubmit={(e) => { e.preventDefault(); send() }}>
+      {director && <p className="text-sm">Vous êtes aussi directeur : si vous donnez l’avis, c’est un autre directeur qui devra approuver l’achat.</p>}
       <fieldset disabled={advise.isPending} className="space-y-1 text-sm">
         <legend className="sr-only">Avis</legend>
         {CHOICES.map((c) => (

@@ -1,6 +1,6 @@
 export const REQUEST_STATUS_LABELS: Record<string, string> = {
   TO_PRICE: 'Prix à indiquer',
-  SUBMITTED: 'En attente d’accord',
+  SUBMITTED: 'À l’étude',
   CHANGES_REQUESTED: 'À revoir par le demandeur',
   APPROVED: 'Approuvée',
   REFUSED: 'Refusée',
@@ -13,15 +13,9 @@ export const KIND_LABELS: Record<string, string> = {
   GENERAL: 'Matériels et équipements',
 }
 
-/** Les deux grandes catégories d'articles : elles décident de qui donne l'avis. */
-export function categoryLabel(r: { medical: boolean }): string {
-  return r.medical ? 'Articles médicaux' : 'Articles non médicaux'
-}
-
-/** Nombre d'articles et catégorie, pour les listes : « 3 articles médicaux ». */
-export function articlesText(r: { medical: boolean; item_count: number }): string {
-  const s = r.item_count > 1 ? 's' : ''
-  return `${r.item_count} article${s}${r.medical ? ` ${r.item_count > 1 ? 'médicaux' : 'médical'}` : ` non ${r.item_count > 1 ? 'médicaux' : 'médical'}`}`
+/** « 3 articles ». */
+export function articlesText(count: number): string {
+  return `${count} article${count > 1 ? 's' : ''}`
 }
 
 export const CAPACITY_LABELS: Record<string, string> = {

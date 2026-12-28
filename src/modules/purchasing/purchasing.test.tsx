@@ -397,10 +397,10 @@ describe('demandes d’achat', () => {
       item_id: 'm-pap', kind: 'GENERAL', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5, status: 'ACTIVE',
     } as never])
     renderAt('/demandes/nouvelle?type=achat-non-medical')
-    expect(await screen.findByText(/Papier A4 : 5 en stock pour un seuil critique de 20/)).toBeInTheDocument()
+    expect(await screen.findByText(/Papier A4 : 5 ramettes en stock pour un seuil critique de 20/)).toBeInTheDocument()
     expect(screen.queryByText(/Paracétamol/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Ajouter cet article' }))
-    expect(screen.getByRole('radio', { name: /^Non médicaux/ })).toBeChecked()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Articles demandés' })).toHaveTextContent(/Papier A4.*7 × carton, soit 35 × ramette/)
     await userEvent.type(screen.getByLabelText('Pourquoi cette demande'), 'Seuil atteint')
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande' }))
@@ -413,7 +413,7 @@ describe('demandes d’achat', () => {
     renderAt('/demandes/nouvelle?type=achat-medical')
     const type = await screen.findByLabelText('Type de demande')
     expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      '— choisir —', expect.stringMatching(/^Achat d’articles médicaux/), expect.stringMatching(/^Achat d’articles non médicaux/)])
+      '— choisir —', expect.stringMatching(/^Achat d’articles médicaux/), expect.stringMatching(/^Achat d’équipements médicaux/), expect.stringMatching(/^Achat d’articles non médicaux/)])
     expect(await screen.findByLabelText('Produit')).toBeInTheDocument()
     expect(screen.getByText(/Le médecin-chef donnera ensuite son avis/)).toBeInTheDocument()
   })
@@ -537,6 +537,31 @@ describe('décision', () => {
     await waitFor(() => expect(service.adviseRequest.mock.calls[0][0]).toEqual({ id: 'r1', opinion: 'UNFAVORABLE', reason: 'Stock suffisant', expectedRound: 2 }))
   })
 
+  it('une coupure pendant l’envoi garde l’avis du médecin-chef', async () => {
+    loginAs(MEDECIN_CHEF)
+    service.listMedicalAdvice.mockResolvedValueOnce([{
+      request_id: 'r1', request_number: 'DA-2026-000001', content_round: 1, service_name: null, reason: 'x', priority: 'NORMAL', needed_by: null,
+      requested_at: '2026-12-24T09:00:00Z', requested_by_name: 'Koffi', status: 'SUBMITTED', can_advise: true,
+      opinion: null, opinion_reason: null, advised_at: null, advised_by_name: null, items: [],
+    }]).mockRejectedValue(new ServiceError('Réseau coupé', '22023'))
+    service.adviseRequest.mockRejectedValue(new ServiceError('Réseau coupé', null))
+    renderAt('/achats/avis')
+    await userEvent.click(await screen.findByRole('radio', { name: /^Avis favorable/ }))
+    await userEvent.type(screen.getByLabelText(/^Motif/), 'Utile')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer mon avis' }))
+    await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(1), { timeout: 8000 })
+    expect(screen.getByLabelText(/^Motif/)).toHaveValue('Utile')
+  }, 10000)
+
+  it('un article retiré du magasin se dit avant l’envoi', async () => {
+    loginAs(MAGASINIER)
+    service.getRequest.mockResolvedValue(detail({ requested_by: 'u-mag', status: 'CHANGES_REQUESTED' }, [item({ store_item_id: 'vieux', description: 'Papier A3' })]))
+    renderAt('/achats/demandes/r1/modifier')
+    await userEvent.click(await screen.findByRole('button', { name: 'Renvoyer la demande' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('n’est plus tenu au magasin')
+    expect(service.updateRequest).not.toHaveBeenCalled()
+  })
+
   it('refuse avec un motif et signale un achat découpé', async () => {
     loginAs(DIRECTEUR)
     service.getRequest.mockResolvedValue(detail(DECIDE))
@@ -648,7 +673,7 @@ describe('fournisseurs et règles', () => {
     loginAs(DIRECTEUR)
     renderAt('/achats/regles')
     await userEvent.click(await screen.findByRole('button', { name: 'Modifier les règles' }))
-    const field = screen.getByLabelText(/^Devis à comparer à partir de/)
+    const field = screen.getByLabelText(/^Montant à partir duquel/)
     await userEvent.clear(field)
     await userEvent.type(field, '400 000')
     await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))

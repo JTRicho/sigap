@@ -22,7 +22,7 @@ vi.mock('./services/storeService', async (importOriginal) => {
 })
 vi.mock('@/modules/purchasing/services/purchasingService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/purchasing/services/purchasingService')>()
-  return { ...original, listRequests: vi.fn() }
+  return { ...original, listRequests: vi.fn(), listStoreNeeds: vi.fn() }
 })
 
 const auth = vi.mocked(authService)
@@ -213,6 +213,9 @@ describe('magasinier', () => {
 
   it('au seuil critique, demande l’achat par catégorie', async () => {
     loginAs({ ...MAGASINIER, permissions: [...MAGASINIER.permissions, 'purchasing.request'] })
+    vi.mocked(purchasingService.listStoreNeeds).mockResolvedValue([
+      { kind: 'GENERAL', suggested_quantity: 7 }, { kind: 'MEDICAL', suggested_quantity: 0 },
+    ] as never)
     const router = renderAt('/magasin')
     await userEvent.click(await screen.findByRole('button', { name: /Acheter des articles non médicaux \(1\)/ }))
     expect(screen.queryByRole('button', { name: /articles médicaux/ })).not.toBeInTheDocument()
@@ -223,7 +226,7 @@ describe('magasinier', () => {
     loginAs({ ...MAGASINIER, permissions: [...MAGASINIER.permissions, 'purchasing.request'] })
     service.getRequest.mockResolvedValue(detail({ items: [item({ item_id: null, description: 'Multiprise', unit_label: 'pièce', quantity_requested: 2 })] }))
     const router = renderAt('/magasin/demandes/r1')
-    const link = await screen.findByRole('link', { name: 'Demander l’achat de l’article pas tenu au magasin' })
+    const link = await screen.findByRole('link', { name: 'article non médical' })
     await userEvent.click(link)
     expect(router.state.location.state).toMatchObject({ prefill: { lines: [{ description: 'Multiprise', unitLabel: 'pièce', quantity: '2' }] } })
   })

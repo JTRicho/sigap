@@ -46,7 +46,7 @@ function PricingForm({ request, items, partlyApproved, onDone }: Props) {
   const [returning, setReturning] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = (n: number, text: string) => setPrices((all) => all.map((p, m) => (m === n ? text : p)))
-  const next = request.medical ? 'au médecin-chef pour avis si ce n’est pas déjà fait, puis au directeur' : 'au directeur financier pour avis, puis au directeur'
+  const next = request.missing[0] === 'MEDICAL' ? 'au médecin-chef pour avis, puis au directeur' : request.missing[0] === 'FINANCE' ? 'au directeur financier pour avis, puis au directeur' : 'au directeur'
   const first = request.status === 'TO_PRICE'
   const total = items.reduce((sum, i, n) => sum + (lineTotal({ quantity: String(i.quantity), price: prices[n] }) ?? 0), 0)
   const message = error ?? save.error?.message

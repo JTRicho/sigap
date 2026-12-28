@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(70);
+select plan(75);
 
 create function pg_temp.login(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -227,6 +227,26 @@ select is((select count(*)::int from unnest(array['advise_purchase_request(uuid,
   'update_purchase_request(uuid,text,jsonb,uuid,date,text,timestamptz,boolean)']) f where has_function_privilege('anon', 'public.' || f, 'execute')), 0, 'rien pour un visiteur non connecté');
 select throws_ok($$update public.purchase_requests set medical = false where reason = 'médicaments'$$, '23514', null, 'des produits de santé sont toujours médicaux');
 select ok(not exists (select 1 from domain_events where event_type = 'purchasing.request_advised' and payload::text ~ '(suffisent|test)'), 'événements sans texte libre');
+
+-- ---------------------------------------------------------------- cumuls de profils
+insert into public.role_permissions (role_id, permission_id) select r.id, p.id from public.roles r, public.permissions p
+where (r.code, p.code) in (('DIRECTEUR', 'purchasing.approve'), ('ACHETEUR', 'purchasing.advise_medical')) on conflict do nothing;
+set local role authenticated;
+select pg_temp.ask(12, 'du directeur', 1, 1000);
+select is(pg_temp.act(9, 'du directeur'), 'FINANCE,DIRECTION|ADVISE', 'directeur qui a aussi les finances : un autre donne l''avis sur sa demande');
+select pg_temp.advise(9, 'du directeur');
+select is(pg_temp.act(12, 'du directeur'), 'DIRECTION|DECIDE', 'puis il peut l''approuver');
+select pg_temp.ask_medical(16, 'cumul');
+select pg_temp.advise(20, 'cumul');
+select throws_ok($$select pg_temp.price(16, 'cumul', 100)$$, '42501', 'La personne qui a donné l''avis n''indique pas les prix.', 'avis puis prix : jamais la même personne');
+select pg_temp.decide(12, 'du DF');
+select pg_temp.login(20);
+select is((select status from create_purchase_order((pg_temp.da('du DF')).id, pg_temp.sup('Papeterie'), jsonb_build_array(jsonb_build_object(
+  'request_item_id', (select i.id from purchase_request_items i where i.purchase_request_id = (pg_temp.da('du DF')).id), 'quantity', 1, 'unit_price', 200000, 'tax_rate', 0)), 200000)),
+  'TO_APPROVE', 'commande qui dépasse, sur une demande du directeur financier');
+select pg_temp.login(12);
+select is((select f.missing::text from purchase_orders o, purchase_order_follow_up(array[o.id]) f where o.purchase_request_id = (pg_temp.da('du DF')).id),
+          '{DIRECTION}', 'le directeur seul : il ne se prononce pas sur sa propre demande');
 
 select * from finish();
 rollback;

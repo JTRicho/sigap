@@ -5,8 +5,8 @@
 --   * Aucun demandeur n'indique de prix : c'est toujours le responsable des achats.
 --   * Avis motivé : le médecin-chef pour un achat médical (sans voir les montants, il peut le donner
 --     avant les prix), le directeur financier pour les autres. L'avis, favorable ou non, est transmis.
---   * Le directeur approuve ou refuse, quel que soit le montant. Le seuil ne sert plus qu'au nombre
---     de devis à comparer.
+--   * Le directeur approuve ou refuse, quel que soit le montant. Pour les demandes, le seuil ne sert
+--     plus qu'au nombre de devis ; il reste celui des factures et des paiements au personnel.
 --   * Celui qui demande au titre d'une qualité n'a pas à donner son propre avis (médecin-chef pour un
 --     achat médical, directeur financier pour un autre) : sa demande va droit au directeur.
 -- Les demandes déjà validées ne changent pas ; celles en cours suivent le nouveau circuit.
@@ -20,12 +20,13 @@ insert into public.permissions (code, module, action, description) values
 update public.permissions set description = 'Donner un avis motivé sur les achats non médicaux et valider les commandes qui dépassent (finances)'
 where code = 'purchasing.approve';
 update public.permissions set description = 'Approuver ou refuser toute demande d''achat (direction)' where code = 'purchasing.approve_high';
-update public.permissions set description = 'Régler le nombre de devis à comparer et les règles des achats' where code = 'purchasing.manage_settings';
+update public.permissions set description = 'Régler le montant de contrôle, le nombre de devis et la tolérance des achats' where code = 'purchasing.manage_settings';
 insert into public.role_permissions (role_id, permission_id)
 select r.id, p.id
 from (values ('MEDECIN_CHEF', 'purchasing.advise_medical'), ('MAGASINIER', 'purchasing.request')) as v (role_code, perm_code)
 join public.roles r on r.code = v.role_code
-join public.permissions p on p.code = v.perm_code;
+join public.permissions p on p.code = v.perm_code
+on conflict do nothing;
 
 -- -----------------------------------------------------------------------------
 -- Colonnes
@@ -501,6 +502,9 @@ begin
   if auth.uid() = v_row.requested_by then
     raise exception 'Personne n''indique les prix de sa propre demande.' using errcode = '42501';
   end if;
+  if v_row.medical and (app.purchase_advice(v_row)).decided_by = auth.uid() then
+    raise exception 'La personne qui a donné l''avis n''indique pas les prix.' using errcode = '42501';
+  end if;
   if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
     raise exception 'Cette demande a été modifiée entre-temps. Rechargez-la.' using errcode = '40001';
   end if;
@@ -529,8 +533,9 @@ begin
     raise exception 'Le total estimé (% FCFA) est trop grand : vérifiez les quantités et les prix.', app.fcfa(v_total)
       using errcode = '22023';
   end if;
-  -- Renvoyer les mêmes prix annulerait pour rien les accords déjà donnés.
-  if v_same then
+  -- Renvoyer les mêmes prix annulerait pour rien l'avis déjà donné. Anciennes demandes du pharmacien :
+  -- les achats peuvent reprendre à leur compte des prix qu'ils n'ont pas saisis.
+  if v_same and v_row.priced_by is not null then
     raise exception 'Aucun prix n''a changé.' using errcode = '22023';
   end if;
   update public.purchase_requests
@@ -574,18 +579,22 @@ as $$
 declare
   v_given   text[];
   v_missing text[] := array[]::text[];
+  -- Le demandeur a lui-même la qualité attendue : on ne lui demande pas son propre avis. Sauf s'il est
+  -- aussi directeur : sa demande doit être vue par quelqu'un d'autre.
+  v_skip    boolean := app.user_has_permission(p_request.requested_by,
+                         case when p_request.medical and p_order_id is null then 'purchasing.advise_medical' else 'purchasing.approve' end, p_request.facility_id)
+                       and not app.user_has_permission(p_request.requested_by, 'purchasing.approve_high', p_request.facility_id);
 begin
   select coalesce(array_agg(a.capacity::text), '{}') into v_given
   from public.purchase_approvals a
   where a.purchase_request_id = p_request.id and a.purchase_order_id is not distinct from p_order_id
     and a.round = p_round and a.decision = 'APPROVED';
   if p_order_id is not null then
-    if not 'FINANCE' = any (v_given) then
+    if not 'FINANCE' = any (v_given) and not v_skip then
       v_missing := v_missing || 'FINANCE'::text;
     end if;
   elsif (app.purchase_advice(p_request)).id is null
-        and not app.user_has_permission(p_request.requested_by,
-                  case when p_request.medical then 'purchasing.advise_medical' else 'purchasing.approve' end, p_request.facility_id) then
+        and not v_skip then
     v_missing := v_missing || case when p_request.medical then 'MEDICAL' else 'FINANCE' end::text;
   end if;
   if not 'DIRECTION' = any (v_given) then

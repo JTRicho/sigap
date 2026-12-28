@@ -9,6 +9,7 @@ import { formatFcfa } from '@/modules/cash/components/money'
 import { Badge } from '@/modules/pharmacy/components/Parts'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { fold } from '@/modules/purchasing/components/purchasingChecks'
+import { useStoreNeeds } from '@/modules/purchasing/hooks/usePurchasing'
 import { StorePage } from '../components/Parts'
 import { categoryLabel, restockText, toRestock } from '../components/storeDisplay'
 import { useStock } from '../hooks/useStore'
@@ -45,7 +46,9 @@ export function StoreStockPage() {
   const stock = useStock(user?.facilityId ?? '')
   const canIssue = useCan('store.issue')
   const canBuy = useCan('purchasing.request') && canIssue
-  const critical = (stock.data ?? []).filter((r) => r.at_critical && toRestock(r) > 0)
+  // La base déduit ce qui est déjà demandé ou commandé.
+  const needs = useStoreNeeds(canBuy ? user?.facilityId ?? '' : '', canBuy)
+  const critical = (needs.data ?? []).filter((r) => r.suggested_quantity > 0)
   const purchases = [
     { type: 'achat-medical', name: 'médicaux', count: critical.filter((r) => r.kind === 'MEDICAL').length },
     { type: 'achat-non-medical', name: 'non médicaux', count: critical.filter((r) => r.kind !== 'MEDICAL').length },
@@ -74,7 +77,7 @@ export function StoreStockPage() {
         </div>
         {canBuy && purchases.length > 0 && (
           <div className="space-y-2 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-            <p><strong>{critical.length > 1 ? `${critical.length} articles ont` : 'Un article a'} atteint le seuil critique.</strong> Demandez l’achat : la quantité à commander vous sera proposée, sans ce qui est déjà demandé.</p>
+            <p><strong>{critical.length > 1 ? `${critical.length} articles sont` : 'Un article est'} au seuil critique et pas encore demandé{critical.length > 1 ? 's' : ''} en quantité suffisante.</strong> Demandez l’achat : la quantité à commander vous sera proposée.</p>
             <div className="flex flex-wrap gap-2">
               {purchases.map((p) => (
                 <Button key={p.type} variant="outline" icon="cart" onClick={() => navigate(`/demandes/nouvelle?type=${p.type}`)}>Acheter des articles {p.name} ({p.count})</Button>

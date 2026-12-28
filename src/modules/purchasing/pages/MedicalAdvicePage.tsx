@@ -76,18 +76,31 @@ function Request({ r }: { r: MedicalAdvice }) {
           </p>
         ) : r.can_advise ? (
           <AdviceForm requestId={r.request_id} requestNumber={r.request_number} round={r.content_round} />
-        ) : <p className="text-sm text-slate-700">Un autre médecin-chef doit donner son avis : c’est votre propre demande.</p>}
+        ) : <p className="text-sm text-slate-700">Vous avez participé à cette demande : un autre médecin-chef doit donner son avis.</p>}
       </article>
     </li>
+  )
+}
+
+function List({ facilityId, pending }: { facilityId: string; pending: boolean }) {
+  const list = useMedicalAdvice(facilityId, pending, addDays(todayIso(), -GIVEN_DAYS))
+  if (list.isPending) return <p className="text-slate-600">Chargement…</p>
+  return (
+    <div className="space-y-4">
+      {/* Une relecture qui échoue ne retire pas la liste : un avis en cours de saisie serait perdu. */}
+      {list.isError && <ErrorText>{list.error.message}</ErrorText>}
+      {list.data?.length === 0 && <p className="text-slate-600">{pending ? 'Aucune demande n’attend votre avis.' : 'Aucun avis donné sur cette période.'}</p>}
+      {list.data && list.data.length > 0 && <ul className="space-y-4">{list.data.map((r) => <Request key={r.request_id} r={r} />)}</ul>}
+    </div>
   )
 }
 
 /** Avis du médecin-chef sur les achats d'articles médicaux : les besoins et les stocks, sans les montants. */
 export function MedicalAdvicePage() {
   const { user } = useAuth()
+  const facilityId = user?.facilityId ?? ''
   const canView = useCan('purchasing.view')
   const [view, setView] = useState<'PENDING' | 'GIVEN'>('PENDING')
-  const list = useMedicalAdvice(user?.facilityId ?? '', view === 'PENDING', addDays(todayIso(), -GIVEN_DAYS))
   return (
     <ModulePage color="purchasing" icon="cart" title="Achats médicaux : votre avis">
       {canView && <PurchasingNav />}
@@ -99,10 +112,9 @@ export function MedicalAdvicePage() {
           <ViewSwitch label="Avis à afficher" value={view} onChange={setView}
             options={[{ value: 'PENDING', label: 'À donner' }, { value: 'GIVEN', label: `Donnés ces ${GIVEN_DAYS} derniers jours` }]} />
         </div>
-        {list.isPending ? <p className="text-slate-600">Chargement…</p>
-          : list.isError ? <ErrorText>{list.error.message}</ErrorText>
-            : list.data.length === 0 ? <p className="text-slate-600">{view === 'PENDING' ? 'Aucune demande n’attend votre avis.' : 'Aucun avis donné sur cette période.'}</p>
-              : <ul className="space-y-4">{list.data.map((r) => <Request key={r.request_id} r={r} />)}</ul>}
+        {/* Caché et non retiré : consulter les avis donnés ne perd pas celui qu'on écrit. */}
+        <div hidden={view !== 'PENDING'}><List facilityId={facilityId} pending /></div>
+        {view === 'GIVEN' && <List facilityId={facilityId} pending={false} />}
       </div>
     </ModulePage>
   )

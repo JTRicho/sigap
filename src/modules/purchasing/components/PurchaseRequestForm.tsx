@@ -8,6 +8,7 @@ import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
+import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { useStock } from '@/modules/store/hooks/useStore'
 import type { StockRow } from '@/modules/store/types'
 import {
@@ -79,7 +80,10 @@ function ArticleLine({ rank, kind, line, products, storeItems, onChange }: {
           <>
             {(storeItems.length > 0 || line.storeItemId) && (
               <SelectField label="Article tenu au magasin" className="sm:col-span-12 max-w-xl" value={line.storeItemId} placeholder="— un autre article, écrit ci-dessous —"
-                options={storeItems.map((i) => ({ value: i.item_id, label: i.name }))}
+                options={[
+                  ...(line.storeItemId && !item ? [{ value: line.storeItemId, label: `${line.description} (plus tenu au magasin)` }] : []),
+                  ...storeItems.map((i) => ({ value: i.item_id, label: i.name })),
+                ]}
                 onChange={(e) => onChange({ storeItemId: e.target.value, ...(line.storeItemId ? { quantity: '' } : {}) })} />
             )}
             {!line.storeItemId && <TextField label="Article demandé" className="sm:col-span-7" value={line.description} maxLength={200}
@@ -109,7 +113,7 @@ function ArticleLine({ rank, kind, line, products, storeItems, onChange }: {
 interface Suggestion {
   key: string
   name: string
-  available: number
+  available: string
   level: number
   quantity: number
   unit: string
@@ -119,7 +123,11 @@ interface Suggestion {
 /** Articles passés sous leur seuil : une proposition que le demandeur ajuste. */
 function Suggestions({ level, all, lines, onAdd }: { level: string; all: Suggestion[]; lines: LineDraft[]; onAdd: (list: Suggestion[]) => void }) {
   const left = all.filter((n) => n.quantity > 0 && !lines.some((l) => l.productId === n.key || l.storeItemId === n.key))
-  if (left.length === 0) return null
+  if (left.length === 0) {
+    // Venu acheter ce qui est au seuil : ne pas laisser croire à un oubli.
+    return all.some((n) => n.quantity === 0) && lines.every(isBlank)
+      ? <p role="status" className="text-sm text-slate-700">Tout ce qui est {level === 'minimum' ? 'sous le stock minimum' : 'au seuil critique'} est déjà demandé ou commandé.</p> : null
+  }
   const s = left.length > 1 ? 's' : ''
   return (
     <div className="space-y-2 rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
@@ -128,7 +136,7 @@ function Suggestions({ level, all, lines, onAdd }: { level: string; all: Suggest
       </p>
       <ul className="list-disc pl-5 text-xs text-slate-700">
         {left.slice(0, 8).map((n) => (
-          <li key={n.key}>{n.name} : {formatNumber(n.available)} en stock pour un {level} de {formatNumber(n.level)}, proposer {formatNumber(n.quantity)} × {n.unit}</li>
+          <li key={n.key}>{n.name} : {n.available} en stock pour un {level} de {formatNumber(n.level)}, à acheter : {formatNumber(n.quantity)} × {n.unit}</li>
         ))}
         {left.length > 8 && <li>et {left.length - 8} autres</li>}
       </ul>
@@ -141,12 +149,21 @@ function Suggestions({ level, all, lines, onAdd }: { level: string; all: Suggest
  * Formulaire d'une demande d'achat, sans son cadre et toujours sans prix : les achats les indiquent.
  * Une demande porte sur une seule catégorie, médicale ou non : elle décide de qui donne l'avis.
  */
-export function PurchaseRequestForm({ kind, existing, prefill }: { kind: PurchaseKind; existing: RequestDetail | null; prefill?: PurchasePrefill }) {
+export function PurchaseRequestForm({ kind, existing, category, prefill }: {
+  kind: PurchaseKind
+  existing: RequestDetail | null
+  /** Catégorie déjà fixée par le type de demande choisi (vrai : médicale). */
+  category?: boolean
+  prefill?: PurchasePrefill
+}) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const facilityId = user?.facilityId ?? ''
   const health = kind === 'HEALTH'
   const storekeeper = useCan('store.issue')
+  const director = useCan('purchasing.approve_high')
+  const doctor = useCan('purchasing.advise_medical')
+  const finance = useCan('purchasing.approve')
   const pharmacist = useCan('pharmacy.manage_stock')
   const r = existing?.request
   const services = useServices(facilityId)
@@ -165,7 +182,7 @@ export function PurchaseRequestForm({ kind, existing, prefill }: { kind: Purchas
   const [neededBy, setNeededBy] = useState(r?.needed_by ?? '')
   const [reason, setReason] = useState(r?.reason ?? prefill?.reason ?? '')
   // Pas de choix d'avance : c'est au demandeur de dire la catégorie.
-  const [medical, setMedical] = useState<boolean | null>(health ? true : r?.medical ?? null)
+  const [medical, setMedical] = useState<boolean | null>(health ? true : r?.medical ?? category ?? null)
   const [lines, setLines] = useState<LineDraft[]>(() => (existing
     ? existing.items.map((i) => newLine({
       productId: i.product_id ?? '', storeItemId: health ? '' : i.store_item_id ?? '', description: i.description, unitLabel: i.unit_label,
@@ -179,17 +196,20 @@ export function PurchaseRequestForm({ kind, existing, prefill }: { kind: Purchas
   const itemOf = (l: LineDraft) => supplies.find((i) => i.item_id === l.storeItemId)
   const suggestions: Suggestion[] = storekeeper
     ? (storeNeeds.data ?? []).filter((n) => (health ? n.product_id !== null : n.kind === 'GENERAL')).map((n) => ({
-      key: n.product_id ?? n.item_id, name: n.name, available: n.quantity_available, level: n.critical_level, quantity: n.suggested_quantity, unit: n.unit_label,
+      key: n.product_id ?? n.item_id, name: n.name, available: formatQty(n.quantity_available, n.stock_unit), level: n.critical_level, quantity: n.suggested_quantity, unit: n.unit_label,
       line: health ? { productId: n.product_id ?? '' } : { storeItemId: n.item_id, description: n.name },
     }))
     : (pharmacyNeeds.data ?? []).map((n) => ({
-      key: n.product_id, name: n.name, available: n.quantity_available, level: n.minimum_stock, quantity: n.suggested_quantity, unit: n.unit_label,
+      key: n.product_id, name: n.name, available: formatNumber(n.quantity_available), level: n.minimum_stock, quantity: n.suggested_quantity, unit: n.unit_label,
       line: { productId: n.product_id },
     }))
   const lastReturn = r?.status === 'CHANGES_REQUESTED'
     ? existing?.approvals.filter((a) => a.decision === 'CHANGES_REQUESTED').at(-1) : undefined
 
-  const issueOf = (l: LineDraft) => (medical && l.storeItemId ? 'les fournitures du magasin ne sont pas des articles médicaux.'
+  // Une fois le stock lu : un article retiré depuis ne s'achète plus.
+  const goneItem = (l: LineDraft) => l.storeItemId !== '' && stock.isSuccess && !itemOf(l)
+  const issueOf = (l: LineDraft) => (medical && l.storeItemId ? 'cette fourniture du magasin n’est pas un article médical : retirez-la, ou changez la catégorie.'
+    : goneItem(l) ? 'cet article n’est plus tenu au magasin : choisissez-en un autre, ou écrivez-le.'
     : lineIssue(kind, l, lines.filter((x) => x.key !== l.key), products.data ?? []))
 
   function summary(l: LineDraft) {
@@ -224,8 +244,8 @@ export function PurchaseRequestForm({ kind, existing, prefill }: { kind: Purchas
     if (neededBy && neededBy !== r?.needed_by && neededBy < todayIso()) return setError('La date souhaitée est déjà passée.')
     // Un dernier article ouvert mais laissé vide ne compte pas.
     const kept = lines.length > 1 && isBlank(lines[lines.length - 1]) ? lines.slice(0, -1) : lines
-    const wrong = medical ? kept.findIndex((l) => l.storeItemId) : -1
-    const problem = wrong >= 0 ? `Article ${wrong + 1} : les fournitures du magasin ne sont pas des articles médicaux.` : checkLines(kind, kept, products.data ?? [])
+    const wrong = kept.findIndex((l) => (medical && l.storeItemId) || goneItem(l))
+    const problem = wrong >= 0 ? `Article ${wrong + 1} : ${issueOf(kept[wrong])}` : checkLines(kind, kept, products.data ?? [])
     if (problem) return setError(problem)
     setError(null)
     inFlight.current = true
@@ -271,7 +291,7 @@ export function PurchaseRequestForm({ kind, existing, prefill }: { kind: Purchas
           onChange={(e) => setPriority((e.target.value || 'NORMAL') as PurchasePriority)} />
       </div>
 
-      {!health && (
+      {!health && category === undefined && (
         <fieldset disabled={busy} className="space-y-1 text-sm">
           <legend className="mb-1 font-semibold text-(--mod)">Catégorie des articles</legend>
           {[
@@ -313,7 +333,7 @@ export function PurchaseRequestForm({ kind, existing, prefill }: { kind: Purchas
           problemOf={issueOf}
           summaryOf={summary}
           renderForm={(l, rank, change) => (
-            <ArticleLine rank={rank} kind={kind} line={l} products={products.data ?? []} storeItems={medical ? [] : supplies}
+            <ArticleLine rank={rank} kind={kind} line={l} products={products.data ?? []} storeItems={medical && !l.storeItemId ? [] : supplies}
               onChange={(patch) => change({ ...l, ...patch })} />
           )}
         />
@@ -321,7 +341,9 @@ export function PurchaseRequestForm({ kind, existing, prefill }: { kind: Purchas
 
       <p className="text-xs text-slate-700">
         Vous ne donnez pas de prix : le responsable des achats les indiquera.{' '}
-        {medical !== null && <>Le {medical ? 'médecin-chef' : 'directeur financier'} donnera ensuite son avis, puis le directeur approuvera l’achat.</>}
+        {medical !== null && ((medical ? doctor : finance) && !director
+          ? <>Votre demande ira ensuite au directeur, qui approuvera l’achat.</>
+          : <>Le {medical ? 'médecin-chef' : 'directeur financier'} donnera ensuite son avis, puis le directeur approuvera l’achat.</>)}
       </p>
 
       {(error ?? save.error?.message) && (

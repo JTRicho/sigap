@@ -256,6 +256,8 @@ export interface PurchaseOrder extends OrderRow {
   request_reason: string
   /** Montant validé de la demande. */
   request_total: number
+  /** Commande d'articles médicaux. */
+  medical: boolean
   /** Montant à partir duquel il faut comparer des devis, figé sur la demande. */
   approval_threshold: number
   /** Accords encore attendus (vide si la commande n'est pas à valider). */
