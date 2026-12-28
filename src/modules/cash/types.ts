@@ -297,6 +297,17 @@ export type LabOrderToBill = Omit<LabOrderToBillRow, 'items' | 'prescriber_name'
   items: LabOrderToBillItem[]
 }
 
+/** Ce que la venue apporte à la caisse : l'acte de son type, et le complément dû après une réorientation. */
+export interface VisitBilling {
+  visit_type_name: string | null
+  /** Vide : venue sans type, ou acte retiré du catalogue. */
+  service_id: string | null
+  complement: { id: string; service_id: string; amount: number } | null
+}
+
+/** Complément à encaisser : patient déjà payé, réorienté vers une consultation plus chère. */
+export type VisitComplement = Functions['visit_complements_to_bill']['Returns'][number]
+
 /** Demande de radiologie sans facture : urgentes d'abord. Quantité 2 : examen des deux côtés. */
 export type ImagingOrderToBill = Omit<Functions['imaging_orders_to_bill']['Returns'][number], 'items' | 'prescriber_name'> & {
   prescriber_name: string | null
@@ -308,8 +319,8 @@ export type ImagingOrderToBill = Omit<Functions['imaging_orders_to_bill']['Retur
  * d'examens (une ligne par examen). Lignes fixes : ni ajout, ni retrait, ni quantité.
  */
 export interface ForfaitToBill {
-  kind: 'surgery' | 'delivery' | 'lab' | 'imaging' | 'stay' | 'emergency'
-  /** Intervention, accouchement, demande d'examens, séjour ou passage aux urgences. */
+  kind: 'surgery' | 'delivery' | 'lab' | 'imaging' | 'stay' | 'emergency' | 'complement'
+  /** Intervention, accouchement, demande d'examens, séjour, passage aux urgences, ou venue (complément). */
   id: string
   number: string
   /** Actes facturés (vide : forfait absent du catalogue). */

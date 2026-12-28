@@ -17,6 +17,7 @@ import { LabOrdersToBill } from '../components/LabOrdersToBill'
 import { StaysToBill } from '../components/StaysToBill'
 import { EmergenciesToBill } from '../components/EmergenciesToBill'
 import { EmergenciesToCheck, StaysToCheck } from '../components/StaysToCheck'
+import { VisitComplementsToBill } from '../components/VisitComplementsToBill'
 import { SurgeriesToBill } from '../components/SurgeriesToBill'
 import { CashPaymentsToMake, SessionPayouts } from '@/modules/treasury/components/CashPayouts'
 import { otherPayoutsTotal, payoutsTotal } from '@/modules/treasury/components/treasuryChecks'
@@ -138,6 +139,7 @@ function SessionView({ session, registerName, onClosed }: { session: CashSession
 
       <StaysToCheck facilityId={session.facility_id} />
       <EmergenciesToCheck facilityId={session.facility_id} />
+      <VisitComplementsToBill facilityId={session.facility_id} />
       <EmergenciesToBill facilityId={session.facility_id} />
       <LabOrdersToBill facilityId={session.facility_id} />
       <ImagingOrdersToBill facilityId={session.facility_id} />

@@ -8,6 +8,7 @@ import { NormalizationPage } from './pages/NormalizationPage'
 import { RefundsPage } from './pages/RefundsPage'
 import { SessionDetailPage } from './pages/SessionDetailPage'
 import { SuppliesPricesPage } from './pages/SuppliesPricesPage'
+import { VisitTypesPage } from './pages/VisitTypesPage'
 
 /** Routes du module Finances (sous /finances) : contrôle de la caisse et catalogue des prix. */
 export const financeRoutes: RouteObject = {
@@ -49,6 +50,14 @@ export const financeRoutes: RouteObject = {
       element: (
         <RequirePermission anyOf={['billing.manage_prices']} what="le catalogue des prix">
           <CatalogPage />
+        </RequirePermission>
+      ),
+    },
+    {
+      path: 'types-de-venue',
+      element: (
+        <RequirePermission anyOf={['billing.manage_prices']} what="les types de venue">
+          <VisitTypesPage />
         </RequirePermission>
       ),
     },

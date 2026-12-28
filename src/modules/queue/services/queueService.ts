@@ -1,6 +1,6 @@
 import { getSupabase } from '@/core/supabase/client'
 import { toServiceError } from '@/core/data/serviceError'
-import type { BoardTicket, OpenEncounter, Priority, Queue, QueueTicket } from '../types'
+import type { BoardTicket, OpenEncounter, Priority, Queue, QueueTicket, Reorientation, VisitReceiver, VisitType } from '../types'
 
 /** Files actives de l'établissement, dans l'ordre du circuit. */
 export async function listQueues(facilityId: string): Promise<Queue[]> {
@@ -24,14 +24,16 @@ export async function getBoard(facilityId: string): Promise<BoardTicket[]> {
 /** Venue en cours d'un patient (ou null), avec sa file actuelle. */
 export async function getOpenEncounter(patientId: string): Promise<OpenEncounter | null> {
   const supabase = getSupabase()
-  const { data: encounter, error } = await supabase
+  const { data, error } = await supabase
     .from('encounters')
-    .select('*')
+    .select('*, visit_type:visit_types(name)')
     .eq('patient_id', patientId)
     .eq('status', 'OPEN')
     .maybeSingle()
   if (error) throw toServiceError(error)
-  if (!encounter) return null
+  if (!data) return null
+  const { visit_type, ...encounter } = data
+  const visitTypeName = visit_type?.name ?? null
   const { data: ticket, error: ticketError } = await supabase
     .from('queue_tickets')
     .select('*, queue:queues(name)')
@@ -39,9 +41,9 @@ export async function getOpenEncounter(patientId: string): Promise<OpenEncounter
     .in('status', ['WAITING', 'CALLED', 'IN_SERVICE'])
     .maybeSingle()
   if (ticketError) throw toServiceError(ticketError)
-  if (!ticket) return { encounter, ticket: null, queueName: null }
+  if (!ticket) return { encounter, ticket: null, queueName: null, visitTypeName }
   const { queue, ...rest } = ticket
-  return { encounter, ticket: rest, queueName: queue?.name ?? null }
+  return { encounter, ticket: rest, queueName: queue?.name ?? null, visitTypeName }
 }
 
 export interface OpenEncounterInput {
@@ -49,6 +51,32 @@ export interface OpenEncounterInput {
   facilityId: string
   reason: string
   priority: Priority
+  visitTypeId?: string
+}
+
+/** Types de venue proposés dans l'établissement et praticiens qui les reçoivent. */
+export async function listVisitTypes(facilityId: string): Promise<VisitType[]> {
+  const { data, error } = await getSupabase().rpc('visit_types_for_reception', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data.map((v) => ({ id: v.visit_type_id, name: v.name, kind: v.kind as VisitType['kind'], receivers: v.receivers as unknown as VisitReceiver[] }))
+}
+
+export interface ChangeVisitTypeInput {
+  encounterId: string
+  visitTypeId: string
+  /** Type affiché : la base refuse (40001) si quelqu'un d'autre a réorienté le patient entre-temps. */
+  currentTypeId: string | null
+}
+
+export async function changeVisitType(input: ChangeVisitTypeInput): Promise<Reorientation> {
+  const { data, error } = await getSupabase().rpc('change_visit_type', {
+    p_encounter_id: input.encounterId,
+    p_visit_type_id: input.visitTypeId,
+    // Venue sans type : la base attend null, que les types générés ne prévoient pas.
+    p_current_type_id: input.currentTypeId as string,
+  })
+  if (error) throw toServiceError(error)
+  return data as unknown as Reorientation
 }
 
 export async function openEncounter(input: OpenEncounterInput) {
@@ -57,6 +85,7 @@ export async function openEncounter(input: OpenEncounterInput) {
     p_facility_id: input.facilityId,
     p_reason: input.reason.trim() || undefined,
     p_priority: input.priority,
+    p_visit_type_id: input.visitTypeId,
   })
   if (error) throw toServiceError(error)
   return data

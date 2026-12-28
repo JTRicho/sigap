@@ -10,7 +10,7 @@ import type { Patient } from '@/modules/patients/types'
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import * as cashService from '@/modules/cash/services/cashService'
 import * as queueService from './services/queueService'
-import type { BoardTicket, Encounter, Queue } from './types'
+import type { BoardTicket, Encounter, Queue, VisitType } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -24,6 +24,8 @@ vi.mock('./services/queueService', async (importOriginal) => {
     getBoard: vi.fn(),
     getOpenEncounter: vi.fn(),
     openEncounter: vi.fn(),
+    listVisitTypes: vi.fn(),
+    changeVisitType: vi.fn(),
     cancelEncounter: vi.fn(),
     callNext: vi.fn(),
     ticketAction: vi.fn(),
@@ -42,7 +44,12 @@ vi.mock('@/modules/vitals/services/vitalsService', async (importOriginal) => {
 
 vi.mock('@/modules/cash/services/cashService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/cash/services/cashService')>()
-  return { ...original, getEncounterPaidInvoice: vi.fn().mockResolvedValue(null) }
+  return {
+    ...original,
+    getEncounterPaidInvoice: vi.fn().mockResolvedValue(null),
+    getEncounterOpenInvoice: vi.fn().mockResolvedValue(null),
+    getVisitBilling: vi.fn().mockResolvedValue({ visit_type_name: null, service_id: null, complement: null }),
+  }
 })
 const auth = vi.mocked(authService)
 const service = vi.mocked(queueService)
@@ -76,6 +83,11 @@ const QUEUES = [
   queue('CONSULTATION', 'Consultation', 3, 'consultation.create'),
 ]
 
+const VISIT_TYPES: VisitType[] = [
+  { id: 'v-gen', name: 'Consultation générale', kind: 'CONSULTATION', receivers: [{ id: 'd1', name: 'Dr Mensah', status: 'OPEN' }] },
+  { id: 'v-chir', name: 'Consultation de chirurgie', kind: 'CONSULTATION', receivers: [{ id: 'd2', name: 'Dr Dossa', status: 'ABSENT' }] },
+]
+
 function ticket(over: Partial<BoardTicket>): BoardTicket {
   return {
     ticket_id: 't1', queue_id: 'q-VITALS', status: 'WAITING', priority: 'NORMAL',
@@ -85,6 +97,7 @@ function ticket(over: Partial<BoardTicket>): BoardTicket {
     arrived_at: '', patient_id: 'p1', patient_number: 'PAT-2026-000001', last_name: 'DOSSOU',
     first_name: 'Jean-Marc', gender: 'M', birth_date: '1985-01-01', birth_date_is_estimated: true,
     appointment_at: null, appointment_practitioner_id: null, appointment_practitioner_name: null,
+    visit_type_id: null, visit_type_name: null, for_me: true,
     ...over,
   }
 }
@@ -276,6 +289,35 @@ describe('tableau des files', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remettre en attente' }))
     expect(service.ticketAction).toHaveBeenCalledWith('requeue', 't1')
   })
+
+  it('caisse : patient réorienté, le complément remplace « Déjà payé »', async () => {
+    vi.mocked(cashService.getEncounterPaidInvoice).mockResolvedValue('FAC-2026-000004')
+    vi.mocked(cashService.getVisitBilling).mockResolvedValueOnce({
+      visit_type_name: 'Consultation de chirurgie', service_id: 'c9', complement: { id: 'x1', service_id: 'c9', amount: 5000 },
+    })
+    loginAs({ ...AIDE, userId: 'u-caisse', permissions: ['queue.view', 'queue.call', 'payment.create', 'billing.create', 'billing.view', 'patient.view'] })
+    service.getBoard.mockResolvedValue([
+      ticket({ queue_id: 'q-CASHIER', status: 'IN_SERVICE', called_by: 'u-caisse', started_at: new Date().toISOString() }),
+    ])
+    renderAt('/file-attente')
+    expect(await screen.findByRole('link', { name: 'Encaisser le complément' })).toHaveAttribute('href', expect.stringContaining('complement=e1'))
+    expect(screen.queryByRole('button', { name: /Déjà payé/ })).not.toBeInTheDocument()
+    // La caisse encaisse l'écart, elle ne réoriente pas.
+    expect(screen.queryByRole('button', { name: 'Réorienter' })).not.toBeInTheDocument()
+  })
+
+  it('le médecin voit le type de venue et qui vient pour un autre', async () => {
+    loginAs({ ...AIDE, userId: 'u-med', permissions: ['patient.view', 'queue.view', 'queue.call', 'consultation.create'] })
+    service.getBoard.mockResolvedValue([
+      ticket({ queue_id: 'q-CONSULTATION', visit_type_id: 'v-chir', visit_type_name: 'Consultation de chirurgie', for_me: false }),
+    ])
+    service.callNext.mockResolvedValue(null)
+    renderAt('/file-attente')
+    expect(await screen.findByText(/Consultation de chirurgie/)).toHaveTextContent('pour un autre praticien')
+    await userEvent.click(screen.getByRole('button', { name: 'Appeler le suivant' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('viennent pour un autre praticien')
+    expect(screen.getByRole('button', { name: 'Appeler DOSSOU Jean-Marc' })).toBeInTheDocument()
+  })
 })
 
 describe('venue depuis la fiche patient', () => {
@@ -289,6 +331,7 @@ describe('venue depuis la fiche patient', () => {
 
   beforeEach(() => {
     patients.getPatient.mockResolvedValue({ patient: PATIENT, contact: null })
+    service.listVisitTypes.mockResolvedValue(VISIT_TYPES)
   })
 
   it("l'accueil envoie le patient en file, en urgence", async () => {
@@ -296,13 +339,71 @@ describe('venue depuis la fiche patient', () => {
     service.getOpenEncounter.mockResolvedValue(null)
     service.openEncounter.mockResolvedValue({} as never)
     renderAt('/patients/p1')
-    await userEvent.type(await screen.findByLabelText('Motif de la venue'), 'Malaise')
+    await userEvent.type(await screen.findByLabelText('Motif de la venue (facultatif)'), 'Malaise')
     await userEvent.click(screen.getByRole('checkbox', { name: 'Urgent' }))
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer en file d’attente' }))
     expect(service.openEncounter).toHaveBeenCalledWith(
-      { patientId: 'p1', facilityId: 'f1', reason: 'Malaise', priority: 'URGENT' },
+      { patientId: 'p1', facilityId: 'f1', reason: 'Malaise', priority: 'URGENT', visitTypeId: undefined },
       expect.anything(),
     )
+  })
+
+  it('le type de venue est obligatoire et part avec la venue', async () => {
+    loginAs(ACCUEIL)
+    service.getOpenEncounter.mockResolvedValue(null)
+    service.openEncounter.mockResolvedValue({} as never)
+    renderAt('/patients/p1')
+    await screen.findByRole('option', { name: 'Consultation générale' })
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer en file d’attente' }))
+    expect(service.openEncounter).not.toHaveBeenCalled()
+    await userEvent.selectOptions(screen.getByLabelText('Type de venue *'), 'v-gen')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer en file d’attente' }))
+    expect(service.openEncounter).toHaveBeenCalledWith(
+      { patientId: 'p1', facilityId: 'f1', reason: '', priority: 'NORMAL', visitTypeId: 'v-gen' }, expect.anything(),
+    )
+  })
+
+  it('praticien absent : l’accueil est prévenu avant la caisse', async () => {
+    loginAs({ ...ACCUEIL, permissions: [...ACCUEIL.permissions, 'appointment.manage'] })
+    service.getOpenEncounter.mockResolvedValue(null)
+    renderAt('/patients/p1')
+    await screen.findByRole('option', { name: 'Consultation de chirurgie' })
+    await userEvent.selectOptions(screen.getByLabelText('Type de venue *'), 'v-chir')
+    expect(screen.getByText(/Dr Dossa \(absent\)/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'donner un rendez-vous' })).toHaveAttribute('href', expect.stringContaining('/rendez-vous/nouveau?patient=p1'))
+    expect(screen.getByRole('button', { name: 'Envoyer quand même en file d’attente' })).toBeInTheDocument()
+  })
+
+  it('examens sur ordonnance extérieure : pas de venue, l’écran d’ordonnance s’ouvre', async () => {
+    loginAs({ ...ACCUEIL, permissions: [...ACCUEIL.permissions, 'lab.request_external'] })
+    service.getOpenEncounter.mockResolvedValue(null)
+    renderAt('/patients/p1')
+    await screen.findByRole('option', { name: 'Consultation générale' })
+    await userEvent.selectOptions(screen.getByLabelText('Type de venue *'), 'external-lab')
+    expect(screen.getByRole('link', { name: 'Saisir l’ordonnance extérieure' }))
+      .toHaveAttribute('href', expect.stringContaining('/laboratoire/ordonnance-exterieure?patient=p1'))
+    expect(screen.queryByRole('button', { name: /file d’attente/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /radiologie/ })).not.toBeInTheDocument()
+  })
+
+  it('l’accueil réoriente un patient déjà payé : complément annoncé', async () => {
+    loginAs(ACCUEIL)
+    service.getOpenEncounter.mockResolvedValue({
+      encounter: { id: 'e1', facility_id: 'f1', daily_number: 4, priority: 'NORMAL', reason: 'Fièvre', visit_type_id: 'v-gen' } as Encounter,
+      ticket: { status: 'WAITING', enqueued_at: new Date().toISOString() } as never,
+      queueName: 'Consultation',
+      visitTypeName: 'Consultation générale',
+    })
+    service.changeVisitType.mockResolvedValue({ visit_type_name: 'Consultation de chirurgie', sent_to_cashier: true, price: 'TO_PAY' })
+    renderAt('/patients/p1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Réorienter' }))
+    await screen.findByRole('option', { name: 'Consultation de chirurgie' })
+    // Le type actuel n'est pas reproposé.
+    expect(screen.queryByRole('option', { name: 'Consultation générale' })).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Nouveau type de venue'), 'v-chir')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmer' }))
+    expect(service.changeVisitType.mock.calls[0][0]).toEqual({ encounterId: 'e1', visitTypeId: 'v-chir', currentTypeId: 'v-gen' })
+    expect(await screen.findByText(/payer un complément : envoyez-le à la caisse/)).toBeInTheDocument()
   })
 
   it('affiche où en est le patient et permet d’annuler la venue', async () => {
@@ -311,6 +412,7 @@ describe('venue depuis la fiche patient', () => {
       encounter: { id: 'e1', daily_number: 4, priority: 'NORMAL', reason: 'Fièvre' } as Encounter,
       ticket: { status: 'WAITING', enqueued_at: new Date().toISOString() } as never,
       queueName: 'Caisse',
+      visitTypeName: null,
     })
     service.cancelEncounter.mockResolvedValue({} as never)
     renderAt('/patients/p1')

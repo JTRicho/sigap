@@ -20,7 +20,7 @@ import { InstallmentChoice } from '../components/InstallmentChoice'
 import { installmentError } from '../components/paymentDraft'
 import { WaiverFields } from '../components/WaiverFields'
 import { waiverDraftError, type WaiverDraft } from '../components/waiverDisplay'
-import { useBillForfait, useCatalog, useDeliveriesToBill, useEmergenciesToBill, useImagingOrdersToBill, useLabOrdersToBill, useEncounterOpenInvoice, useForfaitAdvance, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useStaysToBill, useSurgeriesToBill } from '../hooks/useCash'
+import { useBillForfait, useCatalog, useDeliveriesToBill, useEmergenciesToBill, useImagingOrdersToBill, useLabOrdersToBill, useEncounterOpenInvoice, useForfaitAdvance, useInvoiceAndPay, useInvoiceQuote, useMyOpenSession, usePaymentMethods, useRequestWaiver, useStaysToBill, useSurgeriesToBill, useVisitBilling } from '../hooks/useCash'
 import type { CatalogItem, DraftLine, EmergencyToBill, ForfaitToBill, PaymentMethod, StayToBill } from '../types'
 
 const FORFAIT_TITLES: Record<ForfaitToBill['kind'], (n: string) => string> = {
@@ -30,9 +30,10 @@ const FORFAIT_TITLES: Record<ForfaitToBill['kind'], (n: string) => string> = {
   lab: (n) => `Examens de la demande ${n}`,
   stay: (n) => `Hospitalisation ${n}`,
   emergency: (n) => `Passage aux urgences ${n}`,
+  complement: (n) => `Complément après réorientation : ${n}`,
 }
 
-/** Acte proposé d'office : la consultation générale. */
+/** Acte proposé d'office quand la venue n'a pas de type : la consultation générale. */
 const DEFAULT_SERVICE_CODE = 'CONS-GEN'
 
 /**
@@ -78,6 +79,8 @@ interface FormProps {
   backTo: string
   /** Forfait du bloc ou d'accouchement : une seule ligne, fixe (ni ajout, ni retrait, ni quantité). */
   forfait?: ForfaitToBill
+  /** Type de la venue et son acte, proposé d'office. */
+  visitType?: { name: string; serviceId: string | null }
   /** Séjour, passage ou demande d'examens : relire quand la base dit que le total a changé (soin noté, examen non réalisé…). */
   onReload?: (kept: KeptEntry) => void
   /** Saisie gardée après cette relecture. */
@@ -94,10 +97,12 @@ interface KeptEntry {
   previousToPay: number
 }
 
-function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo, forfait, onReload, kept, reloadError }: FormProps) {
+function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nextName, catalog, methods, backTo, forfait, visitType, onReload, kept, reloadError }: FormProps) {
   const navigate = useNavigate()
   const pay = useInvoiceAndPay()
-  const defaultItem = catalog.find((c) => c.code === DEFAULT_SERVICE_CODE)
+  const defaultItem = visitType
+    ? catalog.find((c) => c.id === visitType.serviceId)
+    : catalog.find((c) => c.code === DEFAULT_SERVICE_CODE)
   const [lines, setLines] = useState<DraftLine[]>(
     forfait ? forfait.serviceIds.map((serviceId) => ({ serviceId, quantity: forfait.quantities?.[serviceId] ?? 1 })) : defaultItem ? [{ serviceId: defaultItem.id, quantity: 1 }] : [],
   )
@@ -122,7 +127,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
   const method = methods.find((m) => m.id === methodId)
   const isCash = method?.method_type === 'CASH'
   // Prix, taux et parts calculés par la base (tarif assuré si la carte est valide aujourd'hui).
-  const quote = useInvoiceQuote(patientId, facilityId, lines)
+  const quote = useInvoiceQuote(patientId, facilityId, lines, forfait?.kind === 'complement' ? forfait.id : undefined)
   const q = quote.data
   const quoteReady = q !== undefined && !quote.isPlaceholderData && !quote.isFetching && q.lines.length === lines.length
   const insured = q?.insurance ?? null
@@ -209,6 +214,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         imagingOrderId: forfait?.kind === 'imaging' ? forfait.id : undefined,
         stay: forfait?.stay ? { ...forfait.stay, admissionId: forfait.id } : undefined,
         emergency: forfait?.kind === 'emergency' ? { visitId: forfait.id, until: forfait.emergencyUntil } : undefined,
+        complementEncounterId: forfait?.kind === 'complement' ? forfait.id : undefined,
       })
       .then((r) => {
         forgetRequestId(storageKey)
@@ -246,6 +252,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
         imagingOrderId: forfait?.kind === 'imaging' ? forfait.id : undefined,
         stay: forfait?.stay ? { ...forfait.stay, admissionId: forfait.id } : undefined,
         emergency: forfait?.kind === 'emergency' ? { visitId: forfait.id, until: forfait.emergencyUntil } : undefined,
+        complementEncounterId: forfait?.kind === 'complement' ? forfait.id : undefined,
       })
       .then((r) => {
         forgetRequestId(waiverKey)
@@ -292,6 +299,11 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
             Patient assuré sans carte valide aujourd’hui : <strong>tarif non assuré appliqué</strong>. S’il a une nouvelle carte, l’accueil peut la saisir sur sa fiche.
           </p>
         ) : null}
+        {visitType && !forfait && !(visitType.serviceId && lines.some((l) => l.serviceId === visitType.serviceId)) && (
+          <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            Ce patient vient pour « {visitType.name} » : {visitType.serviceId && defaultItem ? 'cet acte n’est pas dans la facture.' : 'son acte n’est plus au catalogue des prix. Choisissez l’acte, et prévenez le directeur financier.'}
+          </p>
+        )}
         {lines.length === 0 ? (
           <p className="text-slate-600">Aucun acte : ajoutez-en un ci-dessous.</p>
         ) : (
@@ -486,6 +498,7 @@ function InvoiceForm({ userId, patientId, facilityId, encounterId, ticketId, nex
  * Forfait d'accouchement : ?patient=…&accouchement=… → le forfait du mode d'accouchement.
  * Examens : ?patient=…&examens=… → un acte par examen de la demande.
  * Séjour : ?patient=…&sejour=…(&partie=nuits|soins)(&jusqu=AAAA-MM-JJ) → ses nuits (jusqu'à cette date) et ses soins pas encore facturés.
+ * Complément : ?patient=…&complement=<venue>(&ticket=…) → l'écart de prix après une réorientation.
  * Urgences : ?patient=…&urgence=… → la consultation et les soins du passage pas encore facturés.
  */
 export function InvoiceNewPage() {
@@ -494,18 +507,19 @@ export function InvoiceNewPage() {
   const encounterId = params.get('venue') ?? undefined
   const ticketId = params.get('ticket') ?? undefined
   const nextName = params.get('suite')
-  const surgeryId = params.get('intervention') ?? ''
-  const deliveryId = surgeryId ? '' : (params.get('accouchement') ?? '')
-  const labOrderId = surgeryId || deliveryId ? '' : (params.get('examens') ?? '')
-  const imagingOrderId = surgeryId || deliveryId || labOrderId ? '' : (params.get('radiologie') ?? '')
-  const stayId = surgeryId || deliveryId || labOrderId || imagingOrderId ? '' : (params.get('sejour') ?? '')
+  const complementId = params.get('complement') ?? ''
+  const surgeryId = complementId ? '' : (params.get('intervention') ?? '')
+  const deliveryId = complementId || surgeryId ? '' : (params.get('accouchement') ?? '')
+  const labOrderId = complementId || surgeryId || deliveryId ? '' : (params.get('examens') ?? '')
+  const imagingOrderId = complementId || surgeryId || deliveryId || labOrderId ? '' : (params.get('radiologie') ?? '')
+  const stayId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId ? '' : (params.get('sejour') ?? '')
   const partParam = params.get('partie')
   const stayPart = partParam === 'nuits' ? 'nights' : partParam === 'soins' ? 'cares' : 'all'
   const stayUntil = params.get('jusqu') ?? undefined
-  const emergencyId = surgeryId || deliveryId || labOrderId || imagingOrderId || stayId ? '' : (params.get('urgence') ?? '')
+  const emergencyId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId || stayId ? '' : (params.get('urgence') ?? '')
   // Séjour ou passage : des soins peuvent s'ajouter pendant l'encaissement, la liste se relit.
   const liveId = stayId || emergencyId
-  const forfaitId = surgeryId || deliveryId || labOrderId || imagingOrderId || liveId
+  const forfaitId = complementId || surgeryId || deliveryId || labOrderId || imagingOrderId || liveId
   const { user } = useAuth()
   const session = useMyOpenSession(user?.userId ?? '')
   // Liste de l'établissement de la session de caisse (c'est là que la base facture).
@@ -516,14 +530,19 @@ export function InvoiceNewPage() {
   const imagingOrders = useImagingOrdersToBill(imagingOrderId ? sessionFacility : '')
   const stays = useStaysToBill(stayId ? sessionFacility : '')
   const emergencies = useEmergenciesToBill(emergencyId ? sessionFacility : '')
-  const toBill = surgeryId ? surgeries : deliveryId ? deliveries : stayId ? stays : emergencyId ? emergencies : imagingOrderId ? imagingOrders : labOrders
+  // Acte du type de venue (proposé d'office), ou complément dû après une réorientation.
+  const complementBilling = useVisitBilling(complementId)
+  const complementDue = complementBilling.data?.complement
+  const toBill = complementId ? complementBilling : surgeryId ? surgeries : deliveryId ? deliveries : stayId ? stays : emergencyId ? emergencies : imagingOrderId ? imagingOrders : labOrders
   const emergencyFound = emergencies.data?.find((t) => t.visit_id === emergencyId && t.patient_id === patientId)
   const stayFound = stays.data?.find((t) => t.admission_id === stayId && t.patient_id === patientId)
   const surgeryFound = surgeries.data?.find((t) => t.surgery_id === surgeryId && t.patient_id === patientId)
   const deliveryFound = deliveries.data?.find((t) => t.delivery_id === deliveryId && t.patient_id === patientId)
   const labFound = labOrders.data?.find((t) => t.lab_order_id === labOrderId && t.patient_id === patientId)
   const imagingFound = imagingOrders.data?.find((t) => t.imaging_order_id === imagingOrderId && t.patient_id === patientId)
-  const foundRow: ForfaitToBill | undefined = surgeryFound
+  const foundRow: ForfaitToBill | undefined = complementDue
+    ? { kind: 'complement', id: complementId, number: complementBilling.data?.visit_type_name ?? '', serviceIds: [complementDue.service_id] }
+    : surgeryFound
     ? { kind: 'surgery', id: surgeryFound.surgery_id, number: surgeryFound.surgery_number, serviceIds: surgeryFound.service_id ? [surgeryFound.service_id] : [] }
     : deliveryFound
       ? deliveryToForfait(deliveryFound)
@@ -540,7 +559,8 @@ export function InvoiceNewPage() {
   // Gardée une fois trouvée : la ligne ne disparaît pas de l'écran quand la liste est rafraîchie
   // (pendant l'encaissement) ; si un autre poste l'a facturée entre-temps, la base le dira.
   const [keptRow, setKeptRow] = useState<ForfaitToBill | undefined>(undefined)
-  if (foundRow && foundRow.id !== keptRow?.id) setKeptRow(foundRow)
+  // Complément : le patient a pu être réorienté de nouveau, vers un autre acte.
+  if (foundRow && (foundRow.id !== keptRow?.id || (foundRow.kind === 'complement' && foundRow.serviceIds[0] !== keptRow.serviceIds[0]))) setKeptRow(foundRow)
   // Séjour ou passage aux urgences : même règle, avec une relecture demandée par le caissier quand la base refuse un total dépassé.
   // « count » fait repartir le formulaire des lignes à jour ; « entry » lui rend ce qui était déjà saisi.
   const [keptStay, setKeptStay] = useState<StayToBill | undefined>(undefined)
@@ -587,14 +607,24 @@ export function InvoiceNewPage() {
   // Hors file (fiche patient) : la venue en cours du patient, comme le fait la base.
   // Forfait : jamais rattaché à une venue, donc pas de reprise d'une facture de venue.
   const openEncounter = useOpenEncounter(encounterId || forfaitId ? '' : patientId)
-  const lookupEncounter = forfaitId ? '' : (encounterId ?? openEncounter.data?.encounter.id ?? '')
+  // Le complément, lui, appartient à la venue.
+  const lookupEncounter = complementId ? complementId : forfaitId ? '' : (encounterId ?? openEncounter.data?.encounter.id ?? '')
   const openInvoice = useEncounterOpenInvoice(lookupEncounter)
-  const loadError = patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error ?? openEncounter.error
+  const visitBilling = useVisitBilling(forfaitId ? '' : lookupEncounter)
+  const loadError = (visitBilling.data ? null : visitBilling.error) ?? patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error ?? (openEncounter.data === undefined ? openEncounter.error : null)
     // Une relecture automatique ratée ne ferme pas un encaissement commencé.
     ?? (forfaitRow ? null : toBill.error)
   // Relue à l'ouverture de l'écran : une facture annulée entre-temps ne renvoie pas vers elle.
   if (openInvoice.data && openInvoice.isFetchedAfterMount) {
     return <Navigate to={invoiceDuePath(openInvoice.data, ticketId, nextName, backTo)} replace />
+  }
+
+  // Déjà payé puis réorienté : seulement la différence, d'où que vienne le caissier (fiche patient, facture annulée…).
+  if (!forfaitId && visitBilling.data?.complement) {
+    const next = new URLSearchParams(params)
+    next.set('patient', patientId)
+    next.set('complement', lookupEncounter)
+    return <Navigate to={`/caisse/facturer?${next.toString()}`} replace />
   }
 
   return (
@@ -606,7 +636,7 @@ export function InvoiceNewPage() {
       ) : loadError ? (
         <p role="alert" className="text-red-800">{loadError.message}</p>
       ) : patientQuery.isPending || session.isPending || catalog.isPending || methods.isPending || (!encounterId && !forfaitId && patientId !== '' && openEncounter.isPending)
-        || (lookupEncounter !== '' && !openInvoice.isFetchedAfterMount) || (forfaitId !== '' && session.data && toBill.isPending) ? (
+        || (lookupEncounter !== '' && !openInvoice.isFetchedAfterMount) || (!forfaitId && lookupEncounter !== '' && visitBilling.isPending) || (forfaitId !== '' && session.data && toBill.isPending) ? (
         <p className="text-slate-600">Chargement…</p>
       ) : !patient ? (
         <p className="text-slate-700">Ce patient est introuvable.</p>
@@ -616,7 +646,8 @@ export function InvoiceNewPage() {
         </p>
       ) : forfaitId && !forfaitRow ? (
         <p className="text-slate-700">
-          {surgeryId ? 'Cette intervention n’est plus à facturer (déjà facturée ou annulée).'
+          {complementId ? 'Il n’y a pas (ou plus) de complément à encaisser pour cette venue.'
+            : surgeryId ? 'Cette intervention n’est plus à facturer (déjà facturée ou annulée).'
             : deliveryId ? 'Cet accouchement n’est pas (ou plus) à facturer dans votre établissement.'
               : stayId ? 'Cette hospitalisation n’a rien à encaisser pour l’instant.'
               : emergencyId ? 'Ce passage aux urgences n’a rien à encaisser pour l’instant.'
@@ -629,6 +660,7 @@ export function InvoiceNewPage() {
             ? 'Un examen de cette demande n’est plus au catalogue des prix'
             : forfaitRow.kind === 'stay' ? 'Une nuit ou un soin de ce séjour n’a pas de prix au catalogue'
             : forfaitRow.kind === 'emergency' ? 'La consultation ou un soin de ce passage n’a pas de prix au catalogue'
+            : forfaitRow.kind === 'complement' ? 'Cette consultation n’est plus au catalogue des prix'
             : `Le forfait ${forfaitRow.kind === 'surgery' ? 'de cette intervention' : 'de cet accouchement'} n’est plus au catalogue des prix`} : prévenez le directeur financier.
         </p>
       ) : (
@@ -652,7 +684,7 @@ export function InvoiceNewPage() {
           )}
           <InvoiceForm
             // Un autre forfait (lien suivi sans quitter la page) : formulaire neuf, avec sa ligne et ses identifiants.
-            key={forfaitRow ? `${forfaitRow.kind}:${forfaitRow.id}:${stayPart}:${stayUntil ?? ''}:${reread.count}` : 'actes'}
+            key={forfaitRow ? `${forfaitRow.kind}:${forfaitRow.id}:${forfaitRow.kind === 'complement' ? forfaitRow.serviceIds[0] : ''}:${stayPart}:${stayUntil ?? ''}:${reread.count}` : 'actes'}
             onReload={liveId ? reloadLive : orderId ? reloadOrder : undefined}
             kept={reread.id === (liveId || orderId) ? reread.entry : null}
             reloadError={reread.error}
@@ -666,6 +698,7 @@ export function InvoiceNewPage() {
             methods={methods.data ?? []}
             backTo={backTo}
             forfait={forfaitRow}
+            visitType={visitBilling.data?.visit_type_name ? { name: visitBilling.data.visit_type_name, serviceId: visitBilling.data.service_id } : undefined}
           />
         </div>
       )}

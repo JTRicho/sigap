@@ -103,6 +103,9 @@ consultation et par jour) et dans l'export : séances à faire dans les traiteme
 | --- | --- | --- |
 | Venue (passage du jour) | `encounters` | numéro `VIS-AAAA-000001` + numéro du jour `daily_number` (« N° 7 », repart à 1 chaque jour) ; priorité `NORMAL` ou `URGENT` ; statut `OPEN`, `COMPLETED`, `CANCELLED` ; une seule venue en cours par patient |
 | File d'attente (poste) | `queues` | un poste du circuit (`VITALS`, `CASHIER`, `CONSULTATION`), dans l'ordre `step_order` ; `serve_permission` = permission métier pour servir ce poste |
+| Type de venue | `visit_types` | ce que le patient vient chercher (liste de l'accueil) : un acte du catalogue et les praticiens qui le reçoivent ; `kind` = type de rendez-vous correspondant |
+| Praticiens d'un type de venue | `visit_type_receivers` | un rôle ou une personne ; un médecin est appelé d'abord sur ses types (`queue_board.for_me`) |
+| Réorientation | `visit_type_changes` | changement de type d'une venue ; `price_gap` = complément à payer (> 0) ou trop payé (< 0), jamais montré aux soignants |
 | Ticket | `queue_tickets` | statut `WAITING` → `CALLED` → `IN_SERVICE` → `COMPLETED` (ou `CANCELLED`) ; un seul ticket actif par venue |
 
 Circuit du MVP : l'accueil ouvre la venue (`open_encounter`, `queue.manage`), puis constantes → caisse →

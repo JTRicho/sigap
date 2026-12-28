@@ -2891,14 +2891,14 @@ isOneToOne: false
                   ]
                 },"encounters": {
                   Row: {
-                    "arrival_date": string,"arrived_at": string,"cancel_reason": string | null,"closed_at": string | null,"created_at": string,"created_by": string | null,"daily_number": number,"encounter_number": string,"facility_id": string,"id": string,"organization_id": string,"patient_id": string,"priority": string,"reason": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                    "arrival_date": string,"arrived_at": string,"cancel_reason": string | null,"closed_at": string | null,"created_at": string,"created_by": string | null,"daily_number": number,"encounter_number": string,"facility_id": string,"id": string,"organization_id": string,"patient_id": string,"priority": string,"reason": string | null,"status": string,"updated_at": string,"updated_by": string | null,"visit_type_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "arrival_date": string,"arrived_at"?: string,"cancel_reason"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"daily_number": number,"encounter_number": string,"facility_id": string,"id"?: string,"organization_id": string,"patient_id": string,"priority"?: string,"reason"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "arrival_date": string,"arrived_at"?: string,"cancel_reason"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"daily_number": number,"encounter_number": string,"facility_id": string,"id"?: string,"organization_id": string,"patient_id": string,"priority"?: string,"reason"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"visit_type_id"?: string | null
                   }
                   Update: {
-                    "arrival_date"?: string,"arrived_at"?: string,"cancel_reason"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"daily_number"?: number,"encounter_number"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"patient_id"?: string,"priority"?: string,"reason"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "arrival_date"?: string,"arrived_at"?: string,"cancel_reason"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"daily_number"?: number,"encounter_number"?: string,"facility_id"?: string,"id"?: string,"organization_id"?: string,"patient_id"?: string,"priority"?: string,"reason"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"visit_type_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -2918,6 +2918,12 @@ isOneToOne: false
       columns: ["patient_id","organization_id"]
 isOneToOne: false
       referencedRelation: "patients"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "encounters_visit_type_same_org"
+      columns: ["visit_type_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "visit_types"
       referencedColumns: ["id","organization_id"]
     }
                   ]
@@ -8033,6 +8039,132 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"visit_type_changes": {
+                  Row: {
+                    "changed_at": string,"changed_by": string,"created_at": string,"created_by": string | null,"encounter_id": string,"facility_id": string,"from_type_id": string | null,"id": string,"invoice_id": string | null,"organization_id": string,"paid_amount": number,"patient_id": string,"price_gap": number,"service_catalog_id": string,"to_type_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "changed_at"?: string,"changed_by": string,"created_at"?: string,"created_by"?: string | null,"encounter_id": string,"facility_id": string,"from_type_id"?: string | null,"id"?: string,"invoice_id"?: string | null,"organization_id": string,"paid_amount"?: number,"patient_id": string,"price_gap"?: number,"service_catalog_id": string,"to_type_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "changed_at"?: string,"changed_by"?: string,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string,"facility_id"?: string,"from_type_id"?: string | null,"id"?: string,"invoice_id"?: string | null,"organization_id"?: string,"paid_amount"?: number,"patient_id"?: string,"price_gap"?: number,"service_catalog_id"?: string,"to_type_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "visit_type_changes_changed_by_fkey"
+      columns: ["changed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_type_changes_encounter"
+      columns: ["encounter_id","facility_id","patient_id"]
+isOneToOne: false
+      referencedRelation: "encounters"
+      referencedColumns: ["id","facility_id","patient_id"]
+    },{
+      foreignKeyName: "visit_type_changes_from_type_id_fkey"
+      columns: ["from_type_id"]
+isOneToOne: false
+      referencedRelation: "visit_types"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_type_changes_invoice_id_fkey"
+      columns: ["invoice_id"]
+isOneToOne: false
+      referencedRelation: "invoice_balances"
+      referencedColumns: ["invoice_id"]
+    },{
+      foreignKeyName: "visit_type_changes_invoice_id_fkey"
+      columns: ["invoice_id"]
+isOneToOne: false
+      referencedRelation: "invoices"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_type_changes_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_type_changes_service_catalog_id_fkey"
+      columns: ["service_catalog_id"]
+isOneToOne: false
+      referencedRelation: "service_catalog"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_type_changes_to_type_id_fkey"
+      columns: ["to_type_id"]
+isOneToOne: false
+      referencedRelation: "visit_types"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"visit_type_receivers": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"id": string,"organization_id": string,"practitioner_id": string | null,"role_id": string | null,"visit_type_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id": string,"practitioner_id"?: string | null,"role_id"?: string | null,"visit_type_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"organization_id"?: string,"practitioner_id"?: string | null,"role_id"?: string | null,"visit_type_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "visit_type_receivers_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_type_receivers_practitioner_id_fkey"
+      columns: ["practitioner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_type_receivers_role_id_fkey"
+      columns: ["role_id"]
+isOneToOne: false
+      referencedRelation: "roles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_type_receivers_type_same_org"
+      columns: ["visit_type_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "visit_types"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
+                },"visit_types": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"display_order": number,"id": string,"is_active": boolean,"kind": string,"name": string,"organization_id": string,"service_catalog_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"kind"?: string,"name": string,"organization_id": string,"service_catalog_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"display_order"?: number,"id"?: string,"is_active"?: boolean,"kind"?: string,"name"?: string,"organization_id"?: string,"service_catalog_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "visit_types_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "visit_types_service_same_org"
+      columns: ["service_catalog_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "service_catalog"
+      referencedColumns: ["id","organization_id"]
+    }
+                  ]
                 },"vital_signs": {
                   Row: {
                     "bmi": number | null,"created_at": string,"created_by": string | null,"diastolic_bp": number | null,"encounter_id": string | null,"facility_id": string,"heart_rate": number | null,"height": number | null,"id": string,"notes": string | null,"organization_id": string,"oxygen_saturation": number | null,"patient_id": string,"recorded_at": string,"recorded_by": string,"respiratory_rate": number | null,"status": string,"systolic_bp": number | null,"temperature": number | null,"updated_at": string,"updated_by": string | null,"weight": number | null
@@ -8755,6 +8887,9 @@ isOneToOne: false
 "bill_surgery":
 { Args: { "p_amount_received"?: number,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
                            },
+"bill_visit_complement":
+{ Args: { "p_amount_received"?: number,"p_complete_ticket_id"?: string,"p_encounter_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_payment_method_id": string,"p_reference"?: string,"p_request_id"?: string }; Returns: Json
+                           },
 "body_release_status":
 { Args: { "p_facility_id": string,"p_patient_id": string }; Returns: Json
                            },
@@ -9185,7 +9320,8 @@ isOneToOne: false
 "reason": string | null,
 "status": string,
 "updated_at": string,
-"updated_by": string | null
+"updated_by": string | null,
+"visit_type_id": string | null
             }
                           SetofOptions: {
         from: "*"
@@ -9823,6 +9959,9 @@ isOneToOne: false
       } },
 "change_leave_end":
 { Args: { "p_end": string,"p_expected_updated_at"?: string,"p_id": string,"p_reason": string }; Returns: undefined
+                           },
+"change_visit_type":
+{ Args: { "p_current_type_id": string,"p_encounter_id": string,"p_visit_type_id": string }; Returns: Json
                            },
 "check_in_appointment":
 { Args: { "p_appointment_id": string,"p_expected_updated_at": string }; Returns: {
@@ -12231,7 +12370,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "open_encounter":
-{ Args: { "p_facility_id": string,"p_first_queue_id"?: string,"p_patient_id": string,"p_priority"?: string,"p_reason"?: string }; Returns: {
+{ Args: { "p_facility_id": string,"p_first_queue_id"?: string,"p_patient_id": string,"p_priority"?: string,"p_reason"?: string,"p_visit_type_id"?: string }; Returns: {
               "arrival_date": string,
 "arrived_at": string,
 "cancel_reason": string | null,
@@ -12248,7 +12387,8 @@ isOneToOne: false
 "reason": string | null,
 "status": string,
 "updated_at": string,
-"updated_by": string | null
+"updated_by": string | null,
+"visit_type_id": string | null
             }
                           SetofOptions: {
         from: "*"
@@ -12926,11 +13066,14 @@ isOneToOne: false
                            },
 "queue_board":
 { Args: { "p_facility_id": string }; Returns: {
-              "appointment_at": string,"appointment_practitioner_id": string,"appointment_practitioner_name": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string
+              "appointment_at": string,"appointment_practitioner_id": string,"appointment_practitioner_name": string,"arrived_at": string,"birth_date": string,"birth_date_is_estimated": boolean,"called_at": string,"called_by": string,"called_by_name": string,"daily_number": number,"encounter_id": string,"encounter_number": string,"enqueued_at": string,"first_name": string,"for_me": boolean,"gender": string,"last_name": string,"no_show_count": number,"patient_id": string,"patient_number": string,"priority": string,"queue_id": string,"reason": string,"requeued_at": string,"started_at": string,"status": string,"ticket_id": string,"visit_type_id": string,"visit_type_name": string
             }[]
                            },
 "quote_invoice":
 { Args: { "p_facility_id": string,"p_items": Json,"p_patient_id": string }; Returns: Json
+                           },
+"quote_visit_complement":
+{ Args: { "p_encounter_id": string }; Returns: Json
                            },
 "receive_pharmacy_order":
 { Args: { "p_delivery_note_number"?: string,"p_invoice_number"?: string,"p_lines": Json,"p_notes"?: string,"p_order_id": string,"p_received_on"?: string,"p_submission_id"?: string }; Returns: {
@@ -14765,6 +14908,9 @@ isOneToOne: false
 "request_surgery_waiver":
 { Args: { "p_comment": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string,"p_surgery_id": string }; Returns: Json
                            },
+"request_visit_complement_waiver":
+{ Args: { "p_comment": string,"p_encounter_id": string,"p_expected_patient_amount"?: number,"p_expected_total"?: number,"p_reason_type": string,"p_request_id"?: string }; Returns: Json
+                           },
 "request_waiver_for_invoice":
 { Args: { "p_comment": string,"p_invoice_id": string,"p_reason_type": string }; Returns: {
               "amount": number | null,
@@ -15734,6 +15880,26 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "shift_types"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_visit_type":
+{ Args: { "p_display_order": number,"p_expected_updated_at"?: string,"p_id": string,"p_is_active": boolean,"p_kind": string,"p_name": string,"p_practitioner_ids": (string)[],"p_role_ids": (string)[],"p_service_catalog_id": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"display_order": number,
+"id": string,
+"is_active": boolean,
+"kind": string,
+"name": string,
+"organization_id": string,
+"service_catalog_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "visit_types"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -17772,6 +17938,27 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"visit_billing":
+{ Args: { "p_encounter_id": string }; Returns: Json
+                           },
+"visit_complements_to_bill":
+{ Args: { "p_facility_id": string }; Returns: {
+              "amount": number,"changed_at": string,"encounter_id": string,"encounter_number": string,"patient_id": string,"patient_name": string,"patient_number": string,"visit_type_name": string
+            }[]
+                           },
+"visit_overpayments":
+{ Args: { "p_facility_id": string }; Returns: {
+              "amount": number,"changed_at": string,"encounter_id": string,"encounter_number": string,"patient_id": string,"patient_name": string,"patient_number": string,"visit_type_name": string
+            }[]
+                           },
+"visit_type_candidates":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"visit_types_for_reception":
+{ Args: { "p_facility_id": string }; Returns: {
+              "kind": string,"name": string,"receivers": Json,"visit_type_id": string
+            }[]
+                           },
 "waiver_report":
 { Args: { "p_facility_id": string,"p_month"?: string }; Returns: Json
                            },

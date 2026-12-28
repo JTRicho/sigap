@@ -27,10 +27,13 @@ export const cashKeys = {
  * Devis de la facture en préparation (tarif assuré ou non, parts patient / assureur).
  * L'ancien devis reste affiché pendant le recalcul (isPlaceholderData).
  */
-export function useInvoiceQuote(patientId: string, facilityId: string, lines: DraftLine[]) {
+export function useInvoiceQuote(patientId: string, facilityId: string, lines: DraftLine[], complementEncounterId?: string) {
   return useQuery({
-    queryKey: cashKeys.quote(patientId, facilityId, lines),
-    queryFn: () => service.quoteInvoice(patientId, facilityId, lines),
+    queryKey: complementEncounterId
+      // Hors de la clé « cash » : une fois le complément payé, il n'y a plus de devis à relire.
+      ? (['visit-complement-quote', complementEncounterId, lines[0]?.serviceId] as const)
+      : cashKeys.quote(patientId, facilityId, lines),
+    queryFn: () => (complementEncounterId ? service.quoteVisitComplement(complementEncounterId) : service.quoteInvoice(patientId, facilityId, lines)),
     enabled: patientId !== '' && facilityId !== '' && lines.length > 0,
     placeholderData: keepPreviousData,
     // Toujours relu : la carte du patient ou un prix a pu changer depuis le dernier calcul.
@@ -67,6 +70,36 @@ export function useSessionPayments(sessionId: string, refetchInterval: number | 
 
 export function useCatalog() {
   return useQuery({ queryKey: cashKeys.catalog, queryFn: service.listCatalog })
+}
+
+/** Acte du type de venue et complément dû après une réorientation. */
+export function useVisitBilling(encounterId: string) {
+  return useQuery({
+    queryKey: ['billing', 'encounter', encounterId, 'visit'],
+    queryFn: () => service.getVisitBilling(encounterId),
+    enabled: encounterId !== '',
+    refetchInterval: 20_000,
+  })
+}
+
+/** Compléments à encaisser après une réorientation. */
+export function useVisitComplements(facilityId: string) {
+  return useQuery({
+    queryKey: ['cash', 'visit-complements', facilityId],
+    queryFn: () => service.listVisitComplements(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
+}
+
+/** Patients qui ont trop payé après une réorientation (directeur financier). */
+export function useVisitOverpayments(facilityId: string) {
+  return useQuery({
+    queryKey: ['cash', 'visit-overpayments', facilityId],
+    queryFn: () => service.listVisitOverpayments(facilityId),
+    enabled: facilityId !== '',
+    refetchInterval: 60_000,
+  })
 }
 
 /** Demandes d'examens à encaisser (urgentes d'abord). */
@@ -210,6 +243,7 @@ export function useInvoiceAndPay() {
         return Promise.all([
           queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
+          queryClient.invalidateQueries({ queryKey: ['visit-complement-quote'] }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'emergencies-to-bill'] }),
         ])
@@ -264,8 +298,9 @@ export function useEncounterOpenInvoice(encounterId: string, enabled = true) {
     queryKey: ['billing', 'encounter-open', encounterId],
     queryFn: () => service.getEncounterOpenInvoice(encounterId),
     enabled: enabled && encounterId !== '',
-    // Toujours relu : la facture a pu être réglée ou annulée à l'instant.
+    // Toujours relu : la facture a pu être réglée, dispensée ou annulée à l'instant, ailleurs.
     staleTime: 0,
+    refetchInterval: 20_000,
   })
 }
 
@@ -406,6 +441,7 @@ export function useRequestWaiver() {
         return Promise.all([
           queryClient.invalidateQueries({ queryKey: cashKeys.catalog }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
+          queryClient.invalidateQueries({ queryKey: ['visit-complement-quote'] }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] }),
           queryClient.invalidateQueries({ queryKey: ['cash', 'emergencies-to-bill'] }),
         ])

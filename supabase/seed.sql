@@ -1108,3 +1108,36 @@ from (values ('AMLO-5', '1 comprimé le matin', 'Hypertension', date '2012-05-01
 join public.patients p on p.last_name = 'ADJOVI' and p.first_name = 'Félicité'
 join public.medications m on m.organization_id = p.organization_id and m.code = v.code;
 
+
+-- -----------------------------------------------------------------------------
+-- Types de venue (liste de l'accueil), l'acte que chacun facture et qui le reçoit. Liste et prix
+-- PROVISOIRES et FICTIFS, en attendant la liste des prestations de Richo. Pas de pédiatre dans la
+-- démo : les généralistes reçoivent les enfants.
+-- -----------------------------------------------------------------------------
+insert into public.service_catalog (organization_id, code, name, category, unit_price, insured_price) values
+  ('00000000-0000-4000-8000-000000000001', 'CONS-PED',  'Consultation pédiatrique',   'CONSULTATION', 7000,  8000),
+  ('00000000-0000-4000-8000-000000000001', 'CONS-GYN',  'Consultation gynécologique', 'CONSULTATION', 10000, 12000),
+  ('00000000-0000-4000-8000-000000000001', 'CONS-CHIR', 'Consultation de chirurgie',  'CONSULTATION', 10000, 12000);
+insert into public.visit_types (organization_id, name, kind, service_catalog_id, display_order)
+select '00000000-0000-4000-8000-000000000001', v.name, v.kind, c.id, v.display_order
+from (values
+  ('Consultation générale',      'CONSULTATION', 'CONS-GEN',  10),
+  ('Consultation pédiatrique',   'CONSULTATION', 'CONS-PED',  20),
+  ('Consultation gynécologique', 'CONSULTATION', 'CONS-GYN',  30),
+  ('Consultation prénatale',     'ANTENATAL',    'CPN',       40),
+  ('Consultation de chirurgie',  'CONSULTATION', 'CONS-CHIR', 50),
+  ('Consultation de contrôle',   'FOLLOW_UP',    'CONS-CTL',  60)
+) as v (name, kind, code, display_order)
+join public.service_catalog c on c.organization_id = '00000000-0000-4000-8000-000000000001' and c.code = v.code;
+insert into public.visit_type_receivers (organization_id, visit_type_id, role_id)
+select t.organization_id, t.id, r.id
+from (values
+  ('Consultation générale',      array['MEDECIN_GENERALISTE', 'URGENTISTE']),
+  ('Consultation pédiatrique',   array['MEDECIN_GENERALISTE']),
+  ('Consultation gynécologique', array['GYNECOLOGUE']),
+  ('Consultation prénatale',     array['SAGE_FEMME', 'GYNECOLOGUE']),
+  ('Consultation de chirurgie',  array['CHIRURGIEN']),
+  ('Consultation de contrôle',   array['MEDECIN_GENERALISTE', 'URGENTISTE', 'CHIRURGIEN', 'GYNECOLOGUE', 'SAGE_FEMME'])
+) as v (name, roles)
+join public.visit_types t on t.organization_id = '00000000-0000-4000-8000-000000000001' and t.name = v.name
+join public.roles r on r.code = any (v.roles);

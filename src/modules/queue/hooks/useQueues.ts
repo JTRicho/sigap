@@ -6,6 +6,7 @@ export const queueKeys = {
   all: ['queue'] as const,
   queues: (facilityId: string) => ['queue', 'queues', facilityId] as const,
   board: (facilityId: string) => ['queue', 'board', facilityId] as const,
+  visitTypes: (facilityId: string) => ['queue', 'visit-types', facilityId] as const,
   openEncounters: ['queue', 'open-encounter'] as const,
   openEncounter: (patientId: string) => ['queue', 'open-encounter', patientId] as const,
 }
@@ -50,6 +51,16 @@ export function useQueueBoard(facilityId: string) {
   })
 }
 
+/** Types de venue et praticiens disponibles, relus à l'ouverture : une absence a pu être notée depuis. */
+export function useVisitTypes(facilityId: string) {
+  return useQuery({
+    queryKey: queueKeys.visitTypes(facilityId),
+    queryFn: () => service.listVisitTypes(facilityId),
+    enabled: facilityId !== '',
+    staleTime: 0,
+  })
+}
+
 export function useOpenEncounter(patientId: string) {
   return useQuery({
     queryKey: queueKeys.openEncounter(patientId),
@@ -82,6 +93,16 @@ export function useCancelEncounter() {
     mutationFn: ({ encounterId, reason }: { encounterId: string; reason: string }) =>
       service.cancelEncounter(encounterId, reason),
     onSettled: invalidate,
+  })
+}
+
+export function useChangeVisitType() {
+  const queryClient = useQueryClient()
+  const invalidate = useInvalidateQueue()
+  return useMutation({
+    mutationFn: service.changeVisitType,
+    onSettled: () =>
+      Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: ['cash', 'visit-complements'] })]),
   })
 }
 
