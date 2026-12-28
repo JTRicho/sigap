@@ -22,7 +22,7 @@ export function PastPrescriptions({ patientId, onRenew }: { patientId: string; o
           const date = p.prescription_date ? formatTimestampDate(p.prescription_date) : ''
           return (
             <li key={p.id} className="flex flex-wrap items-start justify-between gap-2 rounded-sm bg-slate-50 px-3 py-2 text-sm">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-60">
                 <p className="text-slate-700">{date}, {p.prescriberName ?? 'médecin inconnu'} <span className="font-mono text-xs">{p.prescription_number}</span></p>
                 <ul className="list-disc pl-5 text-slate-900">
                   {p.items.map((i) => (

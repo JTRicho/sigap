@@ -121,6 +121,7 @@ export interface ItemInput {
 
 /** Soin prévu, dans le formulaire. */
 export interface CareInput {
+  key: string
   what: CareWhat
   instructions: string
   /** Nombre de fois. */
@@ -151,7 +152,7 @@ export const newItem = (): ItemInput => ({
   key: nextKey(), medicationId: '', name: '', freeText: '', pending: '',
   dosage: '', frequency: '', route: '', duration: '', quantity: '', instructions: '',
 })
-export const EMPTY_CARE: CareInput = { what: NO_CARE, instructions: '', sessions: '1', interval: '', startsOn: '' }
+export const newCare = (): CareInput => ({ key: nextKey(), what: NO_CARE, instructions: '', sessions: '1', interval: '', startsOn: '' })
 
 /** Une alerte du contrôle de l'ordonnance (check_prescription). */
 export interface SafetyAlert {

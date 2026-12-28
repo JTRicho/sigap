@@ -58,7 +58,7 @@ export function ConsultationView({ detail }: { detail: ConsultationDetail }) {
         )}
       </Block>
       {detail.cares.length > 0 && (
-        <Block title="Plan de traitement : soins à faire">
+        <Block title="Plan de soins">
           <ol className="list-decimal pl-5">
             {detail.cares.map((x) => (
               <li key={x.id}>
