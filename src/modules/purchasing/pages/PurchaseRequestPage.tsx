@@ -101,7 +101,6 @@ export function PurchaseRequestPage() {
 function RequestScreen({ requestId }: { requestId: string }) {
   const { user } = useAuth()
   const canRequest = useCan('purchasing.request')
-  const pharmacist = useCan('pharmacy.manage_stock')
   const storekeeper = useCan('store.issue')
   const canOrder = useCan('purchasing.order')
   const canView = useCan('purchasing.view')
@@ -121,7 +120,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
   }
   const items = detail.data?.items ?? []
   const mine = r.requested_by === user?.userId
-  const team = r.kind === 'HEALTH' && (pharmacist || storekeeper) && canRequest
+  const team = r.kind === 'HEALTH' && storekeeper && canRequest
   const canEdit = EDITABLE_STATUSES.includes(r.status) && canRequest && (r.kind === 'HEALTH' ? team : mine)
   // Commandée : c'est aux achats de clore, plus au demandeur de retirer.
   const canCancel = OPEN_STATUSES.includes(r.status) && (mine || team) && items.every((i) => i.quantity_ordered === 0)
@@ -149,7 +148,7 @@ function RequestScreen({ requestId }: { requestId: string }) {
           <RequestStatusBadge status={r.status} mine={mine} />
           {r.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
           {progress && <span>La demande {progress}.</span>}
-          {r.status === 'APPROVED' && <span>{allOrdered ? 'Tout est commandé.' : 'Le responsable des achats peut passer la commande.'}</span>}
+          {r.status === 'APPROVED' && <span>{allOrdered ? 'Tout est commandé.' : 'Le responsable des achats peut préparer la commande.'}</span>}
         </div>
         {EDITABLE_STATUSES.includes(r.status) && (
           <p className="text-xs text-slate-600">
@@ -197,12 +196,12 @@ function RequestScreen({ requestId }: { requestId: string }) {
         {r.action === 'ADVISE' && <AdvicePanel request={r} />}
         {decides && <DecisionPanel request={r} own={mine} unfavorable={advice?.decision === 'UNFAVORABLE'} />}
 
-        {canClose && approvedByMe && !allOrdered && <p className="text-sm text-slate-700">Vous avez donné un avis ou un accord sur cette demande : une autre personne passera la commande.</p>}
+        {canClose && approvedByMe && !allOrdered && <p className="text-sm text-slate-700">Vous avez donné un avis ou un accord sur cette demande : une autre personne préparera la commande.</p>}
         {action === null && (canEdit || canCancel || canClose || (canPrice && r.status === 'SUBMITTED')) && (
           <div className="flex flex-wrap items-center gap-2">
             {canClose && !allOrdered && !approvedByMe && (
               <Link to={`/achats/demandes/${r.id}/commander`} className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white">
-                Passer une commande
+                Préparer une commande
               </Link>
             )}
             {canEdit && (

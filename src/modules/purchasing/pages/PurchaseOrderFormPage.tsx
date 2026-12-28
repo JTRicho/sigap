@@ -78,7 +78,7 @@ function OrderLine({ line, item, onChange }: {
   )
 }
 
-/** Passer commande à partir d'une demande validée : /achats/demandes/:requestId/commander. */
+/** Préparer le bon de commande à partir d'une demande validée : /achats/demandes/:requestId/commander. */
 export function PurchaseOrderFormPage() {
   const { requestId = '' } = useParams()
   const { user } = useAuth()
@@ -88,7 +88,7 @@ export function PurchaseOrderFormPage() {
   if (!opened && detail.isFetchedAfterMount && detail.isSuccess && !detail.isFetching) setOpened(detail.data)
   if (!opened) {
     return (
-      <PurchasingPage title="Achats : passer une commande">
+      <PurchasingPage title="Achats : préparer une commande">
         {detail.isError ? <ErrorText>{detail.error.message}</ErrorText> : <p className="text-slate-600">Chargement…</p>}
       </PurchasingPage>
     )
@@ -96,7 +96,7 @@ export function PurchaseOrderFormPage() {
   const r = opened.request
   const problem = r.status !== 'APPROVED' ? 'Seule une demande approuvée se commande.'
     : opened.approvals.some((a) => a.decision === 'APPROVED' && a.decided_by === user?.userId)
-      ? 'Vous avez donné un avis ou un accord sur cette demande : une autre personne doit passer la commande.'
+      ? 'Vous avez donné un avis ou un accord sur cette demande : une autre personne doit préparer la commande.'
       : opened.items.every((i) => i.quantity_left === 0) ? 'Tout a déjà été commandé.' : null
   if (problem) {
     return (
@@ -196,7 +196,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
   return (
     <PurchasingPage title={`Achats : commander la demande ${r.request_number}`}>
       {loading ? <p className="text-slate-600">Chargement…</p> : loadError ? <ErrorText>{loadError.message}</ErrorText> : (
-        <form noValidate aria-label="Passer une commande" className="max-w-5xl space-y-4" onChange={edited} onSubmit={(e) => { e.preventDefault(); send() }}>
+        <form noValidate aria-label="Préparer une commande" className="max-w-5xl space-y-4" onChange={edited} onSubmit={(e) => { e.preventDefault(); send() }}>
           <p className="text-sm">{r.reason}, demandé par {r.requested_by_name}{r.needed_by && `, souhaité pour le ${formatDate(r.needed_by)}`}.</p>
           <div className="grid items-end gap-3 sm:grid-cols-3">
             <SelectField label="Fournisseur" className="sm:col-span-2" value={supplierId} disabled={busy} placeholder="— choisir —"
@@ -246,7 +246,7 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
           {over && budget.data && (
             <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
               {committed > 0 && <>Avec les {formatFcfa(committed)} déjà commandés, le total de la demande monte à {formatFcfa(committed + total)}. </>}
-              Le montant accordé permet d’aller jusqu’à {formatFcfa(budget.data.authorized)} : cette commande devra être validée avant de partir chez le fournisseur.
+              Le montant accordé permet d’aller jusqu’à {formatFcfa(budget.data.authorized)} : le directeur devra accepter ce dépassement, puis le directeur financier signera.
             </p>
           )}
           {why && <p role="status" className="rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">{why} Écrivez votre raison ci-dessous.</p>}
@@ -254,9 +254,10 @@ function OrderForm({ detail }: { detail: RequestDetail }) {
             value={selectionReason} disabled={busy} onChange={(e) => setSelectionReason(e.target.value)} />
           <TextAreaField label="Message au fournisseur, imprimé sur le bon (facultatif)" rows={2} maxLength={500} className="max-w-2xl"
             value={notes} disabled={busy} onChange={(e) => setNotes(e.target.value)} />
+          {!over && <p className="text-xs text-slate-700">Le directeur financier signe le bon de commande avant qu’il parte chez le fournisseur.</p>}
           {message && <ErrorText>{message}{!error && uncertain && ' L’envoi est peut-être passé : réessayez sans rien changer, ou regardez d’abord les commandes de la demande.'}</ErrorText>}
           <div className="flex gap-2">
-            <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : over ? 'Envoyer la commande à valider' : 'Passer la commande'}</Button>
+            <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : over ? 'Envoyer au directeur' : 'Envoyer à la signature'}</Button>
             {!busy && <Link to={`/achats/demandes/${r.id}`} className="inline-flex items-center px-3 text-sm underline">Annuler</Link>}
           </div>
         </form>

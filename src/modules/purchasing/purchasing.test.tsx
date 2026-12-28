@@ -24,7 +24,7 @@ vi.mock('./services/purchasingService', async (importOriginal) => {
     ...original,
     listRequests: vi.fn(), getRequest: vi.fn(), listRelatedRequests: vi.fn(), submitRequest: vi.fn(), updateRequest: vi.fn(),
     priceRequest: vi.fn(), returnRequest: vi.fn(), cancelRequest: vi.fn(), closeRequest: vi.fn(), decideRequest: vi.fn(), listServices: vi.fn(), listHealthProducts: vi.fn(),
-    listPurchaseNeeds: vi.fn(), listStoreNeeds: vi.fn(), listLastPrices: vi.fn(), listMedicalAdvice: vi.fn(), adviseRequest: vi.fn(), getSettings: vi.fn(), saveSettings: vi.fn(), listSuppliers: vi.fn(), saveSupplier: vi.fn(), setPaymentDays: vi.fn(),
+    listStoreNeeds: vi.fn(), listLastPrices: vi.fn(), listMedicalAdvice: vi.fn(), adviseRequest: vi.fn(), getSettings: vi.fn(), saveSettings: vi.fn(), listSuppliers: vi.fn(), saveSupplier: vi.fn(), setPaymentDays: vi.fn(),
   }
 })
 vi.mock('./services/ordersService', async (importOriginal) => {
@@ -49,7 +49,7 @@ const service = vi.mocked(purchasingService)
 const pharmacy = vi.mocked(pharmacyService)
 
 const BASE = { roleLabels: [], facilityId: 'f1', facilityName: 'Clinique Sainte Léonie — Cotonou' }
-const ACCUEIL: UserContext = { ...BASE, userId: 'u-acc', displayName: 'Awa', permissions: ['purchasing.request', 'purchasing.receive'] }
+const ACCUEIL: UserContext = { ...BASE, userId: 'u-acc', displayName: 'Awa', permissions: ['purchasing.request'] }
 const FINANCES: UserContext = { ...BASE, userId: 'u-fin', displayName: 'Paul', permissions: ['purchasing.view', 'purchasing.approve'] }
 const DIRECTEUR: UserContext = {
   ...BASE, userId: 'u-dir', displayName: 'Directrice',
@@ -140,7 +140,6 @@ beforeEach(() => {
     { id: 'p-para', name: 'Paracétamol 500 mg', code: 'PARA-500', dispensing_unit: 'comprimé', purchase_unit: 'boîte', units_per_purchase_unit: 100 },
     { id: 'p-sro', name: 'Sels de réhydratation', code: 'SRO', dispensing_unit: 'sachet', purchase_unit: null, units_per_purchase_unit: 1 },
   ])
-  service.listPurchaseNeeds.mockResolvedValue([])
   service.listStoreNeeds.mockResolvedValue([])
   service.listLastPrices.mockResolvedValue([])
   service.adviseRequest.mockResolvedValue()
@@ -163,9 +162,9 @@ describe('règles de validation', () => {
     expect(progressText(request({ status: 'TO_PRICE', missing: ['MEDICAL', 'DIRECTION'] }))).toMatch(/prix .* et l’avis du médecin-chef/)
     expect(progressText(request({ status: 'APPROVED', missing: [] }))).toBeNull()
   })
-  it('une commande qui dépasse attend deux accords, puis celui qui manque', () => {
-    expect(orderAwaitingText({ missing: ['FINANCE', 'DIRECTION'] })).toBe('l’accord du directeur financier et celui du directeur')
-    expect(orderAwaitingText({ missing: ['FINANCE'] })).toBe('l’accord du directeur financier')
+  it('une commande qui dépasse attend le directeur, puis la signature', () => {
+    expect(orderAwaitingText({ status: 'TO_APPROVE' })).toBe('l’accord du directeur, puis la signature du directeur financier')
+    expect(orderAwaitingText({ status: 'TO_SIGN' })).toBe('la signature du directeur financier')
   })
   it('refuse les décimales au lieu de les multiplier', () => {
     expect(parseWhole('1500,50')).toBeNull()
@@ -368,24 +367,6 @@ describe('demandes d’achat', () => {
     ])
   })
 
-  it('le pharmacien reprend les produits sous le minimum', async () => {
-    loginAs(PHARMACIEN)
-    service.listPurchaseNeeds.mockResolvedValue([
-      { product_id: 'p-para', name: 'Paracétamol 500 mg', unit_label: 'boîte', quantity_available: 20, minimum_stock: 500, quantity_expected: 0,
-        suggested_quantity: 10, last_unit_cost: 1500 },
-    ])
-    renderAt('/achats/demandes/nouvelle?type=sante')
-    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter cet article' }))
-    // Le produit proposé arrive replié, avec sa quantité, sans prix.
-    expect(screen.queryByRole('group', { name: 'Article 1' })).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Articles demandés' })).toHaveTextContent(/10 × boîte, soit 1 000 × comprimé/)
-    expect(screen.queryByText(/FCFA/)).not.toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Pourquoi cette demande'), 'Stock bas')
-    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande' }))
-    await waitFor(() => expect(service.submitRequest).toHaveBeenCalled())
-    expect(service.submitRequest.mock.calls[0][0]).toMatchObject({ kind: 'HEALTH', medical: true, lines: [{ productId: 'p-para', quantity: 10 }] })
-  })
-
   it('le magasinier part des articles au seuil critique, catégorie par catégorie', async () => {
     loginAs(MAGASINIER)
     const need = { stock_unit: 'ramette', units_per_unit: 5, maximum_level: null, quantity_expected: 0 }
@@ -418,12 +399,13 @@ describe('demandes d’achat', () => {
     expect(screen.getByText(/Le médecin-chef donnera ensuite son avis/)).toBeInTheDocument()
   })
 
-  it('les produits de santé sont réservés au pharmacien', async () => {
-    loginAs(ACCUEIL)
-    renderAt('/demandes/nouvelle?type=sante')
+  it('le pharmacien demande ses produits au magasin, il ne les achète plus', async () => {
+    loginAs({ ...PHARMACIEN, permissions: [...PHARMACIEN.permissions, 'store.request'] })
+    const router = renderAt('/achats/demandes/nouvelle?type=sante')
     const type = await screen.findByLabelText('Type de demande')
-    expect(within(type).queryByRole('option', { name: /Produits de santé/ })).not.toBeInTheDocument()
-    expect(await screen.findByLabelText('Article demandé')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?type=reassort')
+    expect(type).toHaveValue('reassort')
+    expect(within(type).queryByRole('option', { name: /Achat de produits de santé/ })).not.toBeInTheDocument()
   })
 
   it('modifie sur la version lue et garde la saisie après un conflit', async () => {
@@ -443,8 +425,8 @@ describe('demandes d’achat', () => {
   })
 
   it('changer de produit efface la quantité de l’ancien', async () => {
-    loginAs(PHARMACIEN)
-    renderAt('/achats/demandes/nouvelle?type=sante')
+    loginAs(MAGASINIER)
+    renderAt('/demandes/nouvelle?type=achat-medical')
     const line = await screen.findByRole('group', { name: 'Article 1' })
     await userEvent.selectOptions(within(line).getByLabelText('Produit'), 'p-para')
     await userEvent.type(within(line).getByLabelText('Quantité (boîte)'), '10')

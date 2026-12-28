@@ -418,21 +418,6 @@ export async function recordReceipt(input: ReceiptInput): Promise<ReceiptRow> {
   return data
 }
 
-/** Livraison d'un bon de commande : fournisseur et numéro viennent de la commande, et son prix si le coût est laissé vide. */
-export async function receiveOrder(orderId: string, input: Omit<ReceiptInput, 'facilityId' | 'supplierId' | 'orderReference'>): Promise<ReceiptRow> {
-  const { data, error } = await getSupabase().rpc('receive_pharmacy_order', {
-    p_order_id: orderId,
-    p_lines: toReceiptLines(input.lines),
-    p_invoice_number: opt(input.invoiceNumber),
-    p_delivery_note_number: opt(input.deliveryNoteNumber),
-    p_received_on: input.receivedOn,
-    p_notes: opt(input.notes),
-    p_submission_id: input.requestId,
-  })
-  if (error) throw toServiceError(error)
-  return data
-}
-
 export async function cancelReceipt(input: { receiptId: string; reason: string }): Promise<void> {
   const { error } = await getSupabase().rpc('cancel_pharmacy_receipt', { p_receipt_id: input.receiptId, p_reason: input.reason })
   if (error) throw toServiceError(error)

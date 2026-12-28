@@ -1,4 +1,4 @@
-import type { DeliveryLine, PurchaseKind, PurchaseOrder, Quote, SupplierRow } from '../types'
+import type { PurchaseKind, PurchaseOrder, Quote, SupplierRow } from '../types'
 import { formatFcfa, formatNumber } from './purchasingDisplay'
 import { parseWhole } from './purchasingChecks'
 
@@ -119,6 +119,16 @@ export function isPrintable(o: Pick<PurchaseOrder, 'status' | 'issued_at'>): boo
   return ['ISSUED', 'CLOSED'].includes(o.status) || (o.status === 'CANCELLED' && o.issued_at !== null)
 }
 
+/** La personne connectée doit-elle accepter ou signer cette commande ? */
+export function awaitsMe(o: Pick<PurchaseOrder, 'can_decide' | 'can_sign'>): boolean {
+  return o.can_decide || o.can_sign
+}
+
+/** Pas encore partie chez le fournisseur : elle attend un accord ou la signature. */
+export function isPending(o: Pick<PurchaseOrder, 'status'>): boolean {
+  return o.status === 'TO_APPROVE' || o.status === 'TO_SIGN'
+}
+
 /** La commande attend-elle encore des articles ? */
 export function awaitsDelivery(o: Pick<PurchaseOrder, 'status' | 'delivery' | 'correctable'>): boolean {
   return (o.status === 'ISSUED' || (o.status === 'CLOSED' && o.correctable)) && o.delivery !== 'COMPLETE'
@@ -128,31 +138,7 @@ export function isLate(o: Pick<PurchaseOrder, 'status' | 'delivery' | 'correctab
   return o.status === 'ISSUED' && awaitsDelivery(o) && o.expected_on !== null && o.expected_on < today
 }
 
-/** Ligne de livraison telle que saisie. */
-export interface ReceivedLineDraft {
-  received: string
-  rejected: string
-  rejectReason: string
-}
-
-export function checkReceivedLines(items: DeliveryLine[], drafts: Record<string, ReceivedLineDraft>): string | null {
-  let any = false
-  for (const i of items) {
-    const d = drafts[i.order_item_id]
-    if (!d) continue
-    const received = d.received.trim() ? parseWhole(d.received) : 0
-    const rejected = d.rejected.trim() ? parseWhole(d.rejected) : 0
-    if (received == null || rejected == null || rejected > 1_000_000) return `${i.description} : les quantités sont des nombres entiers, sans virgule ni point.`
-    if (received > i.quantity_left) {
-      return `${i.description} : il reste ${i.quantity_left} × ${i.unit_label} à recevoir. Ce qui est livré en trop n’est pas à noter : rendez-le ou prévenez le responsable des achats.`
-    }
-    if (rejected > 0 && !d.rejectReason.trim()) return `${i.description} : indiquez pourquoi des articles sont refusés.`
-    if (received + rejected > 0) any = true
-  }
-  return any ? null : 'Indiquez ce qui a été livré.'
-}
-
-/** « 3 » ou « 3 et 20 unités » : la pharmacie reçoit parfois des boîtes entamées. */
+/** « 3 » ou « 3 et 20 unités » : on reçoit parfois des boîtes entamées. */
 export function inPurchaseUnits(units: number, perUnit: number): string {
   const whole = Math.floor(units / perUnit)
   const rest = units % perUnit

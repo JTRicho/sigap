@@ -234,7 +234,7 @@ export const APP_MODULES: AppModule[] = [
     path: '/demandes',
     color: 'purchasing',
     icon: 'edit',
-    anyOf: ['store.request', 'pharmacy.request', 'purchasing.request', 'purchasing.receive'],
+    anyOf: ['store.request', 'pharmacy.request', 'purchasing.request'],
     description: 'Fournitures, consommables, matériels et équipements dont votre service a besoin.',
   },
   {

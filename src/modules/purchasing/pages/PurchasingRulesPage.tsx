@@ -65,7 +65,11 @@ export function PurchasingRulesPage() {
               </div>
               <div>
                 <dt className="font-semibold">Dépassement toléré : {s.orderTolerancePercent} %</dt>
-                <dd>Si la commande dépasse le montant approuvé de plus que cela, il faut un nouvel accord : celui du directeur financier et celui du directeur.</dd>
+                <dd>Si la commande dépasse le montant approuvé de plus que cela, le directeur doit accepter ce dépassement.</dd>
+              </div>
+              <div>
+                <dt className="font-semibold">Tout bon de commande est signé par le directeur financier</dt>
+                <dd>Le responsable des achats le prépare. Il ne part chez le fournisseur qu’une fois signé, et celui qui l’a préparé ne reçoit pas la livraison.</dd>
               </div>
               <div>
                 <dt className="font-semibold">{s.quotesRequired} devis à comparer à partir de {formatFcfa(s.highValueThreshold)}</dt>

@@ -3,7 +3,7 @@ import { useAuth } from '@/core/auth/useAuth'
 
 const LINKS = [
   { to: '/demandes', label: 'Mes demandes', anyOf: ['store.request', 'pharmacy.request', 'purchasing.request'] },
-  { to: '/achats/livraisons', label: 'Livraisons', anyOf: ['purchasing.request', 'purchasing.receive'] },
+  { to: '/achats/livraisons', label: 'Livraisons', anyOf: ['purchasing.request'] },
 ]
 
 /** Onglets de qui fait des demandes sans tenir ni la pharmacie ni les achats. */

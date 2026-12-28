@@ -329,20 +329,21 @@ Demande (DA) → validation → devis → commande (BC) → réception → factu
 | `set_purchasing_settings(seuil, tolérance, devis)` | règles des achats (`purchasing.manage_settings`, directeur) ; le seuil est figé sur chaque demande à sa soumission |
 | `save_general_supplier(...)`, `set_supplier_payment_days(...)` | fournisseurs hors pharmacie, délais de paiement (`purchasing.manage_suppliers`) |
 | `add_health_supplier(id)` | le pharmacien prend un de ces fournisseurs dans sa liste, à agréer |
-| `submit_` / `update_` / `cancel_purchase_request` | le demandeur (`purchasing.request`) ; produits de santé : le pharmacien seulement |
+| `submit_` / `update_` / `cancel_purchase_request` | le demandeur (`purchasing.request`) ; produits de santé : le magasinier seulement |
 | `decide_purchase_request(id, décision, motif, version)` | `APPROVED`, `REFUSED`, `CHANGES_REQUESTED` ; finances ou direction, les deux à partir du seuil |
 | `purchase_missing_approvals(ids)` | lecture : accords encore attendus (finances, direction) par demande, pour les écrans |
 | `purchase_order_follow_up(ids)` | lecture : par commande, accords attendus, droit de décider, livraison (rien, en partie, tout), réception à ressaisir |
 | `purchase_open_orders(établissement, nature)` | lecture : commandes encore à valider, à livrer ou à ressaisir |
 | `purchase_request_budget(id)` | lecture : montant déjà commandé et montant autorisé sans nouvelle validation (`purchasing.view`) |
-| `purchase_recent_receipts(établissement, depuis)` | lecture : livraisons hors pharmacie déjà notées, sans les prix |
+| `purchase_recent_receipts(établissement, depuis)` | lecture : matériel et refus déjà notés, sans les prix |
 | `record_` / `withdraw_purchase_quote` | devis, dès que la demande est soumise ; un nouveau remplace l'ancien (`purchasing.order`) |
-| `create_purchase_order(...)` | prix hors taxes et taux par ligne, total affiché obligatoire ; `TO_APPROVE` si le montant validé est dépassé de plus que la tolérance |
+| `create_purchase_order(...)` | prix hors taxes et taux par ligne, total affiché obligatoire ; prépare le bon : `TO_SIGN`, ou `TO_APPROVE` d'abord si le montant validé est dépassé de plus que la tolérance |
 | `decide_purchase_order(...)`, `end_` / `reopen_purchase_order(id, motif)` | valider le dépassement ; annuler (rien reçu) ou solder (reçue en partie) ; rouvrir une commande soldée trop tôt |
-| `receive_purchase_order(...)`, `cancel_purchase_receipt(...)` | livraisons hors pharmacie (demandeur ou `purchasing.receive`) |
-| `receive_pharmacy_order(...)` | livraison à la pharmacie : entrée en stock et lien avec la commande (`pharmacy.receive`) |
+| `cancel_purchase_receipt(...)` | annuler un bon de matériel ou de refus, dans les 7 jours (`store.receive`) |
+| `sign_purchase_order(id, SIGNED/REFUSED, motif, version)` | signature du directeur financier (`purchasing.sign_order`), avant tout envoi ; ni celui qui a préparé la commande ou indiqué les prix, ni celui qui a accepté le dépassement |
+| `receive_store_order(...)`, `store_deliveries(site)` | livraison d'une commande au magasin (`store.receive`) : ce qui est tenu en stock y entre avec ses lots, le reste est compté ; livraisons attendues, sans les prix |
 | `close_purchase_request(id, motif)` | le reste ne sera pas commandé |
-| `purchase_request_progress`, `purchase_order_progress`, `purchase_deliveries(site)`, `pharmacy_purchase_needs(site)` | lecture : reste à commander, reste à recevoir, livraisons attendues (sans prix), produits sous le minimum |
+| `purchase_request_progress`, `purchase_order_progress`, `purchase_deliveries(site)`, `store_purchase_needs(site)`, `pharmacy_store_needs(site)` | lecture : reste à commander, reste à recevoir, livraisons attendues (sans prix), articles sous le seuil critique du magasin, produits sous le minimum de la pharmacie |
 | `record_supplier_invoice(...)` | facture d'un fournisseur, avec ou sans commande ; le total imprimé fait foi à 10 FCFA près ; prix hors taxes ou taxes comprises (`p_prices_include_tax`), remise ou acompte à déduire (`p_deduction`), facture corrigée (`p_replaces_id`) (`purchasing.record_invoice`, comptable) |
 | `decide_supplier_invoice(id, décision, motif, version, écarts lus)` | « bon à payer » ou refus (`purchasing.approve_invoice`, jamais celui qui a saisi) ; la direction aussi à partir du seuil, sans commande ou au-delà d'elle ; un écart oblige à écrire une raison |
 | `cancel_supplier_invoice(id, motif)` | le comptable tant qu'elle attend, le directeur financier après le bon à payer |

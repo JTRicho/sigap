@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(45);
+select plan(48);
 
 -- 2 accueil · 4 caissier · 5 médecin · 9 DF · 11 comptable · 12 directeur · 15 pharmacien · 16 infirmier · 20 acheteur
 create function pg_temp.login(p_n int) returns void language sql as $$
@@ -80,29 +80,46 @@ begin
   return pg_temp.decide(12, p_reason);
 end;
 $$;
+-- Signature du directeur financier ; rend la main à qui l'avait.
+create function pg_temp.sign(p_notes text, p_n int default 9, p_decision text default 'SIGNED', p_why text default null)
+returns text language plpgsql as $$
+declare v_me text := current_setting('request.jwt.claims', true); v_status text;
+begin
+  perform pg_temp.login(p_n);
+  v_status := (public.sign_purchase_order((pg_temp.bc(p_notes)).id, p_decision, p_why, (pg_temp.bc(p_notes)).updated_at)).status;
+  perform set_config('request.jwt.claims', v_me, true);
+  return v_status;
+end;
+$$;
+-- Commande, signée si elle tient dans le montant approuvé.
 create function pg_temp.buy(p_reason text, p_notes text, p_qty int, p_price int, p_sup text default 'Papeterie',
                             p_why text default null, p_rate numeric default 0, p_total bigint default null)
-returns text language sql as $$
-  select (public.create_purchase_order((pg_temp.da(p_reason)).id, pg_temp.sup(p_sup),
+returns text language plpgsql as $$
+declare v_status text;
+begin
+  v_status := (public.create_purchase_order((pg_temp.da(p_reason)).id, pg_temp.sup(p_sup),
     jsonb_build_array(jsonb_build_object('request_item_id', pg_temp.dai(p_reason), 'quantity', p_qty, 'unit_price', p_price,
                                          'tax_rate', p_rate)),
-    coalesce(p_total, p_qty::bigint * p_price + round(p_qty::numeric * p_price * p_rate / 100)::bigint), null, p_why, p_notes)).status
+    coalesce(p_total, p_qty::bigint * p_price + round(p_qty::numeric * p_price * p_rate / 100)::bigint), null, p_why, p_notes)).status;
+  return case when v_status = 'TO_SIGN' then pg_temp.sign(p_notes) else v_status end;
+end;
 $$;
-create function pg_temp.get(p_notes text, p_qty int, p_rejected int default 0, p_why text default null)
-returns public.purchase_receipts language sql as $$
-  select public.receive_purchase_order((pg_temp.bc(p_notes)).id,
-    jsonb_build_array(jsonb_build_object('order_item_id', pg_temp.bci(p_notes), 'quantity_received', p_qty,
-                                         'quantity_rejected', p_rejected, 'reject_reason', p_why)))
+create function pg_temp.get(p_notes text, p_qty int, p_rejected int default 0, p_why text default null, p_n int default 22)
+returns public.purchase_receipts language plpgsql as $$
+declare v_me text := current_setting('request.jwt.claims', true); v_id uuid; v_row public.purchase_receipts;
+begin
+  -- Le magasinier note la livraison ; rend la main à qui l'avait.
+  perform pg_temp.login(p_n);
+  select x.receipt_id into v_id from public.receive_store_order((pg_temp.bc(p_notes)).id,
+    jsonb_build_array(jsonb_build_object('order_item_id', pg_temp.bci(p_notes), 'packs', p_qty,
+                                         'quantity_rejected', p_rejected, 'reject_reason', p_why))) x;
+  select r.* into v_row from public.purchase_receipts r where r.id = v_id;
+  perform set_config('request.jwt.claims', v_me, true);
+  return v_row;
+end;
 $$;
-create function pg_temp.pharma(p_notes text, p_code text, p_packs int, p_cost jsonb default 'null', p_key uuid default null)
-returns public.pharmacy_receipts language sql as $$
-  select public.receive_pharmacy_order((pg_temp.bc(p_notes)).id,
-    jsonb_build_array(jsonb_build_object('product_id', pg_temp.prod(p_code), 'batch_number', p_notes || p_code,
-      'expiry_date', (current_date + 700)::text, 'packs', p_packs, 'pack_cost', p_cost)), 'FA-1', null, null, null, p_key)
-$$;
-
 create function pg_temp.follow(p_notes text) returns text language sql as $$
-  select array_to_string(f.missing, '+') || '|' || f.can_decide || '|' || f.delivery || '|' || f.correctable
+  select array_to_string(f.missing, '+') || '|' || f.can_decide || '|' || f.can_sign || '|' || f.delivery || '|' || f.correctable
   from public.purchase_order_follow_up(array[(pg_temp.bc(p_notes)).id]) f
 $$;
 create function pg_temp.decide_order(p_n int, p_notes text, p_decision text default 'APPROVED') returns text language plpgsql as $$
@@ -131,21 +148,26 @@ select pg_temp.login(20);
 select is((select committed_amount || '/' || authorized_amount from purchase_request_budget((pg_temp.da('bancs')).id)), '0/440000',
           'budget : rien commandé, montant validé et tolérance');
 select is(pg_temp.buy('bancs', 'BC-A', 4, 40000), 'ISSUED', 'première commande');
-select is(pg_temp.follow('BC-A'), '|false|NONE|false', 'commande passée : rien à décider, rien reçu');
+select is(pg_temp.follow('BC-A'), '|false|false|NONE|false', 'commande passée : rien à décider, rien reçu');
 select is(pg_temp.buy('bancs', 'BC-B', 6, 60000, p_why => 'Seul disponible'), 'TO_APPROVE', 'la suite dépasse');
 select is((select committed_amount::int from purchase_request_budget((pg_temp.da('bancs')).id)), 520000, 'les deux comptent');
-select is(pg_temp.follow('BC-B'), 'FINANCE+DIRECTION|false|NONE|false', 'deux accords attendus, l''acheteur ne décide pas');
+select is(pg_temp.follow('BC-B'), 'DIRECTION|false|false|NONE|false', 'accord du directeur attendu, l''acheteur ne décide pas');
 select pg_temp.login(9);
-select is(pg_temp.follow('BC-B'), 'FINANCE+DIRECTION|true|NONE|false', 'le directeur financier peut décider');
-select is(pg_temp.decide_order(9, 'BC-B'), 'TO_APPROVE', 'premier accord');
-select is(pg_temp.follow('BC-B'), 'DIRECTION|false|NONE|false', 'il ne décide pas deux fois');
+select is(pg_temp.follow('BC-B'), 'DIRECTION|false|false|NONE|false', 'le directeur financier ne signe pas encore');
+select throws_ok($$select pg_temp.decide_order(9, 'BC-B')$$, '42501', null, 'ni n''accepte le dépassement');
 select pg_temp.login(2);
-select is(pg_temp.follow('BC-B'), 'DIRECTION|false|NONE|false', 'le demandeur suit sa commande sans décider');
+select is(pg_temp.follow('BC-B'), 'DIRECTION|false|false|NONE|false', 'le demandeur suit sa commande sans décider');
 select pg_temp.login(11);
-select is(pg_temp.follow('BC-B'), 'DIRECTION|false|NONE|false', 'le comptable lit');
+select is(pg_temp.follow('BC-B'), 'DIRECTION|false|false|NONE|false', 'le comptable lit');
 select pg_temp.login(12);
-select is(pg_temp.follow('BC-B'), 'DIRECTION|true|NONE|false', 'au directeur');
-select is(pg_temp.decide_order(12, 'BC-B'), 'ISSUED', 'second accord : commande passée');
+select is(pg_temp.follow('BC-B'), 'DIRECTION|true|false|NONE|false', 'au directeur');
+select is(pg_temp.decide_order(12, 'BC-B'), 'TO_SIGN', 'dépassement accepté : à signer');
+select is(pg_temp.follow('BC-B'), '|false|false|NONE|false', 'le directeur ne signe pas');
+select pg_temp.login(9);
+select is(pg_temp.follow('BC-B'), '|false|true|NONE|false', 'le directeur financier signe');
+select is((select count(*)::int from purchase_open_orders(pg_temp.fac()) x where x = (pg_temp.bc('BC-B')).id), 1, 'à signer : commande en cours');
+select pg_temp.sign('BC-B');
+select is(pg_temp.follow('BC-B'), '|false|false|NONE|false', 'signée : plus rien à décider');
 select is((select authorized_amount::int from purchase_request_budget((pg_temp.da('bancs')).id)), 520000, 'le dépassement accepté devient le plafond');
 select pg_temp.login(5);
 select is((select count(*)::int from purchase_order_follow_up(array[(pg_temp.bc('BC-B')).id])), 0, 'un médecin étranger à la demande ne voit rien');
@@ -158,15 +180,15 @@ select pg_temp.pass('fauteuil');
 select pg_temp.login(20);
 select is(pg_temp.buy('fauteuil', 'BC-D', 1, 200000), 'TO_APPROVE', 'dépassement sur la demande du directeur');
 select pg_temp.login(12);
-select is(pg_temp.follow('BC-D'), 'FINANCE+DIRECTION|true|NONE|false', 'les deux, quel que soit le montant');
+select is(pg_temp.follow('BC-D'), 'DIRECTION|true|false|NONE|false', 'son accord, même sur sa demande');
 select pg_temp.login(20);
 select pg_temp.ask(12, 'groupe', 1, 400000);
 select pg_temp.pass('groupe');
 select pg_temp.login(20);
 select pg_temp.buy('groupe', 'BC-G', 1, 700000, p_why => 'Seul modèle');
 select pg_temp.login(12);
-select is(pg_temp.follow('BC-G'), 'FINANCE+DIRECTION|true|NONE|false', 'il donne l''accord de la direction');
-select is(pg_temp.decide_order(12, 'BC-G'), 'TO_APPROVE', 'la base dit pareil');
+select is(pg_temp.follow('BC-G'), 'DIRECTION|true|false|NONE|false', 'il donne l''accord de la direction');
+select is(pg_temp.decide_order(12, 'BC-G'), 'TO_SIGN', 'la base dit pareil');
 
 -- ---------------------------------------------------------------- budget : lecture
 select pg_temp.login(2);
@@ -178,14 +200,14 @@ select pg_temp.ask(16, 'lampes', 5, 1000);
 select pg_temp.pass('lampes');
 select pg_temp.login(20);
 select pg_temp.buy('lampes', 'BC-L', 5, 1000);
-select pg_temp.login(2);
-select isnt((pg_temp.get('BC-L', 3, 1, 'Cassée')).id, null, 'l''accueil reçoit pour l''infirmier');
+select pg_temp.login(22);
+select isnt((pg_temp.get('BC-L', 3, 1, 'Cassée')).id, null, 'le magasinier reçoit pour l''infirmier');
 select is((select (lines -> 0 ->> 'description') || ' ' || (lines -> 0 ->> 'quantity_received') || '/' || (lines -> 0 ->> 'quantity_rejected') || ' ' || (lines -> 0 ->> 'reject_reason') || ' ' || can_cancel || ' ' || supplier_name
            from purchase_recent_receipts(pg_temp.fac(), null)), 'Article lampes 3/1 Cassée true Papeterie Démo (fictive)',
-          'l''accueil relit ce qu''il a noté, sans prix');
+          'il relit ce qu''il a noté, sans prix');
 select pg_temp.login(16);
-select is(pg_temp.follow('BC-L'), '|false|PARTIAL|false', 'livrée en partie');
-select is((select count(*)::int from purchase_recent_receipts(pg_temp.fac(), null) where can_cancel), 1, 'le demandeur peut corriger');
+select is(pg_temp.follow('BC-L'), '|false|false|PARTIAL|false', 'livrée en partie');
+select is((select count(*)::int from purchase_recent_receipts(pg_temp.fac(), null) where not can_cancel), 1, 'le demandeur lit, le magasin corrige');
 select pg_temp.login(5);
 select is((select count(*)::int from purchase_recent_receipts(pg_temp.fac(), null)), 0, 'un autre demandeur ne voit rien');
 select pg_temp.login(20);
@@ -206,12 +228,12 @@ select throws_ok($$select * from purchase_recent_receipts(gen_random_uuid(), nul
 -- commande soldée puis réception annulée : à ressaisir
 select pg_temp.login(20);
 select is((end_purchase_order((pg_temp.bc('BC-L')).id, 'Reste abandonné')).status, 'CLOSED', 'soldée');
-select is(pg_temp.follow('BC-L'), '|false|PARTIAL|false', 'soldée : pas de correction');
-select pg_temp.login(2);
+select is(pg_temp.follow('BC-L'), '|false|false|PARTIAL|false', 'soldée : pas de correction');
+select pg_temp.login(22);
 select cancel_purchase_receipt((select receipt_id from purchase_recent_receipts(pg_temp.fac(), null)), 'Erreur');
 select is((select cancel_reason || can_cancel from purchase_recent_receipts(pg_temp.fac(), null)), 'Erreurfalse', 'annulée, ne s''annule plus');
 select pg_temp.login(16);
-select is(pg_temp.follow('BC-L'), '|false|NONE|true', 'la bonne quantité peut se ressaisir');
+select is(pg_temp.follow('BC-L'), '|false|false|NONE|true', 'la bonne quantité peut se ressaisir');
 
 -- ---------------------------------------------------------------- commandes en cours
 select pg_temp.login(20);
@@ -221,7 +243,7 @@ select pg_temp.login(16);
 select is((select array_agg(x) from purchase_open_orders(pg_temp.fac()) x), array[(pg_temp.bc('BC-L')).id], 'un demandeur : les siennes');
 select pg_temp.get('BC-L', 5);
 select is((select count(*)::int from purchase_open_orders(pg_temp.fac())), 0, 'entièrement reçue : plus rien à attendre');
-select is(pg_temp.follow('BC-L'), '|false|COMPLETE|false', 'reçue');
+select is(pg_temp.follow('BC-L'), '|false|false|COMPLETE|false', 'reçue');
 select pg_temp.login(4);
 select is((select count(*)::int from purchase_open_orders(pg_temp.fac())), 0, 'un caissier ne voit rien');
 select pg_temp.login(20);

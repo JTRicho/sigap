@@ -20,20 +20,20 @@ const PERIODS = [
   { value: '365', label: '12 derniers mois' },
 ]
 
-/** Bons de commande de produits de santé pas encore entièrement livrés. */
-function AwaitedOrders({ facilityId, userId }: { facilityId: string; userId: string }) {
+/** Produits de santé commandés et pas encore entièrement livrés : ils arrivent au magasin. */
+function AwaitedOrders({ facilityId }: { facilityId: string }) {
   const open = useOpenOrders(facilityId, 'HEALTH')
   if (open.isError) return <p role="alert" className="text-sm text-red-800">Commandes attendues : {open.error.message}</p>
   const orders = open.data?.filter(awaitsDelivery) ?? []
   if (orders.length === 0) return null
   return (
     <section aria-labelledby="attendues" className="space-y-1 rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
-      <h2 id="attendues" className="font-semibold text-(--mod)">Commandes attendues</h2>
+      <h2 id="attendues" className="font-semibold text-(--mod)">Commandes attendues au magasin</h2>
+      <p className="text-xs text-slate-600">Le magasin les reçoit. Demandez-lui ensuite les produits : « Réapprovisionner la pharmacie depuis le magasin ».</p>
       <ul className="space-y-1">
         {orders.map((o) => (
           <li key={o.id}>
-            {o.order_number}, {o.supplier_name}{o.expected_on ? `, prévue le ${formatDate(o.expected_on)}` : ''}{o.delivery === 'PARTIAL' && ', déjà reçue en partie'}{' '}
-            {o.ordered_by !== userId && <Link className="font-medium text-(--mod) underline" to={`/pharmacie/receptions/nouvelle?commande=${o.id}`} aria-label={`Recevoir la commande ${o.order_number}`}>Recevoir</Link>}
+            {o.order_number}, {o.supplier_name}{o.expected_on ? `, prévue le ${formatDate(o.expected_on)}` : ''}{o.delivery === 'PARTIAL' && ', déjà reçue en partie'}
           </li>
         ))}
       </ul>
@@ -59,7 +59,7 @@ export function PharmacyReceiptsPage() {
           <SelectField label="Période" className="w-56" value={days} options={PERIODS} onChange={(e) => setDays(e.target.value)} />
         </div>
         {canReceive && <TransfersNotice facilityId={user?.facilityId ?? ''} />}
-        {canReceive && <AwaitedOrders facilityId={user?.facilityId ?? ''} userId={user?.userId ?? ''} />}
+        {canReceive && <AwaitedOrders facilityId={user?.facilityId ?? ''} />}
         {list.isPending ? (
           <p className="text-slate-600">Chargement…</p>
         ) : list.isError ? (

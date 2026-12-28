@@ -1,8 +1,8 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AvailabilityRow, Destination, ExitType, Handover, ItemDetail, ItemInput, LevelsInput, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, Receiver,
-  RequestDetail, ServeInput, StockRow, StoreHandoverRow, StoreItemRow, StoreLotRow, StoreMovementRow, StoreReceiptRow, StoreRequest,
+  AvailabilityRow, Destination, ExitType, Handover, ItemDetail, ItemInput, LevelsInput, PharmacyNeed, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, ReceiveDeliveryInput, NotedDelivery, Receiver,
+  RequestDetail, ServeInput, StockRow, StoreDelivery, StoreHandoverRow, StoreItemRow, StoreLotRow, StoreMovementRow, StoreReceiptRow, StoreRequest,
   StoreRequestRow, StoreSupplier, SubmitInput, TransferLineInput,
 } from '../types'
 
@@ -110,14 +110,15 @@ export async function recordExit(input: { lotId: string; type: ExitType; quantit
 // ---------------------------------------------------------------- entrées
 const RECEIPT_SELECT = '*, receiver:profiles!store_receipts_received_by_fkey(display_name), '
   + 'canceller:profiles!store_receipts_cancelled_by_fkey(display_name), '
+  + 'order:purchase_orders!store_receipts_order(order_number), '
   + 'lots:store_lots!store_lots_receipt(id)'
 
-type ReceiptJoin = StoreReceiptRow & { receiver: Name; canceller: Name; lots: { id: string }[] }
+type ReceiptJoin = StoreReceiptRow & { receiver: Name; canceller: Name; order: { order_number: string } | null; lots: { id: string }[] }
 
-function toReceipt({ receiver, canceller, lots, ...r }: ReceiptJoin, suppliers: StoreSupplier[]): Receipt {
+function toReceipt({ receiver, canceller, order, lots, ...r }: ReceiptJoin, suppliers: StoreSupplier[]): Receipt {
   return {
     ...r, supplier_name: suppliers.find((s) => s.id === r.supplier_id)?.name ?? null, received_by_name: receiver?.display_name ?? null,
-    cancelled_by_name: canceller?.display_name ?? null, line_count: lots.length,
+    cancelled_by_name: canceller?.display_name ?? null, order_number: order?.order_number ?? null, line_count: lots.length,
   }
 }
 
@@ -168,6 +169,48 @@ export async function recordReceipt(input: ReceiptInput): Promise<StoreReceiptRo
       ...(l.cost == null ? {} : { [l.inPacks ? 'pack_cost' : 'unit_cost']: l.cost }),
     })),
   })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Commandes signées que le magasin attend, sans leurs prix. */
+export async function listDeliveries(facilityId: string): Promise<StoreDelivery[]> {
+  const { data, error } = await getSupabase().rpc('store_deliveries', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  // Une ligne lue par article : on les regroupe par commande.
+  const orders = new Map<string, StoreDelivery>()
+  for (const r of data) {
+    const order = orders.get(r.order_id) ?? {
+      order_id: r.order_id, order_number: r.order_number, supplier_name: r.supplier_name, health: r.health, medical: r.medical, order_date: r.order_date,
+      expected_on: r.expected_on, requester_name: r.requester_name, service_name: r.service_name, can_receive: r.can_receive, items: [],
+    }
+    order.items.push(r)
+    orders.set(r.order_id, order)
+  }
+  return [...orders.values()]
+}
+
+export async function receiveDelivery(input: ReceiveDeliveryInput): Promise<NotedDelivery> {
+  const { data, error } = await getSupabase().rpc('receive_store_order', {
+    p_order_id: input.orderId,
+    p_lines: input.lines.map((l) => ({
+      order_item_id: l.orderItemId, [l.inPacks ? 'packs' : 'quantity']: l.quantity, batch_number: l.batchNumber, expiry_date: l.expiryDate,
+      quantity_rejected: l.rejected, reject_reason: opt(l.rejectReason) ?? null,
+    })),
+    p_invoice_number: opt(input.invoiceNumber),
+    p_delivery_note_number: opt(input.deliveryNoteNumber),
+    p_received_on: input.receivedOn,
+    p_notes: opt(input.notes),
+    p_submission_id: input.submissionId,
+  })
+  if (error) throw toServiceError(error)
+  const r = data[0]
+  return { entryId: r?.store_receipt_id ?? null, entryNumber: r?.store_receipt_number ?? null, otherNumber: r?.receipt_number ?? null }
+}
+
+/** Produits de la pharmacie sous leur stock minimum, et ce qu'elle peut demander au magasin. */
+export async function listPharmacyNeeds(facilityId: string): Promise<PharmacyNeed[]> {
+  const { data, error } = await getSupabase().rpc('pharmacy_store_needs', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
   return data
 }

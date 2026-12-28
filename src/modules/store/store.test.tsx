@@ -7,10 +7,10 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as purchasingService from '@/modules/purchasing/services/purchasingService'
-import { checkLevels, checkServe, checkTransfer, receiptLineIssue, requestLineIssue, type ReceiptLineDraft, type RequestLineDraft } from './components/storeChecks'
+import { checkLevels, checkServe, checkTransfer, deliveryLineIssue, receiptLineIssue, requestLineIssue, type DeliveryLineDraft, type ReceiptLineDraft, type RequestLineDraft } from './components/storeChecks'
 import { toRestock } from './components/storeDisplay'
 import * as storeService from './services/storeService'
-import type { AvailabilityRow, Handover, HandoverLine, RequestDetail, StockRow, StoreRequest, StoreRequestItemRow } from './types'
+import type { AvailabilityRow, Handover, HandoverLine, RequestDetail, StockRow, StoreDelivery, StoreRequest, StoreRequestItemRow } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -74,6 +74,15 @@ const AVAILABLE: AvailabilityRow[] = [
   { item_id: 'i-sav', category: 'CLEANING', name: 'Savon liquide', unit_label: 'bidon', quantity_available: 30, quantity_awaited: 0 },
 ]
 
+const DELIVERY: StoreDelivery = {
+  order_id: 'bc1', order_number: 'BC-2026-000004', supplier_name: 'Grossiste', health: true, medical: true, order_date: '2026-12-20', expected_on: '2026-12-21',
+  requester_name: 'Firmin', service_name: null, can_receive: true,
+  items: [
+    { order_item_id: 'oi1', description: 'Gants', unit_label: 'boîte', store_item_id: 'i-gan', stock_unit: 'paire', units_per_unit: 50, quantity_ordered: 10, units_received: 100, units_left: 400, packaging_changed: false },
+    { order_item_id: 'oi2', description: 'Seringues', unit_label: 'boîte', store_item_id: 'i-ser', stock_unit: 'seringue', units_per_unit: 100, quantity_ordered: 2, units_received: 0, units_left: 200, packaging_changed: false },
+  ],
+}
+
 function loginAs(user: UserContext) {
   auth.onSessionChange.mockImplementation((callback) => {
     queueMicrotask(() => callback({ user: { id: user.userId } } as never))
@@ -97,6 +106,8 @@ beforeEach(() => {
   ])
   service.listRequests.mockResolvedValue([request()])
   service.listTransfers.mockResolvedValue([])
+  service.listDeliveries.mockResolvedValue([])
+  service.listPharmacyNeeds.mockResolvedValue([])
   service.getRequest.mockResolvedValue(detail())
   service.getAvailability.mockResolvedValue(AVAILABLE)
   service.listServices.mockResolvedValue([{ id: 's1', name: 'Accueil' }])
@@ -121,6 +132,25 @@ describe('contrôles', () => {
     expect(receiptLineIssue({ ...l, batchNumber: 'A', expiry: '11/2026' }, [GANTS], '2026-12-28')).toMatch(/périmé/)
     expect(receiptLineIssue({ ...l, batchNumber: 'A', expiry: '12/2026' }, [GANTS], '2026-12-28')).toBeNull()
     expect(receiptLineIssue({ ...l, itemId: 'i-pap' }, [stock()], '2026-12-28')).toBeNull()
+  })
+  it('une livraison ne dépasse pas la commande, tous lots ensemble', () => {
+    const gants = DELIVERY.items[0]
+    const l: DeliveryLineDraft = { key: 'a', orderItemId: 'oi1', batchNumber: 'G1', expiry: '03/2028', quantity: '8', inPacks: true, rejected: '', rejectReason: '' }
+    const check = (line: DeliveryLineDraft, others: DeliveryLineDraft[] = [], item = gants, health = true) => deliveryLineIssue(line, [line, ...others], item, health, '2026-12-28')
+    expect(check(l)).toBeNull()
+    expect(check({ ...l, quantity: '' })).toMatch(/écrivez 0/)
+    expect(check({ ...l, quantity: '9' })).toMatch(/^il reste 8 boîtes/)
+    expect(check(l, [{ ...l, key: 'b', quantity: '10', inPacks: false }])).toMatch(/^tous lots ensemble/)
+    expect(check({ ...l, batchNumber: '' })).toMatch(/lot/)
+    expect(check({ ...l, expiry: '' })).toMatch(/péremption/)
+    expect(check({ ...l, expiry: '11/2026' })).toMatch(/périmé/)
+    expect(check({ ...l, quantity: '0', batchNumber: '', expiry: '' })).toBeNull()
+    expect(check({ ...l, rejected: '1' })).toMatch(/pourquoi/)
+    expect(check({ ...l, quantity: '', rejected: '1', rejectReason: 'mouillée' })).toBeNull()
+    expect(check({ ...l, rejected: '11', rejectReason: 'mouillées' })).toMatch(/vérifiez le nombre/)
+    expect(check({ ...l, quantity: '0', rejected: '6', rejectReason: 'x' }, [{ ...l, key: 'b', quantity: '0', rejected: '6', rejectReason: 'x' }])).toMatch(/vérifiez le nombre/)
+    expect(check({ ...l, batchNumber: '', expiry: '' }, [], gants, false)).toBeNull()
+    expect(check({ ...l, batchNumber: '', expiry: '' }, [], { ...gants, store_item_id: null })).toBeNull()
   })
   it('un article se demande une fois, ou se décrit', () => {
     const l: RequestLineDraft = { key: 'a', itemId: 'i-pap', free: false, description: '', unitLabel: '', quantity: '2', note: '' }
@@ -155,6 +185,88 @@ describe('magasinier', () => {
     expect(screen.queryByRole('link', { name: 'Savon liquide' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Tous les articles/ }))
     expect(screen.getByRole('link', { name: 'Savon liquide' })).toBeInTheDocument()
+  })
+
+  it('note la livraison d’une commande : deux lots, un refus, un article pas livré', async () => {
+    loginAs(MAGASINIER)
+    service.listDeliveries.mockResolvedValue([DELIVERY])
+    service.receiveDelivery.mockResolvedValue({ entryId: 'e9', entryNumber: 'BEM-9', otherNumber: 'BR-9' })
+    const router = renderAt('/magasin/livraisons')
+    expect(await screen.findByText(/Gants : reste 8 boîtes sur 10 boîtes/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/FCFA/)
+    await userEvent.click(screen.getByRole('link', { name: 'Noter la livraison de BC-2026-000004' }))
+    await userEvent.type(await screen.findByLabelText('N° de facture'), 'FA-9')
+    const first = screen.getByRole('group', { name: 'Gants' })
+    await userEvent.type(within(first).getByLabelText('Reçu en bon état (boîtes)'), '5')
+    await userEvent.type(within(first).getByLabelText('N° de lot'), 'G1')
+    await userEvent.type(within(first).getByLabelText('Péremption'), '03/2028')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter un autre lot, après l’article 1' }))
+    const second = screen.getByRole('group', { name: 'Gants' })
+    await userEvent.type(within(second).getByLabelText('Reçu en bon état (boîtes)'), '2')
+    await userEvent.type(within(second).getByLabelText(/^Refusé et rendu/), '1')
+    await userEvent.type(within(second).getByLabelText('Pourquoi refusé'), 'mouillée')
+    await userEvent.type(within(second).getByLabelText('N° de lot'), 'G2')
+    await userEvent.type(within(second).getByLabelText('Péremption'), '04/2028')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la livraison' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Seringues : comptez ce qui est livré')
+    await userEvent.click(screen.getByRole('button', { name: 'Le reste n’est pas livré' }))
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Enregistrer la livraison' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/magasin/entrees/e9'))
+    expect(service.receiveDelivery).toHaveBeenCalledTimes(1)
+    expect(service.receiveDelivery.mock.calls[0][0]).toMatchObject({
+      orderId: 'bc1', invoiceNumber: 'FA-9',
+      lines: [
+        { orderItemId: 'oi1', quantity: 5, inPacks: true, batchNumber: 'G1', expiryDate: '2028-03-31', rejected: 0 },
+        { orderItemId: 'oi1', quantity: 2, inPacks: true, batchNumber: 'G2', expiryDate: '2028-04-30', rejected: 1, rejectReason: 'mouillée' },
+      ],
+    })
+  })
+
+  it('tout refusé : le bon est annoncé au retour dans la liste', async () => {
+    loginAs(MAGASINIER)
+    service.listDeliveries.mockResolvedValue([{ ...DELIVERY, items: [DELIVERY.items[0]] }])
+    service.receiveDelivery.mockResolvedValue({ entryId: null, entryNumber: null, otherNumber: 'BR-7' })
+    renderAt('/magasin/livraisons/bc1')
+    await userEvent.type(await screen.findByLabelText('N° de facture'), 'FA-9')
+    await userEvent.type(screen.getByLabelText(/^Refusé et rendu/), '2')
+    await userEvent.type(screen.getByLabelText('Pourquoi refusé'), 'mouillées')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la livraison' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Livraison enregistrée : matériel et refus BR-7.')
+    expect(service.receiveDelivery.mock.calls[0][0]).toMatchObject({ lines: [{ quantity: 0, rejected: 2, rejectReason: 'mouillées' }] })
+  })
+
+  it('réponse perdue : la saisie se bloque et repart à l’identique', async () => {
+    loginAs(MAGASINIER)
+    service.listDeliveries.mockResolvedValue([{ ...DELIVERY, items: [{ ...DELIVERY.items[0], packaging_changed: true }] }])
+    service.receiveDelivery.mockRejectedValueOnce(new ServiceError('Connexion perdue.', null)).mockResolvedValue({ entryId: 'e9', entryNumber: 'BEM-9', otherNumber: null })
+    const router = renderAt('/magasin/livraisons/bc1')
+    await userEvent.type(await screen.findByLabelText('N° de facture'), 'FA-9')
+    expect(screen.getByText(/conditionnement a changé/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Reçu en bon état (paires)'), '40')
+    await userEvent.type(screen.getByLabelText('N° de lot'), 'G1')
+    await userEvent.type(screen.getByLabelText('Péremption'), '03/2028')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer la livraison' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('la saisie est bloquée')
+    expect(screen.getByLabelText('N° de facture')).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/magasin/entrees/e9'))
+    expect(service.receiveDelivery.mock.calls[1][0]).toEqual(service.receiveDelivery.mock.calls[0][0])
+    expect(service.receiveDelivery.mock.calls[0][0]).toMatchObject({ lines: [{ quantity: 40, inPacks: false }] })
+  })
+
+  it('celui qui a préparé la commande ne note pas la livraison', async () => {
+    loginAs(MAGASINIER)
+    service.listDeliveries.mockResolvedValue([{ ...DELIVERY, can_receive: false }])
+    renderAt('/magasin/livraisons/bc1')
+    expect(await screen.findByRole('alert')).toHaveTextContent('ne note pas la livraison')
+  })
+
+  it('une entrée sans commande renvoie vers la commande attendue chez ce fournisseur', async () => {
+    loginAs(MAGASINIER)
+    service.listDeliveries.mockResolvedValue([DELIVERY])
+    renderAt('/magasin/entrees/nouvelle')
+    await userEvent.selectOptions(await screen.findByLabelText('Fournisseur'), 'sup-gro')
+    expect(await screen.findByRole('link', { name: 'Noter la livraison de BC-2026-000004' })).toHaveAttribute('href', '/magasin/livraisons/bc1')
   })
 
   it('remet ce qu’il a au demandeur, une seule fois', async () => {
@@ -328,5 +440,24 @@ describe('demandeurs', () => {
     expect(service.receiveTransfer.mock.calls[0][0]).toEqual({
       handoverId: 'h1', lines: [{ movementId: 'm1', accepted: 90, outcome: 'DAMAGED', reason: 'Boîte écrasée', quarantine: false }],
     })
+  })
+})
+
+describe('réassort de la pharmacie', () => {
+  it('part des produits sous leur stock minimum', async () => {
+    loginAs(PHARMACIEN)
+    service.getAvailability.mockResolvedValue([{ item_id: 'i-gan', category: 'CONSUMABLE', name: 'Gants', unit_label: 'paire', quantity_available: 300, quantity_awaited: 0 }])
+    service.listPharmacyNeeds.mockResolvedValue([
+      { item_id: 'i-gan', name: 'Gants', unit_label: 'paire', minimum_stock: 200, quantity_available: 40, quantity_awaited: 0, suggested_quantity: 160 },
+      { item_id: 'i-ser', name: 'Seringues', unit_label: 'seringue', minimum_stock: 100, quantity_available: 0, quantity_awaited: 100, suggested_quantity: 0 },
+    ])
+    service.submitRequest.mockResolvedValue(request({ id: 'r9' }))
+    renderAt('/demandes/nouvelle?type=reassort')
+    expect(await screen.findByText(/Gants : 40 paires à la pharmacie pour un minimum de 200/)).toBeInTheDocument()
+    expect(screen.queryByText(/Seringues/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter ce produit' }))
+    await userEvent.type(screen.getByLabelText('Pourquoi cette demande'), 'Stock bas')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer la demande' }))
+    await waitFor(() => expect(service.submitRequest.mock.calls[0][0]).toMatchObject({ destination: 'PHARMACY', lines: [{ itemId: 'i-gan', quantity: 160 }] }))
   })
 })

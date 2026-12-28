@@ -9,7 +9,7 @@ import { Badge } from '@/modules/pharmacy/components/Parts'
 import { formatQty, formatUnitCost } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { addDays } from '@/modules/purchasing/components/purchasingChecks'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
-import { Info, StorePage } from '../components/Parts'
+import { DeliveryNoted, Info, StorePage } from '../components/Parts'
 import { PERIODS, withinCancelDays } from '../components/storeDisplay'
 import { useCancelReceipt, useReceipt, useReceipts } from '../hooks/useStore'
 import type { Receipt } from '../types'
@@ -18,7 +18,7 @@ const TH = 'py-2 pr-3 font-medium'
 const TD = 'py-1.5 pr-3'
 
 const origin = (r: Receipt) => (r.kind === 'OPENING' ? `Stock de départ${r.supplier_name ? ` (${r.supplier_name})` : ''}` : (r.supplier_name ?? '—'))
-const papers = (r: Receipt) => [r.invoice_number && `Facture ${r.invoice_number}`, r.delivery_note_number && `Bon de livraison ${r.delivery_note_number}`]
+const papers = (r: Receipt) => [r.order_number && `Commande ${r.order_number}`, r.invoice_number && `Facture ${r.invoice_number}`, r.delivery_note_number && `Bon de livraison ${r.delivery_note_number}`]
   .filter(Boolean).join(' · ') || '—'
 
 /** Entrées au magasin, les plus récentes d'abord. */
@@ -40,7 +40,7 @@ export function StoreReceiptsPage() {
             : list.data.length === 0 ? <p className="text-slate-600">Aucune entrée sur cette période.</p> : (
               <table className="w-full text-left text-sm">
                 <thead><tr className="border-b border-slate-200 text-slate-600">
-                  <th className={TH}>N°</th><th className={TH}>Reçu le</th><th className={TH}>Origine</th><th className={TH}>Facture ou bon</th>
+                  <th className={TH}>N°</th><th className={TH}>Reçu le</th><th className={TH}>Origine</th><th className={TH}>Commande, facture ou bon</th>
                   <th className={TH}>Articles</th><th className={TH}>Reçu par</th><th className={TH}>État</th>
                 </tr></thead>
                 <tbody>
@@ -81,10 +81,11 @@ export function StoreReceiptPage() {
       {detail.isPending ? <p className="text-slate-600">Chargement…</p>
         : detail.isError ? <p role="alert" className="text-red-800">{detail.error.message}</p> : receipt && (
           <div className="max-w-5xl space-y-4">
+            <DeliveryNoted />
             <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
               <Info label="Origine">{origin(receipt)}</Info>
               <Info label="Reçu le">{formatDate(receipt.received_on)}</Info>
-              <Info label="Facture ou bon">{papers(receipt)}</Info>
+              <Info label="Commande, facture ou bon">{papers(receipt)}</Info>
               <Info label="Enregistré par">{receipt.received_by_name ?? '—'}, {formatDayTime(receipt.created_at)}</Info>
               {receipt.notes && <Info label="Remarques">{receipt.notes}</Info>}
             </dl>
@@ -113,7 +114,9 @@ export function StoreReceiptPage() {
             {canReceive && cancellable && (cancelling ? (
               <ReasonForm title="Annuler l’entrée" label="Motif de l’annulation" placeholder="ex. mauvaise quantité saisie" submitLabel="Annuler l’entrée"
                 missing="Indiquez pourquoi vous annulez cette entrée." onDone={() => setCancelling(false)}
-                warning="Tous ses articles sortent du stock, définitivement. Vous saisirez ensuite la bonne entrée."
+                warning={receipt.order_number
+                  ? 'Tous ses articles sortent du stock, définitivement. Les refus et le matériel notés dans la même livraison sont annulés aussi. La commande attendra tout de nouveau : vous noterez alors la bonne livraison.'
+                  : 'Tous ses articles sortent du stock, définitivement. Vous saisirez ensuite la bonne entrée.'}
                 action={{ mutateAsync: (reason) => cancel.mutateAsync({ id: receipt.id, reason }), isPending: cancel.isPending, error: cancel.error }} />
             ) : <Button variant="outline" onClick={() => setCancelling(true)}>Annuler cette entrée…</Button>)}
             <p><Link className="text-sm underline" to="/magasin/entrees">← Toutes les entrées</Link></p>

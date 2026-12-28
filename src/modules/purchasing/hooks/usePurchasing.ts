@@ -10,7 +10,6 @@ export const purchasingKeys = {
   related: (id: string, updatedAt: string, days: number) => ['purchasing', 'related', id, updatedAt, days] as const,
   services: (facilityId: string) => ['purchasing', 'services', facilityId] as const,
   products: ['purchasing', 'products'] as const,
-  needs: (facilityId: string) => ['purchasing', 'needs', facilityId] as const,
   storeNeeds: (facilityId: string) => ['purchasing', 'store-needs', facilityId] as const,
   advice: (facilityId: string, pending: boolean, since: string) => ['purchasing', 'advice', facilityId, pending, since] as const,
   lastPrices: (id: string) => ['purchasing', 'last-prices', id] as const,
@@ -49,10 +48,6 @@ export function useServices(facilityId: string) {
 
 export function useHealthProducts(enabled: boolean) {
   return useQuery({ queryKey: purchasingKeys.products, queryFn: service.listHealthProducts, enabled })
-}
-
-export function usePurchaseNeeds(facilityId: string, enabled: boolean) {
-  return useQuery({ queryKey: purchasingKeys.needs(facilityId), queryFn: () => service.listPurchaseNeeds(facilityId), enabled: enabled && facilityId !== '' })
 }
 
 export function useStoreNeeds(facilityId: string, enabled: boolean) {

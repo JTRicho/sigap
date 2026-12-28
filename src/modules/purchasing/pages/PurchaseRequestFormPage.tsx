@@ -15,13 +15,12 @@ export function PurchaseRequestFormPage() {
   const { requestId = '' } = useParams()
   const [params] = useSearchParams()
   const { user } = useAuth()
-  const pharmacist = useCan('pharmacy.manage_stock')
   const storekeeper = useCan('store.issue')
   const existing = useRequest(requestId, true)
   // Ouvre la saisie à la première relecture réussie, et ne la referme plus.
   const [opened, setOpened] = useState(false)
   if (!opened && existing.isFetchedAfterMount && existing.isSuccess && !existing.isFetching) setOpened(true)
-  if (!requestId) return <Navigate to={`/demandes/nouvelle?type=${params.get('type') === 'sante' ? 'sante' : 'equipements'}`} replace />
+  if (!requestId) return <Navigate to={`/demandes/nouvelle?type=${params.get('type') === 'sante' ? 'reassort' : 'equipements'}`} replace />
   // On attend la relecture : partir d'une copie ancienne ferait refuser toute la saisie à l'envoi.
   // Une fois ouverte, la saisie reste à l'écran même si une relecture échoue.
   if (!opened || !existing.data) {
@@ -31,7 +30,7 @@ export function PurchaseRequestFormPage() {
       </PurchasingPage>
     )
   }
-  return <EditGate key={requestId} detail={existing.data} allowed={existing.data.request.kind === 'HEALTH' ? pharmacist || storekeeper : existing.data.request.requested_by === user?.userId} />
+  return <EditGate key={requestId} detail={existing.data} allowed={existing.data.request.kind === 'HEALTH' ? storekeeper : existing.data.request.requested_by === user?.userId} />
 }
 
 /** Vérifie une seule fois, à l'ouverture : un changement en cours de saisie est dit par la base à l'envoi. */

@@ -11,7 +11,6 @@ import { PurchaseRequestPage } from './pages/PurchaseRequestPage'
 import { PurchaseRequestsPage } from './pages/PurchaseRequestsPage'
 import { PurchaseSuppliersPage } from './pages/PurchaseSuppliersPage'
 import { PurchasingRulesPage } from './pages/PurchasingRulesPage'
-import { ReceiveOrderPage } from './pages/ReceiveOrderPage'
 import { SupplierInvoiceFormPage } from './pages/SupplierInvoiceFormPage'
 import { SupplierInvoicePage } from './pages/SupplierInvoicePage'
 import { SupplierInvoicesPage } from './pages/SupplierInvoicesPage'
@@ -19,7 +18,7 @@ import { SupplierInvoicesPage } from './pages/SupplierInvoicesPage'
 /** Routes du module Achats (sous /achats). */
 export const purchasingRoutes: RouteObject = {
   path: 'achats',
-  element: <RequirePermission anyOf={['purchasing.view', 'purchasing.request', 'purchasing.receive', 'purchasing.advise_medical']} what="les achats"><Outlet /></RequirePermission>,
+  element: <RequirePermission anyOf={['purchasing.view', 'purchasing.request', 'store.receive', 'purchasing.advise_medical']} what="les achats"><Outlet /></RequirePermission>,
   children: [
     { index: true, element: <Navigate to="/achats/demandes" replace /> },
     { path: 'demandes', element: <PurchaseRequestsPage /> },
@@ -42,7 +41,6 @@ export const purchasingRoutes: RouteObject = {
     { path: 'commandes/:orderId', element: <PurchaseOrderPage /> },
     { path: 'commandes/:orderId/bon', element: <RequirePermission anyOf={['purchasing.view']} what="les commandes"><PurchaseOrderPrintPage /></RequirePermission> },
     { path: 'livraisons', element: <PurchaseDeliveriesPage /> },
-    { path: 'livraisons/:orderId', element: <ReceiveOrderPage /> },
     { path: 'factures', element: <RequirePermission anyOf={['purchasing.view']} what="les factures des fournisseurs"><SupplierInvoicesPage /></RequirePermission> },
     {
       path: 'factures/nouvelle',

@@ -337,14 +337,14 @@ Permissions `appointment.` : `view`, `manage` (accueil, tous les agendas), `mana
 | --- | --- | --- |
 | Règles des achats | `purchasing_settings` | montant de contrôle (500 000 FCFA) : devis à comparer, accord du directeur sur certaines factures et paiements, tolérance (10 %), nombre de devis (3) |
 | Fournisseur | `pharmacy_suppliers` | un seul référentiel ; `supplies_health_products` : vrai = agréé par le pharmacien, faux = tenu par les achats |
-| Demande d'achat | `purchase_requests`, `purchase_request_items` | numéro DA ; `kind` `HEALTH` (produits de santé, par le pharmacien ou le magasinier) ou `GENERAL` ; `medical` : article médical ou non (décide de l'avis) ; `TO_PRICE` (prix à indiquer par les achats) → `SUBMITTED` (avis puis accord) → `APPROVED` ; `CHANGES_REQUESTED` (renvoyée), `REFUSED`, `CANCELLED` (retirée par le demandeur), `CLOSED` (close par les achats) |
-| Avis et accord | `purchase_approvals` | avis motivé `MEDICAL` (médecin-chef, articles médicaux, sans montant) ou `FINANCE` (directeur financier, articles non médicaux) : `APPROVED` = favorable, `UNFAVORABLE` ; puis accord `DIRECTION` (directeur), quel que soit le montant. Commande qui dépasse : `FINANCE` et `DIRECTION` |
+| Demande d'achat | `purchase_requests`, `purchase_request_items` | numéro DA ; `kind` `HEALTH` (produits de santé, par le magasinier) ou `GENERAL` ; `medical` : article médical ou non (décide de l'avis) ; `TO_PRICE` (prix à indiquer par les achats) → `SUBMITTED` (avis puis accord) → `APPROVED` ; `CHANGES_REQUESTED` (renvoyée), `REFUSED`, `CANCELLED` (retirée par le demandeur), `CLOSED` (close par les achats) |
+| Avis et accord | `purchase_approvals` | avis motivé `MEDICAL` (médecin-chef, articles médicaux, sans montant) ou `FINANCE` (directeur financier, articles non médicaux) : `APPROVED` = favorable, `UNFAVORABLE` ; puis accord `DIRECTION` (directeur), quel que soit le montant. Sur une commande : tour 1 `DIRECTION` (dépassement accepté), tour 2 `FINANCE` (signature) |
 | Devis | `purchase_quotes` | `ACTIVE`, `REPLACED`, `WITHDRAWN` ; montant total taxes comprises |
-| Bon de commande | `purchase_orders`, `purchase_order_items` | numéro BC ; `TO_APPROVE` (dépasse le montant validé), `ISSUED` (passée), `REFUSED`, `CANCELLED` (rien reçu), `CLOSED` (soldée, peut se rouvrir). « Reçue en partie / en totalité » se calcule |
-| Réception hors pharmacie | `purchase_receipts`, `purchase_receipt_items` | numéro BR ; se corrige par annulation |
-| Réception de produits de santé | `purchase_order_pharmacy_receipts` | relie la réception de la pharmacie (REC) à sa commande |
+| Bon de commande | `purchase_orders`, `purchase_order_items` | numéro BC ; `TO_APPROVE` (dépassement à accepter par le directeur), `TO_SIGN` (à signer par le directeur financier), `ISSUED` (signée, partie chez le fournisseur), `REFUSED`, `CANCELLED` (rien reçu), `CLOSED` (soldée, peut se rouvrir). « Reçue en partie / en totalité » se calcule |
+| Réception de matériel | `purchase_receipts`, `purchase_receipt_items` | numéro BR ; articles hors stock, et refus à la livraison ; se corrige par annulation. Les articles tenus en stock entrent par `store_receipts` |
+| Réception de produits de santé | `purchase_order_pharmacy_receipts` | relie la réception de la pharmacie (REC) à sa commande ; ancien circuit, avant les livraisons au magasin |
 
-Permissions `purchasing.` : `view`, `request`, `advise_medical` (avis du médecin-chef), `approve` (avis des finances, accord sur un dépassement), `approve_high` (accord du directeur), `order`, `receive` (livraisons à la place du demandeur), `manage_suppliers`, `manage_settings`.
+Permissions `purchasing.` : `view`, `request`, `advise_medical` (avis du médecin-chef), `approve` (avis des finances), `approve_high` (accord du directeur, dépassement compris), `sign_order` (signature du bon par le directeur financier), `order` (prépare devis et commandes), `receive` (livraisons à la place du demandeur), `manage_suppliers`, `manage_settings`.
 
 ## Magasin
 
@@ -352,7 +352,7 @@ Permissions `purchasing.` : `view`, `request`, `advise_medical` (avis du médeci
 | --- | --- | --- |
 | Article du magasin | `store_items` | `MEDICAL` : produit de la pharmacie ; `GENERAL` : fourniture (`CLEANING`, `OFFICE`, `IT`, `LINEN`, `MAINTENANCE`, `OTHER`) |
 | Seuil critique | `critical_level` | atteint dès que le stock est égal ou inférieur ; 0 = pas surveillé |
-| Entrée au magasin | `store_receipts` | n° `BEM` ; `DELIVERY` livraison, `OPENING` stock de départ |
+| Entrée au magasin | `store_receipts` | n° `BEM` ; `DELIVERY` livraison (`purchase_order_id` : son bon de commande), `OPENING` stock de départ |
 | Lot du magasin | `store_lots` | une ligne d'entrée |
 | Demande au magasin | `store_requests`, `store_request_items` | n° `DMG` ; pour un service (`SERVICE`) ou la pharmacie (`PHARMACY`) |
 | Remise, envoi | `store_handovers` | bon de sortie, n° `BSM` ; `IN_TRANSIT` jusqu'au contrôle du pharmacien ; `CANCELLED` annulé |

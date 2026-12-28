@@ -1,5 +1,5 @@
 /** Nature d'une demande : elle décide à qui la demande est transmise. */
-export type RequestType = 'fournitures' | 'reassort' | 'consommables' | 'equipements' | 'sante' | 'achat-medical' | 'achat-equipement-medical' | 'achat-non-medical'
+export type RequestType = 'fournitures' | 'reassort' | 'consommables' | 'equipements' | 'achat-medical' | 'achat-equipement-medical' | 'achat-non-medical'
 
 export interface RequestTypeOption {
   value: RequestType
@@ -35,15 +35,8 @@ const TYPES: RequestTypeOption[] = [
   {
     value: 'reassort',
     label: 'Réapprovisionner la pharmacie depuis le magasin',
-    hint: 'Médicaments et consommables tenus au magasin. Le magasinier les envoie, vous contrôlez l’envoi à son arrivée.',
+    hint: 'Médicaments et consommables tenus au magasin. Le magasinier les envoie, vous contrôlez l’envoi à son arrivée. S’il en manque, c’est lui qui demande l’achat.',
     allOf: ['pharmacy.manage_stock'],
-  },
-  {
-    value: 'sante',
-    label: 'Achat de produits de santé pour la pharmacie',
-    hint: 'Le responsable des achats donne les prix, le médecin-chef son avis, puis le directeur son accord.',
-    allOf: ['purchasing.request', 'pharmacy.manage_stock'],
-    notWith: 'store.issue',
   },
   {
     value: 'achat-medical',

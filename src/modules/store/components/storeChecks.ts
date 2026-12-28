@@ -1,7 +1,7 @@
 import { parseExpiry } from '@/modules/pharmacy/components/pharmacyChecks'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { parseWhole } from '@/modules/purchasing/components/purchasingChecks'
-import type { HandoverLine, ItemInput, Outcome, StoreRequestItemRow } from '../types'
+import type { DeliveryItem, HandoverLine, ItemInput, Outcome, StoreRequestItemRow } from '../types'
 
 // Ce que la base refuserait, dit avant l'envoi. Chaque contrôle rend le premier problème, ou null.
 
@@ -54,6 +54,53 @@ export function receiptLineIssue(line: ReceiptLineDraft, items: ReceiptItem[], t
   const quantity = parseWhole(line.quantity)
   if (!quantity) return 'indiquez la quantité reçue.'
   if (line.cost.trim() && parseWhole(line.cost) == null) return 'le coût est un nombre entier de FCFA.'
+  return null
+}
+
+/** Lot d'un article livré, tel que saisi. Un article arrive parfois en plusieurs lots : une ligne par lot. */
+export interface DeliveryLineDraft {
+  key: string
+  orderItemId: string
+  batchNumber: string
+  expiry: string
+  quantity: string
+  inPacks: boolean
+  /** En unités de la commande, comme le reste de la ligne. */
+  rejected: string
+  rejectReason: string
+}
+
+/** Quantité reçue en unités de stock, ou null si elle n'est pas lisible. */
+export function deliveryUnits(line: Pick<DeliveryLineDraft, 'quantity' | 'inPacks'>, item: Pick<DeliveryItem, 'units_per_unit'>): number | null {
+  const quantity = parseWhole(line.quantity)
+  return quantity == null ? null : line.inPacks ? quantity * item.units_per_unit : quantity
+}
+
+/** « 3 cartons », ou « 260 gants » quand il reste une boîte entamée. */
+export function unitsText(units: number, item: Pick<DeliveryItem, 'units_per_unit' | 'unit_label' | 'stock_unit' | 'packaging_changed'>): string {
+  return units % item.units_per_unit === 0 && !item.packaging_changed ? formatQty(units / item.units_per_unit, item.unit_label) : formatQty(units, item.stock_unit ?? 'unité')
+}
+
+export function deliveryLineIssue(line: DeliveryLineDraft, lines: DeliveryLineDraft[], item: DeliveryItem, health: boolean, today: string): string | null {
+  const refusedOnly = !line.quantity.trim() && (parseWhole(line.rejected) ?? 0) > 0
+  const units = refusedOnly ? 0 : deliveryUnits(line, item)
+  if (units == null) return 'comptez ce qui est livré, et écrivez 0 si rien n’arrive.'
+  const rejected = line.rejected.trim() ? parseWhole(line.rejected) : 0
+  if (rejected == null) return 'la quantité refusée est un nombre entier.'
+  if (rejected > 0 && !line.rejectReason.trim()) return 'indiquez pourquoi des articles sont refusés.'
+  const same = lines.filter((l) => l.orderItemId === line.orderItemId)
+  const refused = same.reduce((sum, l) => sum + (parseWhole(l.rejected) ?? 0), 0)
+  if (refused > item.quantity_ordered) return `${formatQty(refused, item.unit_label)} en refus pour ${formatQty(item.quantity_ordered, item.unit_label)} au bon de commande : vérifiez le nombre.`
+  if (same.reduce((sum, l) => sum + (deliveryUnits(l, item) ?? 0), 0) > item.units_left) {
+    return `${same.length > 1 ? 'tous lots ensemble, ' : ''}il reste ${unitsText(item.units_left, item)} à recevoir. Rendez ce qui est en trop. Des unités gratuites se notent à part, dans « Entrées », une fois la commande reçue, en ajoutant « gratuit » au numéro du bon de livraison.`
+  }
+  if (units === 0 || !item.store_item_id) return null
+  if (health && !line.batchNumber.trim()) return 'indiquez le numéro de lot écrit sur la boîte.'
+  if (health || line.expiry.trim()) {
+    const expiry = parseExpiry(line.expiry)
+    if (!expiry) return 'indiquez la péremption, par exemple 03/2028.'
+    if (expiry < today) return 'cet article est périmé : ne le recevez pas, notez-le comme refusé.'
+  }
   return null
 }
 
