@@ -1,4 +1,5 @@
 import { toServiceError } from '@/core/data/serviceError'
+import { formatDate } from '@/core/format/dates'
 import { getSupabase } from '@/core/supabase/client'
 import type { Database } from '@/core/supabase/database.types'
 
@@ -18,3 +19,36 @@ export async function searchMedications(query: string): Promise<MedicationRow[]>
   if (error) throw toServiceError(error)
   return data
 }
+
+export type NationalMedicineRow = Database['public']['Functions']['search_national_medicines']['Returns'][number]
+
+/** Un médicament à prescrire : du référentiel, ou du répertoire national (repris en texte, avec sa DCI). */
+export interface MedicineOption {
+  id: string
+  label: string
+  /** Ligne du référentiel ; null pour un produit du répertoire national. */
+  row: MedicationRow | null
+  /** À savoir avant de le choisir (« autorisation expirée le 31/05/2025 »). */
+  note: string | null
+}
+
+const nationalNote = (n: NationalMedicineRow) =>
+  n.status === 'EXPIRED' ? `autorisation expirée le ${formatDate(n.expires_on)}` : n.status === 'VALID' ? null : 'date d’autorisation inconnue'
+
+/** Le référentiel d'abord, puis les produits du répertoire national (autorisations en cours en premier). */
+export async function searchMedicines(query: string): Promise<MedicineOption[]> {
+  const [known, national] = await Promise.all([
+    searchMedications(query),
+    getSupabase().rpc('search_national_medicines', { p_query: query, p_limit: 50 }).then(({ data, error }) => {
+      if (error) throw toServiceError(error)
+      return data
+    }),
+  ])
+  return [
+    ...known.map((m) => ({ id: m.id, label: m.name, row: m, note: null })),
+    ...national.map((n) => ({ id: n.id, label: n.label, row: null, note: nationalNote(n) })),
+  ]
+}
+
+/** Texte repris du répertoire national, et non écrit par le médecin. */
+export const isNationalLabel = (text: string) => /\(DCI : .*\)$/.test(text)

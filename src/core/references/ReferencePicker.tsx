@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/core/ui/Button'
+import { BOX, LONG_LIST, LONG_LIST_TEXT, MIN_LENGTH, useDelayed } from './searchField'
 
 /** Choix enregistré : une ligne du référentiel (id) OU un texte écrit en clair, jamais les deux. */
 export interface ReferenceValue {
@@ -24,28 +25,22 @@ interface ReferencePickerProps<T extends { id: string }> {
   kind: string
   search: (query: string) => Promise<T[]>
   labelOf: (row: T) => string
+  /** Avertissement montré à côté d'une ligne, puis sous le champ une fois choisie. */
+  noteOf?: (row: T) => string | null
+  /** Vrai si la ligne se garde en texte (elle n'est pas dans le référentiel). */
+  asText?: (row: T) => boolean
+  /** Origine d'un texte enregistré. */
+  textOrigin?: (text: string) => string
   placeholder?: string
   maxLength?: number
   className?: string
 }
 
-const MIN_LENGTH = 2
-const DELAY_MS = 250
 const FREE = 'free-text'
-const BOX = 'w-full rounded-sm border border-slate-300 bg-[color-mix(in_oklab,var(--mod)_6%,white)] px-3 py-2 text-slate-900'
-
-function useDelayed(value: string): string {
-  const [delayed, setDelayed] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setDelayed(value), DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [value])
-  return delayed
-}
 
 /** Champ de recherche dans un référentiel, avec la possibilité d'écrire en clair ce qui n'y est pas. */
 export function ReferencePicker<T extends { id: string }>({
-  label, value, selected, onChange, onPendingText, kind, search, labelOf, placeholder, maxLength = 200, className = '',
+  label, value, selected, onChange, onPendingText, kind, search, labelOf, noteOf, asText, textOrigin = () => 'écrit en clair', placeholder, maxLength = 200, className = '',
 }: ReferencePickerProps<T>) {
   const id = useId()
   const [text, setText] = useState('')
@@ -55,7 +50,7 @@ export function ReferencePicker<T extends { id: string }>({
   const rootRef = useRef<HTMLDivElement>(null)
   const refocus = useRef(false)
   // Libellé de la dernière ligne choisie ici (le parent n'a que l'ancien tant qu'il n'a pas relu).
-  const [picked, setPicked] = useState<{ id: string; label: string } | null>(null)
+  const [picked, setPicked] = useState<{ id: string; label: string; note?: string | null } | null>(null)
 
   const typed = text.trim()
   const query = useDelayed(typed)
@@ -90,13 +85,13 @@ export function ReferencePicker<T extends { id: string }>({
     onPendingText?.(next.trim())
   }
   const choose = (choice: ReferenceChoice<T>) => {
-    setPicked(choice.row && { id: choice.row.id, label: labelOf(choice.row) })
+    setPicked(choice.row && { id: choice.row.id, label: labelOf(choice.row), note: noteOf?.(choice.row) })
     setText('')
     setOpen(false)
     setActiveKey(null)
     onPendingText?.('')
     refocus.current = true
-    onChange(choice)
+    onChange(choice.row && asText?.(choice.row) ? { id: null, freeText: labelOf(choice.row), row: choice.row } : choice)
   }
   const chooseAt = (index: number) => {
     // Saisie figée pendant un enregistrement : la liste restée ouverte ne doit plus rien changer.
@@ -120,19 +115,21 @@ export function ReferencePicker<T extends { id: string }>({
 
   if (chosen) {
     const shown = value.id ? [picked, selected].find((s) => s?.id === value.id)?.label ?? 'Choix enregistré' : value.freeText
+    const note = picked?.label === shown ? picked.note : null
     return (
       <div ref={rootRef} className={className} role="group" aria-labelledby={`${id}-label`}>
         <span id={`${id}-label`} className="mb-1 block text-sm font-semibold text-(--mod)">{label}</span>
         <div className="flex items-stretch gap-2">
           <p className={BOX}>
             {shown}
-            {!value.id && <span className="ml-2 text-sm text-slate-600">(écrit en clair)</span>}
+            {!value.id && <span className="ml-2 text-sm text-slate-600">({textOrigin(value.freeText)})</span>}
           </p>
           <Button variant="outline" aria-label={`Changer : ${label}`}
             onClick={() => choose({ id: null, freeText: '', row: null })}>
             Changer
           </Button>
         </div>
+        {note && <p className="mt-1 text-sm font-semibold text-amber-900">Attention : {note}.</p>}
       </div>
     )
   }
@@ -181,8 +178,10 @@ export function ReferencePicker<T extends { id: string }>({
           {rows.map((row, i) => (
             <li key={row.id} id={`${id}-${i}`} role="option" aria-selected={i === active} className={option(i)} onClick={() => chooseAt(i)}>
               {labelOf(row)}
+              {noteOf?.(row) && <span className="ml-2 text-sm font-semibold text-amber-900">{noteOf(row)}</span>}
             </li>
           ))}
+          {rows.length >= LONG_LIST && <li role="presentation" className="border-t border-slate-200 px-3 py-2 text-sm text-slate-600">{LONG_LIST_TEXT}</li>}
           <li id={`${id}-${rows.length}`} role="option" aria-selected={active === rows.length}
             className={`${option(rows.length)} border-t border-slate-200 font-semibold`} onClick={() => chooseAt(rows.length)}>
             Écrire en clair : « {typed} »

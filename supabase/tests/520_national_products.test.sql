@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(51);
+select plan(52);
 
 create function pg_temp.today() returns date language sql as $$
   select app.org_today('00000000-0000-4000-8000-000000000001')
@@ -128,7 +128,8 @@ select is((select status from public.search_national_products('AMM_T_1')), 'VALI
 
 -- Lecture -------------------------------------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001005'); -- médecin, sans pharmacy.view
-select is((select count(*)::int from public.search_national_products()), 0, 'sans pharmacy.view, rien');
+select ok((select count(*) from public.search_national_products()) > 0, 'le répertoire se lit sans pharmacy.view (prescription)');
+select is((select count(*)::int from public.national_product_imports), 0, 'mais pas l''historique des imports');
 select is((select count(*)::int from public.national_product_imports), 0, 'ni les imports');
 
 reset role;

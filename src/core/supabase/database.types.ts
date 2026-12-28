@@ -17248,6 +17248,11 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"search_national_medicines":
+{ Args: { "p_limit"?: number,"p_query": string }; Returns: {
+              "expires_on": string,"id": string,"label": string,"status": string
+            }[]
+                           },
 "search_national_products":
 { Args: { "p_limit"?: number,"p_offset"?: number,"p_query"?: string,"p_status"?: string,"p_vaccines_only"?: boolean }; Returns: {
               "authorization_number": string,"country": string,"designation": string,"expires_on": string,"holder": string,"id": string,"inn": string,"is_vaccine": boolean,"pharmacy_product_id": string,"pharmacy_product_name": string,"status": string,"total_count": number,"wholesale_price": number
