@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(71);
+select plan(76);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -198,8 +198,15 @@ select lives_ok(
 select is((select status::text || '/' || no_show_count from public.queue_tickets
            where patient_id = pg_temp.pid('AGOSSOU') and queue_id = pg_temp.qid('CASHIER')),
           'WAITING/0', 'remis en attente sans être compté absent');
+select is((select patient_id from public.call_next_ticket(pg_temp.qid('CASHIER'))), pg_temp.pid('DOSSOU'),
+          'la caisse reçoit le suivant pendant ce temps');
+select lives_ok(
+  $$select public.requeue_ticket(t.id) from public.queue_tickets t
+    where t.status = 'CALLED' and t.queue_id = pg_temp.qid('CASHIER')$$,
+  'le suivant est absent'
+);
 select is((select patient_id from public.call_next_ticket(pg_temp.qid('CASHIER'))), pg_temp.pid('AGOSSOU'),
-          'l''urgence est rappelée');
+          'puis l''urgence est rappelée');
 select lives_ok(
   $$select public.create_invoice_and_pay(st.patient_id, st.facility_id,
              jsonb_build_array(jsonb_build_object('service_id', (select id from public.service_catalog where code = 'CONS-GEN'))),
@@ -289,8 +296,19 @@ select lives_ok(
   $$select public.requeue_ticket(t.id) from public.call_next_ticket(pg_temp.qid('VITALS')) t$$,
   'l''urgence est absente à l''appel'
 );
+select is((select string_agg(last_name, ',' order by n) from
+             (select last_name::text, row_number() over () n from public.queue_board('00000000-0000-4000-8000-000000000101')
+              where queue_id = pg_temp.qid('VITALS')) b),
+          'KPADONOU,TOSSOU', 'le tableau montre l''ordre d''appel : l''urgence absente cède un tour');
+select is((select patient_id from public.call_next_ticket(pg_temp.qid('VITALS'))), pg_temp.pid('KPADONOU'),
+          'une urgence absente laisse passer le patient suivant');
+select lives_ok(
+  $$select public.requeue_ticket(t.id) from public.queue_tickets t
+    where t.patient_id = pg_temp.pid('KPADONOU') and t.status = 'CALLED'$$,
+  'le suivant est absent aussi'
+);
 select is((select patient_id from public.call_next_ticket(pg_temp.qid('VITALS'))), pg_temp.pid('TOSSOU'),
-          'une urgence absente reste prioritaire');
+          'après un seul patient, l''urgence reprend la tête');
 select lives_ok(
   $$select public.start_ticket(t.id), public.complete_ticket(t.id)
     from public.queue_tickets t where t.patient_id = pg_temp.pid('TOSSOU') and t.status = 'CALLED'$$,

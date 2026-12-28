@@ -147,6 +147,27 @@ describe('tableau des files', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Personne n’attend à : Constantes.')
   })
 
+  it('une urgence absente, qui laisse passer un patient, ne masque pas le bouton « Appeler » des autres', async () => {
+    loginAs(AIDE)
+    renderAt('/file-attente')
+    const vitals = await screen.findByRole('region', { name: 'Constantes' })
+    // Ordre renvoyé par la base : DOSSOU, puis l'urgence absente.
+    expect(within(vitals).getByRole('button', { name: /^Appeler DOSSOU/ })).toBeInTheDocument()
+  })
+
+  it('explique pourquoi le même patient revient quand personne d’autre n’attend', async () => {
+    loginAs(AIDE)
+    service.getBoard.mockResolvedValue([ticket({ status: 'CALLED', called_by: AIDE.userId, called_at: new Date().toISOString() })])
+    service.ticketAction.mockResolvedValue({ id: 't1' } as never)
+    renderAt('/file-attente')
+    const absent = await screen.findByRole('button', { name: 'Absent, remettre en attente' })
+    service.getBoard.mockResolvedValue([ticket({ no_show_count: 1 })])
+    await userEvent.click(absent)
+    service.callNext.mockResolvedValue({ id: 't1' } as never)
+    await userEvent.click(await screen.findByRole('button', { name: 'Appeler le suivant' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Le même patient est rappelé : personne d’autre n’attend.')
+  })
+
   it('propose « présent » ou « absent » pour le patient appelé', async () => {
     loginAs(AIDE)
     service.getBoard.mockResolvedValue([
@@ -188,6 +209,11 @@ describe('tableau des files', () => {
 
   it("ne propose pas d'appeler un patient normal devant une urgence", async () => {
     loginAs(AIDE)
+    // La base renvoie l'urgence en tête.
+    service.getBoard.mockResolvedValue([
+      ticket({ ticket_id: 't2', priority: 'URGENT', last_name: 'AGOSSOU', first_name: 'Rachidatou' }),
+      ticket({}),
+    ])
     renderAt('/file-attente')
     await screen.findByRole('region', { name: 'Constantes' })
     expect(screen.getByRole('button', { name: 'Appeler AGOSSOU Rachidatou' })).toBeInTheDocument()

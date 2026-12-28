@@ -6833,14 +6833,14 @@ isOneToOne: true
                   ]
                 },"queue_tickets": {
                   Row: {
-                    "called_at": string | null,"called_by": string | null,"completed_at": string | null,"completed_by": string | null,"created_at": string,"created_by": string | null,"encounter_id": string,"enqueued_at": string,"facility_id": string,"id": string,"no_show_count": number,"organization_id": string,"patient_id": string,"previous_ticket_id": string | null,"priority": string,"queue_id": string,"requeued_at": string | null,"started_at": string | null,"status": string,"updated_at": string,"updated_by": string | null
+                    "absent_at": string | null,"called_at": string | null,"called_by": string | null,"completed_at": string | null,"completed_by": string | null,"created_at": string,"created_by": string | null,"encounter_id": string,"enqueued_at": string,"facility_id": string,"id": string,"no_show_count": number,"organization_id": string,"patient_id": string,"previous_ticket_id": string | null,"priority": string,"queue_id": string,"requeued_at": string | null,"returned_by": NonNullable<Json>,"started_at": string | null,"status": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "called_at"?: string | null,"called_by"?: string | null,"completed_at"?: string | null,"completed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id": string,"enqueued_at"?: string,"facility_id": string,"id"?: string,"no_show_count"?: number,"organization_id": string,"patient_id": string,"previous_ticket_id"?: string | null,"priority"?: string,"queue_id": string,"requeued_at"?: string | null,"started_at"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "absent_at"?: string | null,"called_at"?: string | null,"called_by"?: string | null,"completed_at"?: string | null,"completed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id": string,"enqueued_at"?: string,"facility_id": string,"id"?: string,"no_show_count"?: number,"organization_id": string,"patient_id": string,"previous_ticket_id"?: string | null,"priority"?: string,"queue_id": string,"requeued_at"?: string | null,"returned_by"?: NonNullable<Json>,"started_at"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "called_at"?: string | null,"called_by"?: string | null,"completed_at"?: string | null,"completed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string,"enqueued_at"?: string,"facility_id"?: string,"id"?: string,"no_show_count"?: number,"organization_id"?: string,"patient_id"?: string,"previous_ticket_id"?: string | null,"priority"?: string,"queue_id"?: string,"requeued_at"?: string | null,"started_at"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "absent_at"?: string | null,"called_at"?: string | null,"called_by"?: string | null,"completed_at"?: string | null,"completed_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string,"enqueued_at"?: string,"facility_id"?: string,"id"?: string,"no_show_count"?: number,"organization_id"?: string,"patient_id"?: string,"previous_ticket_id"?: string | null,"priority"?: string,"queue_id"?: string,"requeued_at"?: string | null,"returned_by"?: NonNullable<Json>,"started_at"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -8813,7 +8813,8 @@ isOneToOne: false
                            },
 "call_next_ticket":
 { Args: { "p_queue_id": string }; Returns: {
-              "called_at": string | null,
+              "absent_at": string | null,
+"called_at": string | null,
 "called_by": string | null,
 "completed_at": string | null,
 "completed_by": string | null,
@@ -8830,6 +8831,7 @@ isOneToOne: false
 "priority": string,
 "queue_id": string,
 "requeued_at": string | null,
+"returned_by": NonNullable<Json>,
 "started_at": string | null,
 "status": string,
 "updated_at": string,
@@ -8843,7 +8845,8 @@ isOneToOne: false
       } },
 "call_ticket":
 { Args: { "p_ticket_id": string }; Returns: {
-              "called_at": string | null,
+              "absent_at": string | null,
+"called_at": string | null,
 "called_by": string | null,
 "completed_at": string | null,
 "completed_by": string | null,
@@ -8860,6 +8863,7 @@ isOneToOne: false
 "priority": string,
 "queue_id": string,
 "requeued_at": string | null,
+"returned_by": NonNullable<Json>,
 "started_at": string | null,
 "status": string,
 "updated_at": string,
@@ -10217,7 +10221,8 @@ isOneToOne: false
       } },
 "complete_ticket":
 { Args: { "p_ticket_id": string }; Returns: {
-              "called_at": string | null,
+              "absent_at": string | null,
+"called_at": string | null,
 "called_by": string | null,
 "completed_at": string | null,
 "completed_by": string | null,
@@ -10234,6 +10239,7 @@ isOneToOne: false
 "priority": string,
 "queue_id": string,
 "requeued_at": string | null,
+"returned_by": NonNullable<Json>,
 "started_at": string | null,
 "status": string,
 "updated_at": string,
@@ -14789,7 +14795,8 @@ isOneToOne: false
       } },
 "requeue_ticket":
 { Args: { "p_ticket_id": string }; Returns: {
-              "called_at": string | null,
+              "absent_at": string | null,
+"called_at": string | null,
 "called_by": string | null,
 "completed_at": string | null,
 "completed_by": string | null,
@@ -14806,6 +14813,7 @@ isOneToOne: false
 "priority": string,
 "queue_id": string,
 "requeued_at": string | null,
+"returned_by": NonNullable<Json>,
 "started_at": string | null,
 "status": string,
 "updated_at": string,
@@ -16710,7 +16718,8 @@ isOneToOne: false
       } },
 "start_ticket":
 { Args: { "p_ticket_id": string }; Returns: {
-              "called_at": string | null,
+              "absent_at": string | null,
+"called_at": string | null,
 "called_by": string | null,
 "completed_at": string | null,
 "completed_by": string | null,
@@ -16727,6 +16736,7 @@ isOneToOne: false
 "priority": string,
 "queue_id": string,
 "requeued_at": string | null,
+"returned_by": NonNullable<Json>,
 "started_at": string | null,
 "status": string,
 "updated_at": string,
