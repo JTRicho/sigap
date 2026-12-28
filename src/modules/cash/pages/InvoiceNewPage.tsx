@@ -559,7 +559,8 @@ export function InvoiceNewPage() {
   // Gardée une fois trouvée : la ligne ne disparaît pas de l'écran quand la liste est rafraîchie
   // (pendant l'encaissement) ; si un autre poste l'a facturée entre-temps, la base le dira.
   const [keptRow, setKeptRow] = useState<ForfaitToBill | undefined>(undefined)
-  if (foundRow && foundRow.id !== keptRow?.id) setKeptRow(foundRow)
+  // Complément : le patient a pu être réorienté de nouveau, vers un autre acte.
+  if (foundRow && (foundRow.id !== keptRow?.id || (foundRow.kind === 'complement' && foundRow.serviceIds[0] !== keptRow.serviceIds[0]))) setKeptRow(foundRow)
   // Séjour ou passage aux urgences : même règle, avec une relecture demandée par le caissier quand la base refuse un total dépassé.
   // « count » fait repartir le formulaire des lignes à jour ; « entry » lui rend ce qui était déjà saisi.
   const [keptStay, setKeptStay] = useState<StayToBill | undefined>(undefined)
@@ -610,12 +611,20 @@ export function InvoiceNewPage() {
   const lookupEncounter = complementId ? complementId : forfaitId ? '' : (encounterId ?? openEncounter.data?.encounter.id ?? '')
   const openInvoice = useEncounterOpenInvoice(lookupEncounter)
   const visitBilling = useVisitBilling(forfaitId ? '' : lookupEncounter)
-  const loadError = visitBilling.error ?? patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error ?? openEncounter.error
+  const loadError = (visitBilling.data ? null : visitBilling.error) ?? patientQuery.error ?? session.error ?? catalog.error ?? methods.error ?? openInvoice.error ?? (openEncounter.data === undefined ? openEncounter.error : null)
     // Une relecture automatique ratée ne ferme pas un encaissement commencé.
     ?? (forfaitRow ? null : toBill.error)
   // Relue à l'ouverture de l'écran : une facture annulée entre-temps ne renvoie pas vers elle.
   if (openInvoice.data && openInvoice.isFetchedAfterMount) {
     return <Navigate to={invoiceDuePath(openInvoice.data, ticketId, nextName, backTo)} replace />
+  }
+
+  // Déjà payé puis réorienté : seulement la différence, d'où que vienne le caissier (fiche patient, facture annulée…).
+  if (!forfaitId && visitBilling.data?.complement) {
+    const next = new URLSearchParams(params)
+    next.set('patient', patientId)
+    next.set('complement', lookupEncounter)
+    return <Navigate to={`/caisse/facturer?${next.toString()}`} replace />
   }
 
   return (
@@ -675,7 +684,7 @@ export function InvoiceNewPage() {
           )}
           <InvoiceForm
             // Un autre forfait (lien suivi sans quitter la page) : formulaire neuf, avec sa ligne et ses identifiants.
-            key={forfaitRow ? `${forfaitRow.kind}:${forfaitRow.id}:${stayPart}:${stayUntil ?? ''}:${reread.count}` : 'actes'}
+            key={forfaitRow ? `${forfaitRow.kind}:${forfaitRow.id}:${forfaitRow.kind === 'complement' ? forfaitRow.serviceIds[0] : ''}:${stayPart}:${stayUntil ?? ''}:${reread.count}` : 'actes'}
             onReload={liveId ? reloadLive : orderId ? reloadOrder : undefined}
             kept={reread.id === (liveId || orderId) ? reread.entry : null}
             reloadError={reread.error}

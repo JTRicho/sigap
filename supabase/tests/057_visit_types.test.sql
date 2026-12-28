@@ -45,6 +45,9 @@ do $$ declare f regprocedure; begin
   end loop;
 end $$;
 
+-- Le test ne dépend pas de l'heure : aucun horaire réglé (praticiens réputés présents).
+update public.practitioner_agendas set is_active = false;
+
 set local role authenticated;
 
 -- Liste de l'accueil ---------------------------------------------------------------
@@ -111,6 +114,22 @@ select is((public.call_next_ticket(pg_temp.qid('CONSULTATION'))).patient_id, pg_
 select lives_ok($$select public.requeue_ticket((pg_temp.tick('KPADONOU')).id)$$, 'remis en attente');
 reset role;
 update public.practitioner_absences set status = 'CANCELLED' where reason = 'Congrès';
+-- Pas d'absence notée, mais aucune consultation aujourd'hui dans ses horaires : même règle qu'à l'accueil.
+update public.practitioner_agendas set is_active = true where practitioner_id = pg_temp.uid(6);
+delete from public.practitioner_hours h using public.practitioner_agendas g where g.id = h.agenda_id and g.practitioner_id = pg_temp.uid(6);
+insert into public.practitioner_agendas (organization_id, facility_id, practitioner_id, service_id, slot_minutes)
+select '00000000-0000-4000-8000-000000000001', pg_temp.fac(), pg_temp.uid(6), s.id, 30 from public.services s
+where s.facility_id = pg_temp.fac() and not exists (select 1 from public.practitioner_agendas g where g.practitioner_id = pg_temp.uid(6)) limit 1;
+insert into public.practitioner_hours (organization_id, facility_id, agenda_id, weekday, start_time, end_time)
+select g.organization_id, g.facility_id, g.id, extract(isodow from app.org_local(g.organization_id, now()) + interval '2 days'), '08:00', '12:00'
+from public.practitioner_agendas g where g.practitioner_id = pg_temp.uid(6);
+set local role authenticated;
+select is((select receivers -> 0 ->> 'status' from public.visit_types_for_reception(pg_temp.fac()) where name = 'Consultation de chirurgie'),
+          'NOT_TODAY', 'pas de consultation aujourd''hui : signalé');
+select is((public.call_next_ticket(pg_temp.qid('CONSULTATION'))).patient_id, pg_temp.pid('KPADONOU'), 'et un autre médecin le reçoit');
+select lives_ok($$select public.requeue_ticket((pg_temp.tick('KPADONOU')).id)$$, 'remis en attente');
+reset role;
+update public.practitioner_agendas set is_active = false where practitioner_id = pg_temp.uid(6);
 set local role authenticated;
 select is((public.call_next_ticket(pg_temp.qid('CONSULTATION'))).id, null, 'chirurgien revenu : plus rien pour la sage-femme');
 
@@ -235,6 +254,72 @@ where s.code = 'MATER' and s.facility_id = pg_temp.fac();
 set local role authenticated;
 select lives_ok($$select public.check_in_appointment(a.id, a.updated_at) from public.appointments a where a.patient_id = pg_temp.pid('ESSAIRDV')$$, 'arrivée notée');
 select is((pg_temp.enc('ESSAIRDV')).visit_type_id, pg_temp.vt('prénatale'), 'rendez-vous prénatal : consultation prénatale');
+
+-- Venue ouverte d'abord avec un autre type, puis rendez-vous pointé : le rendez-vous l'emporte.
+reset role;
+insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
+values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), 'ESSAIRDVB', 'Léa', 'F', '1995-01-01');
+insert into public.appointments (organization_id, facility_id, patient_id, practitioner_id, service_id, appointment_type, starts_at, ends_at, reason)
+select '00000000-0000-4000-8000-000000000001', pg_temp.fac(), pg_temp.pid('ESSAIRDVB'), pg_temp.uid(10), s.id, 'CONSULTATION',
+       d.day, d.day + interval '30 minutes', 'Suivi'
+from public.services s, lateral (select (app.org_today('00000000-0000-4000-8000-000000000001')::timestamp at time zone 'Africa/Porto-Novo') as day) d
+where s.code = 'MATER' and s.facility_id = pg_temp.fac();
+set local role authenticated;
+select lives_ok($$select public.open_encounter(pg_temp.pid('ESSAIRDVB'), pg_temp.fac(), null, p_visit_type_id => pg_temp.vt('générale'))$$, 'venue générale');
+select lives_ok($$select public.check_in_appointment(a.id, a.updated_at) from public.appointments a where a.patient_id = pg_temp.pid('ESSAIRDVB')$$, 'rendez-vous relié');
+select pg_temp.login(10);
+select ok(app.visit_is_for_me((pg_temp.enc('ESSAIRDVB')).id, pg_temp.fac()), 'la patiente reste pour le gynécologue attendu');
+select pg_temp.login(5);
+select ok(not app.visit_is_for_me((pg_temp.enc('ESSAIRDVB')).id, pg_temp.fac()), 'pas pour le généraliste');
+select pg_temp.login(2);
+select lives_ok($$select public.change_visit_type((pg_temp.enc('ESSAIRDVB')).id, pg_temp.vt('gynécologique'), pg_temp.vt('générale'))$$, 'réorientée après son arrivée');
+select pg_temp.login(5);
+select ok(app.visit_is_for_me((pg_temp.enc('ESSAIRDVB')).id, pg_temp.fac()), 'le rendez-vous ne la retient plus');
+
+-- Factures annulées après une réorientation -----------------------------------------------
+-- Écart calculé, puis la première facture est annulée et refaite au nouveau prix : plus de complément.
+select pg_temp.login(2);
+reset role;
+insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
+values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), 'ESSAIANNUL', 'Paul', 'M', '1990-01-01');
+set local role authenticated;
+select lives_ok($$select public.open_encounter(pg_temp.pid('ESSAIANNUL'), pg_temp.fac(), null, p_visit_type_id => pg_temp.vt('générale'))$$, 'venue générale');
+select pg_temp.to_doctor('ESSAIANNUL', 'CONS-GEN');
+select pg_temp.login(2);
+select is(public.change_visit_type((pg_temp.enc('ESSAIANNUL')).id, pg_temp.vt('de chirurgie'), pg_temp.vt('générale')) ->> 'price', 'TO_PAY', 'complément dû');
+select pg_temp.login(4);
+select throws_ok($$select * from public.visit_overpayments(pg_temp.fac())$$, '42501', null, 'la caisse ne lit pas les trop payés');
+select pg_temp.login(9);
+select lives_ok($$select public.cancel_invoice((select i.id from public.invoices i where i.encounter_id = (pg_temp.enc('ESSAIANNUL')).id), 'Erreur')$$, 'facture annulée');
+select pg_temp.login(4);
+select lives_ok($$select public.call_ticket((pg_temp.tick('ESSAIANNUL')).id)$$, 'appelé à la caisse');
+select lives_ok($$select public.start_ticket((pg_temp.tick('ESSAIANNUL')).id)$$, 'présent');
+select lives_ok($$select public.create_invoice_and_pay(pg_temp.pid('ESSAIANNUL'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('CONS-CHIR'))),
+  pg_temp.cash(), (pg_temp.enc('ESSAIANNUL')).id, 10000, null, (pg_temp.tick('ESSAIANNUL')).id)$$, 'refacturé au prix entier, sans faux complément');
+select is(pg_temp.at_queue('ESSAIANNUL'), 'CONSULTATION', 'et le patient passe');
+
+-- Complément payé, retour au premier type, complément annulé : rien n'est redemandé.
+select pg_temp.login(2);
+reset role;
+insert into public.patients (organization_id, facility_id, last_name, first_name, gender, birth_date)
+values ('00000000-0000-4000-8000-000000000001', pg_temp.fac(), 'ESSAIRETOUR', 'Jean', 'M', '1990-01-01');
+set local role authenticated;
+select lives_ok($$select public.open_encounter(pg_temp.pid('ESSAIRETOUR'), pg_temp.fac(), null, p_visit_type_id => pg_temp.vt('générale'))$$, 'venue générale');
+select pg_temp.to_doctor('ESSAIRETOUR', 'CONS-GEN');
+select pg_temp.login(2);
+select is(public.change_visit_type((pg_temp.enc('ESSAIRETOUR')).id, pg_temp.vt('de chirurgie'), pg_temp.vt('générale')) ->> 'price', 'TO_PAY', 'complément dû');
+select pg_temp.login(4);
+select lives_ok($$select public.bill_visit_complement((pg_temp.enc('ESSAIRETOUR')).id, pg_temp.cash(), 5000, p_request_id => '40000000-0000-4000-8000-000000000002')$$, 'complément payé depuis la liste');
+select pg_temp.login(2);
+select is(public.change_visit_type((pg_temp.enc('ESSAIRETOUR')).id, pg_temp.vt('générale'), pg_temp.vt('de chirurgie')) ->> 'price', 'OVERPAID', 'retour : trop payé');
+select pg_temp.login(9);
+select is((select amount from public.visit_overpayments(pg_temp.fac()) where patient_name like 'ESSAIRETOUR%'), 5000, 'le directeur financier le voit');
+select lives_ok($$select public.cancel_invoice((select i.id from public.invoices i where i.request_id = '40000000-0000-4000-8000-000000000002'), 'Trop payé')$$, 'complément annulé');
+select is((select count(*)::int from public.visit_overpayments(pg_temp.fac()) where patient_name like 'ESSAIRETOUR%'), 0, 'il disparaît de la liste');
+select pg_temp.login(4);
+select is((select count(*)::int from public.visit_complements_to_bill(pg_temp.fac()) where patient_name like 'ESSAIRETOUR%'), 0, 'et rien n''est redemandé');
+select pg_temp.login(5);
+select throws_ok($$select public.quote_visit_complement((pg_temp.enc('ESSAIRETOUR')).id)$$, '42501', null, 'un médecin n''apprend pas qu''un complément est dû');
 
 -- Accès direct ---------------------------------------------------------------------
 select throws_ok($$insert into public.visit_types (organization_id, name, service_catalog_id) values ('00000000-0000-4000-8000-000000000001', 'X', pg_temp.sid('CONS-GEN'))$$,

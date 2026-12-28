@@ -74,7 +74,7 @@ create table public.visit_type_changes (
   to_type_id         uuid        not null references public.visit_types (id),
   service_catalog_id uuid        not null references public.service_catalog (id),
   price_gap          integer     not null default 0,
-  superseded_at      timestamptz,
+  paid_amount        bigint      not null default 0,
   invoice_id         uuid        references public.invoices (id),
   changed_at         timestamptz not null default clock_timestamp(),
   changed_by         uuid        not null references public.profiles (id),
@@ -88,8 +88,10 @@ create table public.visit_type_changes (
 comment on table public.visit_type_changes is 'Changements de type d''une venue (« Réorienter »), avec le complément éventuel à encaisser.';
 comment on column public.visit_type_changes.price_gap is
   'Prix du nouvel acte moins ce qui était déjà payé (hors taxe) : positif = complément à encaisser, négatif = trop payé, 0 = rien (ou pas encore payé).';
+comment on column public.visit_type_changes.paid_amount is
+  'Consultations payées au moment du changement : si ce montant change (annulation, nouvelle facture), l''écart ne vaut plus rien.';
 create index visit_type_changes_encounter_idx on public.visit_type_changes (encounter_id, changed_at desc);
-create index visit_type_changes_due_idx on public.visit_type_changes (facility_id) where price_gap > 0 and superseded_at is null;
+create index visit_type_changes_due_idx on public.visit_type_changes (facility_id, changed_at) where price_gap <> 0;
 
 create trigger a_capitalize before insert or update on public.visit_types
   for each row execute function app.capitalize_columns('name');
@@ -139,7 +141,29 @@ as $$
                            and ur.valid_from <= now() and (ur.valid_to is null or ur.valid_to > now())))))
 $$;
 
--- Reste-t-il quelqu'un pour ce type (absences notées à l'agenda comprises) ?
+-- Disponibilité d'un praticien aujourd'hui : la même règle pour l'accueil et pour l'appel des patients.
+create function app.practitioner_day_status(p_practitioner_id uuid, p_facility_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when app.practitioner_is_absent(p_practitioner_id, p_facility_id, now(), now() + interval '1 second') then 'ABSENT'
+              -- Horaires réglés, mais plus aucune plage aujourd'hui.
+              when exists (select 1 from public.practitioner_agendas g
+                           join public.practitioner_hours h on h.agenda_id = g.id
+                           where g.practitioner_id = p_practitioner_id and g.facility_id = p_facility_id and g.is_active)
+                   and not exists (select 1 from public.practitioner_agendas g
+                                   join public.practitioner_hours h on h.agenda_id = g.id
+                                   cross join lateral app.org_local(g.organization_id, now()) n
+                                   where g.practitioner_id = p_practitioner_id and g.facility_id = p_facility_id and g.is_active
+                                     and h.weekday = extract(isodow from n) and h.end_time > n::time)
+                then 'NOT_TODAY'
+              else 'OPEN' end
+$$;
+
+-- Reste-t-il quelqu'un pour ce type aujourd'hui (absences et horaires compris) ?
 create function app.visit_type_has_receiver(p_visit_type_id uuid, p_facility_id uuid)
 returns boolean
 language sql
@@ -151,25 +175,36 @@ as $$
     select 1 from public.facilities f
     join public.profiles pr on pr.organization_id = f.organization_id and pr.status = 'ACTIVE'
     where f.id = p_facility_id and app.receives_visit_type(pr.id, p_visit_type_id, p_facility_id)
-      and not app.practitioner_is_absent(pr.id, p_facility_id, now(), now() + interval '1 second'))
+      and app.practitioner_day_status(pr.id, p_facility_id) = 'OPEN')
 $$;
 
--- Ce patient est-il pour moi ? Oui aussi quand personne de présent ne reçoit ce type.
-create function app.visit_type_is_for_me(p_visit_type_id uuid, p_facility_id uuid)
+-- Cette venue est-elle pour moi ? Le rendez-vous d'abord : le patient attendu par un praticien lui est laissé.
+-- Il ne compte plus si ce praticien est absent ou parti, ou si le patient a été réorienté, après son arrivée,
+-- vers un type que ce praticien ne reçoit pas. Sinon le type de venue ; et tout le monde quand personne n'est là.
+create function app.visit_is_for_me(p_encounter_id uuid, p_facility_id uuid)
 returns boolean
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select p_visit_type_id is null
-      or app.receives_visit_type(auth.uid(), p_visit_type_id, p_facility_id)
-      or not app.visit_type_has_receiver(p_visit_type_id, p_facility_id)
+  select coalesce(
+    (select a.practitioner_id = auth.uid() from public.appointments a
+     where a.encounter_id = e.id and a.status = 'ARRIVED'
+       and app.is_bookable(a.practitioner_id, a.facility_id)
+       and not app.practitioner_is_absent(a.practitioner_id, a.facility_id, now(), now() + interval '1 second')
+       and (app.receives_visit_type(a.practitioner_id, e.visit_type_id, a.facility_id)
+            or not exists (select 1 from public.visit_type_changes x where x.encounter_id = e.id and x.changed_at > a.arrived_at))
+     order by (a.practitioner_id = auth.uid()) desc limit 1),
+    e.visit_type_id is null
+      or app.receives_visit_type(auth.uid(), e.visit_type_id, p_facility_id)
+      or not app.visit_type_has_receiver(e.visit_type_id, p_facility_id))
+  from public.encounters e where e.id = p_encounter_id
 $$;
-revoke all on function app.receives_visit_type(uuid, uuid, uuid), app.visit_type_has_receiver(uuid, uuid),
-  app.visit_type_is_for_me(uuid, uuid) from public;
+revoke all on function app.receives_visit_type(uuid, uuid, uuid), app.practitioner_day_status(uuid, uuid),
+  app.visit_type_has_receiver(uuid, uuid), app.visit_is_for_me(uuid, uuid) from public;
 -- Lue par queue_board, qui s'exécute avec les droits de l'utilisateur.
-grant execute on function app.visit_type_is_for_me(uuid, uuid) to authenticated, service_role;
+grant execute on function app.visit_is_for_me(uuid, uuid) to authenticated, service_role;
 
 -- Type d'une venue ouverte par un rendez-vous : le premier type du même genre que ce praticien reçoit.
 create function app.appointment_visit_type(p_appointment public.appointments)
@@ -197,28 +232,16 @@ set search_path = ''
 as $$
 declare
   v_org uuid := app.current_organization_id();
-  v_now timestamp;
 begin
   if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
      or not app.has_permission('queue.view', p_facility_id) then
     raise exception 'Vous n''avez pas accès aux files d''attente.' using errcode = '42501';
   end if;
-  v_now := app.org_local(v_org, now());
   return query
   select v.id, v.name::text, v.kind::text,
          coalesce((
            select jsonb_agg(jsonb_build_object('id', pr.id, 'name', pr.display_name, 'status',
-             case when app.practitioner_is_absent(pr.id, p_facility_id, now(), now() + interval '1 second') then 'ABSENT'
-                  -- Horaires réglés, mais plus aucune plage aujourd'hui.
-                  when exists (select 1 from public.practitioner_agendas g
-                               join public.practitioner_hours h on h.agenda_id = g.id
-                               where g.practitioner_id = pr.id and g.facility_id = p_facility_id and g.is_active)
-                       and not exists (select 1 from public.practitioner_agendas g
-                                       join public.practitioner_hours h on h.agenda_id = g.id
-                                       where g.practitioner_id = pr.id and g.facility_id = p_facility_id and g.is_active
-                                         and h.weekday = extract(isodow from v_now) and h.end_time > v_now::time)
-                    then 'NOT_TODAY'
-                  else 'OPEN' end) order by pr.display_name, pr.id)
+             app.practitioner_day_status(pr.id, p_facility_id)) order by pr.display_name, pr.id)
            from public.profiles pr
            where pr.organization_id = v_org and pr.status = 'ACTIVE'
              and app.receives_visit_type(pr.id, v.id, p_facility_id)), '[]'::jsonb)
@@ -359,8 +382,46 @@ comment on function public.save_visit_type is
 -- Complément après une réorientation
 -- -----------------------------------------------------------------------------
 
--- Complément encore à encaisser pour cette venue (au plus un). Il suppose la première facture toujours
--- payée : si elle a été annulée, la venue se refacture normalement, au prix entier.
+-- Consultations payées pour cette venue (hors taxe).
+create function app.paid_consultations(p_encounter_id uuid)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(sum(it.line_subtotal), 0)::bigint
+  from public.invoices i
+  join public.invoice_items it on it.invoice_id = i.id
+  join public.service_catalog c on c.id = it.service_id
+  where i.encounter_id = p_encounter_id and i.status = 'PAID'
+    and (c.category = 'CONSULTATION' or exists (select 1 from public.visit_types v where v.service_catalog_id = c.id))
+$$;
+
+-- Écart de prix encore vrai pour cette venue : seulement la DERNIÈRE réorientation, et seulement si ce qui était
+-- payé alors l'est toujours (facture annulée, remboursée ou refaite : l'écart ne vaut plus rien).
+create function app.visit_price_gap(p_encounter_id uuid)
+returns public.visit_type_changes
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select x.* from (
+    select c.* from public.visit_type_changes c
+    where c.encounter_id = p_encounter_id order by c.changed_at desc, c.id limit 1) x
+  join public.encounters e on e.id = x.encounter_id and e.status <> 'CANCELLED'
+  where x.price_gap <> 0
+    and app.paid_consultations(x.encounter_id) = x.paid_amount
+    and exists (select 1 from public.invoices i where i.encounter_id = x.encounter_id and i.status = 'PAID')
+    -- Pris en charge aux urgences depuis : sa consultation est celle des urgences.
+    and not exists (select 1 from public.emergency_visits v
+                    where v.patient_id = x.patient_id and v.status <> 'CANCELLED'
+                      and (v.care_started_at is not null or (v.status = 'WAITING' and not v.resumed_encounter))
+                      and x.encounter_id = any (v.previous_encounter_ids || v.encounter_id))
+$$;
+
+-- Complément encore à encaisser pour cette venue (au plus un).
 create function app.due_visit_complement(p_encounter_id uuid)
 returns public.visit_type_changes
 language sql
@@ -368,12 +429,9 @@ stable
 security definer
 set search_path = ''
 as $$
-  select x.* from public.visit_type_changes x
-  join public.encounters e on e.id = x.encounter_id and e.status <> 'CANCELLED'
-  where x.encounter_id = p_encounter_id and x.price_gap > 0 and x.superseded_at is null
+  select x.* from app.visit_price_gap(p_encounter_id) x
+  where x.price_gap > 0
     and not exists (select 1 from public.invoices i where i.id = x.invoice_id and i.status <> 'CANCELLED')
-    and exists (select 1 from public.invoices i where i.encounter_id = x.encounter_id and i.status = 'PAID')
-  order by x.changed_at desc limit 1
 $$;
 
 -- Complément en cours de facturation : posé par les fonctions ci-dessous, le temps de la transaction.
@@ -385,7 +443,8 @@ set search_path = ''
 as $$
   select nullif(current_setting('sigap.billing_visit_change_id', true), '')::uuid
 $$;
-revoke all on function app.due_visit_complement(uuid), app.billing_visit_change_id() from public;
+revoke all on function app.paid_consultations(uuid), app.visit_price_gap(uuid), app.due_visit_complement(uuid),
+  app.billing_visit_change_id() from public;
 
 -- -----------------------------------------------------------------------------
 -- Fonctions redéfinies (identiques pour le reste)
@@ -813,16 +872,7 @@ begin
     -- Chez le médecin : le patient attendu par un autre praticien lui est laissé (sauf URGENT) ;
     -- call_ticket permet toujours de l'appeler par son nom.
     and (v_queue.serve_permission <> 'consultation.create' or t.priority = 'URGENT'
-         or (app.visit_type_is_for_me((select e.visit_type_id from public.encounters e where e.id = t.encounter_id), t.facility_id)
-         and not exists (select 1 from public.appointments a
-                        where a.encounter_id = t.encounter_id and a.status = 'ARRIVED'
-                          and a.practitioner_id <> auth.uid()
-                          -- Praticien absent ou parti : son patient n'est plus réservé, un autre le prend.
-                          and app.is_bookable(a.practitioner_id, a.facility_id)
-                          -- Réorienté vers un type que ce praticien ne reçoit pas : plus réservé non plus.
-                          and app.receives_visit_type(a.practitioner_id,
-                                (select e.visit_type_id from public.encounters e where e.id = a.encounter_id), a.facility_id)
-                          and not app.practitioner_is_absent(a.practitioner_id, a.facility_id, now(), now() + interval '1 second'))))
+         or app.visit_is_for_me(t.encounter_id, t.facility_id))
   order by app.ticket_call_rank(t, auth.uid()), coalesce(t.requeued_at, t.enqueued_at), t.enqueued_at
   limit 1
   for update skip locked;
@@ -854,7 +904,7 @@ as $$
          p.id, p.patient_number::text, p.last_name::text, p.first_name::text, p.gender::text,
          p.birth_date, p.birth_date_is_estimated,
          ra.starts_at, ra.practitioner_id, ra.practitioner_name,
-         e.visit_type_id, vt.name::text, app.visit_type_is_for_me(e.visit_type_id, t.facility_id)
+         e.visit_type_id, vt.name::text, app.visit_is_for_me(e.id, t.facility_id)
   from public.queue_tickets t
   join public.encounters e on e.id = t.encounter_id
   join public.patients p on p.id = t.patient_id
@@ -922,7 +972,7 @@ begin
   select e.id, e.encounter_number::text, v.name::text, d.price_gap, d.changed_at,
          pa.id, pa.patient_number::text, pa.last_name || ' ' || pa.first_name
   from (select distinct x.encounter_id from public.visit_type_changes x
-        where x.facility_id = p_facility_id and x.price_gap > 0 and x.superseded_at is null) w
+        where x.facility_id = p_facility_id and x.price_gap > 0) w
   cross join lateral app.due_visit_complement(w.encounter_id) d
   join public.encounters e on e.id = w.encounter_id
   join public.visit_types v on v.id = d.to_type_id
@@ -933,6 +983,36 @@ end;
 $$;
 comment on function public.visit_complements_to_bill is 'Compléments de consultation à encaisser après une réorientation (billing.create).';
 
+-- Trop payés du dernier mois, pour qui peut ordonner un remboursement.
+create function public.visit_overpayments(p_facility_id uuid)
+returns table (encounter_id uuid, encounter_number text, visit_type_name text, amount integer, changed_at timestamptz,
+               patient_id uuid, patient_number text, patient_name text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_facility_id is null or p_facility_id not in (select app.current_facility_ids())
+     or not app.has_permission('billing.cancel', p_facility_id) then
+    raise exception 'Vous n''avez pas le droit de voir les remboursements.' using errcode = '42501';
+  end if;
+  return query
+  select e.id, e.encounter_number::text, v.name::text, -g.price_gap, g.changed_at,
+         pa.id, pa.patient_number::text, pa.last_name || ' ' || pa.first_name
+  from (select distinct x.encounter_id from public.visit_type_changes x
+        where x.facility_id = p_facility_id and x.price_gap < 0 and x.changed_at > now() - interval '30 days') w
+  cross join lateral app.visit_price_gap(w.encounter_id) g
+  join public.encounters e on e.id = w.encounter_id
+  join public.visit_types v on v.id = g.to_type_id
+  join public.patients pa on pa.id = e.patient_id
+  where g.price_gap < 0
+  order by g.changed_at;
+end;
+$$;
+comment on function public.visit_overpayments is
+  'Patients réorientés vers une consultation moins chère après avoir payé, depuis 30 jours (billing.cancel).';
+
 create function public.quote_visit_complement(p_encounter_id uuid)
 returns jsonb
 language plpgsql
@@ -940,12 +1020,19 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_due    public.visit_type_changes;
-  v_result jsonb;
+  v_due      public.visit_type_changes;
+  v_facility uuid;
+  v_result   jsonb;
 begin
+  -- Le droit d'abord : un soignant n'apprend même pas qu'un complément est dû.
+  select e.facility_id into v_facility from public.encounters e
+  where e.id = p_encounter_id and e.organization_id = app.current_organization_id();
+  if v_facility is null or v_facility not in (select app.current_facility_ids())
+     or not app.has_permission('billing.create', v_facility) then
+    raise exception 'Vous n''avez pas le droit de facturer dans cet établissement.' using errcode = '42501';
+  end if;
   v_due := app.due_visit_complement(p_encounter_id);
-  -- quote_invoice contrôle le droit et l'organisation du patient.
-  if v_due.id is null or v_due.organization_id is distinct from app.current_organization_id() then
+  if v_due.id is null then
     raise exception 'Il n''y a plus de complément à encaisser pour cette venue.' using errcode = '22023';
   end if;
   perform set_config('sigap.billing_visit_change_id', v_due.id::text, true);
@@ -1107,7 +1194,7 @@ declare
   v_type      public.visit_types;
   v_service   public.service_catalog;
   v_name      text;
-  v_paid      bigint;
+  v_paid      bigint := 0;
   v_gap       integer := 0;
   v_cashier   public.queues;
   v_sent      boolean := false;
@@ -1168,25 +1255,17 @@ begin
 
   -- Déjà payée ? Écart entre le nouvel acte et les consultations payées, au tarif du patient aujourd'hui.
   if exists (select 1 from public.invoices i where i.encounter_id = p_encounter_id and i.status = 'PAID') then
-    select coalesce(sum(it.line_subtotal), 0) into v_paid
-    from public.invoices i
-    join public.invoice_items it on it.invoice_id = i.id
-    join public.service_catalog c on c.id = it.service_id
-    where i.encounter_id = p_encounter_id and i.status = 'PAID'
-      and (c.category = 'CONSULTATION' or exists (select 1 from public.visit_types v where v.service_catalog_id = c.id));
+    v_paid := app.paid_consultations(p_encounter_id);
     select pl.unit_price - v_paid into v_gap
     from app.price_line(app.applicable_patient_insurance(v_encounter.patient_id, app.org_today(v_encounter.organization_id)),
                         v_service.id, 1) pl;
   end if;
 
-  -- Un complément pas encore payé est remplacé par celui du nouveau type.
-  update public.visit_type_changes x set superseded_at = now()
-  where x.encounter_id = p_encounter_id and x.superseded_at is null
-    and not exists (select 1 from public.invoices i where i.id = x.invoice_id and i.status <> 'CANCELLED');
+  -- Seule la dernière réorientation compte : un complément pas encore payé est remplacé.
   insert into public.visit_type_changes (organization_id, facility_id, encounter_id, patient_id, from_type_id, to_type_id,
-                                         service_catalog_id, price_gap, changed_by)
+                                         service_catalog_id, price_gap, paid_amount, changed_by)
   values (v_encounter.organization_id, v_encounter.facility_id, p_encounter_id, v_encounter.patient_id,
-          v_encounter.visit_type_id, v_type.id, v_service.id, v_gap, auth.uid());
+          v_encounter.visit_type_id, v_type.id, v_service.id, v_gap, v_paid, auth.uid());
   update public.encounters set visit_type_id = v_type.id where id = p_encounter_id;
 
   if v_perm = 'consultation.create' then
@@ -1207,6 +1286,9 @@ begin
       where id = v_ticket.id;
     end if;
   end if;
+  -- Les tableaux des autres postes suivent les tickets : on signale le nouveau type tout de suite.
+  update public.queue_tickets set updated_at = now()
+  where encounter_id = p_encounter_id and status in ('WAITING', 'CALLED', 'IN_SERVICE');
 
   perform app.emit_event('encounter.reoriented', 'encounter', p_encounter_id, v_encounter.facility_id,
                          jsonb_build_object('visit_type_id', v_type.id));
@@ -1228,7 +1310,7 @@ begin
   for f in select p.oid::regprocedure from pg_catalog.pg_proc p
            where p.pronamespace = 'public'::regnamespace and p.proname in
              ('open_encounter', 'queue_board', 'visit_types_for_reception', 'visit_type_candidates', 'save_visit_type',
-              'visit_billing', 'visit_complements_to_bill', 'quote_visit_complement', 'bill_visit_complement',
+              'visit_billing', 'visit_complements_to_bill', 'visit_overpayments', 'quote_visit_complement', 'bill_visit_complement',
               'request_visit_complement_waiver', 'change_visit_type') loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated, service_role', f);

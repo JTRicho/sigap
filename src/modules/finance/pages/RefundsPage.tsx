@@ -8,7 +8,7 @@ import { TextField } from '@/core/ui/TextField'
 import { formatFcfa } from '@/modules/cash/components/money'
 import { refundObject } from '@/modules/cash/components/paymentDraft'
 import { OrderRefundForm } from '@/modules/cash/components/Refunds'
-import { useCancelRefund, useDeliveryAdvances, useRefunds, useRefundsToOrder } from '@/modules/cash/hooks/useCash'
+import { useCancelRefund, useDeliveryAdvances, useRefunds, useRefundsToOrder, useVisitOverpayments } from '@/modules/cash/hooks/useCash'
 import type { Refund } from '@/modules/cash/types'
 import { FinanceTabs } from '../components/FinanceTabs'
 import { Notice } from '../components/Notice'
@@ -43,6 +43,7 @@ export function RefundsPage() {
   const refunds = useRefunds(facilityId)
   const advances = useDeliveryAdvances(facilityId)
   const cancelled = useRefundsToOrder(facilityId)
+  const overpaid = useVisitOverpayments(facilityId)
   const [open, setOpen] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const done = (text: string) => { setOpen(null); setNotice(text) }
@@ -57,6 +58,25 @@ export function RefundsPage() {
           Si la caisse est encore ouverte, annulez simplement la facture.
         </p>
         <Notice text={notice} />
+        {overpaid.isError && <p role="alert" className="text-red-800">{overpaid.error.message}</p>}
+        {(overpaid.data ?? []).length > 0 && (
+          <section aria-labelledby="trop-paye">
+            <h2 id="trop-paye" className="mb-1 font-semibold text-(--mod)">Trop payé après une réorientation</h2>
+            <p className="mb-2 text-sm text-slate-700">
+              Ces patients ont payé, puis ont été envoyés vers une consultation moins chère. À vous de décider : pour rendre l’argent, ouvrez leur dossier, puis la facture concernée.
+            </p>
+            <ul className="divide-y divide-slate-100 text-sm">
+              {(overpaid.data ?? []).map((o) => (
+                <li key={o.encounter_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+                  <Link to={`/patients/${o.patient_id}`} className="font-medium underline">{o.patient_name}</Link>
+                  <span className="font-mono text-xs text-slate-600">{o.patient_number}</span>
+                  <span>vers « {o.visit_type_name} », le {formatDayTime(o.changed_at)}</span>
+                  <span className="ml-auto font-mono">{formatFcfa(o.amount)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {refunds.isPending ? <p className="text-slate-600">Chargement…</p> : refunds.isError ? <p role="alert" className="text-red-800">{refunds.error.message}</p> : (
           <>
             <section aria-labelledby="attente">

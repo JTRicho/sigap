@@ -130,7 +130,8 @@ export function VisitTypesPage() {
     .map((c) => ({ id: c.id, label: `${c.name} (${formatFcfa(c.unit_price)})` }))
   // Acte retiré du catalogue depuis : on le montre quand même, pour que le choix actuel se voie.
   if (current?.service && !current.service.is_active) services.push({ id: current.service_catalog_id, label: `${current.service.name}, retiré du catalogue` })
-  const error = types.error ?? candidates.error ?? catalog.error
+  // Une relecture ratée ne ferme pas une saisie commencée : l'erreur bloque seulement sans données.
+  const error = (types.data ? null : types.error) ?? (candidates.data ? null : candidates.error) ?? (catalog.data ? null : catalog.error)
   const names = (ids: string[], from: { id: string; name: string }[] | undefined) =>
     ids.flatMap((id) => from?.find((x) => x.id === id)?.name ?? [])
 

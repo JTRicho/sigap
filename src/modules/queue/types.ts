@@ -46,6 +46,8 @@ export interface VisitReceiver {
 export interface VisitType {
   id: string
   name: string
+  /** Type de rendez-vous correspondant. */
+  kind: 'CONSULTATION' | 'FOLLOW_UP' | 'ANTENATAL'
   receivers: VisitReceiver[]
 }
 

@@ -83,6 +83,7 @@ export function useSaveCatalogItem() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: financeKeys.catalog }),
         queryClient.invalidateQueries({ queryKey: ['finance', 'catalog-history'] }),
+        queryClient.invalidateQueries({ queryKey: ['finance', 'visit-types'] }),
         queryClient.invalidateQueries({ queryKey: ['cash', 'catalog'] }),
         queryClient.invalidateQueries({ queryKey: ['cash', 'quote'] }),
       ]),

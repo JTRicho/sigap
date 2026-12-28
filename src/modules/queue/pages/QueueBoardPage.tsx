@@ -209,7 +209,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
               <p className="text-sm text-slate-700">
                 Votre patient : <span className="font-semibold text-slate-900">N° {mine.daily_number} · {ticketPatientName(mine)}</span>
               </p>
-              <VisitTypeLine ticket={mine} forOther={queue.code === 'CONSULTATION' && !mine.for_me} />
+              <VisitTypeLine ticket={mine} forOther={queue.code === 'CONSULTATION' && mine.priority !== 'URGENT' && !mine.for_me} />
               {reorienting ? (
                 <ReorientForm
                   facilityId={queue.facility_id}
@@ -337,7 +337,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                     {/* « Rendez-vous » est déjà dit par la ligne suivante. */}
                     {t.reason && !(t.appointment_at && t.reason === 'Rendez-vous') ? ` · ${t.reason}` : ''}
                   </p>
-                  <VisitTypeLine ticket={t} forOther={canServe && queue.code === 'CONSULTATION' && !t.for_me} />
+                  <VisitTypeLine ticket={t} forOther={canServe && queue.code === 'CONSULTATION' && t.priority !== 'URGENT' && !t.for_me} />
                   <AppointmentLine ticket={t} />
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">

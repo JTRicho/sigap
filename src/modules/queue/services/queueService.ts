@@ -58,7 +58,7 @@ export interface OpenEncounterInput {
 export async function listVisitTypes(facilityId: string): Promise<VisitType[]> {
   const { data, error } = await getSupabase().rpc('visit_types_for_reception', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
-  return data.map((v) => ({ id: v.visit_type_id, name: v.name, receivers: v.receivers as unknown as VisitReceiver[] }))
+  return data.map((v) => ({ id: v.visit_type_id, name: v.name, kind: v.kind as VisitType['kind'], receivers: v.receivers as unknown as VisitReceiver[] }))
 }
 
 export interface ChangeVisitTypeInput {

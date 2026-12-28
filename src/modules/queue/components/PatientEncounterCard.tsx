@@ -162,7 +162,7 @@ export function PatientEncounterCard({ patientId }: { patientId: string }) {
             <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="size-4 accent-red-700" />
             Urgent
           </label>
-          <Button type="submit" variant="module" disabled={openMutation.isPending || visitTypes.isPending}>
+          <Button type="submit" variant="module" disabled={openMutation.isPending || (visitTypes.isPending && !urgent)}>
             {unavailable ? 'Envoyer quand même en file d’attente' : 'Envoyer en file d’attente'}
           </Button>
           {unavailable && (
@@ -170,7 +170,7 @@ export function PatientEncounterCard({ patientId }: { patientId: string }) {
               <p>{unavailable} Prévenez le patient avant qu’il ne paie.</p>
               <p>
                 Vous pouvez choisir un autre type de venue{canBook && (
-                  <>, <Link to={bookingPath({ patientId, backTo: here })} className="font-medium underline">donner un rendez-vous</Link></>
+                  <>, <Link to={bookingPath({ patientId, type: chosen?.kind, backTo: here })} className="font-medium underline">donner un rendez-vous</Link></>
                 )}, ou l’envoyer quand même : un autre médecin présent pourra le recevoir.
               </p>
             </div>

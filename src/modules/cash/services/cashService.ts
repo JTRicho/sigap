@@ -335,6 +335,13 @@ export async function listVisitComplements(facilityId: string): Promise<VisitCom
   return data
 }
 
+/** Trop payés du dernier mois : patients réorientés vers une consultation moins chère. */
+export async function listVisitOverpayments(facilityId: string): Promise<VisitComplement[]> {
+  const { data, error } = await getSupabase().rpc('visit_overpayments', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
+}
+
 const INSURER_SELECT = 'insurer:insurers(code, name), card:patient_insurances(card_number, policy_number, subscriber_name)'
 type InsurerEmbed = {
   insurer: { code: string; name: string } | null

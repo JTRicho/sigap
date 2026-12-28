@@ -349,6 +349,16 @@ describe('facturer et encaisser', () => {
     expect(service.quoteInvoice).not.toHaveBeenCalled()
   })
 
+  it('depuis la fiche d’un patient payé puis réorienté : le complément, jamais le prix entier', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.getVisitBilling.mockResolvedValue({ visit_type_name: 'Soins', service_id: 'c2', complement: { id: 'x1', service_id: 'c2', amount: 400 } })
+    service.quoteVisitComplement.mockResolvedValue({ insurance: null, total_amount: 400, insurer_amount: 0, patient_amount: 400, insured_without_valid_card: false, lines: [] })
+    const router = renderAt('/caisse/facturer?patient=p1&venue=e1')
+    expect(await screen.findByRole('heading', { name: 'Complément après réorientation : Soins' })).toBeInTheDocument()
+    expect(router.state.location.search).toContain('complement=e1')
+  })
+
   it('après un échec réseau, le nouvel essai garde le même identifiant de demande (même après rechargement)', async () => {
     loginAs(CAISSIER)
     service.getMyOpenSession.mockResolvedValue(SESSION)

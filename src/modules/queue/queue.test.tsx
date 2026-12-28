@@ -84,8 +84,8 @@ const QUEUES = [
 ]
 
 const VISIT_TYPES: VisitType[] = [
-  { id: 'v-gen', name: 'Consultation générale', receivers: [{ id: 'd1', name: 'Dr Mensah', status: 'OPEN' }] },
-  { id: 'v-chir', name: 'Consultation de chirurgie', receivers: [{ id: 'd2', name: 'Dr Dossa', status: 'ABSENT' }] },
+  { id: 'v-gen', name: 'Consultation générale', kind: 'CONSULTATION', receivers: [{ id: 'd1', name: 'Dr Mensah', status: 'OPEN' }] },
+  { id: 'v-chir', name: 'Consultation de chirurgie', kind: 'CONSULTATION', receivers: [{ id: 'd2', name: 'Dr Dossa', status: 'ABSENT' }] },
 ]
 
 function ticket(over: Partial<BoardTicket>): BoardTicket {

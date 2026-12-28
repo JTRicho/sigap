@@ -8041,14 +8041,14 @@ isOneToOne: false
                   ]
                 },"visit_type_changes": {
                   Row: {
-                    "changed_at": string,"changed_by": string,"created_at": string,"created_by": string | null,"encounter_id": string,"facility_id": string,"from_type_id": string | null,"id": string,"invoice_id": string | null,"organization_id": string,"patient_id": string,"price_gap": number,"service_catalog_id": string,"superseded_at": string | null,"to_type_id": string,"updated_at": string,"updated_by": string | null
+                    "changed_at": string,"changed_by": string,"created_at": string,"created_by": string | null,"encounter_id": string,"facility_id": string,"from_type_id": string | null,"id": string,"invoice_id": string | null,"organization_id": string,"paid_amount": number,"patient_id": string,"price_gap": number,"service_catalog_id": string,"to_type_id": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "changed_at"?: string,"changed_by": string,"created_at"?: string,"created_by"?: string | null,"encounter_id": string,"facility_id": string,"from_type_id"?: string | null,"id"?: string,"invoice_id"?: string | null,"organization_id": string,"patient_id": string,"price_gap"?: number,"service_catalog_id": string,"superseded_at"?: string | null,"to_type_id": string,"updated_at"?: string,"updated_by"?: string | null
+                    "changed_at"?: string,"changed_by": string,"created_at"?: string,"created_by"?: string | null,"encounter_id": string,"facility_id": string,"from_type_id"?: string | null,"id"?: string,"invoice_id"?: string | null,"organization_id": string,"paid_amount"?: number,"patient_id": string,"price_gap"?: number,"service_catalog_id": string,"to_type_id": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "changed_at"?: string,"changed_by"?: string,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string,"facility_id"?: string,"from_type_id"?: string | null,"id"?: string,"invoice_id"?: string | null,"organization_id"?: string,"patient_id"?: string,"price_gap"?: number,"service_catalog_id"?: string,"superseded_at"?: string | null,"to_type_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "changed_at"?: string,"changed_by"?: string,"created_at"?: string,"created_by"?: string | null,"encounter_id"?: string,"facility_id"?: string,"from_type_id"?: string | null,"id"?: string,"invoice_id"?: string | null,"organization_id"?: string,"paid_amount"?: number,"patient_id"?: string,"price_gap"?: number,"service_catalog_id"?: string,"to_type_id"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -17942,6 +17942,11 @@ isOneToOne: false
 { Args: { "p_encounter_id": string }; Returns: Json
                            },
 "visit_complements_to_bill":
+{ Args: { "p_facility_id": string }; Returns: {
+              "amount": number,"changed_at": string,"encounter_id": string,"encounter_number": string,"patient_id": string,"patient_name": string,"patient_number": string,"visit_type_name": string
+            }[]
+                           },
+"visit_overpayments":
 { Args: { "p_facility_id": string }; Returns: {
               "amount": number,"changed_at": string,"encounter_id": string,"encounter_number": string,"patient_id": string,"patient_name": string,"patient_number": string,"visit_type_name": string
             }[]
