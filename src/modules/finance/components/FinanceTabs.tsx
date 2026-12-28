@@ -20,6 +20,7 @@ export function FinanceTabs() {
       {canRefund && <NavLink to="/finances/remboursements" className={tabClass}>Remboursements</NavLink>}
       {canRefund && <NavLink to="/finances/normalisation" className={tabClass}>Normalisation</NavLink>}
       {canPrices && <NavLink to="/finances/catalogue" className={tabClass}>Catalogue des prix</NavLink>}
+      {canPrices && <NavLink to="/finances/types-de-venue" className={tabClass}>Types de venue</NavLink>}
       {canPrices && <NavLink to="/finances/hospitalisation" className={tabClass}>Hospitalisation et urgences</NavLink>}
       {canPrices && <NavLink to="/finances/articles" className={tabClass}>Articles de soins</NavLink>}
       {canInsurers && <NavLink to="/finances/assureurs" className={tabClass}>Assureurs</NavLink>}

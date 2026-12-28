@@ -11,6 +11,7 @@ import type { CatalogItem, Receipt, SessionPayment } from '@/modules/cash/types'
 import { ROOM_TYPE_LABELS } from '@/modules/hospitalization/components/hospitalizationDisplay'
 import * as financeService from './services/financeService'
 import * as suppliesPricesService from './services/suppliesPricesService'
+import * as visitTypesService from './services/visitTypesService'
 import type { SupplyPrice } from './services/suppliesPricesService'
 import type { Insurer, SessionSummary } from './types'
 
@@ -24,7 +25,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
 })
 vi.mock('@/modules/cash/services/cashService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/cash/services/cashService')>()
-  return { ...original, listSessionPayments: vi.fn(), getReceipt: vi.fn(), listStaysToCheck: vi.fn(async () => []) }
+  return { ...original, listSessionPayments: vi.fn(), getReceipt: vi.fn(), listStaysToCheck: vi.fn(async () => []), listCatalog: vi.fn() }
 })
 vi.mock('./services/financeService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/financeService')>()
@@ -51,6 +52,7 @@ vi.mock('./services/financeService', async (importOriginal) => {
   }
 })
 
+vi.mock('./services/visitTypesService', () => ({ listVisitTypeSettings: vi.fn(), getVisitTypeCandidates: vi.fn(), saveVisitType: vi.fn() }))
 vi.mock('./services/suppliesPricesService', () => ({ listSupplyPrices: vi.fn(), setSupplyPrice: vi.fn() }))
 
 const auth = vi.mocked(authService)
@@ -682,5 +684,55 @@ describe('prix des articles de soins (registre n°102)', () => {
     renderAt('/finances/articles')
     expect(await screen.findByText(/prix des articles de soins/)).toBeInTheDocument()
     expect(supplies.listSupplyPrices).not.toHaveBeenCalled()
+  })
+})
+
+describe('types de venue', () => {
+  const visitTypes = vi.mocked(visitTypesService)
+  beforeEach(() => {
+    cash.listCatalog.mockResolvedValue([
+      item('c1', 'CONS-GEN', 'Consultation générale', 5000),
+      item('c2', 'CONS-PED', 'Consultation pédiatrique', 8000),
+      { ...item('c3', 'NFS', 'Numération', 4000), category: 'LAB' },
+    ])
+    visitTypes.listVisitTypeSettings.mockResolvedValue([{
+      id: 'v1', name: 'Consultation générale', kind: 'CONSULTATION', service_catalog_id: 'c1', display_order: 10, is_active: true,
+      updated_at: '2026-12-28T08:00:00Z', service: { name: 'Consultation générale', unit_price: 5000, is_active: true },
+      roleIds: ['r1'], practitionerIds: [],
+    }])
+    visitTypes.getVisitTypeCandidates.mockResolvedValue({
+      roles: [{ id: 'r1', name: 'Médecin généraliste' }, { id: 'r2', name: 'Sage-femme' }], practitioners: [{ id: 'd1', name: 'Dr Mensah' }],
+    })
+    visitTypes.saveVisitType.mockResolvedValue()
+  })
+
+  it('ajoute un type avec son acte et ses praticiens', async () => {
+    loginAs(DF)
+    renderAt('/finances/types-de-venue')
+    expect(await screen.findByRole('cell', { name: 'Médecin généraliste' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter un type' }))
+    await userEvent.type(screen.getByLabelText('Nom vu par l’accueil'), 'Pédiatrie')
+    // Un examen de laboratoire n'est pas une consultation.
+    expect(screen.queryByRole('option', { name: /Numération/ })).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Acte facturé à la caisse'), 'c2')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cochez au moins un métier ou un praticien')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Dr Mensah' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByText('« Pédiatrie » enregistré.')).toBeInTheDocument()
+    expect(visitTypes.saveVisitType.mock.calls[0][0]).toEqual({
+      id: null, name: 'Pédiatrie', kind: 'CONSULTATION', serviceId: 'c2', displayOrder: 20, isActive: true,
+      roleIds: [], practitionerIds: ['d1'], expectedUpdatedAt: undefined,
+    })
+  })
+
+  it('retire un type de la liste de l’accueil', async () => {
+    loginAs(DF)
+    renderAt('/finances/types-de-venue')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier Consultation générale' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /Proposé à l’accueil/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(visitTypes.saveVisitType).toHaveBeenCalled())
+    expect(visitTypes.saveVisitType.mock.calls[0][0]).toMatchObject({ id: 'v1', isActive: false, roleIds: ['r1'], expectedUpdatedAt: '2026-12-28T08:00:00Z' })
   })
 })

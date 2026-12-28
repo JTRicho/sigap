@@ -31,6 +31,8 @@ import type {
   StayToBill,
   StayToCheck,
   EmergencyToBill,
+  VisitBilling,
+  VisitComplement,
   EmergencyToCheck,
   RefundToOrder,
 } from '../types'
@@ -184,9 +186,25 @@ export interface InvoiceAndPayInput {
   stay?: StayScope & { admissionId: string }
   /** Passage aux urgences : la base facture sa consultation et ses soins notés jusqu'à cette heure (lines ignorées). */
   emergency?: { visitId: string; until?: string }
+  /** Venue réorientée : la base facture seulement l'écart de prix (lines ignorées). */
+  complementEncounterId?: string
 }
 
 export async function createInvoiceAndPay(input: InvoiceAndPayInput): Promise<PaymentResult> {
+  if (input.complementEncounterId) {
+    const { data, error } = await getSupabase().rpc('bill_visit_complement', {
+      p_encounter_id: input.complementEncounterId,
+      p_payment_method_id: input.paymentMethodId,
+      p_amount_received: input.amountReceived,
+      p_reference: input.reference?.trim() || undefined,
+      p_complete_ticket_id: input.ticketId,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as PaymentResult
+  }
   if (input.emergency) {
     const { data, error } = await getSupabase().rpc('bill_emergency', {
       p_visit_id: input.emergency.visitId,
@@ -294,6 +312,27 @@ export async function quoteInvoice(patientId: string, facilityId: string, lines:
   })
   if (error) throw toServiceError(error)
   return data as unknown as InvoiceQuote
+}
+
+/** Devis du complément d'une venue réorientée : l'écart entre le nouvel acte et ce qui est payé. */
+export async function quoteVisitComplement(encounterId: string): Promise<InvoiceQuote> {
+  const { data, error } = await getSupabase().rpc('quote_visit_complement', { p_encounter_id: encounterId })
+  if (error) throw toServiceError(error)
+  return data as unknown as InvoiceQuote
+}
+
+/** Acte du type de venue et complément éventuel. */
+export async function getVisitBilling(encounterId: string): Promise<VisitBilling> {
+  const { data, error } = await getSupabase().rpc('visit_billing', { p_encounter_id: encounterId })
+  if (error) throw toServiceError(error)
+  return data as unknown as VisitBilling
+}
+
+/** Compléments à encaisser dans l'établissement, du plus ancien au plus récent. */
+export async function listVisitComplements(facilityId: string): Promise<VisitComplement[]> {
+  const { data, error } = await getSupabase().rpc('visit_complements_to_bill', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data
 }
 
 const INSURER_SELECT = 'insurer:insurers(code, name), card:patient_insurances(card_number, policy_number, subscriber_name)'
@@ -481,9 +520,23 @@ export interface WaiverRequestInput {
   stay?: StayScope & { admissionId: string }
   /** Passage aux urgences : la base facture sa consultation et ses soins notés jusqu'à cette heure (lines ignorées). */
   emergency?: { visitId: string; until?: string }
+  /** Venue réorientée : la base facture seulement l'écart de prix (lines ignorées). */
+  complementEncounterId?: string
 }
 
 export async function requestWaiver(input: WaiverRequestInput): Promise<WaiverRequestResult> {
+  if (input.complementEncounterId) {
+    const { data, error } = await getSupabase().rpc('request_visit_complement_waiver', {
+      p_encounter_id: input.complementEncounterId,
+      p_reason_type: input.reason,
+      p_comment: input.comment,
+      p_expected_total: input.expectedTotal,
+      p_expected_patient_amount: input.expectedPatientAmount,
+      p_request_id: input.requestId,
+    })
+    if (error) throw toServiceError(error)
+    return data as unknown as WaiverRequestResult
+  }
   if (input.emergency) {
     const { data, error } = await getSupabase().rpc('request_emergency_waiver', {
       p_visit_id: input.emergency.visitId,

@@ -7,8 +7,9 @@ import { moduleColorVar, type ModuleColor } from '@/core/navigation/modules'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
 import { formatTime } from '@/modules/appointments/components/appointmentDisplay'
-import { useEncounterPaidInvoice } from '@/modules/cash/hooks/useCash'
+import { useEncounterOpenInvoice, useEncounterPaidInvoice, useVisitBilling } from '@/modules/cash/hooks/useCash'
 import { formatWait, ticketPatientName, ticketSexAge } from '../components/queueDisplay'
+import { ReorientForm } from '../components/ReorientForm'
 import { useCallNext, useNow, useQueueBoard, useQueueList, useTicketAction } from '../hooks/useQueues'
 import type { BoardTicket, Queue } from '../types'
 
@@ -77,6 +78,16 @@ function AppointmentLine({ ticket: t }: { ticket: BoardTicket }) {
   )
 }
 
+/** Type de venue : la consultation que le patient vient chercher. */
+function VisitTypeLine({ ticket: t, forOther }: { ticket: BoardTicket; forOther: boolean }) {
+  if (!t.visit_type_name) return null
+  return (
+    <p className="text-xs font-medium text-slate-800">
+      {t.visit_type_name}{forOther && <span className="font-normal text-slate-600"> · pour un autre praticien</span>}
+    </p>
+  )
+}
+
 export interface BoardMessage {
   text: string
   tone: 'info' | 'error'
@@ -109,6 +120,8 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
   // La confirmation vaut pour un ticket précis (si ce ticket disparaît, elle tombe).
   const [confirmEndFor, setConfirmEndFor] = useState<string | null>(null)
   const confirmEnd = mine !== undefined && confirmEndFor === mine.ticket_id
+  const [reorientFor, setReorientFor] = useState<string | null>(null)
+  const reorienting = mine !== undefined && reorientFor === mine.ticket_id
   const style = { '--mod': moduleColorVar(QUEUE_COLORS[queue.code] ?? 'queue') } as CSSProperties
   const completeLabel = nextQueue ? `Terminer, envoyer à : ${nextQueue.name}` : 'Terminer la venue'
   const task = QUEUE_TASKS[queue.code]
@@ -118,7 +131,12 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
     mine?.encounter_id ?? '',
     isCashier && mine?.status === 'IN_SERVICE' && permissions.has('billing.view'),
   )
-  const paidInvoice = isCashier ? (paid.data ?? null) : null
+  // Payé, puis réorienté vers une consultation plus chère : il reste un complément (ou sa facture) à régler.
+  const paying = isCashier && mine?.status === 'IN_SERVICE' ? mine.encounter_id : ''
+  const billing = useVisitBilling(permissions.has('billing.create') ? paying : '')
+  const openInvoice = useEncounterOpenInvoice(permissions.has('billing.view') ? paying : '')
+  const complement = isCashier ? (billing.data?.complement ?? null) : null
+  const paidInvoice = isCashier && !complement && !openInvoice.data ? (paid.data ?? null) : null
   const taskAvailable = task !== undefined && permissions.has(task.permission) && paidInvoice === null
 
   function run(kind: 'call' | 'start' | 'requeue' | 'complete', ticket: BoardTicket) {
@@ -148,19 +166,26 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
       onSuccess: (ticket) => {
         setLastRequeued(null)
         // La base laisse à chaque praticien les patients qui ont rendez-vous avec lui.
+        // La base laisse aussi à chacun les patients de son type de venue, tant qu'un praticien présent les reçoit.
+        const consulting = queue.serve_permission === 'consultation.create'
+        const otherType = consulting && waiting.some((t) => t.ticket_id !== ticket?.id && !t.for_me)
         const reserved = queue.serve_permission === 'consultation.create' && waiting.some((t) => t.ticket_id !== ticket?.id
           && t.appointment_practitioner_id && t.appointment_practitioner_id !== userId)
         if (!ticket) {
           onMessage({
             tone: 'info',
-            text: reserved
+            text: otherType
+              ? 'Les patients qui attendent viennent pour un autre praticien. Pour en recevoir un quand même, cliquez sur « Appeler » à côté de son nom.'
+              : reserved
               ? 'Les patients qui attendent ont rendez-vous avec un autre praticien. Pour en recevoir un quand même, cliquez sur « Appeler » à côté de son nom.'
               : `Personne n’attend à : ${queue.name}.`,
           })
         } else if (ticket.id === lastRequeued) {
           onMessage({
             tone: 'info',
-            text: reserved
+            text: otherType
+              ? 'Le même patient est rappelé : les autres viennent pour un autre praticien. Pour en recevoir un quand même, remettez ce patient en attente, puis cliquez sur « Appeler » à côté du nom voulu.'
+              : reserved
               ? 'Le même patient est rappelé : les autres ont rendez-vous avec un autre praticien. Pour en recevoir un quand même, remettez ce patient en attente, puis cliquez sur « Appeler » à côté du nom voulu.'
               : 'Le même patient est rappelé : personne d’autre n’attend.',
           })
@@ -184,6 +209,17 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
               <p className="text-sm text-slate-700">
                 Votre patient : <span className="font-semibold text-slate-900">N° {mine.daily_number} · {ticketPatientName(mine)}</span>
               </p>
+              <VisitTypeLine ticket={mine} forOther={queue.code === 'CONSULTATION' && !mine.for_me} />
+              {reorienting ? (
+                <ReorientForm
+                  facilityId={queue.facility_id}
+                  encounterId={mine.encounter_id}
+                  currentTypeId={mine.visit_type_id}
+                  patientName={`N° ${mine.daily_number}`}
+                  onDone={(text) => { setReorientFor(null); onMessage({ tone: 'info', text }) }}
+                  onCancel={() => setReorientFor(null)}
+                />
+              ) : (
               <div className="flex flex-wrap gap-2">
                 {mine.status === 'CALLED' ? (
                   <>
@@ -194,10 +230,10 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                   <>
                     {taskAvailable && !confirmEnd && (
                       <Link
-                        to={task.href(mine, nextQueue)}
+                        to={complement ? `${task.href(mine, nextQueue)}&complement=${mine.encounter_id}` : task.href(mine, nextQueue)}
                         className="inline-flex min-h-9 items-center rounded-sm bg-(--mod) px-3 py-2 text-sm font-medium text-white hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--mod)"
                       >
-                        {task.label}
+                        {complement ? 'Encaisser le complément' : task.label}
                       </Link>
                     )}
                     {/* Patiente enceinte : la sage-femme ou le gynécologue fait la CPN au lieu d'une consultation. */}
@@ -232,7 +268,12 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                 ) : (
                   <Button variant="module" disabled={busy} onClick={() => setConfirmEndFor(mine.ticket_id)}>{completeLabel}</Button>
                 )}
+                {/* Mauvaise consultation constatée ici : le patient repart vers le bon praticien. Pas à la caisse. */}
+                {!isCashier && !confirmEnd && (
+                  <Button variant="outline" disabled={busy} onClick={() => { onMessage(null); setReorientFor(mine.ticket_id) }}>Réorienter</Button>
+                )}
               </div>
+              )}
             </div>
           ) : (
             <Button variant="module" className="w-full" disabled={busy || waiting.length === 0} onClick={handleCallNext}>
@@ -256,6 +297,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                   {t.status === 'CALLED' ? 'Appelé' : 'En cours'}
                   {t.called_by_name ? ` par ${t.called_by_name}` : ''} · {formatWait(t.status === 'CALLED' ? t.called_at : t.started_at, now)}
                 </p>
+                <VisitTypeLine ticket={t} forOther={false} />
                 <AppointmentLine ticket={t} />
                 {/* Un collègue a appelé ce patient puis s'est absenté : on peut le remettre en attente. */}
                 {canServe && t.status === 'CALLED' && t.called_by !== userId && (
@@ -295,6 +337,7 @@ function QueueColumn({ queue, nextQueue, tickets, canServe, userId, permissions,
                     {/* « Rendez-vous » est déjà dit par la ligne suivante. */}
                     {t.reason && !(t.appointment_at && t.reason === 'Rendez-vous') ? ` · ${t.reason}` : ''}
                   </p>
+                  <VisitTypeLine ticket={t} forOther={canServe && queue.code === 'CONSULTATION' && !t.for_me} />
                   <AppointmentLine ticket={t} />
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">

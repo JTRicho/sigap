@@ -66,6 +66,9 @@ vi.mock('./services/cashService', async (importOriginal) => {
     listStaysToCheck: vi.fn(),
     listEmergenciesToBill: vi.fn(),
     listEmergenciesToCheck: vi.fn(),
+    listVisitComplements: vi.fn(),
+    getVisitBilling: vi.fn(),
+    quoteVisitComplement: vi.fn(),
     cancelUnpaidInvoice: vi.fn(),
     quoteInvoice: vi.fn(),
     getForfaitAdvance: vi.fn(),
@@ -177,6 +180,8 @@ beforeEach(() => {
   service.listStaysToCheck.mockResolvedValue([])
   service.listEmergenciesToBill.mockResolvedValue([])
   service.listEmergenciesToCheck.mockResolvedValue([])
+  service.listVisitComplements.mockResolvedValue([])
+  service.getVisitBilling.mockResolvedValue({ visit_type_name: null, service_id: null, complement: null })
   supplies.listCareSuppliesToBill.mockResolvedValue([])
   service.getForfaitAdvance.mockResolvedValue(0)
   service.listForfaitsToComplete.mockResolvedValue([])
@@ -259,6 +264,18 @@ describe('session de caisse', () => {
   })
 })
 
+it('accueil de la caisse : liste les compléments des patients réorientés', async () => {
+  loginAs(CAISSIER)
+  service.getMyOpenSession.mockResolvedValue(SESSION)
+  service.listVisitComplements.mockResolvedValue([{
+    encounter_id: 'e1', encounter_number: 'VIS-1', visit_type_name: 'Consultation de chirurgie', amount: 5000,
+    changed_at: '2026-12-13T08:00:00Z', patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc',
+  }])
+  renderAt('/caisse')
+  expect(await screen.findByRole('link', { name: /le complément de DOSSOU Jean-Marc/ }))
+    .toHaveAttribute('href', '/caisse/facturer?patient=p1&complement=e1')
+})
+
 describe('facturer et encaisser', () => {
   it('depuis la file : consultation proposée, ajout d’un acte, monnaie, puis reçu', async () => {
     loginAs(CAISSIER)
@@ -286,6 +303,50 @@ describe('facturer et encaisser', () => {
     })
     expect(input.requestId).toMatch(/^[0-9a-f-]{36}$/)
     expect(sessionStorage.getItem('sigap.cash.request:u-caisse:p1:t1')).toBeNull()
+  })
+
+  it('la caisse propose l’acte du type de venue, et prévient s’il est retiré', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.getVisitBilling.mockResolvedValue({ visit_type_name: 'Soins infirmiers', service_id: 'c2', complement: null })
+    renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    expect(await screen.findByRole('cell', { name: 'Injection' })).toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: 'Consultation générale' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Ce patient vient pour/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Retirer/ }))
+    expect(screen.getByText(/Ce patient vient pour « Soins infirmiers »/)).toHaveTextContent('n’est pas dans la facture')
+  })
+
+  it('type de venue dont l’acte n’est plus au catalogue : rien d’office, le caissier est prévenu', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.getVisitBilling.mockResolvedValue({ visit_type_name: 'Consultation pédiatrique', service_id: null, complement: null })
+    renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation')
+    expect(await screen.findByText(/son acte n’est plus au catalogue/)).toBeInTheDocument()
+    expect(screen.getByText('Aucun acte : ajoutez-en un ci-dessous.')).toBeInTheDocument()
+  })
+
+  it('patient réorienté : seul le complément est encaissé, puis il retourne chez le médecin', async () => {
+    loginAs(CAISSIER)
+    service.getMyOpenSession.mockResolvedValue(SESSION)
+    service.getVisitBilling.mockResolvedValue({ visit_type_name: 'Soins', service_id: 'c2', complement: { id: 'x1', service_id: 'c2', amount: 400 } })
+    service.quoteVisitComplement.mockResolvedValue({
+      insurance: null, total_amount: 400, insurer_amount: 0, patient_amount: 400, insured_without_valid_card: false,
+      lines: [{ service_id: 'c2', quantity: 1, price_type: 'UNINSURED', unit_price: 400, tax_rate: 0, line_total: 400, coverage_rate: 0, insurer_amount: 0, patient_amount: 400 }],
+    })
+    service.createInvoiceAndPay.mockResolvedValue({
+      invoice_id: 'i1', invoice_number: 'FAC-2026-000009', status: 'PAID', payment_id: 'y1',
+      payment_number: 'PAY-2026-000009', total_amount: 400, amount_received: 500, change_given: 100,
+    })
+    service.getReceipt.mockResolvedValue(null)
+    const router = renderAt('/caisse/facturer?patient=p1&venue=e1&ticket=t1&suite=Consultation&complement=e1')
+    expect(await screen.findByRole('heading', { name: 'Complément après réorientation : Soins' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Ajouter un acte')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Montant remis (FCFA)'), '500')
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser et envoyer à : Consultation' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/caisse/recu/i1'))
+    expect(service.createInvoiceAndPay.mock.calls[0][0]).toMatchObject({ complementEncounterId: 'e1', ticketId: 't1', expectedTotal: 400, amountReceived: 500 })
+    expect(service.quoteInvoice).not.toHaveBeenCalled()
   })
 
   it('après un échec réseau, le nouvel essai garde le même identifiant de demande (même après rechargement)', async () => {
