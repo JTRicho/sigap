@@ -2,8 +2,8 @@ import { Link } from 'react-router'
 import { useCan } from '@/core/auth/useAuth'
 import { newDocumentPath } from './documentDisplay'
 
-/** « Délivrer un document » depuis une consultation, un séjour ou un passage aux urgences. */
-export function IssueDocumentLink({ patientId, ...origin }: { patientId: string; consultation?: string; sejour?: string; venue?: string }) {
+/** « Délivrer un document » depuis une consultation, un séjour, les urgences, la maternité ou le bloc. */
+export function IssueDocumentLink({ patientId, ...origin }: { patientId: string; consultation?: string; sejour?: string; venue?: string; accouchement?: string; intervention?: string }) {
   const medical = useCan('document.issue_medical')
   const presence = useCan('document.issue_presence')
   if (!medical && !presence) return null

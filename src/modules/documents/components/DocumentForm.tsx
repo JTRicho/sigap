@@ -4,15 +4,29 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { addDays } from '@/modules/appointments/components/appointmentDisplay'
 import type { DocumentDraft, DocumentSources } from '../types'
-import { LONG_REST_DAYS, canHaveDiagnosis, examOptions, mustSayPresent, restUntil } from './documentDraft'
+import { LONG_REST_DAYS, canHaveDiagnosis, examOptions, mustSayPresent, needsExam, restUntil, signedConsultations } from './documentDraft'
 
 const NOTE = 'text-sm text-slate-700'
+const LIMITS_NOTE = 'Ce que la personne doit éviter, sans nommer sa maladie : la feuille peut être lue par l’employeur ou le club.'
+const REPORT_NOTE = 'Tout ce que vous avez signé s’imprime, avenants compris. Relisez bien avant de le remettre au patient.'
 
 interface Props {
   draft: DocumentDraft
   sources: DocumentSources
   deceased: boolean
   set: (change: Partial<DocumentDraft>) => void
+}
+
+function TextArea({ label, note, value, max, onChange }: { label: string; note?: string; value: string; max: number; onChange: (value: string) => void }) {
+  const id = useId()
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-sm font-semibold text-(--mod)">{label}</label>
+      <textarea id={id} rows={max > 2000 ? 7 : 4} maxLength={max} value={value} onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-sm border border-slate-300 px-3 py-2 text-slate-900 outline-none focus:border-(--mod) focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)]" />
+      {note && <p className={NOTE}>{note}</p>}
+    </div>
+  )
 }
 
 function YesNo({ name, value, onChange }: { name: string; value: string; onChange: (value: 'oui' | 'non') => void }) {
@@ -30,25 +44,81 @@ function YesNo({ name, value, onChange }: { name: string; value: string; onChang
 
 /** Champs du document choisi. Les dates du dossier se lisent, elles ne se tapent pas. */
 export function DocumentForm({ draft, sources, deceased, set }: Props) {
-  const bodyId = useId()
   const today = todayIso()
   const until = restUntil(draft)
   const admissions = sources.admissions ?? []
   const care = (sources.care_days ?? []).filter((c) => c.day >= draft.careFrom && c.day <= draft.careTo)
   return (
     <div className="space-y-4">
-      {(draft.kind === 'GENERAL' || draft.kind === 'REST') && (
+      {needsExam(draft.kind) && (
         <SelectField label="Examen sur lequel s’appuie le certificat" value={draft.exam} options={examOptions(sources)}
           placeholder={draft.exam ? null : 'Choisissez'} onChange={(e) => set({ exam: e.target.value })} />
       )}
 
       {draft.kind === 'GENERAL' && (
-        <div>
-          <label htmlFor={bodyId} className="mb-1 block text-sm font-semibold text-(--mod)">Ce que vous avez constaté</label>
-          <textarea id={bodyId} rows={7} maxLength={4000} value={draft.body} onChange={(e) => set({ body: e.target.value })}
-            className="w-full rounded-sm border border-slate-300 px-3 py-2 text-slate-900 outline-none focus:border-(--mod) focus:ring-2 focus:ring-[color-mix(in_oklab,var(--mod)_25%,transparent)]" />
-          <p className={NOTE}>Écrivez seulement ce que vous avez vu. Ce que le patient raconte se note « Le patient déclare que… ».</p>
-        </div>
+        <TextArea label="Ce que vous avez constaté" max={4000} value={draft.body} onChange={(body) => set({ body })}
+          note="Écrivez seulement ce que vous avez vu. Ce que le patient raconte se note « Le patient déclare que… »." />
+      )}
+
+      {draft.kind === 'PREGNANCY' && sources.pregnancy?.due_on && (
+        <p className={NOTE}>Dossier {sources.pregnancy.number}, terme prévu le <strong>{formatDate(sources.pregnancy.due_on)}</strong>. L’âge de la grossesse est calculé au jour de l’examen.</p>
+      )}
+
+      {draft.kind === 'DELIVERY' && (
+        <>
+          <SelectField label="Accouchement" value={draft.deliveryId} placeholder={null} onChange={(e) => set({ deliveryId: e.target.value })}
+            options={(sources.deliveries ?? []).map((d) => ({ value: d.id, label: `${d.number}, le ${formatFullDayTime(d.delivered_at)}${d.issued_number ? ` (déjà délivré : ${d.issued_number})` : ''}` }))} />
+          <p className={NOTE}>Ce certificat ne remplace pas la déclaration de naissance à l’état civil.</p>
+        </>
+      )}
+
+      {draft.kind === 'FITNESS' && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SelectField label="Aptitude" value={draft.purpose} placeholder="Choisissez" options={[{ value: 'SPORT', label: 'Sportive' }, { value: 'WORK', label: 'Professionnelle' }]}
+              onChange={(e) => set({ purpose: e.target.value as DocumentDraft['purpose'] })} />
+            <TextField label={draft.purpose === 'WORK' ? 'Poste de travail' : draft.purpose === 'SPORT' ? 'Sport pratiqué' : 'Sport ou poste de travail'} maxLength={200} value={draft.activity} onChange={(e) => set({ activity: e.target.value })} />
+          </div>
+          <SelectField label="Conclusion" value={draft.conclusion} placeholder="Choisissez"
+            options={[{ value: 'FIT', label: 'Apte' }, { value: 'LIMITED', label: 'Apte avec réserves' }, { value: 'UNFIT', label: 'Inapte' }]}
+            onChange={(e) => set({ conclusion: e.target.value as DocumentDraft['conclusion'] })} />
+          {draft.conclusion === 'LIMITED' && <TextArea label="Réserves" max={500} value={draft.limits} onChange={(limits) => set({ limits })} note={LIMITS_NOTE} />}
+        </>
+      )}
+
+      {draft.kind === 'WORK_RETURN' && (
+        <>
+          <TextField label="Date de reprise du travail" type="date" value={draft.returnOn} onChange={(e) => set({ returnOn: e.target.value })} />
+          <TextArea label="Réserves (facultatif)" max={500} value={draft.limits} onChange={(limits) => set({ limits })} note={LIMITS_NOTE} />
+        </>
+      )}
+
+      {(draft.kind === 'INJURY' || draft.kind === 'WORK_ACCIDENT') && (
+        <>
+          {draft.kind === 'WORK_ACCIDENT' && <TextField label="Date de l’accident" type="date" max={today} value={draft.occurredOn} onChange={(e) => set({ occurredOn: e.target.value })} />}
+          <TextArea label="Ce que le patient déclare" max={2000} value={draft.declared} onChange={(declared) => set({ declared })}
+            note="Les faits tels qu’ils vous sont racontés. Ne désignez pas de responsable vous-même." />
+          <TextArea label="Ce que vous avez constaté" max={4000} value={draft.body} onChange={(body) => set({ body })}
+            note="Chaque lésion : son type, sa taille, sa place sur le corps, son côté." />
+          <TextField label="Incapacité totale de travail, en jours (facultatif)" type="number" inputMode="numeric" min={0} max={365} value={draft.incapacityDays} onChange={(e) => set({ incapacityDays: e.target.value })} />
+          <p className={NOTE}>L’incapacité ne vaut pas arrêt de travail : pour un arrêt, délivrez aussi un certificat de repos.</p>
+        </>
+      )}
+
+      {draft.kind === 'MEDICAL_REPORT' && (
+        <>
+          <SelectField label="Consultation" value={draft.reportId} placeholder={null} onChange={(e) => set({ reportId: e.target.value })}
+            options={signedConsultations(sources).map((c) => ({ value: c.id, label: `Consultation du ${formatFullDayTime(c.examined_at)}${c.report_number ? ` (déjà délivré : ${c.report_number})` : ''}` }))} />
+          <p className={NOTE}>{REPORT_NOTE}</p>
+        </>
+      )}
+
+      {draft.kind === 'OPERATIVE_REPORT' && (
+        <>
+          <SelectField label="Intervention" value={draft.surgeryId} placeholder={null} onChange={(e) => set({ surgeryId: e.target.value })}
+            options={(sources.surgeries ?? []).map((x) => ({ value: x.id, label: `${x.number}, le ${formatFullDayTime(x.operated_at)}${x.issued_number ? ` (déjà délivré : ${x.issued_number})` : ''}` }))} />
+          <p className={NOTE}>{REPORT_NOTE}</p>
+        </>
       )}
 
       {draft.kind === 'REST' && (

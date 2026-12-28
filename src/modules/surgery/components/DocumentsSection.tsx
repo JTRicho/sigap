@@ -7,6 +7,7 @@ import { TextField } from '@/core/ui/TextField'
 import {
   useAddSurgeryAddendum, useSaveAnesthesiaRecord, useSaveOperativeReport, useSignAnesthesiaRecord, useSignOperativeReport,
 } from '../hooks/useSurgery'
+import { IssueDocumentLink } from '@/modules/documents/components/IssueDocumentLink'
 import type { AnesthesiaInput, ReportInput } from '../services/surgeryService'
 import type { AnesthesiaRecord, OperativeReport, SurgeryAddendum, SurgeryDetail } from '../types'
 import { Field, Notice, Section, TextAreaField } from './Parts'
@@ -321,6 +322,7 @@ export function OperativeReportSection({ detail, isSurgeon, canAddendum, onReloa
         </dl>
       )}
       <AddendaList addenda={addenda} />
+      {r?.status === 'SIGNED' && isSurgeon && detail.patient && <IssueDocumentLink patientId={detail.patient.id} intervention={detail.surgery.id} />}
       {r?.status === 'SIGNED' && canAddendum && <AddendumForm surgeryId={detail.surgery.id} document="OPERATIVE_REPORT" />}
     </Section>
   )

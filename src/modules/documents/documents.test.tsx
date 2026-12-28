@@ -11,7 +11,7 @@ import { validatePatientForm } from '@/modules/patients/components/validatePatie
 import { EMPTY_PATIENT_FORM, type Patient } from '@/modules/patients/types'
 import * as documentService from './services/documentService'
 import { EMPTY_DRAFT, draftFrom, draftProblem, initialDraft, restUntil, toIssueInput, unavailable } from './components/documentDraft'
-import { birthText, presenceText } from './components/documentDisplay'
+import { babyText, birthText, pregnancyAge, presenceText } from './components/documentDisplay'
 import type { DocumentSources, MedicalDocument } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
@@ -45,9 +45,10 @@ const PATIENT = {
 const SOURCES: DocumentSources = {
   identity_pending: false,
   encounters: [{ id: 'e1', arrived_at: '2026-12-28T07:00:00Z', closed_at: '2026-12-28T09:30:00Z' }],
-  consultations: [{ id: 'c1', examined_at: '2026-12-28T08:00:00Z', draft: true }],
+  consultations: [{ id: 'c1', examined_at: '2026-12-28T08:00:00Z', draft: true, report_number: null }],
   admissions: [], care_days: [{ day: '2026-12-28', label: 'Consultation' }],
   rests: [{ id: 'r1', number: 'DOC-2026-000001', rest_from: '2026-12-20', rest_until: '2026-12-27' }], death: null,
+  antenatal_visits: null, pregnancy: null, deliveries: null, surgeries: null,
 }
 
 const DOC: MedicalDocument = {
@@ -57,7 +58,7 @@ const DOC: MedicalDocument = {
     facility: { name: 'Clinique test', phone: '+229 01 02 03 04' }, signer: { name: 'Dr Test', title: 'Médecin généraliste' },
     facts: { examined_on: '2026-12-28', rest_from: '2026-12-28', rest_until: '2026-12-30', rest_days: 3 },
   },
-  consultation_id: 'c1', admission_id: null, encounter_id: null, extends_document_id: null,
+  consultation_id: 'c1', admission_id: null, encounter_id: null, antenatal_visit_id: null, delivery_id: null, surgery_id: null, extends_document_id: null,
   signed_at: new Date().toISOString(), signed_by: 'u-med', cancelled_at: null, cancel_reason: null,
 }
 
@@ -256,5 +257,60 @@ describe('registre', () => {
     expect(await screen.findByText('DOC-2026-000007')).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Patient' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'DOC-2026-000007' })).not.toBeInTheDocument()
+  })
+})
+
+describe('documents spécialisés', () => {
+  const none = { consultation: null, sejour: null, venue: null }
+  const FULL: DocumentSources = {
+    ...SOURCES,
+    consultations: [{ id: 'c1', examined_at: '2026-12-28T08:00:00Z', draft: true, report_number: null }, { id: 'c0', examined_at: '2026-12-20T08:00:00Z', draft: false, report_number: null }],
+    antenatal_visits: [{ id: 'v1', examined_at: '2026-12-28T10:00:00Z' }], pregnancy: { number: 'GRO-1', due_on: '2027-07-23' },
+    deliveries: [{ id: 'a1', number: 'ACC-1', delivered_at: '2026-01-02T08:00:00Z', issued_number: 'DOC-9' }], surgeries: [],
+  }
+  const draft = (change: Partial<typeof EMPTY_DRAFT>) => ({ ...initialDraft(FULL, none, '2026-12-28'), ...change })
+
+  it('envoie la consultation prénatale comme examen', () => {
+    expect(toIssueInput(draft({ kind: 'PREGNANCY' }), 'p1', null)).toMatchObject({ p_kind: 'PREGNANCY', p_antenatal_visit_id: 'v1', p_consultation_id: undefined })
+  })
+  it('ne propose pas de brouillon comme compte rendu', () => {
+    expect(toIssueInput(draft({ kind: 'MEDICAL_REPORT' }), 'p1', null)).toMatchObject({ p_consultation_id: 'c0' })
+    expect(unavailable('MEDICAL_REPORT', SOURCES, false, false)).toMatch(/signé aucune consultation/)
+  })
+  it('dit pourquoi un document n’est pas possible', () => {
+    expect(unavailable('PREGNANCY', SOURCES, false, false)).toMatch(/Aucune grossesse/)
+    expect(unavailable('DELIVERY', FULL, false, false)).toMatch(/DOC-9/)
+    expect(unavailable('DELIVERY', FULL, false, true)).toBeNull()
+    expect(unavailable('FITNESS', FULL, true, false)).toBe('Patient décédé.')
+  })
+  it('n’envoie pas des réserves effacées par un changement de conclusion', () => {
+    const d = draft({ kind: 'FITNESS', purpose: 'SPORT', activity: 'Football', conclusion: 'FIT', limits: 'Pas de saut' })
+    expect(draftProblem(d, false)).toBeNull()
+    expect(toIssueInput(d, 'p1', null).p_details).toEqual({ purpose: 'SPORT', activity: 'Football', conclusion: 'FIT', limits: null })
+    expect(draftProblem({ ...d, conclusion: 'LIMITED', limits: ' ' }, false)).toBe('Écrivez les réserves.')
+  })
+  it('demande la date de l’accident et sépare déclarations et constatations', () => {
+    const d = draft({ kind: 'WORK_ACCIDENT', declared: 'Chute', body: 'Plaie' })
+    expect(draftProblem(d, false)).toBe('Indiquez la date de l’accident.')
+    expect(toIssueInput({ ...d, occurredOn: '2026-12-27' }, 'p1', null)).toMatchObject({ p_body: 'Plaie', p_details: { declared: 'Chute', incapacity_days: null, occurred_on: '2026-12-27' } })
+  })
+  it('écrit la naissance et l’âge de la grossesse en toutes lettres', () => {
+    expect(pregnancyAge(73)).toBe('10 semaines d’aménorrhée et 3 jours')
+    expect(babyText({ born_at: '2026-12-28T07:42:00Z', sex: 'F', alive: true })).toBe('une fille, née vivante le 28/12/2026 à 08:42')
+    expect(babyText({ born_at: '2026-12-28T07:42:00Z', sex: 'M', alive: false })).toBe('un garçon, mort-né le 28/12/2026 à 08:42')
+  })
+  it('la sage-femme ne voit que la grossesse, l’accouchement et la présence', async () => {
+    service.getDocumentSources.mockResolvedValue({ ...FULL, consultations: null, admissions: null, care_days: null, rests: null, surgeries: null })
+    open('/patients/p1/documents/nouveau', { ...MEDECIN, userId: 'u-sf', permissions: ['patient.view', 'document.issue_maternity', 'document.issue_presence', 'document.view'] })
+    expect(await screen.findByRole('radio', { name: /Certificat de grossesse/ })).toBeEnabled()
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+  })
+  it('imprime les rubriques et les avenants d’un compte rendu', async () => {
+    service.getDocument.mockResolvedValue({ document: { ...DOC, kind: 'OPERATIVE_REPORT', content: { ...DOC.content, facts: {
+      examined_on: '2026-12-28', surgery_number: 'INT-1', sections: [{ title: 'Technique', text: 'Voie de McBurney' }], addenda: [{ at: '2026-12-28T10:00:00Z', author: 'Dr Bloc', text: 'Drain retiré' }] } } }, prints: [], replacedBy: null })
+    open('/documents/d1', MEDECIN)
+    expect(await screen.findByText('Voie de McBurney')).toBeInTheDocument()
+    expect(screen.getByText('Drain retiré')).toBeInTheDocument()
+    expect(screen.getByText(/Compte rendu établi par/)).toBeInTheDocument()
   })
 })

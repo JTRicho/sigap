@@ -7,6 +7,7 @@ import type { DocumentDraft, DocumentKind, DocumentSources, MedicalDocument } fr
 export const EMPTY_DRAFT: DocumentDraft = {
   kind: '', exam: '', admissionId: '', encounterId: '', stillPresent: '', body: '', diagnosisRequested: false, diagnosis: '', restFrom: '', restDays: '',
   extendsId: '', confirmLong: false, careFrom: '', careTo: '', diedAt: '', examinedAt: '', legalObstacle: '', replaceReason: '',
+  deliveryId: '', reportId: '', surgeryId: '', purpose: '', activity: '', conclusion: '', limits: '', returnOn: '', declared: '', occurredOn: '', incapacityDays: '',
 }
 
 /** Examens faits par la personne connectée, du plus récent au plus ancien : on ne certifie pas l'examen d'un confrère. */
@@ -14,6 +15,7 @@ export function examOptions(s: DocumentSources): { value: string; at: string; la
   return [
     ...(s.consultations ?? []).map((c) => ({ value: `consultation:${c.id}`, at: c.examined_at, label: `Votre consultation du ${formatFullDayTime(c.examined_at)}${c.draft ? ' (en cours)' : ''}` })),
     ...(s.admissions ?? []).flatMap((a) => (a.examined_at ? [{ value: `sejour:${a.id}`, at: a.examined_at, label: `Votre visite du ${formatFullDayTime(a.examined_at)}, pendant le séjour` }] : [])),
+    ...(s.antenatal_visits ?? []).map((v) => ({ value: `cpn:${v.id}`, at: v.examined_at, label: `Votre consultation prénatale du ${formatFullDayTime(v.examined_at)}` })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 }
 
@@ -23,10 +25,17 @@ export const mustSayPresent = (d: DocumentDraft, s: DocumentSources, deceased: b
   return d.kind === 'PRESENCE' && !deceased && !!visit && !visit.closed_at && todayIso(new Date(visit.arrived_at)) === today
 }
 
+/** Documents qui disent ce que le signataire a vu : il choisit son examen. */
+export const needsExam = (kind: DocumentDraft['kind']) =>
+  ['GENERAL', 'REST', 'PREGNANCY', 'FITNESS', 'INJURY', 'WORK_ACCIDENT', 'WORK_RETURN'].includes(kind)
 export const LONG_REST_DAYS = 30
 export const canHaveDiagnosis = (kind: DocumentDraft['kind']) => kind === 'REST' || kind === 'HOSPITALIZATION' || kind === 'CARE'
 
 const NO_EXAM = 'Vous n’avez pas examiné ce patient : ni consultation, ni visite pendant un séjour.'
+const already = (rows: { number: string | null }[], replacing: boolean) =>
+  !replacing && rows.length > 0 && rows.every((r) => r.number) ? `Déjà délivré : ${rows[0].number}. Imprimez un duplicata, ou remplacez-le.` : null
+
+export const signedConsultations = (s: DocumentSources) => (s.consultations ?? []).filter((c) => !c.draft)
 
 /** Pourquoi ce document n'est pas possible pour ce patient, ou null. */
 export function unavailable(kind: DocumentKind, s: DocumentSources, deceased: boolean, replacing: boolean): string | null {
@@ -44,21 +53,50 @@ export function unavailable(kind: DocumentKind, s: DocumentSources, deceased: bo
       if (!deceased) return 'Le décès n’est pas déclaré dans SIGAP.'
       if (!s.death) return 'Le lieu du décès n’est pas noté dans le dossier.'
       return s.death.issued_number && !replacing ? `Déjà délivré : ${s.death.issued_number}.` : null
+    case 'PREGNANCY':
+      if (deceased) return 'Patiente décédée.'
+      if (!s.pregnancy) return 'Aucune grossesse en cours dans SIGAP.'
+      if (!s.pregnancy.due_on) return 'Terme prévu non noté : complétez le dossier de grossesse.'
+      return noExam ? NO_EXAM : null
+    case 'DELIVERY':
+      return s.deliveries?.length ? already(s.deliveries.map((d) => ({ number: d.issued_number })), replacing) : 'Aucun accouchement enregistré.'
+    case 'FITNESS':
+    case 'WORK_RETURN':
+      if (deceased) return 'Patient décédé.'
+      return noExam ? NO_EXAM : null
+    case 'INJURY':
+    case 'WORK_ACCIDENT': return noExam ? NO_EXAM : null
+    case 'MEDICAL_REPORT': {
+      if (deceased) return 'Patient décédé.'
+      const signed = signedConsultations(s)
+      return signed.length ? already(signed.map((c) => ({ number: c.report_number })), replacing) : 'Vous n’avez signé aucune consultation de ce patient.'
+    }
+    case 'OPERATIVE_REPORT':
+      if (deceased) return 'Patient décédé.'
+      return s.surgeries?.length ? already(s.surgeries.map((x) => ({ number: x.issued_number })), replacing) : 'Vous n’avez signé aucun compte rendu opératoire de ce patient.'
   }
 }
 
-type Origin = { consultation: string | null; sejour: string | null; venue: string | null }
+type Origin = { consultation: string | null; sejour: string | null; venue: string | null; accouchement?: string | null; intervention?: string | null }
 
 /** Départ du formulaire : l'examen d'où l'on vient, sinon le plus récent. */
 export function initialDraft(s: DocumentSources, origin: Origin, today: string): DocumentDraft {
   const exams = examOptions(s)
   const from = exams.find((x) => (origin.consultation && x.value === `consultation:${origin.consultation}`) || (origin.sejour && x.value === `sejour:${origin.sejour}`))
+  const deliveries = s.deliveries ?? []
+  const surgeries = s.surgeries ?? []
+  const reports = signedConsultations(s)
   const lastCare = s.care_days?.[0]?.day ?? ''
   return {
     ...EMPTY_DRAFT,
     exam: from?.value ?? exams[0]?.value ?? '',
     admissionId: s.admissions?.find((a) => a.id === origin.sejour)?.id ?? s.admissions?.[0]?.id ?? '',
     encounterId: s.encounters.find((e) => e.id === origin.venue)?.id ?? s.encounters[0]?.id ?? '',
+    // Celui d'où l'on vient, sinon le plus récent qui n'a pas encore son document.
+    deliveryId: (deliveries.find((d) => d.id === origin.accouchement) ?? deliveries.find((d) => !d.issued_number) ?? deliveries[0])?.id ?? '',
+    surgeryId: (surgeries.find((x) => x.id === origin.intervention) ?? surgeries.find((x) => !x.issued_number) ?? surgeries[0])?.id ?? '',
+    reportId: (reports.find((c) => c.id === origin.consultation) ?? reports.find((c) => !c.report_number) ?? reports[0])?.id ?? '',
+    returnOn: today,
     restFrom: today,
     careFrom: lastCare,
     careTo: lastCare,
@@ -73,7 +111,7 @@ export function draftFrom(d: MedicalDocument, base: DocumentDraft): DocumentDraf
   return {
     ...base,
     kind: d.kind,
-    exam: d.consultation_id ? `consultation:${d.consultation_id}` : d.kind !== 'HOSPITALIZATION' && d.admission_id ? `sejour:${d.admission_id}` : base.exam,
+    exam: !needsExam(d.kind) ? base.exam : d.consultation_id ? `consultation:${d.consultation_id}` : d.antenatal_visit_id ? `cpn:${d.antenatal_visit_id}` : d.admission_id ? `sejour:${d.admission_id}` : base.exam,
     admissionId: d.admission_id ?? base.admissionId,
     encounterId: d.encounter_id ?? base.encounterId,
     body: f.body ?? '',
@@ -87,6 +125,17 @@ export function draftFrom(d: MedicalDocument, base: DocumentDraft): DocumentDraf
     diedAt: f.died_at ? toLocalInput(f.died_at) : base.diedAt,
     examinedAt: f.examined_at ? toLocalInput(f.examined_at) : '',
     legalObstacle: f.legal_obstacle === undefined ? '' : f.legal_obstacle ? 'oui' : 'non',
+    deliveryId: d.delivery_id ?? base.deliveryId,
+    surgeryId: d.surgery_id ?? base.surgeryId,
+    reportId: d.kind === 'MEDICAL_REPORT' ? d.consultation_id ?? base.reportId : base.reportId,
+    purpose: f.purpose ?? '',
+    activity: f.activity ?? '',
+    conclusion: f.conclusion ?? '',
+    limits: f.limits ?? '',
+    returnOn: f.return_on ?? base.returnOn,
+    declared: f.declared ?? '',
+    occurredOn: f.occurred_on ?? '',
+    incapacityDays: f.incapacity_days === undefined ? '' : String(f.incapacity_days),
   }
 }
 
@@ -99,8 +148,22 @@ export function restUntil(d: Pick<DocumentDraft, 'restFrom' | 'restDays'>): stri
 /** Contrôles avant l'aperçu ; la base refait les mêmes et connaît le dossier. */
 export function draftProblem(d: DocumentDraft, replacing: boolean): string | null {
   if (!d.kind) return 'Choisissez le document à délivrer.'
-  if ((d.kind === 'GENERAL' || d.kind === 'REST') && !d.exam) return 'Choisissez l’examen sur lequel s’appuie le certificat.'
+  if (needsExam(d.kind) && !d.exam) return 'Choisissez l’examen sur lequel s’appuie le certificat.'
   if (d.kind === 'GENERAL' && !d.body.trim()) return 'Écrivez ce que vous avez constaté.'
+  if (d.kind === 'FITNESS') {
+    if (!d.purpose) return 'Dites si l’aptitude est sportive ou professionnelle.'
+    if (!d.activity.trim()) return 'Écrivez le sport ou le poste concerné.'
+    if (!d.conclusion) return 'Choisissez la conclusion.'
+    if (d.conclusion === 'LIMITED' && !d.limits.trim()) return 'Écrivez les réserves.'
+  }
+  if (d.kind === 'WORK_RETURN' && !d.returnOn) return 'Indiquez la date de reprise.'
+  if (d.kind === 'INJURY' || d.kind === 'WORK_ACCIDENT') {
+    if (d.kind === 'WORK_ACCIDENT' && !d.occurredOn) return 'Indiquez la date de l’accident.'
+    if (!d.declared.trim()) return 'Écrivez ce que le patient déclare.'
+    if (!d.body.trim()) return 'Écrivez ce que vous avez constaté.'
+    const days = Number(d.incapacityDays || 0)
+    if (!Number.isInteger(days) || days < 0 || days > 365) return 'L’incapacité se compte en jours, de 0 à 365.'
+  }
   if (d.kind === 'REST') {
     if (!restUntil(d)) return 'Indiquez le premier jour de repos et sa durée (1 à 365 jours).'
     if (Number(d.restDays) > LONG_REST_DAYS && !d.confirmLong) return `Ce repos dure plus de ${LONG_REST_DAYS} jours : cochez la confirmation.`
@@ -122,9 +185,10 @@ export function toIssueInput(d: DocumentDraft, patientId: string, replacesId: st
   return {
     p_patient_id: patientId,
     p_kind: kind,
-    ...((kind === 'GENERAL' || kind === 'REST') && {
+    ...(needsExam(kind) && {
       p_consultation_id: source === 'consultation' ? id : undefined,
       p_admission_id: source === 'sejour' ? id : undefined,
+      p_antenatal_visit_id: source === 'cpn' ? id : undefined,
     }),
     ...(kind === 'GENERAL' && { p_body: d.body }),
     ...(kind === 'REST' && {
@@ -135,6 +199,20 @@ export function toIssueInput(d: DocumentDraft, patientId: string, replacesId: st
     ...(kind === 'PRESENCE' && { p_encounter_id: d.encounterId, p_still_present: d.stillPresent === '' ? undefined : d.stillPresent === 'oui' }),
     ...(kind === 'DEATH' && {
       p_died_at: toTimestamp(d.diedAt), p_examined_at: toTimestamp(d.examinedAt), p_legal_obstacle: d.legalObstacle === 'oui',
+    }),
+    ...(kind === 'DELIVERY' && { p_delivery_id: d.deliveryId }),
+    ...(kind === 'MEDICAL_REPORT' && { p_consultation_id: d.reportId }),
+    ...(kind === 'OPERATIVE_REPORT' && { p_surgery_id: d.surgeryId }),
+    ...(kind === 'FITNESS' && {
+      p_details: { purpose: d.purpose, activity: d.activity, conclusion: d.conclusion, limits: d.conclusion === 'LIMITED' ? d.limits : null },
+    }),
+    ...(kind === 'WORK_RETURN' && { p_details: { return_on: d.returnOn, limits: d.limits.trim() || null } }),
+    ...((kind === 'INJURY' || kind === 'WORK_ACCIDENT') && {
+      p_body: d.body,
+      p_details: {
+        declared: d.declared, incapacity_days: d.incapacityDays === '' ? null : Number(d.incapacityDays),
+        ...(kind === 'WORK_ACCIDENT' && { occurred_on: d.occurredOn }),
+      },
     }),
     ...(canHaveDiagnosis(kind) && d.diagnosisRequested && { p_diagnosis: d.diagnosis, p_diagnosis_requested: true }),
     ...(replacesId && { p_replaces_id: replacesId, p_replace_reason: d.replaceReason }),

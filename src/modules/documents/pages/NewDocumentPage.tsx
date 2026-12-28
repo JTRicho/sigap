@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
-import { useCan } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { todayIso } from '@/core/format/dates'
 import { ServiceError } from '@/core/data/serviceError'
 import { Button } from '@/core/ui/Button'
@@ -13,7 +13,7 @@ import type { Patient } from '@/modules/patients/types'
 import { DocumentForm } from '../components/DocumentForm'
 import { DocumentSheet } from '../components/DocumentSheet'
 import { draftFrom, draftProblem, examOptions, initialDraft, mustSayPresent, toIssueInput, unavailable } from '../components/documentDraft'
-import { KINDS, documentPath } from '../components/documentDisplay'
+import { GROUPS, KINDS, documentPath, issuePermission } from '../components/documentDisplay'
 import { useDocument, useDocumentSources, useIssueDocument, usePreviewDocument } from '../hooks/useDocuments'
 import type { DocumentDraft, DocumentSources, MedicalDocument } from '../types'
 
@@ -22,17 +22,22 @@ function Editor({ patient, sources, replaces }: { patient: Patient; sources: Doc
   const [search] = useSearchParams()
   const deceased = patient.status === 'DECEASED'
   const canMedical = useCan('document.issue_medical')
+  const permissions = useAuth().user?.permissions ?? []
   const preview = usePreviewDocument()
   const issue = useIssueDocument()
   const [draft, setDraft] = useState<DocumentDraft>(() => {
     const base = initialDraft(sources, {
       consultation: search.get('consultation'), sejour: search.get('sejour'), venue: search.get('venue'),
+      accouchement: search.get('accouchement'), intervention: search.get('intervention'),
     }, todayIso())
     if (replaces) {
       const old = draftFrom(replaces, base)
       return examOptions(sources).some((x) => x.value === old.exam) ? old : { ...old, exam: '' }
     }
-    return canMedical ? base : { ...base, kind: 'PRESENCE' }
+    // Parti d'un accouchement ou d'une intervention : le document est déjà choisi, s'il est possible.
+    const kind = search.get('accouchement') ? 'DELIVERY' : search.get('intervention') ? 'OPERATIVE_REPORT' : null
+    if (kind && permissions.includes(issuePermission(kind)) && !unavailable(kind, sources, deceased, false)) return { ...base, kind }
+    return canMedical || permissions.includes('document.issue_maternity') ? base : { ...base, kind: 'PRESENCE' }
   })
   const [problem, setProblem] = useState<string | null>(null)
   // Le même numéro d'envoi tant que l'aperçu ne change pas : un double clic ne crée pas deux documents.
@@ -50,7 +55,7 @@ function Editor({ patient, sources, replaces }: { patient: Patient; sources: Doc
   const today = todayIso()
   // Sans réponse du serveur, le document est peut-être déjà délivré : on renvoie le même, sans le changer.
   const unsure = issue.error instanceof ServiceError && issue.error.code === null
-  const kinds = KINDS.filter((k) => (canMedical || k.kind === 'PRESENCE') && (!replaces || k.kind === replaces.kind))
+  const kinds = KINDS.filter((k) => permissions.includes(issuePermission(k.kind)) && (k.group !== 'Grossesse et accouchement' || patient.gender === 'F') && (!replaces || k.kind === replaces.kind))
   const blocked = draft.kind ? unavailable(draft.kind, sources, deceased, !!replaces) : null
 
   function set(change: Partial<DocumentDraft>) {
@@ -128,19 +133,26 @@ function Editor({ patient, sources, replaces }: { patient: Patient; sources: Doc
       <fieldset disabled={preview.isPending} className="space-y-5">
         <fieldset>
           <legend className="mb-2 text-sm font-semibold text-(--mod)">Document à délivrer</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {kinds.map((k) => {
-              const reason = unavailable(k.kind, sources, deceased, !!replaces)
-              return (
-                <label key={k.kind} className={`flex items-start gap-2 rounded-sm border p-3 ${draft.kind === k.kind ? 'border-(--mod) bg-[color-mix(in_oklab,var(--mod)_6%,white)]' : 'border-slate-200'} ${reason ? 'text-slate-500' : 'cursor-pointer'}`}>
-                  <input type="radio" name="kind" className="mt-1 size-4 accent-(--mod)" disabled={reason !== null} checked={draft.kind === k.kind} onChange={() => set({ kind: k.kind })} />
-                  <span>
-                    <span className="block font-semibold">{k.label}</span>
-                    <span className="block text-sm">{reason ?? k.help}</span>
-                  </span>
-                </label>
-              )
-            })}
+          <div className="space-y-4">
+            {GROUPS.filter((group) => kinds.some((k) => k.group === group)).map((group) => (
+              <div key={group} role="group" aria-label={group}>
+                {kinds.length > 1 && <p className="mb-1 text-sm text-slate-700">{group}</p>}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {kinds.filter((k) => k.group === group).map((k) => {
+                    const reason = unavailable(k.kind, sources, deceased, !!replaces)
+                    return (
+                      <label key={k.kind} className={`flex items-start gap-2 rounded-sm border p-3 ${draft.kind === k.kind ? 'border-(--mod) bg-[color-mix(in_oklab,var(--mod)_6%,white)]' : 'border-slate-200'} ${reason ? 'text-slate-500' : 'cursor-pointer'}`}>
+                        <input type="radio" name="kind" className="mt-1 size-4 accent-(--mod)" disabled={reason !== null} checked={draft.kind === k.kind} onChange={() => set({ kind: k.kind })} />
+                        <span>
+                          <span className="block font-semibold">{k.label}</span>
+                          <span className="block text-sm">{reason ?? k.help}</span>
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </fieldset>
         {draft.kind && !blocked && <DocumentForm draft={draft} sources={sources} deceased={deceased} set={set} />}

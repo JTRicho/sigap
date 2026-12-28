@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatDayTime, todayIso } from '@/core/format/dates'
 import { ModulePage } from '@/core/ui/ModulePage'
+import { IssueDocumentLink } from '@/modules/documents/components/IssueDocumentLink'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { PharmacyRequestsCard } from '@/modules/pharmacy/components/PharmacyRequestsCard'
 import { AddendaSection, type AddendumTarget } from '../components/AddendaSection'
@@ -160,6 +161,7 @@ export function DeliveryPage() {
           <div className="ml-auto flex items-center gap-2">
             <HighRiskBadge high={data.pregnancy?.risk_level === 'HIGH'} />
             <DeliveryBadge status={status} />
+            {data.patient && (status === 'DELIVERED' || status === 'CLOSED') && !otherSite && <IssueDocumentLink patientId={data.patient.id} accouchement={d.id} />}
           </div>
         </div>
 

@@ -1,4 +1,5 @@
 export type DocumentKind = 'GENERAL' | 'REST' | 'HOSPITALIZATION' | 'CARE' | 'PRESENCE' | 'DEATH'
+  | 'PREGNANCY' | 'DELIVERY' | 'FITNESS' | 'INJURY' | 'WORK_ACCIDENT' | 'WORK_RETURN' | 'MEDICAL_REPORT' | 'OPERATIVE_REPORT'
 export type DocumentStatus = 'ISSUED' | 'CANCELLED'
 export type PrintKind = 'ORIGINAL' | 'REPRINT' | 'DUPLICATE'
 
@@ -38,6 +39,26 @@ export interface DocumentContent {
     legal_obstacle?: boolean
     /** Patient arrivé déjà décédé : l'heure est rapportée. */
     before_arrival?: boolean
+    due_on?: string
+    due_is_estimated?: boolean
+    /** Âge de la grossesse le jour de l'examen. */
+    gestational_days?: number
+    delivered_at?: string
+    delivery_number?: string
+    /** Naissance hors de l'établissement : rapportée, pas constatée. */
+    outside?: boolean
+    babies?: { born_at: string; sex: string; alive: boolean }[]
+    purpose?: 'SPORT' | 'WORK'
+    activity?: string
+    conclusion?: 'FIT' | 'LIMITED' | 'UNFIT'
+    limits?: string
+    return_on?: string
+    declared?: string
+    occurred_on?: string
+    incapacity_days?: number
+    surgery_number?: string
+    sections?: { title: string; text: string }[]
+    addenda?: { at: string; author: string; text: string }[]
     diagnosis?: string
     replaces_number?: string
   }
@@ -60,6 +81,9 @@ export interface MedicalDocument {
   consultation_id: string | null
   admission_id: string | null
   encounter_id: string | null
+  antenatal_visit_id: string | null
+  delivery_id: string | null
+  surgery_id: string | null
   extends_document_id: string | null
   signed_at: string
   signed_by: string
@@ -85,7 +109,8 @@ export interface DocumentDetail {
 export interface PatientDocumentRow {
   id: string
   document_number: string
-  kind: DocumentKind
+  /** OTHER : la personne ne peut pas l'ouvrir, et son type en dirait trop. */
+  kind: DocumentKind | 'OTHER'
   status: DocumentStatus
   signed_at: string
   signer_name: string | null
@@ -113,18 +138,25 @@ export interface DocumentSources {
   /** Patient des urgences encore inconnu : aucun document à son nom. */
   identity_pending: boolean
   encounters: { id: string; arrived_at: string; closed_at: string | null }[]
-  consultations: { id: string; examined_at: string; draft: boolean }[] | null
+  consultations: { id: string; examined_at: string; draft: boolean; report_number: string | null }[] | null
   /** examined_at : dernière visite faite par la personne connectée pendant ce séjour. */
   admissions: { id: string; admitted_at: string; discharged_at: string | null; examined_at: string | null; service: string | null }[] | null
   care_days: CareDay[] | null
   rests: { id: string; number: string; rest_from: string; rest_until: string }[] | null
+  /** Consultations prénatales faites par la personne connectée. */
+  antenatal_visits: { id: string; examined_at: string }[] | null
+  /** Grossesse en cours. */
+  pregnancy: { number: string; due_on: string | null } | null
+  deliveries: { id: string; number: string; delivered_at: string; issued_number: string | null }[] | null
+  /** Interventions dont la personne connectée a signé le compte rendu. */
+  surgeries: { id: string; number: string; operated_at: string; issued_number: string | null }[] | null
   death: { died_at: string | null; national_id: string | null; issued_number: string | null } | null
 }
 
 /** Valeurs du formulaire (texte, comme les champs HTML). */
 export interface DocumentDraft {
   kind: DocumentKind | ''
-  /** « consultation:<id> » ou « sejour:<id> ». */
+  /** « consultation:<id> », « sejour:<id> » ou « cpn:<id> ». */
   exam: string
   admissionId: string
   encounterId: string
@@ -141,5 +173,16 @@ export interface DocumentDraft {
   diedAt: string
   examinedAt: string
   legalObstacle: '' | 'oui' | 'non'
+  deliveryId: string
+  reportId: string
+  surgeryId: string
+  purpose: '' | 'SPORT' | 'WORK'
+  activity: string
+  conclusion: '' | 'FIT' | 'LIMITED' | 'UNFIT'
+  limits: string
+  returnOn: string
+  declared: string
+  occurredOn: string
+  incapacityDays: string
   replaceReason: string
 }

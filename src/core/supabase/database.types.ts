@@ -4515,14 +4515,14 @@ isOneToOne: false
                   ]
                 },"medical_documents": {
                   Row: {
-                    "admission_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string,"consultation_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"document_number": string,"encounter_id": string | null,"extends_document_id": string | null,"facility_id": string,"id": string,"kind": string,"organization_id": string,"patient_id": string,"replaces_id": string | null,"rest_from": string | null,"rest_until": string | null,"signed_at": string,"signed_by": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "admission_id": string | null,"antenatal_visit_id": string | null,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string,"consultation_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"delivery_id": string | null,"document_number": string,"encounter_id": string | null,"extends_document_id": string | null,"facility_id": string,"id": string,"kind": string,"organization_id": string,"patient_id": string,"pregnancy_id": string | null,"replaces_id": string | null,"rest_from": string | null,"rest_until": string | null,"signed_at": string,"signed_by": string,"status": string,"surgery_id": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id": string,"consultation_id"?: string | null,"content": NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"document_number": string,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id": string,"id"?: string,"kind": string,"organization_id": string,"patient_id": string,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_id"?: string | null,"antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id": string,"consultation_id"?: string | null,"content": NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"document_number": string,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id": string,"id"?: string,"kind": string,"organization_id": string,"patient_id": string,"pregnancy_id"?: string | null,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by": string,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "admission_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string,"consultation_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"document_number"?: string,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id"?: string,"id"?: string,"kind"?: string,"organization_id"?: string,"patient_id"?: string,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "admission_id"?: string | null,"antenatal_visit_id"?: string | null,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string,"consultation_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"delivery_id"?: string | null,"document_number"?: string,"encounter_id"?: string | null,"extends_document_id"?: string | null,"facility_id"?: string,"id"?: string,"kind"?: string,"organization_id"?: string,"patient_id"?: string,"pregnancy_id"?: string | null,"replaces_id"?: string | null,"rest_from"?: string | null,"rest_until"?: string | null,"signed_at"?: string,"signed_by"?: string,"status"?: string,"surgery_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -4530,6 +4530,12 @@ isOneToOne: false
       columns: ["admission_id"]
 isOneToOne: false
       referencedRelation: "admissions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_antenatal_visit_id_fkey"
+      columns: ["antenatal_visit_id"]
+isOneToOne: false
+      referencedRelation: "antenatal_visits"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "medical_documents_cancelled_by_fkey"
@@ -4542,6 +4548,12 @@ isOneToOne: false
       columns: ["consultation_id"]
 isOneToOne: false
       referencedRelation: "consultations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_delivery_id_fkey"
+      columns: ["delivery_id"]
+isOneToOne: false
+      referencedRelation: "deliveries"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "medical_documents_encounter_id_fkey"
@@ -4574,6 +4586,12 @@ isOneToOne: false
       referencedRelation: "patients"
       referencedColumns: ["id","organization_id"]
     },{
+      foreignKeyName: "medical_documents_pregnancy_id_fkey"
+      columns: ["pregnancy_id"]
+isOneToOne: false
+      referencedRelation: "pregnancies"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "medical_documents_replaces_id_fkey"
       columns: ["replaces_id"]
 isOneToOne: true
@@ -4584,6 +4602,12 @@ isOneToOne: true
       columns: ["signed_by"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "medical_documents_surgery_id_fkey"
+      columns: ["surgery_id"]
+isOneToOne: false
+      referencedRelation: "surgeries"
       referencedColumns: ["id"]
     }
                   ]
@@ -9644,6 +9668,7 @@ isOneToOne: false
 "cancel_medical_document":
 { Args: { "p_document_id": string,"p_reason": string }; Returns: {
               "admission_id": string | null,
+"antenatal_visit_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
 "cancelled_by": string | null,
@@ -9652,6 +9677,7 @@ isOneToOne: false
 "content": NonNullable<Json>,
 "created_at": string,
 "created_by": string | null,
+"delivery_id": string | null,
 "document_number": string,
 "encounter_id": string | null,
 "extends_document_id": string | null,
@@ -9660,12 +9686,14 @@ isOneToOne: false
 "kind": string,
 "organization_id": string,
 "patient_id": string,
+"pregnancy_id": string | null,
 "replaces_id": string | null,
 "rest_from": string | null,
 "rest_until": string | null,
 "signed_at": string,
 "signed_by": string,
 "status": string,
+"surgery_id": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
@@ -12006,8 +12034,9 @@ isOneToOne: false
 { Args: { "p_patient_id": string }; Returns: boolean
                            },
 "issue_medical_document":
-{ Args: { "p_admission_id"?: string,"p_body"?: string,"p_care_from"?: string,"p_care_to"?: string,"p_confirm_long"?: boolean,"p_consultation_id"?: string,"p_diagnosis"?: string,"p_diagnosis_requested"?: boolean,"p_died_at"?: string,"p_encounter_id"?: string,"p_examined_at"?: string,"p_extends_id"?: string,"p_kind": string,"p_legal_obstacle"?: boolean,"p_patient_id": string,"p_preview"?: boolean,"p_replace_reason"?: string,"p_replaces_id"?: string,"p_request_id": string,"p_rest_days"?: number,"p_rest_from"?: string,"p_still_present"?: boolean }; Returns: {
+{ Args: { "p_admission_id"?: string,"p_antenatal_visit_id"?: string,"p_body"?: string,"p_care_from"?: string,"p_care_to"?: string,"p_confirm_long"?: boolean,"p_consultation_id"?: string,"p_delivery_id"?: string,"p_details"?: Json,"p_diagnosis"?: string,"p_diagnosis_requested"?: boolean,"p_died_at"?: string,"p_encounter_id"?: string,"p_examined_at"?: string,"p_extends_id"?: string,"p_kind": string,"p_legal_obstacle"?: boolean,"p_patient_id": string,"p_preview"?: boolean,"p_replace_reason"?: string,"p_replaces_id"?: string,"p_request_id": string,"p_rest_days"?: number,"p_rest_from"?: string,"p_still_present"?: boolean,"p_surgery_id"?: string }; Returns: {
               "admission_id": string | null,
+"antenatal_visit_id": string | null,
 "cancel_reason": string | null,
 "cancelled_at": string | null,
 "cancelled_by": string | null,
@@ -12016,6 +12045,7 @@ isOneToOne: false
 "content": NonNullable<Json>,
 "created_at": string,
 "created_by": string | null,
+"delivery_id": string | null,
 "document_number": string,
 "encounter_id": string | null,
 "extends_document_id": string | null,
@@ -12024,12 +12054,14 @@ isOneToOne: false
 "kind": string,
 "organization_id": string,
 "patient_id": string,
+"pregnancy_id": string | null,
 "replaces_id": string | null,
 "rest_from": string | null,
 "rest_until": string | null,
 "signed_at": string,
 "signed_by": string,
 "status": string,
+"surgery_id": string | null,
 "updated_at": string,
 "updated_by": string | null
             }
