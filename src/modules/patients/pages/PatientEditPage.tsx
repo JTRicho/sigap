@@ -17,6 +17,7 @@ function toFormValues(p: Patient, c: PatientContact | null): PatientFormValues {
     birthDate: p.birth_date,
     birthDateIsEstimated: p.birth_date_is_estimated,
     birthPlace: p.birth_place ?? '',
+    nationalId: p.national_id ?? '',
     nationality: p.nationality ?? '',
     maritalStatus: p.marital_status ?? '',
     occupation: p.occupation ?? '',

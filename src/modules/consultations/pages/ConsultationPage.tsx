@@ -23,6 +23,7 @@ import { PrescriptionSheet } from '../components/PrescriptionSheet'
 import { SafetyAlerts } from '../components/SafetyAlerts'
 import { useAddAddendum, useConsultation, usePrescriptionCheck, useSaveDraft, useSign, useTakeOver } from '../hooks/useConsultations'
 import type { ConsultationDetail } from '../types'
+import { IssueDocumentLink } from '@/modules/documents/components/IssueDocumentLink'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { EncounterAllergies } from '@/modules/emergency/components/EncounterAllergies'
 import { useVisitOfEncounter } from '@/modules/emergency/hooks/useRecord'
@@ -207,6 +208,7 @@ function DraftForm({ detail, patient, ticketId, backTo, onReload }: {
           <LabOrdersCard patientId={patient.id} deceased={deceased} origin={{ consultationId: id }} title="Analyses de laboratoire" />
           <ImagingOrdersCard patientId={patient.id} deceased={deceased} origin={{ consultationId: id }} title="Radiologie et échographie" />
           <PatientHospitalizationsCard patientId={patient.id} deceased={deceased} origin={{ encounterId: detail.consultation.encounter_id }} />
+          <IssueDocumentLink patientId={patient.id} consultation={id} venue={detail.consultation.encounter_id} />
         </div>
       }
       disabled={busy}
@@ -467,6 +469,7 @@ export function ConsultationPage() {
                     Imprimer l’ordonnance
                   </Link>
                 )}
+                {c.status === 'SIGNED' && patient && c.doctor_id === user?.userId && <IssueDocumentLink patientId={patient.id} consultation={c.id} venue={c.encounter_id} />}
                 <ConsultationView detail={data} />
                 {c.status === 'SIGNED' && canSign && <AddendumForm consultationId={c.id} />}
               </>

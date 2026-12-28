@@ -60,7 +60,7 @@ const history = (n: number, category: string, label: string, more = {}) =>
 
 const PATIENT = {
   id: uuid(1), patient_number: 'PAT-2026-000005', last_name: 'ADJOVI', first_name: 'Félicité', middle_name: null, gender: 'F',
-  birth_date: '1956-01-01', birth_date_is_estimated: true, birth_place: 'Ouidah', marital_status: 'WIDOWED', phone: '+229 0197000000',
+  birth_date: '1956-01-01', birth_date_is_estimated: true, birth_place: 'Ouidah', national_id: null, marital_status: 'WIDOWED', phone: '+229 0197000000',
   email: null, address: 'Cotonou', blood_group: 'O+', status: 'ACTIVE', created_at: AT,
 }
 const ACCESS = Object.fromEntries(TIMELINE_GROUPS.flatMap((g) => g.anyOf).map((p) => [p, 'ALL']))

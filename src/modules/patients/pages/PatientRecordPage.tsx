@@ -9,6 +9,7 @@ import { PatientAppointmentsCard } from '@/modules/appointments/components/Patie
 import { BodyReleaseCard } from '@/modules/cash/components/BodyReleaseCard'
 import { PatientInvoicesCard } from '@/modules/cash/components/PatientInvoicesCard'
 import { PatientConsultationsCard } from '@/modules/consultations/components/PatientConsultationsCard'
+import { PatientDocumentsCard } from '@/modules/documents/components/PatientDocumentsCard'
 import { PatientEmergencyCard } from '@/modules/emergency/components/PatientEmergencyCard'
 import { PatientHospitalizationsCard } from '@/modules/hospitalization/components/PatientHospitalizationsCard'
 import { PatientSurgeriesCard } from '@/modules/surgery/components/PatientSurgeriesCard'
@@ -142,6 +143,7 @@ export function PatientRecordPage() {
           {show('administratif') && <PatientAppointmentsCard patientId={patient.id} deceased={deceased} />}
           {show('resume') && <PatientVitalsCard patientId={patient.id} birthDate={patient.birth_date} canRecord={patient.status === 'ACTIVE'} />}
           {canViewMedical && tab === 'chronologie' && <TimelineSection key={patient.id} patientId={patient.id} />}
+          {show('documents') && <PatientDocumentsCard patientId={patient.id} />}
           {canViewMedical && tab === 'documents' && <DocumentsSection key={patient.id} patientId={patient.id} />}
           {show('consultations') && (
             <>
@@ -174,6 +176,7 @@ export function PatientRecordPage() {
                   {patient.birth_date_is_estimated ? ' (estimée)' : ''}
                 </Field>
                 <Field label="Lieu de naissance">{patient.birth_place}</Field>
+                <Field label="Numéro personnel d’identification (NPI)">{patient.national_id}</Field>
                 <Field label="Nationalité">{patient.nationality}</Field>
                 <Field label="Situation matrimoniale">
                   {patient.marital_status ? MARITAL_STATUS_LABELS[patient.marital_status] : null}

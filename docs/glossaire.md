@@ -97,6 +97,21 @@ en cours est dite en tête. Le fichier est fabriqué dans le navigateur ;
 Les soins prescrits en consultation (feuille de soins) sont dans l'onglet « Traitements et soins », dans la chronologie (une ligne par
 consultation et par jour) et dans l'export : séances à faire dans les traitements en cours, tous les soins avec leur consultation.
 
+## Certificats et attestations
+
+Module `documents` (`/documents`, `/documents/:id`, `/patients/:id/documents/nouveau`). Permissions `document.` ; numéro `DOC-AAAA-NNNNNN`.
+
+| Français | Table ou code | Précisions |
+| --- | --- | --- |
+| Document délivré | `medical_documents` | `ISSUED` (délivré) → `CANCELLED` (annulé, avec motif) ; `content` est figé à la signature et s'imprime tel quel ; `replaces_id` : document corrigé |
+| Impression | `medical_document_prints` | `ORIGINAL`, `REPRINT` (feuille ratée : le signataire le jour même, ou tout de suite la personne qui a imprimé), `DUPLICATE` (duplicata) |
+| Type de document | `kind` | `GENERAL` certificat médical, `REST` repos, `HOSPITALIZATION`, `CARE` soins, `PRESENCE`, `DEATH` décès |
+| Numéro personnel d'identification (NPI) | `patients.national_id` | 8 à 15 chiffres, un seul dossier par numéro |
+
+- `document.issue_medical` (médecins) ; `document.issue_presence` (accueil, soignants) ; `document.view` (contenu, soignants) ; `document.cancel_any` (médecin-chef) ; `document.view_register` (médecin-chef et directeur, sans contenu ; le directeur ne voit pas les noms).
+- Fonctions : `document_sources`, `issue_medical_document` (`p_preview` : relire sans enregistrer), `cancel_medical_document`, `record_document_print`, `patient_documents`, `document_register`.
+- Un certificat médical ou de repos s'appuie sur un examen fait par son signataire (sa consultation, ou sa visite pendant un séjour). Les dates viennent du dossier ; le diagnostic ne s'écrit que si le patient le demande ; la signature reste manuscrite.
+
 ## Venues et files d'attente
 
 | Français | Table | Notes |
