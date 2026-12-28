@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(101);
+select plan(102);
 
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -228,15 +228,18 @@ select is(
   '(0,5000,0)', 'payé 0, dispensé 5 000, reste 0'
 );
 -- Une deuxième facture à payer sur la même venue bloque le passage jusqu'à son règlement.
-select lives_ok($$select pg_temp.request('DOSSOU')$$, 'deuxième demande sur une venue déjà réglée');
+select throws_like($$select pg_temp.request('DOSSOU')$$, 'La consultation de cette venue est déjà facturée%', 'pas deux fois la même consultation');
+select lives_ok($$select public.request_invoice_waiver(pg_temp.pid('DOSSOU'), '00000000-0000-4000-8000-000000000101',
+  (select jsonb_build_array(jsonb_build_object('service_id', c.id)) from public.service_catalog c where c.category = 'NURSING' and c.is_active and c.unit_price > 0 order by c.code limit 1),
+  'INDIGENT', 'Patient sans ressources, famille absente', pg_temp.eid('DOSSOU'))$$, 'un autre acte sur une venue déjà réglée');
 select throws_ok($$select public.complete_ticket(pg_temp.tid('DOSSOU'))$$,
                  '22023', 'Ce patient a encore une facture à payer (dispense en attente ou reste à payer).',
                  'une facture encore à payer bloque le passage');
 select pg_temp.login('00000000-0000-4000-8000-000000001009');
 select lives_ok(
   $$select public.cancel_invoice((select i.id from public.invoices i where i.patient_id = pg_temp.pid('DOSSOU')
-                                  and i.status = 'ISSUED'), 'Facture en double')$$,
-  'le directeur financier annule la facture en double');
+                                  and i.status = 'ISSUED'), 'Acte pas fait')$$,
+  'le directeur financier annule cette facture');
 select pg_temp.login('00000000-0000-4000-8000-000000001004');
 select lives_ok($$select public.complete_ticket(pg_temp.tid('DOSSOU'))$$,
                 'le patient dispensé passe en consultation');

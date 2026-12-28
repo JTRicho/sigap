@@ -209,7 +209,7 @@ describe('à facturer, par patient', () => {
   }
   const SUPPLIES: CareSuppliesToBill = {
     request_id: 'pq1', request_number: 'DPH-1', requested_at: '2026-12-16T09:00:00Z', priority: 'NORMAL', reason: 'Soin', patient_id: 'p1',
-    patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc', item_count: 1, priced_total: 2000, unpriced_count: 0,
+    patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc', item_count: 1, priced_total: 2000, unpriced_count: 0, status: 'APPROVED',
   }
   beforeEach(() => {
     loginAs(CAISSIER)
@@ -302,6 +302,37 @@ describe('à facturer, par patient', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/file-attente'))
     expect(service.deferVisitPayment.mock.calls[0][0]).toBe('t1')
     expect(service.createInvoiceAndPay).not.toHaveBeenCalled()
+  })
+
+  it('deux séjours : un seul par facture, le caissier est prévenu avant de payer', async () => {
+    service.listStaysToBill.mockResolvedValue([STAY, { ...STAY, admission_id: 'a2', admission_number: 'HOS-2' }])
+    renderAt('/caisse')
+    await openPatient()
+    await userEvent.click(screen.getByRole('button', { name: 'Tout cocher' }))
+    expect(screen.getByRole('link', { name: /Facturer les 3 prestations/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: /HOS-2$/ }))
+    expect(screen.queryByRole('link', { name: /Facturer les/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/décochez le deuxième/)).toBeInTheDocument()
+  })
+
+  it('avance déjà versée : prévient avant d’encaisser', async () => {
+    service.listCatalog.mockResolvedValue([...CATALOG, FORFAIT])
+    service.listSurgeriesToBill.mockResolvedValue([TO_BILL])
+    service.getForfaitAdvance.mockResolvedValue(50000)
+    renderAt('/caisse/facturer-ensemble?patient=p1&choix=VISIT:e1,SURGERY:sg1')
+    expect(await screen.findByText(/Une avance a déjà été versée/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Encaisser' })).not.toBeInTheDocument()
+  })
+
+  it('une prestation déjà facturée ailleurs : le caissier relit et continue', async () => {
+    service.createInvoiceAndPay.mockRejectedValueOnce(new ServiceError('Ces examens sont déjà facturés (F).', '22023'))
+    renderAt('/caisse/facturer-ensemble?patient=p1&choix=VISIT:e1,LAB:lo1')
+    await userEvent.type(await screen.findByLabelText('Montant remis (FCFA)'), '10500')
+    service.listLabOrdersToBill.mockResolvedValue([])
+    await userEvent.click(screen.getByRole('button', { name: 'Encaisser' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Relire les prestations et recommencer' }))
+    expect(await screen.findByText('Une prestation')).toBeInTheDocument()
+    expect(screen.getByText(/Une prestation cochée n’est plus à facturer/)).toBeInTheDocument()
   })
 
   it('une liste en erreur est signalée, les autres restent visibles', async () => {
@@ -1518,7 +1549,7 @@ describe('articles de soins à encaisser (registre n°102)', () => {
   const TO_BILL: CareSuppliesToBill = {
     request_id: 'pq1', request_number: 'DPH-2026-000004', requested_at: '2026-12-27T09:00:00Z', priority: 'NORMAL',
     reason: 'Articles pour le soin : Perfusion', patient_id: 'p1', patient_number: 'PAT-2026-000002', patient_name: 'DOSSOU Jean-Marc',
-    item_count: 3, priced_total: 1300, unpriced_count: 1,
+    item_count: 3, priced_total: 1300, unpriced_count: 1, status: 'APPROVED',
   }
   const LINES: CareSupplyLine[] = [
     { request_item_id: 'ri1', product_id: 'pr1', product_name: 'Cathéter 22G', dispensing_unit: null, quantity: 1,

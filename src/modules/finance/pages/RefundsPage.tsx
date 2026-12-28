@@ -54,7 +54,7 @@ export function RefundsPage() {
     <ModulePage color="finance" title="Remboursements" icon="shield-check" actions={<FinanceTabs />}>
       <div className="space-y-6">
         <p className="text-sm text-slate-700">
-          Pour rembourser une facture dont la caisse est clôturée, ouvrez la session de caisse ou le reçu de la facture, puis « Faire rembourser ».
+          Pour rembourser une facture dont la caisse est clôturée, ouvrez la session de caisse ou la facture elle-même, puis « Faire rembourser ».
           Si la caisse est encore ouverte, annulez simplement la facture.
         </p>
         <Notice text={notice} />

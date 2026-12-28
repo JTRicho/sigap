@@ -127,7 +127,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
           <p className="text-slate-800">
             {done.priority === 'URGENT'
               ? 'Demande urgente : envoyez le patient au laboratoire. Il réglera ensuite à la caisse.'
-              : 'Envoyez le patient à la caisse pour régler les examens, puis au laboratoire pour le prélèvement.'}
+              : 'Envoyez le patient à la caisse pour régler les examens, puis au laboratoire pour le prélèvement. Si la caisse a accepté qu’il paie plus tard, il va directement au laboratoire.'}
           </p>
           <p className="text-sm text-slate-700">La caisse retrouve la demande dans « À facturer, par patient ».</p>
           <p className="text-sm text-slate-700">Erreur de saisie ? Demandez au laboratoire d’annuler la demande {done.order_number}.</p>
@@ -285,7 +285,7 @@ export function LabRequestPage({ external = false }: { external?: boolean }) {
             <p className="text-xs text-slate-600">
               {priority === 'URGENT'
                 ? 'Le patient passe ensuite à la caisse pour régler les examens.'
-                : 'Le patient passe d’abord à la caisse, puis au laboratoire pour le prélèvement.'}
+                : 'Le patient passe d’abord à la caisse (sauf si elle a accepté qu’il paie plus tard), puis au laboratoire pour le prélèvement.'}
             </p>
           </aside>
         </form>

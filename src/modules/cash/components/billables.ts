@@ -24,6 +24,10 @@ export interface Billable {
   lines: string[]
   /** null : aucun prix au catalogue. */
   amount: number | null
+  /** Une ligne au moins n'a pas de prix : le montant est incomplet. */
+  priceMissing?: boolean
+  /** Voir avec la direction avant de solliciter la famille. */
+  deceased?: boolean
   urgent?: boolean
   /** À savoir avant d'encaisser (sortie décidée, patient décédé…). */
   warnings: string[]
@@ -90,7 +94,7 @@ function orderToBillable(t: LabOrderToBill | ImagingOrderToBill, kind: 'LAB' | '
     problems: inactive ? [`Examen désactivé au catalogue : ${CALL_FINANCE}`] : [],
     links: inactive ? [] : [{ label: 'Facturer', to: billPath(t.patient_id, kind === 'LAB' ? 'examens' : 'radiologie', id) }],
     canGroup: !inactive,
-    canDefer: t.status === 'REQUESTED' && t.priority !== 'URGENT',
+    canDefer: t.status !== 'COMPLETED' && t.priority !== 'URGENT',
   }
 }
 
@@ -106,6 +110,7 @@ function stayToBillable(t: StayToBill): Billable {
       ...(t.remaining > 0 ? [`Et ${t.remaining} de plus, sur une facture suivante.`] : []),
     ],
     amount: stayTotal(t),
+    priceMissing: problems.length > 0,
     warnings: [
       ...(t.status === 'DISCHARGE_ORDERED' ? ['Sortie décidée'] : []),
       ...(t.discharged_at ? [`Séjour terminé le ${formatDayTime(t.discharged_at)} · reste à encaisser`] : []),
@@ -129,6 +134,8 @@ function emergencyToBillable(t: EmergencyToBill): Billable {
     title: 'Passage aux urgences', about: `arrivé le ${formatDayTime(t.arrived_at)}`,
     lines: [...t.items.map(emergencyItemText), ...(t.remaining > 0 ? [`Et ${t.remaining} de plus, sur une facture suivante.`] : [])],
     amount: emergencyTotal(t),
+    priceMissing: problems.length > 0,
+    deceased: t.deceased,
     warnings: [
       t.departed_at ? `Sorti des urgences le ${formatDayTime(t.departed_at)} · reste à encaisser`
         : t.status === 'ORIENTED' ? 'Suite décidée : va quitter les urgences' : 'Encore soigné : d’autres soins peuvent s’ajouter',
@@ -173,7 +180,7 @@ export function patientsToBill(lists: BillableLists): PatientToBill[] {
         ...(t.unpriced_count > 0 ? [`${t.unpriced_count} sans prix, non facturé${t.unpriced_count > 1 ? 's' : ''}`] : []),
       ],
       amount: t.priced_total, urgent: t.priority === 'URGENT', warnings: [], problems: [],
-      links: [{ label: 'Facturer', to: `/caisse/articles/${t.request_id}` }], canGroup: t.priced_total > 0, canDefer: t.priority !== 'URGENT',
+      links: [{ label: 'Facturer', to: `/caisse/articles/${t.request_id}` }], canGroup: t.priced_total > 0, canDefer: t.priority !== 'URGENT' && (t.status === 'APPROVED' || t.status === 'PARTIALLY_SERVED'),
     })),
     ...lists.stays.map(stayToBillable),
     ...lists.surgeries.map((t): Billable => {
@@ -193,7 +200,7 @@ export function patientsToBill(lists: BillableLists): PatientToBill[] {
         ...patientOf(t), kind: 'DELIVERY', id: t.delivery_id, number: t.delivery_number,
         title: t.service_name ?? 'Accouchement',
         about: `${DELIVERY_MODES[t.delivery_mode] ?? t.delivery_mode}${t.delivered_at ? ` · accouchée le ${formatDayTime(t.delivered_at)}` : ''}`,
-        lines: [babyCountText(t.baby_count)], amount: deliveryTotal(t),
+        lines: [babyCountText(t.baby_count)], amount: deliveryTotal(t), deceased: t.discharge_destination === 'DECEASED',
         warnings: t.discharge_destination === 'DECEASED' ? ['Mère décédée : voir avec la direction avant de solliciter la famille']
           : t.discharged_at ? [`Sortie le ${formatDayTime(t.discharged_at)} sans avoir réglé`] : [],
         problems: problem ? [`${problem} : ${CALL_FINANCE}`] : [],
@@ -206,7 +213,7 @@ export function patientsToBill(lists: BillableLists): PatientToBill[] {
   const patients = new Map<string, PatientToBill>()
   for (const item of items) {
     const patient = patients.get(item.patientId) ?? { id: item.patientId, number: item.patientNumber, name: item.patientName, items: [], total: 0 }
-    patient.items.push(item.kind === 'COMPLEMENT' ? item : { ...item, deferred: deferred.get(item.id) })
+    patient.items.push({ ...item, deferred: deferred.get(item.id) })
     patient.total += item.amount ?? 0
     patients.set(item.patientId, patient)
   }
@@ -217,6 +224,13 @@ export function patientsToBill(lists: BillableLists): PatientToBill[] {
 const KINDS: BillSourceKind[] = ['VISIT', 'STAY', 'EMERGENCY', 'SURGERY', 'DELIVERY', 'LAB', 'IMAGING', 'SUPPLIES']
 
 export const itemKey = (i: Pick<Billable, 'kind' | 'id'>) => `${i.kind}:${i.id}`
+
+const ONE_PER_INVOICE = ['STAY', 'EMERGENCY', 'SURGERY', 'DELIVERY']
+
+/** Une facture couvre au plus un séjour, un passage aux urgences, une intervention et un accouchement : les suivants se facturent à part. */
+export function fitOneInvoice(items: Billable[]): Billable[] {
+  return items.filter((item, i) => !ONE_PER_INVOICE.includes(item.kind) || items.findIndex((o) => o.kind === item.kind) === i)
+}
 
 /** Facturer les prestations cochées : seule, elle garde son écran (dispense, paiement en plusieurs fois). */
 export function togetherPath(patientId: string, items: Billable[]): string {

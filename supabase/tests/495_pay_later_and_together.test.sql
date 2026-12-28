@@ -269,6 +269,56 @@ select is((select (public.quote_invoice(pg_temp.pid('DOSSOU'), pg_temp.fac(), js
       (public.quote_invoice(pg_temp.pid('DOSSOU'), pg_temp.fac(), jsonb_build_array(jsonb_build_object('service_id', (select (items -> 0 ->> 'service_id') from public.lab_orders_to_bill(pg_temp.fac()) where patient_id = pg_temp.pid('DOSSOU'))))) ->> 'total_amount')::int,
       1000000) ->> 'total_amount')::int), true, 'même calcul que le devis pour un assuré');
 
+-- Ni oubliée, ni facturée deux fois -------------------------------------------------------------
+reset role;
+create function pg_temp.act(p text) returns jsonb language sql security definer as $$
+  select jsonb_build_array(jsonb_build_object('service_id', c.id)) from public.service_catalog c
+  where c.id = (select v.service_catalog_id from public.visit_types v where v.name = 'Consultation ' || p) $$;
+create function pg_temp.care() returns jsonb language sql security definer as $$
+  select jsonb_build_array(jsonb_build_object('service_id', c.id)) from public.service_catalog c
+  where c.category = 'NURSING' and c.is_active and c.unit_price > 0 order by c.name limit 1 $$;
+create function pg_temp.due(p text) returns int language sql as $$
+  select count(*)::int from public.visits_to_bill(pg_temp.fac()) where patient_id = pg_temp.pid(p) $$;
+create function pg_temp.bill(p text, p_items jsonb, p_encounter uuid) returns jsonb language sql as $$
+  select public.create_invoice_and_pay(pg_temp.pid(p), pg_temp.fac(), p_items, pg_temp.mode('CASH'), p_encounter, 1000000) $$;
+create function pg_temp.close_visit(p text) returns void language sql security definer as $$
+  update public.encounters set status = 'COMPLETED', closed_at = now() where id = (pg_temp.enc(p)).id $$;
+grant execute on function pg_temp.act(text), pg_temp.care(), pg_temp.due(text), pg_temp.bill(text, jsonb, uuid), pg_temp.close_visit(text) to authenticated;
+set local role authenticated;
+select pg_temp.to_cash('HOUNSOU', 'générale');
+select public.defer_visit_payment((pg_temp.tick('HOUNSOU')).id);
+select lives_ok($$select pg_temp.bill('HOUNSOU', pg_temp.care(), (pg_temp.enc('HOUNSOU')).id)$$, 'un soin facturé pendant la venue');
+select is(pg_temp.due('HOUNSOU'), 1, 'la consultation reste à facturer');
+select is((select count(*)::int from public.deferred_payments(pg_temp.fac()) where source_id = (pg_temp.enc('HOUNSOU')).id), 1, 'et l''accord reste visible');
+select public.cancel_payment_deferral((select deferral_id from public.deferred_payments(pg_temp.fac()) where source_id = (pg_temp.enc('HOUNSOU')).id));
+select is(pg_temp.due('HOUNSOU'), 1, 'accord retiré : elle ne disparaît pas de la caisse');
+select pg_temp.close_visit('HOUNSOU');
+select throws_like($$select pg_temp.bill('HOUNSOU', pg_temp.act('générale'), null)$$, 'Ce patient a déjà une consultation à régler%', 'pas une consultation sans venue à côté');
+select lives_ok($$select pg_temp.bill('HOUNSOU', pg_temp.act('générale'), (pg_temp.enc('HOUNSOU')).id)$$, 'facturée seule depuis la liste');
+select throws_like($$select pg_temp.bill('HOUNSOU', pg_temp.act('générale'), (pg_temp.enc('HOUNSOU')).id)$$, 'La consultation de cette venue est déjà facturée%', 'pas deux fois');
+select is(pg_temp.due('HOUNSOU'), 0, 'plus rien à facturer');
+select lives_ok($$select pg_temp.bill('HOUNSOU', pg_temp.act('générale'), null)$$, 'une autre consultation, plus tard, reste possible');
+
+select pg_temp.to_cash('AGOSSOU', 'générale');
+select public.defer_visit_payment((pg_temp.tick('AGOSSOU')).id);
+select pg_temp.pay('AGOSSOU', pg_temp.price('générale'), null, pg_temp.src('VISIT', (pg_temp.enc('AGOSSOU')).id));
+reset role;
+select is((select count(*)::int from public.payment_deferrals where encounter_id = (pg_temp.enc('AGOSSOU')).id and cancelled_at is null), 0, 'payé : l''accord s''arrête');
+select pg_temp.add_lab('AGOSSOU', 'LAB-495-5', (pg_temp.enc('AGOSSOU')).id);
+set local role authenticated;
+select pg_temp.login(5);
+select is(public.lab_order_billing(pg_temp.lab('LAB-495-5')) ->> 'status', 'NOT_BILLED', 'un examen demandé après le paiement se paie d''abord');
+select public.change_visit_type((pg_temp.enc('AGOSSOU')).id, pg_temp.vt('gynécologique'), (pg_temp.enc('AGOSSOU')).visit_type_id);
+select pg_temp.login(4);
+create temp table main_invoice as select (pg_temp.inv('AGOSSOU')).id;
+select lives_ok($$select public.bill_visit_complement((pg_temp.enc('AGOSSOU')).id, pg_temp.mode('CASH'), 1000000)$$, 'complément encaissé');
+select pg_temp.login(9);
+select throws_like($$select public.cancel_invoice((select id from main_invoice), 'Erreur')$$, 'Un complément de cette consultation est facturé%', 'le complément s''annule d''abord');
+select lives_ok($$select public.cancel_invoice((pg_temp.inv('AGOSSOU')).id, 'Erreur')$$, 'complément annulé');
+select lives_ok($$select public.cancel_invoice((select id from main_invoice), 'Erreur')$$, 'puis la consultation');
+select pg_temp.login(4);
+select is(pg_temp.due('AGOSSOU'), 1, 'elle redevient à facturer');
+
 -- Droits ---------------------------------------------------------------------------------------
 select pg_temp.login(5);
 select is((select count(*)::int from public.payment_deferrals) + (select count(*)::int from public.invoice_sources), 0, 'le médecin ne lit ni les accords ni les factures');

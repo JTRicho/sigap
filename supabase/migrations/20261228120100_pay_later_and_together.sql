@@ -7,7 +7,7 @@
 --      - defer_visit_payment : depuis la file de la caisse, vaut pour toute la venue (consultation, examens
 --        et articles demandés pendant cette venue) ;
 --      - defer_item_payment : pour une seule demande (laboratoire, radiologie, articles de soins).
---    Rien n'est effacé : la prestation reste « à facturer » à la caisse jusqu'à son paiement, avec le nom
+--    Rien n'est effacé : la prestation reste « à facturer » à la caisse jusqu'à son paiement, qui met fin à l'accord, avec le nom
 --    du caissier qui a donné son accord. cancel_payment_deferral retire l'accord.
 --
 -- 2. UNE SEULE FACTURE POUR PLUSIEURS PRESTATIONS (bill_together). Une facture ne portait qu'une venue,
@@ -223,6 +223,136 @@ as $$
   select case when p_deferred and p_status not in ('PAID', 'WAIVED') then 'DEFERRED' else p_status end
 $$;
 
+-- Factures en cours (non annulées) de la consultation d'une venue ; ni son complément, ni les autres actes.
+create or replace function app.visit_invoices(p_encounter_id uuid)
+returns setof public.invoices language sql stable set search_path = ''
+as $$
+  select i.* from app.invoices_of(p_encounter_id) i
+  where i.status <> 'CANCELLED'
+    and not exists (select 1 from public.visit_type_changes c where c.invoice_id = i.id)
+    and (i.is_grouped
+         or exists (select 1 from public.invoice_items it join public.service_catalog c on c.id = it.service_id
+                    where it.invoice_id = i.id
+                      and (c.category = 'CONSULTATION' or exists (select 1 from public.visit_types v where v.service_catalog_id = c.id)))
+         -- Payée avant la consultation, comme d'habitude : le caissier a choisi les actes de la venue.
+         or not exists (select 1 from public.payment_deferrals d where d.encounter_id = p_encounter_id))
+$$;
+
+-- Consultation à facturer. Celle d'un passage aux urgences se facture avec le passage.
+create or replace function app.visit_is_unbilled(p_encounter public.encounters)
+returns boolean language sql stable set search_path = ''
+as $$
+  select p_encounter.status <> 'CANCELLED'
+    and not exists (select 1 from app.visit_invoices(p_encounter.id))
+    and not exists (select 1 from public.emergency_visits v
+                    where v.patient_id = p_encounter.patient_id and v.status <> 'CANCELLED'
+                      and p_encounter.id = any (v.previous_encounter_ids || v.encounter_id))
+    -- Facturée après coup, sans la venue. Une venue « à encaisser plus tard » reste due : elle se facture elle-même.
+    and (exists (select 1 from public.payment_deferrals d where d.encounter_id = p_encounter.id)
+         or not exists (select 1 from public.invoices i
+                        join public.invoice_items it on it.invoice_id = i.id
+                        join public.service_catalog s on s.id = it.service_id and s.category = 'CONSULTATION'
+                        where i.patient_id = p_encounter.patient_id and i.encounter_id is null and not i.is_grouped
+                          and i.emergency_visit_id is null and i.status <> 'CANCELLED' and i.issued_at >= p_encounter.arrived_at))
+$$;
+
+-- Payé : l'accord a servi. Un examen demandé ensuite, ou un remboursement, redemande la décision de la caisse.
+create or replace function app.settle_payment_deferrals()
+returns trigger language plpgsql set search_path = ''
+as $$
+begin
+  update public.payment_deferrals d set cancelled_at = now(), cancelled_by = coalesce(auth.uid(), d.deferred_by)
+  where d.cancelled_at is null
+    and d.source_id in (select x.source_id from public.invoice_sources x where x.invoice_id = new.id)
+    -- Venue : seulement si sa consultation (ou son complément) est sur la facture.
+    and (d.encounter_id is null or new.is_grouped
+         or exists (select 1 from public.invoice_items it join public.service_catalog c on c.id = it.service_id
+                    where it.invoice_id = new.id
+                      and (c.category = 'CONSULTATION' or exists (select 1 from public.visit_types v where v.service_catalog_id = c.id))));
+  return new;
+end;
+$$;
+create trigger settle_deferrals after update of status on public.invoices
+  for each row when (new.status = 'PAID' and old.status <> 'PAID') execute function app.settle_payment_deferrals();
+
+create or replace function app.settle_supplies_deferral()
+returns trigger language plpgsql set search_path = ''
+as $$
+begin
+  update public.payment_deferrals d set cancelled_at = now(), cancelled_by = coalesce(auth.uid(), d.deferred_by)
+  where d.cancelled_at is null
+    and d.pharmacy_request_id = (select i.request_id from public.pharmacy_request_items i where i.id = new.request_item_id);
+  return new;
+end;
+$$;
+create trigger settle_deferral after insert on public.invoice_care_supplies
+  for each row execute function app.settle_supplies_deferral();
+
+-- La même consultation ne se facture pas deux fois : deux caisses, ou un écran resté ouvert.
+create or replace function app.check_visit_invoice_line()
+returns trigger language plpgsql set search_path = ''
+as $$
+declare
+  v_invoice public.invoices;
+  v_used    text;
+begin
+  if app.billing_visit_change_id() is not null
+     or not exists (select 1 from public.service_catalog c where c.id = new.service_id
+                    and (c.category = 'CONSULTATION' or exists (select 1 from public.visit_types v where v.service_catalog_id = c.id))) then
+    return new;
+  end if;
+  select i.* into v_invoice from public.invoices i where i.id = new.invoice_id;
+  if v_invoice.encounter_id is not null then
+    select i.invoice_number into v_used from app.visit_invoices(v_invoice.encounter_id) i
+    join public.invoice_sources x on x.invoice_id = i.id and x.encounter_id = v_invoice.encounter_id
+    join public.invoice_items it on it.invoice_id = i.id and it.service_id = new.service_id
+    where i.id <> v_invoice.id and (not i.is_grouped or x.service_id = new.service_id)
+    limit 1;
+    if found then
+      raise exception 'La consultation de cette venue est déjà facturée (%).', v_used using errcode = '22023';
+    end if;
+  elsif not app.billing_without_encounter() and v_invoice.emergency_visit_id is null then
+    -- Sans venue, alors qu'une consultation « à encaisser plus tard » attend : elle serait réclamée deux fois.
+    select e.encounter_number into v_used from public.encounters e
+    where e.patient_id = v_invoice.patient_id and e.facility_id = v_invoice.facility_id
+      and exists (select 1 from public.payment_deferrals d where d.encounter_id = e.id)
+      and app.visit_is_unbilled(e)
+    order by e.arrived_at limit 1;
+    if found then
+      raise exception 'Ce patient a déjà une consultation à régler (%) : facturez-la depuis la caisse, « À facturer, par patient ».', v_used
+        using errcode = '22023';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+create trigger check_visit_line before insert on public.invoice_items
+  for each row when (app.billing_group() is null) execute function app.check_visit_invoice_line();
+
+-- Le complément n'a de sens qu'avec la consultation qu'il complète : il s'annule d'abord.
+create or replace function app.guard_visit_complement()
+returns trigger language plpgsql set search_path = ''
+as $$
+declare
+  v_number text;
+begin
+  select k.invoice_number into v_number
+  from public.invoice_sources x
+  join public.visit_type_changes c on c.encounter_id = x.encounter_id and c.invoice_id <> new.id
+  join public.invoices k on k.id = c.invoice_id and k.status <> 'CANCELLED'
+  where x.invoice_id = new.id
+    and exists (select 1 from app.visit_invoices(x.encounter_id) i where i.id = new.id)
+  limit 1;
+  if found then
+    raise exception 'Un complément de cette consultation est facturé (%) : annulez ou remboursez d''abord ce complément.', v_number
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+create trigger guard_visit_complement before update of status on public.invoices
+  for each row when (new.status = 'CANCELLED' and old.status <> 'CANCELLED') execute function app.guard_visit_complement();
+
 -- -----------------------------------------------------------------------------
 -- 3. Fonctions existantes : facture lue par invoice_sources, accord de la caisse accepté
 --    (le reste de chaque fonction est inchangé)
@@ -413,7 +543,8 @@ AS $function$
         and not exists (select 1 from public.invoice_sources x join public.invoices i on i.id = x.invoice_id
                         join public.invoice_items it on it.invoice_id = i.id
                         join public.service_catalog s on s.id = it.service_id and s.category = 'CONSULTATION'
-                        where x.encounter_id = any (v.previous_encounter_ids || v.encounter_id) and i.status <> 'CANCELLED')),
+                        where x.encounter_id = any (v.previous_encounter_ids || v.encounter_id) and i.status <> 'CANCELLED'
+                          and (not i.is_grouped or it.service_id = x.service_id))),
     'cares', (select coalesce(jsonb_agg(jsonb_build_object('id', c.care_id, 'care_type', c.care_type)), '[]'::jsonb)
               from cares c where c.rank <= 100),
     'remaining', (select count(*) from cares c where c.rank > 100))
@@ -469,17 +600,12 @@ AS $function$
   select array_remove(array[
     -- Venue urgente passée devant la caisse, ou facture annulée. Les urgences comptent leur consultation elles-mêmes.
     case when exists (
-      select 1 from public.consultations c join public.encounters e on e.id = c.encounter_id
-      where c.patient_id = p_patient_id and c.status <> 'ABANDONED'
-        and not exists (select 1 from public.emergency_visits v
-                        where v.status <> 'CANCELLED' and c.encounter_id = any (v.previous_encounter_ids || v.encounter_id))
-        and not exists (select 1 from app.invoices_of(c.encounter_id) i where i.status <> 'CANCELLED')
-        -- Facturée après coup, sans la venue.
-        and not exists (select 1 from public.invoices i
-                        join public.invoice_items it on it.invoice_id = i.id
-                        join public.service_catalog s on s.id = it.service_id and s.category = 'CONSULTATION'
-                        where i.patient_id = p_patient_id and i.encounter_id is null and not i.is_grouped
-                          and i.emergency_visit_id is null and i.status <> 'CANCELLED' and i.issued_at >= e.arrived_at))
+      select 1 from public.encounters e
+      where e.patient_id = p_patient_id
+        and (exists (select 1 from public.consultations c where c.encounter_id = e.id and c.status <> 'ABANDONED')
+             or (exists (select 1 from public.antenatal_visits a where a.encounter_id = e.id)
+                 and exists (select 1 from public.payment_deferrals d where d.encounter_id = e.id)))
+        and app.visit_is_unbilled(e))
       then 'consultation' end,
     -- Urgence réorientée après paiement : elle voit le médecin avant de payer la différence.
     case when exists (
@@ -1320,7 +1446,7 @@ begin
   left join public.profiles pr on pr.id = o.prescriber_id
   where o.facility_id = p_facility_id
     and o.status <> 'CANCELLED'
-    and not exists (select 1 from app.invoices_of(o.id) i where i.status <> 'CANCELLED')
+    and not exists (select 1 from public.invoice_sources x where x.source_id = o.id and not x.released)
     and exists (select 1 from public.lab_order_items i where i.lab_order_id = o.id and i.status <> 'NOT_DONE')
   order by o.priority = 'URGENT' desc, o.status = 'REQUESTED', o.requested_at, o.order_number;
 end;
@@ -1354,7 +1480,7 @@ begin
   left join public.profiles pr on pr.id = o.prescriber_id
   where o.facility_id = p_facility_id
     and o.status <> 'CANCELLED'
-    and not exists (select 1 from app.invoices_of(o.id) i where i.status <> 'CANCELLED')
+    and not exists (select 1 from public.invoice_sources x where x.source_id = o.id and not x.released)
     -- Rien n'a pu être réalisé avant paiement : rien à encaisser.
     and exists (select 1 from public.imaging_order_items i where i.imaging_order_id = o.id and i.status <> 'NOT_DONE')
   order by o.priority = 'URGENT' desc, o.status = 'REQUESTED', o.requested_at, o.order_number;
@@ -1766,23 +1892,6 @@ $function$;
 -- -----------------------------------------------------------------------------
 -- 4. Consultations à facturer
 -- -----------------------------------------------------------------------------
--- Venue sans facture. Celle d'un passage aux urgences se facture avec le passage.
-create or replace function app.visit_is_unbilled(p_encounter public.encounters)
-returns boolean language sql stable set search_path = ''
-as $$
-  select p_encounter.status <> 'CANCELLED'
-    and not exists (select 1 from app.invoices_of(p_encounter.id) i where i.status <> 'CANCELLED')
-    and not exists (select 1 from public.emergency_visits v
-                    where v.patient_id = p_encounter.patient_id and v.status <> 'CANCELLED'
-                      and p_encounter.id = any (v.previous_encounter_ids || v.encounter_id))
-    -- Consultation facturée après coup, sans la venue (même règle que app.patient_unbilled).
-    and not exists (select 1 from public.invoices i
-                    join public.invoice_items it on it.invoice_id = i.id
-                    join public.service_catalog s on s.id = it.service_id and s.category = 'CONSULTATION'
-                    where i.patient_id = p_encounter.patient_id and i.encounter_id is null and not i.is_grouped
-                      and i.emergency_visit_id is null and i.status <> 'CANCELLED' and i.issued_at >= p_encounter.arrived_at)
-$$;
-
 -- Acte du type de la venue, s'il est encore au catalogue.
 create or replace function app.visit_service(p_encounter public.encounters)
 returns public.service_catalog language sql stable set search_path = ''
@@ -1805,14 +1914,18 @@ begin
   select e.id, e.encounter_number::text, e.arrived_at, pa.id, pa.patient_number::text, pa.last_name || ' ' || pa.first_name,
          t.name::text, c.id, c.name::text, c.unit_price, c.tax_rate, w.seen
   from (
-    -- La caisse a accepté d'encaisser plus tard, ou le patient a été vu sans facture (urgence, facture annulée).
+    -- La caisse a accepté d'encaisser plus tard (même si elle a retiré son accord depuis), ou le patient a été vu sans facture (urgence, facture annulée).
     select k.id, bool_or(k.seen) as seen from (
       select d.encounter_id as id, false as seen from public.payment_deferrals d
-      where d.facility_id = p_facility_id and d.cancelled_at is null and d.encounter_id is not null
+      where d.facility_id = p_facility_id and d.encounter_id is not null
       union all
       select x.encounter_id, true from public.consultations x where x.facility_id = p_facility_id and x.status <> 'ABANDONED'
+        and not exists (select 1 from public.invoice_sources f where f.encounter_id = x.encounter_id and not f.released
+                          and not exists (select 1 from public.payment_deferrals d where d.encounter_id = x.encounter_id))
       union all
       select a.encounter_id, true from public.antenatal_visits a where a.facility_id = p_facility_id and a.encounter_id is not null
+        and not exists (select 1 from public.invoice_sources f where f.encounter_id = a.encounter_id and not f.released
+                          and not exists (select 1 from public.payment_deferrals d where d.encounter_id = a.encounter_id))
     ) k group by k.id
   ) w
   join public.encounters e on e.id = w.id and e.facility_id = p_facility_id
@@ -1824,6 +1937,110 @@ begin
 end;
 $$;
 comment on function public.visits_to_bill is 'Consultations à facturer : envoyées par la caisse avant de payer, ou faites sans facture (billing.create).';
+
+-- Articles de soins : avec l'état de la demande (un article déjà remis n'attend plus d'accord).
+drop function public.care_supplies_to_bill(uuid);
+create function public.care_supplies_to_bill(p_facility_id uuid)
+returns table (
+  request_id     uuid,
+  request_number text,
+  requested_at   timestamptz,
+  priority       text,
+  reason         text,
+  patient_id     uuid,
+  patient_number text,
+  patient_name   text,
+  item_count     integer,
+  priced_total   integer,
+  unpriced_count integer,
+  status         text
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not app.can_bill_supplies(p_facility_id) then
+    raise exception 'Vous n''avez pas le droit d''encaisser dans cet établissement.' using errcode = '42501';
+  end if;
+  return query
+  with lines as (
+    select r.id as rid, p.service_catalog_id as sid, c.unit_price, app.care_supplies_to_bill_quantity(i, r.status) as qty
+    from public.pharmacy_requests r
+    join public.pharmacy_request_items i on i.request_id = r.id
+    join public.pharmacy_products p on p.id = i.product_id
+    left join public.service_catalog c on c.id = p.service_catalog_id and app.supplies_price_applies(c, r.requested_at)
+    where r.facility_id = p_facility_id and r.patient_id is not null
+      and r.status in ('APPROVED', 'PARTIALLY_SERVED', 'SERVED', 'CLOSED')
+  )
+  select r.id, r.request_number::text, r.requested_at, r.priority::text, r.reason::text, pt.id, pt.patient_number::text,
+         upper(pt.last_name) || ' ' || pt.first_name,
+         count(*) filter (where l.qty > 0)::integer,
+         coalesce(sum(l.qty * l.unit_price) filter (where l.qty > 0 and l.unit_price is not null), 0)::integer,
+         count(*) filter (where l.qty > 0 and l.unit_price is null)::integer, r.status::text
+  from lines l
+  join public.pharmacy_requests r on r.id = l.rid
+  join public.patients pt on pt.id = r.patient_id
+  group by r.id, pt.id
+  having count(*) filter (where l.qty > 0 and l.unit_price is not null) > 0
+  order by (r.priority = 'URGENT') desc, r.requested_at;
+end;
+$$;
+comment on function public.care_supplies_to_bill is
+  'Demandes à la pharmacie faites pour un patient dont des articles chiffrés restent à encaisser (billing.create).';
+
+create or replace function app.dashboard_caissier(p_facility_id uuid)
+returns jsonb
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_wait record;
+  v_session uuid;
+  v_closed jsonb;
+begin
+  select * into v_wait from app.dash_waiting(p_facility_id, 'payment.create');
+  select s.id into v_session from public.cash_sessions s
+  where s.facility_id = p_facility_id and s.cashier_id = auth.uid() and s.status = 'OPEN'
+  order by s.opened_at desc limit 1;
+  -- L'écran « Caisse » ne montre ces listes qu'une fois la caisse ouverte.
+  v_closed := jsonb_build_object('closed', v_session is null);
+  return jsonb_build_object(
+    'tasks', jsonb_build_array(
+      app.dash_task('cashier_waiting', v_wait.waiting, v_wait.urgent),
+      -- La liste « À facturer, par patient » : consultations, articles de soins, urgences, laboratoire, radiologie, séjours, bloc, accouchements.
+      app.dash_task('to_bill',
+        (select count(*) from public.visits_to_bill(p_facility_id))
+        + (select count(*) from public.care_supplies_to_bill(p_facility_id))
+        + (select count(*) from public.emergencies_to_bill(p_facility_id))
+        + (select count(*) from public.lab_orders_to_bill(p_facility_id))
+        + (select count(*) from public.imaging_orders_to_bill(p_facility_id))
+        + (select count(*) from public.admissions_to_bill(p_facility_id))
+        + (select count(*) from public.surgeries_to_bill(p_facility_id))
+        + (select count(*) from public.deliveries_to_bill(p_facility_id))) || v_closed,
+      app.dash_task('refunds_to_pay', (select count(*) from public.refunds x where x.facility_id = p_facility_id and x.status = 'ORDERED')) || v_closed,
+      app.dash_task('cash_payouts',
+        (select count(*) from public.supplier_payments x where x.facility_id = p_facility_id and x.method = 'CASH' and x.status = 'TO_PAY')
+        + (select count(*) from public.staff_payments x where x.facility_id = p_facility_id and x.method = 'CASH' and x.status = 'TO_PAY')) || v_closed),
+    -- Caisse fermée : montants vides, l'écran dit « caisse fermée ».
+    'figures', jsonb_build_array(
+      (select app.dash_figure('session_collected', case when v_session is not null then coalesce(sum(p.amount), 0) end, null, count(p.id))
+       from public.payments p where p.cash_session_id = v_session and p.status = 'COMPLETED'),
+      app.dash_figure('session_expected_cash', case when v_session is not null then app.cash_session_expected_cash(v_session) end),
+      (select app.dash_figure('waivers_pending', count(*)) from public.invoice_waivers v
+       where v.facility_id = p_facility_id and v.status = 'REQUESTED')),
+    'chart', (
+      select jsonb_build_object('key', 'session_by_method', 'points',
+                                coalesce(jsonb_agg(jsonb_build_object('label', x.name, 'values', jsonb_build_array(x.total))
+                                                   order by x.total desc, x.name), '[]'::jsonb))
+      from (select m.name, sum(p.amount) as total
+            from public.payments p join public.payment_methods m on m.id = p.payment_method_id
+            where p.cash_session_id = v_session and p.status = 'COMPLETED'
+            group by m.name) x));
+end;
+$$;
 
 -- -----------------------------------------------------------------------------
 -- 5. Accord de la caisse
@@ -1856,6 +2073,10 @@ begin
   end if;
   if app.can_defer_payment(v_ticket.facility_id) is not true then
     raise exception 'Seule la caisse peut décider d''encaisser plus tard.' using errcode = '42501';
+  end if;
+  if exists (select 1 from app.invoices_of(v_ticket.encounter_id) i where i.status = 'PAID')
+     and (app.due_visit_complement(v_ticket.encounter_id)).id is null then
+    raise exception 'Cette venue est déjà payée : utilisez « Déjà payé » dans la file d''attente.' using errcode = '22023';
   end if;
   insert into public.payment_deferrals (organization_id, facility_id, patient_id, encounter_id, deferred_by)
   values (v_ticket.organization_id, v_ticket.facility_id, v_ticket.patient_id, v_ticket.encounter_id, auth.uid())
@@ -1967,7 +2188,9 @@ begin
     union all select r.id, false from public.pharmacy_requests r where r.encounter_id = d.encounter_id and r.patient_id is not null
   ) x
   where d.facility_id = p_facility_id and d.cancelled_at is null
-    and not exists (select 1 from app.invoices_of(x.source_id) i where i.status <> 'CANCELLED')
+    -- L'accord d'une venue s'arrête à son paiement : tant qu'il est là, il se montre (et se retire).
+    and (x.source_id = d.encounter_id
+         or not exists (select 1 from public.invoice_sources f where f.source_id = x.source_id and not f.released))
   order by x.source_id, x.own desc;
 end;
 $$;
@@ -2185,12 +2408,13 @@ begin
   for f in select p.oid::regprocedure from pg_catalog.pg_proc p
            where p.pronamespace = 'app'::regnamespace and p.proname in
              ('billing_group', 'mark_grouped_invoice', 'save_invoice_sources', 'release_invoice_sources', 'invoices_of',
-              'payment_is_deferred', 'payment_or_deferred', 'visit_is_unbilled', 'visit_service', 'can_defer_payment') loop
+              'payment_is_deferred', 'payment_or_deferred', 'visit_is_unbilled', 'visit_invoices', 'visit_service', 'settle_payment_deferrals',
+              'settle_supplies_deferral', 'check_visit_invoice_line', 'guard_visit_complement', 'can_defer_payment') loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;
   for f in select p.oid::regprocedure from pg_catalog.pg_proc p
            where p.pronamespace = 'public'::regnamespace and p.proname in
-             ('visits_to_bill', 'defer_visit_payment', 'defer_item_payment', 'cancel_payment_deferral', 'deferred_payments', 'bill_together') loop
+             ('visits_to_bill', 'care_supplies_to_bill', 'defer_visit_payment', 'defer_item_payment', 'cancel_payment_deferral', 'deferred_payments', 'bill_together') loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated, service_role', f);
   end loop;

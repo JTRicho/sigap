@@ -5,7 +5,7 @@ import { Button } from '@/core/ui/Button'
 import { TextField } from '@/core/ui/TextField'
 import { useBillables } from '../hooks/useBillables'
 import { usePaymentDeferral } from '../hooks/useCash'
-import { itemKey, togetherPath, type Billable, type PatientToBill } from './billables'
+import { fitOneInvoice, itemKey, togetherPath, type Billable, type PatientToBill } from './billables'
 import { formatFcfa } from './money'
 
 const LINK = 'inline-flex min-h-9 items-center justify-center rounded-sm bg-(--mod) px-3 text-sm font-medium text-white hover:brightness-95'
@@ -34,7 +34,7 @@ function ItemRow({ item, checked, onCheck }: { item: Billable; checked: boolean;
         {item.problems.map((p) => <p key={p} className="text-xs font-semibold text-red-800">{p}</p>)}
         {item.deferred ? (
           <p className="text-xs text-slate-700">
-            À encaisser plus tard : accord de {item.deferred.deferred_by_name}, le {formatDayTime(item.deferred.deferred_at)}.{' '}
+            À encaisser plus tard{item.deferred.own ? '' : ' (toute la venue)'} : accord de {item.deferred.deferred_by_name}, le {formatDayTime(item.deferred.deferred_at)}.{' '}
             {item.deferred.own && (
               <button type="button" disabled={deferral.isPending} onClick={() => deferral.mutate({ deferralId: item.deferred!.deferral_id })} className="font-medium text-(--mod) underline">
                 Retirer l’accord<span className="sr-only"> : {name}</span>
@@ -50,7 +50,7 @@ function ItemRow({ item, checked, onCheck }: { item: Billable; checked: boolean;
         )}
         {deferral.error && <p role="alert" className="text-xs text-red-800">{deferral.error.message}</p>}
       </div>
-      <p className="col-start-2 font-mono text-sm whitespace-nowrap sm:col-start-3 sm:text-right">{item.amount === null ? '—' : formatFcfa(item.amount)}</p>
+      <p className="col-start-2 font-mono text-sm whitespace-nowrap sm:col-start-3 sm:text-right">{item.amount === null ? '—' : formatFcfa(item.amount)}{item.priceMissing && <span className="block font-sans text-xs font-semibold text-red-800">+ prix manquant</span>}</p>
       <div className="col-start-2 space-y-1 sm:col-start-4 sm:text-right">
         {item.links.map((l, i) => (
           <Link key={l.to} to={l.to} className={i === 0 ? LINK : 'block text-xs font-medium text-(--mod) underline'}>
@@ -68,6 +68,11 @@ function PatientPanel({ patient, open, onToggle }: { patient: PatientToBill; ope
   // Une prestation facturée ailleurs disparaît aussi de la sélection.
   const chosen = groupable.filter((i) => checked.includes(itemKey(i)))
   const panelId = `a-facturer-${patient.id}`
+  const tooMany = fitOneInvoice(chosen).length < chosen.length
+  const all = fitOneInvoice(groupable)
+  const allChosen = chosen.length === all.length && !tooMany
+  const deceased = patient.items.some((i) => i.deceased)
+  const priceMissing = patient.items.some((i) => i.priceMissing || i.amount === null)
   const leaving = patient.items.some((i) => i.leaving)
   const urgent = patient.items.some((i) => i.urgent)
   return (
@@ -80,8 +85,9 @@ function PatientPanel({ patient, open, onToggle }: { patient: PatientToBill; ope
           <span className="font-mono text-xs text-slate-600">{patient.number}</span>
           {urgent && <span className="rounded-sm bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">Urgent</span>}
           {leaving && <span className="rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-950">Va partir ou est parti</span>}
+          {deceased && <span className="rounded-sm bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-900">Décédé : voir avec la direction</span>}
           <span className="ml-auto text-sm text-slate-700">{plural(patient.items.length)}</span>
-          <span className="font-mono text-sm font-semibold">{formatFcfa(patient.total)}</span>
+          <span className="font-mono text-sm font-semibold">{formatFcfa(patient.total)}{priceMissing && <span className="font-sans text-xs text-red-800"> + prix manquant</span>}</span>
         </button>
       </h3>
       {open && (
@@ -94,10 +100,12 @@ function PatientPanel({ patient, open, onToggle }: { patient: PatientToBill; ope
           </ul>
           {groupable.length > 1 && (
             <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3">
-              <Button variant="outline" onClick={() => setChecked(chosen.length === groupable.length ? [] : groupable.map(itemKey))}>
-                {chosen.length === groupable.length ? 'Tout décocher' : 'Tout cocher'}
+              <Button variant="outline" onClick={() => setChecked(allChosen ? [] : all.map(itemKey))}>
+                {allChosen ? 'Tout décocher' : 'Tout cocher'}
               </Button>
-              {chosen.length > 0 ? (
+              {tooMany ? (
+                <p role="status" className="ml-auto max-w-md text-sm font-semibold text-red-800">Une facture couvre un seul séjour, passage aux urgences, intervention ou accouchement : décochez le deuxième et facturez-le à part.</p>
+              ) : chosen.length > 0 ? (
                 <Link to={togetherPath(patient.id, chosen)} className={`${LINK} ml-auto`}>
                   {chosen.length === 1 ? 'Facturer la prestation cochée' : `Facturer les ${chosen.length} prestations sur une seule facture`} · {formatFcfa(chosen.reduce((s, i) => s + (i.amount ?? 0), 0))}
                 </Link>

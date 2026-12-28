@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient, queryOptions } from '@tanstack/react-query'
 import { ServiceError } from '@/core/data/serviceError'
 import * as service from '../services/cashService'
 import type { BillSource, DraftLine, WaiverReason } from '../types'
@@ -283,17 +283,9 @@ export function useInvoiceAndPay() {
         ])
       }
       // Réseau coupé : le paiement est peut-être passé. Les listes ne doivent plus proposer l'ancien montant.
-      if (error instanceof ServiceError && error.code === null) {
-        void queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] })
-        void queryClient.invalidateQueries({ queryKey: ['cash', 'emergencies-to-bill'] })
-      }
-      // Forfait refusé (déjà facturé ailleurs, intervention annulée…) : les listes de la caisse se mettent à jour.
-      if (error instanceof ServiceError && error.code === '22023') {
-        void queryClient.invalidateQueries({ queryKey: ['cash', 'surgeries-to-bill'] })
-        void queryClient.invalidateQueries({ queryKey: ['cash', 'deliveries-to-bill'] })
-        void queryClient.invalidateQueries({ queryKey: ['cash', 'lab-orders-to-bill'] })
-        void queryClient.invalidateQueries({ queryKey: ['cash', 'stays-to-bill'] })
-        void queryClient.invalidateQueries({ queryKey: ['cash', 'emergencies-to-bill'] })
+      // Refus (déjà facturé ailleurs, intervention annulée…) : toutes les listes de la caisse se mettent à jour.
+      if (error instanceof ServiceError && (error.code === null || error.code === '22023')) {
+        void queryClient.invalidateQueries({ queryKey: ['cash'] })
       }
       // Session clôturée entre-temps (par le directeur financier…) : l'écran le montrera.
       if (error instanceof ServiceError && error.message.includes('session de caisse')) {
@@ -368,13 +360,15 @@ function useInvalidateBilling() {
 }
 
 /** Forfait : avance déjà versée, toujours relue à l'ouverture de l'écran. */
+export const forfaitAdvanceQuery = (kind: 'surgery' | 'delivery' | undefined, id: string) => queryOptions({
+  queryKey: ['cash', 'forfait-advance', kind, id],
+  queryFn: () => service.getForfaitAdvance(kind ?? 'surgery', id),
+  enabled: kind !== undefined && id !== '',
+  staleTime: 0,
+})
+
 export function useForfaitAdvance(kind: 'surgery' | 'delivery' | undefined, id: string) {
-  return useQuery({
-    queryKey: ['cash', 'forfait-advance', kind, id],
-    queryFn: () => service.getForfaitAdvance(kind ?? 'surgery', id),
-    enabled: kind !== undefined && id !== '',
-    staleTime: 0,
-  })
+  return useQuery(forfaitAdvanceQuery(kind, id))
 }
 
 export function useBillForfait() {

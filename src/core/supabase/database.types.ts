@@ -10024,7 +10024,7 @@ isOneToOne: false
                            },
 "care_supplies_to_bill":
 { Args: { "p_facility_id": string }; Returns: {
-              "item_count": number,"patient_id": string,"patient_name": string,"patient_number": string,"priced_total": number,"priority": string,"reason": string,"request_id": string,"request_number": string,"requested_at": string,"unpriced_count": number
+              "item_count": number,"patient_id": string,"patient_name": string,"patient_number": string,"priced_total": number,"priority": string,"reason": string,"request_id": string,"request_number": string,"requested_at": string,"status": string,"unpriced_count": number
             }[]
                            },
 "cash_payments_to_make":

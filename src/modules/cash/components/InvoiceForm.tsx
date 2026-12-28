@@ -280,7 +280,7 @@ export function InvoiceForm({ userId, patientId, facilityId, encounterId, ticket
   const serverError = pay.error?.message ?? billForfait.error?.message ?? quote.error?.message ?? advanceQuery.error?.message
   const refused = pay.error ?? askWaiver.error
   // Un autre soin noté, corrigé ou déjà facturé : la liste gardée à l'écran est dépassée.
-  const reload = onReload && refused instanceof ServiceError && (refused.code === '40001' || /^(Rien à facturer|Aucun prix|Tous les examens)/.test(refused.message)) && (
+  const reload = onReload && refused instanceof ServiceError && (refused.code === '40001' || (forfait?.kind === 'group' && refused.code === '22023') || /^(Rien à facturer|Aucun prix|Tous les examens)/.test(refused.message)) && (
     <>
       <Button variant="outline" onClick={() => onReload({ mode, waiver, methodId, reference, previousToPay: toPay })}>Relire {forfait?.kind === 'group' ? 'les prestations' : forfait?.kind === 'emergency' ? 'le passage' : forfait?.kind === 'stay' ? 'le séjour' : 'la demande'} et recommencer</Button>
       {reloadError && <p role="alert" className="text-sm text-red-800">{reloadError}</p>}

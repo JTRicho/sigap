@@ -157,7 +157,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
           <p className="text-slate-800">
             {done.priority === 'URGENT'
               ? 'Demande urgente : envoyez le patient en radiologie. Il réglera ensuite à la caisse.'
-              : 'Envoyez le patient à la caisse pour régler les examens, puis en radiologie.'}
+              : 'Envoyez le patient à la caisse pour régler les examens, puis en radiologie. Si la caisse a accepté qu’il paie plus tard, il va directement en radiologie.'}
           </p>
           {(preparations.length > 0 || contrast.length > 0 || askPregnancy) && (
             <div className="text-sm text-slate-800">
@@ -357,7 +357,7 @@ export function ImagingRequestPage({ external = false }: { external?: boolean })
             <p className="text-xs text-slate-600">
               {priority === 'URGENT'
                 ? 'La radiologie peut réaliser l’examen tout de suite ; le patient règle ensuite à la caisse.'
-                : 'Le patient passe d’abord à la caisse, puis en radiologie.'}
+                : 'Le patient passe d’abord à la caisse (sauf si elle a accepté qu’il paie plus tard), puis en radiologie.'}
             </p>
           </aside>
         </form>

@@ -28,6 +28,9 @@ export function useBillables(facilityId: string) {
     lists,
     patients,
     isPending: queries.some((q) => q.isPending),
+    /** Listes que l'on n'a pas pu lire du tout (une actualisation ratée garde ce qui était affiché). */
+    unread: (Object.entries({ VISIT: visits, STAY: stays, EMERGENCY: emergencies, SURGERY: surgeries, DELIVERY: deliveries, LAB: labOrders, IMAGING: imagingOrders, SUPPLIES: supplies }))
+      .flatMap(([kind, q]) => (q.error && q.data === undefined ? [{ kind, error: q.error }] : [])),
     errors: [...new Set(queries.flatMap((q) => (q.error ? [q.error.message] : [])))],
     refetch: () => Promise.all(queries.map((q) => q.refetch())),
   }

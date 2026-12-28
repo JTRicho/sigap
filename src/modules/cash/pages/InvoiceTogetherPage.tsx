@@ -13,7 +13,7 @@ import { InvoiceForm, type KeptEntry } from '../components/InvoiceForm'
 import { stayToForfait } from '../components/stayBilling'
 import { useBillables } from '../hooks/useBillables'
 import { careSupplyLinesQuery } from '../hooks/useCareSupplies'
-import { useCatalog, useMyOpenSession, usePaymentMethods } from '../hooks/useCash'
+import { forfaitAdvanceQuery, useCatalog, useMyOpenSession, usePaymentMethods } from '../hooks/useCash'
 import type { BillSource, DraftLine, ForfaitToBill } from '../types'
 
 const ones = (ids: string[]): DraftLine[] => ids.map((serviceId) => ({ serviceId, quantity: 1 }))
@@ -81,10 +81,17 @@ export function InvoiceTogetherPage() {
   const [kept, setKept] = useState<{ forfait: ForfaitToBill; missing: number } | null>(null)
   const [reread, setReread] = useState<{ count: number; entry: KeptEntry | null; pending: boolean }>({ count: 0, entry: null, pending: false })
 
-  const error = session.error ?? patientQuery.error ?? catalog.error ?? methods.error ?? supplies.find((q) => q.error)?.error
-    ?? (billables.errors.length > 0 && !kept ? new Error(billables.errors[0]) : null)
+  // Une avance déjà versée se déduit d'une facture faite pour elle seule.
+  const advances = useQueries({
+    queries: sources.flatMap((s) => (s.kind === 'SURGERY' ? [forfaitAdvanceQuery('surgery', s.id)] : s.kind === 'DELIVERY' ? [forfaitAdvanceQuery('delivery', s.id)] : [])),
+  })
+
+  // Seulement ce qui sert à cette facture, et jamais pendant un encaissement commencé.
+  const error = kept ? null : (session.data === undefined ? session.error : null) ?? patientQuery.error ?? catalog.error ?? methods.error
+    ?? supplies.find((q) => q.error)?.error ?? advances.find((q) => q.error)?.error
+    ?? billables.unread.find((u) => sources.some((s) => s.kind === u.kind))?.error
   const loading = session.isPending || patientQuery.isPending || catalog.isPending || methods.isPending
-    || (session.data !== null && (billables.isPending || supplies.some((q) => q.isPending))) || reread.pending
+    || (session.data !== null && (billables.isPending || supplies.some((q) => q.isPending) || advances.some((q) => q.isPending))) || reread.pending
   if (!kept && !loading && !error && session.data) {
     const found = sources.flatMap((s) => {
       const lines = (supplies[supplyIds.indexOf(s.id)]?.data ?? []).flatMap((l) => (l.service_id ? [{ serviceId: l.service_id, quantity: l.quantity }] : []))
@@ -129,6 +136,10 @@ export function InvoiceTogetherPage() {
         <p className="text-slate-700">Votre session de caisse n’est pas ouverte. <Link to="/caisse" className="font-medium text-(--mod) underline">Ouvrir ma session</Link></p>
       ) : !kept || kept.forfait.serviceIds.length === 0 ? (
         <p className="text-slate-700">Ces prestations ne sont plus à facturer (déjà facturées ou annulées). {back}</p>
+      ) : advances.some((q) => (q.data ?? 0) > 0) ? (
+        <p className="text-slate-700">Une avance a déjà été versée pour l’intervention ou l’accouchement : facturez cette prestation seule, l’avance sera déduite. {back}</p>
+      ) : !kept.forfait.serviceIds.every((id) => catalog.data?.some((c) => c.id === id)) ? (
+        <p className="text-slate-700">Un acte coché n’est plus au catalogue des prix : prévenez le directeur financier. {back}</p>
       ) : (
         <div className="space-y-5">
           <div>

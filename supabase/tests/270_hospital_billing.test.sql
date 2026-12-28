@@ -303,7 +303,7 @@ select pg_temp.care('ADJOVI', 'DRESSING', 'Pansement refait', 1);
 set local role authenticated;
 select throws_like($$select public.create_invoice_and_pay(pg_temp.pid('ADJOVI'), pg_temp.fac(),
                    jsonb_build_array(jsonb_build_object('service_id', pg_temp.sid('PANS'), 'quantity', 1)), pg_temp.mid('CASH'), null, 2500)$$,
-                 '%Hospitalisations à encaisser%', 'un soin du séjour à payer ne se facture pas aussi à la main');
+                 '%À facturer, par patient%', 'un soin du séjour à payer ne se facture pas aussi à la main');
 reset role;
 -- Pendant le paiement, un soin facturé est signalé en erreur : la facture garde la trace exacte.
 create function pg_temp.race() returns trigger language plpgsql security definer as $f$
