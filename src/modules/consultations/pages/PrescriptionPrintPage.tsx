@@ -48,7 +48,7 @@ export function PrescriptionPrintPage() {
           doctorName={data.signerName}
           number={prescription.prescription_number}
           date={prescription.prescription_date}
-          lines={prescription.items.map((i) => ({ key: i.id, name: medicationLabel(i), posology: posology(i) }))}
+          lines={prescription.items.map((i) => ({ key: i.id, name: medicationLabel(i).replace(' (DCI : non précisée)', ''), posology: posology(i) }))}
           instructions={prescription.instructions}
           followUpDate={data.consultation.follow_up_date}
         />

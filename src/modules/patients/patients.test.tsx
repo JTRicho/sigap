@@ -9,6 +9,7 @@ import * as patientService from './services/patientService'
 import * as medicalService from './services/medicalService'
 import { allergyState, usefulMentions } from './components/medicalDisplay'
 import type { Allergy, MedicalMention, MedicalSummary } from './medicalTypes'
+import { searchMedicines } from '@/core/references/referenceService'
 import * as insuranceService from '@/modules/insurance/services/insuranceService'
 import type { InsuranceStatus, PatientCard } from '@/modules/insurance/types'
 import { validateCard } from '@/modules/insurance/components/validateCard'
@@ -33,6 +34,9 @@ vi.mock('./services/patientService', async (importOriginal) => {
   }
 })
 
+vi.mock('@/core/references/referenceService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/core/references/referenceService')>()), searchMedicines: vi.fn(),
+}))
 vi.mock('./services/medicalService', () => ({
   getMedicalSummary: vi.fn(), addAllergy: vi.fn(), addHistoryItem: vi.fn(), addTreatment: vi.fn(), closeItem: vi.fn(), setNoneKnown: vi.fn(),
 }))
@@ -553,6 +557,22 @@ describe('résumé médical', () => {
     await act(() => router.navigate('/patients/p2'))
     expect((await screen.findAllByText(/DOSSOU/)).length).toBeGreaterThan(0)
     expect(screen.queryByLabelText('Allergie à')).not.toBeInTheDocument()
+  })
+
+  it('traitement au long cours : se cherche par nom ou DCI, jamais enregistré à moitié tapé', async () => {
+    vi.mocked(searchMedicines).mockResolvedValue([{ id: 'n1', label: 'COUMA 5mg (DCI : WARFARINE)', row: null, note: null }])
+    loginAs(INFIRMIER)
+    renderAt('/patients/p1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Ajouter un traitement' }))
+    await userEvent.type(screen.getByLabelText('Médicament'), 'warfa')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Choisissez une ligne de la liste')
+    expect(medical.addTreatment).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByLabelText('Médicament'))
+    await userEvent.click(await screen.findByRole('option', { name: /COUMA/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(medical.addTreatment).toHaveBeenCalled())
+    expect(medical.addTreatment.mock.calls[0]).toEqual(['p1', expect.objectContaining({ medicationId: '', freeText: 'COUMA 5mg (DCI : WARFARINE)' })])
   })
 
   it('note « aucune allergie connue » en un clic', async () => {

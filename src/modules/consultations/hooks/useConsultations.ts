@@ -9,7 +9,6 @@ export const consultationKeys = {
   today: (facilityId: string) => ['consultations', 'today', facilityId] as const,
   mine: (facilityId: string, doctorId: string) => ['consultations', 'today', facilityId, doctorId] as const,
   diagnoses: ['consultations', 'diagnoses'] as const,
-  medications: ['consultations', 'medications'] as const,
 }
 
 export function useConsultation(id: string) {
@@ -38,9 +37,6 @@ export function useTodayConsultations(facilityId: string) {
 /** Listes de référence : changent rarement. */
 export function useDiagnoses() {
   return useQuery({ queryKey: consultationKeys.diagnoses, queryFn: () => service.listDiagnoses(), staleTime: 3_600_000 })
-}
-export function useMedications() {
-  return useQuery({ queryKey: consultationKeys.medications, queryFn: () => service.listMedications(), staleTime: 3_600_000 })
 }
 
 function useInvalidate() {

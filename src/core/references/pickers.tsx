@@ -1,5 +1,5 @@
 import { ReferencePicker, type ReferenceChoice, type ReferenceValue } from './ReferencePicker'
-import { searchDiagnoses, searchMedications, type DiagnosisRow, type MedicationRow } from './referenceService'
+import { isNationalLabel, searchDiagnoses, searchMedicines, type DiagnosisRow, type MedicationRow } from './referenceService'
 
 interface PickerProps<T, S> {
   label: string
@@ -22,10 +22,15 @@ export function DiagnosisPicker({ selected, ...props }: PickerProps<DiagnosisRow
   )
 }
 
-/** Médicament : recherche par nom ou DCI. Le nom contient déjà le dosage et la forme. */
-export function MedicationPicker({ selected, ...props }: PickerProps<MedicationRow, Pick<MedicationRow, 'id' | 'name'>>) {
+/**
+ * Médicament : recherche par nom ou DCI, dans le référentiel puis dans le répertoire national. Le nom contient
+ * déjà le dosage et la forme. Un produit du répertoire national est rendu en texte (`row` null).
+ */
+export function MedicationPicker({ selected, onChange, ...props }: PickerProps<MedicationRow, Pick<MedicationRow, 'id' | 'name'>>) {
   return (
-    <ReferencePicker {...props} kind="medications" search={searchMedications} labelOf={(m) => m.name}
-      selected={selected ? { id: selected.id, label: selected.name } : null} placeholder="Nom ou DCI (ex. amoxicilline 500)" />
+    <ReferencePicker {...props} kind="medicines" search={searchMedicines} labelOf={(m) => m.label} noteOf={(m) => m.note}
+      asText={(m) => m.row === null} textOrigin={(text) => (isNationalLabel(text) ? 'répertoire national' : 'écrit en clair')}
+      onChange={({ id, freeText, row }) => onChange({ id, freeText, row: row?.row ?? null })}
+      selected={selected ? { id: selected.id, label: selected.name } : null} placeholder="Nom, marque ou DCI (ex. amoxicilline 500)" />
   )
 }

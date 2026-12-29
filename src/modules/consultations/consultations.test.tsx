@@ -48,7 +48,9 @@ vi.mock('./services/careSheetService', () => ({
   listBoard: vi.fn(), listPatientCares: vi.fn(), listUnlinked: vi.fn().mockResolvedValue([]), recordSession: vi.fn(),
   markSessionError: vi.fn(), stopCare: vi.fn(),
 }))
-vi.mock('@/core/references/referenceService', () => ({ searchDiagnoses: vi.fn(), searchMedications: vi.fn() }))
+vi.mock('@/core/references/referenceService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/core/references/referenceService')>()), searchDiagnoses: vi.fn(), searchMedicines: vi.fn(),
+}))
 vi.mock('./services/consultationService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/consultationService')>()
   return {
@@ -57,7 +59,6 @@ vi.mock('./services/consultationService', async (importOriginal) => {
     getConsultation: vi.fn(),
     listToday: vi.fn(),
     listDiagnoses: vi.fn(),
-    listMedications: vi.fn(),
     checkPrescription: vi.fn(),
     listPastPrescriptions: vi.fn(),
     saveDraft: vi.fn(),
@@ -191,7 +192,7 @@ beforeEach(() => {
   sessionStorage.clear()
   patients.getPatient.mockResolvedValue({ patient: PATIENT, contact: null })
   references.searchDiagnoses.mockResolvedValue(DIAGNOSES)
-  references.searchMedications.mockResolvedValue(MEDICATIONS)
+  references.searchMedicines.mockResolvedValue(MEDICATIONS.map((m) => ({ id: m.id, label: m.name, row: m, note: null })))
   service.checkPrescription.mockResolvedValue({ alerts: [], fingerprint: 'f0' })
   service.listPastPrescriptions.mockResolvedValue([])
   service.getConsultation.mockResolvedValue(detail())
@@ -885,7 +886,7 @@ describe('contrôle de l’ordonnance et renouvellement', () => {
     renderAt('/consultations/c1')
     expect(await screen.findByText('Contre-indication : 1 alerte à lire')).toBeInTheDocument()
     await unfold('Plan de soins')
-    expect(screen.getByText(/il ne s’injecte pas/)).toBeVisible()
+    expect(screen.getByText(/ne s’injecte pas/)).toBeVisible()
     expect(screen.getByText('2. Pansement').closest('li')).not.toHaveTextContent('1 g')
   })
 

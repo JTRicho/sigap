@@ -128,8 +128,8 @@ select is((select status from public.search_national_products('AMM_T_1')), 'VALI
 
 -- Lecture -------------------------------------------------------------------------------------
 select pg_temp.login('00000000-0000-4000-8000-000000001005'); -- médecin, sans pharmacy.view
-select is((select count(*)::int from public.search_national_products()), 0, 'sans pharmacy.view, rien');
-select is((select count(*)::int from public.national_product_imports), 0, 'ni les imports');
+select ok((select count(*) from public.search_national_products()) > 0, 'le répertoire se lit sans pharmacy.view (prescription)');
+select is((select count(*)::int from public.national_product_imports), 0, 'mais pas l''historique des imports');
 
 reset role;
 select throws_ok($$ delete from public.national_products $$, '22023', null, 'rien ne s''efface');

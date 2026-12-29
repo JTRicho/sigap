@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { useCan } from '@/core/auth/useAuth'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
+import { MedicationTextField } from '@/core/references/MedicationTextField'
 import { useAvailability } from '@/modules/pharmacy/hooks/usePharmacy'
 import type { CareType } from '../types'
 import { oralByNeedleText, useOralByNeedle } from './oralByNeedle'
@@ -47,8 +48,11 @@ export function CareFields({ what, facilityId, doseLabel, careLabel = 'Soin à f
           // Le nom suit le produit : l'un ne doit pas contredire l'autre.
           onChange={(e) => onChange({ ...what, productId: e.target.value, label: drugs.find((d) => d.product_id === e.target.value)?.name ?? '' })} />
       )}
-      <TextField label={drug ? 'Médicament' : careLabel} maxLength={200} value={what.label} readOnly={drug && what.productId !== ''}
-        placeholder={drug ? 'ex. Paracétamol' : 'ex. Refaire le pansement du genou'} onChange={(e) => onChange({ ...what, label: e.target.value })} />
+      {drug
+        ? <MedicationTextField label="Médicament" value={what.label} readOnly={what.productId !== ''} placeholder="Nom, marque ou DCI (ex. Paracétamol)"
+            onChange={(label) => onChange({ ...what, label })} />
+        : <TextField label={careLabel} maxLength={200} value={what.label} placeholder="ex. Refaire le pansement du genou"
+            onChange={(e) => onChange({ ...what, label: e.target.value })} />}
       {drug && <TextField label={doseLabel} maxLength={100} value={what.dose} placeholder="ex. 1 g ; 500 ml en 4 heures" onChange={(e) => onChange({ ...what, dose: e.target.value })} />}
       {drug && <TextField label="Voie" maxLength={50} placeholder="ex. Intraveineuse" list={routes} value={what.route} onChange={(e) => onChange({ ...what, route: e.target.value })} />}
       {oralByNeedle && (
@@ -57,7 +61,7 @@ export function CareFields({ what, facilityId, doseLabel, careLabel = 'Soin à f
         </p>
       )}
       {drug && what.productId === '' && (
-        <p className="text-xs text-slate-600 md:col-span-2">Écrivez le nom du principe actif (ex. « Paracétamol », pas la marque) : c’est lui qui sert à repérer une double prescription.</p>
+        <p className="text-xs text-slate-600 md:col-span-2">Choisissez une proposition. Si rien ne convient, écrivez le principe actif plutôt que la marque (ex. « Paracétamol ») : il sert à repérer une double prescription.</p>
       )}
       <datalist id={routes}>{ROUTES.map((r) => <option key={r} value={r} />)}</datalist>
     </>
