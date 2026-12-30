@@ -38,6 +38,7 @@ function Handovers({ handovers, pharmacy, canIssue }: { handovers: Handover[]; p
   const [now] = useState(() => Date.now())
   // L'emplacement ne sert qu'au magasin.
   const showPlaces = useCan('store.view')
+  const canReturn = useCan('store.manage_stock')
   if (handovers.length === 0) return null
   return (
     <section aria-labelledby="remises" className="space-y-2">
@@ -55,10 +56,14 @@ function Handovers({ handovers, pharmacy, canIssue }: { handovers: Handover[]; p
                   {l.name} : {formatQty(l.quantity, l.unit_label)}{l.batch_number && `, lot ${l.batch_number}, périme le ${formatDate(l.expiry_date)}`}
                   {showPlaces && l.location_code && <span className="text-slate-600"> · pris à {l.location_code}</span>}
                   {l.quantity_refused > 0 && <strong className="text-red-800"> · {formatQty(l.quantity_refused, l.unit_label)} : refusé, {l.refusal_reason}</strong>}
+                  {l.quantity_returned > 0 && <strong className="font-medium"> · rendu au magasin : {formatQty(l.quantity_returned, l.unit_label)}</strong>}
                 </li>
               ))}
             </ul>
-            {canIssue && withinCancelDays(h.handed_at, now) && h.status === (pharmacy ? 'IN_TRANSIT' : 'RECEIVED') && <div className="mt-2"><CancelHandover handover={h} pharmacy={pharmacy} /></div>}
+            {canIssue && withinCancelDays(h.handed_at, now) && h.status === (pharmacy ? 'IN_TRANSIT' : 'RECEIVED') && !h.lines.some((l) => l.quantity_returned > 0) && <div className="mt-2"><CancelHandover handover={h} pharmacy={pharmacy} /></div>}
+            {canReturn && !pharmacy && h.status === 'RECEIVED' && h.lines.some((l) => l.quantity_returned < l.quantity) && (
+              <p className="mt-2"><Link className="text-(--mod) underline" to={`/magasin/mouvements/retour?remise=${encodeURIComponent(h.handover_number)}`}>Noter un retour…</Link></p>
+            )}
           </li>
         ))}
       </ul>

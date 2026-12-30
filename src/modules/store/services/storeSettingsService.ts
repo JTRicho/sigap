@@ -2,7 +2,7 @@ import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import { readAll } from '@/core/data/readAll'
 import type {
-  ActiveInput, AlertKey, AlertSetting, CategoryInput, CategoryRow, CategoryRule, CategoryRuleInput, CodeRule, ContentRow, DestinationInput, DestinationRow, HistoryFilter, HistoryRow, ItemSheet, HoldType, ItemUnitsInput, LocationCount, LocationInput, LocationRow, LotHoldRow, LotStateRow, LotTracking, PlaceRow, PlannedPlace, RuleInput, UnitInput, UnitRow,
+  ActiveInput, AlertKey, AlertSetting, CategoryInput, CategoryRow, CategoryRule, CategoryRuleInput, CodeRule, ContentRow, DestinationInput, DestinationRow, HeldBatch, HistoryFilter, HistoryRow, ItemSheet, HoldType, ItemUnitsInput, LocationCount, LocationInput, LocationRow, LotHoldRow, LotStateRow, LotTracking, PlaceRow, PlannedPlace, ReasonInput, ReasonRow, RuleInput, UnitInput, UnitRow,
 } from '../types'
 
 /** Lignes d'historique lues à la fois. */
@@ -99,10 +99,10 @@ export async function listItemPlaces(facilityId: string, itemIds: string[]): Pro
   return data
 }
 
-export async function moveLot(input: { lotId: string; fromId: string | null; toId: string; quantity: number; reason: string; requestId: string }): Promise<void> {
+export async function moveLot(input: { lotId: string; fromId: string | null; toId: string; quantity: number; reasonId: string | null; reason: string; requestId: string }): Promise<void> {
   const { error } = await getSupabase().rpc('move_store_lot', {
     p_lot_id: input.lotId, p_from_location_id: input.fromId as string, p_to_location_id: input.toId, p_quantity: input.quantity,
-    p_reason: opt(input.reason), p_request_id: input.requestId,
+    p_reason: opt(input.reason), p_request_id: input.requestId, p_reason_id: input.reasonId ?? undefined,
   })
   if (error) throw toServiceError(error)
 }
@@ -252,8 +252,8 @@ export async function listLotStates(facilityId: string): Promise<LotStateRow[]> 
 }
 
 /** `currentHoldId` : la quarantaine que ce blocage remplace, telle qu'affichée. */
-export async function holdLot(input: { lotId: string; type: HoldType; reason: string; currentHoldId: string | null }): Promise<void> {
-  const { error } = await getSupabase().rpc('hold_store_lot', { p_lot_id: input.lotId, p_hold_type: input.type, p_reason: input.reason, p_current_hold_id: input.currentHoldId ?? undefined })
+export async function holdLot(input: { lotId: string; type: HoldType; reasonId: string | null; reason: string; currentHoldId: string | null }): Promise<void> {
+  const { error } = await getSupabase().rpc('hold_store_lot', { p_lot_id: input.lotId, p_hold_type: input.type, p_reason: input.reason, p_current_hold_id: input.currentHoldId ?? undefined, p_reason_id: input.reasonId ?? undefined })
   if (error) throw toServiceError(error)
 }
 
@@ -266,6 +266,33 @@ export async function listLotHolds(facilityId: string, search: string, offset: n
   const { data, error } = await getSupabase().rpc('store_lot_hold_history', { p_facility_id: facilityId, p_search: opt(search), p_offset: offset, p_limit: HISTORY_PAGE })
   if (error) throw toServiceError(error)
   return data as unknown as LotHoldRow[]
+}
+
+/** Numéros de lot bloqués ou en quarantaine, même épuisés : l'entrée prévient. */
+export async function listHeldBatches(facilityId: string): Promise<HeldBatch[]> {
+  return await readAll((from, to) => getSupabase().rpc('store_held_batches', { p_facility_id: facilityId }).range(from, to)) as unknown as HeldBatch[]
+}
+
+// ---------------------------------------------------------------- motifs
+export async function listReasons(): Promise<ReasonRow[]> {
+  const { data, error } = await getSupabase().from('store_movement_reasons').select('*').order('is_default', { ascending: false }).order('name')
+  if (error) throw toServiceError(error)
+  return data as unknown as ReasonRow[]
+}
+
+export async function saveReason(input: ReasonInput): Promise<void> {
+  const { error } = await getSupabase().rpc('save_store_reason', {
+    p_id: input.id as string, p_movement_type: input.type, p_name: input.name, p_description: opt(input.description), p_requires_note: input.requiresNote,
+    p_is_default: input.isDefault, p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+  })
+  if (error) throw toError(error)
+}
+
+export async function setReasonActive(input: ActiveInput): Promise<void> {
+  const { error } = await getSupabase().rpc('set_store_reason_active', {
+    p_id: input.id, p_active: input.active, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
 }
 
 // ---------------------------------------------------------------- alertes

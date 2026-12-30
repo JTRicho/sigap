@@ -6,6 +6,7 @@ const LINKS = [
   { to: '/magasin/demandes', label: 'Demandes' },
   { to: '/magasin/livraisons', label: 'Livraisons' },
   { to: '/magasin/entrees', label: 'Entrées' },
+  { to: '/magasin/mouvements', label: 'Mouvements' },
 ]
 
 /** Onglets du magasin. */

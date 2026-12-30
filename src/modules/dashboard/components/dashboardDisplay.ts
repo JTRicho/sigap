@@ -248,7 +248,7 @@ export const FIGURES: Record<string, FigureText> = {
   stock_loss_month: { label: 'Pertes, casses et périmés ce mois', unit: 'fcfa' },
   store_out_of_stock: { label: 'Articles en rupture', base: (n) => `sur ${plural(n, 'article actif', 'articles actifs')}` },
   store_value: { label: 'Valeur du stock du magasin', unit: 'fcfa' },
-  store_loss_month: { label: 'Pertes, casses et périmés du magasin ce mois', unit: 'fcfa' },
+  store_loss_month: { label: 'Pertes, casses, périmés et destructions du magasin ce mois', unit: 'fcfa' },
   billed_month: { label: 'Facturé ce mois', unit: 'fcfa', period: 'month' },
   collected_month: { label: 'Encaissé ce mois, patients et assureurs', unit: 'fcfa', period: 'month' },
   waived_amount_month: { label: 'Dispenses accordées ce mois', unit: 'fcfa', period: 'month', base: (n) => `pour ${plural(n, 'facture')}` },

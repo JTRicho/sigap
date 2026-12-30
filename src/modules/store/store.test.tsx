@@ -69,7 +69,7 @@ function item(over: Partial<StoreRequestItemRow> = {}): StoreRequestItemRow {
 }
 const line = (over: Partial<HandoverLine> = {}): HandoverLine => ({
   movement_id: 'm1', item_id: 'i-gan', product_id: 'p1', name: 'Gants', unit_label: 'paire', batch_number: 'G1', expiry_date: '2028-03-31',
-  quantity: 100, quantity_refused: 0, refusal_reason: '', usable: true, ...over,
+  quantity: 100, quantity_returned: 0, quantity_refused: 0, refusal_reason: '', usable: true, ...over,
 })
 const handover = (over: Partial<Handover> = {}): Handover => ({
   id: 'h1', organization_id: 'o1', facility_id: 'f1', handover_number: 'BSM-2026-000001', store_request_id: 'r1', handed_by: 'u-mag', handed_at: '2026-12-28T10:00:00Z',

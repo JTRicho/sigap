@@ -1,12 +1,47 @@
 import { useState } from 'react'
 import { Button } from '@/core/ui/Button'
+import { SelectField } from '@/core/ui/SelectField'
+import { TextField } from '@/core/ui/TextField'
+import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
-import { useHoldLot, useReleaseLot } from '../hooks/useStoreSettings'
+import { useHoldLot, useReasons, useReleaseLot } from '../hooks/useStoreSettings'
 import type { HoldType, LotStateRow } from '../types'
+import { reasonsOf } from './reasons'
 
 const TEXTS: Record<HoldType, { button: string; title: string; warning: string; placeholder: string }> = {
   QUARANTINE: { button: 'Quarantaine…', title: 'Mettre en quarantaine', warning: 'Le lot reste au magasin le temps de vérifier. Il ne sort plus et ne compte plus comme disponible.', placeholder: 'ex. emballage abîmé, doute sur la conservation' },
   BLOCKED: { button: 'Bloquer…', title: 'Bloquer ce lot', warning: 'Le lot ne sort plus et ne compte plus comme disponible.', placeholder: 'ex. rappel du fabricant, produit non conforme' },
+}
+
+function HoldForm({ lot, type, note, hold, onDone }: { lot: LotStateRow; type: HoldType; note: string; hold: ReturnType<typeof useHoldLot>; onDone: () => void }) {
+  const reasons = useReasons()
+  const choices = reasonsOf(reasons.data ?? [], type)
+  const [picked, setPicked] = useState<string | null>(null)
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const t = TEXTS[type]
+  const why = picked ?? choices.find((r) => r.is_default)?.id ?? ''
+  const busy = hold.isPending
+  const message = error ?? hold.error?.message ?? reasons.error?.message
+  return (
+    <form noValidate aria-label={t.title} className="max-w-xl space-y-2 rounded-sm border border-slate-300 p-3" onSubmit={(e) => {
+      e.preventDefault()
+      if (busy) return
+      const problem = !why ? 'Choisissez le motif.' : !reason.trim() ? 'Indiquez pourquoi ce lot ne doit plus sortir.' : null
+      setError(problem)
+      if (!problem) hold.mutate({ lotId: lot.lot_id, type, reasonId: why, reason, currentHoldId: lot.hold_id }, { onSuccess: onDone })
+    }}>
+      <p className="text-sm">{t.warning}{note}</p>
+      <SelectField label="Motif" value={why} disabled={busy || !reasons.data} placeholder={why ? null : reasons.isPending ? 'Chargement…' : '— choisir —'}
+        options={choices.map((r) => ({ value: r.id, label: r.name }))} onChange={(e) => setPicked(e.target.value)} />
+      <TextField label="Explication" value={reason} maxLength={300} disabled={busy} placeholder={t.placeholder} onChange={(e) => setReason(e.target.value)} />
+      {message && <ErrorText>{message}</ErrorText>}
+      <div className="flex gap-2">
+        <Button type="submit" variant="dark" disabled={busy}>{busy ? 'Envoi…' : t.title}</Button>
+        {!busy && <Button variant="outline" onClick={onDone}>Revenir</Button>}
+      </div>
+    </form>
+  )
 }
 
 /** Quarantaine, blocage et remise en stock d'un lot : chaque étape a son motif et reste dans l'historique. */
@@ -25,12 +60,7 @@ export function HoldActions({ lot, onOpen }: { lot: LotStateRow; onOpen?: (open:
     )
   }
   if (open) {
-    const t = TEXTS[open]
-    return (
-      <ReasonForm title={t.title} label="Motif" placeholder={t.placeholder} submitLabel={t.title} missing="Indiquez pourquoi ce lot ne doit plus sortir."
-        warning={`${t.warning}${same}${medical ? ' Seul le pharmacien pourra le remettre en stock.' : ''}`} onDone={() => setOpen(null)}
-        action={{ mutateAsync: (reason) => hold.mutateAsync({ lotId: lot.lot_id, type: open, reason, currentHoldId: lot.hold_id }), isPending: hold.isPending, error: hold.error }} />
-    )
+    return <HoldForm key={open} lot={lot} type={open} note={`${same}${medical ? ' Seul le pharmacien pourra le remettre en stock.' : ''}`} hold={hold} onDone={() => setOpen(null)} />
   }
   return (
     <>

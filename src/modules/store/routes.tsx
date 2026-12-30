@@ -19,6 +19,9 @@ import { StoreUnitsPage } from './pages/StoreUnitsPage'
 import { StoreSettingsPage } from './pages/StoreSettingsPage'
 import { StoreAlertsPage } from './pages/StoreAlertsPage'
 import { StoreLotsPage } from './pages/StoreLotsPage'
+import { StoreMovementsPage } from './pages/StoreMovementsPage'
+import { StoreReasonsPage } from './pages/StoreReasonsPage'
+import { StoreReturnPage } from './pages/StoreReturnPage'
 import { StoreRulesPage } from './pages/StoreRulesPage'
 
 const only = (code: string, what: string, page: ReactNode) => <RequirePermission anyOf={[code]} what={what}>{page}</RequirePermission>
@@ -40,12 +43,15 @@ export const storeRoutes: RouteObject = {
     { path: 'entrees', element: view(<StoreReceiptsPage />) },
     { path: 'entrees/nouvelle', element: only('store.receive', 'l’enregistrement des entrées', <StoreReceiptNewPage />) },
     { path: 'entrees/:receiptId', element: view(<StoreReceiptPage />) },
+    { path: 'mouvements', element: view(<StoreMovementsPage />) },
+    { path: 'mouvements/retour', element: only('store.manage_stock', 'les retours des services', <StoreReturnPage />) },
     { path: 'parametres', element: view(<StoreSettingsPage />) },
     { path: 'parametres/emplacements', element: settings(<StoreLocationsPage />) },
     { path: 'parametres/etiquettes', element: settings(<StoreLocationLabelsPage />) },
     // Qui consulte le magasin lit les règles ; la base réserve leur changement au magasinier.
     { path: 'parametres/regles', element: view(<StoreRulesPage />) },
     { path: 'parametres/alertes', element: view(<StoreAlertsPage />) },
+    { path: 'parametres/motifs', element: view(<StoreReasonsPage />) },
     { path: 'parametres/lots', element: <RequirePermission anyOf={['store.view', 'store.release_medical']} what="les lots du magasin"><StoreLotsPage /></RequirePermission> },
     { path: 'parametres/historique', element: <RequirePermission anyOf={['store.view', 'pharmacy.manage_catalog']} what="l’historique des réglages"><StoreHistoryPage /></RequirePermission> },
     { path: 'parametres/unites', element: lists(<StoreUnitsPage />) },

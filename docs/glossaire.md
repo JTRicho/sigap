@@ -357,6 +357,9 @@ Permissions `purchasing.` : `view`, `request`, `advise_medical` (avis du médeci
 | Demande au magasin | `store_requests`, `store_request_items` | n° `DMG` ; pour un service (`SERVICE`) ou la pharmacie (`PHARMACY`) |
 | Remise, envoi | `store_handovers` | bon de sortie, n° `BSM` ; `IN_TRANSIT` jusqu'au contrôle du pharmacien ; `CANCELLED` annulé |
 | Mouvement de stock | `store_movements` | entrée positive, sortie négative ; `ISSUE_CANCEL` et `EXIT_CANCEL` annulent une sortie |
+| Motif d'un mouvement | `store_movement_reasons` | rattaché à un type ; son nom est recopié sur le mouvement (`reason_label`), l'explication est dans `reason` |
+| Consommation interne, destruction, retour au fournisseur, autre sortie | `INTERNAL_USE`, `DESTRUCTION`, `SUPPLIER_RETURN`, `OTHER_EXIT` | sorties d'un lot, comme `LOSS`, `DAMAGE` et `EXPIRY` |
+| Retour d'un service | `RETURN`, `RETURN_CANCEL` | revient dans son lot ; `returned_movement_id` : la remise d'origine, `returned_by` : qui rapporte |
 
 Permissions `store.` : `view`, `manage_catalog`, `receive`, `issue`, `manage_stock` (magasinier) ; `request` (tous les services). Le responsable des achats, le directeur financier, le directeur, le comptable et l'auditeur consultent le stock.
 
