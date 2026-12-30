@@ -233,7 +233,7 @@ begin
                                       then array['status', 'cancelled_at', 'cancelled_by', 'cancel_reason'] end
     when 'store_items' then array['name', 'category', 'unit_label', 'purchase_unit', 'units_per_purchase_unit', 'critical_level', 'maximum_level',
                                   'notes', 'status', 'status_reason', 'updated_at', 'updated_by']
-    when 'store_locations' then array['code', 'full_code', 'name', 'description', 'is_active', 'updated_at', 'updated_by']
+    when 'store_locations' then array['parent_id', 'level', 'code', 'full_code', 'name', 'description', 'is_active', 'updated_at', 'updated_by']
     when 'store_code_rules' then array['prefix', 'digits', 'separator', 'updated_at', 'updated_by']
   end;
   if (to_jsonb(new) - coalesce(v_free, array[]::text[])) <> (to_jsonb(old) - coalesce(v_free, array[]::text[])) then
@@ -259,6 +259,12 @@ begin
             or exists (select 1 from public.store_request_items i where i.item_id = old.id)) then
       raise exception '« % » a déjà des mouvements ou des demandes au magasin : son unité ne change plus. Retirez cet article et créez-en un autre.', old.name
         using errcode = '22023';
+    end if;
+  elsif tg_table_name = 'store_locations' then
+    if (new.parent_id, new.level, new.code) is distinct from (old.parent_id, old.level, old.code)
+       and (exists (select 1 from public.store_locations l where l.parent_id = old.id)
+            or exists (select 1 from public.store_movements m where m.location_id = old.id)) then
+      raise exception 'L''emplacement % a déjà servi : son code, son type et sa place ne changent plus.', old.full_code using errcode = '22023';
     end if;
   end if;
   return new;
@@ -298,7 +304,24 @@ alter table public.services
   add column store_managed boolean not null default false;
 comment on column public.services.manager_id is 'Responsable du service, facultatif.';
 comment on column public.services.store_destination is 'Le service peut demander au magasin.';
-comment on column public.services.store_managed is 'Destination qui ne soigne pas, créée depuis le magasin : le magasinier la tient. Les autres services sont tenus par l''administrateur.';
+-- Le responsable est quelqu'un de l'établissement, même quand l'administrateur écrit directement dans la table.
+create or replace function app.check_service_manager()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.profiles p join public.facilities f on f.organization_id = p.organization_id
+                 where p.id = new.manager_id and f.id = new.facility_id) then
+    raise exception 'Choisissez le responsable dans la liste.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+create trigger check_manager before insert or update of manager_id on public.services
+  for each row when (new.manager_id is not null) execute function app.check_service_manager();
+comment on column public.services.store_managed is 'Destination qui ne soigne pas, créée par le magasinier : le magasinier la tient. Les autres services sont tenus par l''administrateur.';
 
 -- =============================================================================
 -- Outils internes
@@ -419,8 +442,9 @@ end;
 $$;
 comment on function public.next_store_location_code is 'Code que SIGAP propose pour un nouvel emplacement (store.manage_settings).';
 
--- save_store_location : p_code vide = le prochain code de la règle. Le niveau et le parent ne changent plus après la
--- création ; le code non plus, dès que l'emplacement contient d'autres emplacements ou a servi (étiquettes, historique).
+-- save_store_location : p_code vide = le prochain code de la règle. Le niveau, le parent et le code ne changent plus dès
+-- que l'emplacement contient d'autres emplacements ou a servi (étiquettes, historique). p_level vide en modification :
+-- le niveau et le parent restent.
 create or replace function public.save_store_location(
   p_facility_id         uuid,
   p_id                  uuid,
@@ -443,6 +467,9 @@ declare
   v_desc   text := app.optional_text(p_description, 300, 'Description');
   v_parent public.store_locations;
   v_row    public.store_locations;
+  v_other  public.store_locations;
+  v_full   text;
+  v_moved  boolean;
 begin
   if v_name is null then
     raise exception 'Donnez une désignation à cet emplacement.' using errcode = '22023';
@@ -453,7 +480,19 @@ begin
   -- Un seul à la fois : deux créations simultanées ne reçoivent pas le même numéro.
   perform pg_advisory_xact_lock(hashtextextended('store_locations:' || p_facility_id::text, 0));
 
-  if p_id is null then
+  if p_id is not null then
+    select l.* into v_row from public.store_locations l where l.id = p_id and l.facility_id = p_facility_id for update;
+    if v_row.id is null then
+      raise exception 'Cet emplacement est introuvable.' using errcode = 'P0002';
+    end if;
+    if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
+      raise exception 'Cet emplacement a été modifié entre-temps. Rechargez la page.' using errcode = '40001';
+    end if;
+  end if;
+  v_moved := p_id is not null and p_level is not null
+             and (p_level, p_parent_id) is distinct from (v_row.level::integer, v_row.parent_id);
+
+  if p_id is null or v_moved then
     if p_level is null or p_level not between 1 and 6 then
       raise exception 'Choisissez le niveau : magasin, zone, rayonnage, étagère, casier ou emplacement.' using errcode = '22023';
     end if;
@@ -467,36 +506,50 @@ begin
         raise exception 'Cet élément ne peut pas se trouver dans %.', v_parent.full_code using errcode = '22023';
       end if;
     end if;
+  end if;
+
+  if p_id is null then
     if v_code = '' then
       v_code := app.next_store_code(p_facility_id, p_parent_id, p_level);
     end if;
+    v_full := app.store_full_code(p_facility_id, p_parent_id, p_level, v_code);
     insert into public.store_locations (organization_id, facility_id, parent_id, level, code, full_code, name, description)
-    values (v_org, p_facility_id, p_parent_id, p_level, v_code, app.store_full_code(p_facility_id, p_parent_id, p_level, v_code), v_name, v_desc)
+    values (v_org, p_facility_id, p_parent_id, p_level, v_code, v_full, v_name, v_desc)
     returning * into v_row;
     return v_row;
   end if;
 
-  select l.* into v_row from public.store_locations l where l.id = p_id and l.facility_id = p_facility_id for update;
-  if v_row.id is null then
-    raise exception 'Cet emplacement est introuvable.' using errcode = 'P0002';
-  end if;
-  if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
-    raise exception 'Cet emplacement a été modifié entre-temps. Rechargez la page.' using errcode = '40001';
-  end if;
-  if v_code <> '' and v_code <> v_row.code then
+  if v_moved or (v_code <> '' and v_code <> v_row.code) then
     if exists (select 1 from public.store_locations l where l.parent_id = p_id)
        or exists (select 1 from public.store_movements m where m.location_id = p_id) then
-      raise exception 'Le code % a déjà servi : il ne change plus. Désactivez cet emplacement et créez-en un autre.', v_row.full_code using errcode = '22023';
+      raise exception 'L''emplacement % a déjà servi : son code, son type et sa place ne changent plus. Désactivez cet emplacement et créez-en un autre.', v_row.full_code using errcode = '22023';
     end if;
-    -- Le séparateur d'origine est gardé, même si la règle a changé depuis.
-    v_row.full_code := left(v_row.full_code, length(v_row.full_code) - length(v_row.code)) || v_code;
+    if v_moved then
+      -- Un autre type ou une autre place : un nouveau code, sauf si on l'écrit.
+      if v_code = '' or v_code = v_row.code then
+        v_code := app.next_store_code(p_facility_id, p_parent_id, p_level);
+      end if;
+      v_row.full_code := app.store_full_code(p_facility_id, p_parent_id, p_level, v_code);
+      v_row.level := p_level;
+      v_row.parent_id := p_parent_id;
+    else
+      -- Le séparateur d'origine est gardé, même si la règle a changé depuis.
+      v_row.full_code := left(v_row.full_code, length(v_row.full_code) - length(v_row.code)) || v_code;
+    end if;
     v_row.code := v_code;
   end if;
-  update public.store_locations set code = v_row.code, full_code = v_row.full_code, name = v_name, description = v_desc
+  v_full := v_row.full_code;
+  update public.store_locations set code = v_row.code, full_code = v_row.full_code, level = v_row.level, parent_id = v_row.parent_id,
+         name = v_name, description = v_desc
   where id = p_id returning * into v_row;
   return v_row;
 exception when unique_violation then
-  raise exception 'Un emplacement porte déjà ce code.' using errcode = '23505';
+  select l.* into v_other from public.store_locations l where l.facility_id = p_facility_id and l.full_code = v_full;
+  if v_other.id is null then
+    raise exception 'Un emplacement porte déjà ce code.' using errcode = '23505';
+  end if;
+  raise exception 'Le code % est déjà celui de « % »%', v_full, v_other.name,
+    case when v_other.is_active then '.' else ', désactivé. Vous pouvez le remettre en service.' end using errcode = '23505';
 end;
 $$;
 comment on function public.save_store_location is 'Crée ou modifie un emplacement du magasin (store.manage_settings).';
@@ -695,7 +748,8 @@ begin
     select m.* into v_row from public.store_movements m where m.organization_id = v_lot.organization_id and m.request_id = p_request_id;
     if v_row.id is not null then
       if v_row.performed_by <> auth.uid() or v_row.lot_id <> p_lot_id or v_row.movement_type <> 'MOVE_IN'
-         or v_row.location_id is distinct from p_to_location_id or v_row.quantity <> p_quantity then
+         or v_row.location_id is distinct from p_to_location_id or v_row.quantity <> p_quantity
+         or p_from_location_id is distinct from (select o.location_id from public.store_movements o where o.id = v_row.moved_from_id) then
         raise exception 'Cette opération a déjà été enregistrée avec d''autres données.' using errcode = '22023';
       end if;
       return v_row;
@@ -734,6 +788,9 @@ begin
   if p_facility_id is null or p_facility_id not in (select app.current_facility_ids()) or not app.has_permission('store.manage_stock', p_facility_id) then
     raise exception 'Vous n''avez pas le droit de gérer le stock du magasin.' using errcode = '42501';
   end if;
+  -- Mêmes verrous, dans le même ordre, qu'une remise en cours.
+  perform app.lock_store_stock(p_facility_id, (select array_agg(distinct l.item_id) from public.store_lots l
+    where l.facility_id = p_facility_id and l.quantity_available > 0 and (p_item_ids is null or l.item_id = any (p_item_ids))));
   for v_rec in
     select l.id, x.location_id from public.store_lots l
     join public.store_item_locations x on x.facility_id = l.facility_id and x.item_id = l.item_id and x.is_primary
@@ -847,7 +904,7 @@ begin
     raise exception 'Vous n''avez pas le droit de régler les destinations de cet établissement.' using errcode = '42501';
   end if;
   if not app.has_permission('admin.manage_settings', p_facility_id)
-     and (not p_managed or p_service_type not in ('ADMINISTRATIVE', 'LOGISTICS', 'FINANCIAL', 'OTHER')) then
+     and (not p_managed or p_service_type not in ('ADMINISTRATIVE', 'LOGISTICS', 'FINANCIAL')) then
     raise exception 'Ce service est tenu par l''administrateur : demandez-lui ce changement.' using errcode = '42501';
   end if;
 end;
@@ -899,21 +956,26 @@ begin
      and not exists (select 1 from public.profiles p where p.id = p_manager_id and p.organization_id = app.current_organization_id() and p.status = 'ACTIVE') then
     raise exception 'Choisissez le responsable dans la liste.' using errcode = '22023';
   end if;
-  if exists (select 1 from public.services s where s.facility_id = p_facility_id and s.id is distinct from p_id and lower(btrim(s.name)) = lower(v_name)) then
+  if exists (select 1 from public.services s where s.facility_id = p_facility_id and s.id is distinct from p_id and lower(btrim(s.name)) = lower(v_name) and s.is_active) then
     raise exception 'Une destination porte déjà ce nom.' using errcode = '23505';
+  end if;
+  if exists (select 1 from public.services s where s.facility_id = p_facility_id and s.id is distinct from p_id and not s.is_active
+                                                and (lower(btrim(s.name)) = lower(v_name) or s.code = v_code)) then
+    raise exception 'Une destination avec ce nom ou ce code a été fermée par l''administrateur. Demandez-lui de la rouvrir, ou choisissez-en un autre.' using errcode = '23505';
   end if;
   if p_id is null then
     if v_code is null then
-      select 'DEST' || lpad((coalesce(max(substring(s.code from 5)::integer), 0) + 1)::text, 2, '0') into v_code
-      from public.services s where s.facility_id = p_facility_id and s.code ~ '^DEST[0-9]{1,6}$';
+      select 'DEST' || case when n < 10 then '0' else '' end || n into v_code from (
+        select coalesce(max(substring(s.code from 5)::integer), 0) + 1 as n
+        from public.services s where s.facility_id = p_facility_id and s.code ~ '^DEST[0-9]{1,6}$') x;
     end if;
     insert into public.services (facility_id, code, name, service_type, description, manager_id, store_managed)
-    values (p_facility_id, v_code, v_name, p_service_type, v_desc, p_manager_id, p_service_type in ('ADMINISTRATIVE', 'LOGISTICS', 'FINANCIAL', 'OTHER'))
+    values (p_facility_id, v_code, v_name, p_service_type, v_desc, p_manager_id, not app.has_permission('admin.manage_settings', p_facility_id))
     returning * into v_row;
   else
     update public.services
        set code = coalesce(v_code, code), name = v_name, service_type = p_service_type, description = v_desc, manager_id = p_manager_id,
-           store_managed = store_managed and p_service_type in ('ADMINISTRATIVE', 'LOGISTICS', 'FINANCIAL', 'OTHER')
+           store_managed = store_managed and p_service_type in ('ADMINISTRATIVE', 'LOGISTICS', 'FINANCIAL')
      where id = p_id returning * into v_row;
   end if;
   return v_row;
@@ -1082,14 +1144,18 @@ as $$
 #variable_conflict use_column
 declare
   v_org    uuid := app.check_store_settings_right(p_facility_id);
-  v_search text := lower(app.optional_text(p_search, 100, 'Recherche'));
+  v_search text := app.normalize_text(app.optional_text(p_search, 100, 'Recherche'));
 begin
   if p_section is not null and p_section not in ('LOCATIONS', 'CODE_RULES', 'ITEM_LOCATIONS', 'DESTINATIONS', 'ITEMS') then
     raise exception 'Rubrique inconnue.' using errcode = '22023';
   end if;
   return query
   with logs as (
-    select a.id, a.occurred_at, a.action, a.table_name, a.record_id, a.old_values, a.new_values, a.reason, coalesce(a.new_values, a.old_values) as v,
+    -- La première fois qu'une règle de code change, l'ancienne valeur est celle de départ.
+    select a.id, a.occurred_at, (case when a.table_name = 'store_code_rules' then 'UPDATE' else a.action end)::varchar as action, a.table_name, a.record_id,
+           case when a.table_name = 'store_code_rules' and a.action = 'INSERT'
+                then (select to_jsonb(r) from app.store_code_rule(null, (a.new_values ->> 'level')::integer) r) else a.old_values end as old_values,
+           a.new_values, a.reason, coalesce(a.new_values, a.old_values) as v,
            coalesce(p.display_name, 'SIGAP') as author,
            case a.table_name when 'store_locations' then 'LOCATIONS' when 'store_code_rules' then 'CODE_RULES'
                              when 'store_item_locations' then 'ITEM_LOCATIONS' when 'services' then 'DESTINATIONS' else 'ITEMS' end as section
@@ -1114,9 +1180,9 @@ begin
   select n.id, n.occurred_at, n.author, n.section, n.action, n.label,
          (select coalesce(jsonb_agg(jsonb_build_object(
                    'field', f.key,
-                   'before', case when f.key = 'manager_id' then (select to_jsonb(p.display_name) from public.profiles p where p.id = (n.old_values ->> f.key)::uuid)
+                   'before', case when f.key = 'manager_id' then (select to_jsonb(p.display_name) from public.profiles p where p.id = (n.old_values ->> f.key)::uuid and p.organization_id = v_org)
                                   else n.old_values -> f.key end,
-                   'after', case when f.key = 'manager_id' then (select to_jsonb(p.display_name) from public.profiles p where p.id = (n.new_values ->> f.key)::uuid)
+                   'after', case when f.key = 'manager_id' then (select to_jsonb(p.display_name) from public.profiles p where p.id = (n.new_values ->> f.key)::uuid and p.organization_id = v_org)
                                  else n.new_values -> f.key end) order by f.rank), '[]'::jsonb)
           from unnest(case n.section
                  when 'LOCATIONS' then array['full_code', 'name', 'description', 'is_active']
@@ -1128,7 +1194,7 @@ begin
           where coalesce(n.old_values -> f.key, 'null'::jsonb) <> coalesce(n.new_values -> f.key, 'null'::jsonb)),
          n.reason
   from named n
-  where (v_search is null or strpos(lower(coalesce(n.label, '')), v_search) > 0 or strpos(lower(n.author), v_search) > 0)
+  where (v_search = '' or strpos(app.normalize_text(n.label), v_search) > 0 or strpos(app.normalize_text(n.author), v_search) > 0)
   order by n.id desc limit least(greatest(coalesce(p_limit, 50), 1), 200);
 end;
 $$;
@@ -1142,15 +1208,18 @@ comment on function public.store_settings_history is
 insert into public.store_locations (organization_id, facility_id, level, code, full_code, name)
 select f.organization_id, f.id, 1, 'MAG01', 'MAG01', 'Magasin principal' from public.facilities f;
 
--- « Réserve… », « Zone… », « Salle… », « Local… » sont des zones ; le reste, des rayonnages.
+-- « Réserve… », « Zone… », « Salle… », « Local… » sont des zones, « Étagère… » des étagères, « Casier… » et « Bac… » des casiers ;
+-- le reste, des rayonnages.
 with places as (
   select f.id as facility_id, f.organization_id, min(btrim(i.storage_location)) as name,
-         case when min(btrim(i.storage_location)) ~* '^(r[ée]serve|zone|salle|local)' then 2 else 3 end as level
+         case when min(btrim(i.storage_location)) ~* '^(r[ée]serve|zone|salle|local)' then 2
+              when min(btrim(i.storage_location)) ~* '^[ée]tag[èe]re' then 4
+              when min(btrim(i.storage_location)) ~* '^(casier|bac)' then 5 else 3 end as level
   from public.store_items i join public.facilities f on f.organization_id = i.organization_id
   where btrim(coalesce(i.storage_location, '')) <> ''
   group by f.id, f.organization_id, lower(btrim(i.storage_location))
 ), coded as (
-  select p.*, case p.level when 2 then 'Z' || lpad((row_number() over w)::text, 2, '0') else 'R' || lpad((row_number() over w)::text, 3, '0') end as code
+  select p.*, (array['Z', 'R', 'E', 'C'])[p.level - 1] || lpad((row_number() over w)::text, greatest(case p.level when 3 then 3 else 2 end, length((row_number() over w)::text)), '0') as code
   from places p window w as (partition by p.facility_id, p.level order by lower(p.name))
 )
 insert into public.store_locations (organization_id, facility_id, parent_id, level, code, full_code, name)
@@ -2067,7 +2136,8 @@ begin
   if p_request_id is not null then
     select m.* into v_row from public.store_movements m where m.organization_id = v_lot.organization_id and m.request_id = p_request_id;
     if v_row.id is not null then
-      if v_row.performed_by <> auth.uid() or v_row.lot_id <> p_lot_id or v_row.movement_type <> p_movement_type or -v_row.quantity <> p_quantity then
+      if v_row.performed_by <> auth.uid() or v_row.lot_id <> p_lot_id or v_row.movement_type <> p_movement_type or -v_row.quantity <> p_quantity
+         or (p_location_id is not null and v_row.location_id is distinct from p_location_id) then
         raise exception 'Cette opération a déjà été enregistrée avec d''autres données.' using errcode = '22023';
       end if;
       return v_row;

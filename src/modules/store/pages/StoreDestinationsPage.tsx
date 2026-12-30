@@ -93,8 +93,9 @@ function Destinations({ rows, facilityId }: { rows: DestinationRow[]; facilityId
   return (
     <div className="space-y-4">
       <p className="max-w-4xl text-sm text-slate-700">
-        {admin ? 'Les services de l’établissement. Un service de soins créé ici est aussi proposé dans les autres modules.'
-          : 'Vous créez et tenez les destinations qui ne soignent pas (administration, entretien, informatique…). Les services de soins sont tenus par l’administrateur.'}
+        {admin ? 'Les services de l’établissement. Un service créé ici est aussi proposé dans les autres modules (achats, personnel, matériel…).'
+          : 'Vous créez et tenez les destinations qui ne soignent pas (administration, entretien, informatique…). Elles sont aussi proposées aux achats, au personnel et au matériel. Les services de soins sont tenus par l’administrateur.'}
+        {' '}« Désactivée » : le service ne peut plus rien demander au magasin, mais il reste dans les autres modules.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <TextField label="Rechercher" type="search" className="w-72" value={search} placeholder="nom, code ou responsable" onChange={(e) => setSearch(e.target.value)} />

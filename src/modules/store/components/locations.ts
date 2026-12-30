@@ -79,7 +79,6 @@ export function pickPlan(places: PlaceRow[], itemId: string | null, quantity: nu
 
 /** Clé d'un endroit dans une liste de choix ; « none » : pas encore rangé. */
 export const placeKey = (p: PlaceRow) => p.location_id ?? 'none'
-
-export function placeOf(places: PlaceRow[], key: string): PlaceRow | undefined {
-  return places.find((p) => placeKey(p) === key) ?? places[0]
-}
+/** L'endroit choisi ; absent s'il a été vidé depuis : on ne prend jamais ailleurs sans le dire. */
+export const placeOf = (places: PlaceRow[], key: string) => places.find((p) => placeKey(p) === key)
+export const PLACE_GONE = 'Il n’y a plus rien à l’endroit choisi. Vérifiez les derniers mouvements avant de recommencer.'

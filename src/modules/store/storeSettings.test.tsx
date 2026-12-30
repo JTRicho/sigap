@@ -6,8 +6,10 @@ import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
+import { LocationField } from './components/LocationField'
 import { branch, flattenTree, levelsInside, pickPlan, primaryPlace, searchLocations } from './components/locations'
 import { historyValue } from './components/storeDisplay'
+import * as storeService from './services/storeService'
 import * as settingsService from './services/storeSettingsService'
 import type { CodeRule, ContentRow, DestinationRow, HistoryRow, LocationRow, PlaceRow } from './types'
 
@@ -15,6 +17,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
 })
+vi.mock('./services/storeService', async (importOriginal) => ({ ...(await importOriginal<typeof import('./services/storeService')>()), getStock: vi.fn() }))
 vi.mock('./services/storeSettingsService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/storeSettingsService')>()
   return { ...original, ...Object.fromEntries(Object.keys(original).filter((k) => k !== 'HISTORY_PAGE').map((k) => [k, vi.fn()])) }
@@ -97,6 +100,17 @@ describe('emplacements : calculs', () => {
 })
 
 describe('paramètres du magasin', () => {
+  it('dans une longue liste, Entrée après un code scanné choisit l’emplacement sans envoyer', async () => {
+    const onChange = vi.fn()
+    const onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault())
+    const many = [1, 2, 3, 4, 5, 6].map((n) => place(`e${n}`, null, 1, `E${n}`, `E${n}`, `Étagère ${n}`))
+    render(<form onSubmit={onSubmit}><LocationField label="Vers" locations={many} value="e1" placeholder="—" onChange={onChange} /></form>)
+    await userEvent.type(screen.getByLabelText('Chercher ou scanner'), 'e5{Enter}')
+    expect(onChange).toHaveBeenCalledWith('e5')
+    await userEvent.type(screen.getByLabelText('Chercher ou scanner'), 'E99{Enter}')
+    expect(screen.getByRole('alert')).toHaveTextContent('E99')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
   it('l’accueil montre les rubriques et ce qui reste à ranger', async () => {
     open(MAGASINIER, '/magasin/parametres')
     expect(await screen.findByText('4 emplacements, 3 articles à ranger')).toBeInTheDocument()
@@ -119,7 +133,7 @@ describe('paramètres du magasin', () => {
     expect(within(form).getByRole('alert')).toHaveTextContent('désignation')
     await userEvent.type(within(form).getByLabelText('Désignation'), 'Neuf')
     await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }))
-    await waitFor(() => expect(service.saveLocation.mock.calls[0][0]).toMatchObject({ id: null, parentId: 'z1', level: 3, code: '', name: 'Neuf' }))
+    await waitFor(() => expect(service.saveLocation.mock.calls[0][0]).toMatchObject({ id: null, parentId: 'z1', level: 3, code: 'R011', name: 'Neuf' }))
   })
   it('désactive avec un motif, et montre le refus de la base', async () => {
     service.setLocationActive.mockRejectedValue(new ServiceError('Il reste du stock dans cet emplacement.', '22023'))
@@ -132,9 +146,11 @@ describe('paramètres du magasin', () => {
   })
   it('range tout après confirmation', async () => {
     service.getLocationContents.mockResolvedValue([{ item_id: 'i', item_name: 'Papier', lot_id: 'a', location_id: null, quantity: 5, unit_label: 'ramette', usable: true, batch_number: null, expiry_date: null } as ContentRow])
+    vi.mocked(storeService.getStock).mockResolvedValue([{ item_id: 'i', location_code: 'MAG01-Z1-R002' } as never])
     service.putAwayStock.mockResolvedValue(2)
     open(MAGASINIER, '/magasin/parametres/emplacements?lieu=a-ranger')
     await userEvent.click(await screen.findByRole('button', { name: /Tout ranger/ }))
+    expect(screen.getByText('MAG01-Z1-R002')).toBeInTheDocument()
     expect(service.putAwayStock).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Oui, tout ranger' }))
     expect(await screen.findByText('2 lots rangés.')).toBeInTheDocument()

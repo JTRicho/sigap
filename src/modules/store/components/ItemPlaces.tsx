@@ -10,7 +10,7 @@ import { numberInput, parseWhole } from '@/modules/purchasing/components/purchas
 import { useItemPlan, useLocations, useMoveLot, useSavePlan } from '../hooks/useStoreSettings'
 import type { LocationRow, Lot, PlaceRow, PlannedPlace } from '../types'
 import { LocationField } from './LocationField'
-import { locationLabel, placeKey, placeOf, primaryPlace } from './locations'
+import { locationLabel, PLACE_GONE, placeKey, placeOf, primaryPlace } from './locations'
 
 const MAX_PLACES = 10
 
@@ -31,7 +31,8 @@ function PlanForm({ itemId, facilityId, plan, locations, onDone }: { itemId: str
       setError(problem)
       if (!problem) save.mutate({ facilityId, itemId, locationIds: primary ? [primary, ...others] : [] }, { onSuccess: onDone })
     }}>
-      <p className="text-sm">L’emplacement principal est proposé à chaque entrée, et c’est là qu’on prend l’article en premier. Changer ces emplacements ne déplace pas le stock déjà rangé.</p>
+      <p className="text-sm">L’emplacement principal est proposé à chaque entrée. À la sortie, le lot qui périme le premier part d’abord ; s’il est à plusieurs endroits, on commence par l’emplacement principal. Changer ces emplacements ne déplace pas le stock déjà rangé.</p>
+      {usable.length < plan.length && <p className="text-sm text-amber-900">Un emplacement désactivé depuis a été retiré de cette liste. Il ne sera plus prévu pour cet article quand vous enregistrerez.</p>}
       <LocationField label="Emplacement principal" locations={locations} value={primary} disabled={busy} placeholder="aucun"
         onChange={(id) => { setPrimary(id); setOthers((all) => all.filter((x) => x !== id)) }} />
       {others.length > 0 && (
@@ -90,7 +91,7 @@ const placeName = (p: PlaceRow, unit: string) => `${p.location_code ?? 'à range
 
 /** « Pris à » : choix utile seulement quand le lot est à plusieurs endroits. */
 export function PlaceSelect({ label, places, unit, value, disabled, onChange }: { label: string; places: PlaceRow[]; unit: string; value: string; disabled?: boolean; onChange: (key: string) => void }) {
-  return <SelectField label={label} value={value} disabled={disabled} placeholder={null} options={places.map((p) => ({ value: placeKey(p), label: placeName(p, unit) }))} onChange={(e) => onChange(e.target.value)} />
+  return <SelectField label={label} value={value} disabled={disabled} placeholder={placeOf(places, value) ? null : '— choisir —'} options={places.map((p) => ({ value: placeKey(p), label: placeName(p, unit) }))} onChange={(e) => onChange(e.target.value)} />
 }
 
 /** Ranger un lot, ou le déplacer dans le magasin : son total ne change pas. */
@@ -113,7 +114,8 @@ export function MoveForm({ lot, unit, places, primaryCode, onDone }: { lot: Lot;
   return (
     <form noValidate aria-label="Ranger ou déplacer" className="max-w-3xl space-y-3 rounded-sm border border-slate-300 p-3" onSubmit={(e) => {
       e.preventDefault()
-      if (busy || !from) return
+      if (busy) return
+      if (!from) return setError(PLACE_GONE)
       const n = parseWhole(amount)
       const problem = !toId ? 'Choisissez où ranger ce lot.' : !n || n > from.quantity ? `Quantité : de 1 à ${from.quantity}.` : null
       setError(problem)
@@ -131,7 +133,7 @@ export function MoveForm({ lot, unit, places, primaryCode, onDone }: { lot: Lot;
       {locations.isError && <ErrorText>{locations.error.message}</ErrorText>}
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
-        <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : 'Ranger'}</Button>
+        <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : from?.location_id ? 'Déplacer' : 'Ranger'}</Button>
         {!busy && <Button variant="outline" onClick={onDone}>Revenir</Button>}
       </div>
     </form>

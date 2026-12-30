@@ -14,6 +14,7 @@ import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { CodeRulesForm, LocationForm } from '../components/LocationForms'
 import { branch, flattenTree, LEVELS, searchLocations } from '../components/locations'
 import { SettingsPage } from '../components/SettingsParts'
+import { useStock } from '../hooks/useStore'
 import { useCodeRules, useLocationContents, useLocationCounts, useLocationPlan, useLocations, usePutAway, useSetLocationActive } from '../hooks/useStoreSettings'
 import type { ContentRow, LocationRow } from '../types'
 
@@ -22,19 +23,20 @@ const UNPLACED = 'a-ranger'
 /** Lignes de contenu affichées d'abord. */
 const SHOWN = 50
 
-function Contents({ rows, showCode, empty }: { rows: ContentRow[]; showCode: boolean; empty: string }) {
+function Contents({ rows, showCode, empty, goesTo }: { rows: ContentRow[]; showCode: boolean; empty: string; goesTo?: (itemId: string) => string | null }) {
   const [all, setAll] = useState(false)
   if (rows.length === 0) return <p className="text-sm text-slate-600">{empty}</p>
   return (
     <>
       <table className="w-full text-left text-sm">
         <thead className="border-b border-slate-200 text-xs text-slate-600"><tr>
-          <th className="py-1 pr-3 font-medium">Article</th>{showCode && <th className="py-1 pr-3 font-medium">Emplacement</th>}<th className="py-1 pr-3 font-medium">Lot</th><th className="py-1 text-right font-medium">Quantité</th>
+          <th className="py-1 pr-3 font-medium">Article</th>{goesTo && <th className="py-1 pr-3 font-medium">Ira à</th>}{showCode && <th className="py-1 pr-3 font-medium">Emplacement</th>}<th className="py-1 pr-3 font-medium">Lot</th><th className="py-1 text-right font-medium">Quantité</th>
         </tr></thead>
         <tbody className="divide-y divide-slate-100">
           {(all ? rows : rows.slice(0, SHOWN)).map((r) => (
             <tr key={`${r.lot_id}:${r.location_id}`} className="align-top">
               <td className="py-1.5 pr-3"><Link className="text-(--mod) underline" to={`/magasin/articles/${r.item_id}`}>{r.item_name}</Link>{!r.usable && <> <Badge tone="red">Ne sort plus</Badge></>}</td>
+              {goesTo && <td className="py-1.5 pr-3">{goesTo(r.item_id) ? <span className="font-mono text-xs">{goesTo(r.item_id)}</span> : <span className="text-amber-900">pas d’emplacement principal</span>}</td>}
               {showCode && <td className="py-1.5 pr-3 font-mono text-xs">{r.location_code}</td>}
               <td className="py-1.5 pr-3">{r.batch_number ?? '—'}{r.expiry_date && <div className="text-xs text-slate-600">périme le {formatDate(r.expiry_date)}</div>}</td>
               <td className="py-1.5 text-right tabular-nums">{formatQty(r.quantity, r.unit_label)}</td>
@@ -51,16 +53,21 @@ function Contents({ rows, showCode, empty }: { rows: ContentRow[]; showCode: boo
 function Unplaced({ facilityId }: { facilityId: string }) {
   const contents = useLocationContents(facilityId, null)
   const putAway = usePutAway()
+  const stock = useStock(facilityId)
+  const goesTo = (itemId: string) => stock.data?.find((s) => s.item_id === itemId)?.location_code || null
   const [asked, setAsked] = useState(false)
   return (
     <section aria-label="À ranger" className="space-y-3">
       <h2 className="font-semibold text-(--mod)">À ranger</h2>
       <p className="text-sm">Ces articles sont au magasin, mais SIGAP ne sait pas où. Ouvrez un article pour choisir son emplacement principal et ranger ses lots.</p>
-      <Loaded query={contents}>{(rows) => (
+      {stock.isError && <ErrorText>{stock.error.message}</ErrorText>}
+      <Loaded query={contents}>{(rows) => {
+        const ready = rows.filter((r) => goesTo(r.item_id)).length
+        return (
         <>
-          {rows.length > 0 && (asked ? (
+          {ready > 0 && (asked ? (
             <div className="space-y-2 rounded-sm border border-slate-300 p-3 text-sm">
-              <p>Chaque article qui a un emplacement principal y sera rangé en entier. Vérifiez que c’est bien là qu’il se trouve. Les autres resteront à ranger.</p>
+              <p><strong>{ready === 1 ? '1 lot sera rangé' : `${ready} lots seront rangés`}</strong> à l’endroit indiqué dans la colonne « Ira à ». Vérifiez que c’est bien là qu’ils se trouvent.{ready < rows.length && ` ${rows.length - ready === 1 ? 'Le dernier restera' : `Les ${rows.length - ready} autres resteront`} à ranger.`}</p>
               <div className="flex gap-2">
                 <Button variant="module" disabled={putAway.isPending} onClick={() => putAway.mutate(facilityId, { onSuccess: () => setAsked(false) })}>{putAway.isPending ? 'Envoi…' : 'Oui, tout ranger'}</Button>
                 {!putAway.isPending && <Button variant="outline" onClick={() => setAsked(false)}>Revenir</Button>}
@@ -69,9 +76,10 @@ function Unplaced({ facilityId }: { facilityId: string }) {
           ) : <Button variant="module" onClick={() => { putAway.reset(); setAsked(true) }}>Tout ranger à l’emplacement principal…</Button>)}
           {putAway.isSuccess && <p role="status" className="text-sm font-medium">{putAway.data === 0 ? 'Rien n’a été rangé : ces articles n’ont pas encore d’emplacement principal.' : putAway.data === 1 ? '1 lot rangé.' : `${putAway.data} lots rangés.`}</p>}
           {putAway.error && <ErrorText>{putAway.error.message}</ErrorText>}
-          <Contents rows={rows} showCode={false} empty="Tout est rangé." />
+          <Contents rows={rows} showCode={false} goesTo={stock.data ? goesTo : undefined} empty="Tout est rangé." />
         </>
-      )}</Loaded>
+        )
+      }}</Loaded>
     </section>
   )
 }
@@ -83,6 +91,7 @@ function Detail({ location, locations, facilityId, onOpen }: { location: Locatio
   const setActive = useSetLocationActive()
   const [mode, setMode] = useState<'add' | 'edit' | 'close' | null>(null)
   const inside = branch(locations, location.id).filter((l) => l.is_active)
+  const primaries = plan.data?.filter((p) => p.is_primary) ?? []
   const change = (active: boolean, reason: string) => setActive.mutateAsync({ id: location.id, active, reason, expectedUpdatedAt: location.updated_at })
   return (
     <section aria-label={location.full_code} className="space-y-4">
@@ -93,7 +102,7 @@ function Detail({ location, locations, facilityId, onOpen }: { location: Locatio
       </div>
       {mode === 'close' ? (
         <ReasonForm title={`Désactiver ${location.full_code}`} label="Pourquoi le désactiver" placeholder="ex. étagère démontée" submitLabel="Désactiver" missing="Indiquez pourquoi cet emplacement est désactivé."
-          warning="On ne pourra plus rien y ranger. Son historique reste, et vous pourrez le remettre en service." onDone={() => { setMode(null); setActive.reset() }}
+          warning={`On ne pourra plus rien y ranger. Son historique reste, et vous pourrez le remettre en service.${primaries.length === 0 ? '' : ` Attention, c’est l’emplacement principal de ${primaries.length === 1 ? '1 article' : `${primaries.length} articles`} : ${primaries.slice(0, 5).map((p) => p.item_name).join(', ')}${primaries.length > 5 ? '…' : ''}. Choisissez-leur ensuite un autre emplacement.`}`} onDone={() => { setMode(null); setActive.reset() }}
           action={{ mutateAsync: (reason) => change(false, reason), isPending: setActive.isPending, error: setActive.error }} />
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -153,6 +162,7 @@ function Locations({ locations, facilityId }: { locations: LocationRow[]; facili
       <div className="space-y-3">
         <TextField label="Chercher un emplacement" type="search" value={search} placeholder="code, nom, ou QR code scanné" onChange={(e) => setSearch(e.target.value)} />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={withInactive} onChange={(e) => setWithInactive(e.target.checked)} />Montrer aussi les emplacements désactivés</label>
+        {counts.isError && <ErrorText>{`Le nombre d’articles rangés et à ranger ne s’affiche pas : ${counts.error.message}`}</ErrorText>}
         {toPutAway > 0 && (
           <button type="button" aria-current={chosen === UNPLACED || undefined} className={`w-full ${row(chosen === UNPLACED)} border border-amber-300 bg-amber-50 text-amber-950`} onClick={() => open(UNPLACED)}>
             <Icon name="alert" className="size-4 shrink-0 self-center" />À ranger<span className="ml-auto">{toPutAway} {toPutAway > 1 ? 'articles' : 'article'}</span>

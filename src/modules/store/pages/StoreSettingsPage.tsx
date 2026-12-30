@@ -33,11 +33,11 @@ export function StoreSettingsPage() {
     <SettingsPage title="paramètres">
       <ul className="grid max-w-5xl gap-4 sm:grid-cols-2">
         <Card to="emplacements" icon="box" title="Organisation physique"
-          status={active !== undefined && `${count(active, 'emplacement', 'emplacements')}${toPutAway > 0 ? `, ${count(toPutAway, 'article à ranger', 'articles à ranger')}` : ''}`}>
+          status={locations.isError || counts.isError ? 'nombre indisponible' : active !== undefined && `${count(active, 'emplacement', 'emplacements')}${toPutAway > 0 ? `, ${count(toPutAway, 'article à ranger', 'articles à ranger')}` : ''}`}>
           Zones, rayonnages, étagères et casiers : leurs codes, et ce qui est rangé à chaque endroit.
         </Card>
         <Card to="etiquettes" icon="scan" title="Étiquettes">Imprimer les étiquettes à coller sur les emplacements, avec leur code et un QR code.</Card>
-        <Card to="destinations" icon="building" title="Destinations" status={open !== undefined && count(open, 'destination ouverte', 'destinations ouvertes')}>
+        <Card to="destinations" icon="building" title="Destinations" status={destinations.isError ? 'nombre indisponible' : open !== undefined && count(open, 'destination ouverte', 'destinations ouvertes')}>
           Les services qui reçoivent des articles du magasin, et leur responsable.
         </Card>
         <Card to="historique" icon="clipboard-check" title="Historique">Qui a changé un réglage, quand, et la valeur d’avant.</Card>

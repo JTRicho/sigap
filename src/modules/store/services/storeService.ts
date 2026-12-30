@@ -46,7 +46,8 @@ export async function getItem(id: string, facilityId: string): Promise<ItemDetai
       .order('expiry_date', { nullsFirst: false }).order('created_at').limit(LIST_LIMIT),
     db.from('store_movements')
       .select('*, performer:profiles!store_movements_performed_by_fkey(display_name), lot:store_lots!store_movements_lot(batch_number), location:store_locations!store_movements_location(full_code)')
-      .eq('item_id', id).eq('facility_id', facilityId).order('performed_at', { ascending: false }).limit(MOVEMENTS_LIMIT),
+      // Un déplacement est écrit en deux mouvements : une seule ligne suffit.
+      .eq('item_id', id).eq('facility_id', facilityId).neq('movement_type', 'MOVE_OUT').order('performed_at', { ascending: false }).limit(MOVEMENTS_LIMIT),
     db.rpc('store_recalled_lots', { p_facility_id: facilityId, p_item_id: id }),
   ])
   const failed = item.error ?? lots.error ?? movements.error ?? recalled.error
@@ -54,6 +55,12 @@ export async function getItem(id: string, facilityId: string): Promise<ItemDetai
   if (!item.data) throw new ServiceError(ITEM_NOT_FOUND, 'P0002')
   type LotJoin = StoreLotRow & { receipt: { receipt_number: string; received_on: string } | null }
   type MovementJoin = StoreMovementRow & { performer: Name; lot: { batch_number: string | null } | null; location: { full_code: string } | null }
+  // D'où viennent les articles déplacés.
+  const sourceIds = movements.data?.flatMap((m) => m.moved_from_id ?? []) ?? []
+  const sources = sourceIds.length === 0 ? null
+    : await db.from('store_movements').select('id, location:store_locations!store_movements_location(full_code)').in('id', sourceIds)
+  if (sources?.error) throw toServiceError(sources.error)
+  const fromCode = new Map((sources?.data as unknown as { id: string; location: { full_code: string } | null }[] | undefined)?.map((s) => [s.id, s.location?.full_code ?? null]))
   const corrected = new Set(movements.data?.map((m) => m.corrected_movement_id))
   return {
     item: item.data,
@@ -61,7 +68,7 @@ export async function getItem(id: string, facilityId: string): Promise<ItemDetai
       ...l, receipt_number: receipt?.receipt_number ?? null, received_on: receipt?.received_on ?? null, recalled: recalled.data?.includes(l.id) ?? false,
     })),
     movements: (movements.data as unknown as MovementJoin[]).map(({ performer, lot, location, ...m }) => ({
-      ...m, performed_by_name: performer?.display_name ?? null, batch_number: lot?.batch_number ?? null, location_code: location?.full_code ?? null, corrected: corrected.has(m.id),
+      ...m, performed_by_name: performer?.display_name ?? null, batch_number: lot?.batch_number ?? null, location_code: location?.full_code ?? null, from_code: fromCode.get(m.moved_from_id ?? '') ?? null, corrected: corrected.has(m.id),
     })),
   }
 }
@@ -140,7 +147,7 @@ export async function getReceipt(id: string): Promise<ReceiptDetail> {
   const db = getSupabase()
   const [receipt, lines] = await Promise.all([
     db.from('store_receipts').select(RECEIPT_SELECT).eq('id', id).maybeSingle(),
-    db.from('store_lots').select('*, item:store_items!store_lots_item_same_org(name, unit_label)').eq('receipt_id', id).order('line_no'),
+    db.from('store_lots').select('*, item:store_items!store_lots_item_same_org(name, unit_label), movements:store_movements!store_movements_lot(movement_type, location:store_locations!store_movements_location(full_code))').eq('receipt_id', id).order('line_no'),
   ])
   const failed = receipt.error ?? lines.error
   if (failed) throw toServiceError(failed)
@@ -148,8 +155,8 @@ export async function getReceipt(id: string): Promise<ReceiptDetail> {
   const row = receipt.data as unknown as ReceiptJoin
   return {
     receipt: toReceipt(row, await listSuppliers(row.facility_id)),
-    lines: (lines.data as unknown as (StoreLotRow & { item: { name: string; unit_label: string } })[])
-      .map(({ item, ...l }) => ({ ...l, item_name: item.name, unit_label: item.unit_label })),
+    lines: (lines.data as unknown as (StoreLotRow & { item: { name: string; unit_label: string }; movements: { movement_type: string; location: { full_code: string } | null }[] })[])
+      .map(({ item, movements, ...l }) => ({ ...l, item_name: item.name, unit_label: item.unit_label, entry_code: movements.find((m) => m.movement_type === 'RECEIPT')?.location?.full_code ?? null })),
   }
 }
 

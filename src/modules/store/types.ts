@@ -58,6 +58,8 @@ export interface Receipt extends StoreReceiptRow {
 }
 
 export interface ReceiptLine extends StoreLotRow {
+  /** Emplacement choisi à l'entrée. */
+  entry_code: string | null
   item_name: string
   unit_label: string
 }
@@ -79,6 +81,8 @@ export interface Movement extends StoreMovementRow {
   batch_number: string | null
   /** Emplacement où l'article est entré ou d'où il est sorti. */
   location_code: string | null
+  /** D'où vient un article déplacé ; vide : il était à ranger. */
+  from_code: string | null
   /** Annulé par un autre mouvement. */
   corrected: boolean
 }

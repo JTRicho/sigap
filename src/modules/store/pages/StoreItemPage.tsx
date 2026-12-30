@@ -44,10 +44,12 @@ function CancelExit({ movementId }: { movementId: string }) {
 }
 
 /** Où l'article est entré, d'où il est sorti, ou son déplacement. */
-function PlaceLine({ movement: m, all }: { movement: Movement; all: Movement[] }) {
+/** Un rangement part de « à ranger » ; un déplacement, d'un emplacement. */
+const moveLabel = (m: Movement) => (m.movement_type !== 'MOVE_IN' ? null : m.from_code ? 'Déplacement' : 'Rangement')
+
+function PlaceLine({ movement: m }: { movement: Movement }) {
   if (m.movement_type === 'MOVE_IN') {
-    const from = all.find((x) => x.id === m.moved_from_id)
-    return <div className="text-xs text-slate-600">{from?.location_code && `de ${from.location_code} `}vers {m.location_code}</div>
+    return <div className="text-xs text-slate-600">{m.from_code && `de ${m.from_code} `}vers {m.location_code}</div>
   }
   return m.location_code ? <div className="text-xs text-slate-600">{m.location_code}</div> : null
 }
@@ -133,13 +135,12 @@ export function StoreItemPage() {
                     <th className={TH}>Date</th><th className={TH}>Mouvement</th><th className={`${TH} text-right`}>Quantité</th><th className={TH}>Par</th>
                   </tr></thead>
                   <tbody>
-                    {/* Un déplacement est écrit en deux mouvements : une seule ligne suffit. */}
-                    {detail.data.movements.filter((m) => m.movement_type !== 'MOVE_OUT').map((m) => (
+                    {detail.data.movements.map((m) => (
                       <tr key={m.id} className="border-b border-slate-100 align-top">
                         <td className={TD}>{formatDayTime(m.performed_at)}</td>
                         <td className={TD}>
-                          {MOVEMENT_LABELS[m.movement_type] ?? m.movement_type}{m.batch_number && `, lot ${m.batch_number}`}
-                          <PlaceLine movement={m} all={detail.data.movements} />
+                          {moveLabel(m) ?? MOVEMENT_LABELS[m.movement_type] ?? m.movement_type}{m.batch_number && `, lot ${m.batch_number}`}
+                          <PlaceLine movement={m} />
                           {m.reason && <div className="text-xs text-slate-600">{m.reason}</div>}
                           {m.corrected ? <Badge tone="slate">Annulé ou corrigé</Badge>
                             : canManage && EXITS.includes(m.movement_type) && !(m.movement_type === 'DAMAGE' && m.handover_id) && withinCancelDays(m.performed_at, now) && <CancelExit movementId={m.id} />}

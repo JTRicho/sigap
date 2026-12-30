@@ -81,7 +81,7 @@ select is(pg_temp.add('MAG01-ZFOU', 3, null, 'archives'), 'MAG01-ZFOU-R004', 'co
 select is((select name::text from public.store_locations where id = pg_temp.loc('MAG01-ZFOU-R004')), 'Archives', 'majuscule en tête');
 select is(pg_temp.add('MAG01-ZFOU-R004', 5, ' c 9', 'Bac bleu'), 'MAG01-ZFOU-R004-C9', 'code choisi, un niveau peut être sauté');
 select is(pg_temp.add('MAG01-ZFOU-R004', 5, '', 'Bac vert'), 'MAG01-ZFOU-R004-C10', 'la numérotation suit le plus grand numéro');
-select throws_ok($$select pg_temp.add('MAG01-ZFOU', 3, 'r004', 'x')$$, '23505', 'Un emplacement porte déjà ce code.', 'doublon refusé');
+select throws_ok($$select pg_temp.add('MAG01-ZFOU', 3, 'r004', 'x')$$, '23505', 'Le code MAG01-ZFOU-R004 est déjà celui de « Archives ».', 'doublon refusé');
 select throws_ok($$select pg_temp.add('MAG01-ZFOU-R004', 2, null, 'x')$$, '22023', null, 'une zone n''est pas dans un rayonnage');
 select throws_ok($$select pg_temp.add('MAG01-ZFOU-R004', 3, null, 'x')$$, '22023', null, 'ni un rayonnage dans un rayonnage');
 select throws_ok($$select pg_temp.add('MAG01', 1, null, 'x')$$, '22023', null, 'un magasin est au sommet');
@@ -212,8 +212,8 @@ set local role authenticated;
 select pg_temp.login('1022');
 select is((select code || ' ' || name || ' ' || store_managed from public.save_store_destination(pg_temp.fac(), null, null, 'service informatique', 'LOGISTICS', null, pg_temp.uid(8))),
           'DEST01 Service informatique true', 'destination créée, code proposé');
-select throws_ok($$select public.save_store_destination(pg_temp.fac(), null, 'INFO', 'Service Informatique', 'OTHER')$$, '23505', 'Une destination porte déjà ce nom.', 'nom unique');
-select throws_ok($$select public.save_store_destination(pg_temp.fac(), null, 'caisse', 'Autre', 'OTHER')$$, '23505', 'Une destination porte déjà ce code.', 'code unique');
+select throws_ok($$select public.save_store_destination(pg_temp.fac(), null, 'INFO', 'Service Informatique', 'LOGISTICS')$$, '23505', 'Une destination porte déjà ce nom.', 'nom unique');
+select throws_ok($$select public.save_store_destination(pg_temp.fac(), null, 'caisse', 'Autre', 'LOGISTICS')$$, '23505', 'Une destination porte déjà ce code.', 'code unique');
 select throws_ok($$select public.save_store_destination(pg_temp.fac(), null, 'PED', 'Pédiatrie', 'MEDICAL')$$, '42501', null, 'pas un service de soins');
 select throws_ok($$select public.save_store_destination(pg_temp.fac(), (pg_temp.svc('ACC')).id, 'ACC', 'x', 'ADMINISTRATIVE', p_expected_updated_at => (pg_temp.svc('ACC')).updated_at)$$,
                  '42501', null, 'ni un service tenu par l''administrateur');
@@ -236,11 +236,28 @@ select is((select author || ' | ' || action || ' | ' || label || ' | ' || reason
           (select display_name from public.profiles where id = pg_temp.uid(22)) || ' | UPDATE | MAG01-ZFOU-R004 · Archives | Rayon démonté | [{"after": false, "field": "is_active", "before": true}]',
           'qui, quoi, avant, après et pourquoi');
 select is((select changes -> 0 ->> 'after' from public.store_settings_history(pg_temp.fac(), 'CODE_RULES')), 'RAY', 'règle de codes');
+select is((select changes -> 0 ->> 'before' from public.store_settings_history(pg_temp.fac(), 'CODE_RULES')), 'R', 'avec la valeur d''avant, même la première fois');
 select is((select c.value ->> 'after' from public.store_settings_history(pg_temp.fac(), 'DESTINATIONS', 'informatique') h cross join jsonb_array_elements(h.changes) c
            where h.action = 'INSERT' and c.value ->> 'field' = 'manager_id'), (select display_name::text from public.profiles where id = pg_temp.uid(8)), 'responsable en clair');
 select ok((select bool_and(reason is null) from public.store_settings_history(pg_temp.fac(), 'DESTINATIONS', 'Pédiatrie')), 'un motif ne déborde pas sur l''opération suivante');
 select ok((select count(*) = 2 from public.store_settings_history(pg_temp.fac(), p_limit => 2)), 'par pages');
 select is((select count(*)::int from public.store_settings_history(pg_temp.fac(), p_to => current_date - 2)), 0, 'filtre de dates');
+
+-- Corriger le type et la place d'un emplacement qui n'a pas servi.
+select pg_temp.login('1022'); set local role authenticated;
+select is(pg_temp.add('MAG01', 3, 'RX1', 'Étagère mal classée'), 'MAG01/RX1', 'rangée au mauvais niveau');
+select is((public.save_store_location(pg_temp.fac(), pg_temp.loc('MAG01/RX1'), pg_temp.loc('MAG01-ZMED'), 4, 'EX1', 'Étagère', null, pg_temp.at('MAG01/RX1'))).full_code::text,
+          'MAG01-ZMED-EX1', 'le type et la place se corrigent');
+select is((public.save_store_location(pg_temp.fac(), pg_temp.loc('MAG01-ZMED-EX1'), pg_temp.loc('MAG01'), 2, 'EX1', 'Zone', null, pg_temp.at('MAG01-ZMED-EX1'))).full_code::text ~ '^MAG01-Z[0-9]+$',
+          true, 'même code gardé : SIGAP donne celui du nouveau type');
+select throws_ok($$select public.save_store_location(pg_temp.fac(), pg_temp.loc('MAG01-ZFOU'), pg_temp.loc('MAG01'), 3, null, 'x', null, pg_temp.at('MAG01-ZFOU'))$$,
+                 '22023', null, 'pas un emplacement qui en contient');
+select throws_ok($$select pg_temp.add('MAG01', 2, 'ZMED', 'x')$$, '23505', 'Le code MAG01-ZMED est déjà celui de « Réserve médicale ».', 'le doublon est nommé');
+select throws_ok($$select public.save_store_destination(pg_temp.fac(), null, null, 'Autre service', 'OTHER')$$, '42501', null, 'un type que la pharmacie sert comme un soin revient à l''administrateur');
+select ok(exists (select 1 from public.store_settings_history(pg_temp.fac(), p_search => 'etagere')), 'la recherche ignore les accents');
+reset role; select pg_temp.login('1001'); set local role authenticated;
+select is((public.save_store_destination(pg_temp.fac(), null, 'ARCHI', 'Archives', 'ADMINISTRATIVE')).store_managed, false, 'ce que l''administrateur crée reste à lui');
+reset role;
 
 select * from finish();
 rollback;

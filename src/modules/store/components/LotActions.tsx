@@ -11,16 +11,16 @@ import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { useCorrectLot, useRecordExit, useSetLotBlocked } from '../hooks/useStore'
 import type { ExitType, Lot, PlaceRow } from '../types'
 import { MoveForm, PlaceSelect } from './ItemPlaces'
-import { placeOf } from './locations'
+import { PLACE_GONE, placeKey, placeOf } from './locations'
 
 /** Perte, casse ou péremption : ce qui quitte le magasin sans être remis à personne. */
 function ExitForm({ lot, unit, places, onDone }: { lot: Lot; unit: string; places: PlaceRow[]; onDone: () => void }) {
   const record = useRecordExit()
   const expired = lot.expiry_date !== null && lot.expiry_date < todayIso()
   const [type, setType] = useState<ExitType | ''>(expired ? 'EXPIRY' : '')
-  const [placeKey, setPlaceKey] = useState('')
-  const place = placeOf(places, placeKey)
-  const here = place?.quantity ?? lot.quantity_available
+  const [from, setFrom] = useState(places[0] ? placeKey(places[0]) : 'none')
+  const place = placeOf(places, from)
+  const here = place?.quantity ?? 0
   const [quantity, setQuantity] = useState(expired ? String(here) : '')
   const [reason, setReason] = useState('')
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
@@ -32,11 +32,11 @@ function ExitForm({ lot, unit, places, onDone }: { lot: Lot; unit: string; place
       e.preventDefault()
       if (busy) return
       const n = parseWhole(quantity)
-      const problem = !type ? 'Choisissez ce qui s’est passé.'
+      const problem = !place ? PLACE_GONE : !type ? 'Choisissez ce qui s’est passé.'
         : !n || n > here ? `Quantité : de 1 à ${here}.`
           : type !== 'EXPIRY' && !reason.trim() ? 'Expliquez ce qui s’est passé.' : null
       setError(problem)
-      if (!problem && type && n) record.mutate({ lotId: lot.id, type, quantity: n, reason, requestId, locationId: place?.location_id ?? null }, { onSuccess: onDone, onError: (e) => { if (e instanceof ServiceError && e.code !== null) setRequestId(crypto.randomUUID()) } })
+      if (!problem && place && type && n) record.mutate({ lotId: lot.id, type, quantity: n, reason, requestId, locationId: place.location_id }, { onSuccess: onDone, onError: (e) => { if (e instanceof ServiceError && e.code !== null) setRequestId(crypto.randomUUID()) } })
     }}>
       <p className="text-sm">Cette quantité sort définitivement du stock.</p>
       <div className="grid gap-3 sm:grid-cols-4">
@@ -46,7 +46,7 @@ function ExitForm({ lot, unit, places, onDone }: { lot: Lot; unit: string; place
         <TextField label="Quantité" inputMode="numeric" value={quantity} disabled={busy} onChange={(e) => setQuantity(numberInput(e.target.value))} />
         <TextField label={type === 'EXPIRY' ? 'Précision (facult.)' : 'Explication'} className="sm:col-span-2" value={reason} maxLength={300} disabled={busy}
           placeholder="ex. carton mouillé" onChange={(e) => setReason(e.target.value)} />
-        {places.length > 1 && place && <PlaceSelect label="Pris à" places={places} unit={unit} value={placeKey || (place.location_id ?? 'none')} disabled={busy} onChange={setPlaceKey} />}
+        {(places.length > 1 || !place) && <PlaceSelect label="Pris à" places={places} unit={unit} value={from} disabled={busy} onChange={setFrom} />}
       </div>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">

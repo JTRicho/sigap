@@ -78,6 +78,9 @@ export function ServeForm({ detail, availability }: { detail: RequestDetail; ava
           )
         })}
       </div>
+      {places.isPending && <p className="text-sm text-slate-600">Recherche des emplacements…</p>}
+      {places.isError && <ErrorText>{`Les emplacements ne s’affichent pas : ${places.error.message}`}</ErrorText>}
+      {places.isSuccess && <p className="text-sm text-slate-700">SIGAP retire le stock des endroits indiqués. Si vous prenez ailleurs, déplacez d’abord le lot sur la fiche de l’article.</p>}
       {!pharmacy && (
         <SelectField label="Personne qui reçoit" className="max-w-md" value={receivedBy} disabled={busy || receivers.isPending} placeholder="— choisir —"
           options={people.map((p) => ({ value: p.user_id, label: `${p.display_name}${p.roles ? ` (${p.roles})` : ''}` }))} onChange={(e) => setReceiver(e.target.value)} />

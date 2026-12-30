@@ -82,7 +82,7 @@ export const SERVICE_TYPES: Record<string, string> = {
   OTHER: 'Autre',
 }
 /** Services qui ne soignent pas : le magasinier peut les créer. */
-export const SUPPORT_TYPES = ['ADMINISTRATIVE', 'LOGISTICS', 'FINANCIAL', 'OTHER']
+export const SUPPORT_TYPES = ['ADMINISTRATIVE', 'LOGISTICS', 'FINANCIAL']
 
 export const HISTORY_SECTIONS: Record<string, string> = {
   LOCATIONS: 'Emplacements',

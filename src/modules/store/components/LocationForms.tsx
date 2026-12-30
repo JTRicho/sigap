@@ -4,9 +4,10 @@ import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
-import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
-import { useNextCode, useSaveCodeRules, useSaveLocation } from '../hooks/useStoreSettings'
+import { fold, numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
+import { useLocations, useNextCode, useSaveCodeRules, useSaveLocation } from '../hooks/useStoreSettings'
 import type { CodeRule, LocationRow } from '../types'
+import { LocationField } from './LocationField'
 import { LEVELS, levelsInside } from './locations'
 
 const EXAMPLES: Record<number, string> = {
@@ -22,13 +23,23 @@ export function LocationForm({ parent, location, onDone, onCancel }: {
   const facilityId = user?.facilityId ?? ''
   const save = useSaveLocation()
   const [expectedUpdatedAt] = useState(location?.updated_at ?? null)
-  const levels = levelsInside(parent)
+  const all = useLocations(facilityId)
+  const locations = all.data ?? []
+  // Un emplacement qui n'en contient pas d'autres peut encore changer de type ou de place ; la base vérifie qu'il n'a pas servi.
+  const movable = !!location && location.level > 1 && all.isSuccess && !locations.some((l) => l.parent_id === location.id)
+  const [parentId, setParentId] = useState(location ? location.parent_id : parent?.id ?? null)
+  const inside = locations.find((l) => l.id === parentId) ?? parent
+  const levels = location && !inside ? [location.level] : levelsInside(inside)
   const [level, setLevel] = useState(location?.level ?? levels[0])
+  const moved = !!location && (level !== location.level || parentId !== location.parent_id)
   const [code, setCode] = useState(location?.code ?? '')
   const [name, setName] = useState(location?.name ?? '')
   const [description, setDescription] = useState(location?.description ?? '')
   const [error, setError] = useState<string | null>(null)
-  const next = useNextCode(facilityId, parent?.id ?? null, level, !location)
+  const next = useNextCode(facilityId, parentId, level, !location || moved)
+  // Le code proposé part tel quel : un second envoi après une coupure est refusé au lieu de créer un doublon.
+  const typed = (moved && code === location.code ? '' : code).trim()
+  const twin = name.trim() ? locations.find((l) => l.id !== location?.id && l.parent_id === parentId && fold(l.name.trim()) === fold(name.trim())) : undefined
   const busy = save.isPending
   const message = error ?? save.error?.message
   return (
@@ -38,20 +49,30 @@ export function LocationForm({ parent, location, onDone, onCancel }: {
       const problem = !name.trim() ? 'Donnez une désignation à cet emplacement.'
         : code.trim() && !/^[a-z0-9]{1,12}$/i.test(code.replace(/\s/g, '')) ? 'Code : de 1 à 12 lettres sans accent ou chiffres, sans tiret ni espace.' : null
       setError(problem)
-      if (!problem) save.mutate({ facilityId, id: location?.id ?? null, parentId: parent?.id ?? null, level, code, name, description, expectedUpdatedAt }, { onSuccess: onDone })
+      if (!problem) save.mutate({ facilityId, id: location?.id ?? null, parentId, level, code: typed || next.data || '', name, description, expectedUpdatedAt }, { onSuccess: onDone })
     }}>
       {!location && <p className="text-sm">{parent ? <>Dans <strong>{parent.full_code}</strong> · {parent.name}</> : 'Un magasin est au sommet : il contient des zones, des rayonnages, des étagères…'}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
-        {!location && (
+        {movable && (
+          <LocationField label="Dans" className="sm:col-span-2" locations={locations.filter((l) => l.level < 6)} value={parentId ?? ''} exclude={[location.id]} disabled={busy} placeholder="— choisir —"
+            onChange={(id) => {
+              const to = locations.find((l) => l.id === id)
+              if (!to) return
+              setParentId(id)
+              if (level <= to.level) setLevel(to.level + 1)
+            }} />
+        )}
+        {(!location || movable) && (
           <SelectField label="Type d’emplacement" data-autofocus="" value={String(level)} disabled={busy} placeholder={null}
             options={levels.map((n) => ({ value: String(n), label: LEVELS[n] }))} onChange={(e) => setLevel(Number(e.target.value))} />
         )}
-        <TextField label={location ? 'Code' : 'Code (vide : proposé par SIGAP)'} value={code} maxLength={12} disabled={busy} placeholder={next.data ?? ''}
+        <TextField label={location && !moved ? 'Code' : 'Code (vide : proposé par SIGAP)'} value={moved && code === location.code ? '' : code} maxLength={12} disabled={busy} placeholder={next.data ?? ''}
           onChange={(e) => setCode(e.target.value.toUpperCase())} />
         <TextField label="Désignation" className="sm:col-span-2" value={name} maxLength={150} disabled={busy} placeholder={EXAMPLES[level]} onChange={(e) => setName(e.target.value)} />
         <TextField label="Description (facult.)" className="sm:col-span-2" value={description} maxLength={300} disabled={busy} onChange={(e) => setDescription(e.target.value)} />
       </div>
-      {location && <p className="text-xs text-slate-600">Le code ne change plus dès que du stock y est passé ou que l’emplacement en contient d’autres : il est peut-être déjà collé sur l’étagère.</p>}
+      {location && <p className="text-xs text-slate-600">Le code, le type et la place ne changent plus dès que du stock y est passé ou que l’emplacement en contient d’autres.{moved && ' Ici, le code change : imprimez une nouvelle étiquette.'}</p>}
+      {twin && <p className="text-sm text-amber-900">« {twin.name} » existe déjà au même endroit ({twin.full_code}). Vérifiez que ce n’est pas un doublon.</p>}
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : 'Enregistrer'}</Button>
