@@ -20,7 +20,7 @@ export function HoldActions({ lot, onOpen }: { lot: LotStateRow; onOpen?: (open:
   if (open === 'release') {
     return (
       <ReasonForm title="Remettre en stock" label="Ce qui a été vérifié" placeholder="ex. contrôlé, emballages intacts" submitLabel="Remettre en stock" missing="Indiquez ce qui a été vérifié."
-        warning={`Le lot redevient disponible et peut sortir.${same}`} onDone={() => setOpen(null)}
+        warning={lot.state === 'EXPIRED' || lot.state === 'RECALLED' ? `Le blocage est levé, mais ce lot est ${lot.state === 'EXPIRED' ? 'périmé' : 'rappelé par la pharmacie'} : il ne sortira toujours pas.` : `Le lot redevient disponible et peut sortir.${same}`} onDone={() => setOpen(null)}
         action={{ mutateAsync: (reason) => release.mutateAsync({ holdId: lot.hold_id ?? '', reason }), isPending: release.isPending, error: release.error }} />
     )
   }
@@ -35,7 +35,7 @@ export function HoldActions({ lot, onOpen }: { lot: LotStateRow; onOpen?: (open:
   return (
     <>
       {lot.can_hold && (['QUARANTINE', 'BLOCKED'] as const).filter((t) => t !== lot.hold_type).map((t) => <Button key={t} variant="outline" onClick={() => setOpen(t)}>{TEXTS[t].button}</Button>)}
-      {lot.can_release && <Button variant="outline" onClick={() => setOpen('release')}>Remettre en stock…</Button>}
+      {lot.can_release && <Button variant="outline" onClick={() => setOpen('release')}>{lot.state === 'EXPIRED' || lot.state === 'RECALLED' ? 'Lever le blocage…' : 'Remettre en stock…'}</Button>}
       {lot.can_hold && lot.hold_id && !lot.can_release && <span className="self-center text-xs text-slate-600">Le pharmacien décide de le remettre en stock.</span>}
     </>
   )

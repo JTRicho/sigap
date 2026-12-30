@@ -506,12 +506,12 @@ describe('décision', () => {
       request_id: 'r1', request_number: 'DA-2026-000001', content_round: 2, service_name: null, reason: 'Seuil critique', priority: 'URGENT', needed_by: null,
       requested_at: '2026-12-24T09:00:00Z', requested_by_name: 'Koffi', status: 'TO_PRICE', can_advise: true,
       opinion: null, opinion_reason: null, advised_at: null, advised_by_name: null,
-      items: [{ description: 'Gants', quantity: 5, unit_label: 'boîte', units_per_unit: 100, notes: null, stock_unit: 'paire', store_available: 40, critical_level: 100, pharmacy_available: 12, pharmacy_minimum: 0 }],
+      items: [{ description: 'Gants', quantity: 5, unit_label: 'boîte', units_per_unit: 100, notes: null, stock_unit: 'paire', store_available: 40, order_level: 100, pharmacy_available: 12, pharmacy_minimum: 0 }],
     }])
     const router = renderAt('/achats')
     const request1 = await screen.findByRole('article', { name: 'Demande DA-2026-000001' })
     expect(router.state.location.pathname).toBe('/achats/avis')
-    expect(request1).toHaveTextContent('40 paires (seuil critique : 100)')
+    expect(request1).toHaveTextContent('40 paires (niveau d’achat : 100)')
     expect(request1).not.toHaveTextContent('FCFA')
     await userEvent.click(within(request1).getByRole('radio', { name: /^Avis défavorable/ }))
     await userEvent.type(within(request1).getByLabelText(/^Motif/), 'Stock suffisant')

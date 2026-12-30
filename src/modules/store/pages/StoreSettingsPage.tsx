@@ -27,7 +27,7 @@ function RuleCards({ facilityId }: { facilityId: string }) {
   const lots = useLotStates(facilityId)
   const alerts = useAlerts(facilityId)
   const without = stock.data?.filter((r) => r.status === 'ACTIVE' && r.is_watched && orderLevel(r) === null).length
-  const held = lots.data?.filter((l) => l.hold_id !== null).length
+  const held = lots.data?.filter((l) => l.hold_id !== null || l.state === 'RECALLED').length
   const off = alerts.data?.filter((a) => !a.is_active).length
   const expiring = alerts.data?.find((a) => a.alert_key === 'EXPIRING' && a.is_active)
   return (
@@ -35,7 +35,7 @@ function RuleCards({ facilityId }: { facilityId: string }) {
       <Card to="regles" icon="chart" title="Règles de stock" status={stock.isError ? 'nombre indisponible' : without !== undefined && (without === 0 ? 'tous les articles sont réglés' : `${count(without, 'article', 'articles')} sans niveau d’alerte`)}>
         Seuil critique, minimum, maximum et délai de chaque article ; rangement de chaque catégorie.
       </Card>
-      <Card to="lots" icon="lock" title="Lots et péremptions" status={lots.isError ? 'nombre indisponible' : held !== undefined && (held === 0 ? 'aucun lot retenu' : `${count(held, 'lot', 'lots')} en quarantaine ou bloqué${held > 1 ? 's' : ''}`)}>
+      <Card to="lots" icon="lock" title="Lots et péremptions" status={lots.isError ? 'nombre indisponible' : held !== undefined && (held === 0 ? 'aucun lot bloqué ni en quarantaine' : `${count(held, 'lot', 'lots')} en quarantaine, bloqué${held > 1 ? 's' : ''} ou rappelé${held > 1 ? 's' : ''}`)}>
         Mettre un lot en quarantaine, le bloquer, le remettre en stock ; articles qui exigent un numéro de lot.
       </Card>
       <Card to="alertes" icon="alert" title="Alertes" status={alerts.isError ? 'état indisponible' : off !== undefined && [off === 0 ? 'toutes activées' : count(off, 'alerte désactivée', 'alertes désactivées'), expiring && `péremption à ${daysText(expiring.delays)}`].filter(Boolean).join(', ')}>

@@ -9,9 +9,11 @@ export function SettingsPage({ title, children }: { title: string; children: Rea
   const home = useMatch({ path: '/magasin/parametres', end: true }) !== null
   // L'administrateur n'ouvre que les destinations ; le pharmacien, ses listes et ses lots.
   const reader = useCan('store.view')
+  const pharmacist = useCan('store.release_medical')
   return (
     <ModulePage color="store" icon="settings" title={`Magasin : ${title}`}>
       {!home && reader && <p className="-mt-1 mb-4 print:hidden"><Link className="text-sm text-(--mod) underline" to="/magasin/parametres">← Tous les paramètres</Link></p>}
+      {!home && !reader && pharmacist && <p className="-mt-1 mb-4 print:hidden"><Link className="text-sm text-(--mod) underline" to="/pharmacie">← Retour à la pharmacie</Link></p>}
       {children}
     </ModulePage>
   )

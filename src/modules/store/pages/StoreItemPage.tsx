@@ -64,10 +64,10 @@ function Quantities({ row: r }: { row: StockRow }) {
   return (
     <dl aria-label="Quantités" className="grid max-w-5xl gap-3 text-sm sm:grid-cols-4">
       {[
-        { label: 'En stock', value: r.quantity_physical, note: [r.quantity_blocked > 0 && `dont retenu : ${qty(r.quantity_blocked)}`, r.quantity_expired > 0 && `dont périmé : ${qty(r.quantity_expired)}`].filter(Boolean).join(', ') },
+        { label: 'En stock', value: r.quantity_physical, note: [r.quantity_blocked > 0 && `dont bloqué ou en quarantaine : ${qty(r.quantity_blocked)}`, r.quantity_expired > 0 && `dont périmé : ${qty(r.quantity_expired)}`].filter(Boolean).join(', ') },
         { label: 'Réservé', value: r.quantity_reserved, note: r.quantity_awaited > r.quantity_reserved ? `demandé en tout : ${qty(r.quantity_awaited)}` : 'demandes pas encore servies' },
         { label: 'Disponible', value: r.quantity_available, note: r.suggested_quantity > 0 ? `à commander : ${restockText(r)}` : '' },
-        { label: 'Attendu du fournisseur', value: r.quantity_expected, note: 'commandes signées' },
+        { label: 'Attendu du fournisseur', value: r.quantity_expected, note: r.quantity_in_progress > 0 ? `et déjà demandé, pas encore signé : ${qty(r.quantity_in_progress)}` : 'commandes signées' },
       ].map((x) => (
         <div key={x.label} className="rounded-sm border border-slate-200 p-3">
           <dt className="text-xs text-slate-600">{x.label}</dt><dd><strong className="text-base">{qty(x.value)}</strong>{x.note && <div className="text-xs text-slate-600">{x.note}</div>}</dd>
@@ -89,7 +89,7 @@ function Rules({ row: r, facilityId, canSet }: { row: StockRow; facilityId: stri
         <Info label="Stock minimum">{qty(r.minimum_level)}</Info>
         <Info label="Stock maximum">{qty(r.maximum_level)}</Info>
         <Info label="Délai de livraison">{r.lead_days ? `${r.lead_days} ${r.lead_days > 1 ? 'jours' : 'jour'}` : '—'}</Info>
-        <Info label="À commander d’habitude">{r.reorder_quantity ? qty(r.reorder_quantity) : 'calculé'}</Info>
+        <Info label="Quantité habituelle">{r.reorder_quantity ? qty(r.reorder_quantity) : 'calculée'}</Info>
       </dl>
       {canSet && <Button variant="outline" icon="edit" onClick={() => setOpen(true)}>Régler</Button>}
       {open && <Dialog color="store" title={r.name} onClose={() => setOpen(false)}><RuleForm row={r} facilityId={facilityId} onDone={() => setOpen(false)} /></Dialog>}

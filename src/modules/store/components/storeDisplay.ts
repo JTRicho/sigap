@@ -169,7 +169,7 @@ export const HISTORY_FIELDS: Record<string, string> = {
   instructions: 'Consigne de rangement',
   hold_type: 'État du lot',
   reason: 'Motif',
-  end_reason: 'Vérification faite',
+  end_reason: 'Suite donnée',
   delays: 'Délais',
   storage_location: 'Emplacement (ancien texte)',
   notes: 'Remarques',

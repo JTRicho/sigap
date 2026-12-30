@@ -119,6 +119,7 @@ set local role authenticated;
 select pg_temp.login('1022');
 select public.save_store_item(null, 'Essai compresses', pg_temp.cat('ENT'), 'pièce', p_purchase_unit => 'carton', p_units_per_purchase_unit => 10);
 select public.save_store_item(null, 'Essai savon', pg_temp.cat('ENT'), 'pièce');
+select public.save_store_item(null, 'Essai jamais reçu', pg_temp.cat('ENT'), 'pièce');
 
 -- Seuils ----------------------------------------------------------------------------------
 select throws_ok($$select pg_temp.set_rule('Essai compresses', 20, 10, null, null)$$, '22023', 'Le stock de sécurité ne peut pas être sous le seuil critique.', 'sécurité sous le critique');
@@ -135,7 +136,7 @@ select throws_ok($$select public.save_store_item_rule(pg_temp.fac(), gen_random_
 
 -- Quantités et alertes de niveau ----------------------------------------------------------
 select is(pg_temp.s('Essai compresses') ->> 'alerts', '["OUT_OF_STOCK"]', 'jamais reçu mais suivi : rupture');
-select is(pg_temp.s('Essai compresses') ->> 'suggested_quantity', '110', 'jusqu''au maximum, en cartons entiers');
+select is(pg_temp.s('Essai compresses') ->> 'suggested_quantity', '100', 'jusqu''au maximum sans le dépasser, en cartons entiers');
 select is(pg_temp.s('Essai savon') ->> 'alerts', '[]', 'ni règle ni stock : rien');
 select pg_temp.receive(jsonb_build_array(pg_temp.line('Essai compresses', 60), pg_temp.line('Essai savon', 5)), 'F-580-1');
 select is(pg_temp.s('Essai compresses') ->> 'alerts', '[]', '60 : au-dessus de tout');
@@ -163,6 +164,25 @@ select is(pg_temp.s('Essai compresses') ->> 'suggested_quantity', '50', 'quantit
 select pg_temp.set_rule('Essai compresses', 20, 30, 40, null);
 select is(pg_temp.s('Essai compresses') ->> 'suggested_quantity', '70', 'sinon le double du minimum : 80 - 15');
 
+-- Quantité habituelle avec un maximum, petite quantité, demandes plus grandes que le stock
+select pg_temp.set_rule('Essai compresses', 20, 30, 40, 500, null, 40);
+select is(pg_temp.s('Essai compresses') ->> 'suggested_quantity', '40', 'la quantité habituelle, pas tout le maximum');
+select pg_temp.set_rule('Essai compresses', 20, 30, 40, null, null, 10);
+select is(pg_temp.s('Essai compresses') ->> 'suggested_quantity', '30', 'répétée jusqu''à repasser au-dessus du niveau');
+select pg_temp.set_rule('Essai compresses', 20, 30, 40, 50, null, 45);
+select is(pg_temp.s('Essai compresses') ->> 'suggested_quantity', '30', 'arrondie vers le bas sous le maximum');
+select pg_temp.set_rule('Essai compresses', 20, 30, 40, 41);
+select is(pg_temp.s('Essai compresses') ->> 'suggested_quantity', '30', 'au-dessus du maximum si le stock restait sinon à racheter');
+select pg_temp.set_rule('Essai compresses', 20, 30, 40, 100);
+select pg_temp.login('1005');
+insert into t select 'D9', pg_temp.ask(jsonb_build_array(pg_temp.line('Essai compresses', 200), pg_temp.line('Essai jamais reçu', 3)));
+select pg_temp.login('1022');
+select is((select row(x.quantity_reserved, x.quantity_available, x.suggested_quantity)::text from public.store_stock(pg_temp.fac()) x where x.item_id = pg_temp.it('Essai compresses')),
+          '(35,0,280)', '220 attendus pour 35 en stock : de quoi servir, et revenir au maximum');
+select is((select n.suggested_quantity::int from public.store_purchase_needs(pg_temp.fac()) n where n.item_id = pg_temp.it('Essai compresses')), 28, 'même calcul dans les achats');
+select is(pg_temp.s('Essai jamais reçu') ->> 'alerts', '["OUT_OF_STOCK"]', 'attendu par un service, jamais reçu, sans niveau : rupture');
+select public.end_store_request(pg_temp.v('D9'), 'Essai');
+
 -- Surveillance
 select throws_ok($$select pg_temp.set_rule('Essai compresses', 20, 30, 40, null, null, null, false)$$, '22023', 'Indiquez pourquoi cet article n''est plus surveillé.', 'motif demandé');
 select lives_ok($$select pg_temp.set_rule('Essai compresses', 20, 30, 40, null, null, null, false, 'Remplacé par un autre modèle')$$, 'surveillance arrêtée');
@@ -180,6 +200,12 @@ select lives_ok($$select public.save_store_category_rule(pg_temp.fac(), pg_temp.
 select is((select row(x.lot_tracking, x.own_lot_tracking, x.storage_instructions)::text from public.store_stock(pg_temp.fac()) x where x.item_id = pg_temp.it('Essai savon')),
           '(OPTIONAL,,"À l''abri de la lumière")', 'l''article suit sa catégorie');
 select throws_ok($$select public.save_store_category_rule(pg_temp.fac(), pg_temp.cat('ENT'), null, null, null)$$, '40001', null, 'règle de catégorie modifiée entre-temps');
+-- Une sous-catégorie qui suivait « obligatoire » : lever l'obligation demande un motif, même à son premier réglage.
+select public.save_store_category(null, 'GENERAL', null, 'ESSC', 'Essai mère', null);
+select public.save_store_category(null, 'GENERAL', pg_temp.cat('ESSC'), 'ESSF', 'Essai fille', null);
+select public.save_store_category_rule(pg_temp.fac(), pg_temp.cat('ESSC'), null, null, 'REQUIRED');
+select throws_ok($$select public.save_store_category_rule(pg_temp.fac(), pg_temp.cat('ESSF'), null, null, 'NONE')$$, '22023', null, 'sous-catégorie : motif demandé aussi');
+select lives_ok($$select public.save_store_category_rule(pg_temp.fac(), pg_temp.cat('ESSF'), null, 'Au sec', null)$$, 'mais pas pour une simple consigne');
 select throws_ok($$select public.save_store_category_rule(pg_temp.fac(), pg_temp.cat('MED'), null, null, 'NONE')$$, '22023', null, 'pas pour une catégorie médicale');
 select lives_ok($$select public.set_store_lot_tracking(pg_temp.fac(), pg_temp.it('Essai savon'), 'REQUIRED', null, pg_temp.rule('Essai savon'))$$, 'obligatoire pour cet article');
 select throws_ok($$select pg_temp.receive(jsonb_build_array(pg_temp.line('Essai savon', 5)), 'F-580-2')$$, '22023', 'Ligne 1 (Essai savon) : numéro de lot obligatoire.', 'lot exigé à l''entrée');
@@ -205,6 +231,10 @@ select is(pg_temp.s('Essai savon') ->> 'quantity_blocked', '17', 'une nouvelle e
 select lives_ok($$select public.hold_store_lot(pg_temp.lot('SAV-1'), 'BLOCKED', 'Confirmé par le fournisseur', pg_temp.hold('SAV-1'))$$, 'de la quarantaine au blocage');
 select is((select string_agg(state, ',' order by quantity) from public.store_lot_states(pg_temp.fac()) where batch_number = 'SAV-1'), 'BLOCKED,BLOCKED', 'les deux entrées');
 select throws_ok($$select public.correct_store_lot(pg_temp.lot('SAV-1'), 'SAV-9', pg_temp.d(20), 'x')$$, '22023', null, 'renommer n''échappe pas au blocage');
+select throws_ok(format($$select public.cancel_store_receipt(%L, 'Erreur')$$, (select receipt_id from public.store_lots where batch_number = 'SAV-1' and quantity_received = 7)), '22023',
+                 'Un lot de cette entrée est en quarantaine ou bloqué : l''entrée ne s''annule qu''après sa remise en stock.', 'annuler et ressaisir non plus');
+select pg_temp.receive(jsonb_build_array(pg_temp.line('Essai savon', 1, jsonb_build_object('batch_number', U&'sav-1\00A0\200B', 'expiry_date', pg_temp.d(20)))), 'F-580-3B');
+select is(pg_temp.s('Essai savon') ->> 'quantity_blocked', '18', 'ni un espace copié avec le numéro');
 select pg_temp.login('1005');
 insert into t select 'D3', pg_temp.ask(jsonb_build_array(pg_temp.line('Essai savon', 45)));
 select throws_ok($$select public.hold_store_lot(pg_temp.lot('SAV-2'), 'BLOCKED', 'x')$$, '42501', null, 'le médecin ne bloque rien');
@@ -219,9 +249,9 @@ select throws_ok($$select public.release_store_lot(pg_temp.hold('SAV-1'), '')$$,
 insert into t select 'B1', pg_temp.hold('SAV-1');
 select lives_ok($$select public.release_store_lot(pg_temp.v('B1'), 'Contrôlé, conforme')$$, 'le magasinier remet une fourniture en stock');
 select throws_ok($$select public.release_store_lot(pg_temp.v('B1'), 'x')$$, '40001', null, 'une seule fois');
-select is(pg_temp.s('Essai savon') ->> 'quantity_available', '7', '17 moins les 10 qui restent à servir');
+select is(pg_temp.s('Essai savon') ->> 'quantity_available', '8', '18 moins les 10 qui restent à servir');
 select is((select string_agg(hold_type || ' ' || end_reason, ', ' order by started_at, hold_type desc) from public.store_lot_hold_history(pg_temp.fac(), 'sav-1')),
-          'QUARANTINE Confirmé par le fournisseur, BLOCKED Contrôlé, conforme', 'l''historique garde chaque étape');
+          'QUARANTINE Passé en blocage, BLOCKED Contrôlé, conforme', 'l''historique garde chaque étape');
 
 -- Lot médical : le magasinier bloque, le pharmacien libère, et ne voit que le médical
 select pg_temp.receive(jsonb_build_array(pg_temp.line('PARA-500', 100, jsonb_build_object('batch_number', 'PAR-580', 'expiry_date', pg_temp.d(300)))), 'F-580-4');
@@ -237,6 +267,28 @@ select is(pg_temp.task('store_lots_to_release'), '1', 'son tableau de bord le lu
 select throws_ok($$select public.release_store_lot(pg_temp.v('B1'), 'x')$$, '42501', null, 'pas une fourniture');
 select lives_ok($$select public.release_store_lot(pg_temp.v('B2'), 'Relevé de température vérifié')$$, 'remis en stock');
 select pg_temp.login('1022');
+
+-- Numéro corrigé à la pharmacie pendant un blocage : l'autre entrée du même lot n'en profite pas
+select pg_temp.receive(jsonb_build_array(pg_temp.line('GENTA-80', 100, jsonb_build_object('batch_number', 'GX', 'expiry_date', pg_temp.d(300)))), 'F-580-5');
+select pg_temp.login('1015');
+insert into t select 'D8', pg_temp.ask(jsonb_build_array(pg_temp.line('GENTA-80', 40)), 'PHARMACY');
+select pg_temp.login('1022');
+insert into t select 'H8', pg_temp.serve(pg_temp.v('D8'), 'GENTA-80', 40);
+select pg_temp.login('1015');
+select public.receive_store_transfer(pg_temp.v('H8'), jsonb_build_array(jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H8'), 'GX'), 'accepted', 40)));
+select pg_temp.login('1022');
+select pg_temp.receive(jsonb_build_array(pg_temp.line('GENTA-80', 70, jsonb_build_object('batch_number', 'GX', 'expiry_date', pg_temp.d(300)))), 'F-580-6');
+select public.hold_store_lot((select id from public.store_lots where batch_number = 'GX' and quantity_received = 70), 'BLOCKED', 'Doute');
+select is(pg_temp.s('GENTA-80') ->> 'quantity_blocked', '130', 'les deux entrées sont bloquées');
+select pg_temp.login('1015');
+select throws_ok($$select public.correct_pharmacy_batch((select id from public.pharmacy_batches where batch_number = 'GX'), 'GY', pg_temp.d(300), 'Relu',
+                     (select updated_at from public.pharmacy_batches where batch_number = 'GX'))$$, '22023',
+                 'Le magasin a le lot GX en quarantaine ou bloqué : son numéro ne se corrige qu''après sa remise en stock.', 'numéro figé pendant le blocage');
+select public.release_store_lot(pg_temp.hold('GX'), 'Vérifié');
+select lives_ok($$select public.correct_pharmacy_batch((select id from public.pharmacy_batches where batch_number = 'GX'), 'GY', pg_temp.d(300), 'Relu',
+                     (select updated_at from public.pharmacy_batches where batch_number = 'GX'))$$, 'corrigé ensuite');
+select pg_temp.login('1022');
+select is((select string_agg(batch_number || ':' || quantity, ',' order by batch_number) from public.store_lot_states(pg_temp.fac()) where batch_number in ('GX', 'GY')), 'GX:70,GY:60', 'le magasin suit');
 
 -- Lot périmé : exclu du disponible sans aucune action
 reset role;
@@ -276,6 +328,8 @@ select is((select string_agg(distinct section, ',' order by section) from public
            where section in ('RULES', 'CATEGORY_RULES', 'LOTS', 'ALERTS')), 'ALERTS,CATEGORY_RULES,LOTS,RULES', 'les quatre rubriques');
 select ok(exists (select 1 from public.store_settings_history(pg_temp.fac(), 'RULES', 'compresses') h where h.reason = 'Remplacé par un autre modèle' and h.author <> 'SIGAP'
                     and h.changes @> '[{"field": "is_watched", "before": true, "after": false}]'), 'auteur, valeurs, motif');
+select ok(exists (select 1 from public.store_settings_history(pg_temp.fac(), 'RULES', 'savon') h where jsonb_array_length(h.changes) = 1 and h.changes -> 0 ->> 'field' = 'lot_tracking'),
+          'premier réglage : seulement ce qui a changé');
 select ok(exists (select 1 from public.store_settings_history(pg_temp.fac(), 'ALERTS') h where h.label = 'EXPIRING'
                     and h.changes @> '[{"field": "delays", "before": [90, 60, 30], "after": [45, 15]}]'), 'la première fois, l''ancienne valeur est celle de départ');
 select pg_temp.login('1009');

@@ -23,11 +23,9 @@ const FILTERS: { key: string; label: string; test: (r: StockRow) => boolean }[] 
   { key: 'minimum', label: 'Sous le minimum', test: (r) => r.alerts.includes('MINIMUM') },
   { key: 'expired', label: 'Périmés à sortir', test: (r) => r.alerts.includes('EXPIRED') },
   { key: 'expiring', label: 'Péremption proche', test: (r) => r.alerts.includes('EXPIRING') },
-  { key: 'blocked', label: 'Lots bloqués', test: (r) => r.alerts.includes('HELD') },
-  { key: 'level', label: 'Sans niveau d’alerte', test: (r) => r.alerts.includes('NO_LEVEL') },
+  { key: 'blocked', label: 'Lots bloqués ou en quarantaine', test: (r) => r.alerts.includes('HELD') },
+  { key: 'level', label: 'En stock sans niveau d’alerte', test: (r) => r.alerts.includes('NO_LEVEL') },
 ]
-const LOW: AlertKey[] = ['OUT_OF_STOCK', 'CRITICAL', 'MINIMUM']
-const isLow = (r: StockRow) => r.alerts.some((a) => LOW.includes(a))
 const TONES: Partial<Record<AlertKey, 'red' | 'slate'>> = { OUT_OF_STOCK: 'red', CRITICAL: 'red', EXPIRED: 'red', NO_LEVEL: 'slate' }
 
 function Alerts({ r }: { r: StockRow }) {
@@ -43,7 +41,7 @@ function Alerts({ r }: { r: StockRow }) {
 function ByCategory({ rows, chosen, onChoose }: { rows: StockRow[]; chosen: string; onChoose: (category: string) => void }) {
   const groups = [...new Set(rows.map((r) => r.category))].map((name) => {
     const inside = rows.filter((r) => r.category === name && r.status !== 'WITHDRAWN')
-    return { name, count: inside.length, low: inside.filter(isLow).length, value: inside.reduce((sum, r) => sum + r.stock_value, 0) }
+    return { name, count: inside.length, low: inside.filter((r) => r.suggested_quantity > 0).length, value: inside.reduce((sum, r) => sum + r.stock_value, 0) }
   }).filter((g) => g.count > 0).sort((a, b) => b.value - a.value)
   const top = Math.max(1, ...groups.map((g) => g.value))
   if (groups.length < 2) return null
@@ -128,7 +126,7 @@ export function StoreStockPage() {
           <SelectField label="Catégorie" className="w-64" value={category} placeholder="Toutes" options={categoryOptions(ofKind)} onChange={(e) => setCategory(e.target.value)} />
           {canManage && <Button variant="module" icon="plus" onClick={() => navigate('/magasin/articles/nouveau')}>Nouvelle fourniture</Button>}
         </div>
-        <p className="text-xs text-slate-600">Réservé : ce que les services et la pharmacie ont demandé et n’ont pas encore reçu. Disponible : ce qui est en stock, sans les lots retenus (bloqués ou en quarantaine) ni périmés, moins le réservé.</p>
+        <p className="text-xs text-slate-600">Réservé : ce que les services et la pharmacie ont demandé et n’ont pas encore reçu. Disponible : ce qui est en stock, sans ce qui est périmé ou bloqué (lots bloqués, en quarantaine ou rappelés), moins le réservé.</p>
         <ByCategory rows={ofKind} chosen={category} onChoose={setCategory} />
         {stock.isPending ? <p className="text-slate-600">Chargement…</p>
           : stock.isError ? <p role="alert" className="text-red-800">{stock.error.message}</p>
@@ -156,7 +154,7 @@ export function StoreStockPage() {
                       </td>
                       <td className="py-1.5 pr-3 text-right tabular-nums">
                         {formatQty(r.quantity_physical, r.unit_label)}
-                        {r.quantity_blocked > 0 && <div className="text-xs text-slate-600">dont retenu : {formatNumber(r.quantity_blocked)}</div>}
+                        {r.quantity_blocked > 0 && <div className="text-xs text-slate-600">dont bloqué : {formatNumber(r.quantity_blocked)}</div>}
                         {r.quantity_expired > 0 && <div className="text-xs text-slate-600">dont périmé : {formatNumber(r.quantity_expired)}</div>}
                       </td>
                       <td className="py-1.5 pr-3 text-right tabular-nums">
@@ -168,7 +166,8 @@ export function StoreStockPage() {
                         {orderLevel(r) !== null && <div className="text-xs text-slate-600">à racheter dès {formatNumber(orderLevel(r) ?? 0)}</div>}
                         {r.suggested_quantity > 0 && <div className="text-xs text-slate-600">à commander : {restockText(r)}</div>}
                       </td>
-                      <td className="py-1.5 pr-3 text-right tabular-nums">{r.quantity_expected > 0 ? formatNumber(r.quantity_expected) : '—'}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{r.quantity_expected > 0 ? formatNumber(r.quantity_expected) : '—'}
+                        {r.quantity_in_progress > 0 && <div className="text-xs text-slate-600">demandé, pas signé : {formatNumber(r.quantity_in_progress)}</div>}</td>
                       <td className="py-1.5 pr-3">{r.next_expiry ? formatDate(r.next_expiry) : '—'}</td>
                       <td className="py-1.5 pr-3"><Alerts r={r} /></td>
                       <td className="py-1.5 text-right whitespace-nowrap tabular-nums">{r.stock_value > 0 ? formatFcfa(r.stock_value) : '—'}</td>
@@ -177,7 +176,7 @@ export function StoreStockPage() {
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-slate-300 font-semibold">
-                    <td className="py-2 pr-3" colSpan={7}>Valeur au coût d’achat, hors lots bloqués et périmés</td>
+                    <td className="py-2 pr-3" colSpan={7}>Valeur au coût d’achat, hors lots périmés, bloqués, en quarantaine ou rappelés</td>
                     <td className="py-2 text-right whitespace-nowrap tabular-nums">{formatFcfa(shown.reduce((sum, r) => sum + r.stock_value, 0))}</td>
                   </tr>
                 </tfoot>

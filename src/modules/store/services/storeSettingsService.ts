@@ -1,5 +1,6 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
+import { readAll } from '@/core/data/readAll'
 import type {
   ActiveInput, AlertKey, AlertSetting, CategoryInput, CategoryRow, CategoryRule, CategoryRuleInput, CodeRule, ContentRow, DestinationInput, DestinationRow, HistoryFilter, HistoryRow, ItemSheet, HoldType, ItemUnitsInput, LocationCount, LocationInput, LocationRow, LotHoldRow, LotStateRow, LotTracking, PlaceRow, PlannedPlace, RuleInput, UnitInput, UnitRow,
 } from '../types'
@@ -247,9 +248,7 @@ export async function setLotTracking(input: { facilityId: string; itemId: string
 }
 
 export async function listLotStates(facilityId: string): Promise<LotStateRow[]> {
-  const { data, error } = await getSupabase().rpc('store_lot_states', { p_facility_id: facilityId })
-  if (error) throw toServiceError(error)
-  return data as unknown as LotStateRow[]
+  return await readAll((from, to) => getSupabase().rpc('store_lot_states', { p_facility_id: facilityId }).range(from, to)) as unknown as LotStateRow[]
 }
 
 /** `currentHoldId` : la quarantaine que ce blocage remplace, telle qu'affichée. */

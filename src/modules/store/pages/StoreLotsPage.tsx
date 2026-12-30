@@ -20,8 +20,7 @@ import type { LotStateRow, LotTracking, StockRow } from '../types'
 
 const FILTERS: { value: string; label: string; test: (l: LotStateRow) => boolean }[] = [
   { value: '', label: 'Tous les lots', test: () => true },
-  { value: 'held', label: 'En quarantaine ou bloqués', test: (l) => l.hold_id !== null },
-  { value: 'recalled', label: 'Rappelés', test: (l) => l.state === 'RECALLED' },
+  { value: 'held', label: 'Bloqués, en quarantaine ou rappelés', test: (l) => l.hold_id !== null || l.state === 'RECALLED' },
   { value: 'expired', label: 'Périmés', test: (l) => l.state === 'EXPIRED' },
 ]
 
@@ -64,7 +63,7 @@ function LotList({ lots, all }: { lots: LotStateRow[]; all: boolean }) {
                     {l.hold_type && l.state !== l.hold_type && <Badge tone="amber">{HOLDS[l.hold_type]}</Badge>}
                     {l.hold_reason && <div className="text-xs text-slate-700">{l.hold_reason}<br />{l.held_by_name}, {formatFullDayTime(l.held_at ?? '')}</div>}
                   </td>
-                  <td className="py-2">{(l.can_hold || l.can_release) && (!open || open === l.lot_id) && <div className="flex flex-wrap justify-end gap-2"><HoldActions lot={l} onOpen={(on) => setOpen(on ? l.lot_id : null)} /></div>}</td>
+                  <td className="py-2">{(l.can_hold || l.can_release) && (open === l.lot_id || !rows.some((r) => r.lot_id === open)) && <div className="flex flex-wrap justify-end gap-2"><HoldActions lot={l} onOpen={(on) => setOpen(on ? l.lot_id : null)} /></div>}</td>
                 </tr>
               ))}
             </tbody>
@@ -181,7 +180,7 @@ function Tracking({ stock, facilityId, editable }: { stock: StockRow[]; facility
 
 const VIEWS = [{ value: 'lots', label: 'Lots en stock' }, { value: 'historique', label: 'Historique des lots' }, { value: 'suivi', label: 'Numéros de lot exigés' }]
 
-/** Lots et péremptions : ce qui est retenu, pourquoi, et quels articles suivent un numéro de lot. */
+/** Lots et péremptions : ce qui ne sort plus, pourquoi, et quels articles suivent un numéro de lot. */
 export function StoreLotsPage() {
   const { user } = useAuth()
   const facilityId = user?.facilityId ?? ''

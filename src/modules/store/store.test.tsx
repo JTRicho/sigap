@@ -46,7 +46,7 @@ function stock(over: Partial<StockRow> = {}): StockRow {
     item_id: 'i-pap', kind: 'GENERAL', category_id: 'c-bur', category: 'Fournitures de bureau', subcategory: null, code: '', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5, issue_unit: null, consumption_unit: null, units: [{ unit: 'carton', units: 5, smaller: false }],
     status: 'ACTIVE', location_code: 'MAG01-R001', stock_places: null, quantity_to_put_away: 0, home_location_id: 'l2', storage_instructions: null,
     is_watched: true, critical_level: 10, safety_level: null, minimum_level: null, maximum_level: 40, lead_days: null, reorder_quantity: null, own_lot_tracking: null, lot_tracking: 'NONE', rule_updated_at: 'r1',
-    quantity_physical: 8, quantity_usable: 8, quantity_reserved: 0, quantity_available: 8, quantity_blocked: 0, quantity_expired: 0, quantity_awaited: 0, quantity_expected: 0, quantity_issued: 0,
+    quantity_physical: 8, quantity_usable: 8, quantity_reserved: 0, quantity_available: 8, quantity_blocked: 0, quantity_expired: 0, quantity_awaited: 0, quantity_expected: 0, quantity_in_progress: 0, quantity_issued: 0,
     next_expiry: null, expiry_days: null, alerts: ['CRITICAL'], suggested_quantity: 35, stock_value: 20000, updated_at: 'v1', ...over,
   }
 }

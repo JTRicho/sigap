@@ -63,7 +63,7 @@ export function RuleForm({ row, facilityId, onDone }: { row: StockRow; facilityI
       <p className="text-sm text-slate-700">
         {!v.watched ? 'Sans surveillance : ni alerte de niveau, ni achat proposé. Une rupture reste signalée.'
           : level == null ? 'Aucun niveau indiqué : rien ne préviendra quand il manquera.'
-            : <>À {formatQty(level, unit)} disponibles ou moins, l’achat est proposé{numbers.maximum ? <> pour revenir au maximum</> : numbers.reorder ? <> : {formatQty(numbers.reorder, unit)}</> : <> pour revenir à {formatQty(level * 2, unit)}</>}.</>}
+            : <>À {formatQty(level, unit)} disponibles ou moins, l’achat est proposé{numbers.reorder ? <> par {formatQty(numbers.reorder, unit)}{numbers.maximum ? ', dans la limite du maximum' : ''}</> : numbers.maximum ? <> pour revenir au maximum</> : <> pour revenir à {formatQty(level * 2, unit)}</>}.</>}
       </p>
       <TextField label={row.is_watched && !v.watched ? 'Pourquoi ne plus le surveiller' : 'Motif du changement (facult.)'} value={v.reason} maxLength={300} disabled={busy} onChange={(e) => set({ reason: e.target.value })} />
       {message && <ErrorText>{message}</ErrorText>}

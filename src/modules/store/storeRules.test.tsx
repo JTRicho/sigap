@@ -132,6 +132,19 @@ describe('lots et péremptions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remettre en stock' }))
     await waitFor(() => expect(service.releaseLot.mock.calls[0][0]).toMatchObject({ holdId: 'h2', reason: 'intact' }))
   })
+  it('un formulaire ouvert puis masqué par la recherche ne bloque pas les autres lots', async () => {
+    open(MAGASINIER, '/magasin/parametres/lots')
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Bloquer…' }))[0])
+    await userEvent.type(screen.getByLabelText('Rechercher'), 'G2')
+    expect(screen.getByRole('button', { name: 'Bloquer…' })).toBeInTheDocument()
+  })
+  it('un lot rappelé se retrouve parmi les bloqués, et lever un blocage ne promet pas sa sortie', async () => {
+    service.listLotStates.mockResolvedValue([lot({ state: 'RECALLED' }), { ...HELD, state: 'EXPIRED', can_release: true }])
+    open(PHARMACIEN, '/magasin/parametres/lots?etat=held')
+    expect(await screen.findByText('G1')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Lever le blocage…' }))
+    expect(screen.getByText(/ce lot est périmé : il ne sortira toujours pas/)).toBeInTheDocument()
+  })
   it('un autre profil n’y entre pas', async () => {
     open(ACCUEIL, '/magasin/parametres/lots')
     await waitFor(() => expect(auth.loadUserContext).toHaveBeenCalled())
@@ -160,7 +173,7 @@ describe('alertes', () => {
 describe('accueil des paramètres', () => {
   it('qui ne règle pas ne voit que ce qu’il peut lire', async () => {
     open(LECTEUR, '/magasin/parametres')
-    expect(await screen.findByText('1 lot en quarantaine ou bloqué')).toBeInTheDocument()
+    expect(await screen.findByText('1 lot en quarantaine, bloqué ou rappelé')).toBeInTheDocument()
     expect(screen.getByText('1 article sans niveau d’alerte')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Emplacements/ })).not.toBeInTheDocument()
     expect(service.listDestinations).not.toHaveBeenCalled()

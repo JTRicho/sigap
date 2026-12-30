@@ -120,6 +120,25 @@ comment on table public.store_alert_settings is 'Alertes du magasin réglées pa
 -- -----------------------------------------------------------------------------
 -- Reprise : seuils et blocages actuels
 -- -----------------------------------------------------------------------------
+create function app.batch_number(p_text text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  -- Espaces invisibles retirés, espaces insécables, tabulations et doubles espaces ramenés à un seul : copié-collé, un même numéro reste le même.
+  select nullif(btrim(regexp_replace(regexp_replace(upper(p_text), U&'[\200B-\200D\2060\FEFF]', '', 'g'), U&'[\0009-\000D\0020\0085\00A0\2000-\200A\2028\2029\202F\205F\3000]+', ' ', 'g')), '')
+$$;
+comment on function app.batch_number is 'Numéro de lot tel que le magasin le garde et le compare.';
+do $$
+begin
+  perform set_config('sigap.store_lot_correction', 'on', true);
+  update public.store_lots set batch_number = app.batch_number(batch_number), correction_reason = coalesce(correction_reason, 'Espaces en trop retirés')
+  where batch_number is distinct from app.batch_number(batch_number);
+  perform set_config('sigap.store_lot_correction', '', true);
+end;
+$$;
+
 insert into public.store_item_rules (organization_id, facility_id, item_id, critical_level, maximum_level, created_by)
 select i.organization_id, f.id, i.id, i.critical_level, i.maximum_level, null
 from public.store_items i join public.facilities f on f.organization_id = i.organization_id
@@ -301,15 +320,21 @@ language sql
 immutable
 set search_path = ''
 as $$
-  -- En conditionnements d'achat entiers. Déjà demandé ou commandé : ne se propose pas deux fois.
-  select case when p_available > x.level or x.level is null then 0
-              else ceil(greatest(case when p_rule.maximum_level is not null then p_rule.maximum_level - p_available - p_expected
-                                      when p_rule.reorder_quantity is not null then case when p_available + p_expected > x.level then 0 else p_rule.reorder_quantity end
-                                      else x.level::bigint * 2 - p_available - p_expected end, 0)::numeric / p_pack)::bigint end
-  from (select app.store_order_level(p_rule) as level) x
+  -- p_available est négatif quand les services attendent plus que le stock : il faut aussi de quoi les servir.
+  -- Déjà demandé ou commandé (p_expected) : ne se propose pas deux fois.
+  select case when x.level is null or x.net > x.level then 0
+              -- Sans dépasser le maximum, sauf si le stock restait alors au niveau où l'achat se propose.
+              when p_rule.maximum_level is not null and floor(y.units / p_pack) * p_pack + x.net > x.level then floor(y.units / p_pack)::bigint
+              else ceil(y.units / p_pack)::bigint end
+  from (select app.store_order_level(p_rule)::bigint as level, p_available + p_expected as net) x
+  cross join lateral (
+    -- Autant de fois la quantité habituelle qu'il en faut pour repasser au-dessus du niveau.
+    select case when p_rule.reorder_quantity is not null
+                then least(ceil((x.level - x.net + 1)::numeric / p_rule.reorder_quantity) * p_rule.reorder_quantity, p_rule.maximum_level - x.net)
+                else (coalesce(p_rule.maximum_level, x.level * 2) - x.net)::numeric end as units) y
 $$;
 comment on function app.store_restock is
-  'Conditionnements d''achat à commander : jusqu''au maximum, sinon la quantité indicative, sinon jusqu''au double du niveau de commande.';
+  'Conditionnements d''achat entiers à commander : la quantité habituelle, dans la limite du maximum ; sinon jusqu''au maximum ; sinon jusqu''au double du niveau de commande.';
 
 create function app.store_expected(p_facility_id uuid)
 returns table (item_id uuid, on_order bigint, in_progress bigint)
@@ -406,7 +431,7 @@ as $$
     when p_lot.expiry_date < app.org_today(p_lot.organization_id) then 'EXPIRED'
     when p_lot.batch_number is not null
          and exists (select 1 from public.store_items i
-                     join public.pharmacy_batches b on b.product_id = i.product_id and b.batch_number = p_lot.batch_number
+                     join public.pharmacy_batches b on b.product_id = i.product_id and app.batch_number(b.batch_number) = p_lot.batch_number
                      where i.id = p_lot.item_id and b.status = 'RECALLED') then 'RECALLED'
     else coalesce((select h.hold_type from public.store_lot_holds h where h.id = app.store_lot_hold(p_lot)), 'USABLE') end
 $$;
@@ -444,9 +469,9 @@ set search_path = ''
 as $$
   select coalesce(p_order.expected_on, p_order.order_date + (
     select max(r.lead_days) from public.purchase_order_items i join public.store_item_rules r on r.item_id = i.store_item_id and r.facility_id = p_order.facility_id
-    where i.purchase_order_id = p_order.id))
+    where i.purchase_order_id = p_order.id and app.purchase_item_received(i.id) < i.quantity::bigint * i.units_per_unit))
 $$;
-comment on function app.store_order_due is 'Date de livraison prévue sur le bon, sinon d''après le délai habituel de ses articles.';
+comment on function app.store_order_due is 'Date de livraison prévue sur le bon, sinon d''après le délai habituel des articles qui restent à livrer.';
 
 -- -----------------------------------------------------------------------------
 -- Régler un article, une catégorie, une alerte
@@ -575,6 +600,7 @@ declare
   v_reason text := app.optional_text(p_reason, 300, 'Motif');
   v_cat    public.store_categories;
   v_row    public.store_category_rules;
+  v_parent text;
 begin
   select c.* into v_cat from public.store_categories c where c.id = p_category_id and c.organization_id = v_org for no key update;
   if v_cat.id is null then
@@ -590,7 +616,9 @@ begin
   if v_cat.kind = 'MEDICAL' and p_lot_tracking is not null then
     raise exception 'Le numéro de lot d''un produit médical est toujours obligatoire : il ne se règle pas par catégorie.' using errcode = '22023';
   end if;
-  if v_row.lot_tracking = 'REQUIRED' and p_lot_tracking is distinct from 'REQUIRED' and v_reason is null then
+  -- Sans réglage, une sous-catégorie suit sa catégorie : on compare ce qui s'applique vraiment, avant et après.
+  select r.lot_tracking into v_parent from public.store_category_rules r where r.facility_id = p_facility_id and r.category_id = v_cat.parent_id;
+  if coalesce(v_row.lot_tracking, v_parent, 'NONE') = 'REQUIRED' and coalesce(p_lot_tracking, v_parent, 'NONE') <> 'REQUIRED' and v_reason is null then
     raise exception 'Indiquez pourquoi le numéro de lot n''est plus obligatoire dans cette catégorie.' using errcode = '22023';
   end if;
   if p_location_id is distinct from v_row.location_id then
@@ -709,7 +737,9 @@ begin
     raise exception 'L''état de ce lot a changé entre-temps. Rechargez la page.' using errcode = '40001';
   end if;
   if v_open.id is not null then
-    update public.store_lot_holds set ended_at = now(), ended_by = auth.uid(), end_reason = v_reason where id = v_open.id;
+    update public.store_lot_holds
+       set ended_at = now(), ended_by = auth.uid(), end_reason = case p_hold_type when 'BLOCKED' then 'Passé en blocage' else 'Passé en quarantaine' end
+     where id = v_open.id;
   end if;
   insert into public.store_lot_holds (organization_id, facility_id, item_id, lot_id, hold_type, reason, started_by)
   values (v_lot.organization_id, v_lot.facility_id, v_lot.item_id, v_lot.id, p_hold_type, v_reason, auth.uid())
@@ -833,6 +863,65 @@ end;
 $$;
 comment on function public.store_lot_hold_history is 'Quarantaines et blocages passés et en cours, les plus récents d''abord (store.view, ou les médicaux pour store.release_medical).';
 
+-- Annulée puis ressaisie, l'entrée d'un lot en quarantaine ou bloqué reviendrait disponible sous un autre numéro.
+create function app.check_store_receipt_cancel()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.store_lots l where l.id = new.lot_id and app.store_lot_hold(l) is not null) then
+    raise exception 'Un lot de cette entrée est en quarantaine ou bloqué : l''entrée ne s''annule qu''après sa remise en stock.' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+create trigger check_receipt_cancel before insert on public.store_movements
+  for each row when (new.movement_type = 'RECEIPT_CANCEL') execute function app.check_store_receipt_cancel();
+
+-- Lot corrigé à la pharmacie : le magasin suit, sauf si ce numéro est en quarantaine ou bloqué chez lui.
+create or replace function app.sync_store_lot()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_old   text := app.batch_number(old.batch_number);
+  v_new   text := app.batch_number(new.batch_number);
+  v_item  uuid;
+  v_lots  uuid[];
+  v_other date;
+begin
+  if coalesce(current_setting('sigap.pharmacy_batch_correction', true), '') <> new.id::text then
+    return null;
+  end if;
+  select i.id into v_item from public.store_items i where i.product_id = new.product_id;
+  if v_new <> v_old and v_item is not null then
+    -- Seules les entrées passées par la pharmacie changent de numéro : les autres échapperaient au blocage, ou l'inverse.
+    perform app.lock_store_stock(new.facility_id, array[v_item]);
+    if exists (select 1 from public.store_lot_holds h join public.store_lots l on l.id = h.lot_id
+               where h.facility_id = new.facility_id and h.item_id = v_item and h.ended_at is null and l.batch_number = v_old) then
+      raise exception 'Le magasin a le lot % en quarantaine ou bloqué : son numéro ne se corrige qu''après sa remise en stock.', v_old using errcode = '22023';
+    end if;
+  end if;
+  select coalesce(array_agg(l.id), array[]::uuid[]) into v_lots from public.store_lots l
+  where l.facility_id = new.facility_id and l.item_id = v_item and l.batch_number = v_old
+    and (v_new = v_old or app.store_lot_at_pharmacy(l.id));
+  v_other := app.store_other_expiry(new.facility_id, v_item, v_new, new.expiry_date, v_lots);
+  if v_other is not null then
+    raise exception 'Le magasin a le lot % avec la péremption du %. Vérifiez les boîtes avec le magasinier : un même lot n''a qu''une date.',
+      v_new, to_char(v_other, 'DD/MM/YYYY') using errcode = '22023';
+  end if;
+  perform set_config('sigap.store_lot_correction', 'on', true);
+  update public.store_lots set batch_number = v_new, expiry_date = new.expiry_date, correction_reason = 'Corrigé à la pharmacie'
+  where id = any (v_lots) and (batch_number, expiry_date) is distinct from (v_new, new.expiry_date);
+  perform set_config('sigap.store_lot_correction', '', true);
+  return null;
+end;
+$$;
+
 create or replace function public.correct_store_lot(p_lot_id uuid, p_batch_number text, p_expiry_date text, p_reason text)
 returns store_lots
 language plpgsql
@@ -841,7 +930,7 @@ set search_path = ''
 as $$
 declare
   v_reason  text := app.optional_text(p_reason, 300, 'Motif');
-  v_batch   text := upper(app.optional_text(p_batch_number, 50, 'Numéro de lot'));
+  v_batch   text := app.batch_number(app.optional_text(p_batch_number, 50, 'Numéro de lot'));
   v_expiry  date := app.parse_expiry_date(p_expiry_date);
   v_product uuid;
   v_today   date;
@@ -1045,7 +1134,7 @@ begin
       end if;
     end if;
 
-    v_batch := upper(app.clean_text(app.json_text(v_line, 'batch_number', 50, v_label || ' : numéro de lot')));
+    v_batch := app.batch_number(app.json_text(v_line, 'batch_number', 50, v_label || ' : numéro de lot'));
     v_tracking := app.store_lot_tracking(p_facility_id, v_item);
     if v_tracking = 'REQUIRED' and v_batch is null then
       raise exception '% : numéro de lot obligatoire.', v_label using errcode = '22023';
@@ -1312,7 +1401,7 @@ begin
                    'store_available', case when i.store_item_id is not null then
                      (select coalesce(sum(l.quantity_available), 0) from public.store_lots l
                       where l.facility_id = r.facility_id and l.item_id = i.store_item_id and l.quantity_available > 0 and app.store_lot_usable(l)) end,
-                   'critical_level', case when i.store_item_id is not null then coalesce(sr.critical_level, 0) end,
+                   'order_level', case when i.store_item_id is not null then coalesce(app.store_order_level(sr), 0) end,
                    'pharmacy_available', case when i.product_id is not null then
                      (select coalesce(sum(b.quantity_available), 0) from public.pharmacy_batches b
                       where b.facility_id = r.facility_id and b.product_id = i.product_id and b.status = 'AVAILABLE' and b.expiry_date >= v_today) end,
@@ -1356,9 +1445,9 @@ begin
   return query
   with stock as (
     select i as item, r as rule, app.store_order_level(r) as level,
-           greatest(coalesce((select sum(l.quantity_available) from public.store_lots l
+           (coalesce((select sum(l.quantity_available) from public.store_lots l
                               where l.facility_id = p_facility_id and l.item_id = i.id and l.quantity_available > 0 and app.store_lot_usable(l)), 0)
-                    - app.store_awaited(p_facility_id, i.id), 0)::bigint as available,
+             - app.store_awaited(p_facility_id, i.id))::bigint as net,
            coalesce(e.on_order + e.in_progress, 0)::bigint as expected
     from public.store_item_rules r
     join public.store_items i on i.id = r.item_id
@@ -1366,9 +1455,9 @@ begin
     where r.facility_id = p_facility_id and i.organization_id = v_org and i.status = 'ACTIVE' and app.store_order_level(r) is not null
   )
   select (s.item).id, (s.item).product_id, (s.item).kind, (s.item).name, coalesce((s.item).purchase_unit, (s.item).unit_label), (s.item).unit_label,
-         (s.item).units_per_purchase_unit, s.level, (s.rule).lead_days, s.available, s.expected,
-         app.store_restock(s.rule, s.available, s.expected, (s.item).units_per_purchase_unit)
-  from stock s where s.available <= s.level
+         (s.item).units_per_purchase_unit, s.level, (s.rule).lead_days, greatest(s.net, 0), s.expected,
+         app.store_restock(s.rule, s.net, s.expected, (s.item).units_per_purchase_unit)
+  from stock s where s.net <= s.level
   order by (s.item).kind desc, (s.item).name;
 end;
 $$;
@@ -1386,7 +1475,7 @@ returns table (item_id uuid, kind varchar, category_id uuid, category varchar, s
                is_watched boolean, critical_level integer, safety_level integer, minimum_level integer, maximum_level integer, lead_days integer,
                reorder_quantity integer, own_lot_tracking varchar, lot_tracking text, rule_updated_at timestamptz,
                quantity_physical bigint, quantity_usable bigint, quantity_reserved bigint, quantity_available bigint, quantity_blocked bigint,
-               quantity_expired bigint, quantity_awaited bigint, quantity_expected bigint, quantity_issued bigint, next_expiry date, expiry_days integer,
+               quantity_expired bigint, quantity_awaited bigint, quantity_expected bigint, quantity_in_progress bigint, quantity_issued bigint, next_expiry date, expiry_days integer,
                alerts text[], suggested_quantity bigint, stock_value bigint, updated_at timestamptz)
 language plpgsql
 stable
@@ -1448,18 +1537,18 @@ begin
          (b.item).status, h.full_code, w.codes, coalesce(w.to_put_away, 0), app.store_home_location(p_facility_id, b.item), coalesce(k.instructions, kr.instructions),
          coalesce((b.rule).is_watched, true), coalesce((b.rule).critical_level, 0), (b.rule).safety_level, (b.rule).minimum_level, (b.rule).maximum_level,
          (b.rule).lead_days, (b.rule).reorder_quantity, (b.rule).lot_tracking, app.store_lot_tracking(p_facility_id, b.item), (b.rule).updated_at,
-         b.physical, b.usable, b.reserved, b.usable - b.reserved, b.blocked, b.expired, b.awaited, b.on_order, b.issued, b.next_expiry, b.tier,
+         b.physical, b.usable, b.reserved, b.usable - b.reserved, b.blocked, b.expired, b.awaited, b.on_order, b.in_progress, b.issued, b.next_expiry, b.tier,
          array_remove(array[
            -- Une seule alerte de niveau par article : la plus grave parmi celles qui sont activées.
            case when (b.item).status = 'ACTIVE' then
-             case when b.usable = 0 and (b.level is not null or b.held) then 'OUT_OF_STOCK'
+             case when b.usable = 0 and (b.level is not null or b.held or b.awaited > 0) then 'OUT_OF_STOCK'
                   when 'CRITICAL' = any (v_on) and (b.rule).is_watched and (b.rule).critical_level > 0 and b.usable - b.reserved <= (b.rule).critical_level then 'CRITICAL'
                   when 'MINIMUM' = any (v_on) and (b.rule).is_watched and b.usable - b.reserved <= coalesce((b.rule).minimum_level, (b.rule).safety_level) then 'MINIMUM' end end,
            case when b.expired > 0 then 'EXPIRED' end,
            case when b.tier is not null then 'EXPIRING' end,
            case when b.blocked > 0 then 'HELD' end,
            case when 'NO_LEVEL' = any (v_on) and (b.item).status = 'ACTIVE' and b.level is null and coalesce((b.rule).is_watched, true) and b.physical > 0 then 'NO_LEVEL' end], null),
-         case when (b.item).status = 'ACTIVE' then app.store_restock(b.rule, b.usable - b.reserved, b.on_order + b.in_progress, (b.item).units_per_purchase_unit) else 0 end
+         case when (b.item).status = 'ACTIVE' then app.store_restock(b.rule, b.usable - b.awaited, b.on_order + b.in_progress, (b.item).units_per_purchase_unit) else 0 end
            * (b.item).units_per_purchase_unit,
          b.value, (b.item).updated_at
   from base b
@@ -1533,7 +1622,8 @@ begin
            case when a.table_name = 'store_code_rules' and a.action = 'INSERT'
                 then (select to_jsonb(r) from app.store_code_rule(null, (a.new_values ->> 'level')::integer) r)
                 when a.table_name = 'store_alert_settings' and a.action = 'INSERT'
-                then (select to_jsonb(d) from app.store_alerts_in_use(null, v_org) d where d.alert_key = a.new_values ->> 'alert_key') else a.old_values end as old_values,
+                then (select to_jsonb(d) from app.store_alerts_in_use(null, v_org) d where d.alert_key = a.new_values ->> 'alert_key')
+                when a.table_name = 'store_item_rules' and a.action = 'INSERT' then '{"is_watched": true, "critical_level": 0}'::jsonb else a.old_values end as old_values,
            a.new_values, a.reason, coalesce(a.new_values, a.old_values) as v,
            coalesce(p.display_name, 'SIGAP') as author,
            case a.table_name when 'store_locations' then 'LOCATIONS' when 'store_code_rules' then 'CODE_RULES'
@@ -1623,7 +1713,7 @@ begin
            and (app.dash_order_open(o) or (o.status = 'CLOSED' and app.purchase_order_correctable(o.id)
                                            and exists (select 1 from public.purchase_order_items i where i.purchase_order_id = o.id
                                                        and app.purchase_item_received(i.id) < i.quantity::bigint * i.units_per_unit)))),
-        app.dash_task('store_out', count(*) filter (where 'OUT_OF_STOCK' = any (s.alerts)), count(*) filter (where 'OUT_OF_STOCK' = any (s.alerts))),
+        app.dash_task('store_out', count(*) filter (where 'OUT_OF_STOCK' = any (s.alerts)), count(*) filter (where 'OUT_OF_STOCK' = any (s.alerts) and s.suggested_quantity > 0)),
         (select app.dash_task('store_in_transit', count(*)) from public.store_handovers h where h.facility_id = p_facility_id and h.status = 'IN_TRANSIT'),
         app.dash_task('store_expired', count(*) filter (where 'EXPIRED' = any (s.alerts)), count(*) filter (where 'EXPIRED' = any (s.alerts))),
         app.dash_task('store_held', count(*) filter (where 'HELD' = any (s.alerts))))
@@ -1634,7 +1724,9 @@ begin
         || case when 'PURCHASE' = any (v_on) then jsonb_build_array(
              (select app.dash_task('store_purchases_waiting', count(*)) from public.purchase_requests r
               where r.facility_id = p_facility_id and r.requested_by = auth.uid() and r.status in ('TO_PRICE', 'SUBMITTED')
-                and r.requested_at < now() - make_interval(days => v_wait))) else '[]'::jsonb end
+                -- Sans nouvelle depuis : ni prix, ni avis, ni correction.
+                and greatest(r.requested_at, r.updated_at, (select max(p.decided_at) from public.purchase_approvals p where p.purchase_request_id = r.id))
+                    < now() - make_interval(days => v_wait))) else '[]'::jsonb end
         || case when 'NO_LEVEL' = any (v_on) then jsonb_build_array(app.dash_task('store_without_level', count(*) filter (where 'NO_LEVEL' = any (s.alerts)))) else '[]'::jsonb end,
       'figures', jsonb_build_array(
         app.dash_figure('store_out_of_stock', count(*) filter (where 'OUT_OF_STOCK' = any (s.alerts)), null, count(*) filter (where s.status = 'ACTIVE')),
@@ -1678,7 +1770,8 @@ begin
          where h.facility_id = p_facility_id and h.status = 'IN_TRANSIT'),
         (select app.dash_task('store_lots_to_release', count(*)) from public.store_lot_holds h join public.store_items i on i.id = h.item_id
          where h.facility_id = p_facility_id and h.ended_at is null and i.kind = 'MEDICAL'
-           and exists (select 1 from public.store_lots l where app.store_lot_shares(l, h.lot_id) and l.quantity_available > 0)),
+           and exists (select 1 from public.store_lots l where l.facility_id = h.facility_id and l.item_id = h.item_id and l.quantity_available > 0
+                         and app.store_lot_shares(l, h.lot_id) and app.store_lot_state(l) in ('QUARANTINE', 'BLOCKED'))),
         app.dash_task('out_of_stock', d.out_of_stock_count, d.out_of_stock_count),
         app.dash_task('batches_expired', d.expired_batch_count, d.expired_batch_count),
         app.dash_task('batches_expiring', d.expiring_batch_count))
@@ -1717,7 +1810,7 @@ begin
     select p.oid::regprocedure from pg_proc p
     where p.pronamespace = 'app'::regnamespace
       and p.proname in ('check_store_view_right', 'check_store_levels', 'store_order_level', 'store_restock', 'store_expected', 'store_lot_tracking', 'store_home_location',
-                        'store_lot_shares', 'store_lot_hold', 'store_lot_state', 'store_alerts_in_use', 'store_order_due', 'lock_store_item_rule', 'store_lot_reader')
+                        'store_lot_shares', 'store_lot_hold', 'store_lot_state', 'store_alerts_in_use', 'store_order_due', 'lock_store_item_rule', 'store_lot_reader', 'batch_number', 'check_store_receipt_cancel')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;

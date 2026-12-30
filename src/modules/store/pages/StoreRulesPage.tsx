@@ -50,7 +50,7 @@ function ItemRules({ stock, facilityId, editable }: { stock: StockRow[]; facilit
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 text-xs text-slate-600"><tr>
               <th className="py-1 pr-3 font-medium">Article</th>
-              {['Disponible', 'Critique', 'Sécurité', 'Minimum', 'Maximum', 'Délai', 'À commander'].map((h) => <th key={h} className="py-1 pr-3 text-right font-medium">{h}</th>)}
+              {['Disponible', 'Critique', 'Sécurité', 'Minimum', 'Maximum', 'Délai', 'Quantité habituelle'].map((h) => <th key={h} className="py-1 pr-3 text-right font-medium">{h}</th>)}
               {editable && <th className="py-1"><span className="sr-only">Actions</span></th>}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
@@ -77,7 +77,7 @@ function ItemRules({ stock, facilityId, editable }: { stock: StockRow[]; facilit
   )
 }
 
-function CategoryRuleForm({ category, rule, locations, facilityId, onDone }: { category: CategoryRow; rule: CategoryRule | undefined; locations: LocationRow[]; facilityId: string; onDone: () => void }) {
+function CategoryRuleForm({ category, rule, parentTracking, locations, facilityId, onDone }: { category: CategoryRow; rule: CategoryRule | undefined; parentTracking: string | null; locations: LocationRow[]; facilityId: string; onDone: () => void }) {
   const save = useSaveCategoryRule()
   const [expectedUpdatedAt] = useState(rule?.updated_at ?? null)
   // Un emplacement désactivé depuis ne se garde pas.
@@ -88,7 +88,8 @@ function CategoryRuleForm({ category, rule, locations, facilityId, onDone }: { c
   const [error, setError] = useState<string | null>(null)
   const busy = save.isPending
   const message = error ?? save.error?.message
-  const loosened = rule?.lot_tracking === 'REQUIRED' && tracking !== 'REQUIRED'
+  // Ce qui s'applique vraiment : son réglage, sinon celui de sa catégorie.
+  const loosened = (rule?.lot_tracking ?? parentTracking) === 'REQUIRED' && (tracking || parentTracking) !== 'REQUIRED'
   return (
     <form noValidate aria-label={`Règles de la catégorie ${category.name}`} className="space-y-3" onSubmit={(e) => {
       e.preventDefault()
@@ -167,7 +168,7 @@ function CategoryRules({ facilityId, editable }: { facilityId: string; editable:
             })}
             {form && (
               <Dialog color="store" title={form.name} onClose={() => setForm(null)}>
-                <CategoryRuleForm category={form} rule={d.rules.find((r) => r.category_id === form.id)} locations={d.locations} facilityId={facilityId} onDone={() => setForm(null)} />
+                <CategoryRuleForm category={form} rule={d.rules.find((r) => r.category_id === form.id)} parentTracking={d.rules.find((r) => r.category_id === form.parent_id)?.lot_tracking ?? null} locations={d.locations} facilityId={facilityId} onDone={() => setForm(null)} />
               </Dialog>
             )}
           </>

@@ -89,7 +89,7 @@ export function StoreAlertsPage() {
   const alerts = useAlerts(facilityId)
   return (
     <SettingsPage title="alertes">
-      <p className="mb-4 max-w-4xl text-sm text-slate-700">Les alertes s’affichent dans l’état du stock et sur le tableau de bord du magasinier. La rupture, le lot périmé et le lot bloqué restent toujours signalés.</p>
+      <p className="mb-4 max-w-4xl text-sm text-slate-700">Les alertes s’affichent sur le tableau de bord du magasinier. Celles des articles paraissent aussi dans l’état du stock, et les retards dans « Livraisons ». La rupture, le lot périmé et le lot bloqué restent toujours signalés.</p>
       <Loaded query={alerts}>{(rows) => <Alerts alerts={rows} facilityId={facilityId} editable={editable} />}</Loaded>
     </SettingsPage>
   )

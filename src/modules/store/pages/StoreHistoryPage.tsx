@@ -15,7 +15,12 @@ import type { AlertKey, HistoryRow } from '../types'
 const ACTIONS: Record<string, string> = { INSERT: 'Création', UPDATE: 'Modification', DELETE: 'Retrait' }
 
 function actionOf(r: HistoryRow): string {
-  if (r.section === 'LOTS') return r.action === 'INSERT' ? 'Retenue du lot' : 'Fin de la retenue'
+  if (r.section === 'LOTS') {
+    const now = (field: string) => String(r.changes.find((c) => c.field === field)?.after ?? '')
+    if (r.action === 'INSERT') return now('hold_type') === 'QUARANTINE' ? 'Mise en quarantaine' : 'Blocage'
+    // De la quarantaine au blocage, ou l'inverse : le lot n'a pas été remis en stock.
+    return now('end_reason').startsWith('Passé en ') ? 'Changement d’état' : 'Remise en stock'
+  }
   const state = r.action === 'UPDATE' ? r.changes.find((c) => c.field === 'is_active' || c.field === 'store_destination') : undefined
   return state ? (state.after ? 'Remise en service' : 'Désactivation') : ACTIONS[r.action] ?? r.action
 }

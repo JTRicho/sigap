@@ -318,7 +318,7 @@ export function PurchaseRequestForm({ kind, existing, category, prefill }: {
           ])
         }} />
       )}
-      {storeNeeds.isError && <p className="text-xs text-slate-600">Les articles au seuil critique n’ont pas pu être lus : ajoutez-les à la main.</p>}
+      {storeNeeds.isError && <p className="text-xs text-slate-600">Les articles à racheter n’ont pas pu être lus : ajoutez-les à la main.</p>}
 
       <fieldset disabled={busy} aria-label="Articles demandés" className="min-w-0">
         <EntryList

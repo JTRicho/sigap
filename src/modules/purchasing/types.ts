@@ -145,7 +145,8 @@ export interface MedicalAdviceItem {
   /** Vides pour un article qui n'est tenu ni au magasin ni à la pharmacie. */
   stock_unit: string | null
   store_available: number | null
-  critical_level: number | null
+  /** Niveau où l'achat se propose ; 0 : aucun. */
+  order_level: number | null
   pharmacy_available: number | null
   pharmacy_minimum: number | null
 }

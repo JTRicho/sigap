@@ -182,7 +182,7 @@ select lives_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'papi
   jsonb_build_object('store_item_id', pg_temp.item('Papier essai'), 'quantity', 3), jsonb_build_object('description', 'Tableau blanc', 'quantity', 1)))$$,
   'article au seuil, et article non stocké demandé par un service');
 select is((select description || ' ' || unit_label || ' ' || units_per_unit from purchase_request_items where store_item_id = pg_temp.item('Papier essai')), 'Papier essai carton 5', 'nom, unité et conditionnement de la fiche');
-select is((select quantity_expected || ' ' || suggested_quantity from store_purchase_needs(pg_temp.fac()) where name = 'Papier essai'), '15 5', 'déjà demandé : compté');
+select is((select quantity_expected || ' ' || suggested_quantity from store_purchase_needs(pg_temp.fac()) where name = 'Papier essai'), '15 0', 'déjà demandé, et de quoi repasser au-dessus du seuil : rien de plus');
 select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'x', jsonb_build_array(
   jsonb_build_object('store_item_id', pg_temp.item('Papier essai'), 'quantity', 3), jsonb_build_object('store_item_id', pg_temp.item('Papier essai'), 'quantity', 1)))$$, '22023', null, 'même article deux fois');
 select throws_ok($$select submit_purchase_request(pg_temp.fac(), 'GENERAL', 'x', jsonb_build_array(
@@ -196,7 +196,7 @@ select is((select quantity_expected::int from store_purchase_needs(pg_temp.fac()
 select throws_ok(format($$select submit_purchase_request(pg_temp.fac(), 'HEALTH', 'x', '[{"product_id":"%s","quantity":1,"estimated_unit_price":5}]')$$, pg_temp.prod('IBU-400')), '22023', null, 'pas de prix donné par le demandeur');
 select throws_ok($$select pg_temp.advise(22, 'papier')$$, '42501', null, 'le magasinier ne donne pas l''avis');
 select pg_temp.login(13);
-select ok((select (items -> 0 ->> 'store_available') is not null and (items -> 0 ->> 'pharmacy_available') is not null and (items -> 0 ->> 'critical_level')::int = 100
+select ok((select (items -> 0 ->> 'store_available') is not null and (items -> 0 ->> 'pharmacy_available') is not null and (items -> 0 ->> 'order_level')::int = 100
            from purchase_medical_advice(pg_temp.fac()) where reason = 'médicaments'), 'le médecin-chef lit les stocks et le seuil');
 select is(pg_temp.act(9, 'papier'), 'FINANCE,DIRECTION|-', 'le directeur financier attend les prix');
 select pg_temp.login(16);
