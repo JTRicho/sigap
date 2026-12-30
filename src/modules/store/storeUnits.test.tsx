@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routes } from '@/app/routes'
 import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
-import { changedUnits, checkUnits, countable, countedText, draftUnits, unitText, type UnitDraft } from './components/units'
+import { changedUnits, checkUnits, countable, countedText, draftUnits, leftBehind, unitIssue, unitText, withoutDraft, type UnitDraft } from './components/units'
 import * as storeService from './services/storeService'
 import * as settingsService from './services/storeSettingsService'
 import type { CategoryRow, ItemSheet, StockRow, UnitRow } from './types'
@@ -68,17 +68,31 @@ const draft = (key: string, unitName: string, quantity: string, inside = '', sma
 
 describe('unités : calculs', () => {
   it('1 carton = 10 boîtes de 100 : 1000 pièces', () => {
-    const all = [draft('a', 'carton', '10', 'boîte'), draft('b', 'boîte', '100')]
+    const all = [draft('a', 'carton', '10', 'b'), draft('b', 'boîte', '100')]
     expect(draftUnits(all[0], all)).toBe(1000)
     expect(checkUnits(all, 'pièce')).toBeNull()
   })
   it('refuse ce qui tourne en rond, se répète ou reprend l’unité de stock', () => {
-    const loop = [draft('a', 'carton', '10', 'boîte'), draft('b', 'boîte', '2', 'carton')]
+    const loop = [draft('a', 'carton', '10', 'b'), draft('b', 'boîte', '2', 'a')]
     expect(checkUnits(loop, 'pièce')).toMatch(/nombre entier/)
     expect(checkUnits([draft('a', 'boite', '10'), draft('b', 'Boîte', '5')], 'pièce')).toMatch(/deux fois/)
     expect(checkUnits([draft('a', 'Pièce', '10')], 'pièce')).toMatch(/déjà l’unité de stock/)
     expect(checkUnits([draft('a', 'carton', '100001')], 'pièce')).toMatch(/au plus/)
     expect(checkUnits([draft('a', 'carton', '2,5')], 'pièce')).toMatch(/nombre entier/)
+  })
+  it('retirer la boîte fige le contenu du carton compté en boîtes', () => {
+    const all = [draft('a', 'carton', '10', 'b'), draft('b', 'boîte', '100')]
+    expect(withoutDraft(all, 'b')).toEqual([draft('a', 'carton', '1000')])
+  })
+  it('signale les emballages restés tels quels quand l’intérieur change', () => {
+    const next = [{ unit: 'boîte', units: 50, smaller: false }, { unit: 'carton', units: 1000, smaller: false }]
+    expect(leftBehind(changedUnits(SHEET.units, next), next).map((u) => u.unit)).toEqual(['carton'])
+  })
+  it('une unité changée depuis son choix ne passe pas', () => {
+    expect(unitIssue({ unit: 'carton', units: 5 }, [{ unit: 'Carton', units: 5 }])).toBeNull()
+    expect(unitIssue({ unit: 'carton', units: 5 }, [{ unit: 'carton', units: 10 }])).toMatch(/a changé/)
+    expect(unitIssue({ unit: 'carton', units: 5 }, [])).toMatch(/a changé/)
+    expect(unitIssue(null, [])).toBeNull()
   })
   it('affiche les quantités comptées, et seulement les comptes ronds', () => {
     expect(countedText(15, 'ramette', 'carton', 5)).toBe('15 ramettes (3 cartons)')

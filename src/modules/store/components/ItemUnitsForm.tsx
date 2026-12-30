@@ -7,7 +7,7 @@ import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput } from '@/modules/purchasing/components/purchasingChecks'
 import { useSaveItemUnits } from '../hooks/useStoreSettings'
 import type { ItemSheet, ItemUnit, UnitRow } from '../types'
-import { changedUnits, checkUnits, draftUnits, sameUnit, unitOptions, unitText, type UnitDraft } from './units'
+import { changedUnits, checkUnits, draftUnits, leftBehind, sameUnit, unitOptions, unitText, withoutDraft, type UnitDraft } from './units'
 
 let counter = 0
 const newDraft = (values: Partial<UnitDraft>): UnitDraft => {
@@ -33,6 +33,7 @@ export function ItemUnitsForm({ sheet, units, onDone }: { sheet: ItemSheet; unit
   const frozen = busy || asked
   const next: ItemUnit[] = drafts.map((d) => ({ unit: d.unit, units: draftUnits(d, drafts) ?? 0, smaller: d.smaller }))
   const changes = changedUnits(before.units, next)
+  const same = leftBehind(changes, next.filter((u) => before.units.some((b) => sameUnit(b.unit, u.unit))))
   const unitChanged = stockUnit !== before.unit_label
   const patch = (key: string, values: Partial<UnitDraft>) => setDrafts((all) => all.map((d) => (d.key === key ? { ...d, ...values } : d)))
   // Le conditionnement d'achat d'un produit médical vient de sa fiche, à la pharmacie.
@@ -60,11 +61,11 @@ export function ItemUnitsForm({ sheet, units, onDone }: { sheet: ItemSheet; unit
     <form noValidate aria-label="Unités de l’article" className="max-w-4xl space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
       <fieldset disabled={frozen} className="min-w-0 space-y-4">
         <div>
-          <SelectField label="Unité de stock : le stock se compte dedans" className="max-w-md" value={stockUnit} disabled={frozen || before.unit_locked} placeholder={null}
+          <SelectField label="Unité de stock (on compte le stock en…)" className="max-w-md" value={stockUnit} disabled={frozen || before.unit_locked} placeholder={null}
             options={unitOptions(units, stockUnit)} onChange={(e) => setStockUnit(e.target.value)} />
           {before.unit_locked && (
             <p className="mt-1 text-xs text-slate-600">
-              {medical ? 'Elle vient de la fiche du produit, à la pharmacie.' : 'Cet article a déjà du stock ou des demandes comptés dans cette unité : elle ne change plus. Pour compter autrement, créez une autre fiche.'}
+              {medical ? 'Elle vient de la fiche du produit, à la pharmacie.' : 'Cet article a déjà du stock, des demandes ou une commande en cours comptés dans cette unité : elle ne change plus. Pour compter autrement, créez une autre fiche.'}
             </p>
           )}
         </div>
@@ -90,12 +91,12 @@ export function ItemUnitsForm({ sheet, units, onDone }: { sheet: ItemSheet; unit
                   <>
                     {pick}{amount}
                     <SelectField label="de" className="w-44" value={d.inside} disabled={locked} placeholder={null}
-                      options={[{ value: '', label: stockUnit }, ...choices(larger.filter((x) => x.key !== d.key))]} onChange={(e) => patch(d.key, { inside: e.target.value })} />
+                      options={[{ value: '', label: stockUnit }, ...drafts.filter((x) => !x.smaller && x.key !== d.key && (x.unit || x.key === d.inside)).map((x) => ({ value: x.key, label: x.unit || '(unité à choisir)' }))]} onChange={(e) => patch(d.key, { inside: e.target.value })} />
                   </>
                 )}
                 <p className="min-w-40 flex-1 pb-2 text-sm font-medium text-slate-900">{units_ && d.unit ? unitText({ unit: d.unit, units: units_, smaller: d.smaller }, stockUnit) : ''}</p>
                 {fixed(d) ? <p className="pb-2 text-xs text-slate-600">réglé sur la fiche du produit</p>
-                  : !frozen && <Button variant="outline" aria-label={`Retirer ${name}`} onClick={() => setDrafts((all) => all.filter((x) => x.key !== d.key))}>Retirer</Button>}
+                  : !frozen && <Button variant="outline" aria-label={`Retirer ${name}`} onClick={() => setDrafts((all) => withoutDraft(all, d.key))}>Retirer</Button>}
               </div>
             )
           })}
@@ -113,8 +114,11 @@ export function ItemUnitsForm({ sheet, units, onDone }: { sheet: ItemSheet; unit
             options={[{ value: '', label: stockUnit }, ...choices(larger)]} onChange={(e) => setBuy(e.target.value)} />
           <SelectField label="On le distribue par" value={kept(issue, larger)} disabled={frozen} placeholder={null}
             options={[{ value: '', label: stockUnit }, ...choices(larger)]} onChange={(e) => setIssue(e.target.value)} />
-          <SelectField label="On le consomme par" value={kept(use, smaller)} disabled={frozen} placeholder={null}
-            options={[{ value: '', label: stockUnit }, ...choices(smaller)]} onChange={(e) => setUse(e.target.value)} />
+          <div>
+            <SelectField label="On le consomme par" value={kept(use, smaller)} disabled={frozen} placeholder={null}
+              options={[{ value: '', label: stockUnit }, ...choices(smaller)]} onChange={(e) => setUse(e.target.value)} />
+            <p className="mt-1 text-xs text-slate-600">Pour information : le magasin ne sort jamais moins d’une unité de stock.</p>
+          </div>
         </div>
       </fieldset>
 
@@ -127,6 +131,10 @@ export function ItemUnitsForm({ sheet, units, onDone }: { sheet: ItemSheet; unit
               <li key={c.before.unit}>{unitText(c.before, before.unit_label)} → <strong>{c.after ? unitText(c.after, stockUnit) : 'retirée'}</strong></li>
             ))}
           </ul>
+          {same.length > 0 && (
+            <p><strong>Ne changent pas : {same.map((u) => unitText(u, stockUnit)).join(', ')}.</strong> Est-ce toujours exact ? Sinon, cliquez sur « Revenir » et corrigez.</p>
+          )}
+          {unitChanged && <p>Le seuil critique et le stock maximum gardent leur nombre : vérifiez-les ensuite sur la fiche de l’article.</p>}
           <TextField label="Pourquoi ce changement" value={reason} maxLength={300} disabled={busy} placeholder="ex. le fournisseur livre des cartons de 12 boîtes" onChange={(e) => setReason(e.target.value)} />
         </div>
       )}

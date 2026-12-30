@@ -38,6 +38,11 @@ create function pg_temp.set_units(p text, p_eq jsonb, p_reason text default null
 returns jsonb language sql as $$
   select public.save_store_item_units(pg_temp.it(p), coalesce(p_unit, (pg_temp.item(p)).unit_label), p_buy, p_issue, p_use, p_eq, p_reason, (pg_temp.item(p)).updated_at)
 $$;
+create function pg_temp.set_product(p_code text, p_pack text, p_units int, p_why text default null) returns void language sql as $$
+  select public.save_pharmacy_product(p.id, p.code, p.name, p.category, p.dispensing_unit, p.form, p.strength, p.inn, p.brand_name, p.medication_id, p.requires_prescription,
+    p.storage_conditions, p_pack, p_units, p.minimum_stock, p.maximum_stock, p.status, p.status_reason, p.updated_at, p.national_product_id, p_why)
+  from public.pharmacy_products p where p.code = p_code
+$$;
 create function pg_temp.enter(p_doc text, p_line jsonb) returns uuid language sql as $$
   select (public.record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(p_line), pg_temp.sup(), p_doc)).id
 $$;
@@ -213,6 +218,43 @@ select throws_ok($$select public.save_store_item(null, 'Tuyau', (pg_temp.cat('AR
 select lives_ok($$select public.save_store_item(null, 'Encre', (pg_temp.cat('INF')).id, 'flacon', 0, null, 'carton', 12)$$, 'article neuf');
 select lives_ok($$select pg_temp.set_units('Encre', '[{"unit":"carton","units":24}]', 'erreur de départ', 'carton', p_unit => 'pièce')$$, 'son unité de stock se corrige');
 select is((select string_agg(stock_unit || units, ',') from public.store_item_units where item_id = pg_temp.it('Encre') and valid_to is null), 'pièce24', 'les équivalences partent de la nouvelle unité');
+select lives_ok($$select pg_temp.set_units('Encre', '[{"unit":"carton","units":24},{"unit":"boîte","units":6},{"unit":"gramme","units":9,"smaller":true}]', null, 'carton', 'boîte', 'gramme')$$, 'distribué par boîte, consommé au gramme');
+select lives_ok($$select pg_temp.set_units('Encre', '[{"unit":"carton","units":24},{"unit":"boîte","units":6},{"unit":"gramme","units":9,"smaller":true}]', 'encore', 'carton', 'boîte', 'gramme', 'flacon')$$, 'l''unité de stock change encore');
+select is((select row(issue_unit, consumption_unit)::text from pg_temp.item('Encre')), '(boîte,gramme)', 'les unités gardées à l''écran restent');
+insert into t select 'DA', (public.submit_purchase_request(pg_temp.fac(), 'GENERAL', 'encre', jsonb_build_array(jsonb_build_object('store_item_id', pg_temp.it('Encre'), 'quantity', 5)))).id;
+select is(public.store_item_sheet(pg_temp.it('Encre')) ->> 'unit_locked', 'true', 'une demande d''achat en cours verrouille l''unité');
+select throws_ok($$select pg_temp.set_units('Encre', '[{"unit":"carton","units":12}]', 'x', 'carton', p_unit => 'pièce')$$, '22023', null, 'elle ne change plus');
+-- Noms et unités désactivées.
+select is((public.save_store_unit(null, 'Bobine')).name::text, 'bobine', 'majuscule retirée');
+select is((public.save_store_unit(null, 'UI')).name::text, 'UI', 'un sigle reste');
+select lives_ok($$select public.set_store_unit_active((pg_temp.unit('bobine')).id, false, 'inutile', (pg_temp.unit('bobine')).updated_at)$$, 'désactivée');
+reset role;
+-- Fiches d'avant : le conditionnement d'achat porte le nom de l'unité.
+update public.pharmacy_products set purchase_unit = 'gélule', units_per_purchase_unit = 10 where code = 'OMEP-20';
+insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit)
+values (pg_temp.org(), 'GENERAL', (pg_temp.cat('BUR')).id, 'Vieille fiche', 'pièce', 'pièce', 1);
+select is((app.store_counted(pg_temp.item('OMEP-20'), '{"unit":"gélule","units_per_unit":10}', 'L')).factor, 10, 'le contenu distingue les deux');
+select is((app.store_counted(pg_temp.item('OMEP-20'), '{"unit":"gélule"}', 'L')).factor, 1, 'sans contenu : l''unité');
+set local role authenticated;
+select lives_ok($$select public.save_store_item(pg_temp.it('Vieille fiche'), 'Vieille fiche', (pg_temp.cat('BUR')).id, 'pièce', 3, null, 'pièce', 1, p_expected_updated_at => (pg_temp.item('Vieille fiche')).updated_at)$$, 'une fiche d''avant se modifie encore');
+
+-- Fiche du produit, à la pharmacie --------------------------------------------------------------------
+select pg_temp.login('1015');
+select lives_ok($$select pg_temp.set_product('GENTA-80', 'boîte', 10)$$, 'premier conditionnement : pas de motif');
+select throws_ok($$select pg_temp.set_product('GENTA-80', 'boîte', 50)$$, '22023', 'Le conditionnement d''achat change : indiquez pourquoi.', 'son contenu change : motif');
+select throws_ok($$select pg_temp.set_product('GENTA-80', 'ampoule', 50, 'x')$$, '22023', null, 'pas le nom de l''unité');
+select throws_ok($$select pg_temp.set_product('GENTA-80', 'bobine', 50, 'x')$$, '22023', null, 'ni une unité désactivée');
+select lives_ok($$select pg_temp.set_units('GENTA-80', '[{"unit":"boîte","units":10},{"unit":"millilitre","units":2,"smaller":true}]', null, 'boîte', null, 'millilitre')$$, 'consommé au millilitre');
+select lives_ok($$select pg_temp.set_product('GENTA-80', 'boîte', 50, 'nouveau fournisseur')$$, 'changé avec son motif');
+select ok(exists (select 1 from public.store_settings_history(pg_temp.fac(), 'UNITS', 'Gentamicine') where reason = 'nouveau fournisseur'), 'le pharmacien lit l''historique de ses unités, avec le motif');
+select is((select count(*)::int from public.store_settings_history(pg_temp.fac()) where section not in ('UNITS', 'CATEGORIES')), 0, 'pas les autres rubriques');
+select throws_ok($$select * from public.store_settings_history(pg_temp.fac(), 'LOCATIONS')$$, '42501', null, 'même demandées par leur nom');
+select lives_ok($$select pg_temp.set_product('GENTA-80', 'millilitre', 20, 'essai')$$, 'l''unité de consommation devient un conditionnement');
+select is((pg_temp.item('GENTA-80')).consumption_unit, null, 'elle ne sert plus à consommer');
+select pg_temp.login('1005');
+select throws_ok($$select pg_temp.set_units('Encre', '[]', 'x')$$, '42501', null, 'l''accueil ne règle rien');
+select throws_ok($$select * from public.store_settings_history(pg_temp.fac(), 'UNITS')$$, '42501', null, 'ni ne lit l''historique');
+select pg_temp.login('1022');
 
 -- Historique --------------------------------------------------------------------------------------
 select is((select row(action, changes -> 0 ->> 'before', changes -> 0 ->> 'after', reason)::text from public.store_settings_history(pg_temp.fac(), 'UNITS', 'Gants jetables')

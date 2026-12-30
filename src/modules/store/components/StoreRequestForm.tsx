@@ -11,21 +11,18 @@ import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { fold, numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { useAvailability, usePharmacyNeeds, useServices, useSubmitRequest } from '../hooks/useStore'
-import type { AvailabilityRow, Counted, Destination, PharmacyNeed, Priority } from '../types'
+import type { AvailabilityRow, Destination, PharmacyNeed, Priority } from '../types'
 import { categoryOptions, inCategory } from './storeDisplay'
 import { UnitSelect } from './UnitSelect'
-import { countedOf, countedText } from './units'
+import { countedText, issueUnits, unitIssue } from './units'
 import { requestLineIssue, type RequestLineDraft } from './storeChecks'
 
 let counter = 0
 function newLine(values: Partial<RequestLineDraft> = {}): RequestLineDraft {
   counter += 1
-  return { key: `m${counter}`, itemId: '', free: false, description: '', unitLabel: '', unit: '', quantity: '', note: '', ...values }
+  return { key: `m${counter}`, itemId: '', free: false, description: '', unitLabel: '', counted: null, quantity: '', note: '', ...values }
 }
 const isBlank = (l: RequestLineDraft) => !l.itemId && !l.description.trim() && !l.quantity.trim() && !l.note.trim()
-
-/** Unité de distribution de l'article, s'il se remet autrement qu'à l'unité. */
-const issueUnits = (i: AvailabilityRow | undefined): Counted[] => (i?.issue_unit && i.units_per_issue_unit > 1 ? [{ unit: i.issue_unit, units: i.units_per_issue_unit }] : [])
 
 function LineFields({ line, items, allowFree, onChange }: {
   line: RequestLineDraft
@@ -39,7 +36,7 @@ function LineFields({ line, items, allowFree, onChange }: {
   const q = fold(search.trim())
   const options = items.filter((i) => i.item_id === line.itemId || ((!q || fold(i.name).includes(q)) && inCategory(i, category)))
   const units = line.free ? [] : issueUnits(item)
-  const counted = countedOf(units, line.unit)
+  const counted = line.counted
   const wanted = (parseWhole(line.quantity) ?? 0) * (counted?.units ?? 1)
   return (
     <div className="space-y-2">
@@ -55,8 +52,8 @@ function LineFields({ line, items, allowFree, onChange }: {
             <TextField label="Chercher" className="sm:col-span-1" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
             <SelectField label="Catégorie" className="sm:col-span-2" value={category} placeholder="Toutes" options={categoryOptions(items)} onChange={(e) => setCategory(e.target.value)} />
             <SelectField label="Article" className="sm:col-span-3" value={line.itemId} placeholder={options.length === 0 ? '— aucun article trouvé —' : '— choisir —'}
-              options={options.map((i) => ({ value: i.item_id, label: i.name }))} onChange={(e) => onChange({ itemId: e.target.value, unit: issueUnits(items.find((i) => i.item_id === e.target.value))[0]?.unit ?? '', quantity: '' })} />
-            {item && <UnitSelect className="sm:col-span-2" units={units} stockUnit={item.unit_label} value={counted?.unit ?? ''} onChange={(unit) => onChange({ unit })} />}
+              options={options.map((i) => ({ value: i.item_id, label: i.name }))} onChange={(e) => onChange({ itemId: e.target.value, counted: issueUnits(items.find((i) => i.item_id === e.target.value))[0] ?? null, quantity: '' })} />
+            {item && <UnitSelect className="sm:col-span-2" units={units} stockUnit={item.unit_label} value={counted} onChange={(next) => onChange({ counted: next })} />}
           </>
         )}
         <TextField label={`Quantité${item && !line.free ? ` (${counted?.unit ?? item.unit_label})` : ''}`} className={line.free ? 'sm:col-span-1' : 'sm:col-span-2'} inputMode="numeric" value={line.quantity}
@@ -73,7 +70,7 @@ function LineFields({ line, items, allowFree, onChange }: {
       )}
       {allowFree && (
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={line.free} onChange={(e) => onChange({ free: e.target.checked, itemId: '', unit: '', description: e.target.checked ? search : '' })} />
+          <input type="checkbox" checked={line.free} onChange={(e) => onChange({ free: e.target.checked, itemId: '', counted: null, description: e.target.checked ? search : '' })} />
           L’article n’est pas dans la liste
         </label>
       )}
@@ -119,7 +116,7 @@ export function StoreRequestForm({ destination }: { destination: Destination }) 
   const list = items.data ?? []
   const busy = submit.isPending
   const suggested = (needs.data ?? []).filter((n) => n.suggested_quantity > 0 && list.some((i) => i.item_id === n.item_id) && !lines.some((l) => l.itemId === n.item_id))
-  const issueOf = (l: RequestLineDraft) => requestLineIssue(l, lines.filter((x) => x.key !== l.key), list)
+  const issueOf = (l: RequestLineDraft) => requestLineIssue(l, lines.filter((x) => x.key !== l.key), list) ?? unitIssue(l.counted, issueUnits(list.find((i) => i.item_id === l.itemId)))
 
   function edited() {
     // Après un refus de la base, une saisie modifiée repart avec un nouvel identifiant.
@@ -144,7 +141,7 @@ export function StoreRequestForm({ destination }: { destination: Destination }) 
       facilityId, destination, serviceId: pharmacy ? null : serviceId, priority, reason, requestId,
       lines: kept.map((l) => ({
         itemId: l.free ? null : l.itemId, description: l.description, unitLabel: l.unitLabel, quantity: parseWhole(l.quantity) ?? 0, note: l.note,
-        counted: l.free ? null : countedOf(issueUnits(list.find((i) => i.item_id === l.itemId)), l.unit),
+        counted: l.counted,
       })),
     }).then((r) => navigate(`/magasin/demandes/${r.id}`, { replace: true }), () => { inFlight.current = false })
   }
@@ -168,7 +165,11 @@ export function StoreRequestForm({ destination }: { destination: Destination }) 
       {!busy && (
         <PharmacySuggestions needs={suggested} onAdd={() => {
           edited()
-          setLines((all) => [...all.filter((l) => !isBlank(l)), ...suggested.map((n) => newLine({ itemId: n.item_id, quantity: String(n.suggested_quantity) }))].slice(0, 50))
+          setLines((all) => [...all.filter((l) => !isBlank(l)), ...suggested.map((n) => {
+            // Dans l'unité de distribution, arrondi au conditionnement supérieur.
+            const pack = issueUnits(list.find((i) => i.item_id === n.item_id))[0] ?? null
+            return newLine({ itemId: n.item_id, counted: pack, quantity: String(Math.ceil(n.suggested_quantity / (pack?.units ?? 1))) })
+          })].slice(0, 50))
         }} />
       )}
       {needs.isError && <p className="text-xs text-slate-600">Les produits sous leur stock minimum n’ont pas pu être lus : ajoutez-les à la main.</p>}
@@ -177,7 +178,7 @@ export function StoreRequestForm({ destination }: { destination: Destination }) 
           confirmLabel="Ajouter à la demande" problemOf={issueOf}
           summaryOf={(l) => {
             const item = list.find((i) => i.item_id === l.itemId)
-            const counted = l.free ? null : countedOf(issueUnits(item), l.unit)
+            const counted = l.counted
             return {
               title: l.free ? (l.description.trim() || 'Article à préciser') : (item?.name ?? 'Article à choisir'),
               details: [countedText((parseWhole(l.quantity) ?? 0) * (counted?.units ?? 1), l.free ? (l.unitLabel.trim() || 'pièce') : (item?.unit_label ?? 'unité'), counted?.unit, counted?.units), l.free && 'pas tenu au magasin', l.note.trim()].filter(Boolean).join(', '),

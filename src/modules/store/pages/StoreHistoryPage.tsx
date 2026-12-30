@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
@@ -22,6 +22,9 @@ function actionOf(r: HistoryRow): string {
 /** Qui a changé un réglage du magasin, quand, quoi, avant, après et pourquoi. */
 export function StoreHistoryPage() {
   const { user } = useAuth()
+  const storekeeper = useCan('store.manage_settings')
+  // Le pharmacien lit les rubriques qu'il règle.
+  const sections = Object.entries(HISTORY_SECTIONS).filter(([key]) => storekeeper || key === 'UNITS' || key === 'CATEGORIES')
   const [today] = useState(() => todayIso())
   const [filter, setFilter] = useState({ section: '', search: '', from: addDays(today, -90), to: today })
   const [applied, setApplied] = useState(filter)
@@ -35,7 +38,7 @@ export function StoreHistoryPage() {
   return (
     <SettingsPage title="historique des réglages">
       <form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={submit}>
-        <SelectField label="Rubrique" className="w-52" value={filter.section} placeholder="Toutes" options={Object.entries(HISTORY_SECTIONS).map(([value, label]) => ({ value, label }))} onChange={(e) => set({ section: e.target.value })} />
+        <SelectField label="Rubrique" className="w-52" value={filter.section} placeholder="Toutes" options={sections.map(([value, label]) => ({ value, label }))} onChange={(e) => set({ section: e.target.value })} />
         <TextField label="Du" type="date" required value={filter.from} max={filter.to} onChange={(e) => set({ from: e.target.value })} />
         <TextField label="Au" type="date" required value={filter.to} min={filter.from} max={today} onChange={(e) => set({ to: e.target.value })} />
         <TextField label="Rechercher" className="min-w-60 flex-1" value={filter.search} maxLength={100} placeholder="code, nom, ou personne" onChange={(e) => set({ search: e.target.value })} />

@@ -102,7 +102,7 @@ function Detail({ detail }: { detail: RequestDetail }) {
       </dl>
       {r.ended_at && <p role="status" className="text-sm">Terminée le {formatDayTime(r.ended_at)} par {r.ended_by_name ?? '—'} : {r.end_reason}</p>}
 
-      {canReceive && transit.map((h) => <TransferForm key={h.id} handover={h} />)}
+      {canReceive && transit.map((h) => <TransferForm key={h.id} handover={h} items={items} />)}
 
       <table className="w-full max-w-5xl text-left text-sm">
         <thead><tr className="border-b border-slate-200 text-slate-600">

@@ -137,8 +137,8 @@ beforeEach(() => {
   service.decideRequest.mockResolvedValue(request())
   service.listServices.mockResolvedValue([{ id: 's1', name: 'Accueil' }])
   service.listHealthProducts.mockResolvedValue([
-    { id: 'p-para', name: 'Paracétamol 500 mg', code: 'PARA-500', dispensing_unit: 'comprimé', purchase_unit: 'boîte', units_per_purchase_unit: 100 },
-    { id: 'p-sro', name: 'Sels de réhydratation', code: 'SRO', dispensing_unit: 'sachet', purchase_unit: null, units_per_purchase_unit: 1 },
+    { id: 'p-para', name: 'Paracétamol 500 mg', code: 'PARA-500', category: 'MEDICATION', dispensing_unit: 'comprimé', purchase_unit: 'boîte', units_per_purchase_unit: 100 },
+    { id: 'p-sro', name: 'Sels de réhydratation', code: 'SRO', category: 'MEDICATION', dispensing_unit: 'sachet', purchase_unit: null, units_per_purchase_unit: 1 },
   ])
   service.listStoreNeeds.mockResolvedValue([])
   service.listLastPrices.mockResolvedValue([])

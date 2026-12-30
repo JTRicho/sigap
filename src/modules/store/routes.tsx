@@ -40,7 +40,7 @@ export const storeRoutes: RouteObject = {
     { path: 'parametres', element: settings(<StoreSettingsPage />) },
     { path: 'parametres/emplacements', element: settings(<StoreLocationsPage />) },
     { path: 'parametres/etiquettes', element: settings(<StoreLocationLabelsPage />) },
-    { path: 'parametres/historique', element: settings(<StoreHistoryPage />) },
+    { path: 'parametres/historique', element: lists(<StoreHistoryPage />) },
     { path: 'parametres/unites', element: lists(<StoreUnitsPage />) },
     { path: 'parametres/unites/:itemId', element: lists(<StoreItemUnitsPage />) },
     { path: 'parametres/categories', element: lists(<StoreCategoriesPage />) },

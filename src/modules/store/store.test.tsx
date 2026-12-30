@@ -141,7 +141,7 @@ describe('contrôles', () => {
     expect(toRestock(stock({ quantity_available: 50 }))).toBe(0)
   })
   it('un produit médical entre avec son lot et une péremption à venir', () => {
-    const l: ReceiptLineDraft = { key: 'a', itemId: 'i-gan', batchNumber: '', expiry: '', quantity: '5', unit: '', cost: '' }
+    const l: ReceiptLineDraft = { key: 'a', itemId: 'i-gan', batchNumber: '', expiry: '', quantity: '5', counted: null, cost: '' }
     expect(receiptLineIssue(l, [GANTS], '2026-12-28')).toMatch(/lot/)
     expect(receiptLineIssue({ ...l, batchNumber: 'A', expiry: '11/2026' }, [GANTS], '2026-12-28')).toMatch(/périmé/)
     expect(receiptLineIssue({ ...l, batchNumber: 'A', expiry: '12/2026' }, [GANTS], '2026-12-28')).toBeNull()
@@ -167,7 +167,7 @@ describe('contrôles', () => {
     expect(check({ ...l, batchNumber: '', expiry: '' }, [], { ...gants, store_item_id: null })).toBeNull()
   })
   it('un article se demande une fois, ou se décrit', () => {
-    const l: RequestLineDraft = { key: 'a', itemId: 'i-pap', free: false, description: '', unitLabel: '', unit: '', quantity: '2', note: '' }
+    const l: RequestLineDraft = { key: 'a', itemId: 'i-pap', free: false, description: '', unitLabel: '', counted: null, quantity: '2', note: '' }
     expect(requestLineIssue(l, [], AVAILABLE)).toBeNull()
     expect(requestLineIssue(l, [{ ...l, key: 'b' }], AVAILABLE)).toMatch(/déjà/)
     expect(requestLineIssue({ ...l, free: true }, [], AVAILABLE)).toMatch(/écrivez/)
@@ -330,6 +330,17 @@ describe('magasinier', () => {
     await waitFor(() => expect(service.serveRequest).toHaveBeenCalled())
     expect(service.serveRequest.mock.calls[0][0].items).toEqual([{ requestItemId: 'ri1', quantity: 10 }])
   })
+  it('une boîte qui a changé de contenu depuis la demande se choisit avec son contenu', async () => {
+    loginAs(MAGASINIER)
+    service.getRequest.mockResolvedValue(detail({ items: [item({ quantity_requested: 15, asked_unit: 'carton', asked_factor: 5 })] }))
+    service.getAvailability.mockResolvedValue([{ ...AVAILABLE[0], quantity_available: 40, issue_unit: 'carton', units_per_issue_unit: 3 }])
+    renderAt('/magasin/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Remettre au service' })
+    expect(within(form).getByLabelText('Papier A4 (ramette)')).toHaveValue('15')
+    await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'cartons (3 ramettes)')
+    expect(within(form).getByLabelText('Papier A4 (carton)')).toHaveValue('5')
+    expect(within(form).getByRole('option', { name: 'cartons (5 ramettes)' })).toBeInTheDocument()
+  })
   it('filtre le stock par catégorie', async () => {
     loginAs(MAGASINIER)
     service.getStock.mockResolvedValue([stock({ subcategory: 'Papeterie' }), SAVON, GANTS])
@@ -361,6 +372,9 @@ describe('magasinier', () => {
     renderAt('/magasin/demandes/r1')
     await userEvent.click(await screen.findByRole('button', { name: 'Rattacher à une fiche…' }))
     await userEvent.selectOptions(screen.getByLabelText('Fiche de l’article'), 'i-sav')
+    // Demandé en pièces, tenu en bidons : la quantité se retape.
+    expect(screen.getByLabelText('Quantité demandée (bidon)')).toHaveValue('')
+    await userEvent.type(screen.getByLabelText('Quantité demandée (bidon)'), '2')
     await userEvent.click(screen.getByRole('button', { name: 'Rattacher' }))
     await waitFor(() => expect(service.linkRequestItem.mock.calls[0][0]).toEqual({ requestItemId: 'ri1', itemId: 'i-sav', quantity: 2 }))
   })
@@ -420,6 +434,28 @@ describe('magasinier', () => {
       kind: 'DELIVERY', supplierId: 'sup-pap', invoiceNumber: 'F-1',
       lines: [{ itemId: 'i-pap', batchNumber: null, expiryDate: null, quantity: 4, counted: { unit: 'carton', units: 5 }, cost: 12500 }],
     })
+  })
+
+  it('un carton changé pendant la saisie bloque l’envoi au lieu de devenir des ramettes', async () => {
+    loginAs(MAGASINIER)
+    service.recordReceipt.mockRejectedValue(new ServiceError('Le contenu a changé.', '22023'))
+    renderAt('/magasin/entrees/nouvelle')
+    const form = await screen.findByRole('form', { name: 'Nouvelle entrée' })
+    await userEvent.selectOptions(within(form).getByLabelText('Fournisseur'), 'sup-pap')
+    await userEvent.type(within(form).getByLabelText('N° de facture'), 'F-1')
+    await userEvent.selectOptions(within(form).getByLabelText('Article'), 'i-pap')
+    await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'carton')
+    await userEvent.type(within(form).getByLabelText('Quantité (en cartons)'), '3')
+    // Après le refus, le stock est relu : le carton contient maintenant 10 ramettes.
+    service.getStock.mockResolvedValue([stock({ units: [{ unit: 'carton', units: 10, smaller: false }] }), SAVON, GANTS])
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer l’entrée' }))
+    expect((await within(form).findAllByText(/a changé pour cet article/)).length).toBeGreaterThan(0)
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer l’entrée' }))
+    expect(service.recordReceipt).toHaveBeenCalledTimes(1)
+    await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'cartons (10 ramettes)')
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer l’entrée' }))
+    await waitFor(() => expect(service.recordReceipt).toHaveBeenCalledTimes(2))
+    expect(service.recordReceipt.mock.calls[1][0].lines[0]).toMatchObject({ quantity: 3, counted: { unit: 'carton', units: 10 } })
   })
 })
 
@@ -490,7 +526,7 @@ describe('demandeurs', () => {
     const form = await screen.findByRole('form', { name: 'Contrôler l’envoi BSM-2026-000001' })
     await userEvent.click(within(form).getByRole('button', { name: 'Confirmer la réception' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('quantité acceptée')
-    await userEvent.type(within(form).getByLabelText('Quantité acceptée'), '90')
+    await userEvent.type(within(form).getByLabelText(/^Quantité acceptée/), '90')
     await userEvent.selectOptions(within(form).getByLabelText('Le reste est'), 'DAMAGED')
     await userEvent.type(within(form).getByLabelText('Explication'), 'Boîte écrasée')
     await userEvent.dblClick(within(form).getByRole('button', { name: 'Confirmer la réception' }))

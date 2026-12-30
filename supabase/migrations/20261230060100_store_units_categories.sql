@@ -220,7 +220,9 @@ begin
     end if;
     factor := p_item.units_per_purchase_unit;
     unit := p_item.purchase_unit;
-  elsif v_name is not null and app.normalize_text(v_name) <> app.normalize_text(p_item.unit_label) then
+  -- Fiches d'avant : un conditionnement peut porter le nom de l'unité (« 1 seringue = 10 seringues ») ; son contenu le distingue.
+  elsif v_name is not null and (app.normalize_text(v_name) <> app.normalize_text(p_item.unit_label)
+                                or coalesce(p_line -> 'units_per_unit', '1'::jsonb) not in ('1'::jsonb, 'null'::jsonb)) then
     select u.unit_label, u.units into unit, factor from public.store_item_units u
     where u.item_id = p_item.id and u.valid_to is null and not u.smaller and app.normalize_text(u.unit_label) = app.normalize_text(v_name);
     if unit is null then
@@ -232,6 +234,20 @@ begin
       using errcode = '22023';
   end if;
 end;
+$$;
+
+-- Demande d'achat ou commande en cours : la livraison attendue est comptée dans l'unité de l'article.
+create or replace function app.store_item_on_order(p_item_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.purchase_request_items i join public.purchase_requests r on r.id = i.purchase_request_id
+                 where i.store_item_id = p_item_id and r.status not in ('REFUSED', 'CANCELLED', 'CLOSED'))
+      or exists (select 1 from public.purchase_order_items i join public.purchase_orders o on o.id = i.purchase_order_id
+                 where i.store_item_id = p_item_id and o.status not in ('REFUSED', 'CANCELLED', 'CLOSED'));
 $$;
 
 create or replace function app.guard_store()
@@ -285,8 +301,9 @@ begin
     -- Une fiche déjà utilisée garde son unité : le stock et les demandes sont comptés dedans.
     if new.unit_label <> old.unit_label
        and (exists (select 1 from public.store_lots l where l.item_id = old.id)
-            or exists (select 1 from public.store_request_items i where i.item_id = old.id)) then
-      raise exception '« % » a déjà des mouvements ou des demandes au magasin : son unité ne change plus. Retirez cet article et créez-en un autre.', old.name
+            or exists (select 1 from public.store_request_items i where i.item_id = old.id)
+            or app.store_item_on_order(old.id)) then
+      raise exception '« % » a déjà des mouvements, des demandes ou une commande en cours : son unité ne change plus. Retirez cet article et créez-en un autre.', old.name
         using errcode = '22023';
     end if;
   elsif tg_table_name = 'store_units' then
@@ -405,11 +422,13 @@ begin
       new.category_id := v_root;
     end if;
   end if;
-  if tg_op = 'UPDATE' and app.normalize_text(new.unit_label) <> app.normalize_text(old.unit_label) then
-    -- Les autres unités étaient définies par rapport à l'ancienne ; seules celles données avec la nouvelle restent.
+  if tg_op = 'UPDATE' and new.kind = 'MEDICAL' and app.normalize_text(new.unit_label) <> app.normalize_text(old.unit_label) then
+    -- La fiche du produit ne dit rien des autres unités : elles étaient définies par rapport à l'ancienne.
     if new.issue_unit is not distinct from old.issue_unit then new.issue_unit := null; end if;
     if new.consumption_unit is not distinct from old.consumption_unit then new.consumption_unit := null; end if;
   end if;
+  -- Devenue le conditionnement d'achat (fiche du produit), une unité n'est plus une fraction de l'unité de stock.
+  if app.normalize_text(new.consumption_unit) = app.normalize_text(new.purchase_unit) then new.consumption_unit := null; end if;
   return new;
 end;
 $$;
@@ -423,6 +442,12 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- Une unité désactivée ne se choisit plus ; une fiche qui l'avait la garde.
+  if exists (select 1 from public.store_units u join unnest(array[new.unit_label, new.purchase_unit]) n on app.normalize_text(n) = app.normalize_text(u.name)
+             where u.organization_id = new.organization_id and not u.is_active
+               and (tg_op = 'INSERT' or app.normalize_text(u.name) not in (app.normalize_text(old.unit_label), app.normalize_text(old.purchase_unit)))) then
+    raise exception 'Cette unité est désactivée. Choisissez-en une autre, ou remettez-la en service dans « Unités et conditionnements ».' using errcode = '22023';
+  end if;
   -- Une unité écrite par le pharmacien sur la fiche d'un produit s'ajoute à la liste.
   insert into public.store_units (organization_id, name)
   select new.organization_id, n from unnest(array[new.unit_label, new.purchase_unit]) n where n is not null
@@ -525,6 +550,10 @@ declare
 begin
   if v_name is null then
     raise exception 'Donnez un nom à cette unité (boîte, carton, flacon…).' using errcode = '22023';
+  end if;
+  -- « Carton » devient « carton » ; un sigle (UI, mL) reste tel quel.
+  if v_name ~ '^[[:upper:]][[:lower:]]' then
+    v_name := lower(left(v_name, 1)) || substr(v_name, 2);
   end if;
   if p_id is null then
     insert into public.store_units (organization_id, name, description) values (v_org, v_name, v_desc) returning * into v_row;
@@ -677,6 +706,7 @@ declare
   v_reason text := app.optional_text(p_reason, 300, 'Motif');
   v_row    public.store_categories;
 begin
+  perform app.check_store_list_right();
   select c.* into v_row from public.store_categories c where c.id = p_id and c.organization_id = app.current_organization_id();
   if v_row.id is null then
     raise exception 'Cette catégorie est introuvable.' using errcode = 'P0002';
@@ -738,7 +768,7 @@ begin
     'can_edit', app.has_permission(case v_row.kind when 'MEDICAL' then 'pharmacy.manage_catalog' else 'store.manage_settings' end),
     -- L'unité de stock ne change que tant que rien n'est compté dedans ; celle d'un produit médical, sur sa fiche.
     'unit_locked', v_row.kind = 'MEDICAL' or exists (select 1 from public.store_lots l where l.item_id = v_row.id)
-                   or exists (select 1 from public.store_request_items r where r.item_id = v_row.id),
+                   or exists (select 1 from public.store_request_items r where r.item_id = v_row.id) or app.store_item_on_order(v_row.id),
     'units', app.store_units_json(v_row.id),
     'past', (select coalesce(jsonb_agg(jsonb_build_object('text', app.store_unit_text(to_jsonb(u)) -> 'equivalence', 'from', u.valid_from, 'to', u.valid_to) order by u.valid_to desc, u.unit_label), '[]'::jsonb)
              from public.store_item_units u where u.item_id = v_row.id and u.valid_to is not null));
@@ -777,6 +807,7 @@ declare
   v_known   public.store_item_units;
   v_rec     record;
 begin
+  perform app.check_store_list_right();
   select i.* into v_row from public.store_items i where i.id = p_item_id and i.organization_id = app.current_organization_id() for update;
   if v_row.id is null then
     raise exception 'Cet article est introuvable.' using errcode = 'P0002';
@@ -870,6 +901,7 @@ as $$
 declare
   v_row public.store_items;
 begin
+  perform app.check_store_list_right();
   select i.* into v_row from public.store_items i where i.id = p_item_id and i.organization_id = app.current_organization_id() for update;
   if v_row.id is null then
     raise exception 'Cet article est introuvable.' using errcode = 'P0002';
@@ -932,10 +964,10 @@ begin
   if p_status = 'WITHDRAWN' and v_reason is null then
     raise exception 'Indiquez pourquoi cet article est retiré.' using errcode = '22023';
   end if;
-  if app.normalize_text(v_pack) = app.normalize_text(v_unit) then
-    raise exception 'Le conditionnement d''achat est un autre emballage que l''unité de l''article ; laissez-le vide si l''article s''achète à l''unité.' using errcode = '22023';
-  end if;
   if p_id is null then
+    if app.normalize_text(v_pack) = app.normalize_text(v_unit) then
+      raise exception 'Le conditionnement d''achat est un autre emballage que l''unité de l''article ; laissez-le vide si l''article s''achète à l''unité.' using errcode = '22023';
+    end if;
     perform app.check_store_item_category(v_org, 'GENERAL', p_category_id, null);
     v_unit := app.store_unit_name(v_org, v_unit, null);
     v_pack := app.store_unit_name(v_org, v_pack, null);
@@ -975,6 +1007,170 @@ $$;
 comment on function public.save_store_item is
   'Crée ou modifie la fiche d''une fourniture du magasin (store.manage_catalog). Ses unités, une fois la fiche créée, se changent par save_store_item_units.';
 
+-- -----------------------------------------------------------------------------
+-- save_pharmacy_product : identique, plus la raison d'un changement de conditionnement (un paramètre de plus, donc
+-- l'ancienne version est supprimée), et un conditionnement qui ne porte pas le nom de l'unité.
+-- -----------------------------------------------------------------------------
+drop function public.save_pharmacy_product(uuid, text, text, text, text, text, text, text, text, uuid, boolean, text, text, integer,
+                                  integer, integer, text, text, timestamptz, uuid);
+create function public.save_pharmacy_product(
+  p_id                      uuid,
+  p_code                    text,
+  p_name                    text,
+  p_category                text,
+  p_dispensing_unit         text,
+  p_form                    text    default null,
+  p_strength                text    default null,
+  p_inn                     text    default null,
+  p_brand_name              text    default null,
+  p_medication_id           uuid    default null,
+  p_requires_prescription   boolean default null,
+  p_storage_conditions      text    default null,
+  p_purchase_unit           text    default null,
+  p_units_per_purchase_unit integer default 1,
+  p_minimum_stock           integer default 0,
+  p_maximum_stock           integer default null,
+  p_status                  text    default 'ACTIVE',
+  p_status_reason           text    default null,
+  p_expected_updated_at     timestamptz default null,
+  p_national_product_id     uuid    default null,
+  p_change_reason           text    default null
+)
+returns public.pharmacy_products
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org      uuid := app.check_pharmacy_catalog_right();
+  v_row      public.pharmacy_products;
+  v_code     text := upper(app.clean_text(p_code));
+  v_name     text := app.clean_text(p_name);
+  v_unit     text := app.clean_text(p_dispensing_unit);
+  v_form     text := app.optional_text(p_form, 50, 'Forme');
+  v_strength text := app.optional_text(p_strength, 50, 'Dosage');
+  v_inn      text := app.optional_text(p_inn, 150, 'DCI');
+  v_brand    text := app.optional_text(p_brand_name, 100, 'Nom commercial');
+  v_storage  text := app.optional_text(p_storage_conditions, 200, 'Conditions de conservation');
+  v_purchase text := app.optional_text(p_purchase_unit, 30, 'Conditionnement d''achat');
+  v_reason   text := app.optional_text(p_status_reason, 300, 'Motif');
+  v_status   text := coalesce(p_status, 'ACTIVE');
+  v_rx       boolean;
+  v_change   text := app.optional_text(p_change_reason, 300, 'Raison du changement');
+begin
+  if v_code is null or v_code !~ '^[A-Z][A-Z0-9_-]*$' or length(v_code) > 30 then
+    raise exception 'Code : commence par une lettre ; lettres majuscules, chiffres, tiret ou tiret bas (30 caractères au plus).'
+      using errcode = '22023';
+  end if;
+  if v_name is null or length(v_name) > 150 then
+    raise exception 'Désignation : obligatoire, 150 caractères au plus.' using errcode = '22023';
+  end if;
+  if p_category is null
+     or p_category not in ('MEDICATION', 'MEDICAL_DEVICE', 'CONSUMABLE', 'REAGENT', 'LAB_PRODUCT', 'OTHER') then
+    raise exception 'Catégorie : médicament, dispositif médical, consommable médical, réactif, produit de laboratoire ou autre.'
+      using errcode = '22023';
+  end if;
+  if v_unit is null or length(v_unit) > 30 then
+    raise exception 'Unité de délivrance : obligatoire (comprimé, ampoule, flacon…), 30 caractères au plus.'
+      using errcode = '22023';
+  end if;
+  if p_units_per_purchase_unit is null or p_units_per_purchase_unit not between 1 and 100000 then
+    raise exception 'Nombre d''unités par conditionnement d''achat : entre 1 et 100 000.' using errcode = '22023';
+  end if;
+  if p_units_per_purchase_unit > 1 and v_purchase is null then
+    raise exception 'Précisez le conditionnement d''achat (boîte, carton…).' using errcode = '22023';
+  end if;
+  if p_units_per_purchase_unit > 1 and app.normalize_text(v_purchase) = app.normalize_text(v_unit) then
+    raise exception 'Le conditionnement d''achat porte le même nom que l''unité de délivrance : donnez-lui un autre nom (boîte, carton…).' using errcode = '22023';
+  end if;
+  if p_minimum_stock is null or p_minimum_stock not between 0 and 1000000 then
+    raise exception 'Stock minimum : entre 0 et 1 000 000.' using errcode = '22023';
+  end if;
+  if p_maximum_stock is not null and (p_maximum_stock not between 1 and 1000000 or p_maximum_stock < p_minimum_stock) then
+    raise exception 'Stock maximum : au moins égal au stock minimum (1 000 000 au plus).' using errcode = '22023';
+  end if;
+  if v_status not in ('ACTIVE', 'SUSPENDED', 'WITHDRAWN') then
+    raise exception 'Statut : actif, suspendu ou retiré.' using errcode = '22023';
+  end if;
+  if v_status <> 'ACTIVE' and v_reason is null then
+    raise exception 'Indiquez pourquoi ce produit est suspendu ou retiré.' using errcode = '22023';
+  end if;
+  if v_status = 'ACTIVE' then
+    v_reason := null;
+  end if;
+  if p_medication_id is not null and p_category <> 'MEDICATION' then
+    raise exception 'Seul un médicament se relie au référentiel des médicaments.' using errcode = '22023';
+  end if;
+  if p_medication_id is not null then
+    select m.requires_prescription into v_rx from public.medications m
+    where m.id = p_medication_id and m.organization_id = v_org;
+    if not found then
+      raise exception 'Ce médicament du référentiel est introuvable.' using errcode = '22023';
+    end if;
+  end if;
+
+  if p_national_product_id is not null
+     and not exists (select 1 from public.national_products n
+                     where n.id = p_national_product_id and n.organization_id = v_org) then
+    raise exception 'Ce produit du répertoire national est introuvable.' using errcode = '22023';
+  end if;
+
+  if p_id is null then
+    insert into public.pharmacy_products (organization_id, code, name, category, inn, brand_name, form, strength,
+                                          dispensing_unit, purchase_unit, units_per_purchase_unit, medication_id,
+                                          requires_prescription, storage_conditions, minimum_stock, maximum_stock,
+                                          status, status_reason, national_product_id)
+    values (v_org, v_code, v_name, p_category, v_inn, v_brand, v_form, v_strength, v_unit, v_purchase,
+            p_units_per_purchase_unit, p_medication_id, coalesce(p_requires_prescription, v_rx, false), v_storage,
+            p_minimum_stock, p_maximum_stock, v_status, v_reason, p_national_product_id)
+    returning * into v_row;
+  else
+    select p.* into v_row from public.pharmacy_products p where p.id = p_id and p.organization_id = v_org for update;
+    if not found then
+      raise exception 'Ce produit est introuvable.' using errcode = 'P0002';
+    end if;
+    if p_expected_updated_at is null or v_row.updated_at <> p_expected_updated_at then
+      raise exception 'Ce produit a été modifié entre-temps. Rechargez-le.' using errcode = '40001';
+    end if;
+    if exists (select 1 from public.pharmacy_batches b where b.product_id = p_id)
+       and (p_category <> v_row.category or v_unit <> v_row.dispensing_unit
+            or v_form is distinct from v_row.form or v_strength is distinct from v_row.strength
+            or p_medication_id is distinct from v_row.medication_id) then
+      raise exception 'Ce produit a déjà du stock : sa catégorie, sa forme, son dosage, son unité (%) et son médicament ne changent plus (créez un autre produit).',
+        v_row.dispensing_unit using errcode = '22023';
+    end if;
+    -- Ce que contient le conditionnement change : comme au magasin, on dit pourquoi.
+    if v_change is null and v_row.purchase_unit is not null
+       and (coalesce(app.normalize_text(v_purchase), ''), p_units_per_purchase_unit) is distinct from (app.normalize_text(v_row.purchase_unit), v_row.units_per_purchase_unit) then
+      raise exception 'Le conditionnement d''achat change : indiquez pourquoi.' using errcode = '22023';
+    end if;
+    perform app.set_audit_reason(v_change);
+    update public.pharmacy_products
+       set code = v_code, name = v_name, category = p_category, inn = v_inn, brand_name = v_brand, form = v_form,
+           strength = v_strength, dispensing_unit = v_unit, purchase_unit = v_purchase,
+           units_per_purchase_unit = p_units_per_purchase_unit, medication_id = p_medication_id,
+           requires_prescription = coalesce(p_requires_prescription,
+                                            case when p_medication_id is distinct from v_row.medication_id then v_rx end,
+                                            v_row.requires_prescription),
+           storage_conditions = v_storage, minimum_stock = p_minimum_stock, maximum_stock = p_maximum_stock,
+           status = v_status, status_reason = v_reason, national_product_id = p_national_product_id
+     where id = p_id
+    returning * into v_row;
+    perform app.set_audit_reason(null);
+  end if;
+  return v_row;
+exception
+  when unique_violation then
+    raise exception 'Ce code de produit est déjà utilisé.' using errcode = '23505';
+end;
+$$;
+comment on function public.save_pharmacy_product is 'Crée ou modifie un produit de la pharmacie (pharmacy.manage_catalog).';
+
+revoke all on function public.save_pharmacy_product(uuid, text, text, text, text, text, text, text, text, uuid, boolean, text, text, integer,
+                                  integer, integer, text, text, timestamptz, uuid, text) from public, anon;
+grant execute on function public.save_pharmacy_product(uuid, text, text, text, text, text, text, text, text, uuid, boolean, text, text, integer,
+                                  integer, integer, text, text, timestamptz, uuid, text) to authenticated;
+
 create or replace function public.store_settings_history(
   p_facility_id uuid,
   p_section     text default null,
@@ -992,11 +1188,17 @@ set search_path = ''
 as $$
 #variable_conflict use_column
 declare
-  v_org    uuid := app.check_store_settings_right(p_facility_id);
+  -- Le pharmacien, qui règle le médical, lit les rubriques des unités et des catégories.
+  v_lists  boolean := not app.has_permission('store.manage_settings', p_facility_id) and app.has_permission('pharmacy.manage_catalog', p_facility_id)
+                      and p_facility_id in (select app.current_facility_ids());
+  v_org    uuid := case when v_lists then app.check_store_list_right('MEDICAL') else app.check_store_settings_right(p_facility_id) end;
   v_search text := app.normalize_text(app.optional_text(p_search, 100, 'Recherche'));
 begin
   if p_section is not null and p_section not in ('LOCATIONS', 'CODE_RULES', 'ITEM_LOCATIONS', 'DESTINATIONS', 'ITEMS', 'UNITS', 'CATEGORIES') then
     raise exception 'Rubrique inconnue.' using errcode = '22023';
+  end if;
+  if v_lists and p_section not in ('UNITS', 'CATEGORIES') then
+    raise exception 'Cette rubrique est réservée au magasinier.' using errcode = '42501';
   end if;
   return query
   with raw as (
@@ -1043,7 +1245,7 @@ begin
              when 'CATEGORIES' then (l.v ->> 'code') || ' · ' || (l.v ->> 'name')
              when 'DESTINATIONS' then (l.v ->> 'code') || ' · ' || (l.v ->> 'name')
              else l.v ->> 'name' end as label
-    from logs l where p_section is null or l.section = p_section
+    from logs l where (p_section is null or l.section = p_section) and (not v_lists or l.section in ('UNITS', 'CATEGORIES'))
   )
   select n.id, n.occurred_at, n.author, n.section, n.action, n.label,
          (select coalesce(jsonb_agg(jsonb_build_object(

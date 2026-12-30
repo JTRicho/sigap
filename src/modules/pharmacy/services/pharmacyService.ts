@@ -110,6 +110,7 @@ export async function saveProduct(input: ProductInput): Promise<ProductRow> {
     p_status_reason: opt(input.statusReason),
     p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
     p_national_product_id: input.nationalProductId ?? undefined,
+    p_change_reason: opt(input.changeReason),
   })
   if (error) throw toError(error)
   return data

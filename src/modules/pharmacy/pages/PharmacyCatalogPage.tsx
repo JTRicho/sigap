@@ -74,6 +74,7 @@ export function PharmacyCatalogPage() {
             <Button variant="module" icon="plus" onClick={() => setCreating(true)}>Nouveau produit</Button>
             <Link className="text-sm text-(--mod) underline" to="/magasin/parametres/categories">Catégories et sous-catégories</Link>
             <Link className="text-sm text-(--mod) underline" to="/magasin/parametres/unites">Liste des unités</Link>
+            <Link className="text-sm text-(--mod) underline" to="/magasin/parametres/historique">Historique de ces réglages</Link>
           </div>
         ))}
         <div className="max-w-md">

@@ -177,6 +177,7 @@ export interface HealthProduct {
   id: string
   name: string
   code: string
+  category: string
   dispensing_unit: string
   purchase_unit: string | null
   units_per_purchase_unit: number

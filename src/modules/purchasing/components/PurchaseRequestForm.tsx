@@ -8,7 +8,7 @@ import { EntryList } from '@/core/ui/EntryList'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
-import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { CATEGORY_LABELS, formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { categoryOptions, inCategory } from '@/modules/store/components/storeDisplay'
 import { useStock } from '@/modules/store/hooks/useStore'
 import type { StockRow } from '@/modules/store/types'
@@ -54,11 +54,11 @@ function ArticleLine({ rank, kind, line, products, storeItems, onChange }: {
   onChange: (patch: Partial<LineDraft>) => void
 }) {
   const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('')
   const product = products.find((p) => p.id === line.productId)
   const q = fold(search.trim())
-  const options = products.filter((p) => p.id === line.productId || !q || fold(`${p.name} ${p.code}`).includes(q))
+  const options = products.filter((p) => p.id === line.productId || ((!q || fold(`${p.name} ${p.code}`).includes(q)) && (!category || p.category === category)))
   const item = storeItems.find((i) => i.item_id === line.storeItemId)
-  const [category, setCategory] = useState('')
   const unit = unitOf(kind, line, product, item)
   const qty = parseWhole(line.quantity)
   return (
@@ -69,7 +69,9 @@ function ArticleLine({ rank, kind, line, products, storeItems, onChange }: {
           <>
             <TextField label="Chercher" className="sm:col-span-3" type="search" value={search} placeholder="nom ou code"
               onChange={(e) => setSearch(e.target.value)} />
-            <SelectField label="Produit" className="sm:col-span-5" value={line.productId}
+            <SelectField label="Catégorie" className="sm:col-span-3" value={category} placeholder="Toutes"
+              options={Object.entries(CATEGORY_LABELS).filter(([c]) => products.some((p) => p.category === c)).map(([value, label]) => ({ value, label }))} onChange={(e) => setCategory(e.target.value)} />
+            <SelectField label="Produit" className="sm:col-span-6" value={line.productId}
               placeholder={options.length === 0 ? '— aucun produit trouvé —' : '— choisir —'}
               options={options.map((p) => ({ value: p.id, label: `${p.name} (${p.code})` }))}
               onChange={(e) => onChange({

@@ -17142,7 +17142,7 @@ isOneToOne: false
 { Args: { "p_month": string,"p_values": Json }; Returns: undefined
                            },
 "save_pharmacy_product":
-{ Args: { "p_brand_name"?: string,"p_category": string,"p_code": string,"p_dispensing_unit": string,"p_expected_updated_at"?: string,"p_form"?: string,"p_id": string,"p_inn"?: string,"p_maximum_stock"?: number,"p_medication_id"?: string,"p_minimum_stock"?: number,"p_name": string,"p_national_product_id"?: string,"p_purchase_unit"?: string,"p_requires_prescription"?: boolean,"p_status"?: string,"p_status_reason"?: string,"p_storage_conditions"?: string,"p_strength"?: string,"p_units_per_purchase_unit"?: number }; Returns: {
+{ Args: { "p_brand_name"?: string,"p_category": string,"p_change_reason"?: string,"p_code": string,"p_dispensing_unit": string,"p_expected_updated_at"?: string,"p_form"?: string,"p_id": string,"p_inn"?: string,"p_maximum_stock"?: number,"p_medication_id"?: string,"p_minimum_stock"?: number,"p_name": string,"p_national_product_id"?: string,"p_purchase_unit"?: string,"p_requires_prescription"?: boolean,"p_status"?: string,"p_status_reason"?: string,"p_storage_conditions"?: string,"p_strength"?: string,"p_units_per_purchase_unit"?: number }; Returns: {
               "brand_name": string | null,
 "category": string,
 "code": string,

@@ -16,8 +16,8 @@ import { LocationField } from '../components/LocationField'
 import { primaryPlace } from '../components/locations'
 import { StorePage } from '../components/Parts'
 import { receiptLineIssue, type ReceiptLineDraft } from '../components/storeChecks'
-import { UnitSelect } from '../components/UnitSelect'
-import { countable, countedOf, countedText } from '../components/units'
+import { CountedTotal, UnitSelect } from '../components/UnitSelect'
+import { countable, countedText, unitIssue } from '../components/units'
 import { useDeliveries, useRecordReceipt, useStock, useSuppliers } from '../hooks/useStore'
 import { useLocations } from '../hooks/useStoreSettings'
 import type { LocationRow, StockRow } from '../types'
@@ -25,7 +25,7 @@ import type { LocationRow, StockRow } from '../types'
 let counter = 0
 function newLine(): ReceiptLineDraft {
   counter += 1
-  return { key: `e${counter}`, itemId: '', batchNumber: '', expiry: '', quantity: '', unit: '', cost: '' }
+  return { key: `e${counter}`, itemId: '', batchNumber: '', expiry: '', quantity: '', counted: null, cost: '' }
 }
 const isBlank = (l: ReceiptLineDraft) => !l.itemId && !l.quantity.trim() && !l.batchNumber.trim()
 
@@ -35,7 +35,7 @@ function LineFields({ line, items, locations, placeId, noHealth, onChange }: { l
   const q = fold(search.trim())
   const options = items.filter((i) => i.item_id === line.itemId || !q || fold(`${i.name} ${i.code ?? ''}`).includes(q))
   const packs = countable(item?.units)
-  const counted = countedOf(packs, line.unit)
+  const counted = line.counted
   const unit = counted?.unit ?? item?.unit_label ?? 'unité'
   return (
     <div className="space-y-3">
@@ -43,7 +43,7 @@ function LineFields({ line, items, locations, placeId, noHealth, onChange }: { l
         <TextField label="Chercher" className="sm:col-span-2" type="search" value={search} placeholder="nom ou code" onChange={(e) => setSearch(e.target.value)} />
         <SelectField label="Article" className="sm:col-span-4" value={line.itemId} placeholder={options.length === 0 ? '— aucun article trouvé —' : '— choisir —'}
           options={options.map((i) => ({ value: i.item_id, label: i.name }))}
-          onChange={(e) => onChange({ itemId: e.target.value, unit: '', quantity: '', cost: '', batchNumber: '', expiry: '', locationId: undefined })} />
+          onChange={(e) => onChange({ itemId: e.target.value, counted: null, quantity: '', cost: '', batchNumber: '', expiry: '', locationId: undefined })} />
         {noHealth && q && options.length === 0 && <p className="text-sm text-slate-700 sm:col-span-6">{noHealth}</p>}
         {item?.kind === 'GENERAL' && (
           <TextField label="Péremption (facult.)" className="sm:col-span-2" value={line.expiry} maxLength={10} placeholder="ex. 03/2028" onChange={(e) => onChange({ expiry: e.target.value })} />
@@ -54,9 +54,10 @@ function LineFields({ line, items, locations, placeId, noHealth, onChange }: { l
             <TextField label="Péremption" className="sm:col-span-3" value={line.expiry} maxLength={10} placeholder="ex. 03/2028" onChange={(e) => onChange({ expiry: e.target.value })} />
           </>
         )}
-        {item && <UnitSelect className="sm:col-span-2" units={packs} stockUnit={item.unit_label} value={counted?.unit ?? ''} onChange={(value) => onChange({ unit: value })} />}
+        {item && <UnitSelect className="sm:col-span-2" units={packs} stockUnit={item.unit_label} value={counted} onChange={(next) => onChange({ counted: next })} />}
         <TextField label={`Quantité (en ${pluralUnit(unit, 2)})`} className="sm:col-span-2" inputMode="numeric" value={line.quantity} onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         <TextField label={`Coût pour 1 ${unit} (FCFA, facult.)`} className="sm:col-span-2" inputMode="numeric" value={line.cost} onChange={(e) => onChange({ cost: numberInput(e.target.value) })} />
+        {item && counted && <div className="sm:col-span-6"><CountedTotal counted={counted} quantity={line.quantity} stockUnit={item.unit_label} /></div>}
         {item && <LocationField label="Rangé à" className="sm:col-span-6" locations={locations} value={placeId} placeholder="à ranger plus tard" onChange={(id) => onChange({ locationId: id })} />}
       </div>
     </div>
@@ -96,7 +97,7 @@ export function StoreReceiptNewPage() {
       : supplier.supplies_health_products && supplier.authorization_expires_on && supplier.authorization_expires_on < today
         ? 'L’agrément de ce fournisseur pour les produits de santé est expiré : seules les fournitures sont proposées. Prévenez le médecin-chef.'
         : 'Ce fournisseur n’est pas agréé pour les produits de santé : seules les fournitures sont proposées.'
-  const issueOf = (l: ReceiptLineDraft) => receiptLineIssue(l, items, today)
+  const issueOf = (l: ReceiptLineDraft) => receiptLineIssue(l, items, today) ?? unitIssue(l.counted, countable(items.find((i) => i.item_id === l.itemId)?.units))
 
   function edited() {
     // Après un refus de la base, une saisie modifiée repart avec un nouvel identifiant.
@@ -109,7 +110,7 @@ export function StoreReceiptNewPage() {
   function summary(l: ReceiptLineDraft) {
     const item = (stock.data ?? []).find((i) => i.item_id === l.itemId)
     const quantity = parseWhole(l.quantity) ?? 0
-    const counted = countedOf(countable(item?.units), l.unit)
+    const counted = l.counted
     const cost = parseWhole(l.cost)
     return {
       title: item?.name ?? 'Article à choisir',
@@ -140,7 +141,7 @@ export function StoreReceiptNewPage() {
         const medical = item?.kind === 'MEDICAL'
         return {
           itemId: l.itemId, batchNumber: medical ? l.batchNumber.trim() : null, expiryDate: l.expiry.trim() ? parseExpiry(l.expiry) : null,
-          quantity: parseWhole(l.quantity) ?? 0, counted: countedOf(countable(item?.units), l.unit), cost: parseWhole(l.cost), locationId: placeOf(l) || null,
+          quantity: parseWhole(l.quantity) ?? 0, counted: l.counted, cost: parseWhole(l.cost), locationId: placeOf(l) || null,
         }
       }),
     }).then((r) => navigate(`/magasin/entrees/${r.id}`, { replace: true }), () => { inFlight.current = false })

@@ -129,7 +129,7 @@ beforeEach(() => {
 const PRODUCT_INPUT: ProductInput = {
   id: null, code: 'AMOX-500', name: 'Amoxicilline 500 mg', category: 'MEDICATION', dispensingUnit: 'gélule', form: '', strength: '',
   inn: '', brandName: '', medicationId: null, requiresPrescription: true, storageConditions: '', purchaseUnit: '',
-  unitsPerPurchaseUnit: 1, minimumStock: 0, maximumStock: null, status: 'ACTIVE', statusReason: '', expectedUpdatedAt: null, nationalProductId: null,
+  unitsPerPurchaseUnit: 1, minimumStock: 0, maximumStock: null, status: 'ACTIVE', statusReason: '', changeReason: '', expectedUpdatedAt: null, nationalProductId: null,
 }
 
 const SUPPLIER_INPUT: SupplierInput = {
@@ -239,6 +239,25 @@ describe('produits', () => {
     expect(service.saveProduct.mock.calls[0][0]).toMatchObject({
       id: 'p-para', status: 'SUSPENDED', statusReason: 'Rupture fabricant', medicationId: 'm1', expectedUpdatedAt: '2026-12-20T10:00:00Z',
     })
+  })
+
+  it('changer le contenu de la boîte montre l’avant et l’après, et demande pourquoi', async () => {
+    loginAs(PHARMACIEN)
+    service.getProductStock.mockResolvedValue({ product: PRODUCTS[0], batches: [], expiryAlertDays: 90 })
+    renderAt('/pharmacie/produits/p-para')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier la fiche' }))
+    const form = screen.getByRole('form', { name: 'Fiche du produit Paracétamol 500 mg' })
+    const count = within(form).getByLabelText('Unités par conditionnement')
+    await userEvent.clear(count)
+    await userEvent.type(count, '50')
+    expect(within(form).getByRole('group', { name: 'Changement de conditionnement' })).toHaveTextContent('1 boîte = 100 comprimés → 1 boîte = 50 comprimés')
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('pourquoi')
+    expect(service.saveProduct).not.toHaveBeenCalled()
+    await userEvent.type(within(form).getByLabelText('Pourquoi ce changement'), 'Nouveau fournisseur')
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(service.saveProduct).toHaveBeenCalled())
+    expect(service.saveProduct.mock.calls[0][0]).toMatchObject({ purchaseUnit: 'boîte', unitsPerPurchaseUnit: 50, changeReason: 'Nouveau fournisseur' })
   })
 
   it('conflit : la fiche a changé entre-temps', async () => {

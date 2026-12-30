@@ -59,7 +59,7 @@ export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null
         ) : (
           <>
             <SelectField label="On le compte en" value={v.unitLabel} disabled={busy || !units.data} placeholder="— choisir —" options={unitOptions(list, v.unitLabel)}
-              onChange={(e) => set({ unitLabel: e.target.value })} />
+              onChange={(e) => { set({ unitLabel: e.target.value, ...(e.target.value === v.purchaseUnit && { purchaseUnit: '' }) }); if (e.target.value === v.purchaseUnit) setPerPack('') }} />
             <SelectField label="Emballage d’achat (facult.)" value={v.purchaseUnit} disabled={busy || !units.data} placeholder="aucun"
               options={unitOptions(list, v.purchaseUnit).filter((u) => u.value !== v.unitLabel)} onChange={(e) => set({ purchaseUnit: e.target.value })} />
             <TextField label={`Unités par ${v.purchaseUnit || 'emballage'}`} inputMode="numeric" value={perPack} disabled={busy || !v.purchaseUnit}
